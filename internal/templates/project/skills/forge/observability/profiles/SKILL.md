@@ -1,11 +1,11 @@
 ---
 name: observability/profiles
-description: Continuous profiles — what pkg/observe captures and pushes over OTLP, when profiling is on (local ClickStack by default, signals.profiles elsewhere), the otel-profiles collector and its ClickHouse tables, exporting flamegraphs with forge obs profile, and profile-guided builds (forge pgo pull writes cmd/<bin>/default.pgo from production CPU profiles).
+description: Continuous profiles — what pkg/observe captures and pushes over OTLP, when profiling is on (local ClickStack by default, signals.profiles elsewhere), the otel-profiles collector and its ClickHouse tables, exporting flamegraphs with forge obs profile, reading one pod's heap or goroutine snapshot before an OOM kill (--pod, --before, --snapshots), and profile-guided builds (forge pgo pull writes cmd/<bin>/default.pgo from production CPU profiles).
 ---
 
 # Continuous profiles
 
-Every process with an OTLP endpoint profiles itself, in-process (`pkg/observe`, started by `observe.Setup`, which `serverkit.Run` calls). Every 5 minutes, jittered, it captures a **5s CPU profile**, and every two hours a **live-heap snapshot** (`inuse_space`/`inuse_objects`); it converts them to OTLP profiles and pushes them. Allocation counters, goroutine, mutex and block profiles are opt-in (see "Choosing what is captured"). The collector never scrapes anything; this is the same push path as traces, so it also works from a locked-down pod with no inbound network.
+Every process with an OTLP endpoint profiles itself, in-process (`pkg/observe`, started by `observe.Setup`, which `serverkit.Run` calls). Every 5 minutes, jittered, it captures a **5s CPU profile** and a **goroutine snapshot**, and every two hours a **live-heap snapshot** (`inuse_space`/`inuse_objects`); when the process nears its memory limit it also captures a **memory-pressure snapshot** of the heap and goroutines at once (`pkg/observe/PROFILES.md`). It converts them to OTLP profiles and pushes them. Allocation counters, mutex and block profiles are opt-in (see "Choosing what is captured"); an app built on a `pkg/observe` older than goroutine-by-default sends goroutine profiles only when opted in. The collector never scrapes anything; this is the same push path as traces, so it also works from a locked-down pod with no inbound network.
 
 **On by default locally, governed by `signals.profiles` elsewhere.** The env's `forge.Observability` decides, in KCL, like every other signal:
 
@@ -26,9 +26,9 @@ A hosted env that `forge project new` scaffolds sets `profiles = True` on its bu
 | Type (`FORGE_PROFILES` name) | Sample types | Default | Cadence |
 |---|---|---|---|
 | `cpu` | `cpu` | on | 5s window every cycle (5 min) |
-| `heap` | `inuse_space`, `inuse_objects` | on | every heap interval (2 h) |
+| `heap` | `inuse_space`, `inuse_objects` | on | every heap interval (2 h), and in a memory-pressure snapshot |
 | `alloc` | `alloc_space`, `alloc_objects` | off | with the heap snapshot |
-| `goroutine` | `goroutine` | off | every cycle |
+| `goroutine` | `goroutine` | on | every cycle, and in a memory-pressure snapshot |
 | `mutex` | `contentions`, `delay` | off | every cycle; sets `runtime.SetMutexProfileFraction(10)` while on |
 | `block` | `contentions`, `delay` | off | every cycle; sets `runtime.SetBlockProfileRate(10000)` while on |
 
@@ -69,6 +69,30 @@ forge obs profile --service api --sql                      # the query, to run y
 
 **A hosted env's profile:** name the env, as with every other obs verb. `forge obs profile prod --service api -o api.pb.gz` reads it from the control plane (the console's flamegraph, `GetFlamegraph`; sign-in or an `obs:read` token not bound to one environment) and writes the same pprof, speedscope or folded output. It keeps the heaviest 5000 stacks (a note says when there were more) and has no `--span`. A local env's name reads that env's ClickStack, filtered to its samples. With no env, `forge obs profile` reads the local ClickStack and `--env` is only a sample filter on it.
 
+## One pod, one moment: after an OOM
+
+A gauge read sums every instance's newest snapshot, which hides the one pod that blew up. Three flags read one pod at one moment, locally and on a hosted env alike (on a hosted env they read through `forge obs query`'s path, since the console's flamegraph has no instance; up to 10000 stacks or snapshots, a note says when it was cut):
+
+- `--pod NAME`: only that instance's samples (`ResourceAttributes['service.instance.id']`, the pod name on Kubernetes). For `cpu` and the other accumulated types it reads the raw tier (24h): the per-minute aggregate keeps no instance.
+- `--before T` (RFC 3339): the profile as it was at T. For a gauge, each selected instance's newest snapshot at or before T (with `--pod`, exactly one); for an accumulated type, the `--since` range ending at T. Not with `--to`. A gauge read with `--pod` or `--before` names on stderr each snapshot it read: time, pod, how long before T, profile id, total and trigger.
+- `--snapshots`: list a gauge's snapshots in the range instead of a profile (`inuse_space` unless `--type` names another gauge; an accumulated type is refused), one JSON object per line, oldest first. `trigger` is `memory_pressure` for a snapshot taken because the process neared its memory limit (`ProfileAttributes['forge.profile.trigger']`), `interval` for a periodic one:
+
+```json
+{"time":"2026-12-17T03:28:39.981202217Z","pod":"worker-6bd9f45bb4-cvfw5","env":"prod","type":"inuse_space","total":305522094,"unit":"bytes","stacks":136,"profile_id":"0c704e14bc11f1ee9b44c7757a835f84","trigger":"interval"}
+```
+
+The recipe, with the kill time from the pod's last termination (`kubectl get pod -o jsonpath='{.status.containerStatuses[0].lastState.terminated.finishedAt}'`):
+
+```bash
+forge obs profile prod --service worker --type inuse_space --snapshots --since 6h     # which pod grew, and when
+forge obs profile prod --service worker --type inuse_space --pod worker-6bd9f45bb4-cvfw5 \
+  --before 2026-12-17T03:32:51Z --format folded | head                                # its last heap before the kill
+forge obs profile prod --service worker --type goroutine --pod worker-6bd9f45bb4-cvfw5 \
+  --before 2026-12-17T03:32:51Z --format folded | head                                # what it was running
+```
+
+Read the top stacks: the leaf-most frames that hold most bytes are the allocation sites, the frames above them the caller that kept them alive. A memory-pressure snapshot is the one to read when there is one: it was taken near the limit, where a periodic snapshot is luck. Raw rows expire after 24h, so read the snapshot the day it happened (save it with `-o heap.pb.gz`).
+
 **Profile SQL against any env:** `forge obs profile <env> --sql` prints the statement in `forge obs query`'s parameters, over the tables named **unqualified** (`otel_profiles`, `profile_samples_1m`, `profile_stacks`), and the command that runs it on stderr. obs query reads the env's own database, so `default.` (the local name) does not exist on a hosted env:
 
 ```bash
@@ -78,7 +102,7 @@ forge obs query prod --sql "SELECT ServiceName, SampleType, count() AS n FROM pr
   WHERE Minute >= {from:DateTime64(9)} GROUP BY ServiceName, SampleType"
 ```
 
-Types: `cpu` (nanoseconds) and `inuse_space` (bytes) / `inuse_objects` by default; `alloc_space`/`alloc_objects`, `goroutine`, and the mutex/block `contentions`/`delay` only from a workload that opted in. The same aggregated-flamegraph SQL, to run in HyperDX's SQL console or `clickhouse-client`:
+Types: `cpu` (nanoseconds), `inuse_space` (bytes) / `inuse_objects` and `goroutine` by default; `alloc_space`/`alloc_objects` and the mutex/block `contentions`/`delay` only from a workload that opted in. The same aggregated-flamegraph SQL, to run in HyperDX's SQL console or `clickhouse-client`:
 
 ```sql
 SELECT arrayStringConcat(arrayReverse(s.FunctionNames), ';') AS stack, sum(a.Value) AS value

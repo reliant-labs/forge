@@ -270,3 +270,128 @@ func TestObsQueryProfileStatement(t *testing.T) {
 		}
 	}
 }
+
+// queryRows answers obs query's path as a hosted control plane does: a
+// table of the selected columns, by statement.
+func queryRows(t *testing.T, asked *[]obsbackend.QueryRequest, truncated bool) func(context.Context, obsbackend.QueryRequest) (obsbackend.QueryResult, error) {
+	return func(_ context.Context, req obsbackend.QueryRequest) (obsbackend.QueryResult, error) {
+		*asked = append(*asked, req)
+		if err := dashspec.CheckSQL(req.SQL); err != nil {
+			t.Errorf("obs query's guard refuses the statement: %v\n%s", err, req.SQL)
+		}
+		if strings.Contains(req.SQL, "profile_id") {
+			cols := []obsbackend.Column{{Name: "profile_id"}, {Name: "time_ns"}, {Name: "pod"}, {Name: "env"}, {Name: "unit"}, {Name: "total"}, {Name: "stacks"}, {Name: "trigger"}}
+			return obsbackend.QueryResult{Columns: cols, Rows: [][]any{
+				{"60ce66e4a09f29d64bac1b7180271423", "1797470900416514168", "w-cvfw5", "prod", "bytes", 86567053.0, 155.0, ""},
+				{"0c704e14bc11f1ee9b44c7757a835f84", "1797478119981202217", "w-cvfw5", "prod", "bytes", 305522094.0, 186.0, ""},
+			}}, nil
+		}
+		return obsbackend.QueryResult{Columns: []obsbackend.Column{{Name: "stack"}, {Name: "unit"}, {Name: "value"}}, Rows: [][]any{
+			{"main.main;testreport.Merge;testreport.addBlock", "bytes", 206494992.0},
+		}, Truncated: truncated}, nil
+	}
+}
+
+// On a hosted env, --pod and --before read through obs query's path (the
+// flamegraph has no instance): the snapshot nearest before T, named on
+// stderr, with the pod a checked literal and the scope bound by obs query.
+func TestObsProfileCloud_PodBeforeReadsThroughObsQuery(t *testing.T) {
+	var asked []obsbackend.QueryRequest
+	b := profileCloudBackend{MockBackend: &obsbackend.MockBackend{QueryFunc: queryRows(t, &asked, true)}}
+	var out, errb bytes.Buffer
+	o := obsProfileOpts{service: "w", sampleType: "inuse_space", since: time.Hour, format: "folded", queryEnv: "prod", env: "prod",
+		pod: "w-cvfw5", before: "2026-12-17T03:32:51Z"}
+	if err := runObsProfileCloud(context.Background(), profileEnvNow, &out, &errb, o, &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.got.Service != "" {
+		t.Errorf("GetFlamegraph was read: %+v", b.got)
+	}
+	if len(asked) != 2 {
+		t.Fatalf("asked %d statements", len(asked))
+	}
+	list, stacks := asked[0], asked[1]
+	if !strings.Contains(list.SQL, "ResourceAttributes['service.instance.id'] = 'w-cvfw5'") || !strings.Contains(list.SQL, "'inuse_space'") ||
+		strings.Contains(list.SQL, "default.") || list.Services[0] != "w" || !list.Range.To.Equal(time.Date(2026, 12, 17, 3, 32, 52, 0, time.UTC)) {
+		t.Errorf("listing = %+v\n%s", list.Narrow, list.SQL)
+	}
+	if !strings.Contains(stacks.SQL, "has(['0c704e14bc11f1ee9b44c7757a835f84'], ProfileId)") || !strings.Contains(stacks.SQL, "FROM otel_profiles") {
+		t.Errorf("stacks statement:\n%s", stacks.SQL)
+	}
+	if out.String() != "main.main;testreport.Merge;testreport.addBlock 206494992\n" {
+		t.Errorf("output = %q", out.String())
+	}
+	if !strings.Contains(errb.String(), "profile 0c704e14bc11f1ee9b44c7757a835f84") || !strings.Contains(errb.String(), "4m11s before") ||
+		!strings.Contains(errb.String(), "cut at 1 rows") {
+		t.Errorf("stderr = %q", errb.String())
+	}
+}
+
+// --snapshots on a hosted env lists through obs query's path too.
+func TestObsProfileCloud_Snapshots(t *testing.T) {
+	var asked []obsbackend.QueryRequest
+	b := profileCloudBackend{MockBackend: &obsbackend.MockBackend{QueryFunc: queryRows(t, &asked, false)}}
+	var out bytes.Buffer
+	o := obsProfileOpts{service: "w", sampleType: "cpu", since: 6 * time.Hour, format: "pprof", queryEnv: "prod", env: "prod", snapshots: true}
+	if err := runObsProfileCloud(context.Background(), profileEnvNow, &out, &bytes.Buffer{}, o, &b); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], `{"time":"2026-12-17T01:28:20.416514168Z","pod":"w-cvfw5","env":"prod","type":"inuse_space","total":86567053,`) ||
+		!strings.HasSuffix(lines[1], `"profile_id":"0c704e14bc11f1ee9b44c7757a835f84","trigger":"interval"}`) {
+		t.Errorf("output = %s", out.String())
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0].SQL, "('' = '' OR ResourceAttributes['service.instance.id'] = '')") ||
+		!asked[0].Range.From.Equal(profileEnvNow.Add(-6*time.Hour)) {
+		t.Errorf("asked %+v", asked)
+	}
+}
+
+// CPU with --pod on a hosted env reads the raw tier through obs query's
+// path: the per-minute aggregate keeps no instance.
+func TestObsProfileCloud_CPUPodReadsTheRawTier(t *testing.T) {
+	var asked []obsbackend.QueryRequest
+	b := profileCloudBackend{MockBackend: &obsbackend.MockBackend{QueryFunc: queryRows(t, &asked, false)}}
+	o := obsProfileOpts{service: "w", sampleType: "cpu", since: time.Hour, format: "folded", queryEnv: "prod", env: "prod", pod: "w-cvfw5"}
+	if err := runObsProfileCloud(context.Background(), profileEnvNow, &bytes.Buffer{}, &bytes.Buffer{}, o, &b); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0].SQL, "FROM otel_profiles") || strings.Contains(asked[0].SQL, "profile_samples_1m") ||
+		!strings.Contains(asked[0].SQL, "= 'w-cvfw5'") || b.got.Service != "" {
+		t.Errorf("asked %+v, flamegraph %+v", asked, b.got)
+	}
+}
+
+// The pod and snapshot ids are literals in obs query's statement, checked
+// first; every new statement rewrites into one obs query accepts.
+func TestObsQueryProfileStatement_InstanceAndSnapshots(t *testing.T) {
+	from, to := profileEnvNow.Add(-time.Hour), profileEnvNow
+	for name, q := range map[string]profilequery.Query{
+		"instance range":    {Service: "w", SampleType: "cpu", Instance: "w-1", From: from, To: to},
+		"instance snapshot": {Service: "w", SampleType: "inuse_space", Instance: "w-1", From: from, To: to},
+		"ids":               {Service: "w", SampleType: "inuse_space", ProfileIDs: []string{"0c704e14bc11f1ee9b44c7757a835f84", "b"}, From: from, To: to},
+	} {
+		sql, err := obsQueryProfileSQL(q)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := dashspec.CheckSQL(sql); err != nil {
+			t.Errorf("%s: obs query's guard refuses it: %v\n%s", name, err, sql)
+		}
+		if strings.Contains(sql, "default.") || strings.Contains(sql, "UInt32}") || strings.Contains(sql, "{pod") || strings.Contains(sql, "{ids") {
+			t.Errorf("%s: not rewritten:\n%s", name, sql)
+		}
+	}
+	sql, _ := obsQueryProfileStatement(profilequery.SnapshotsSQL, profilequery.Query{SampleType: "goroutine", Instance: "control-plane-workers-6bd9f45bb4-cvfw5"})
+	if !strings.Contains(sql, "ResourceAttributes['service.instance.id'] = 'control-plane-workers-6bd9f45bb4-cvfw5'") || dashspec.CheckSQL(sql) != nil {
+		t.Errorf("snapshots statement:\n%s", sql)
+	}
+	for name, q := range map[string]profilequery.Query{
+		"pod": {SampleType: "inuse_space", Instance: "w' OR 1=1 --"},
+		"id":  {SampleType: "inuse_space", ProfileIDs: []string{"x') OR ('1"}},
+	} {
+		if _, err := obsQueryProfileSQL(q); err == nil {
+			t.Errorf("%s: an unchecked literal was written", name)
+		}
+	}
+}

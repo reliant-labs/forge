@@ -3111,6 +3111,41 @@ _render_uptime_checks = lambda b: Bundle -> [any] {
 }
 
 # ---------------------------------------------------------------------------
+# Agent events (schema.k AgentEvents), resolved to the release shape's
+# `agent_events` (release.ShapeAgentEvents): every declaration, keyed by the
+# scope it attaches to. Only declared scopes appear, and the whole key is
+# absent when the env declares none, so an env without renders as before.
+# ---------------------------------------------------------------------------
+
+_render_agent_events_rule = lambda a: AgentEvents -> any {
+    {
+        "enabled": a.enabled
+        if a.events:
+            "events": sorted(a.events)
+        if a.min_severity:
+            "min_severity": a.min_severity
+    }
+}
+
+_render_agent_events = lambda b: Bundle -> any {
+    _alerts = b.observability.alerts if b.observability else None
+    # A Telemetry's alerts are env rules too (_tel_alert_rules). A disabled
+    # rule or default never fires, so what it declares is left out.
+    _rules = [r for r in (_alerts.rules if _alerts else []) + [x.rule for x in _tel_alert_rules(b)] if r.enabled and r.agent_events]
+    # A database name is unique across the three lists (the Bundle checks it).
+    _dbs = [d for d in b.databases + b.external_databases + b.schema_only_databases if d.agent_events]
+    _out = {
+        "env": _render_agent_events_rule(b.agent_events) if b.agent_events else None
+        "workloads": {w.name: _render_agent_events_rule(w.agent_events) for w in b.workloads if w.agent_events}
+        "frontends": {f.name: _render_agent_events_rule(f.agent_events) for f in b.frontends if f.agent_events}
+        "databases": {d.name: _render_agent_events_rule(d.agent_events) for d in _dbs}
+        "alerts": {r.alert: _render_agent_events_rule(r.agent_events) for r in _rules}
+        "alert_defaults": {id: _render_agent_events_rule(d.agent_events) for id, d in (_alerts.defaults if _alerts else {}) if d.enabled and d.agent_events}
+    }
+    {k = v for k, v in _out if v}
+}
+
+# ---------------------------------------------------------------------------
 # Status page (schema.k StatusPage), resolved to the release shape's
 # `status_page`. Every check a component names must be in the env's final
 # check list, the way Uptime.skip refuses a name forge derives no check for.
@@ -4430,6 +4465,11 @@ render = lambda bundle: Bundle -> any {
         # in the release shape. Whether it is public is control-plane state.
         if bundle.status_page:
             "status_page": _render_status_page(bundle)
+        # Which platform events may reach Reliant automations, per scope
+        # (forge.AgentEvents). Go records it in the release shape. Absent
+        # when nothing declares one: every event is eligible.
+        if _render_agent_events(bundle):
+            "agent_events": _render_agent_events(bundle)
         # The release-health policy, resolved, only when the env declares one.
         # Go records it in the release shape unless it is all defaults.
         if bundle.release_health:

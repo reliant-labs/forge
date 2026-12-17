@@ -312,6 +312,10 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 	if err := checkBundleTelemetry(in.errWriter(), env, doc.Shape, reader); err != nil {
 		return bundleWriteOutcome{}, err
 	}
+	// The env's forge.AgentEvents ride to a control plane that decodes them
+	// (LimitShape drops them otherwise), but only one that converges them
+	// narrows anything: say so rather than let the declaration look live.
+	noteAgentEventsUnconverged(in.errWriter(), env, doc.Shape, reader)
 
 	placements, err := bundlePlacementDeclarations(doc.entities)
 	if err != nil {
@@ -563,6 +567,7 @@ func bundleShapeInputOf(doc envShapeDoc) bundle.ShapeInput {
 		Changes:             doc.Shape.Changes,
 		Evaluators:          doc.Shape.Evaluators,
 		HostedFrontends:     doc.Shape.HostedFrontends,
+		AgentEvents:         doc.Shape.AgentEvents,
 		Store: release.StoreProjection{
 			StoreSecrets: doc.Shape.StoreSecrets, GeneratedSecrets: doc.Shape.GeneratedSecrets,
 			OpenBao: doc.Shape.OpenBao, ExternalSecretsOperators: doc.Shape.ExternalSecretsOperators,

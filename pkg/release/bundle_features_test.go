@@ -74,6 +74,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureAccessTokenSecrets:          {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
 	BundleFeatureStatusPage:                  {"shape.status_page"},
 	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
+	BundleFeatureAgentEvents:                 {"shape.agent_events"},
 	BundleFeatureTelemetry:                   {"shape.telemetry"},
 	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
 	BundleFeatureVulnScopedExemptions:        {"shape.delivery_policy.vuln_gate.scoped_exemptions"},
@@ -224,6 +225,7 @@ func fullBundleDoc() BundleDoc {
 			Changes:                  map[string]ShapeChange{"new-checkout": checkoutChange()},
 			StatusPage:               statusPage(),
 			HostedFrontends:          []ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+			AgentEvents:              &ShapeAgentEvents{Env: &ShapeAgentEventsRule{Enabled: true, Events: []string{"issue.*"}}},
 			Telemetry:                ShapeTelemetryOf([]telemetry.Target{hostedTarget("api")}),
 			TelemetryExports:         []ShapeTelemetryExport{{Name: "honeycomb", Kind: TelemetryExportOTLP, Signals: []string{"logs", "traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
 		},
@@ -270,6 +272,9 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	}
 	if !strayRoots["shape.hosted_frontends"] {
 		t.Fatalf("the full document does not stray at shape.hosted_frontends (strays %v): the fixture no longer exercises it", strays)
+	}
+	if !strayRoots["shape.agent_events"] {
+		t.Fatalf("the full document does not stray at shape.agent_events (strays %v): the fixture no longer exercises it", strays)
 	}
 	if !strayRoots["shape.buckets"] {
 		t.Fatalf("the full document does not stray at shape.buckets (strays %v): the fixture no longer exercises it", strays)
@@ -318,6 +323,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.Changes = nil
 	wantShape.StatusPage = nil
 	wantShape.HostedFrontends = nil
+	wantShape.AgentEvents = nil
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil
 	gateless := *full.Shape.DeliveryPolicy

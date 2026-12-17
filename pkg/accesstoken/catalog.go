@@ -257,6 +257,12 @@ var catalog = []scopeEntry{
 	// cluster). In no bundle, never elevated to on demand, never on a
 	// daemon, and the only scope a cluster identity may be minted.
 	{scope: ScopeMLRemediate, class: ClassStandard, notElevatable: true, neverOnDaemon: true, clusterFederatable: true},
+	// The platform event feed: a developer or an admin follows it (their
+	// Reliant automations' connections are minted with it), as they read
+	// the org's tests. Not in ci: a deploying CI gates on obs:read and
+	// vuln:read, and following every event of the org is not its job.
+	// Elevatable and allowed on a daemon like any standard read.
+	{scope: ScopeEventsRead, class: ClassStandard, bundles: inDeveloperAndUp},
 }
 
 // entryOf returns scope's catalog row.

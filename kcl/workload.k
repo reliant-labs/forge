@@ -773,6 +773,12 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Which platform events about this workload (its alerts, issues,
+    # crash loops ...) may reach Reliant automations; it only narrows (see
+    # forge.AgentEvents). Authoring-only: it renders into the env's
+    # output.agent_events, never into the spec. UNSET = every event about it
+    # is eligible.
+    agent_events?: AgentEvents
 
     # --- v1alpha1.WorkloadSpec ---
     kind: str = "service"

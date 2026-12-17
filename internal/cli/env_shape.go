@@ -481,6 +481,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		ReleaseHealth:       shapeReleaseHealthOf(entities),
 		UptimeChecks:        shapeUptimeChecksOf(entities),
 		StatusPage:          shapeStatusPageOf(entities),
+		AgentEvents:         shapeAgentEventsOf(entities),
 		Identity:            shapeIdentityOf(entities),
 		Identities:          shapeIdentitiesOf(entities),
 		Databases:           shapeDatabasesOf(entities),
@@ -1109,6 +1110,16 @@ func shapeStatusPageOf(e *KCLEntities) *release.ShapeStatusPage {
 		return nil
 	}
 	return e.StatusPage
+}
+
+// shapeAgentEventsOf projects the env's forge.AgentEvents declarations,
+// resolved by the render. Nil when nothing declares one, so the shape encodes
+// as it did before the field.
+func shapeAgentEventsOf(e *KCLEntities) *release.ShapeAgentEvents {
+	if e == nil {
+		return nil
+	}
+	return e.AgentEvents
 }
 
 // shapeIdentityOf projects the env's managed identity. The render already

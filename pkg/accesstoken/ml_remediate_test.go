@@ -16,10 +16,10 @@ func TestMLRemediateScope_ParseAndIsInTheClosedSet(t *testing.T) {
 	if RequiresActingUser(ScopeMLRemediate) || RegistryOnly(ScopeMLRemediate) || IsOAuthClientScope(ScopeMLRemediate) {
 		t.Error("ml:remediate acts as a person, is registry-only or is an OAuth client scope")
 	}
-	// Appended last, so a store's CHECK, which lists the set in this order,
-	// moves no existing member.
-	if AllScopes[len(AllScopes)-1] != ScopeMLRemediate {
-		t.Errorf("ml:remediate is not appended last: %v", AllScopes)
+	// Appended after secret:use, the member before it, so a store's CHECK,
+	// which lists the set in this order, moves no existing member.
+	if i := slices.Index(AllScopes, ScopeMLRemediate); i < 1 || AllScopes[i-1] != ScopeSecretUse {
+		t.Errorf("ml:remediate is not appended after secret:use: %v", AllScopes)
 	}
 }
 

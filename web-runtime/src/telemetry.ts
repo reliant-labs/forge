@@ -297,6 +297,8 @@ import {
   watchFrameStalls,
 } from "./frame-stalls.js";
 import { installFetchContext } from "./interaction-context.js";
+import { RELEASE_CONFIG_KEYS } from "./release.js";
+import { runtimeConfigValue } from "./runtime-config.js";
 import {
   REPLAY_FLUSH_INTERVAL_MS,
   type ReplayStart,
@@ -433,6 +435,14 @@ export interface BrowserTelemetryConfig {
    * source maps. Omit for none.
    */
   frontend?: string;
+  /**
+   * The forge release this page loaded, emitted as the `forge.release`
+   * resource attribute: what joins this page's telemetry to the deploy that
+   * shipped it, beside `service.version` (the bundle's build id). Unset reads
+   * the runtime config's FORGE_RELEASE, which forge renders per deploy; ""
+   * emits none.
+   */
+  release?: string;
   /**
    * Ingest base: a path on this origin (`/_otel`) or, as an escape hatch, an
    * absolute URL. Unset, empty, or `off` disables telemetry — the app runs
@@ -950,7 +960,12 @@ async function start(
     keepQuery = queryParamFilter(config.keepUrlQueryParams);
     hdx.init(
       buildSdkOptions(
-        { ...config, replay },
+        {
+          ...config,
+          replay,
+          release:
+            config.release ?? runtimeConfigValue(RELEASE_CONFIG_KEYS.release),
+        },
         ingest,
         window.location.origin,
         pageClientResourceAttributes(),
@@ -1836,6 +1851,9 @@ export function buildSdkOptions(
   }
   if (config.frontend) {
     resourceAttributes["forge.frontend"] = config.frontend;
+  }
+  if (config.release) {
+    resourceAttributes["forge.release"] = config.release;
   }
   if (config.environment) {
     resourceAttributes["deployment.environment.name"] = config.environment;

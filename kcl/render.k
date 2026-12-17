@@ -5082,7 +5082,7 @@ _frontend_violations = lambda f: Frontend -> [str] {
 _runtime_config_declared = lambda f: Frontend, bundle: Bundle -> {str:str | WorkloadURL} {
     # What forge derives from the frontend's own declarations comes FIRST, so
     # an author's runtime_config entry for the same key always wins.
-    _merged = _telemetry_runtime_config(f, bundle) | _env_scoped_runtime_config(f) | f.runtime_config | _fixtures_runtime_config(f)
+    _merged = _telemetry_runtime_config(f, bundle) | _skew_runtime_config(f, bundle) | _env_scoped_runtime_config(f) | f.runtime_config | _fixtures_runtime_config(f)
     (_merged | {OTEL_ENDPOINT = "off"} | ({OTEL_REPLAY = "false"} if "OTEL_REPLAY" in _merged else {}) \
         | ({ANALYTICS_MODE = "off"} if "ANALYTICS_MODE" in _merged else {})) \
         if _obs_browser_off(bundle) else _merged
@@ -5204,6 +5204,38 @@ _telemetry_runtime_config = lambda f: Frontend, bundle: Bundle -> {str:str} {
         | ({IDENTIFY_USER = "false"} if _t and not _t.identify_user else {}) \
         | ({RPC_FORENSICS = "false"} if _t and not _t.rpc_forensics else {}) \
         | ({ANALYTICS_MODE = _analytics_mode} if _analytics_mode != "identified" and not _obs_browser_off(bundle) else {})
+}
+
+# The runtime config keys of the release handshake's browser half
+# (@reliantlabs/forge-web-runtime release.ts reads them itself, so an app gets
+# the behaviour by upgrading the runtime, not by editing a file it owns).
+# Web frontends only: a React Native app has no runtime config document.
+#
+#   FORGE_RELEASE       Bundle.release: the release this document was
+#                       rendered for, which the tab sends as x-forge-release
+#                       and compares with the service's. Absent when no
+#                       release names the render (dev), and the handshake
+#                       then only reads.
+#   FORGE_RELEASE_SEQ   its sequence, from the `release_seqs` option
+#                       (_release_seqs), when forge knows it.
+#   SKEW_HANDSHAKE      "false" only: skew.handshake = False.
+#   SKEW_RELOAD         skew.reload resolved, only when it is not the
+#                       default "prompt".
+#   SKEW_CHUNK_RELOAD   "false" only: skew.reload_on_chunk_error = False.
+#
+# A hosted frontend publishes them in its StaticSite spec like any other key:
+# the release is the deploy's, which the control plane does not rewrite.
+_skew_runtime_config = lambda f: Frontend, bundle: Bundle -> {str:str} {
+    _s = f.skew
+    _seqs = _release_seqs()
+    _rel = bundle.release
+    _reload = (_s.reload if _s.reload else ("prompt" if _s.handshake else "off")) if _s else "prompt"
+    {} if f.type not in ["nextjs", "vite"] else \
+        ({FORGE_RELEASE = _rel} if _rel else {}) \
+        | ({FORGE_RELEASE_SEQ = str(_seqs[_rel])} if _rel and _rel in _seqs else {}) \
+        | ({SKEW_HANDSHAKE = "false"} if _s and not _s.handshake else {}) \
+        | ({SKEW_RELOAD = _reload} if _s and _s.handshake and _reload != "prompt" else {}) \
+        | ({SKEW_CHUNK_RELOAD = "false"} if _s and not _s.reload_on_chunk_error else {})
 }
 
 # The framework's build/dev variable for the browser ingest path.

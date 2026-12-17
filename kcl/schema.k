@@ -5846,14 +5846,16 @@ schema FrontendSkew:
     changed enum. The handshake below detects it; the tab recovers by
     reloading onto the release the backend runs.
 
-    THE HANDSHAKE. With `handshake` on, the frontend's transport sends its
-    build id (the bundle's service.version) as `x-forge-release` on every
+    THE HANDSHAKE. With `handshake` on, the frontend's transport sends the
+    release its runtime config was rendered for (FORGE_RELEASE, the
+    release the deploy ships) as `x-forge-release` on every same-origin
     Connect call, and the backend answers with its own. A mismatch is
     recorded on the rpc's span and handled by `reload`:
 
-      * "prompt"     — the runtime emits `forge:update-available` and the
-                       scaffolded toast offers "Update available — Reload".
-                       The default: nothing the user typed is lost.
+      * "prompt"     — the runtime emits `forge:update-available` and
+                       RuntimeShell shows an "update available" toast with
+                       a Reload action. The default: nothing the user typed
+                       is lost.
       * "navigation" — reload silently on the next client-side route
                        change. Never mid-form, but unsaved state on the page
                        being left is lost.
@@ -5867,8 +5869,10 @@ schema FrontendSkew:
     code-split chunk the deploy removed and retention no longer serves)
     reloads the page once per release, guarded against reload loops.
 
-    Omitted entirely, a frontend renders exactly as before this schema
-    existed and the runtime applies these defaults. Only for a web frontend
+    The policy reaches the browser through the runtime config
+    (SKEW_HANDSHAKE, SKEW_RELOAD, SKEW_CHUNK_RELOAD; only what differs from
+    the defaults), which @reliantlabs/forge-web-runtime reads itself. Omitted
+    entirely, nothing is rendered and the runtime applies these defaults. Only for a web frontend
     (nextjs, vite): a `rn` app has no page to reload.
 
     Asset retention, the other half of skew protection, is the RUNTIME's:

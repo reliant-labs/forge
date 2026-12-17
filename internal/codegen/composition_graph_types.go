@@ -95,13 +95,13 @@ var (
 // relaying. A second generate was a no-op. The next go list rebuilds a
 // missing entry, so the load is retried, and the last attempt's failure is
 // returned for the caller to refuse.
-func loadGraphPackages(cfg *packages.Config, patterns ...string) ([]*packages.Package, error, graphLoadFailure) {
+func loadGraphPackages(cfg *packages.Config, patterns ...string) ([]*packages.Package, graphLoadFailure, error) {
 	wait := graphLoadBackoff
 	for attempt := 1; ; attempt++ {
 		pkgs, err := packages.Load(cfg, patterns...)
 		failed := graphLoadFailure{fetch: moduleFetchError(pkgs), export: exportDataError(pkgs)}
 		if failed.none() || attempt >= graphLoadAttempts {
-			return pkgs, err, failed
+			return pkgs, failed, err
 		}
 		time.Sleep(wait)
 		wait *= 2
@@ -195,7 +195,7 @@ func loadGraphUniverse(projectDir string, comps []BuildComponent) *graphUniverse
 		Dir: absProject,
 		Env: goexec.Env(),
 	}
-	pkgs, err, failed := loadGraphPackages(cfg, patterns...)
+	pkgs, failed, err := loadGraphPackages(cfg, patterns...)
 	u.fetchErr, u.exportErr = failed.fetch, failed.export
 	if err != nil || len(pkgs) == 0 {
 		return u

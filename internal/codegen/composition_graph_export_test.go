@@ -122,7 +122,7 @@ func lossyGo(t *testing.T, fails int) {
 	}
 	build := exec.Command(real, "build", "-o", filepath.Join(bin, "go"), ".")
 	build.Dir = src
-	build.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local")
+	build.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the fake go: %v\n%s", err, out)
 	}
@@ -135,7 +135,6 @@ func lossyGo(t *testing.T, fails int) {
 	t.Setenv("FAKEGO_LOSE", "example.com/p/internal/relay")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOTOOLCHAIN", "local")
 }
 

@@ -20,7 +20,10 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-var golangciChangedScript = filepath.Join("..", "..", "scripts", "ci-golangci-changed.sh")
+var (
+	golangciChangedScript = filepath.Join("..", "..", "scripts", "ci-golangci-changed.sh")
+	golangciTagPasses     = filepath.Join("..", "..", "scripts", "golangci-tag-passes.sh")
+)
 
 // TestGolangciJobGatesTheMergeTier holds the merge tier's `golangci` job
 // (owner, 2026-11-08; #1947) to what makes it a gate rather than a report: it
@@ -91,10 +94,13 @@ func TestGolangciJobGatesTheMergeTier(t *testing.T) {
 // TestGolangciChangedPlan runs the script's --plan over a throwaway module:
 // a changed package is linted under the root config and one under pkg/ under
 // pkg/.golangci.yml; a deleted directory, testdata, a nested module, a
-// directory the go tool ignores and a build-tag-only directory are not; the
-// lint (a fake golangci-lint) gets the base and --whole-files, fails on a
-// finding in either pass and runs both; a failing go list fails the gate; and
-// a diff with no Go package is a no-op that never looks for golangci-lint.
+// directory the go tool ignores and a build-tag-only directory are not by
+// the untagged runs; a changed directory holding build-tagged files is linted
+// again under its tags (scripts/golangci-tag-passes.sh), from the root or
+// pkg/, and an unchanged one is not; the lint (a fake golangci-lint) gets the
+// base and --whole-files, fails on a finding in any pass and runs them all; a
+// failing go list fails the gate; and a diff with no Go package is a no-op
+// that never looks for golangci-lint.
 func TestGolangciChangedPlan(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-golangci-changed.sh with real git and go list over a throwaway module; runs in task test")
@@ -105,6 +111,10 @@ func TestGolangciChangedPlan(t *testing.T) {
 		}
 	}
 	script, err := os.ReadFile(golangciChangedScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	passes, err := os.ReadFile(golangciTagPasses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +148,10 @@ func TestGolangciChangedPlan(t *testing.T) {
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.22\n")
 	write("ci-golangci-changed.sh", string(script))
+	write("scripts/golangci-tag-passes.sh", string(passes))
+	if err := os.Chmod(filepath.Join(dir, "scripts", "golangci-tag-passes.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	// The pin the script reads: a golangci-lint at it is used from PATH.
 	write(".github/actions/install-release-tool/action.yml", readText(t, filepath.Join(installReleaseToolDir, "action.yml")))
 	write("gone/gone.go", "package gone\n")
@@ -147,6 +161,7 @@ func TestGolangciChangedPlan(t *testing.T) {
 	write("internal/x/testdata/fixture/f.go", "package fixture\n")
 	write("nested/go.mod", "module example.com/nested\n\ngo 1.22\n")
 	write("nested/n.go", "package nested\n")
+	write("old/o_test.go", "//go:build e2e\n\npackage old\n")
 	sh("git", "init", "-q", "-b", "main")
 	sh("git", "add", "-A")
 	sh("git", "commit", "-qm", "base")
@@ -160,6 +175,8 @@ func TestGolangciChangedPlan(t *testing.T) {
 	write("nested/n.go", "package nested\n\nfunc F() {}\n")
 	write("_ignored/x.go", "package x\n")
 	write("tagged/t.go", "//go:build e2e\n\npackage tagged\n")
+	write("pkg/lib/lib_integration_test.go", "//go:build integration\n\npackage lib\n")
+	write("nested/n_test.go", "//go:build e2e\n\npackage nested\n")
 	write("README.md", "docs\n")
 	sh("git", "add", "-A")
 	sh("git", "commit", "-qm", "change")
@@ -171,17 +188,17 @@ func TestGolangciChangedPlan(t *testing.T) {
 			got = append(got, strings.TrimSpace(l))
 		}
 	}
-	if want := []string{"./kept", "pkg/lib"}; !slices.Equal(got, want) {
+	if want := []string{"./kept", "pkg/lib", "./tagged (--build-tags=e2e)", "pkg/lib (--build-tags=integration)"}; !slices.Equal(got, want) {
 		t.Errorf("planned %q, want %q:\n%s", got, want, out)
 	}
-	if !strings.Contains(out, "1 package(s) under .golangci.yml, 1 under pkg/.golangci.yml") {
+	if !strings.Contains(out, "1 package(s) under .golangci.yml, 1 under pkg/.golangci.yml\nci-golangci-changed: and 2 build-tagged pass(es)") {
 		t.Errorf("plan does not split the configs:\n%s", out)
 	}
 
 	// The lint itself, with a fake golangci-lint that records each run's
-	// directory and arguments and fails the pass FAKE_FAIL names: a clean lint
-	// passes, a finding in either pass fails the gate, and a root failure
-	// still runs the pkg/ pass.
+	// directory and arguments and fails the passes FAKE_FAIL names: a clean
+	// lint passes, a finding in any pass fails the gate, and a failure still
+	// runs every pass after it.
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
 	fake := "#!/bin/sh\n" +
@@ -194,7 +211,9 @@ func TestGolangciChangedPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls := "root run --new-from-rev=" + base + " --whole-files ./kept\n" +
-		"pkg run --new-from-rev=" + base + " --whole-files ./lib\n"
+		"pkg run --new-from-rev=" + base + " --whole-files ./lib\n" +
+		"root run --build-tags=e2e --new-from-rev=" + base + " --whole-files ./tagged\n" +
+		"pkg run --build-tags=integration --new-from-rev=" + base + " --whole-files ./lib\n"
 	for _, fail := range []string{"", "root", "pkg"} {
 		_ = os.Remove(calls)
 		out, err := run([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "FAKE_FAIL=" + fail},
@@ -228,5 +247,68 @@ func TestGolangciChangedPlan(t *testing.T) {
 	out, err = run([]string{"PATH=" + filepath.Dir(git) + ":/usr/bin:/bin"}, "bash", "ci-golangci-changed.sh", "HEAD^1")
 	if err != nil || !strings.Contains(out, "nothing to lint") {
 		t.Errorf("a docs-only diff: err=%v, want a clean no-op:\n%s", err, out)
+	}
+}
+
+// TestGolangciTagPasses runs scripts/golangci-tag-passes.sh over a throwaway
+// repo: a project tag gets a pass, under every tag it shares a //go:build line
+// with (a && b, b && c: one pass under a,b,c); a toolchain tag, a negated tag
+// or group, and a //go:build line below the package clause (a raw string) get
+// none; testdata, ignored directories and nested modules are skipped; and a
+// package under pkg/ is linted from pkg/.
+func TestGolangciTagPasses(t *testing.T) {
+	for _, tool := range []string{"bash", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatalf("%s not on PATH", tool)
+		}
+	}
+	script, err := os.ReadFile(golangciTagPasses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for rel, body := range map[string]string{
+		"go.mod":                 "module m\n",
+		"golangci-tag-passes.sh": string(script),
+		"root.go":                "//go:build e2e && linux && go1.22\n\npackage root\n",
+		"a/a_test.go":            "// Copyright.\n\n//go:build a && b\n\npackage a\n",
+		"b/b.go":                 "//go:build b && c\npackage b\n",
+		"neg/n.go":               "//go:build !(e2e || linux) && !integration\n\npackage neg\n",
+		"neg/raw.go":             "package neg\n\nconst s = `\n//go:build zzz\n`\n",
+		"pkg/lib/l.go":           "//go:build integration\n\npackage lib\n",
+		"pkg/lib/x/x.go":         "//go:build e2e\n\npackage x\n",
+		"plat/p.go":              "//go:build linux || darwin\n\npackage plat\n",
+		"x/testdata/f/f.go":      "//go:build zzz\n\npackage f\n",
+		"_ignored/i.go":          "//go:build zzz\n\npackage i\n",
+		"nested/go.mod":          "module n\n",
+		"nested/n.go":            "//go:build zzz\n\npackage n\n",
+	} {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	cmd := exec.Command("bash", "golangci-tag-passes.sh")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("golangci-tag-passes.sh: %v\n%s", err, out)
+	}
+	want := ". a,b,c ./a ./b\n" +
+		". e2e .\n" +
+		"pkg e2e ./lib/x\n" +
+		"pkg integration ./lib\n"
+	if string(out) != want {
+		t.Errorf("passes:\n%s\nwant:\n%s", out, want)
 	}
 }

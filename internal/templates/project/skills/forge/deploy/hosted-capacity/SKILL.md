@@ -1,6 +1,11 @@
 ---
 name: hosted-capacity
 description: The hosted capacity pre-flight and QUEUED deploys — what `forge env deploy` and `forge env build --push` check with the control plane before building, which answers queue the deploy (exit 7, waiting on billing) and which refuse it, and the Unimplemented fallback.
+keywords:
+  - billing
+  - billing hold
+  - deploy queued
+  - exit 7
 ---
 
 # Hosted capacity pre-flight, and queued deploys

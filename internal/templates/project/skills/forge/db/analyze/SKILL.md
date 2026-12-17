@@ -1,6 +1,11 @@
 ---
 name: analyze
 description: Measure what a migration does on a real postgres with forge db analyze — the locks it takes, the tables it rewrites or scans, how long it runs — on a disposable copy of the target, and check the queries your tests run (FORGE_QUERY_CAPTURE_DIR + forge db analyze queries) for filters, joins and ORDER BY … LIMIT no index serves; scratch vs dsn (anonymized snapshot) targets, preparing a snapshot (the forge.analyze_target marker, CREATEDB, no connections during the copy), database.analyze config, the db-analyze-* rules, the forge.db-analyze/v1 JSON document and exit codes.
+keywords:
+  - migration locks
+  - zero downtime migration
+  - lock analysis
+  - table rewrite
 ---
 
 # Measuring migrations: `forge db analyze`

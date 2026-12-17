@@ -1,6 +1,12 @@
 ---
 name: auth
 description: Authentication — managed identity as the default (forge.ManagedIdentity fills the validator's issuer, audience and the login broker's credentials; bring-your-own issuer is the escape hatch), the owned SetupAuth validator (JWT default with OIDC discovery, Clerk/Firebase variants), the fail-closed interceptor, mixed public/authenticated APIs via auth_required, and how to tell from source whether a server authenticates. Sub-skills: authorization, dev-loop, frontend, sessions, handoff, account, shared-issuer, external-provider, import-users, api-keys, chain, no-sign-in.
+keywords:
+  - authentication
+  - login
+  - sign in
+  - sso
+  - user accounts
 ---
 
 # Authentication

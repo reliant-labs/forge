@@ -1,6 +1,9 @@
 ---
 name: observability/dashboards
 description: Process/role dashboards derived from deployed executable and composition commands, metric-backed overview, the built-in Product overview, Users, Product and Acquisition dashboards and the Overview's Traffic and Users sections (pkg/obsbuiltin), renderer-neutral sections and targeted filters, safe retirement and overrides, and HyperDX delivery.
+keywords:
+  - dashboards
+  - grafana
 ---
 
 # Observability: generated dashboards
@@ -136,13 +139,15 @@ equivalent, so HyperDX skips them too:
 | `browse` | `browse: {database, table, columns?, filters?, sort?, size?}`; nothing else | a saved data-browser view of one table |
 | `release_health` | nothing (no `signal`) | the release scorecard: each environment's running release against the one it replaced, judged by release health (`forge obs check`'s rule and thresholds): the verdict, the findings, error rate, p95 and throughput before and after, new and regressed issues |
 | `promotions` | `limit` (1 to 200, default 50); no `signal` | every promotion and rollback of the environments in scope over the range, newest first: release, commit, who promoted it, when |
-| `delivery` | nothing (no `signal`) | the four DORA figures over the range from the release ledger: deployment frequency, lead time, change failure rate, time to restore |
+| `delivery` | nothing (no `signal`) | the four DORA figures over the range from the release ledger: deployment frequency, lead time, change failure rate, time to restore; the CLI reads the same figures with `forge obs dora <env>` (`observability/dora`) |
 | `link` on `table` / `bar` / `postgres` | `{database, table, column, fromField}` or `{database, table, row: true, fromFields}` | each row opens the data browser |
 | `formula` on `line` / `number` | `"A / B * 100"`: series by position (A, B, ... J), numbers, `+ - * /`, parentheses | that one expression instead of the series; `x / 0` is 0, as in `ratio` |
 
 The last three are the **delivery kinds**: drawn from the control plane's
 release ledger and release-health verdict (`GetReleaseHealth`, `ListReleases`,
-`GetDoraMetrics`), not from telemetry, so they carry no query. They read the
+`GetDoraMetrics`), not from telemetry, so they carry no SQL; `forge obs query
+--panel` runs a `delivery` panel as `forge obs dora` does (`observability/dora`),
+and names `obs changes` and `obs check` for the other two. They read the
 environments the viewer selected (every environment of the project when none
 is) and, for `promotions` and `delivery`, the range; a service selection does
 not narrow them. A control plane pinned to a forge older than the one that
@@ -227,7 +232,7 @@ The file checks cannot know what your telemetry holds. `forge obs dashboards che
 
 The _Workloads_ dashboard (CPU/memory against requests and limits, restarts and exit reason, image versions, Kubernetes events) and the _Releases_ dashboard are generated for every project. They read node-derived and release data that a local `forge env up` does not have, so they ship in the spec and the bundle and are not written to `deploy/observability/dashboards/`.
 
-The _Releases_ dashboard (id `releases`) is what a team opens after shipping, over the last 7 days by default. _Latest release_: a `release_health` panel, each environment's running release judged against the one before it, with the same verdict a release's Health tab and `forge obs check` give (good, regressed, or not enough data). _Delivery_: the DORA figures (`delivery`) and the promotion timeline across environments, rollbacks included (`promotions`). _Adoption_: the share of backend requests and of browser sessions each `service.version` served, per bucket, so a rollout reads as one band replacing another. _Health by release_: error rate, p95 and requests by version (with deploy markers), new issues by the release that first raised them (at least `new_issue_min_events`, 3 by default, first seen in the 30 days before the end of the range; a browser issue is its symbolicated stack's fingerprint, so one error across two builds is one issue), a side-by-side table of every backend version, and crash-free browser sessions by frontend version (sessions with no uncaught exception, unhandled rejection or recorded exception). Its sql panels count what release health counts: tail-sampling-weighted server spans, errors that are not cancellations, latency without streaming RPCs (`obsquery.SpanSampleWeightSQL`, `SpanErrorSQL`, `SpanServerSQL`, `SpanStreamSQL`, for your own statements too). The dashboard is the cross-release trend; one release's full scorecard is its Health tab in the console.
+The _Releases_ dashboard (id `releases`) is what a team opens after shipping, over the last 7 days by default. _Latest release_: a `release_health` panel, each environment's running release judged against the one before it, with the same verdict a release's Health tab and `forge obs check` give (good, regressed, or not enough data). _Delivery_: the DORA figures (`delivery`; from the CLI, `forge obs dora <env>`, `observability/dora`) and the promotion timeline across environments, rollbacks included (`promotions`). _Adoption_: the share of backend requests and of browser sessions each `service.version` served, per bucket, so a rollout reads as one band replacing another. _Health by release_: error rate, p95 and requests by version (with deploy markers), new issues by the release that first raised them (at least `new_issue_min_events`, 3 by default, first seen in the 30 days before the end of the range; a browser issue is its symbolicated stack's fingerprint, so one error across two builds is one issue), a side-by-side table of every backend version, and crash-free browser sessions by frontend version (sessions with no uncaught exception, unhandled rejection or recorded exception). Its sql panels count what release health counts: tail-sampling-weighted server spans, errors that are not cancellations, latency without streaming RPCs (`obsquery.SpanSampleWeightSQL`, `SpanErrorSQL`, `SpanServerSQL`, `SpanStreamSQL`, for your own statements too). The dashboard is the cross-release trend; one release's full scorecard is its Health tab in the console.
 
 So are the built-in product dashboards, _Product overview_, _Users_, _Product_ and _Acquisition_ (ids `product-overview`, `users`, `product`, `acquisition`; bundle files `<project>-users_gen.json` …), all `sql` panels over `product_events`, which the local ClickStack has no table for, and the Overview's _Traffic_ and _Users_ sections, which HyperDX leaves out (the existing overview panels form its first section, _Health_). The Overview page's cards, _Traffic_ (`traffic`) and _Uptime_ (`uptime`), which the console reads by stable panel id (`obsbuiltin.Cards`), are not generated: a bundle carries them only to a control plane that advertises `serves-dashboard-filter-params`. _Product_ declares `replaces: ["usage"]`: it supersedes the generated _Product usage_ dashboard of earlier forge releases, whose stars and copies move to it. What each panel counts and how to extend (`forge.Analytics`), override (`<project>-users.json`) or drop them (`dashboards = False`): `observability/product-analytics`. Where the events come from: `observability/product-events`.
 

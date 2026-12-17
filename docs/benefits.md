@@ -706,6 +706,7 @@ _Enforced · Reliant Cloud_
 - source [`kcl/tiers/tiers_gen.k`](../kcl/tiers/tiers_gen.k)
 - command `forge db backups`
 - command `forge db restore`
+- skill `db/backups` (`forge skill load db/backups`)
 
 <a id="schema-behavior-from-columns"></a>
 
@@ -954,6 +955,9 @@ _Recorded · Forge, on any infrastructure_
 - source [`internal/templates/ci/github/ci.yml.tmpl`](../internal/templates/ci/github/ci.yml.tmpl)
 - skill `testing` (`forge skill load testing`)
 - skill `ci` (`forge skill load ci`)
+- skill `testing/code-coverage` (`forge skill load testing/code-coverage`)
+- skill `testing/flakes` (`forge skill load testing/flakes`)
+- skill `ci/test-report` (`forge skill load ci/test-report`)
 
 <a id="slow-test-enforcement"></a>
 
@@ -2582,6 +2586,7 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/middleware/webhook.go`](../pkg/middleware/webhook.go)
 - source [`pkg/middleware/redact.go`](../pkg/middleware/redact.go)
 - source [`pkg/middleware/audit.go`](../pkg/middleware/audit.go)
+- skill `api/rate-limit` (`forge skill load api/rate-limit`)
 
 <a id="ssrf-guard"></a>
 
@@ -4241,6 +4246,23 @@ _Enforced · Reliant Cloud_
 - source [`internal/obsdash/alerts.go`](../internal/obsdash/alerts.go)
 - skill `observability/uptime` (`forge skill load observability/uptime`)
 
+<a id="uptime-results"></a>
+
+### Uptime check results from the CLI
+
+`forge obs uptime` prints each uptime check's availability, failed probes, p50 and p95 probe time, newest probe, state and incidents over a range, with every check the env declares listed even before its first probe.
+
+_Enforced · Reliant Cloud_
+
+**Why:** The Uptime dashboard and this command run the same statements over the prober's gauges, so an agent triaging an UptimeCheckFailing alert reads the outage the console shows without writing SQL.
+
+**Evidence:**
+
+- command `forge obs uptime`
+- source [`pkg/obsquery/uptime_read.go`](../pkg/obsquery/uptime_read.go)
+- source [`internal/obsbackend/uptime_clickhouse_test.go`](../internal/obsbackend/uptime_clickhouse_test.go)
+- skill `observability/uptime` (`forge skill load observability/uptime`)
+
 <a id="generated-dashboards"></a>
 
 ### Dashboards derived from code
@@ -4289,13 +4311,14 @@ _Enforced · Reliant Cloud_
 
 **Use:** Declare a change's default and variants in changes.yaml, then choose who gets it: everyone (remote config), a gradual rollout to a stable percentage, or compare versions (an A/B test measured against your own product events). The same user, account, or visitor keeps the same outcome, and ramping up only adds people. The Experiments screen and Reliant agents use the same permissions and audit trail; apps still implement both behaviors.
 
-**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
+**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen, and `forge obs experiments` prints the same readout with a decision hint. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
 
 **Evidence:**
 
 - library [`pkg/changes`](../pkg/changes)
 - library [`pkg/changes/openfeature`](../pkg/changes/openfeature)
 - library [`pkg/experimentstats`](../pkg/experimentstats)
+- command `forge obs experiments`
 - library [`pkg/observe`](../pkg/observe)
 - source [`web-runtime/src/track.ts`](../web-runtime/src/track.ts)
 - source [`web-runtime/src/changes-store.ts`](../web-runtime/src/changes-store.ts)
@@ -4583,10 +4606,17 @@ Change-failure rate and time to restore are computed from the release ledger and
 
 _Recorded · Reliant Cloud_
 
+**Use:** `forge obs dora prod` prints deployment frequency, lead time, change failure rate and time to restore, each with its definition; `--by week` adds the trend.
+
+**Why:** The CLI and the Releases dashboard's Delivery panel make the same control-plane read, so the two never disagree.
+
 **Evidence:**
 
 - `internal/dora` in the control-plane repo
 - `internal/handlers/delivery_insights` in the control-plane repo
+- command `forge obs dora`
+- source [`internal/obsbackend/dora.go`](../internal/obsbackend/dora.go)
+- skill `observability/dora` (`forge skill load observability/dora`)
 
 ---
 

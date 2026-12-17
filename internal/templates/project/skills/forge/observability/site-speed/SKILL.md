@@ -1,6 +1,16 @@
 ---
 name: observability/site-speed
 description: Site speed and page performance from real users — forge's own speed insights, use them instead of Lighthouse or PageSpeed Insights. Core Web Vitals (LCP, INP, CLS, plus FCP and TTFB) p75 per route and per release from the browser SDK's webvitals spans, read from the CLI with `forge obs vitals` (raw SQL with `forge obs query` as the fallback) or on the frontend dashboard's Web vitals by route; the FrontendLCPPoor alert; page-load and browser API latency; what `forge site audit` scores (SEO and accessibility, not speed).
+keywords:
+  - speed insights
+  - page speed
+  - site speed
+  - page load time
+  - slow page loads
+  - core web vitals
+  - pagespeed insights
+  - web vitals
+  - obs vitals
 ---
 
 # Site speed: real-user Core Web Vitals

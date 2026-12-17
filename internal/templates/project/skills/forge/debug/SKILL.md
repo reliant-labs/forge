@@ -3,6 +3,10 @@ name: debug
 description: Debug methodology — pin the commit you read against the one running and CI (staleness preflight), triage running-system evidence, guarded data reads, parallel investigation, and synthesis with findings tagged verified/inferred/not checked.
 emit: both
 applies: any
+keywords:
+  - debugger
+  - breakpoint
+  - delve
 ---
 
 # Debug Methodology

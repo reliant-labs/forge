@@ -143,6 +143,12 @@ type SkillMeta struct {
 	// Honored for forge-shipped skills only; a project or user skill is
 	// renamed by its own author.
 	Aliases []string
+	// Keywords are the frontmatter `keywords:` list: the phrases a reader
+	// types when they want this skill but its path and description do not
+	// say them (a third-party product it replaces, a synonym, a question).
+	// `skill search` scores a query word found in one like a word of the
+	// path. Listing-only metadata; the body never depends on it.
+	Keywords []string
 	// AliasOf is set on the listing entry an alias gets: the path of the
 	// skill it now loads (with a deprecation note after the frontmatter).
 	// Empty for a real skill.
@@ -319,12 +325,51 @@ func ResolveSkillContentAt(projectRoot, skillPath string) ([]byte, SkillScope, e
 // generated its project.
 //
 // A "forge/" prefix is accepted, matching `skill load`.
+//
+// The frontmatter's `keywords:` list is dropped: it is the search index's
+// input (SkillMeta.Keywords, `keywords` in the --json listings), not reading
+// material, and a reader's context and the delivery budget are better spent
+// on the body.
 func RenderSkillContentAt(projectRoot, skillPath string, audience SkillAudience, cliName string) ([]byte, error) {
 	content, _, err := ResolveSkillContentAt(projectRoot, strings.TrimPrefix(skillPath, "forge/"))
 	if err != nil {
 		return nil, err
 	}
-	return RewriteForgeCommands(RenderSkillForAudience(content, audience), cliName), nil
+	return RewriteForgeCommands(RenderSkillForAudience(dropFrontmatterKeywords(content), audience), cliName), nil
+}
+
+// dropFrontmatterKeywords removes the `keywords:` key and its list (indented
+// or indentless), including intervening blank lines and comments, from a body's
+// leading frontmatter. The remaining fields and body are unchanged.
+func dropFrontmatterKeywords(body []byte) []byte {
+	if !bytes.HasPrefix(body, []byte("---\n")) {
+		return body
+	}
+	end := bytes.Index(body[4:], []byte("\n---"))
+	if end < 0 {
+		return body
+	}
+	end += 4 + 1 // through the newline before the closing ---
+	lines := bytes.SplitAfter(body[4:end], []byte("\n"))
+	kept := make([][]byte, 0, len(lines))
+	inKeywords := false
+	for _, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if inKeywords && (len(trimmed) == 0 || bytes.HasPrefix(trimmed, []byte("#")) ||
+			bytes.HasPrefix(line, []byte(" ")) || bytes.HasPrefix(line, []byte("\t")) ||
+			bytes.HasPrefix(line, []byte("- ")) || bytes.HasPrefix(line, []byte("-\t")) || bytes.Equal(trimmed, []byte("-"))) {
+			continue
+		}
+		inKeywords = bytes.HasPrefix(line, []byte("keywords:"))
+		if !inKeywords {
+			kept = append(kept, line)
+		}
+	}
+	if len(kept) == len(lines) {
+		return body
+	}
+	out := append([]byte("---\n"), bytes.Join(kept, nil)...)
+	return append(out, body[end:]...)
 }
 
 // RewriteForgeCommands rewrites bare `forge ` command references to cliName —
@@ -882,12 +927,19 @@ func ParseFrontmatter(content []byte) SkillMeta {
 		Version     string   `yaml:"version"`
 		Applies     string   `yaml:"applies"`
 		Aliases     []string `yaml:"aliases"`
+		Keywords    []string `yaml:"keywords"`
 	}
 	if err := yaml.Unmarshal([]byte(block), &fm); err == nil {
 		var aliases []string
 		for _, a := range fm.Aliases {
 			if a = strings.TrimSpace(a); a != "" {
 				aliases = append(aliases, a)
+			}
+		}
+		var keywords []string
+		for _, k := range fm.Keywords {
+			if k = strings.TrimSpace(k); k != "" {
+				keywords = append(keywords, k)
 			}
 		}
 		return SkillMeta{
@@ -898,15 +950,33 @@ func ParseFrontmatter(content []byte) SkillMeta {
 			Version:     strings.TrimSpace(fm.Version),
 			Applies:     SkillApplies(strings.TrimSpace(fm.Applies)),
 			Aliases:     aliases,
+			Keywords:    keywords,
 		}
 	}
 
-	var meta SkillMeta
+	// The splitter reads the two list fields too, as block lists ("  - x"
+	// under the key): a description with an unquoted ": " makes the whole
+	// block invalid YAML, and the skill must not lose its keywords for it.
+	var (
+		meta SkillMeta
+		list *[]string
+	)
 	for _, line := range strings.Split(block, "\n") {
+		if item, ok := strings.CutPrefix(strings.TrimSpace(line), "- "); ok && list != nil && strings.HasPrefix(line, " ") {
+			if item = strings.Trim(strings.TrimSpace(item), `"'`); item != "" {
+				*list = append(*list, item)
+			}
+			continue
+		}
+		list = nil
 		if k, v, ok := strings.Cut(line, ":"); ok {
 			k = strings.TrimSpace(k)
 			v = strings.TrimSpace(v)
 			switch k {
+			case "keywords":
+				list = &meta.Keywords
+			case "aliases":
+				list = &meta.Aliases
 			case "name":
 				meta.Name = v
 			case "description":

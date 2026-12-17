@@ -1,6 +1,10 @@
 ---
 name: query
 description: Read an environment's app data with forge db query <env> — one read-only statement, the transports (direct, port-forward, control plane, bring-your-own `--addr`), the env's data_access policy (open, audited, deny), the forge_ro role that cannot read forge:secret columns, the JSON document and exit codes.
+keywords:
+  - query production database
+  - read prod data
+  - prod sql
 ---
 
 # Reading an env's data: `forge db query`

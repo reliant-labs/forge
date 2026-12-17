@@ -1,0 +1,97 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/463b77fc7c16-916844/lanes/forge-gate.qDPbps/e2e.log
+=== FAIL go TestE2ERaySkillTemplateRunsAQueuedRayJob (e2e.log)
+--- FAIL: TestE2ERaySkillTemplateRunsAQueuedRayJob (261.50s)
+    ml_kuberay_k3d_e2e_test.go:100: a k3d cluster did not come up with a reachable API server (signal: killed)
+    ml_kuberay_k3d_e2e_test.go:63: cleanup: k3d cluster delete fray-110393016: err=<nil>
+        INFO[0000] Deleting cluster 'fray-110393016'            
+        INFO[0045] Deleting cluster network 'k3d-fray-110393016' 
+        INFO[0045] Deleting 1 attached volumes...               
+        INFO[0045] Removing cluster details from default kubeconfig... 
+        INFO[0045] Removing standalone kubeconfig file (if there is one)... 
+        INFO[0045] Successfully deleted cluster fray-110393016! 
+  postgres: postgres serving on :45333 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :37659 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :37659 (pid 3326952)
+### /home/workspace/.cache/main-gate/forge/logs/463b77fc7c16-916844/lanes/forge-gate.qDPbps/e2e.log: its last bytes
+--- FAIL: TestE2ERaySkillTemplateRunsAQueuedRayJob (261.50s)
+    ml_kuberay_k3d_e2e_test.go:100: a k3d cluster did not come up with a reachable API server (signal: killed)
+    ml_kuberay_k3d_e2e_test.go:63: cleanup: k3d cluster delete fray-110393016: err=<nil>
+        [36mINFO[0m[0000] Deleting cluster 'fray-110393016'            
+        [36mINFO[0m[0045] Deleting cluster network 'k3d-fray-110393016' 
+        [36mINFO[0m[0045] Deleting 1 attached volumes...               
+        [36mINFO[0m[0045] Removing cluster details from default kubeconfig... 
+        [36mINFO[0m[0045] Removing standalone kubeconfig file (if there is one)... 
+        [36mINFO[0m[0045] Successfully deleted cluster fray-110393016! 
+  postgres: postgres serving on :45333 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :37659 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :37659 (pid 3326952)
+npmoverlay: packed @reliantlabs/forge-web-runtime@0.14.6 from /home/workspace/.cache/main-gate/forge/src/web-runtime (950910 bytes, 34.784s)
+2026/12/17 07:06:11 WARN the issuer returned no refresh token, so sessions end when their access token expires; request the offline_access scope (oidc_scopes) to keep people signed in
+  postgres: postgres serving on :33023 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :37225 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :37225 (pid 3700745)
+2026/12/17 07:07:37 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=14846aa1-bb96-4dc3-98e1-43f22225cd78 app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/17 07:07:43 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=14846aa1-bb96-4dc3-98e1-43f22225cd78 app.client=backend product.kind=credential product.method=password product.provider=forge
+  postgres: postgres serving on :36565 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :38997 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :38997 (pid 3743082)
+  postgres: postgres serving on :46639 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :41971 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :41971 (pid 3782888)
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-2847026991
+cli: kept fixture tree /tmp/npmoverlay-16546784
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1475018409
+cli: kept fixture tree /tmp/forge-runtime-fixture-1231244245
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1305116596
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1558918704
+cli: kept fixture tree /tmp/forge-e2e-shared-project-96891426
+FAIL	github.com/reliant-labs/forge/internal/cli	3765.691s
+FAIL
+forge test capture: lane e2e: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/463b77fc7c16-916844/lanes/forge-gate.qDPbps/runs/e2e/e2e)
+

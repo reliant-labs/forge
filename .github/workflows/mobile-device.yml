@@ -61,7 +61,6 @@ on:
     - cron: "47 8 * * *"
   workflow_dispatch:
   pull_request:
-    branches: [main]
     paths:
       - "internal/templates/frontend/react-native/**"
       - "pkg/devidp/**"
@@ -94,10 +93,10 @@ jobs:
   ios:
     name: iOS simulator
     runs-on: macos-latest
-    # A cold run is ~35 minutes (Pods, the Xcode build, Zitadel's first boot);
-    # a warm one ~15. Without a bound a hung simulator holds a macOS runner for
-    # GitHub's 6-hour default.
-    timeout-minutes: 60
+    # A cold run is ~55 minutes on this 3-core runner (the Xcode build alone is
+    # ~35); a warm one far less. Without a bound a hung simulator holds a macOS
+    # runner for GitHub's 6-hour default.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -140,6 +139,15 @@ jobs:
           path: ${{ runner.temp }}/metro-cache
           key: metro-${{ runner.os }}-${{ hashFiles('internal/templates/frontend/react-native/package.json.tmpl') }}
           restore-keys: metro-${{ runner.os }}-
+
+      # The Debug build of React Native is ~35 minutes cold. The project lives at
+      # the same path every run, so DerivedData is reusable.
+      - name: Cache Xcode's DerivedData
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: derived-data-${{ runner.os }}-${{ hashFiles('internal/templates/frontend/react-native/package.json.tmpl') }}
+          restore-keys: derived-data-${{ runner.os }}-
 
       - name: Cache CocoaPods
         uses: actions/cache@v6
@@ -205,7 +213,7 @@ jobs:
   android:
     name: Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -295,6 +303,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          cores: 3
           ram-size: 4096M
           heap-size: 1024M
           disk-size: 8G

@@ -110,6 +110,56 @@ echo "app id: $app_id"
 mobile="$proj/frontends/mobile"
 maestro_args=(test -e "APP_ID=$app_id" -e "EMAIL=$email" -e "PASSWORD=$password")
 
+# A runner is slower and busier than a laptop. The first request for the JS
+# bundle makes Metro transform everything (~30s on a 2-core runner), which on an
+# emulator starves the launcher into an ANR, and the IdP's first authorize
+# request can outlast the broker's 15s timeout. Do both once, here, before any
+# flow's clock starts. Neither is fatal: a flow reports what actually broke.
+warm_metro() {
+  local plat="$1" url
+  url="$(curl -fsS --max-time 120 -H "expo-platform: $plat" "http://127.0.0.1:$metro_port/" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["launchAsset"]["url"])')" || { echo "warm-up: no manifest from Metro"; return 0; }
+  echo "warm-up: bundling for $plat"
+  curl -fsS --max-time 900 -o /dev/null -w 'warm-up: bundle %{http_code} in %{time_total}s\n' "$url" || echo "warm-up: bundle request failed"
+}
+
+warm_idp() {
+  python3 - "$proj/secrets/dev.yaml" <<'PY' || true
+import re, sys, time, urllib.parse, urllib.request, urllib.error
+
+env = {}
+for line in open(sys.argv[1]):
+    m = re.match(r'^([A-Z_]+):\s*"?([^"\n]*)"?\s*$', line)
+    if m:
+        env[m.group(1)] = m.group(2)
+base, cid, redirect = env.get("IDP_BASE"), env.get("OIDC_CLIENT_ID"), env.get("OIDC_REDIRECT_URI")
+if not (base and cid and redirect):
+    print("warm-up: no IdP settings in secrets/dev.yaml")
+    sys.exit(0)
+q = urllib.parse.urlencode({"client_id": cid, "response_type": "code", "redirect_uri": redirect, "scope": "openid",
+                            "code_challenge": "warmwarmwarmwarmwarmwarmwarmwarmwarmwarmwar", "code_challenge_method": "S256", "state": "warm"})
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+opener = urllib.request.build_opener(NoRedirect)
+for attempt in range(1, 13):
+    t = time.time()
+    try:
+        code = opener.open(base + "/oauth/v2/authorize?" + q, timeout=60).status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    except Exception as e:
+        code = type(e).__name__
+    took = time.time() - t
+    print(f"warm-up: IdP authorize #{attempt}: {code} in {took:.1f}s")
+    if took < 3 and code in (302, 303):
+        break
+    time.sleep(5)
+PY
+}
+
 case "$platform" in
 ios)
   device="${DEVICE:-$(xcrun simctl list devices booted | sed -n 's/.*(\([0-9A-F-]\{36\}\)) (Booted).*/\1/p' | head -1)}"
@@ -145,6 +195,8 @@ android)
   # The dev client reads its Metro host from this preference. Setting it here
   # keeps the launch deterministic when Metro is not on 8081, and stops Expo's
   # own auto-open from pointing the app at someone else's Metro.
+  # A slow runner can still hit an ANR; its dialog would hide the app.
+  adb -s "$device" shell settings put global hide_error_dialogs 1
   adb -s "$device" shell am force-stop "$app_id"
   adb -s "$device" shell "run-as $app_id sh -c 'mkdir -p shared_prefs && cat > shared_prefs/${app_id}_preferences.xml'" <<EOF
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -155,6 +207,10 @@ EOF
   flows=(01-sign-in 02-relaunch-keeps-session 03-sign-out-then-credentials 04-android-force-stop-mid-signin)
   ;;
 esac
+
+log "warm up Metro and the IdP"
+warm_metro "$platform"
+warm_idp
 
 log "run the Maestro flows on $device"
 rc=0

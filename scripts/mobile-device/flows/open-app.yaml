@@ -19,6 +19,10 @@ appId: ${APP_ID}
       - tapOn:
           text: "Open"
           optional: true
+      # An Android ANR dialog on a slow runner ("... isn't responding").
+      - tapOn:
+          text: "Wait"
+          optional: true
       - extendedWaitUntil:
           visible: "Sign in|Signed in as.*"
           timeout: 30000

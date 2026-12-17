@@ -43,6 +43,16 @@
 #   coverage   after all lanes finish, enforce .github/coverage-floor with
 #              complete profiles from this invocation only
 #
+# THE QUARANTINE. No lane runs a test ci/quarantine/ names: a quarantined test
+# cannot turn main red. The stage asks scripts/ci-quarantine-skip.sh once
+# (this checkout's forge, `forge test quarantine skip-regex go`; overdue
+# entries included) and exports the answer as CI_QUARANTINE_SKIP, which every
+# lane passes to go test as -skip: the shards and integration lanes through
+# their scripts, guards and e2e here (e2e merges it with its own nightly
+# -skip). The stage prints it, at the start and above the verdict, as
+# `quarantined (go test -skip): ^(TestA|TestB)$`; nothing when the list is
+# empty. CI_QUARANTINE_SKIP set by the caller (empty included) is used as is.
+#
 # The integration lanes start only once e2e has finished (owner, cp#4736):
 # they bring up OpenBao, MinIO, ClickStack and PgBouncer containers, and e2e's
 # k3d clusters must not share the docker engine with
@@ -191,7 +201,7 @@ ci_goflags=-trimpath
 shard_timeout=60m
 # shard LANE I N: shard I (0-based) of N of LANE, as ci.yml's matrix runs it.
 shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
-guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m "${p[@]}"; }
+guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m ${CI_QUARANTINE_SKIP:+-skip "$CI_QUARANTINE_SKIP"} "${p[@]}"; }
 # The e2e lane's hang detector. The whole corpus runs in one process here
 # (Actions splits it across e2e-suite.yml's shards) beside every other lane,
 # and at 41bb6b313ce1 it crossed 60m still making progress (its last
@@ -201,7 +211,9 @@ guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=
 # caddad801a1f, with the cli shards near twice their usual time, it crossed
 # 90m still making progress (its running subtests 4s-4m old, none hung).
 e2e_timeout=120m
-e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' -skip '^TestE2ENightly' ./internal/cli/; }
+# go test takes one -skip (a second replaces the first), so the quarantined
+# tests join the nightly ones in one pattern.
+e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' -skip "^TestE2ENightly${CI_QUARANTINE_SKIP:+|$CI_QUARANTINE_SKIP}" ./internal/cli/; }
 
 # cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one
 # per line, its own first; nothing without cgroup v2. GATE_CGROUP_ROOT and
@@ -434,6 +446,7 @@ report() {
     tail -n 60 "$logs/$s.log"
   done
   echo
+  [[ $mode != test || -z ${CI_QUARANTINE_SKIP:-} ]] || echo "quarantined (go test -skip): $CI_QUARANTINE_SKIP"
   if ((failed)); then
     echo "forge gate ($mode): FAILED"
     return 1
@@ -483,6 +496,10 @@ case $mode in
       exit 2
     fi
     size_lanes
+    # THE QUARANTINE: asked once, after provision built this checkout's forge.
+    CI_QUARANTINE_SKIP=$(scripts/ci-quarantine-skip.sh)
+    export CI_QUARANTINE_SKIP
+    [[ -z $CI_QUARANTINE_SKIP ]] || echo "quarantined (go test -skip): $CI_QUARANTINE_SKIP"
     echo "forge gate (test): $(git rev-parse --short HEAD), ${#selected[@]} lane(s), ${at_once} at once, logs in $logs"
     e2e_pid=""
     for s in "${selected[@]}"; do

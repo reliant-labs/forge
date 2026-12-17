@@ -238,6 +238,12 @@ this lock is unacceptable") is a comment.
 `auto_explain` and `pg_stat_statements` on hosted Postgres, surfaced through `forge obs`,
 show the plan regressions pre-merge analysis cannot.
 
+The library half is in `pkg/dbanalyze`: `StatsSnapshot` reads a database's catalog, its
+pg_stat_* counters and (when loaded) pg_stat_statements; `Advise` judges one, the runtime rules
+(`db-advise-unused-index`, `-large-seqscan`, `-slow-query`, `-bloat`) over the window since a
+baseline snapshot; `ExplainHypothetical` checks a suggested index with hypopg, or on a clone. The
+sampler that takes the snapshots in production and the `forge db advise` verb are later work.
+
 ## Output document (`--json`)
 
 ```json

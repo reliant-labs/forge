@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Advisor rule IDs: what Advise reports of a StatsSnapshot. Like every
@@ -28,9 +29,11 @@ const (
 	RuleAdviseInvalidIndex = "db-advise-invalid-index"
 )
 
-// AdviseRuleIDs is every rule Advise reports.
+// AdviseRuleIDs is every rule Advise reports: the catalog rules, then the
+// runtime ones.
 func AdviseRuleIDs() []string {
-	return []string{RuleAdviseFKWithoutIndex, RuleAdviseDuplicateIndex, RuleAdviseInvalidIndex}
+	return []string{RuleAdviseFKWithoutIndex, RuleAdviseDuplicateIndex, RuleAdviseInvalidIndex,
+		RuleAdviseUnusedIndex, RuleAdviseLargeSeqScan, RuleAdviseSlowQuery, RuleAdviseBloat}
 }
 
 // SeverityInfo is a finding worth knowing that gates nothing: advice the
@@ -71,8 +74,26 @@ type FindingAdvice struct {
 // AdviseOptions is what Advise knows besides the snapshot.
 type AdviseOptions struct {
 	// Config sizes tables: the snapshot's estimates, else Config.TableRows,
-	// against Config.SmallTableRows.
+	// against Config.SmallTableRows (and, for large-seqscan,
+	// Config.LargeTableRows).
 	Config Config
+	// Baseline is an earlier snapshot of the same database on the same
+	// server: the runtime rules judge the counters' change since it. A
+	// baseline of another database, or not taken before the snapshot, is
+	// ignored. Without one the window is the time since the database's
+	// counters were last reset (StatsSnapshot.StatsReset), when that is
+	// known.
+	Baseline *StatsSnapshot
+	// UnusedWindow is how long an index must go unread to be reported
+	// unused. Zero means DefaultUnusedWindow.
+	UnusedWindow time.Duration
+	// SlowQueryMean is the mean execution time from which a statement is
+	// slow. Zero means DefaultSlowQueryMean.
+	SlowQueryMean time.Duration
+	// BloatRatio is the share of a table's rows, dead, from which it is
+	// bloated: a fraction in (0, 1). Zero (or out of range) means
+	// DefaultBloatRatio.
+	BloatRatio float64
 }
 
 // Advise applies the advisor rules to a snapshot and returns the findings,
@@ -100,11 +121,43 @@ type AdviseOptions struct {
 //   - db-advise-invalid-index: an index with indisvalid false that no
 //     concurrent build is still working on. Warning. Evidence: definition,
 //     size_bytes.
+//
+// The runtime rules read the counters over a window: since opts.Baseline,
+// else since the counters' reset. Without either, unused-index and
+// large-seqscan report nothing. The counters are one server's: a caller
+// judging a database with read replicas sums their snapshots' scans, or an
+// index only replicas read is reported unused.
+//
+//   - db-advise-unused-index: an index no scan read over a window of at
+//     least UnusedWindow, which the baseline already held; never one that
+//     is unique, primary, backs a constraint, is partitioned, or is the only
+//     index serving a foreign key. Warning. Evidence: window_start,
+//     window_days, idx_scan (cumulative), size_bytes, definition,
+//     last_idx_scan (postgres 16+).
+//   - db-advise-large-seqscan: a table of at least LargeTableRows rows that
+//     sequential scans read in full at least once an hour on average (rows
+//     read sequentially ÷ rows ÷ hours), over a window of at least
+//     MinSeqScanWindow. Warning. Evidence: window_start, window_hours,
+//     seq_scan, seq_tup_read, idx_scan (in the window), estimated_rows,
+//     full_reads, full_reads_per_hour, seq_scan_share.
+//   - db-advise-slow-query: a statement in snap.Statements
+//     (pg_stat_statements) whose mean execution time reaches SlowQueryMean,
+//     over the window when the baseline holds it (and pg_stat_statements was
+//     not reset since), else over everything counted of it. Query
+//     statements only (SELECT, WITH, INSERT, UPDATE, DELETE, MERGE, …), the
+//     snapshot's own reads left out. Warning; the finding's Query is the
+//     statement's text, its fingerprint a hash of it. Evidence: queryid,
+//     calls, mean_exec_ms, total_exec_ms, rows, shared_blks_hit,
+//     shared_blks_read, cache_hit_ratio, windowed, window_start.
+//   - db-advise-bloat: a table of at least SmallTableRows rows (live and
+//     dead) whose dead rows are at least BloatRatio of them. A level, not a
+//     counter: no window needed. Warning. Evidence: n_dead_tup, n_live_tup,
+//     dead_ratio, size_bytes, last_vacuum, last_autovacuum.
 func Advise(snap *StatsSnapshot, opts AdviseOptions) []Finding {
 	if snap == nil {
 		return []Finding{}
 	}
-	a := &adviser{snap: snap, cfg: opts.Config, tables: map[relationKey]*TableStats{}, byTable: map[relationKey][]*IndexStats{}, allocated: map[relationKey]bool{}}
+	a := &adviser{snap: snap, cfg: opts.Config, opts: opts, tables: map[relationKey]*TableStats{}, byTable: map[relationKey][]*IndexStats{}, allocated: map[relationKey]bool{}}
 	for i := range snap.Tables {
 		t := &snap.Tables[i]
 		a.tables[relationKey{t.Schema, t.Name}] = t
@@ -118,6 +171,12 @@ func Advise(snap *StatsSnapshot, opts AdviseOptions) []Finding {
 	findings = append(findings, a.fkWithoutIndex()...)
 	findings = append(findings, a.duplicateIndexes()...)
 	findings = append(findings, a.invalidIndexes()...)
+	if w, ok := a.window(); ok {
+		findings = append(findings, a.unusedIndexes(w)...)
+		findings = append(findings, a.largeSeqScans(w)...)
+	}
+	findings = append(findings, a.slowQueries()...)
+	findings = append(findings, a.bloat()...)
 	slices.SortStableFunc(findings, func(x, y Finding) int {
 		return cmp.Or(cmp.Compare(x.Rule, y.Rule), cmp.Compare(x.Table, y.Table), cmp.Compare(x.Index, y.Index),
 			slices.Compare(x.Columns, y.Columns))
@@ -133,6 +192,7 @@ type relationKey struct {
 type adviser struct {
 	snap      *StatsSnapshot
 	cfg       Config
+	opts      AdviseOptions
 	tables    map[relationKey]*TableStats
 	byTable   map[relationKey][]*IndexStats
 	allocated map[relationKey]bool
@@ -165,7 +225,7 @@ func (a *adviser) fkWithoutIndex() []Finding {
 	for _, fk := range a.snap.ForeignKeys {
 		table := qualified(fk.Schema, fk.Table)
 		key := relationKey{fk.Schema, fk.Table}
-		if len(fk.Columns) == 0 || a.fkCovered(key, fk.Columns) {
+		if len(fk.Columns) == 0 || a.fkCoveredBy(key, fk.Columns, nil) {
 			continue
 		}
 		rc := a.rows(key)
@@ -205,13 +265,13 @@ func (a *adviser) fkWithoutIndex() []Finding {
 	return out
 }
 
-// fkCovered reports whether a valid, full index on table has the columns as
-// its leading keys, in any order: postgres finds the referencing rows of one
-// referenced key with an equality on every column.
-func (a *adviser) fkCovered(table relationKey, cols []string) bool {
+// fkCoveredBy reports whether a valid, full index on table other than skip
+// has the columns as its leading keys, in any order: postgres finds the
+// referencing rows of one referenced key with an equality on every column.
+func (a *adviser) fkCoveredBy(table relationKey, cols []string, skip *IndexStats) bool {
 	want := slices.Sorted(slices.Values(cols))
 	for _, ix := range a.byTable[table] {
-		if !ix.Valid || ix.Predicate != "" || len(ix.Keys) < len(cols) {
+		if ix == skip || !ix.Valid || ix.Predicate != "" || len(ix.Keys) < len(cols) {
 			continue
 		}
 		if ix.Method != "btree" && (ix.Method != "hash" || len(cols) != 1) {

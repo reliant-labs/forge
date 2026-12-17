@@ -18,7 +18,7 @@ import (
 	"github.com/reliant-labs/forge/internal/mldiscover"
 )
 
-// TestE2EKueueTestedValuesStartTheController installs forge's tested Kueue
+// TestE2ENightlyKueueTestedValuesStartTheController installs forge's tested Kueue
 // chart (mldiscover.TestedCharts) with exactly its tested values, evaluated
 // from their KCL source, on a REAL k3d cluster, and proves the controller
 // Deployment becomes Available with those values in its config. Kueue
@@ -26,10 +26,10 @@ import (
 // it), so a value the controller does not know fails here, not in a user's
 // cluster.
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 20m -run TestE2EKueueTestedValues ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 20m -run TestE2ENightlyKueueTestedValues ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2EKueueTestedValuesStartTheController(t *testing.T) {
+func TestE2ENightlyKueueTestedValuesStartTheController(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}

@@ -327,6 +327,41 @@ func TestObsProfileCloud_PodBeforeReadsThroughObsQuery(t *testing.T) {
 	}
 }
 
+// Discovery is oldest first: a truncated response can omit a newer snapshot
+// of the same pod, or all snapshots of another pod. Never export that prefix.
+func TestObsProfileCloud_TruncatedSnapshotDiscovery(t *testing.T) {
+	for _, mode := range []string{"before", "pod", "pod before", "snapshots"} {
+		t.Run(mode, func(t *testing.T) {
+			var asked []obsbackend.QueryRequest
+			rows := queryRows(t, &asked, false)
+			b := profileCloudBackend{MockBackend: &obsbackend.MockBackend{QueryFunc: func(ctx context.Context, req obsbackend.QueryRequest) (obsbackend.QueryResult, error) {
+				res, err := rows(ctx, req)
+				// Only the older snapshot survived the row limit; the newer
+				// snapshot returned by queryRows and any other pods are omitted.
+				res.Rows = res.Rows[:1]
+				res.Truncated = true
+				return res, err
+			}}}
+			o := obsProfileOpts{service: "w", sampleType: "inuse_space", since: 6 * time.Hour, format: "folded", queryEnv: "prod", env: "prod"}
+			if strings.Contains(mode, "before") {
+				o.before = "2026-12-17T03:32:51Z"
+			}
+			if strings.Contains(mode, "pod") {
+				o.pod = "w-cvfw5"
+			}
+			o.snapshots = mode == "snapshots"
+			var out, errb bytes.Buffer
+			err := runObsProfileCloud(context.Background(), profileEnvNow, &out, &errb, o, &b)
+			if err == nil || !strings.Contains(err.Error(), "snapshot discovery was truncated") {
+				t.Fatalf("error = %v, want truncated discovery failure", err)
+			}
+			if len(asked) != 1 || out.Len() != 0 || strings.Contains(errb.String(), "profile 60ce66e4") {
+				t.Fatalf("truncated discovery selected or exported snapshots: queries=%d stdout=%q stderr=%q", len(asked), out.String(), errb.String())
+			}
+		})
+	}
+}
+
 // --snapshots on a hosted env lists through obs query's path too.
 func TestObsProfileCloud_Snapshots(t *testing.T) {
 	var asked []obsbackend.QueryRequest

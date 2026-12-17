@@ -175,7 +175,8 @@ func profiledServices(ctx context.Context, b obsbackend.Backend, from, to time.T
 // obsQueryProfileReader reads a statement built for q through `forge obs
 // query`'s path on b: rewritten by obsQueryProfileStatement, scoped to q's
 // range and service, and answered as JSONEachRow so the local parsers read
-// it. A read cut at obs query's row limit says so on stderr.
+// it. Truncated snapshot discovery fails before selection; other reads cut
+// at obs query's row limit say so on stderr.
 func obsQueryProfileReader(b obsbackend.Backend, stderr io.Writer) profileReader {
 	return func(ctx context.Context, q profilequery.Query, sql string, _ map[string]string) ([]byte, error) {
 		stmt, err := obsQueryProfileStatement(sql, q)
@@ -191,6 +192,9 @@ func obsQueryProfileReader(b obsbackend.Backend, stderr io.Writer) profileReader
 			return nil, err
 		}
 		if res.Truncated {
+			if sql == profilequery.SnapshotsSQL {
+				return nil, fmt.Errorf("snapshot discovery was truncated at %d rows: cannot determine each instance's newest snapshot; narrow by --pod (discovery uses a fixed 24h lookback for profile exports, regardless of --since)", len(res.Rows))
+			}
 			fmt.Fprintf(stderr, "note: the read was cut at %d rows, forge obs query's limit; narrow it (--pod, a shorter range)\n", len(res.Rows))
 		}
 		var out bytes.Buffer

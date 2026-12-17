@@ -65,7 +65,7 @@ func startClickHouse(t *testing.T) clickhouse.Conn {
 	t.Cleanup(func() { <-clickHouseSlots })
 	name := fmt.Sprintf("obsquery-sfp1-ch-%d-%d", time.Now().UnixNano(), clickHouseSeq.Add(1))
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("obsquery")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "CLICKHOUSE_USER=fp", "-e", "CLICKHOUSE_PASSWORD=pw", chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)

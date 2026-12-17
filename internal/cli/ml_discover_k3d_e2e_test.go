@@ -24,6 +24,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/mlcollect"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/testhost"
 )
 
@@ -145,7 +146,7 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	// k3s server can take more than 120s to come up.
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
 		"--wait", "--timeout", "150s",
 		// A shared dev box's disk is often past kubelet's default eviction
@@ -156,7 +157,7 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 		// k3s's packaged RuntimeClass "nvidia" collides with the one the
 		// fake-gpu-operator chart creates (see the install below).
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-discover")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

@@ -63,7 +63,7 @@ func startSmokeBao(t *testing.T) *smokeBao {
 			testdocker.Unavailable(t, "cannot pull %s: %v\n%s", smokeOpenBaoImage, err, out)
 		}
 	}
-	out, err := exec.Command("docker", append(append([]string{"run", "-d", "--rm"}, testdocker.Publish(8200)...),
+	out, err := exec.Command("docker", append(append(append([]string{"run", "-d", "--rm"}, testdocker.Labels("cli-secret-store")...), testdocker.Publish(8200)...),
 		"-e", "BAO_DEV_ROOT_TOKEN_ID="+smokeRootToken, "-e", "BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200",
 		smokeOpenBaoImage, "server", "-dev")...).CombinedOutput()
 	if err != nil {

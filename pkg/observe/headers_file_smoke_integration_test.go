@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"sigs.k8s.io/yaml"
 
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/observe"
 )
@@ -69,7 +70,8 @@ func TestHeadersFileSmokeAgainstContribCollector(t *testing.T) {
 	}
 	_ = os.Chmod(root, 0o755)
 
-	run("network", "create", network)
+	labels := testdocker.Labels("observe-headers-file")
+	run(append(append([]string{"network", "create"}, labels...), network)...)
 	t.Cleanup(func() {
 		// Containers by explicit name, with their anonymous volumes; never a
 		// pattern.
@@ -114,12 +116,12 @@ service:
       receivers: [otlp]
       exporters: [file]
 `)
-	run("run", "-d", "--name", backendName, "--network", network,
+	run(append(append([]string{"run", "-d", "--name", backendName, "--network", network}, labels...),
 		"-p", "127.0.0.1::4318",
 		"-v", filepath.Join(root, "conf", "backend.yaml")+":/etc/otelcol/config.yaml:ro",
 		"-v", filepath.Join(root, "auth")+":/auth:ro",
 		"-v", filepath.Join(root, "out")+":/out",
-		image, "--config=/etc/otelcol/config.yaml")
+		image, "--config=/etc/otelcol/config.yaml")...)
 	backendURL := publishedURL(t, run, backendName)
 	waitUntil(t, 60*time.Second, "backend collector to accept connections", func() bool {
 		return probe(backendURL, "") != 0
@@ -214,11 +216,11 @@ service:
 		writeConf(t, root, "agent.yaml", cfg)
 		// The Secret does not exist yet: an empty volume, like an optional one.
 		agentAuth := filepath.Join(root, "agent-auth")
-		run("run", "-d", "--name", agentName, "--network", network,
+		run(append(append([]string{"run", "-d", "--name", agentName, "--network", network}, labels...),
 			"-p", "127.0.0.1::4318",
 			"-v", filepath.Join(root, "conf", "agent.yaml")+":/etc/otelcol/config.yaml:ro",
 			"-v", agentAuth+":/etc/otel-auth:ro",
-			image, "--config=/etc/otelcol/config.yaml")
+			image, "--config=/etc/otelcol/config.yaml")...)
 		agentURL := publishedURL(t, run, agentName)
 		waitUntil(t, 60*time.Second, "agent collector to accept connections", func() bool {
 			return probe(agentURL, "") != 0

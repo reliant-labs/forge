@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // TestMaintenanceMountsSurviveRegistryRemoval is H1 against a real Docker
@@ -29,7 +31,8 @@ func TestMaintenanceMountsSurviveRegistryRemoval(t *testing.T) {
 		}
 		return strings.TrimSpace(string(b))
 	}
-	run("run", "-d", "--name", name, "registry:2")
+	labels := testdocker.Labels("storage-registry-volume")
+	run(append(append([]string{"run", "-d", "--name", name}, labels...), "registry:2")...)
 	r := Runner{Policy: DefaultPolicy(), Command: Exec}
 	info, err := r.inspect(ctx, name)
 	if err != nil {
@@ -52,7 +55,7 @@ func TestMaintenanceMountsSurviveRegistryRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run(append(append([]string{"run", "-d", "--rm", "--pull=never", "--name", helper}, mounts...), info.Image)...)
+	run(append(append(append([]string{"run", "-d", "--rm", "--pull=never", "--name", helper}, labels...), mounts...), info.Image)...)
 	// The registry goes away mid-pass; the helper is now the volume's only user.
 	run("rm", "-f", name)
 	run("stop", helper)

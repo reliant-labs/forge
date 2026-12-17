@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // Real Distribution DELETE + offline GC + restart against a disposable volume.
@@ -36,7 +38,8 @@ func TestRegistryMaintenanceEndToEnd(t *testing.T) {
 		}
 		_ = exec.Command("docker", "volume", "rm", volume).Run()
 	})
-	run("run", "-d", "--name", name, "-p", "127.0.0.1::5000", "-v", volume+":/var/lib/registry", "registry:2")
+	run(append(append([]string{"run", "-d", "--name", name, "-p", "127.0.0.1::5000"}, testdocker.Labels("storage-registry")...),
+		"-v", volume+":/var/lib/registry", "registry:2")...)
 	p := DefaultPolicy()
 	p.RegistryKeep = 2
 	r := Runner{Policy: p, PolicyPath: filepath.Join(t.TempDir(), "storage.json"), Command: func(ctx context.Context, command string, args ...string) ([]byte, error) {

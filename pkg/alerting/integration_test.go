@@ -69,7 +69,7 @@ func startClickHouse(t *testing.T) (addr string) {
 	}
 	name := fmt.Sprintf("alerting-it-ch-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("alerting")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "CLICKHOUSE_USER=alerts", "-e", "CLICKHOUSE_PASSWORD=pw", "-e", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1", chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)

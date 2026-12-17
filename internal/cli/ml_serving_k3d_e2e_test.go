@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/goexec"
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // The model the e2e serves: facebook/opt-125m at a pinned revision (~251 MB,
@@ -104,8 +105,9 @@ func TestE2EMLServingKServeCPU(t *testing.T) {
 	// installs the add-ons, which is the subject.
 	h.run("k3d", "registry", "create", h.cluster+"-registry", "--delete-enabled",
 		"--port", fmt.Sprintf("0.0.0.0:%d", h.regPort))
-	h.run("k3d", "cluster", "create", "--config", filepath.Join(h.projectDir, "deploy", "k3d-"+h.cluster+".yaml"),
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false", "--wait", "--timeout", "5m")
+	h.run("k3d", append([]string{"cluster", "create", "--config", filepath.Join(h.projectDir, "deploy", "k3d-"+h.cluster+".yaml"),
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false", "--wait", "--timeout", "5m"},
+		testdocker.K3dRuntimeLabels("cli-k3d-ml-serving")...)...)
 	writeKubeconfig := h.run("k3d", "kubeconfig", "get", h.cluster)
 	mlServeWriteFileE2E(h.t, h.kubeconfig, writeKubeconfig)
 	h.forge("cluster", "up", "dev", "--wait")

@@ -62,7 +62,7 @@ func startOpenBao(t *testing.T) *bao {
 			t.Skipf("cannot pull %s: %v\n%s", openbaoImage, err, out)
 		}
 	}
-	out, err := exec.Command("docker", append(append([]string{"run", "-d", "--rm"}, testdocker.Publish(8200)...),
+	out, err := exec.Command("docker", append(append(append([]string{"run", "-d", "--rm"}, testdocker.Labels("secretaccess")...), testdocker.Publish(8200)...),
 		"-e", "BAO_DEV_ROOT_TOKEN_ID="+rootToken,
 		"-e", "BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200",
 		openbaoImage, "server", "-dev")...).CombinedOutput()

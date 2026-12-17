@@ -1,0 +1,236 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/16c2f49b9c5e-1776609/lanes/forge-gate.FkgXaY/integration-storage.log
+=== FAIL go package github.com/reliant-labs/forge/internal/storage (integration-storage.log)
+FAIL	github.com/reliant-labs/forge/internal/storage	300.175s
+=== FAIL go panic (integration-storage.log)
+panic: test timed out after 5m0s
+	running tests:
+		TestGCDoesNotSweepTheRealTempDir (4m13s)
+
+goroutine 2036 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x605
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x45
+
+goroutine 1 [chan receive, 4 minutes]:
+testing.(*T).Run(0xc0005626c8, {0x1da3d6f, 0x20}, 0x3145ba0)
+	/usr/local/go/src/testing/testing.go:2268 +0xb3e
+testing.runTests.func1(0xc0005626c8)
+	/usr/local/go/src/testing/testing.go:2744 +0x85
+testing.tRunner(0xc0005626c8, 0xc000687a08)
+	/usr/local/go/src/testing/testing.go:2195 +0x21d
+testing.runTests({0x1d9e2df, 0x1d}, {0x1dbd339, 0x2e}, 0xc000016078, {0x3210250, 0x121, 0x121}, {0xc2c1136f787f2a81, 0x45dce85265, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x9ea
+testing.(*M).Run(0xc0002ca640)
+	/usr/local/go/src/testing/testing.go:2602 +0xf45
+github.com/reliant-labs/forge/internal/storage.TestMain(0xc0002ca640)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/main_test.go:16 +0x59
+main.main()
+	_testmain.go:634 +0x172
+
+goroutine 952 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0xe, 0xc000e076f8, 0x4, 0xc000782bd0, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x45
+internal/syscall/unix.Waitid(0x3, 0xe, 0xc000e076f8, 0x4, 0xc000782bd0)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x70
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0xc00048ecc0)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x365
+os.(*Process).wait(0xc00048ecc0)
+	/usr/local/go/src/os/exec_unix.go:25 +0x47
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0xc00074ba00)
+	/usr/local/go/src/os/exec/exec.go:944 +0xb0
+os/exec.(*Cmd).Run(0xc00074ba00)
+	/usr/local/go/src/os/exec/exec.go:643 +0x55
+github.com/reliant-labs/forge/internal/storage.Exec({0x3130fe0, 0x323d480}, {0x1d79215, 0x6}, {0xc0008f9508, 0x96, 0xa7})
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:122 +0x29d
+github.com/reliant-labs/forge/internal/storage.Runner.command({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:136 +0x19b
+github.com/reliant-labs/forge/internal/storage.Runner.docker({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:142 +0x2eb
+github.com/reliant-labs/forge/internal/storage.Runner.inspectContainers({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/dockerobjects.go:92 +0x2a5
+github.com/reliant-labs/forge/internal/storage.Runner.backedLocalRegistries({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/localimages.go:190 +0x289
+github.com/reliant-labs/forge/internal/storage.Runner.liveLocalRegistries({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/localimages.go:145 +0xec
+github.com/reliant-labs/forge/internal/storage.Runner.planUnusedImages({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/unusedimages.go:189 +0x436
+github.com/reliant-labs/forge/internal/storage.Runner.UnusedImages({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/unusedimages.go:333 +0x32a
+github.com/reliant-labs/forge/internal/storage.Runner.GC.func2()
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:294 +0x137
+github.com/reliant-labs/forge/internal/storage.Runner.GC({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:297 +0x1a12
+github.com/reliant-labs/forge/internal/storage.TestGCDoesNotSweepTheRealTempDir(0xc000158008)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/tempsweep_test.go:321 +0x3eb
+testing.tRunner(0xc000158008, 0x3145ba0)
+	/usr/local/go/src/testing/testing.go:2195 +0x21d
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0xb13
+
+goroutine 2033 [IO wait]:
+internal/poll.runtime_pollWait(0x70e8759a9c00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0xc0000c9b20, 0x72, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0xb1
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xc0000c9b00, {0xc0005a6a00, 0x200, 0x200})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x499
+### /home/workspace/.cache/main-gate/forge/logs/16c2f49b9c5e-1776609/lanes/forge-gate.FkgXaY/integration-storage.log: its last bytes
+FAIL	github.com/reliant-labs/forge/internal/storage	300.175s
+coverage: 69.6% of statements
+panic: test timed out after 5m0s
+	running tests:
+		TestGCDoesNotSweepTheRealTempDir (4m13s)
+
+goroutine 2036 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x605
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x45
+
+goroutine 1 [chan receive, 4 minutes]:
+testing.(*T).Run(0xc0005626c8, {0x1da3d6f, 0x20}, 0x3145ba0)
+	/usr/local/go/src/testing/testing.go:2268 +0xb3e
+testing.runTests.func1(0xc0005626c8)
+	/usr/local/go/src/testing/testing.go:2744 +0x85
+testing.tRunner(0xc0005626c8, 0xc000687a08)
+	/usr/local/go/src/testing/testing.go:2195 +0x21d
+testing.runTests({0x1d9e2df, 0x1d}, {0x1dbd339, 0x2e}, 0xc000016078, {0x3210250, 0x121, 0x121}, {0xc2c1136f787f2a81, 0x45dce85265, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x9ea
+testing.(*M).Run(0xc0002ca640)
+	/usr/local/go/src/testing/testing.go:2602 +0xf45
+github.com/reliant-labs/forge/internal/storage.TestMain(0xc0002ca640)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/main_test.go:16 +0x59
+main.main()
+	_testmain.go:634 +0x172
+
+goroutine 952 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0xe, 0xc000e076f8, 0x4, 0xc000782bd0, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x45
+internal/syscall/unix.Waitid(0x3, 0xe, 0xc000e076f8, 0x4, 0xc000782bd0)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x70
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0xc00048ecc0)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x365
+os.(*Process).wait(0xc00048ecc0)
+	/usr/local/go/src/os/exec_unix.go:25 +0x47
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0xc00074ba00)
+	/usr/local/go/src/os/exec/exec.go:944 +0xb0
+os/exec.(*Cmd).Run(0xc00074ba00)
+	/usr/local/go/src/os/exec/exec.go:643 +0x55
+github.com/reliant-labs/forge/internal/storage.Exec({0x3130fe0, 0x323d480}, {0x1d79215, 0x6}, {0xc0008f9508, 0x96, 0xa7})
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:122 +0x29d
+github.com/reliant-labs/forge/internal/storage.Runner.command({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:136 +0x19b
+github.com/reliant-labs/forge/internal/storage.Runner.docker({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:142 +0x2eb
+github.com/reliant-labs/forge/internal/storage.Runner.inspectContainers({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/dockerobjects.go:92 +0x2a5
+github.com/reliant-labs/forge/internal/storage.Runner.backedLocalRegistries({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/localimages.go:190 +0x289
+github.com/reliant-labs/forge/internal/storage.Runner.liveLocalRegistries({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/localimages.go:145 +0xec
+github.com/reliant-labs/forge/internal/storage.Runner.planUnusedImages({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/unusedimages.go:189 +0x436
+github.com/reliant-labs/forge/internal/storage.Runner.UnusedImages({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/unusedimages.go:333 +0x32a
+github.com/reliant-labs/forge/internal/storage.Runner.GC.func2()
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:294 +0x137
+github.com/reliant-labs/forge/internal/storage.Runner.GC({{{0x0, 0x0, 0x0}, 0x1, 0x14, {0x0, 0x0, 0x0}, 0x14, {0x1d76c6d, ...}, ...}, ...}, ...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:297 +0x1a12
+github.com/reliant-labs/forge/internal/storage.TestGCDoesNotSweepTheRealTempDir(0xc000158008)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/tempsweep_test.go:321 +0x3eb
+testing.tRunner(0xc000158008, 0x3145ba0)
+	/usr/local/go/src/testing/testing.go:2195 +0x21d
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0xb13
+
+goroutine 2033 [IO wait]:
+internal/poll.runtime_pollWait(0x70e8759a9c00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0xc0000c9b20, 0x72, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0xb1
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xc0000c9b00, {0xc0005a6a00, 0x200, 0x200})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x499
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0xc000102a38, {0xc0005a6a00, 0x200, 0x200})
+	/usr/local/go/src/os/file.go:144 +0xad
+bytes.(*Buffer).ReadFrom(0xc00020d770, {0x311e5e0, 0xc000102a38})
+	/usr/local/go/src/bytes/buffer.go:229 +0x10e
+io.copyBuffer({0x311e7e0, 0xc00020d770}, {0x311e5e0, 0xc000102a38}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x20f
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0xc000102a38, {0x311e7e0, 0xc00020d770})
+	/usr/local/go/src/os/file.go:295 +0x4a
+os.(*File).WriteTo(0xc000102a38, {0x311e7e0, 0xc00020d770})
+	/usr/local/go/src/os/file.go:273 +0xd5
+io.copyBuffer({0x311e7e0, 0xc00020d770}, {0x311e660, 0xc000102a38}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0xd4
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x5b
+os/exec.(*Cmd).Start.func2(0xc000124980)
+	/usr/local/go/src/os/exec/exec.go:768 +0x3d
+created by os/exec.(*Cmd).Start in goroutine 952
+	/usr/local/go/src/os/exec/exec.go:767 +0x10f2
+
+goroutine 2034 [IO wait]:
+internal/poll.runtime_pollWait(0x70e8759a9600, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0xc0000c9be0, 0x72, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0xb1
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xc0000c9bc0, {0xc0005a6e00, 0x200, 0x200})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x499
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0xc000102a50, {0xc0005a6e00, 0x200, 0x200})
+	/usr/local/go/src/os/file.go:144 +0xad
+bytes.(*Buffer).ReadFrom(0xc00020d7a0, {0x311e5e0, 0xc000102a50})
+	/usr/local/go/src/bytes/buffer.go:229 +0x10e
+io.copyBuffer({0x311e7e0, 0xc00020d7a0}, {0x311e5e0, 0xc000102a50}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x20f
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0xc000102a50, {0x311e7e0, 0xc00020d7a0})
+	/usr/local/go/src/os/file.go:295 +0x4a
+os.(*File).WriteTo(0xc000102a50, {0x311e7e0, 0xc00020d7a0})
+	/usr/local/go/src/os/file.go:273 +0xd5
+io.copyBuffer({0x311e7e0, 0xc00020d7a0}, {0x311e660, 0xc000102a50}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0xd4
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x5b
+os/exec.(*Cmd).Start.func2(0xc0001249e0)
+	/usr/local/go/src/os/exec/exec.go:768 +0x3d
+created by os/exec.(*Cmd).Start in goroutine 952
+	/usr/local/go/src/os/exec/exec.go:767 +0x10f2
+
+goroutine 2035 [select]:
+os/exec.(*Cmd).watchCtx(0xc00074ba00, 0xc000770620)
+	/usr/local/go/src/os/exec/exec.go:808 +0x109
+created by os/exec.(*Cmd).Start in goroutine 952
+	/usr/local/go/src/os/exec/exec.go:794 +0x109d
+skipped: 1 test marked testkit.Slow. Slow tests run in the full tier (go test without -short, task test). Add -v to see which and why.
+forge test capture: lane integration-storage: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/16c2f49b9c5e-1776609/lanes/forge-gate.FkgXaY/runs/integration-storage/integration-storage)
+

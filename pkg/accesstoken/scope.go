@@ -515,6 +515,29 @@ const (
 	// grant to one environment (a member grant, not a token binding: a
 	// token's binding would claim a confinement no token use enforces).
 	ScopeSecretUse Scope = "secret:use"
+
+	// The two scopes below are a status page's posted incidents: the words
+	// an organization publishes to its own users about an outage
+	// (control-plane StatusService; docs/proposals/status-page.md, section
+	// 8 and decision 12). See status.go for the rpc mapping.
+
+	// ScopeStatusWrite creates a status page incident, drafts its updates
+	// and discards a draft (and, later, schedules maintenance). A draft is
+	// never public: people and agents both draft, so it rides a daemon's
+	// credential, and an org automation token may carry it. It implies
+	// nothing; it never publishes.
+	ScopeStatusWrite Scope = "status:write"
+	// ScopeStatusPublish publishes an update, overrides a component's shown
+	// state, hides a published update (and, later, changes a page's
+	// visibility). Implies status:write at the point of use (a holder that
+	// can publish can draft). Held by grant (the admin bundle), NEVER ON A
+	// DAEMON and never elevated to on demand: public words speak for the
+	// company, and an agent's credential never publishes them (proposal
+	// decision 4). A control plane further requires a PERSON in a browser
+	// session for every act this scope covers; that is the control plane's
+	// check, made with the credential's identity, and the scope alone never
+	// satisfies it.
+	ScopeStatusPublish Scope = "status:publish"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -573,6 +596,8 @@ var AllScopes = []Scope{
 	ScopeMLLedger,
 	ScopeSecretUse,
 	ScopeMLRemediate,
+	ScopeStatusWrite,
+	ScopeStatusPublish,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an
@@ -681,6 +706,8 @@ func (s Set) Permits(want Scope) bool {
 		return s.Has(ScopeChangesWrite) || s.Has(ScopeChangesLaunch)
 	case ScopeRunbooksRead:
 		return s.Has(ScopeRunbooksWrite)
+	case ScopeStatusWrite:
+		return s.Has(ScopeStatusPublish)
 	default:
 		return false
 	}

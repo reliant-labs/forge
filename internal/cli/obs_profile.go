@@ -98,10 +98,12 @@ func newObsProfileCmd() *cobra.Command {
 		Long: `Export the continuous profile an env collected, for a service over a time
 range or for one trace.
 
-Apps push a 5s CPU profile and a goroutine snapshot every 5 minutes, a
-live-heap snapshot every 2 hours, and a heap and goroutine snapshot when a
-process nears its memory limit (a memory-pressure snapshot; pkg/observe, on
-by default whenever an OTLP endpoint is set). They land in ClickHouse;
+Apps push a 5s CPU profile every 5 minutes, a live-heap and goroutine
+snapshot every 2 hours, and both again when the process nears its memory
+limit (a memory-pressure snapshot; pkg/observe, on by default whenever an
+OTLP endpoint is set). A workload's forge.Profiling {goroutine_interval =
+"5m"} captures goroutines more often; goroutine = False turns them off. They
+land in ClickHouse;
 HyperDX cannot draw flamegraphs, so this exports them:
 
   forge obs profile --service api --since 30m -o api.pb.gz
@@ -128,8 +130,8 @@ credential that is not bound to one environment. With --pod, --snapshots, or
 (the flamegraph has no instance), up to 10000 stacks or snapshots.
 
 Sample types: cpu (nanoseconds), inuse_space / inuse_objects (live heap) and
-goroutine by default (an app on an older pkg/observe sends goroutine only
-when its profiling block turns it on); alloc_space / alloc_objects only from
+goroutine by default, the goroutines at the heap cadence (an app on an older
+pkg/observe sends goroutine only when its profiling block turns it on); alloc_space / alloc_objects only from
 a workload whose profiling block turns them on (see forge skill load
 observability/profiles).
 CPU and the other accumulated types are summed over the range. The live heap

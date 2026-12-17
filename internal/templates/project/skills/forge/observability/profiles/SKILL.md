@@ -5,7 +5,7 @@ description: Continuous profiles — what pkg/observe captures and pushes over O
 
 # Continuous profiles
 
-Every process with an OTLP endpoint profiles itself, in-process (`pkg/observe`, started by `observe.Setup`, which `serverkit.Run` calls). Every 5 minutes, jittered, it captures a **5s CPU profile** and a **goroutine snapshot**, and every two hours a **live-heap snapshot** (`inuse_space`/`inuse_objects`); when the process nears its memory limit it also captures a **memory-pressure snapshot** of the heap and goroutines at once (`pkg/observe/PROFILES.md`). It converts them to OTLP profiles and pushes them. Allocation counters, mutex and block profiles are opt-in (see "Choosing what is captured"); an app built on a `pkg/observe` older than goroutine-by-default sends goroutine profiles only when opted in. The collector never scrapes anything; this is the same push path as traces, so it also works from a locked-down pod with no inbound network.
+Every process with an OTLP endpoint profiles itself, in-process (`pkg/observe`, started by `observe.Setup`, which `serverkit.Run` calls). Every 5 minutes, jittered, it captures a **5s CPU profile**, and every two hours a **live-heap and goroutine snapshot** (`inuse_space`/`inuse_objects`, `goroutine`); when the process nears its memory limit it captures both again, a **memory-pressure snapshot** (`pkg/observe/PROFILES.md`). It converts them to OTLP profiles and pushes them. Allocation counters, mutex and block profiles are opt-in (see "Choosing what is captured"); an app built on a `pkg/observe` older than goroutine-by-default sends goroutine profiles only when opted in. The collector never scrapes anything; this is the same push path as traces, so it also works from a locked-down pod with no inbound network.
 
 **On by default locally, governed by `signals.profiles` elsewhere.** The env's `forge.Observability` decides, in KCL, like every other signal:
 
@@ -28,7 +28,7 @@ A hosted env that `forge project new` scaffolds sets `profiles = True` on its bu
 | `cpu` | `cpu` | on | 5s window every cycle (5 min) |
 | `heap` | `inuse_space`, `inuse_objects` | on | every heap interval (2 h), and in a memory-pressure snapshot |
 | `alloc` | `alloc_space`, `alloc_objects` | off | with the heap snapshot |
-| `goroutine` | `goroutine` | on | every cycle, and in a memory-pressure snapshot |
+| `goroutine` | `goroutine` | on | with the heap snapshot (`goroutine_interval`, unset = `heap_interval`), and in a memory-pressure snapshot |
 | `mutex` | `contentions`, `delay` | off | every cycle; sets `runtime.SetMutexProfileFraction(10)` while on |
 | `block` | `contentions`, `delay` | off | every cycle; sets `runtime.SetBlockProfileRate(10000)` while on |
 
@@ -40,7 +40,7 @@ Turn a type on, or the heap cadence up, for one workload in KCL, and turn it bac
 wl.worker | {profiling = fw.Profiling {alloc = True, heap_interval = "1m"}}
 ```
 
-`fw.Profiling` (`forge.Profiling`) defaults to the runtime's set, so name only what changes; `heap_interval` is whole minutes or hours, `1m` to `24h`. The CPU cadence is not in `profiling`; set `FORGE_PROFILES_CPU_INTERVAL` / `FORGE_PROFILES_CPU_DURATION` in the workload's `env`. It renders `FORGE_PROFILES` (the selected types, or `none`) and `FORGE_PROFILES_HEAP_INTERVAL`; a value the workload's own `env` sets wins. It never turns profiling on where the env has it off. In Go, `observe.Config{Profiles: observe.ProfilesConfig{Types: ..., HeapInterval: ...}}` sets a binary's own default; the two variables win over it, so the deploy-time override always works. An invalid variable is logged and ignored, never fatal.
+`fw.Profiling` (`forge.Profiling`) defaults to the runtime's set, so name only what changes; `heap_interval` is whole minutes or hours, `1m` to `24h`. Goroutines follow the heap cadence; `goroutine_interval = "5m"` captures them continuously for one workload (env `FORGE_PROFILES_GOROUTINE_INTERVAL`; unset follows `heap_interval`), and `goroutine = False` turns them off. The CPU cadence is not in `profiling`; set `FORGE_PROFILES_CPU_INTERVAL` / `FORGE_PROFILES_CPU_DURATION` in the workload's `env`. It renders `FORGE_PROFILES` (the selected types, or `none`) and `FORGE_PROFILES_HEAP_INTERVAL`; a value the workload's own `env` sets wins. It never turns profiling on where the env has it off. In Go, `observe.Config{Profiles: observe.ProfilesConfig{Types: ..., HeapInterval: ...}}` sets a binary's own default; the two variables win over it, so the deploy-time override always works. An invalid variable is logged and ignored, never fatal.
 
 ## Where profiles are stored
 
@@ -90,6 +90,8 @@ forge obs profile prod --service worker --type inuse_space --pod worker-6bd9f45b
 forge obs profile prod --service worker --type goroutine --pod worker-6bd9f45bb4-cvfw5 \
   --before 2026-12-17T03:32:51Z --format folded | head                                # what it was running
 ```
+
+A goroutine snapshot exists at the heap cadence (every 2 hours by default, or a workload's `goroutine_interval`) and in every memory-pressure snapshot, so the goroutine read finds one taken with the heap, not one from the minute of the kill unless pressure triggered it.
 
 Read the top stacks: the leaf-most frames that hold most bytes are the allocation sites, the frames above them the caller that kept them alive. A memory-pressure snapshot is the one to read when there is one: it was taken near the limit, where a periodic snapshot is luck. Raw rows expire after 24h, so read the snapshot the day it happened (save it with `-o heap.pb.gz`).
 

@@ -20,7 +20,7 @@ const (
 	// ByPolicy is an override in Policy.Tables[…].Columns.
 	ByPolicy Classification = "policy"
 	// BySecret is a `forge:secret` column: always nulled (hashed when NOT
-	// NULL). A policy may not keep one.
+	// NULL). A policy may only null, hash or fully redact one.
 	BySecret Classification = "secret"
 	// ByMarker is a `forge:pii=<kind>` or `forge:public — <reason>` column
 	// comment.
@@ -264,8 +264,8 @@ func (p *planner) classify(t schemadef.Table, c schemadef.Column, cp *ColumnPlan
 	where := t.Name + "." + c.Name
 	if s, ok := overrides[c.Name]; ok {
 		cp.Strategy, cp.ClassifiedBy = s, ByPolicy
-		if c.DeclaresSecret() && s == StrategyKeep {
-			p.problem("masking policy keeps %s, a forge:secret column — a credential is never copied; drop the override", where)
+		if c.DeclaresSecret() && s != StrategyNull && s != StrategyHash && s != StrategyRedact {
+			p.problem("masking policy writes %s, a forge:secret column, with %s — a credential is never copied; use null, hash or redact, or drop the override", where, s)
 		}
 		if !cp.Type.Class.accepts(s) {
 			p.problem("masking policy writes %s (%s) with %s, which that type cannot take — use one of %s", where, cp.Type.Name, s, cp.Type.Class.acceptedStrategies())

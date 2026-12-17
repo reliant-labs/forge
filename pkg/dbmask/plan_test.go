@@ -206,6 +206,48 @@ func TestNewPlan_Refusals(t *testing.T) {
 	}
 }
 
+// Shape-preserving fakes are not safe for credentials, even if they change
+// ordinary personal data. Phone leaves alphabetic tokens untouched; JSON
+// redaction retains keys and booleans in structured secrets.
+func TestNewPlan_SecretOverrides(t *testing.T) {
+	masker, err := NewMasker([]byte("secret-override-test-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "alphabeticAPIToken"
+	got, err := masker.Mask(StrategyPhone, Field{Type: ColumnType{Class: ClassText}}, token)
+	if err != nil || got != token {
+		t.Fatalf("phone masking alphabetic token = %q, %v; want unchanged token", got, err)
+	}
+	for _, decl := range []string{"TEXT", "JSON", "JSONB"} {
+		for _, strategy := range Strategies {
+			t.Run(decl+"/"+string(strategy), func(t *testing.T) {
+				schema := Schema{Tables: []schemadef.Table{{
+					Schema: "public", Name: "credentials",
+					Columns: []schemadef.Column{col("secret", decl, comment("forge:secret"))},
+				}}}
+				plan, err := NewPlan(schema, Policy{Tables: map[string]TablePolicy{
+					"credentials": {Columns: map[string]Strategy{"secret": strategy}},
+				}})
+				switch strategy {
+				case StrategyNull, StrategyHash, StrategyRedact:
+					if err != nil {
+						t.Fatalf("safe secret override refused: %v", err)
+					}
+					if c := planned(t, plan, "credentials", "secret"); c.Strategy != strategy || c.ClassifiedBy != ByPolicy {
+						t.Fatalf("secret = %s by %s, want %s by policy", c.Strategy, c.ClassifiedBy, strategy)
+					}
+				default:
+					var pe *PlanError
+					if plan != nil || !errors.As(err, &pe) || !strings.Contains(err.Error(), "a forge:secret column") {
+						t.Fatalf("unsafe secret override: plan = %v, err = %v; want secret refusal", plan, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 // A table that keeps no rows nulls the nullable references into it.
 func TestNewPlan_RowsNoneNullsNullableReferences(t *testing.T) {
 	s := shopSchema()

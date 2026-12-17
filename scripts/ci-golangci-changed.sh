@@ -38,13 +38,21 @@
 #
 # What it lints: every directory holding a changed .go file that is still a
 # package of this module. Deleted directories, testdata (whose fixtures are
-# often modules of their own), directories the go tool ignores (_x, .x), any
-# directory inside a nested module, and a directory whose every file a build
-# tag excludes (golangci-lint loads no tags, like the Lint job) are dropped.
-# No such package: it says so and exits 0 before loading anything.
+# often modules of their own), directories the go tool ignores (_x, .x) and
+# any directory inside a nested module are dropped. The untagged runs skip a
+# directory whose every file a build tag excludes.
+#
+# Build-tagged code: then, as the Lint job on main does, each pass
+# scripts/golangci-tag-passes.sh lists (golangci-lint --build-tags=e2e,... from
+# the root or pkg/) runs over the changed directories it names, so a change
+# to an e2e or integration test, or one that breaks one, is linted before it
+# merges. No package and no tagged pass: it says so and exits 0 before
+# loading anything.
 #
 # What it leaves to the Lint job on main: packages the diff did not touch,
 # findings in files it did not change, go vet and the -tags e2e vet.
+#
+# On --plan, a package of a build-tagged pass prints as `  DIR (--build-tags=TAGS)`.
 set -euo pipefail
 
 plan=0
@@ -94,13 +102,42 @@ for p in "${pkgs[@]}"; do
   esac
 done
 
-if ((${#root[@]} + ${#lib[@]} == 0)); then
+# The build-tagged passes (scripts/golangci-tag-passes.sh: run directory,
+# tags, packages), narrowed to the changed directories. A directory whose
+# every file a tag excludes, dropped above, is linted here under its tag.
+tagged=()
+if ((${#dirs[@]})); then
+  declare -A changed=()
+  for d in "${dirs[@]}"; do changed[${d%/.}]=1; done
+  passes=$(scripts/golangci-tag-passes.sh) ||
+    { echo "ci-golangci-changed: scripts/golangci-tag-passes.sh failed; cannot tell what build-tagged code to lint" >&2; exit 2; }
+  while read -ra p; do
+    ((${#p[@]})) || continue
+    keep=()
+    for d in "${p[@]:2}"; do
+      m=$d
+      [[ ${p[0]} != pkg ]] || m=./pkg${d#.}
+      [[ -z ${changed[$m]:-} ]] || keep+=("$d")
+    done
+    ((${#keep[@]} == 0)) || tagged+=("${p[0]} ${p[1]} ${keep[*]}")
+  done <<<"$passes"
+fi
+
+if ((${#root[@]} + ${#lib[@]} + ${#tagged[@]} == 0)); then
   echo "ci-golangci-changed: no Go package of this module changed since $base; nothing to lint"
   exit 0
 fi
 echo "ci-golangci-changed: since $base, ${#root[@]} package(s) under .golangci.yml, ${#lib[@]} under pkg/.golangci.yml"
+((${#tagged[@]} == 0)) || echo "ci-golangci-changed: and ${#tagged[@]} build-tagged pass(es) (scripts/golangci-tag-passes.sh)"
 ((${#root[@]} == 0)) || printf '  %s\n' "${root[@]}"
 ((${#lib[@]} == 0)) || printf '  pkg/%s\n' "${lib[@]#./}"
+for t in "${tagged[@]}"; do
+  read -ra p <<<"$t"
+  for d in "${p[@]:2}"; do
+    if [[ ${p[0]} == pkg ]]; then d=pkg/${d#./}; fi
+    echo "  $d (--build-tags=${p[1]})"
+  done
+done
 ((plan == 0)) || exit 0
 
 # The pinned golangci-lint (THE LINTER above): PATH's when it is the pin, else
@@ -139,4 +176,9 @@ if ((${#lib[@]})); then
   echo "── golangci-lint (pkg/, pkg/.golangci.yml)"
   (cd pkg && golangci-lint run --new-from-rev="$base" --whole-files "${lib[@]}") || rc=1
 fi
+for t in "${tagged[@]}"; do
+  read -ra p <<<"$t"
+  echo "── golangci-lint --build-tags=${p[1]} ($([[ ${p[0]} == pkg ]] && echo pkg/, pkg/.golangci.yml || echo root, .golangci.yml))"
+  (cd "${p[0]}" && golangci-lint run --build-tags="${p[1]}" --new-from-rev="$base" --whole-files "${p[@]:2}") || rc=1
+done
 exit "$rc"

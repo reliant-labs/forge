@@ -40,7 +40,8 @@ esac
 `
 
 // gateLintFixture is a gate fixture for the lint stage: golangci-lint at the
-// release CI pin, go vet and scripts/ci-gofmt.sh, each logging that it ran;
+// release CI pin, go vet and scripts/ci-gofmt.sh, each logging that it ran,
+// and one build-tagged golangci-lint pass from the root and one from pkg/;
 // go vet exits VET_RC.
 func gateLintFixture(t *testing.T) string {
 	t.Helper()
@@ -55,11 +56,12 @@ func gateLintFixture(t *testing.T) string {
 	fixtureFile(t, root, "bin/golangci-lint", `#!/usr/bin/env bash
 case $1 in
   version) echo 'golangci-lint has version v2.14.0 built with go1.25' ;;
-  run) echo "golangci-lint ran in $PWD" ;;
+  run) echo "golangci-lint ran in $PWD: $*" ;;
 esac
 `)
 	fixtureFile(t, root, "bin/go", "#!/usr/bin/env bash\n[[ $1 == vet ]] || exit 99\necho \"go $*\"\nexit ${VET_RC:-0}\n")
 	fixtureFile(t, root, "scripts/ci-gofmt.sh", "#!/usr/bin/env bash\necho gofmt ran\n")
+	fixtureFile(t, root, "scripts/golangci-tag-passes.sh", "#!/usr/bin/env bash\necho '. e2e,ml_serving_e2e ./internal/cli ./internal/cluster'\necho 'pkg integration ./obsquery'\n")
 	// runGateFixture runs a script without arguments.
 	fixtureFile(t, root, "scripts/gate-lint.sh", "#!/usr/bin/env bash\nexec bash \"$FIXTURE_ROOT/scripts/gate.sh\" lint\n")
 	return root
@@ -132,6 +134,17 @@ func TestGateRecordsTheLintStagesLanesInOneRun(t *testing.T) {
 			for lane, ran := range map[string]string{"golangci": "golangci-lint ran in " + filepath.Join(root, "pkg"), "vet": "go vet ./...", "vet_e2e": "go vet -tags e2e,ml_serving_e2e ./.", "gofmt_clean": "gofmt ran"} {
 				if !strings.Contains(logs[lane], ran) {
 					t.Errorf("lane %s's log does not show its command ran (%q): %q", lane, ran, logs[lane])
+				}
+			}
+			// The untagged runs, then each build-tagged pass from its directory.
+			for _, ran := range []string{
+				"golangci-lint ran in " + root + ": run\n",
+				"golangci-lint ran in " + filepath.Join(root, "pkg") + ": run\n",
+				"golangci-lint ran in " + root + ": run --build-tags=e2e,ml_serving_e2e ./internal/cli ./internal/cluster\n",
+				"golangci-lint ran in " + filepath.Join(root, "pkg") + ": run --build-tags=integration ./obsquery\n",
+			} {
+				if !strings.Contains(logs["golangci"], ran) {
+					t.Errorf("the golangci lane's log lacks %q: %q", ran, logs["golangci"])
 				}
 			}
 			if len(results) != len(lanes) {

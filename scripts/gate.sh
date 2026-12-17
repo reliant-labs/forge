@@ -503,8 +503,9 @@ case $mode in
     ;;
   lint)
     # main's Lint job (ci.yml `lint`), step for step: golangci-lint over the
-    # root, then over pkg/ under pkg/.golangci.yml (both always run, as the
-    # job's !cancelled() steps do), at the release CI pin; go vet ./...; go
+    # root, then over pkg/ under pkg/.golangci.yml, then over the build-tagged
+    # code (all always run, as the job's !cancelled() steps do), at the
+    # release CI pin; go vet ./...; go
     # vet -tags e2e,ml_serving_e2e over the e2e-tagged packages. A
     # golangci-lint of another release finds other things, so it cannot
     # judge: that is UNPROVEN (2). gofmt_clean is scripts/ci-gofmt.sh: every
@@ -518,10 +519,21 @@ case $mode in
       echo "forge gate (lint): UNPROVEN: golangci-lint v${pin} (the release CI pins) is not on PATH: forge tools install golangci-lint"
       exit 2
     fi
+    # Then the code behind a build tag (e2e, integration), which neither
+    # untagged run can see: scripts/golangci-tag-passes.sh's passes, each
+    # from the root or pkg/ as above. Before them an unused helper in an e2e
+    # file sat on main unseen: `go vet -tags e2e`, which has no unused check,
+    # was all that read it.
     golangci() {
-      local rc=0
+      local rc=0 passes p
       golangci-lint run || rc=1
       (cd pkg && golangci-lint run) || rc=1
+      passes=$(scripts/golangci-tag-passes.sh) || { echo "scripts/golangci-tag-passes.sh failed: the build-tagged code was not linted"; return 1; }
+      while read -ra p; do
+        ((${#p[@]})) || continue
+        echo "── golangci-lint --build-tags=${p[1]} (${p[0]}): ${p[*]:2}"
+        (cd "${p[0]}" && golangci-lint run --build-tags="${p[1]}" "${p[@]:2}") || rc=1
+      done <<<"$passes"
       return "$rc"
     }
     vet() { go vet ./...; }

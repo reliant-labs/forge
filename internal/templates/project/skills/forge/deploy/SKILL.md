@@ -172,6 +172,7 @@ tool.
 | a KCL value from a script; another project's `workloads.k` | `deploy/kcl-eval`, `deploy/kcl-imports` |
 | several repos, any language: a shared infra/envs repo, or one deploy repo building N app repos at pinned refs | `deploy/polyrepo` |
 | "never deploy older than X"; a `below_rollback_floor` refusal; declaring an API/feature/data change that cannot be rolled back past | `deploy/rollback-floor` |
+| "no deploys this weekend / until Monday"; a `deploy_frozen` refusal; `forge env freeze`, `--override-freeze` | `deploy/delivery-policy/freeze` |
 | a cut that died mid-push; control plane unreachable; the k3d registry mirror | `deploy/interrupted-cut`, `deploy/offline-ledger`, `deploy/k3d-registry` |
 | your own CI deploys; forge only records each deploy (`forge release record`) for monitoring | `deploy/record` |
 | what a release is known to be vulnerable to: its SBOMs, `forge vuln list`, the `vuln_gate` | `vuln` |

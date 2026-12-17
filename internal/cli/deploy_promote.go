@@ -76,6 +76,14 @@ type promoteOptions struct {
 	// env's vuln_gate and provenance_sbom refusals, recorded on the
 	// promotion with who and which findings (vuln_gate_promote.go).
 	OverrideVulnGate string
+	// OverrideFreeze is `--override-freeze "<why>"`: a person promotes
+	// through the env's deploy freeze, recorded (deploy_controls.go).
+	OverrideFreeze string
+	// OverrideHealthGate is `--override-health-gate "<why>"`, which forge
+	// reads for an env it promotes itself: it admits a promotion the
+	// health gate's soak refuses (deploy_controls.go). The control plane
+	// reads it from the acknowledged findings (withHealthGateOverride).
+	OverrideHealthGate string
 
 	// Follow is the apply-and-gate stage that runs after the ledger write
 	// (deploy_promote_follow.go). NIL MEANS LEDGER-WRITE ONLY: nothing is
@@ -257,7 +265,10 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		Promoter: promoterName(promoteActor(opts.Actor)),
 		Ask:      !opts.DryRun && (opts.Confirm == nil || !opts.Confirm.PlanOnly),
 
-		OverrideVulnGate: opts.OverrideVulnGate,
+		OverrideVulnGate:   opts.OverrideVulnGate,
+		OverrideFreeze:     opts.OverrideFreeze,
+		OverrideHealthGate: opts.OverrideHealthGate,
+		Actor:              opts.Actor,
 		// A signing flux env's flux_verify verdict is the deploy's own,
 		// made after the approval (beforeRecordFluxDelivery): the checks
 		// that read it wait for it (policy.Pending).

@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -212,10 +213,16 @@ type promoteRefusedError struct {
 	// holds that the request did not name. Set for plan_unacknowledged, and
 	// derived from CurrentPlan so the list and the plan cannot disagree.
 	Unacknowledged []string
-	// VulnScanPending: a vuln_gate_unscanned refusal whose unjudged
+// VulnScanPending: a vuln_gate_unscanned refusal whose unjudged
 	// artifacts are all still being scanned on the control plane, so a
 	// retry can pass (DeployPromoteRefusal.vuln_scan_pending).
 	VulnScanPending bool
+	// EligibleAt is when waiting fixes the refusal: the end of the freeze
+	// (deploy_frozen) or of the soak (promotion_soak_pending). Zero for
+	// every other reason.
+	EligibleAt time.Time
+	// Freezes are the freeze periods in force (deploy_frozen).
+	Freezes []release.FreezePeriod
 	// cause is the wire error, for errors.As/Unwrap — never for display
 	// beyond what Detail already says.
 	cause error
@@ -312,6 +319,10 @@ func refusalHint(reason string) string {
 		return "an image's verified SLSA provenance does not describe this release (another version, project or commit, or a builder other than forge's cut): the image was built for something else. Promote the release that built it, or cut and sign a new one."
 	case reasonSignatureUnverified:
 		return "the control plane has not verified this release's image signatures under this env's delivery_policy.signing yet (it verifies each release off the promotion path, in about a minute), or could not reach the registry or Sigstore to. Retry the same command shortly; the refusal above says which images, and why."
+	case reasonDeployFrozen:
+		return "this env is in a deploy freeze (delivery_policy.freeze, or `forge env freeze show <env>`). Retry after it clears (refusal.eligible_at); a rollback to a release this env ran is admitted while allow_rollback holds; for an incident, a person re-runs with --override-freeze \"<why>\" (recorded; never a pipeline)."
+	case reasonPromotionSoakPending:
+		return "this release has not soaked long enough in an env this one follows (delivery_policy.health_gate.min_soak). Retry after refusal.eligible_at, or override for an incident with --override-health-gate \"<why>\" (recorded)."
 	case reasonHealthGatePending:
 		return "an env this one follows runs this release but its health verdict is not in yet. Wait with `forge obs check <that env> --release <version> --wait`, then retry."
 	default:
@@ -438,6 +449,12 @@ type promoteRefusalJSON struct {
 	// Floors are the rollback floors the target fails
 	// (below_rollback_floor).
 	Floors []release.Floor `json:"floors,omitempty"`
+	// EligibleAt is when waiting fixes the refusal (deploy_frozen,
+	// promotion_soak_pending): retry from then.
+	EligibleAt *time.Time `json:"eligible_at,omitempty"`
+	// Freezes are the freezes in force (deploy_frozen): each declared
+	// window's occurrence (window) or ad-hoc freeze (freeze_id).
+	Freezes []release.FreezePeriod `json:"freezes,omitempty"`
 }
 
 func (e *promoteRefusedError) toJSON() *promoteRefusalJSON {
@@ -450,6 +467,11 @@ func (e *promoteRefusedError) toJSON() *promoteRefusalJSON {
 		CurrentPlan:                e.CurrentPlan,
 		Unacknowledged:             e.Unacknowledged,
 		Floors:                     e.Floors,
+		Freezes:                    e.Freezes,
+	}
+	if !e.EligibleAt.IsZero() {
+		at := e.EligibleAt.UTC()
+		out.EligibleAt = &at
 	}
 	if e.ActualPhase != "" {
 		out.ActualPhase = rolloutPhaseName(e.ActualPhase)

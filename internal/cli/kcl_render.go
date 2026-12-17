@@ -963,6 +963,10 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// Skew is the frontend releases this service still answers
+	// (Workload.skew in kcl/workload.k); nil when it declares none.
+	// Authoring-only: it never reaches the wire spec.
+	Skew *WorkloadSkewEntity
 }
 
 // Runtime discriminators (RuntimeEntity.Type).
@@ -1592,6 +1596,10 @@ type FrontendEntity struct {
 	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
 	// when true, and only on forge.OnHosted).
 	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
+	// Skew is Frontend.skew, the frontend's version-skew handling (rendered
+	// only when declared). Read it through SkewPolicy, which applies the
+	// defaults of an undeclared one.
+	Skew *FrontendSkewEntity `json:"skew,omitempty"`
 	// EdgeLogs is false when the env EXPLICITLY opted out of hosted edge
 	// request logs (ObservabilitySignals.edge = False); nil, the rendered
 	// absence, means on unless observability is disabled (the implicit
@@ -2162,6 +2170,9 @@ type kclWorkloadRaw struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
 	Requires            []string          `json:"requires,omitempty"`
+	// Skew is Workload.skew (kcl/workload.k WorkloadSkew), rendered only
+	// when declared.
+	Skew *WorkloadSkewEntity `json:"skew,omitempty"`
 }
 
 // rawManifest is a minimal view of one rendered k8s object — just enough
@@ -2513,6 +2524,11 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse kcl json: %w", err)
 	}
+	// What KCL cannot check of a freeze or a soak (that a zone exists, the
+	// length of a window), refused at render rather than at the first cut.
+	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,
@@ -2645,7 +2661,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

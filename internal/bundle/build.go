@@ -842,7 +842,9 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //   - a backend that does not judge a license gate would admit every
 //     promotion it refuses;
 //   - a backend that does not verify image signatures would admit every
-//     promotion an enforcing customer-key or keyless signing control refuses.
+//     promotion an enforcing customer-key or keyless signing control refuses;
+//   - a backend that does not judge a freeze, a promotion soak or an
+//     approvals rule would admit every promotion it refuses.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
@@ -851,6 +853,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckImageSigning(shape); err != nil {
+		return err
+	}
+	if err := r.CheckDeliveryControls(shape); err != nil {
 		return err
 	}
 	if err := r.CheckReleaseURLs(shape); err != nil {
@@ -869,6 +874,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckMarkdownNegotiation(staticSitesWhere(docs, specMarkdownNegotiation)); err != nil {
+		return err
+	}
+	if err := r.CheckKeepAssetReleases(staticSitesWhere(docs, specKeepAssetReleases)); err != nil {
 		return err
 	}
 	return r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff))

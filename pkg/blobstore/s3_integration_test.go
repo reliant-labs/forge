@@ -58,7 +58,7 @@ func startMinIO(t *testing.T) int {
 	testhost.RequireImages(t, minioImage)
 	name := fmt.Sprintf("blobstore-minio-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("blobstore")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "MINIO_ROOT_USER="+minioUser, "-e", "MINIO_ROOT_PASSWORD="+minioSecret,
 		minioImage, "server", "/data")...).CombinedOutput(); err != nil {

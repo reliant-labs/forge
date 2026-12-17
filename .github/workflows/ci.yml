@@ -362,7 +362,7 @@ jobs:
           # Pinned, and kept equal to templates.GolangciLintVersion by
           # TestGolangciLintVersionIsPinnedEverywhere. `latest` let v2.14.0
           # add seven findings on untouched lines with no commit in between.
-          version: v2.14.0
+          version: v2.16.0
           # No --timeout: it would override .golangci.yml's `timeout: 20m`,
           # which is deliberate — a cold cache on a busy runner crosses 5m and
           # exits 4 ("Timeout exceeded") with 0 issues, a red PR over clean code.
@@ -390,7 +390,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           # Pinned; see the step above and templates.GolangciLintVersion.
-          version: v2.14.0
+          version: v2.16.0
           # golangci-lint discovers pkg/.golangci.yml by walking up from its
           # working directory. Running from the repo root would pick the
           # root config, which excludes pkg/ entirely, and lint none of it.

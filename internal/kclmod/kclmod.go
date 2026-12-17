@@ -26,6 +26,8 @@
 // the same registry settings (KPM_REG …). forge never re-implements a fetcher.
 // The CLI is fetched only when such a dependency exists, so a dependency-free
 // project — every project forge scaffolds — never needs it.
+//
+//forge:exclude-contract: kcl.mod reading and dependency resolution as free functions over local files (a non-path dependency goes to the pinned kcl CLI as a subprocess, not through a client this package holds); its one exported method is the Dep record's ExternalPkgArg spelling, and nothing substitutes it
 package kclmod
 
 import (

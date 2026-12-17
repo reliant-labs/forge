@@ -123,7 +123,7 @@ rec="$lane-race"
 mkdir -p "$run/$rec"
 # QUARANTINE, as in scripts/ci-test-shard.sh: skip what ci/quarantine/ names.
 skip=()
-if q=$("$here/ci-forge.sh" test quarantine skip-regex go) && [[ -n "$q" ]]; then
+if q=$("$here/ci-quarantine-skip.sh") && [[ -n "$q" ]]; then
   skip=(-skip "$q")
   echo "skipping quarantined tests: $q"
 fi

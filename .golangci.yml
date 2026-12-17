@@ -129,6 +129,10 @@ linters:
         # nested scopes. Go style allows this; enabling it produces ~50
         # findings that are not bugs.
         - shadow
+        # `findcall` is a demo analyzer: it reports calls to the function its
+        # -name flag names, and that flag is empty, so it can never report.
+        # It still computes facts over every dependency package on a cold cache.
+        - findcall
     revive:
       rules:
         - name: blank-imports

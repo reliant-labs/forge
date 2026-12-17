@@ -529,6 +529,11 @@ type wirePromoteRefusal struct {
 	// Floors are the rollback floors the target fails, sent with
 	// below_rollback_floor (DeployPromoteRefusal tag 9).
 	Floors []wireRollbackFloor `json:"floors,omitempty"`
+	// VulnScanPending is sent with vuln_gate_unscanned (DeployPromoteRefusal
+	// tag 10): every artifact the gate could not judge has its scan queued
+	// or running on the control plane, so the refusal clears on its own. A
+	// control plane that predates the field sends false: a final refusal.
+	VulnScanPending bool `json:"vulnScanPending,omitempty"`
 }
 
 // promoteRefusalType is the protobuf full name under which a refusal rides
@@ -841,6 +846,14 @@ type hostedStore struct {
 	// vulnCaps is GetCapabilities.vulnerability_features, asked once per
 	// process (hosted_vuln.go); nil until asked.
 	vulnCaps *hostedVulnFeatures
+	// scanPending is release version → the artifacts the control plane was
+	// still scanning when this process stopped waiting for them before a
+	// promote (vuln_hosted_deploy.go), under mu.
+	scanPending map[string]string
+	// scanDeadlines is release version → when this process stops waiting
+	// for the control plane's scan of it: one budget shared by the wait
+	// before a promote and the promote's retries, under mu.
+	scanDeadlines map[string]time.Time
 	// sboms opens the machine ledger a cut's SBOM bytes are read from to
 	// upload them (hosted_vuln.go). Nil uploads none.
 	sboms func() (sbomLedger, error)
@@ -1132,9 +1145,13 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		// extra call, even under --no-wait.
 		Holds []deploytarget.HostedHold `json:"holds,omitempty"`
 	}
-	if err := s.client.Call(ctx, procPromote, req, &resp); err != nil {
+	// A vuln_gate_unscanned refusal whose scans are still running on the
+	// control plane is retried within the scan wait's budget
+	// (vuln_hosted_deploy.go): a refused promote wrote nothing.
+	if err := s.promoteRetryingPendingScan(ctx, p.Env, p.Release, req, &resp, defaultHostedScanTiming); err != nil {
 		if refused := s.refusalFromWire(p.Env, err); refused != nil {
 			s.explainSBOMMissing(ctx, p.Release, refused)
+			s.explainScanPending(p.Env, p.Release, refused)
 			return release.Promotion{}, refused
 		}
 		return release.Promotion{}, err

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,6 +25,17 @@ func renderDeliveryPolicy(t *testing.T, policy string) *KCLEntities {
 // renderDeliveryPolicyIn is renderDeliveryPolicy with the control plane
 // optional: without one, the env is self-hosted.
 func renderDeliveryPolicyIn(t *testing.T, policy string, controlPlane bool) *KCLEntities {
+	t.Helper()
+	e, err := renderDeliveryPolicyResult(t, policy, controlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// renderDeliveryPolicyResult is renderDeliveryPolicyIn returning the render's
+// or the decode's refusal instead of failing the test.
+func renderDeliveryPolicyResult(t *testing.T, policy string, controlPlane bool) (*KCLEntities, error) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("-short: renders KCL; runs in task test")
@@ -58,13 +70,13 @@ output = forge.render(forge.Bundle {
 	kclplugin.Register()
 	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
-		t.Fatalf("render: %v", err)
+		return nil, fmt.Errorf("render: %w", err)
 	}
 	e, err := parseKCLEntities(out)
 	if err != nil {
-		t.Fatalf("decode: %v", err)
+		return nil, fmt.Errorf("decode: %w", err)
 	}
-	return e
+	return e, nil
 }
 
 // forge.DeliveryPolicy {} renders every control at the default Go records,

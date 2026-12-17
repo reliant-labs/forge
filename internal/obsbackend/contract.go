@@ -45,6 +45,17 @@ type IssueReader interface {
 	AssignIssue(ctx context.Context, req AssignIssueRequest) (AssignIssueResult, error)
 }
 
+// IssueCommentIDDeleter deletes an issue comment, as
+// IssueReader.DeleteIssueComment does, and returns the issue id the delete
+// succeeded under: a short id resolves to the full one, and the control
+// plane's delete response carries no issue document to read it from. Only
+// the cloud backend implements it.
+//
+//forge:contract
+type IssueCommentIDDeleter interface {
+	DeleteIssueCommentWithID(ctx context.Context, req DeleteIssueCommentRequest) (string, error)
+}
+
 // SessionReader reads browser sessions: the list, and one session's summary
 // with its timeline (`forge obs sessions|session`). Both backends implement
 // it. A local ClickStack has no browser tables, so its reads answer "could not
@@ -135,6 +146,25 @@ type AIReader interface {
 	AI(ctx context.Context, req AIRequest) (AIResult, error)
 }
 
+// AIScoresReader reads the env's scores: what release health's ai_score and
+// ai_feedback compare. Only a backend with the tenant's scores table (the
+// control plane's) has them.
+//
+//forge:contract
+type AIScoresReader interface {
+	AIScores(ctx context.Context, req AIScoresRequest) (AIScoresResult, error)
+}
+
+// GenAIContentReader reads a trace's captured GenAI message content
+// (`forge obs trace --transcript`). Both backends implement it; the local one
+// stores no content. A refusal or an older server is a State, never an
+// error: content is extra to the metadata a command already has.
+//
+//forge:contract
+type GenAIContentReader interface {
+	GenAIContent(ctx context.Context, req GenAIContentRequest) (GenAIContentResult, error)
+}
+
 // InferenceReader reads the inference servers' figures over a judged report's
 // two windows, per service: what `forge obs check` judges the inference
 // findings by. A backend that implements it is read through it rather than
@@ -193,6 +223,16 @@ type PromotionGateReader interface {
 //forge:contract
 type WorkloadReader interface {
 	Workloads(ctx context.Context, n Narrow) (WorkloadsResult, error)
+}
+
+// ExperimentReader reads an env's Forge Changes experiment readouts
+// (`forge obs experiments`). Only the cloud backend implements it: runs,
+// their frozen metrics and splits are the control plane's, and its
+// GetChangeReadout decides with pkg/experimentstats.
+//
+//forge:contract
+type ExperimentReader interface {
+	Experiments(ctx context.Context, req ExperimentsRequest) (ExperimentsResult, error)
 }
 
 // TraceExtentReader reads when one trace ran, from its spans: the range

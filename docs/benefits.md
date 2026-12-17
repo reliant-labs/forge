@@ -1395,7 +1395,7 @@ _Enforced · Forge, on any infrastructure_
 
 **Works in any repo** (no forge.yaml). **Start:** Run `forge lint --quiet` at the repo root; lanes that need a Go module or a forge project skip and say why. **Agent time:** ~10 min.
 
-**Use:** `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a slice of a shared checkout, `--json` and `--gate-json` are for machines, `--skip-frontends` is a backend-only gate, `--install` installs a frontend's missing dependencies first (lint never installs on its own: a frontend with no `node_modules` is a lane that could not run), and `lint.frontend.typecheck` dials the frontend typecheck.
+**Use:** `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a slice of a shared checkout, `--json` and `--gate-json` are for machines, `--skip-frontends` is a backend-only gate, `--skip-golangci` runs every other lane without the whole-module golangci-lint, `--lane <name>` runs any lane of the full run alone, `--install` installs a frontend's missing dependencies first (lint never installs on its own: a frontend with no `node_modules` is a lane that could not run), and `lint.frontend.typecheck` dials the frontend typecheck.
 
 **Why:** `lint.rules` in `forge.yaml` grades every forge rule `error`, `warn` or `off` identically in every output mode. Never pipe `forge lint` through `head`: the verdict is the last line.
 
@@ -2306,7 +2306,7 @@ Every release forge cuts records a CycloneDX SBOM of each artifact's shipped byt
 
 _Recorded · Forge, on any infrastructure_
 
-**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
+**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans the uploaded SBOMs downloads nothing, and its deploy prints the control plane's verdict after the rollout. Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
 
 **Why:** forge installs syft and grype as pinned release binaries whose sha256 is compiled into forge. An artifact it could not describe is recorded `unavailable` with the reason, and a static site's SBOM is its lockfile (it can overstate the bundle). A promotion is refused by default (`vuln-gate-self-hosted`, warn first); `mode = "audit"` records and refuses nothing. `--no-sbom` and `provenance_sbom = off` turn the SBOM off.
 
@@ -4289,13 +4289,14 @@ _Enforced · Reliant Cloud_
 
 **Use:** Declare a change's default and variants in changes.yaml, then choose who gets it: everyone (remote config), a gradual rollout to a stable percentage, or compare versions (an A/B test measured against your own product events). The same user, account, or visitor keeps the same outcome, and ramping up only adds people. The Experiments screen and Reliant agents use the same permissions and audit trail; apps still implement both behaviors.
 
-**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
+**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen, and `forge obs experiments` prints the same readout with a decision hint. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
 
 **Evidence:**
 
 - library [`pkg/changes`](../pkg/changes)
 - library [`pkg/changes/openfeature`](../pkg/changes/openfeature)
 - library [`pkg/experimentstats`](../pkg/experimentstats)
+- command `forge obs experiments`
 - library [`pkg/observe`](../pkg/observe)
 - source [`web-runtime/src/track.ts`](../web-runtime/src/track.ts)
 - source [`web-runtime/src/changes-store.ts`](../web-runtime/src/changes-store.ts)
@@ -4583,10 +4584,17 @@ Change-failure rate and time to restore are computed from the release ledger and
 
 _Recorded · Reliant Cloud_
 
+**Use:** `forge obs dora prod` prints deployment frequency, lead time, change failure rate and time to restore, each with its definition; `--by week` adds the trend.
+
+**Why:** The CLI and the Releases dashboard's Delivery panel make the same control-plane read, so the two never disagree.
+
 **Evidence:**
 
 - `internal/dora` in the control-plane repo
 - `internal/handlers/delivery_insights` in the control-plane repo
+- command `forge obs dora`
+- source [`internal/obsbackend/dora.go`](../internal/obsbackend/dora.go)
+- skill `observability/dora` (`forge skill load observability/dora`)
 
 ---
 

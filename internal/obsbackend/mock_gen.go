@@ -616,6 +616,53 @@ func (m *MockIssueReader) AssignIssueCalls() []MockIssueReaderAssignIssueCall {
 // Compile-time check.
 var _ IssueReader = (*MockIssueReader)(nil)
 
+// forge:section MockIssueCommentIDDeleter
+// forge:hash=84d136cb63e4c639cd7af194c5f581fea1a2a59bc34279be55294759e67e70df
+
+// MockIssueCommentIDDeleter is a test mock for the IssueCommentIDDeleter interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockIssueCommentIDDeleter.<Method>Func not set" error.
+type MockIssueCommentIDDeleter struct {
+	contractkit.Recorder
+	DeleteIssueCommentWithIDFunc func(context.Context, DeleteIssueCommentRequest) (string, error)
+}
+
+// DeleteIssueCommentWithID records the call and delegates to DeleteIssueCommentWithIDFunc when set.
+func (m *MockIssueCommentIDDeleter) DeleteIssueCommentWithID(ctx context.Context, req DeleteIssueCommentRequest) (string, error) {
+	m.Recorder.Record("DeleteIssueCommentWithID", ctx, req)
+	if m.DeleteIssueCommentWithIDFunc != nil {
+		return m.DeleteIssueCommentWithIDFunc(ctx, req)
+	}
+	return "", contractkit.MockNotSet("MockIssueCommentIDDeleter", "DeleteIssueCommentWithID")
+}
+
+// MockIssueCommentIDDeleterDeleteIssueCommentWithIDCall is one recorded call of MockIssueCommentIDDeleter.DeleteIssueCommentWithID, one
+// field per parameter.
+type MockIssueCommentIDDeleterDeleteIssueCommentWithIDCall struct {
+	Ctx context.Context
+	Req DeleteIssueCommentRequest
+}
+
+// DeleteIssueCommentWithIDCalls returns every recorded DeleteIssueCommentWithID call, oldest first, with
+// its arguments typed. It reads the same log as Calls("DeleteIssueCommentWithID").
+func (m *MockIssueCommentIDDeleter) DeleteIssueCommentWithIDCalls() []MockIssueCommentIDDeleterDeleteIssueCommentWithIDCall {
+	var out []MockIssueCommentIDDeleterDeleteIssueCommentWithIDCall
+	for _, c := range m.Recorder.Calls("DeleteIssueCommentWithID") {
+		var r MockIssueCommentIDDeleterDeleteIssueCommentWithIDCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(DeleteIssueCommentRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ IssueCommentIDDeleter = (*MockIssueCommentIDDeleter)(nil)
+
 // forge:section MockSessionReader
 // forge:hash=bf2a6f40f48740cf6f119562df52aa35e985c6227b01b5c47c4c4fe7e9336567
 
@@ -1069,6 +1116,100 @@ func (m *MockAIReader) AICalls() []MockAIReaderAICall {
 // Compile-time check.
 var _ AIReader = (*MockAIReader)(nil)
 
+// forge:section MockAIScoresReader
+// forge:hash=3ef8072b8c29fa02de022dcd73d1d8839e996c3c127b947618b76cc5dd397f1e
+
+// MockAIScoresReader is a test mock for the AIScoresReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockAIScoresReader.<Method>Func not set" error.
+type MockAIScoresReader struct {
+	contractkit.Recorder
+	AIScoresFunc func(context.Context, AIScoresRequest) (AIScoresResult, error)
+}
+
+// AIScores records the call and delegates to AIScoresFunc when set.
+func (m *MockAIScoresReader) AIScores(ctx context.Context, req AIScoresRequest) (AIScoresResult, error) {
+	m.Recorder.Record("AIScores", ctx, req)
+	if m.AIScoresFunc != nil {
+		return m.AIScoresFunc(ctx, req)
+	}
+	return AIScoresResult{}, contractkit.MockNotSet("MockAIScoresReader", "AIScores")
+}
+
+// MockAIScoresReaderAIScoresCall is one recorded call of MockAIScoresReader.AIScores, one
+// field per parameter.
+type MockAIScoresReaderAIScoresCall struct {
+	Ctx context.Context
+	Req AIScoresRequest
+}
+
+// AIScoresCalls returns every recorded AIScores call, oldest first, with
+// its arguments typed. It reads the same log as Calls("AIScores").
+func (m *MockAIScoresReader) AIScoresCalls() []MockAIScoresReaderAIScoresCall {
+	var out []MockAIScoresReaderAIScoresCall
+	for _, c := range m.Recorder.Calls("AIScores") {
+		var r MockAIScoresReaderAIScoresCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(AIScoresRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ AIScoresReader = (*MockAIScoresReader)(nil)
+
+// forge:section MockGenAIContentReader
+// forge:hash=0ec3c137c5a284c0c10e2c01ed163774c8e5c6d48b548de5d46edf235c9122c8
+
+// MockGenAIContentReader is a test mock for the GenAIContentReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockGenAIContentReader.<Method>Func not set" error.
+type MockGenAIContentReader struct {
+	contractkit.Recorder
+	GenAIContentFunc func(context.Context, GenAIContentRequest) (GenAIContentResult, error)
+}
+
+// GenAIContent records the call and delegates to GenAIContentFunc when set.
+func (m *MockGenAIContentReader) GenAIContent(ctx context.Context, req GenAIContentRequest) (GenAIContentResult, error) {
+	m.Recorder.Record("GenAIContent", ctx, req)
+	if m.GenAIContentFunc != nil {
+		return m.GenAIContentFunc(ctx, req)
+	}
+	return GenAIContentResult{}, contractkit.MockNotSet("MockGenAIContentReader", "GenAIContent")
+}
+
+// MockGenAIContentReaderGenAIContentCall is one recorded call of MockGenAIContentReader.GenAIContent, one
+// field per parameter.
+type MockGenAIContentReaderGenAIContentCall struct {
+	Ctx context.Context
+	Req GenAIContentRequest
+}
+
+// GenAIContentCalls returns every recorded GenAIContent call, oldest first, with
+// its arguments typed. It reads the same log as Calls("GenAIContent").
+func (m *MockGenAIContentReader) GenAIContentCalls() []MockGenAIContentReaderGenAIContentCall {
+	var out []MockGenAIContentReaderGenAIContentCall
+	for _, c := range m.Recorder.Calls("GenAIContent") {
+		var r MockGenAIContentReaderGenAIContentCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(GenAIContentRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ GenAIContentReader = (*MockGenAIContentReader)(nil)
+
 // forge:section MockInferenceReader
 // forge:hash=ba19ab9cf54b4b3470b1215eabf61769197460e68571ea57cdf03b1e946f485d
 
@@ -1346,6 +1487,53 @@ func (m *MockWorkloadReader) WorkloadsCalls() []MockWorkloadReaderWorkloadsCall 
 
 // Compile-time check.
 var _ WorkloadReader = (*MockWorkloadReader)(nil)
+
+// forge:section MockExperimentReader
+// forge:hash=134522f37936a1ffcc001cc078b47a8f75916a36d24ad5bf7ddc7f7698960921
+
+// MockExperimentReader is a test mock for the ExperimentReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockExperimentReader.<Method>Func not set" error.
+type MockExperimentReader struct {
+	contractkit.Recorder
+	ExperimentsFunc func(context.Context, ExperimentsRequest) (ExperimentsResult, error)
+}
+
+// Experiments records the call and delegates to ExperimentsFunc when set.
+func (m *MockExperimentReader) Experiments(ctx context.Context, req ExperimentsRequest) (ExperimentsResult, error) {
+	m.Recorder.Record("Experiments", ctx, req)
+	if m.ExperimentsFunc != nil {
+		return m.ExperimentsFunc(ctx, req)
+	}
+	return ExperimentsResult{}, contractkit.MockNotSet("MockExperimentReader", "Experiments")
+}
+
+// MockExperimentReaderExperimentsCall is one recorded call of MockExperimentReader.Experiments, one
+// field per parameter.
+type MockExperimentReaderExperimentsCall struct {
+	Ctx context.Context
+	Req ExperimentsRequest
+}
+
+// ExperimentsCalls returns every recorded Experiments call, oldest first, with
+// its arguments typed. It reads the same log as Calls("Experiments").
+func (m *MockExperimentReader) ExperimentsCalls() []MockExperimentReaderExperimentsCall {
+	var out []MockExperimentReaderExperimentsCall
+	for _, c := range m.Recorder.Calls("Experiments") {
+		var r MockExperimentReaderExperimentsCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ExperimentsRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ ExperimentReader = (*MockExperimentReader)(nil)
 
 // forge:section MockTraceExtentReader
 // forge:hash=1b3353e1446cfd096734feeeb6032073cef1f1eb5821bdff4189f23af011619e

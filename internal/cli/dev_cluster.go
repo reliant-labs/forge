@@ -497,7 +497,7 @@ func runK3dClusterLifecycle(ctx context.Context, name, operation string,
 			return finishK3dClusterLifecycle(ctx, commandCtx, name, operation, commandErr, lookup, cleanup)
 		case <-ctx.Done():
 			cancel()
-			<-done
+			<-done //nolint:errcheck // it only reports the cancellation; ctx.Err() is the reason returned
 			if cleanupErr := cleanup(context.Background(), name); cleanupErr != nil {
 				fmt.Fprintf(os.Stderr, "  warning: %v\n", cleanupErr)
 			}

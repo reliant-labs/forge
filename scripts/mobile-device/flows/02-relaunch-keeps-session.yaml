@@ -1,0 +1,7 @@
+# Check 2: killing and relaunching the app keeps the session. Runs after
+# 01-sign-in, which leaves the app signed in.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- assertVisible: "Signed in as ${EMAIL}"
+- takeScreenshot: 02-relaunched-still-signed-in

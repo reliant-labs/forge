@@ -1,0 +1,18 @@
+# Subflow: (re)open the Debug dev client on the project's Metro. A dev client
+# shows its launcher after a cold start, so every launch goes through the
+# dev-client deep link. Env: APP_ID, METRO_URL (URL-encoded).
+appId: ${APP_ID}
+---
+- stopApp
+# A browser sheet left over from a failed run outlives its app (iOS).
+- tapOn:
+    id: "Close"
+    optional: true
+- openLink: ${APP_ID}://expo-development-client/?url=${METRO_URL}
+# iOS asks before a custom-scheme link opens the app from the OS.
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Sign in|Signed in as.*"
+    timeout: 120000

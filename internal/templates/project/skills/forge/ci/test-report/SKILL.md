@@ -22,6 +22,11 @@ test:
       run: task test:report -- --upload || echo "forge test report exited $? (the test step above is the verdict)"
 ```
 
+Tie a lane to the workload whose code it tests with `Workload.test_lanes`
+(`forge.TestLane {name = "unit", required = True}`): recorded in the release
+shape so its runs read against that workload; it refuses no promotion
+(`deploy/delivery-policy/dora`).
+
 ## No secret: GitHub OIDC
 
 The step needs no secret. The job's `id-token: write` lets GitHub mint an OIDC

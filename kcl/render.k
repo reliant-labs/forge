@@ -2308,7 +2308,15 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "spec": _spec_json(w, _rt, bundle)
     } | ({"flow_checks": [{"path": c.path, "description": c.description or None, "name": c.name or None} for c in w.flow_checks]} if w.flow_checks else {}) \
       | ({"delivery_unit": w.delivery_unit} if w.delivery_unit else {}) \
-      | ({"requires": w.requires} if w.requires else {})
+      | ({"requires": w.requires} if w.requires else {}) \
+      | ({"test_lanes": _render_test_lanes(w.test_lanes)} if w.test_lanes else {})
+}
+
+# Workload.test_lanes by name (unique: Workload's check), so the shape does
+# not depend on the order they were declared in.
+_render_test_lanes = lambda lanes: [TestLane] -> [any] {
+    _by = {l.name: {"name": l.name, "required": l.required} for l in lanes}
+    [_by[n] for n in sorted(_by)]
 }
 
 # `before` names a workload the env declares, on the same runtime set that
@@ -3014,6 +3022,16 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                 "allow": sorted(p.license_gate.allow)
                 "deny": sorted(p.license_gate.deny)
                 "exemptions": [_lic[k] for k in sorted(_lic)]
+            }
+        # DORA's definitions (kcl/dora.k), sets rendered sorted. A policy at
+        # its defaults is dropped by the shape's canonical form, so it hashes
+        # as one that declares none.
+        if p.dora:
+            "dora": {
+                "count_as_failure": sorted(p.dora.count_as_failure)
+                "failure_window": p.dora.failure_window
+                "restore_sources": sorted(p.dora.restore_sources)
+                "exclude_from_dora": p.dora.exclude_from_dora
             }
     }
 }

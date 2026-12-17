@@ -8364,6 +8364,9 @@ schema DeliveryPolicy:
     license_gate?: LicensePolicy
     # When promotions into this env are refused. UNSET = never. See Freeze.
     freeze?: Freeze
+    # What counts as a failed change in this env's DORA figures (kcl/dora.k).
+    # Blocks nothing. UNSET = a rollback within 24h. See DoraPolicy.
+    dora?: DoraPolicy
 
     check:
         not freeze or freeze.override != "approval" or _delivery_quorum_beyond_requester(approvals), \

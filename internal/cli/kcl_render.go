@@ -963,6 +963,9 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// TestLanes are the test lanes whose runs cover this workload's code
+	// (Workload.test_lanes), sorted by name. Recorded in the release shape.
+	TestLanes []release.ShapeTestLane
 }
 
 // Runtime discriminators (RuntimeEntity.Type).
@@ -2158,10 +2161,11 @@ type kclWorkloadRaw struct {
 	Runtime    json.RawMessage   `json:"runtime"`
 	Spec       json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
-	DeliveryUnit        string            `json:"delivery_unit,omitempty"`
-	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
-	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
-	Requires            []string          `json:"requires,omitempty"`
+	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
+	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
+	ReleaseInputs       map[string]string       `json:"release_inputs,omitempty"`
+	Requires            []string                `json:"requires,omitempty"`
+	TestLanes           []release.ShapeTestLane `json:"test_lanes,omitempty"`
 }
 
 // rawManifest is a minimal view of one rendered k8s object — just enough
@@ -2650,7 +2654,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

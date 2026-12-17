@@ -854,9 +854,6 @@ type hostedStore struct {
 	// for the control plane's scan of it: one budget shared by the wait
 	// before a promote and the promote's retries, under mu.
 	scanDeadlines map[string]time.Time
-	// scanTiming overrides defaultHostedScanTiming (a test's clock); nil
-	// uses it.
-	scanTiming *hostedScanTiming
 	// sboms opens the machine ledger a cut's SBOM bytes are read from to
 	// upload them (hosted_vuln.go). Nil uploads none.
 	sboms func() (sbomLedger, error)
@@ -1151,7 +1148,7 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	// A vuln_gate_unscanned refusal whose scans are still running on the
 	// control plane is retried within the scan wait's budget
 	// (vuln_hosted_deploy.go): a refused promote wrote nothing.
-	if err := s.promoteRetryingPendingScan(ctx, p.Env, p.Release, req, &resp); err != nil {
+	if err := s.promoteRetryingPendingScan(ctx, p.Env, p.Release, req, &resp, defaultHostedScanTiming); err != nil {
 		if refused := s.refusalFromWire(p.Env, err); refused != nil {
 			s.explainSBOMMissing(ctx, p.Release, refused)
 			s.explainScanPending(p.Env, p.Release, refused)

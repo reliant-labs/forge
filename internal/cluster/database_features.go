@@ -14,13 +14,16 @@ import (
 // refuses what it would otherwise drop without a word.
 //
 // Two are hosted-only by design: forge renders no backups and runs no
-// controller on a cluster you run. Pooling and synchronous replication are
-// rendered directly through CloudNativePG.
+// controller on a cluster you run. Pooling, synchronous replication and
+// pg_stat_statements are rendered directly through CloudNativePG. hypopg is
+// not: the CloudNativePG image forge renders does not ship it.
 var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
 	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays applies to Reliant Cloud; on a cluster you run, forge renders no backups. " +
 		"Remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureStorageAutogrow: "storageAutogrow applies to Reliant Cloud; on a cluster you run, forge runs no controller that could grow the volume. " +
 		"Remove `storageAutogrow` and size storageGiB yourself, or bind the database to forge.OnHosted {}",
+	deployv1alpha1.DatabaseFeatureHypopg: "extensions.hypopg needs a Postgres image that ships hypopg, and the CloudNativePG image forge renders on a cluster you run does not. " +
+		"Remove `hypopg` (the advisor then checks a suggested index on a clone of the database instead), or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureBranchFrom: "branchFrom applies to Reliant Cloud for now; on a cluster you run, forge does not yet copy another env's data. " +
 		"Remove `branchFrom` (the database starts empty), or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureBranching: "branching applies to Reliant Cloud for now; on a cluster you run, forge keeps no masked base and grants no cross-env copy. " +

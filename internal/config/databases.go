@@ -70,6 +70,8 @@ type DeclaredDatabase struct {
 	ORM ORMConfig
 	// MigrationSafety holds its `forge lint --migration-safety` dials.
 	MigrationSafety MigrationSafetyConfig
+	// Advisor is its declared forge.DatabaseAdvisor, nil when none is.
+	Advisor *DatabaseAdvisorConfig
 	// Source is DatabaseSourceKCL or DatabaseSourceForgeYAML.
 	Source string
 	// Envs are the envs whose declaration names it (KCL only), sorted.
@@ -96,6 +98,9 @@ func (d DeclaredDatabase) Config(base DatabaseConfig) DatabaseConfig {
 	}
 	if !reflect.DeepEqual(d.MigrationSafety, MigrationSafetyConfig{}) {
 		out.MigrationSafety = d.MigrationSafety
+	}
+	if d.Advisor != nil {
+		out.Advisor = d.Advisor
 	}
 	return out
 }

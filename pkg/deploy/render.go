@@ -614,8 +614,23 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if p := ctx.DatabasePlacement; p != nil {
 		applyDatabasePlacement(name, clusterSpec, *p)
 	}
+	postgresql := map[string]any{}
 	if y := spec.Synchronous; y != nil {
-		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
+		postgresql["synchronous"] = synchronousReplication(*y)
+	}
+	// pg_stat_statements is loaded through CloudNativePG's managed
+	// extensions: a `pg_stat_statements.*` parameter makes the operator add
+	// the library to shared_preload_libraries (a rolling restart when it is
+	// new) and CREATE EXTENSION IF NOT EXISTS pg_stat_statements in every
+	// database that accepts connections. The parameter is the extension's
+	// own default, so it changes nothing but that the extension is there.
+	// hypopg is not rendered: the image does not ship it, and a cluster
+	// deploy refuses it (internal/cluster).
+	if x := spec.Extensions; x != nil && x.PgStatStatements {
+		postgresql["parameters"] = map[string]any{"pg_stat_statements.track": "top"}
+	}
+	if len(postgresql) > 0 {
+		clusterSpec["postgresql"] = postgresql
 	}
 
 	objs := []*unstructured.Unstructured{}

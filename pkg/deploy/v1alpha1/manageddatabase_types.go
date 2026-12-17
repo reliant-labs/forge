@@ -142,6 +142,13 @@ type ManagedDatabaseSpec struct {
 	// +optional
 	Synchronous *DatabaseSynchronous `json:"synchronous,omitempty"`
 
+	// Extensions installs the Postgres extensions the query & schema
+	// advisor reads: pg_stat_statements and hypopg. A closed set of
+	// switches, not an extension list: each is one forge knows how to load
+	// and the platform has said it applies.
+	// +optional
+	Extensions *DatabaseExtensions `json:"extensions,omitempty"`
+
 	// BranchFrom bootstraps this database as a branch of a database in
 	// ANOTHER environment of the same app: a full copy, a masked copy or the
 	// schema alone. Like Restore it is honoured once, at bootstrap, and the
@@ -154,6 +161,26 @@ type ManagedDatabaseSpec struct {
 	// in which forms, and how a masked copy is made. Absent, nobody may.
 	// +optional
 	Branching *DatabaseBranching `json:"branching,omitempty"`
+}
+
+// DatabaseExtensions are the Postgres extensions a ManagedDatabase installs
+// for the query & schema advisor (forge.DatabaseAdvisor): what it reads to
+// rank statements, and what lets it try an index before it is built.
+type DatabaseExtensions struct {
+	// PgStatStatements loads pg_stat_statements (shared_preload_libraries)
+	// and creates the extension in the database: every statement's calls,
+	// execution time and rows, which the slow-query advice reads. Loading a
+	// library needs a restart, so turning it on for a running database
+	// restarts its instances once (one at a time with instances >= 2).
+	// +optional
+	PgStatStatements bool `json:"pgStatStatements,omitempty"`
+
+	// Hypopg installs hypopg, which lets a session plan with an index that
+	// does not exist (backend memory only, so it is safe on production):
+	// how the advisor checks that a suggested index would be used before a
+	// migration builds it. It needs a Postgres image that ships it.
+	// +optional
+	Hypopg bool `json:"hypopg,omitempty"`
 }
 
 // DatabaseBackupSpec is a database's backup tuning: how far back a
@@ -262,6 +289,11 @@ const (
 	// DatabaseFeaturePooledRef is DatabaseRef.Pooled on a workload's env
 	// var: the workload reads the pooler's credential.
 	DatabaseFeaturePooledRef DatabaseFeature = "databaseRef.pooled"
+	// DatabaseFeaturePgStatStatements is
+	// ManagedDatabaseSpec.Extensions.PgStatStatements.
+	DatabaseFeaturePgStatStatements DatabaseFeature = "extensions.pgStatStatements"
+	// DatabaseFeatureHypopg is ManagedDatabaseSpec.Extensions.Hypopg.
+	DatabaseFeatureHypopg DatabaseFeature = "extensions.hypopg"
 	// DatabaseFeatureBranchFrom is ManagedDatabaseSpec.BranchFrom: the
 	// database bootstraps as a branch of another env's database.
 	DatabaseFeatureBranchFrom DatabaseFeature = "branchFrom"
@@ -283,6 +315,8 @@ var DatabaseFeatures = []DatabaseFeature{
 	DatabaseFeaturePooler,
 	DatabaseFeatureSynchronous,
 	DatabaseFeaturePooledRef,
+	DatabaseFeaturePgStatStatements,
+	DatabaseFeatureHypopg,
 	DatabaseFeatureBranchFrom,
 	DatabaseFeatureBranchFromMasked,
 	DatabaseFeatureBranching,
@@ -304,6 +338,14 @@ func (s ManagedDatabaseSpec) Features() []DatabaseFeature {
 	}
 	if s.Synchronous != nil {
 		out = append(out, DatabaseFeatureSynchronous)
+	}
+	if x := s.Extensions; x != nil {
+		if x.PgStatStatements {
+			out = append(out, DatabaseFeaturePgStatStatements)
+		}
+		if x.Hypopg {
+			out = append(out, DatabaseFeatureHypopg)
+		}
 	}
 	if b := s.BranchFrom; b != nil {
 		out = append(out, DatabaseFeatureBranchFrom)

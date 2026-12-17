@@ -695,6 +695,12 @@ benefits:
           A migration that says neither `forge:backward-compatible` nor
           `forge:breaks-rollback`, which a rollback decision and the release
           guard read
+      - id: database-analyze-sizes-deprecated
+        lane: --migration-safety
+        bug_class: >-
+          Table sizes left in forge.yaml's deprecated `database.analyze`,
+          which a database's `forge.DatabaseAdvisor` silently overrides once
+          declared
 
   - id: migration-analysis
     category: data

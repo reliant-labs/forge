@@ -1044,6 +1044,10 @@ _DATABASE_DIALECTS_KNOWN = ["postgres", "mysql", "mariadb", "sqlite", "sqlserver
 _MIGRATION_DRIVERS = ["forge", "golang-migrate", "goose", "atlas", "flyway", "dbmate", "prisma", "drizzle", "alembic", "django", "rails", "knex", "sequelize", "custom"]
 # The severity dials of DatabaseMigrationSafety.
 _MIGRATION_SAFETY_SEVERITIES = ["error", "warn", "off"]
+# The severities DatabaseAdvisor.rules sets an advisor rule to.
+_ADVISOR_SEVERITIES = ["error", "warn", "info", "off"]
+# How often Reliant Cloud may sample a database for the advisor.
+_ADVISOR_SAMPLING_INTERVALS = ["5m", "15m", "1h", "6h"]
 
 # A repository-relative path as every reader compares it: surrounding blanks,
 # a leading "./" and trailing "/" dropped, so "./db/migrations/" and
@@ -1145,6 +1149,131 @@ schema DatabaseMigrationSafety:
         all _s in [unsafe_add_column, destructive_change, volatile_default] { not _s or _s in _MIGRATION_SAFETY_SEVERITIES }, \
             "DatabaseMigrationSafety: unsafe_add_column, destructive_change and volatile_default are each one of ${_MIGRATION_SAFETY_SEVERITIES}"
 
+schema DatabaseAdvisorIgnore:
+    """One advisor finding accepted on purpose: a rule on a table or index,
+    and why it stays. Set on DatabaseAdvisor.ignore.
+
+        forge.DatabaseAdvisorIgnore {
+            rule = "db-advise-unused-index"
+            relation = "orders_created_at_idx"
+            reason = "the month-end report reads it"
+            until = "2027-03-31"
+        }
+
+      * `rule`: an advisor rule id (db-advise-*, or a db-analyze-* query
+        rule), or "*" for every rule.
+      * `relation`: the table or index the finding is about, "schema.name"
+        outside public (the finding's `table` or `index`).
+      * `until`: a date (YYYY-MM-DD); past it the finding is reported again.
+        Unset, it stays accepted.
+    """
+    rule: str
+    relation: str
+    reason: str
+    until?: str
+
+    check:
+        rule == "*" or rule.startswith("db-advise-") or rule.startswith("db-analyze-"), \
+            "DatabaseAdvisorIgnore.rule '${rule}' is not an advisor rule id: use a db-advise-* or db-analyze-* id, or \"*\""
+        bool(relation.strip()), "DatabaseAdvisorIgnore needs a relation: the table or index the finding is about"
+        bool(reason.strip()), "DatabaseAdvisorIgnore on ${relation} needs a reason: say why it is accepted"
+        not until or regex.match(until, r"^\d{4}-\d{2}-\d{2}$"), \
+            "DatabaseAdvisorIgnore.until '${until}' is not a date: write it YYYY-MM-DD"
+
+schema DatabaseAdvisor:
+    """The query & schema advisor of one database: the thresholds its rules
+    judge by, how severe each rule is, and the findings accepted on purpose.
+    Set on any database declaration as `advisor`.
+
+        advisor = forge.DatabaseAdvisor {
+            slow_query_mean_ms = 250
+            rules = {"db-advise-unused-index": "off"}
+            ignore = [forge.DatabaseAdvisorIgnore {
+                rule = "db-advise-fk-without-index", relation = "audit_log"
+                reason = "append-only; parents are never deleted"
+            }]
+        }
+
+    A database's advisor is a fact of the project, like its migration
+    safety: declare it the same in every env. How often Reliant Cloud reads
+    the database's statistics for the runtime rules is per env:
+    `advisor_sampling` on the env's ManagedDatabase or ExternalDatabase.
+
+    WHAT READS IT TODAY. `forge db analyze` sizes tables by
+    `large_table_rows`, `small_table_rows` and `table_rows` (it reads them
+    from here before forge.yaml's `database.analyze`, which is deprecated
+    for them). The advisor rules themselves (pkg/dbanalyze Advise), the
+    `forge db advise` command and the Reliant Cloud sampler that will read
+    the rest are being built: until they ship, the rest is declared only.
+
+      * `large_table_rows`: a table at or above it is large (the
+        large-seqscan rules).
+      * `small_table_rows`: a table known to be smaller gets no scan or index
+        finding, or a softer one.
+      * `table_rows`: size hints, by table name ("schema.table" outside
+        public), for a database that cannot size a table itself (a scratch
+        database is empty).
+      * `slow_query_mean_ms`: a statement whose mean execution time reaches
+        it is slow.
+      * `unused_window_days`: how long an index must go unread to be
+        reported unused.
+      * `bloat_ratio`: the share of a table's rows, dead, from which it is
+        reported bloated.
+      * `rules`: rule id -> error, warn, info or off.
+      * `ignore`: forge.DatabaseAdvisorIgnore, one per accepted finding.
+
+    See `forge skill load db/advise`.
+    """
+    enabled: bool = True
+    large_table_rows: int = 1000000
+    small_table_rows: int = 10000
+    table_rows?: {str:int}
+    slow_query_mean_ms: int = 100
+    unused_window_days: int = 14
+    bloat_ratio: float = 0.3
+    rules?: {str:str}
+    ignore: [DatabaseAdvisorIgnore] = []
+
+    check:
+        small_table_rows >= 0, "DatabaseAdvisor.small_table_rows must not be negative"
+        large_table_rows > small_table_rows, \
+            "DatabaseAdvisor.large_table_rows (${large_table_rows}) must exceed small_table_rows (${small_table_rows})"
+        slow_query_mean_ms >= 1, "DatabaseAdvisor.slow_query_mean_ms must be at least 1"
+        unused_window_days >= 1, "DatabaseAdvisor.unused_window_days must be at least 1"
+        0 < bloat_ratio < 1, "DatabaseAdvisor.bloat_ratio ${bloat_ratio} is a fraction strictly between 0 and 1"
+        not table_rows or all _t, _n in table_rows { _n >= 0 }, "DatabaseAdvisor.table_rows are row counts: none may be negative"
+        not rules or all _r, _v in rules { _r.startswith("db-advise-") or _r.startswith("db-analyze-") }, \
+            "DatabaseAdvisor.rules keys are advisor rule ids (db-advise-*, db-analyze-*)"
+        not rules or all _r, _v in rules { _v in _ADVISOR_SEVERITIES }, \
+            "DatabaseAdvisor.rules values are one of ${_ADVISOR_SEVERITIES}"
+
+schema DatabaseAdvisorSampling:
+    """How Reliant Cloud samples one database's statistics for the advisor's
+    runtime rules (unused indexes, sequential scans, slow statements, bloat)
+    in ONE env. Set on a ManagedDatabase or ExternalDatabase as
+    `advisor_sampling`: prod samples, a preview does not.
+
+        advisor_sampling = forge.DatabaseAdvisorSampling {enabled = True, interval = "1h"}
+
+    DECLARED ONLY until the Reliant Cloud sampler ships: nothing reads a
+    database on this declaration yet. The slow-statement rule needs
+    pg_stat_statements in the database: on a ManagedDatabase,
+    `spec.extensions.pgStatStatements`.
+
+      * `interval`: one of 5m, 15m, 1h, 6h.
+      * `monitor_role_secret`: ExternalDatabase only, and required there: the
+        Secret (key `password`) of a role granted pg_monitor, which reads
+        every statistic without reading a row. A ManagedDatabase needs none:
+        the platform holds one.
+    """
+    enabled: bool = False
+    interval: str = "15m"
+    monitor_role_secret?: str
+
+    check:
+        interval in _ADVISOR_SAMPLING_INTERVALS, \
+            "DatabaseAdvisorSampling.interval '${interval}' is not one of ${_ADVISOR_SAMPLING_INTERVALS}"
+
 schema Database:
     """A database whose schema this repository owns: its name, its SQL
     dialect, its migrations, where its ORM lands and how its migrations are
@@ -1176,6 +1305,8 @@ schema Database:
       * `migrations`: forge.DatabaseMigrations.
       * `orm`: forge.DatabaseORM. Needs `migrations`.
       * `migration_safety`: forge.DatabaseMigrationSafety. Needs `migrations`.
+      * `advisor`: forge.DatabaseAdvisor, the query & schema advisor's
+        thresholds, rule severities and accepted findings.
 
     A database's schema is a fact of the project, not of one env: every env
     that declares the same database must declare the same schema, and forge
@@ -1189,6 +1320,7 @@ schema Database:
     migrations?: DatabaseMigrations
     orm?: DatabaseORM
     migration_safety?: DatabaseMigrationSafety
+    advisor?: DatabaseAdvisor
     # Which platform events about this database (advisor findings, backups,
     # restores) may reach Reliant automations in this env; it only narrows
     # (see AgentEvents). UNSET = every event about it is eligible.
@@ -1394,6 +1526,11 @@ schema ManagedDatabase(Database):
         and session advisory locks belong on the unpooled reference.
       * `synchronous` makes a commit wait for a standby: it needs
         `instances >= 2`, and `dataDurability = "required"` needs 3.
+      * `extensions = {pgStatStatements = True, hypopg = True}` installs
+        what the query & schema advisor reads (`forge skill load
+        db/advise`). pg_stat_statements is a preloaded library: adding it
+        to a running database restarts its instances once. hypopg needs an
+        image that ships it, which a cluster you run does not: refused there.
 
     A field is accepted here so one declaration can move between bindings.
     Where it is not applied it is REFUSED at deploy, never dropped: on
@@ -1428,6 +1565,9 @@ schema ManagedDatabase(Database):
     # the CloudNativePG operator's (a cluster's operator is watched while any
     # database on it keeps the default). A declared `telemetry` still renders.
     default_telemetry: bool = True
+    # How Reliant Cloud samples this database for the advisor in this env
+    # (DatabaseAdvisorSampling). Absent means not sampled.
+    advisor_sampling?: DatabaseAdvisorSampling
 
     check:
         not _declares_protection(runtime), \
@@ -1538,8 +1678,13 @@ schema ExternalDatabase(Database):
     reach: str = "port_forward"
     # The Service port; unset picks 5432 or the Service's only port.
     port?: int
+    # How Reliant Cloud samples this database for the advisor in this env
+    # (DatabaseAdvisorSampling): it needs monitor_role_secret.
+    advisor_sampling?: DatabaseAdvisorSampling
 
     check:
+        not advisor_sampling or not advisor_sampling.enabled or advisor_sampling.monitor_role_secret, \
+            "ExternalDatabase '${name}': advisor_sampling needs monitor_role_secret, the Secret of a role granted pg_monitor: forge reads statistics, never rows, and never as the query role"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 63, \
             "ExternalDatabase.name '${name}' must be an RFC-1123 label of at most 63 characters: `forge db query --database` names it"
         reach in _EXTERNAL_DATABASE_REACHES, \

@@ -245,6 +245,7 @@ The deploy migrate job is declared per database: `db/deploy-migrations`.
 | which tables get a store, naming, keys | `db/store` |
 | destructive changes, `//forge:no-orm`, ORM field types | `db/orm-and-safety` |
 | what a migration measurably locks, rewrites and scans on a real postgres (`forge db analyze`), and which captured queries no index serves (`forge db analyze queries`) | `db/analyze` |
+| the query & schema advisor: unindexed foreign keys, duplicate/invalid/unused indexes, full scans of large tables, slow statements (pg_stat_statements), bloat; `forge.DatabaseAdvisor` per database, pg_stat_statements/hypopg on a ManagedDatabase | `db/advise` |
 | dashboard panels over this database | `db/dashboards` |
 | which columns hold personal data (`forge:pii=<kind>`, `forge:public — <reason>`), and building a masked copy of a database into a new one (`forge/pkg/dbmask`) | `db/masking` |
 | starting a database (a preview's, say) as a full, masked or schema-only copy of another env's (`spec.branchFrom`), and offering one (`spec.branching`) | `db/branching` |

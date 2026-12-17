@@ -179,7 +179,9 @@ func runDBAnalyze(ctx context.Context, projectDir string, cfg *config.ProjectCon
 	if opts.queriesOnly && opts.capture == "" {
 		return fail("the query pass needs --capture DIR: run the tests with %s=DIR first, then pass that directory", querycapture.EnvDir)
 	}
-	analyzeCfg := dbanalyze.Config{TableRows: acfg.TableRows, SmallTableRows: acfg.SmallTableRows, LargeTableRows: acfg.LargeTableRows}
+	// Tables are sized by the database's declared forge.DatabaseAdvisor,
+	// else by forge.yaml's (deprecated) database.analyze sizes.
+	analyzeCfg := analyzeTableConfig(databaseAdvisorFor(projectDir, opts.migDir, acfg))
 
 	ms, files, err := analyzeMigrationFiles(projectDir, opts.migDir)
 	if err != nil {

@@ -787,7 +787,9 @@ func sameDirectory(a, b string) bool {
 // already routes every file forge's block would. Then the declaration travels
 // with the repository (a scaffolded project has it), and writing the same
 // routes into the shared info/attributes would only be a second copy that
-// every worktree carries.
+// every worktree carries. Only the routes the project needs count
+// (requiredMergeRoutes): the .gitattributes scaffolded for a project with
+// runbooks off has no route for runbook pages, and needs none.
 func committedRoutesCover(root string) bool {
 	data, err := os.ReadFile(filepath.Join(root, ".gitattributes"))
 	if err != nil {
@@ -804,12 +806,27 @@ func committedRoutesCover(root string) bool {
 			}
 		}
 	}
-	for _, p := range generatedMergePatterns {
+	for _, p := range requiredMergeRoutes(root) {
 		if !routed[p] {
 			return false
 		}
 	}
 	return true
+}
+
+// requiredMergeRoutes is generatedMergePatterns less the routes for files
+// the project at root never has: runbook pages, where features.runbooks is
+// off. A forge.yaml that cannot be read requires them all, the safe side: a
+// route required in vain costs a second copy in info/attributes, never a
+// generated file merged as plain text.
+func requiredMergeRoutes(root string) []string {
+	cfg, err := config.LoadProjectDir(root)
+	if err != nil || cfg.Features.RunbooksEnabled() {
+		return generatedMergePatterns
+	}
+	return slices.DeleteFunc(slices.Clone(generatedMergePatterns), func(p string) bool {
+		return p == runbookPagesPattern
+	})
 }
 
 // mergeDriverNotice says what ensureGeneratedMergeDriver changed, where, and
@@ -1301,6 +1318,10 @@ const (
 	mergeAttributesEnd   = "# <<< forge merge-generated"
 )
 
+// runbookPagesPattern routes forge's runbook pages, the one generated kind a
+// features toggle (features.runbooks) stops forge writing.
+const runbookPagesPattern = "*_gen.md"
+
 // generatedMergePatterns are the files routed to the driver, relative to
 // the project root: forge's generated outputs and its committed state.
 var generatedMergePatterns = []string{
@@ -1312,7 +1333,7 @@ var generatedMergePatterns = []string{
 	// Runbook pages (docs/runbooks/**/*_gen.md): every alert page links
 	// the project's services, so two branches that each add one both
 	// rewrite it.
-	"*_gen.md",
+	runbookPagesPattern,
 	"forge_service_catalog.json",
 	".forge/scaffolded/**", ".forge/hashes/**", ".forge/disowned.json",
 	"/AGENTS.md", // project root only; the driver verifies the forge-owned prefix

@@ -261,8 +261,9 @@ tasks:
 
   gate:lint:
     # The merge queue gate's lint stage: main's Lint job (golangci-lint over
-    # the root and pkg/ at the release CI pins, go vet, go vet -tags e2e).
-    desc: "The merge queue gate's lint stage: golangci-lint (root and pkg/), go vet, go vet -tags e2e"
+    # the root and pkg/ at the release CI pins, go vet, go vet -tags e2e),
+    # plus `forge lint` over forge itself (GATE_FORGE_LINT=0 skips it).
+    desc: "The merge queue gate's lint stage: golangci-lint (root and pkg/), go vet, go vet -tags e2e, forge lint"
     cmds:
       - scripts/gate.sh lint
 

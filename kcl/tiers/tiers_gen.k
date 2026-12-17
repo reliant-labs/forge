@@ -171,6 +171,7 @@ schema StaticSite:
     domains?: [str]
     edgeLogs?: bool
     entrypoints?: [str]
+    keepAssetReleases?: int
     keepReleases?: int
     liveDigest?: str
     markdownNegotiation?: bool
@@ -185,6 +186,8 @@ schema StaticSite:
         basePath == Undefined or regex.match(basePath, "^/.*$"), "StaticSite.basePath must match ^/.*$"
         bucket == Undefined or len(bucket) <= 222, "StaticSite.bucket must be at most 222 characters"
         domains == Undefined or len(domains) <= 8, "StaticSite.domains allows at most 8 entries"
+        keepAssetReleases == Undefined or keepAssetReleases >= 2, "StaticSite.keepAssetReleases must be at least 2"
+        keepAssetReleases == Undefined or keepAssetReleases <= 16, "StaticSite.keepAssetReleases must be at most 16"
         keepReleases == Undefined or keepReleases >= 0, "StaticSite.keepReleases must be at least 0"
         liveDigest == Undefined or regex.match(liveDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.liveDigest must match ^sha256:[a-f0-9]{64}$"
         previousDigest == Undefined or regex.match(previousDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.previousDigest must match ^sha256:[a-f0-9]{64}$"
@@ -201,6 +204,7 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "domains": v.domains
         "edgeLogs": v.edgeLogs
         "entrypoints": v.entrypoints
+        "keepAssetReleases": v.keepAssetReleases
         "keepReleases": v.keepReleases
         "liveDigest": v.liveDigest
         "markdownNegotiation": v.markdownNegotiation

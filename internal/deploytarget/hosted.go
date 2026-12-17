@@ -723,16 +723,16 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 // plane only when a site declares one of them, so every other deploy costs
 // no call.
 func applyStaticSiteCapabilities(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
-	markdown, edgeOff := staticSitesNeedingCapabilities(plan)
+	markdown, edgeOff, keepAssets := staticSitesNeedingCapabilities(plan)
 	implicit := slices.ContainsFunc(plan, func(i hostedPlanItem) bool { return i.EdgeLogsOffIfHonoured })
-	if len(markdown) == 0 && len(edgeOff) == 0 && !implicit {
+	if len(markdown) == 0 && len(edgeOff) == 0 && len(keepAssets) == 0 && !implicit {
 		return nil
 	}
 	reader, err := HostedBundleReader(ctx, c)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckEdgeLogOptOut(edgeOff)); err != nil {
+	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckEdgeLogOptOut(edgeOff), reader.CheckKeepAssetReleases(keepAssets)); err != nil {
 		return err
 	}
 	applyImplicitEdgeLogOptOut(plan, reader.Supports(release.CapabilityHonorsEdgeLogOptOut))
@@ -757,9 +757,9 @@ func applyImplicitEdgeLogOptOut(plan []hostedPlanItem, honoured bool) {
 }
 
 // staticSitesNeedingCapabilities names the plan's static sites that ask for
-// Markdown negotiation, and those that explicitly opt out of edge logs, in
-// plan order.
-func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff []string) {
+// Markdown negotiation, those that explicitly opt out of edge logs, and those
+// that declare their asset retention depth, in plan order.
+func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff, keepAssets []string) {
 	for _, item := range plan {
 		spec, ok := item.Spec.(v1alpha1.StaticSiteSpec)
 		if !ok {
@@ -771,8 +771,11 @@ func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff []
 		if spec.EdgeLogs != nil && !*spec.EdgeLogs {
 			edgeOff = append(edgeOff, item.Name)
 		}
+		if spec.KeepAssetReleases != nil {
+			keepAssets = append(keepAssets, item.Name)
+		}
 	}
-	return markdown, edgeOff
+	return markdown, edgeOff, keepAssets
 }
 
 // checkAutoscaleApplied refuses the plan's autoscaled workloads unless the

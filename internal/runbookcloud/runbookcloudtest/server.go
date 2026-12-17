@@ -4,6 +4,8 @@
 // revisions and the log in memory, and refuses the way the real service does
 // (the Connect code plus the x-forge-error-reason header), so a test drives
 // the real *cloud.Client end to end.
+//
+//forge:exclude-contract: test support, an in-memory fake of the control plane's RunbooksService that tests stand up; it is the substitute, not something to substitute
 package runbookcloudtest
 
 import (

@@ -136,7 +136,8 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 - **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
   `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
   through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus but `TestE2ENightly*`, then main's Lint job exactly
-  (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`; `GATE_FORGE_LINT=1` adds `forge lint`), and
+  (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`), `forge lint` over forge itself
+  (`GATE_FORGE_LINT=0` skips it), and
   the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
   push to main. Before a lane, `scripts/gate-tools.sh` provisions what the lanes need at forge's own pins into
   `.forge/tools/bin` (`GATE_TOOLS_BIN`), first on PATH: kcl, pre-commit, golangci-lint, buf, task, dlv and migrate
@@ -151,8 +152,10 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   defaults ran the main gate's 4096-thread command cgroup out and failed every fork with EAGAIN (control-plane#4765).
   `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model. Every lane is recorded as a lane of a `forge test`
   run under the invocation's log directory, `runs/<lane>` in the test stage and one `runs/lint` in the lint stage,
-  for the main gate to upload; a lane whose script records no test results is `forge test capture --format none`
-  (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
+  for the main gate to upload. The e2e and guards lanes are recorded with their test results (each test's elapsed
+  time), as the shards are; each shard records its work before its tests' clock (the package listing, internal/cli's
+  `-list` build) as lane `compile`; a lane with no test results (coverage, the lint stage's) is
+  `forge test capture --format none` (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge

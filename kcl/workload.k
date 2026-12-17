@@ -401,13 +401,29 @@ schema OnHosted:
     that binds OnHosted (a database, bucket, store, LLM, email, identity)
     refuses it. Unset, a binding in a preview instance (Bundle.preview) is
     protected by default and every other binding is public; load
-    `deploy/protection`."""
+    `deploy/protection`.
+
+    `keep_asset_releases` is the one field a FRONTEND binding reads and a
+    workload binding refuses: how many releases' content-hashed assets
+    (the frontend's `asset_dir`) the hosted site serves, the release going
+    live included. A tab opened before a deploy keeps lazy-loading the
+    chunks its release built; the platform serves a missing one from the
+    newest earlier release that has it. The same field, and the same count,
+    as OnFirebase.keep_asset_releases. Unset: 10. At least 2 (the release
+    going live plus the one open tabs run), at most 16 (how far back the
+    platform's origin looks). The env keeps at least that many archived
+    releases. Declaring it needs a control plane that honours it
+    ("honors-keep-asset-releases"); one that does not is refused at deploy,
+    naming it, rather than silently serving its own default."""
     type: "hosted" = "hosted"
     platform: str = "amd64"
     protection?: Protection
+    keep_asset_releases?: int
 
     check:
         platform in ["amd64", "arm64"], "OnHosted.platform must be 'amd64' or 'arm64' (the GOARCH of the control plane's platform's nodes)"
+        keep_asset_releases == Undefined or keep_asset_releases == None or (keep_asset_releases >= 2 and keep_asset_releases <= 16), \
+            "OnHosted.keep_asset_releases must be between 2 and 16 — at least the release going live plus the one open tabs are still running (fewer deletes the chunks those tabs lazy-load next), at most the 16 releases the platform's origin looks back through"
 
 schema Protection:
     """Who may load a hosted URL before the app sees the request: the
@@ -746,6 +762,43 @@ schema Profiling:
         memory_pressure_percent == Undefined or memory_pressure_percent == None or (memory_pressure_percent >= 0 and memory_pressure_percent <= 100), \
             "Profiling.memory_pressure_percent must be 0 (off) or 1..100 — got ${memory_pressure_percent}"
 
+schema WorkloadSkew:
+    """Which frontend releases a service still serves: the backend half of
+    version-skew handling (the frontend half is forge.FrontendSkew).
+
+        skew = forge.WorkloadSkew {min_client_release = "4f1c2a9b7d3e"}
+
+    `min_client_release` is the OLDEST frontend build this service still
+    answers: a release id, the build id a frontend's bundle reports as
+    service.version (the 12-hex id forge derives, or the version a project
+    sets). A browser on an older build is answered FailedPrecondition with
+    `x-forge-error-reason: client_outdated`, and its runtime reloads onto
+    the live release. Raise it deliberately, when a contract older tabs
+    still call is retired. Unset: no floor. A client that sends no release
+    (an older runtime, curl, another service) is never refused.
+
+    PINNING (`pin_window`, `pin_max_replicas`) is declared here and NOT
+    AVAILABLE YET: the render refuses either. It would keep the previous
+    release's pods serving the sessions that loaded it for `pin_window`
+    after a rollout (hosted only), at the cost of a second ReplicaSet and a
+    longer window in which two releases share one database schema.
+    """
+    min_client_release?: str
+    # Phase 3, refused by the render today: how long the previous release
+    # keeps serving the sessions pinned to it ("30m", "2h").
+    pin_window?: str
+    # Phase 3, refused by the render today: the previous release's replica
+    # cap during the window. Default 1.
+    pin_max_replicas?: int
+
+    check:
+        not min_client_release or (regex.match(min_client_release, r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$") and len(min_client_release) <= 128), \
+            "WorkloadSkew.min_client_release '${min_client_release}' must be a frontend release id: the build id its bundle reports as service.version (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
+        not pin_window or regex.match(pin_window, r"^[1-9][0-9]*[mh]$"), \
+            "WorkloadSkew.pin_window must be whole minutes or hours, like \"30m\" or \"2h\" — got '${pin_window}'"
+        pin_max_replicas == Undefined or pin_max_replicas == None or pin_max_replicas >= 1, \
+            "WorkloadSkew.pin_max_replicas must be at least 1"
+
 # ---------------------------------------------------------------------------
 # The workload.
 # ---------------------------------------------------------------------------
@@ -868,6 +921,10 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Which frontend releases this service still answers (see
+    # WorkloadSkew). Service kind only. Authoring-only: it renders as the
+    # workload's `skew`, never into the spec.
+    skew?: WorkloadSkew
 
     # --- v1alpha1.WorkloadSpec ---
     kind: str = "service"

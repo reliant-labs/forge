@@ -188,15 +188,6 @@ func awaitHostedScanForGate(ctx context.Context, out io.Writer, hs *hostedStore,
 	}
 }
 
-// hostedScanTimingOf is s's scan timing: defaultHostedScanTiming unless a
-// test set its own.
-func (s *hostedStore) hostedScanTimingOf() hostedScanTiming {
-	if s.scanTiming != nil {
-		return *s.scanTiming
-	}
-	return defaultHostedScanTiming
-}
-
 // scanDeadline is when this process stops waiting for the control plane's
 // scan of release version: timing.Gate from the first wait of any kind, so
 // the wait before a promote and the promote's own retries share one budget.
@@ -221,8 +212,7 @@ func (s *hostedStore) scanDeadline(version string, timing hostedScanTiming) time
 // wrote nothing, so the retry is the same request. Any other outcome, and a
 // control plane that predates the field (it sends false), returns at once:
 // today's behaviour.
-func (s *hostedStore) promoteRetryingPendingScan(ctx context.Context, env, version string, req map[string]any, resp any) error {
-	timing := s.hostedScanTimingOf()
+func (s *hostedStore) promoteRetryingPendingScan(ctx context.Context, env, version string, req map[string]any, resp any, timing hostedScanTiming) error {
 	warn := s.warn
 	if warn == nil {
 		warn = os.Stderr

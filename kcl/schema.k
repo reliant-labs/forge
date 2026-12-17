@@ -4848,6 +4848,9 @@ schema OnBucket:
                           per-deploy invalidation policy (see
                           StaticSiteCDN). Omit for a bare bucket.
       * `keep_releases` — how many archived releases to retain.
+      * `keep_asset_releases` — how many releases' hashed assets `live/`
+                          serves (default 2; honoured from the forge
+                          release that ships the carry-forward).
 
     DELIBERATELY ABSENT, and this is a design decision rather than an
     omission: there is no field here for bucket creation, IAM, public-ACL
@@ -4879,12 +4882,31 @@ schema OnBucket:
     # a bucket with its own lifecycle policy that forge should not fight.
     keep_releases: int = 10
 
+    # How many releases' content-hashed assets (the frontend's `asset_dir`)
+    # `live/` serves, the release going live included: the same field, and
+    # the same count, as OnFirebase.keep_asset_releases and
+    # OnHosted.keep_asset_releases. A tab opened before a deploy keeps
+    # lazy-loading the chunks its release built, so they must outlive it.
+    # The carried files come from the archived `releases/<digest>/`
+    # prefixes, so it can be at most `keep_releases` (unless that is 0,
+    # retain everything). 1 serves the new release only.
+    #
+    # NOT YET HONOURED: this forge declares and renders it, and `live/` is
+    # still synced from the new release alone (exactly keep_asset_releases =
+    # 1) until the carry-forward ships in a following forge release. Declare
+    # it now; nothing changes until then.
+    keep_asset_releases: int = 2
+
     check:
         bucket, "OnBucket.bucket is required: the bucket this frontend publishes to (gs://name or a bare name). For platform static hosting, bind forge.OnHosted {} instead"
         not bucket.startswith("gs://") or len(bucket) > 5, \
             "OnBucket.bucket 'gs://' has no bucket name after the scheme"
         keep_releases == 0 or keep_releases >= 2, \
             "OnBucket.keep_releases must be 0 (retain everything) or at least 2 — retaining fewer than the live release plus its predecessor would delete assets pages loaded moments ago still fetch"
+        keep_asset_releases >= 1, \
+            "OnBucket.keep_asset_releases must be at least 1 — the release going live; 2 (the default) also keeps the chunks tabs opened before the deploy lazy-load next"
+        keep_releases == 0 or keep_asset_releases <= keep_releases, \
+            "OnBucket.keep_asset_releases (${keep_asset_releases}) must be at most keep_releases (${keep_releases}): the carried assets are read from the archived releases, and retention would have deleted the older ones"
 
 schema OnFirebase:
     """A frontend's static build published to Firebase Hosting.
@@ -5801,6 +5823,69 @@ schema Fixtures:
         regex.match(scenario, "^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and len(scenario) <= 64, \
             "Fixtures.scenario '${scenario}' must be a scenario name: lowercase kebab-case starting with a letter (e.g. \"shop\", \"empty-account\"), at most 64 characters, the name `forge scaffold scenario <name>` gives src/mocks/scenarios/<name>.ts"
 
+# The values FrontendSkew.reload accepts.
+FRONTEND_SKEW_RELOAD: [str] = ["prompt", "navigation", "off"]
+
+schema FrontendSkew:
+    """What a browser tab does when the backend it calls runs a DIFFERENT
+    release from the one the tab loaded: version-skew handling, declared per
+    frontend.
+
+        skew = forge.FrontendSkew {reload = "navigation"}
+
+    THE PROBLEM. A deploy replaces the backend under every open tab. A tab
+    loaded from release N keeps running N's JavaScript for as long as it
+    stays open, while its calls reach N+1 (or, during a rollout, a newer
+    frontend reaches pods still on N). Wire-breaking proto changes are
+    already refused by `buf breaking`; what remains is semantic skew: an
+    rpc or field the other side does not have yet, a field now required, a
+    changed enum. The handshake below detects it; the tab recovers by
+    reloading onto the release the backend runs.
+
+    THE HANDSHAKE. With `handshake` on, the frontend's transport sends its
+    build id (the bundle's service.version) as `x-forge-release` on every
+    Connect call, and the backend answers with its own. A mismatch is
+    recorded on the rpc's span and handled by `reload`:
+
+      * "prompt"     — the runtime emits `forge:update-available` and the
+                       scaffolded toast offers "Update available — Reload".
+                       The default: nothing the user typed is lost.
+      * "navigation" — reload silently on the next client-side route
+                       change. Never mid-form, but unsaved state on the page
+                       being left is lost.
+      * "off"        — only record it (telemetry and the skew dashboard).
+
+    Unset `reload` is "prompt" with the handshake on, "off" without it. A
+    backend that refuses this tab's release as too old (Workload
+    `skew.min_client_release`) is always followed by a reload.
+
+    `reload_on_chunk_error`: a dynamic import or preload that fails (a
+    code-split chunk the deploy removed and retention no longer serves)
+    reloads the page once per release, guarded against reload loops.
+
+    Omitted entirely, a frontend renders exactly as before this schema
+    existed and the runtime applies these defaults. Only for a web frontend
+    (nextjs, vite): a `rn` app has no page to reload.
+
+    Asset retention, the other half of skew protection, is the RUNTIME's:
+    `keep_asset_releases` on forge.OnHosted, forge.OnFirebase and
+    forge.OnBucket. The backend's compatibility floor is the WORKLOAD's
+    (forge.WorkloadSkew).
+    """
+    # Send x-forge-release on every Connect call and read the backend's.
+    handshake: bool = True
+    # One of FRONTEND_SKEW_RELOAD. Unset: "prompt" with the handshake on,
+    # "off" without it.
+    reload?: str
+    # A failed dynamic import / preload reloads once per release.
+    reload_on_chunk_error: bool = True
+
+    check:
+        reload == Undefined or reload == None or reload in FRONTEND_SKEW_RELOAD, \
+            "FrontendSkew.reload must be one of ${FRONTEND_SKEW_RELOAD}, got '${reload}'"
+        handshake or reload == Undefined or reload == None or reload == "off", \
+            "FrontendSkew.reload = \"${reload}\" needs handshake = True: without the handshake the tab never learns the backend's release, so nothing would trigger the reload. Drop reload, or set it to \"off\""
+
 schema Frontend:
     """A web or mobile frontend: a dev server, or a static build forge
     publishes. WHERE it runs is its `runtime`, chosen per frontend exactly
@@ -6061,8 +6146,15 @@ schema Frontend:
     # URL and cannot vary on a header.
     markdown_negotiation: bool = False
 
+    # Version-skew handling: the release handshake with the backend and
+    # what a tab does when the two disagree (see FrontendSkew). Unset: the
+    # handshake on, reload = "prompt". Web frontends (nextjs, vite) only.
+    skew?: FrontendSkew
+
     check:
         name, "Frontend.name is required"
+        skew == Undefined or skew == None or type in ["nextjs", "vite"], \
+            "Frontend '${name}'.skew is for a web frontend (nextjs, vite): a ${type} app has no page to reload onto the backend's release"
         all k, _v in apis { regex.match(k, "^[a-z][a-z0-9-]{0,30}$") }, \
             "Frontend '${name}'.apis names must match ^[a-z][a-z0-9-]{0,30}$: each is the path segment after /_api/@"
         all _k, v in apis { typeof(v) != "str" or regex.match(str(v), "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, \

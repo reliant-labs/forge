@@ -2308,7 +2308,24 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "spec": _spec_json(w, _rt, bundle)
     } | ({"flow_checks": [{"path": c.path, "description": c.description or None, "name": c.name or None} for c in w.flow_checks]} if w.flow_checks else {}) \
       | ({"delivery_unit": w.delivery_unit} if w.delivery_unit else {}) \
-      | ({"requires": w.requires} if w.requires else {})
+      | ({"requires": w.requires} if w.requires else {}) \
+      | ({"skew": _render_workload_skew(w)} if w.skew else {})
+}
+
+# A workload's WorkloadSkew, checked and rendered. Rendered only when
+# declared, so every other workload renders byte-identically. Pinning is
+# declared in the schema but not built: the render refuses it, naming the
+# workload, rather than accept a setting nothing would honour.
+_render_workload_skew = lambda w: any -> any {
+    _s = w.skew
+    _env = option("env") or ""
+    _where = " in env '${_env}'" if _env else ""
+    _pin = [f for f in ["pin_window", "pin_max_replicas"] if f in _s and _s[f] != None and _s[f] != Undefined]
+    assert not _pin, \
+        "workload '${w.name}'${_where}: skew.${', skew.'.join(_pin)}: pinning a session to the release it loaded is not available yet — nothing would keep the previous release serving it. Remove ${' and '.join(_pin)}; the release handshake (skew.min_client_release here, forge.FrontendSkew on the frontend) works without it"
+    assert w.kind == "service", \
+        "workload '${w.name}'${_where}: skew is for a service — the workload browsers call. A ${w.kind} answers no client requests, so it has no client release to check. Drop skew from it"
+    {"min_client_release": _s.min_client_release or None}
 }
 
 # `before` names a workload the env declares, on the same runtime set that
@@ -2493,6 +2510,8 @@ _mask_violations = lambda w: any, rt: any -> [str] {
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \
+        + (["keep_asset_releases: it is a hosted FRONTEND's asset retention (how many releases' hashed assets the site serves); a workload serves no static assets. Drop it from this binding"] \
+            if rt.keep_asset_releases != None and rt.keep_asset_releases != Undefined else []) \
         if rt.type == "hosted" else []
     _host = ["${f}: ${_LOCAL_REFUSED[f]}" for f in _LOCAL_REFUSED if _set(w, f)] \
         + (["replicas: a host workload is one local process; forge env up launches it once"] if w.replicas != 1 else []) \
@@ -5095,6 +5114,7 @@ _render_frontend_runtime = lambda rt: any -> any {
         # would read the absent key as the default 10 and start pruning a
         # bucket the author asked it to leave alone.
         "keep_releases": rt.keep_releases
+        "keep_asset_releases": rt.keep_asset_releases
     } if rt.type == "bucket" else ({
         "type": "firebase"
         "project": rt.project
@@ -5103,7 +5123,23 @@ _render_frontend_runtime = lambda rt: any -> any {
         "spa_fallback": rt.spa_fallback if rt.spa_fallback else None
         "rewrites": rt.rewrites if rt.rewrites else []
         "keep_asset_releases": rt.keep_asset_releases
-    } if rt.type == "firebase" else {"type": rt.type})
+    } if rt.type == "firebase" else ({
+        # Hosted asset retention, rendered only when declared: every
+        # hosted frontend that does not say renders exactly as before, and
+        # the platform applies its default (10).
+        "type": "hosted"
+        "keep_asset_releases": rt.keep_asset_releases
+    } if rt.type == "hosted" and rt.keep_asset_releases != None and rt.keep_asset_releases != Undefined else {"type": rt.type}))
+}
+
+# A frontend's FrontendSkew, rendered with `reload` resolved (unset: "prompt"
+# with the handshake on, "off" without it). Rendered only when declared.
+_render_frontend_skew = lambda s: FrontendSkew -> any {
+    {
+        "handshake": s.handshake
+        "reload": s.reload if s.reload else ("prompt" if s.handshake else "off")
+        "reload_on_chunk_error": s.reload_on_chunk_error
+    }
 }
 
 _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
@@ -5155,6 +5191,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
       | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
       | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"skew": _render_frontend_skew(f.skew)} if f.skew else {}) \
       | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
 

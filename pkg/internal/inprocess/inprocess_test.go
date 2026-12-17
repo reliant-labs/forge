@@ -6,7 +6,8 @@ import (
 	"io"
 	"net/http"
 	"testing"
-	"time"
+
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 // The in-process hop never takes the process down: a handler that panics
@@ -61,13 +62,9 @@ func TestTransport_CancelUnblocksWrite(t *testing.T) {
 	defer res.Body.Close()
 	// No reader consumes the pipe: the handler's write cannot complete.
 	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, io.ErrClosedPipe) {
-			t.Fatalf("write error = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("cancellation left the handler blocked writing")
+	err = testkit.Receive(t, "the blocked handler's write to return after cancellation", done)
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("write error = %v", err)
 	}
 }
 

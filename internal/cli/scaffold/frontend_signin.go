@@ -27,13 +27,22 @@ import (
 // them. The forge.ClientApp (declareFrontendInKCL) then derives the handoff
 // allowlist, and with no web frontend the built-in sign-in pages.
 //
+// Only an app that opted in grows it (`sign_in = True` on its forge.ClientApp,
+// which the scaffold writes); an app the author declared without it signs
+// nobody in, so it gets no broker.
+//
 // The project's own choices are honored: --auth-mode none (nobody signs in),
 // --disable sign_in (features.sign_in pinned off: another provider signs
 // users in), a project that already declares users or the broker's fields
 // (nothing is overwritten; identity.k existing IS the decision), and one that
 // pins its own issuer (jwt_issuer / jwt_jwks_url in an env's config). Each is
 // reported rather than silently skipped. Re-running is a no-op.
-func growSignInForNativeFrontend(root string, cfg *config.ProjectConfig, inv codegen.Inventory) error {
+func growSignInForNativeFrontend(root string, cfg *config.ProjectConfig, inv codegen.Inventory, frontendName string) error {
+	if !frontendSignsIn(root, cfg.Name, frontendName) {
+		fmt.Printf("\n📱 No login broker was added for this mobile app: its forge.ClientApp does not set `sign_in = True`,\n" +
+			"   so the app does not sign in. Set it (and `forge skill load auth/no-sign-in` adds the broker) to opt in.\n")
+		return nil
+	}
 	if reason := signInGrowthDeclined(root, cfg, inv); reason != "" {
 		if reason != signInAlreadyDeclared {
 			fmt.Printf("\n📱 No login broker was added for this mobile app: %s\n"+
@@ -70,6 +79,19 @@ func growSignInForNativeFrontend(root string, cfg *config.ProjectConfig, inv cod
 			"   frontend's /auth/sign-in (scaffold it with --auth-mode native), or set BUILTIN_AUTH_PAGES=true on the api.\n")
 	}
 	return nil
+}
+
+// frontendSignsIn reports whether any env declares the ClientApp of
+// frontendName with `sign_in = True`: native sign-in is an explicit opt-in,
+// and the broker is grown only for an app that opted in.
+func frontendSignsIn(root, projectName, frontendName string) bool {
+	files, _ := filepath.Glob(filepath.Join(root, "deploy", "kcl", "*", "main.k"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && clientAppSignsIn(string(b), projectName, frontendName) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasWebFrontend(cfg *config.ProjectConfig) bool {

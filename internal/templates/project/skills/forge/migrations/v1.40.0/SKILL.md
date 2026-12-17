@@ -242,5 +242,11 @@ adapters and the mutation `networkMode` default. Load
 
 **Use when** the Expo app still ships the mock session. The app signs in through the
 login broker's PKCE handoff in the system browser and holds an opaque bearer session in
+<<<<<<< HEAD:internal/templates/project/skills/forge/migrations/v1.40.0/SKILL.md
 secure storage; declare it as a `forge.ClientApp`, update the broker and add the Expo
 auth files by hand. Load `forge skill load migrations/v1.40.0/native-sign-in`.
+=======
+secure storage; declare it as a `forge.ClientApp` with `sign_in = True` (sign-in is an
+explicit opt-in: an app without it is telemetry-only), update the broker and add the Expo
+auth files by hand. Load `forge skill load migrations/v1.37.0/native-sign-in`.
+>>>>>>> e79305a5d (fix(mobile): native sign-in is an explicit ClientApp.sign_in opt-in):internal/templates/project/skills/forge/migrations/v1.37.0/SKILL.md

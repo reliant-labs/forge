@@ -17,7 +17,7 @@ _idp = [
 ]
 _api = fw.Workload {name = "api", kind = "service", runtime = forge.OnHost {runner = "binary"}, build = forge.GoBuild {cmd = "./cmd/acme", output_name = "acme"}, args = ["server"]}
 _id = forge.ManagedIdentity {runtime = forge.IdentityOnHost {infra = "idp"}, roles = [forge.IdentityRole {key = "admin"}]}
-_rn = forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App"}
+_rn = forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", sign_in = True}
 
 _render = lambda apps: [any], extra: [any], vars: {str:str} -> any {
     forge.render(forge.Bundle {
@@ -36,7 +36,7 @@ _vars = lambda out: any -> {str:} {
 }
 
 _mobile_only = _vars(_render([_rn], [], {}))
-_with_link = _vars(_render([forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", universal_link = "https://links.acme.dev/auth/handoff/callback", redirect_path = "/auth/cb"}], [], {}))
+_with_link = _vars(_render([forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", sign_in = True, universal_link = "https://links.acme.dev/auth/handoff/callback", redirect_path = "/auth/cb"}], [], {}))
 _with_web = _vars(_render([_rn], [forge.Frontend {name = "web", type = "vite", path = "frontends/web", runtime = forge.OnHost {}}], {}))
 _authored = _vars(_render([_rn], [], {HANDOFF_REDIRECTS = "http://127.0.0.1/cb", BUILTIN_AUTH_PAGES = "false"}))
 _pages_off = _vars(_render([_rn], [], {BUILTIN_AUTH_PAGES = "false"}))

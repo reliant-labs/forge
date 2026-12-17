@@ -47,7 +47,7 @@ The allowlist is the broker's, not the issuer's: no handoff redirect is register
 
 ## Mobile apps: forge.ClientApp, and sign-in with no web frontend
 
-A mobile app is declared once, as a `forge.ClientApp` on `Bundle.client_apps` (an app on the deprecated `Observability.client_apps` is read too). For a broker workload of the env's identity, forge derives from it: `HANDOFF_REDIRECTS` = `<app_id lower-cased, '_' as '-'>:<redirect_path or /auth/handoff/callback>` for each `react-native` app (or one that sets a sign-in field), `HANDOFF_NATIVE_REDIRECTS` from each `universal_link`, and `BUILTIN_AUTH_PAGES=true` when the env has no nextjs/vite frontend. A value you set on the workload wins.
+A mobile app is declared once, as a `forge.ClientApp` on `Bundle.client_apps` (an app on the deprecated `Observability.client_apps` is read too). Declaring it does not sign it in: **sign-in is an explicit opt-in, `sign_in = True`**, whatever the app's platform or where it is declared. For a broker workload of the env's identity, forge derives from the apps that set it: `HANDOFF_REDIRECTS` = `<app_id lower-cased, '_' as '-'>:<redirect_path or /auth/handoff/callback>`, `HANDOFF_NATIVE_REDIRECTS` from each one's `universal_link`, and `BUILTIN_AUTH_PAGES=true` when the env has no nextjs/vite frontend. An app without `sign_in = True` contributes none of them (a `redirect_path` on it is a load error). A value you set on the workload wins.
 
 `builtin_auth_pages` makes the broker serve minimal `GET /auth/sign-in` and `GET /auth/handoff` pages (password sign-in, one **Continue** click; the consent stays explicit) so the system browser a native app opens has somewhere to land. A project with a web frontend keeps its own pages. The pages set their own per-request CSP.
 

@@ -9,5 +9,5 @@ import forge
 output = forge.render(forge.Bundle {
     project = "demo"
     env = "prod"
-    client_apps = [forge.ClientApp {name = "corewake", platform = "react-native", app_id = "com.corewake.app", redirect_path = "auth/cb"}]
+    client_apps = [forge.ClientApp {name = "corewake", platform = "react-native", app_id = "com.corewake.app", sign_in = True, redirect_path = "auth/cb"}]
 })

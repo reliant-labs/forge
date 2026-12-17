@@ -24,12 +24,13 @@ const (
 	// HealthGateGateName is the health gate's verdict on the promotion.
 	HealthGateGateName = "health_gate"
 	// DeployFreezeGateName records the freeze a promotion was judged
-	// against, and any override of it.
-	DeployFreezeGateName = "deploy_freeze"
+	// against, and any override of it. The @forge/ identities cannot be
+	// caller gate names: @ has never been accepted by ValidateRequiredGateName.
+	DeployFreezeGateName = "@forge/deploy_freeze"
 	// PromotionApprovalsGateName records who approved the promotion.
-	PromotionApprovalsGateName = "promotion_approvals"
+	PromotionApprovalsGateName = "@forge/promotion_approvals"
 	// PromotionSoakGateName records the soak a promotion was judged by.
-	PromotionSoakGateName = "promotion_soak"
+	PromotionSoakGateName = "@forge/promotion_soak"
 )
 
 // The refusal reasons of the two checks: the codes a pipeline branches on.

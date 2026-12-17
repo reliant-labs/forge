@@ -368,7 +368,52 @@ func TestReservedGateNames(t *testing.T) {
 			t.Errorf("%q is accepted as a required gate", n)
 		}
 	}
-	if err := ValidateRequiredGateName("deploy_freeze_check"); err != nil {
-		t.Errorf("a name that only starts like a reserved one is refused: %v", err)
+	for _, n := range []string{"deploy_freeze", "promotion_approvals", "promotion_soak", "deploy_freeze_check"} {
+		if err := ValidateRequiredGateName(n); err != nil {
+			t.Errorf("previously valid gate name %q is refused: %v", n, err)
+		}
+	}
+}
+
+func TestFreezeWeeklySpringGap(t *testing.T) {
+	loc := mustZone(t, "America/New_York")
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, 3, day, hour, minute, 0, 0, loc)
+	}
+	for _, tt := range []struct {
+		name, start, end                           string
+		startHour, startMinute, endHour, endMinute int
+	}{
+		{"end in gap", "Sun 01:30", "Sun 02:30", 1, 30, 3, 0},
+		{"start in gap", "Sun 02:30", "Sun 04:00", 3, 0, 4, 0},
+		{"both in gap", "Sun 02:10", "Sun 02:50", 3, 0, 3, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := ShapeFreezeWindow{Name: "gap", Reason: "r", Timezone: "America/New_York", WeeklyStart: tt.start, WeeklyEnd: tt.end}
+			f := ShapeFreeze{Windows: []ShapeFreezeWindow{w}}
+			wantStart, wantEnd := at(8, tt.startHour, tt.startMinute), at(8, tt.endHour, tt.endMinute)
+			before := at(8, 0, 0)
+			p, active, ok := w.Period(before)
+			if !ok || active || !p.Start.Equal(wantStart) || !p.End.Equal(wantEnd) {
+				t.Fatalf("Period before gap = %+v, active=%v, ok=%v; want %v to %v", p, active, ok, wantStart, wantEnd)
+			}
+			if next, ok := f.NextPeriod(before); !ok || !next.Start.Equal(wantStart) || !next.End.Equal(wantEnd) {
+				t.Fatalf("NextPeriod before gap = %+v, ok=%v", next, ok)
+			}
+			nextWeek, _, ok := w.Period(at(9, 12, 0))
+			if !ok || nextWeek.Start.Day() != 15 {
+				t.Fatalf("freeze extends past Sunday: %+v", nextWeek)
+			}
+			for _, now := range []time.Time{wantStart, wantEnd, at(9, 12, 0)} {
+				p, active, ok := w.Period(now)
+				wantActive := now.Before(wantEnd)
+				if !ok || active != wantActive || (active && (!p.Start.Equal(wantStart) || !p.End.Equal(wantEnd))) || (!active && !p.Start.Equal(nextWeek.Start)) {
+					t.Errorf("Period(%v) = %+v, active=%v, ok=%v", now, p, active, ok)
+				}
+				if next, ok := f.NextPeriod(now); !ok || !next.Start.Equal(nextWeek.Start) || !next.End.Equal(nextWeek.End) {
+					t.Errorf("NextPeriod(%v) = %+v, ok=%v; want %+v", now, next, ok, nextWeek)
+				}
+			}
+		})
 	}
 }

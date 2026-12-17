@@ -59,7 +59,14 @@ func ImagePullFailed(out []byte) bool {
 // loses the half-extracted layer's files instead (`failed to extract layer …
 // failed to Lchown "…/tmpmounts/…": no such file or directory`), which turned
 // forge main red at a8651d8e19fb (TestScaffoldedMinIOReconcilesAnonymousAccess).
-var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot|failed to extract layer`)
+// A third loses a blob the pull had already written to the daemon's content
+// store (`NotFound: content digest sha256:…: not found`, containerd's own
+// errdefs wording, never a registry's): it turned forge main red at
+// 4dd6fd9cf09c (control-plane#5301) on k3d-proxy:5.9.0's attestation
+// manifest, a blob ghcr.io still serves. A registry missing an image answers
+// `manifest unknown`, which stays an unretried failure.
+var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot|failed to extract layer|` +
+	`NotFound: content digest sha256:[0-9a-f]+: not found`)
 
 // ImagePuller makes ref present in the local image store.
 type ImagePuller func(ctx context.Context, ref string) error

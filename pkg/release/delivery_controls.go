@@ -102,7 +102,9 @@ type ShapeFreeze struct {
 // [MaxFreezeWindow] long), or WeeklyStart and WeeklyEnd (every week, each a
 // weekday and a time, "Fri 15:00"; the end may wrap into the next week).
 // Times are wall-clock in Timezone, an IANA zone, so a weekly window follows
-// the zone across a DST change.
+// the zone across a DST change. A weekly endpoint in a spring-forward gap
+// resolves to the first valid minute after the gap; an occurrence wholly in
+// the gap is empty.
 type ShapeFreezeWindow struct {
 	Name        string `json:"name"`
 	Reason      string `json:"reason"`
@@ -196,9 +198,9 @@ func (w ShapeFreezeWindow) Period(now time.Time) (p FreezePeriod, active, ok boo
 			return FreezePeriod{}, false, false
 		}
 		back := (int(t.Weekday()) - int(sd) + 7) % 7
-		s := time.Date(t.Year(), t.Month(), t.Day()-back, sh, sm, 0, 0, loc)
+		s := freezeWeeklyTime(t.Year(), t.Month(), t.Day()-back, sh, sm, loc)
 		if s.After(t) {
-			s = time.Date(t.Year(), t.Month(), t.Day()-back-7, sh, sm, 0, 0, loc)
+			s = freezeWeeklyTime(t.Year(), t.Month(), t.Day()-back-7, sh, sm, loc)
 		}
 		p, ok := w.weeklyPeriod(s, loc)
 		if !ok {
@@ -236,24 +238,40 @@ func (w ShapeFreezeWindow) periodAfter(p FreezePeriod) (FreezePeriod, bool) {
 	if err != nil {
 		return FreezePeriod{}, false
 	}
-	s := time.Date(p.Start.Year(), p.Start.Month(), p.Start.Day()+7, sh, sm, 0, 0, loc)
+	s := freezeWeeklyTime(p.Start.Year(), p.Start.Month(), p.Start.Day()+7, sh, sm, loc)
 	return w.weeklyPeriod(s, loc)
 }
 
 // weeklyPeriod is the occurrence of a weekly w that starts at s: it ends at
 // the first WeeklyEnd after s, wall-clock in loc.
 func (w ShapeFreezeWindow) weeklyPeriod(s time.Time, loc *time.Location) (FreezePeriod, bool) {
-	sd, _, _, err1 := parseWeekly(w.WeeklyStart)
+	sd, sh, sm, err1 := parseWeekly(w.WeeklyStart)
 	ed, eh, em, err2 := parseWeekly(w.WeeklyEnd)
 	if err1 != nil || err2 != nil {
 		return FreezePeriod{}, false
 	}
 	fwd := (int(ed) - int(sd) + 7) % 7
-	e := time.Date(s.Year(), s.Month(), s.Day()+fwd, eh, em, 0, 0, loc)
-	if !e.After(s) {
-		e = time.Date(s.Year(), s.Month(), s.Day()+fwd+7, eh, em, 0, 0, loc)
+	// Wrap by the declaration, not by instants normalized across a DST gap.
+	if fwd == 0 && eh*60+em <= sh*60+sm {
+		fwd = 7
 	}
+	e := freezeWeeklyTime(s.Year(), s.Month(), s.Day()+fwd, eh, em, loc)
 	return FreezePeriod{Window: w.Name, Reason: w.Reason, Start: s, End: e}, true
+}
+
+// freezeWeeklyTime resolves a missing wall-clock endpoint to the first valid
+// minute after the gap. This clips a window in the missing hour rather than
+// moving it backward (time.Date's choice in some zones) or adding a week.
+func freezeWeeklyTime(year int, month time.Month, day, hour, minute int, loc *time.Location) time.Time {
+	wall := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+	for {
+		t := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), 0, 0, loc)
+		if t.Year() == wall.Year() && t.Month() == wall.Month() && t.Day() == wall.Day() &&
+			t.Hour() == wall.Hour() && t.Minute() == wall.Minute() {
+			return t
+		}
+		wall = wall.Add(time.Minute)
+	}
 }
 
 var (

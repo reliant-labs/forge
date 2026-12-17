@@ -217,7 +217,7 @@ pass, so it is refused at render, naming both:
 | `trusted_builder` = `enforce` with `provenance_sbom` = `off` | the builder is read from the provenance |
 | `vuln_gate` = `enforce` with `provenance_sbom` = `off` | the gate scans the SBOM |
 | `approval_hook` with both or neither of `url` and `argv`, an `http` url to a remote host, a url carrying credentials, or `timeout_seconds` outside 1..60 | the hook could not be asked safely |
-| `required_gates` naming `health_gate`, `required_gates`, `approval_hook`, `deploy_freeze`, `promotion_approvals` or `promotion_soak` | those are the ledger's own verdicts |
+| `required_gates` naming `health_gate`, `required_gates` or `approval_hook` | those are the ledger's own verdicts; the new controls use `@forge/` identities outside the caller gate-name syntax |
 | `approvals.required` > 1 with no approvers or roles, fewer approvers than `required` and no roles, a duplicate, or mode `off` | nobody could satisfy it, or it would never apply |
 | a bad freeze window, soak or approvals rule | see `deploy/delivery-policy/freeze`, `…/health-gate`, `…/approvals` |
 | `signing.key = "customer"` without `key_ref`, `"keyless"` without an OIDC identity, or a field the chosen key model does not use | the declaration does not say whose signature to trust |

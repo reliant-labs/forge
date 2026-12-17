@@ -8148,7 +8148,7 @@ _REQUIRED_GATE_RE = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"
 # The gate names the enforcing ledger records its own verdicts under
 # (release.ValidateRequiredGateName): a caller that could write one could
 # forge the ledger's verdict.
-_RESERVED_GATE_NAMES = ["health_gate", "required_gates", "approval_hook", "deploy_freeze", "promotion_approvals", "promotion_soak"]
+_RESERVED_GATE_NAMES = ["health_gate", "required_gates", "approval_hook"]
 
 # FreezeWindow times: a date or a date and a wall-clock time
 # (YYYY-MM-DD[THH:MM]), and a weekday and a time ("Fri 15:00").

@@ -62,6 +62,35 @@ func Inspect(ctx context.Context, q schemadef.Queryer) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("dbmask: introspect: %w", err)
 	}
+	// Read partition roots through their descendants, never each partition a
+	// second time. Policies and masking are resolved on the logical root.
+	parts, err := q.QueryContext(ctx, `
+		SELECT n.nspname, c.relname FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relispartition`)
+	if err != nil {
+		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
+	}
+	partitions := map[tableKey]bool{}
+	for parts.Next() {
+		var k tableKey
+		if err := parts.Scan(&k.schema, &k.name); err != nil {
+			_ = parts.Close()
+			return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
+		}
+		partitions[k] = true
+	}
+	partErr := parts.Err()
+	_ = parts.Close()
+	if partErr != nil {
+		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", partErr)
+	}
+	roots := make([]schemadef.Table, 0, len(tables))
+	for _, t := range tables {
+		if !partitions[tableKey{t.Schema, t.Name}] {
+			roots = append(roots, t)
+		}
+	}
+	tables = roots
 	rows, err := q.QueryContext(ctx, `
 		WITH cols AS (
 		    SELECT n.nspname AS sch, c.relname AS tbl, a.attname AS col,
@@ -153,6 +182,12 @@ func declaredType(c schemadef.Column) ColumnType {
 	}
 	ct := ColumnType{Name: strings.ToLower(decl), Array: c.IsArray}
 	switch {
+	case decl == "SMALLINT" || decl == "INT2" || decl == "SMALLSERIAL":
+		ct.Class, ct.Name = ClassInt, "int2"
+	case decl == "INTEGER" || decl == "INT" || decl == "INT4" || decl == "SERIAL":
+		ct.Class, ct.Name = ClassInt, "int4"
+	case decl == "BIGINT" || decl == "INT8" || decl == "BIGSERIAL":
+		ct.Class, ct.Name = ClassInt, "int8"
 	case decl == "UUID":
 		ct.Class = ClassUUID
 	case decl == "INET" || decl == "CIDR":

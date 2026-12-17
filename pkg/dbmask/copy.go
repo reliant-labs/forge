@@ -319,7 +319,9 @@ func maskValue(m *Masker, c ColumnPlan, v string) (string, error) {
 		return m.Mask(c.Strategy, c.field(), v)
 	}
 	var elems any
-	if err := json.Unmarshal([]byte(v), &elems); err != nil {
+	dec := json.NewDecoder(strings.NewReader(v))
+	dec.UseNumber()
+	if err := dec.Decode(&elems); err != nil {
 		return "", fmt.Errorf("read an array as json: %w", err)
 	}
 	elem := c.field()
@@ -333,7 +335,7 @@ func maskValue(m *Masker, c ColumnPlan, v string) (string, error) {
 }
 
 // writeArrayLiteral writes a json array (possibly nested) as a postgres array
-// literal, masking each string element.
+// literal, masking every non-null scalar element.
 func writeArrayLiteral(b *strings.Builder, v any, mask func(string) (string, error)) error {
 	switch x := v.(type) {
 	case nil:
@@ -367,7 +369,7 @@ func writeArrayLiteral(b *strings.Builder, v any, mask func(string) (string, err
 		if err != nil {
 			return err
 		}
-		b.Write(out)
+		return writeArrayLiteral(b, string(out), mask)
 	}
 	return nil
 }

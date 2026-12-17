@@ -61,8 +61,14 @@ func TestMask_Shapes(t *testing.T) {
 	if !regexp.MustCompile(`^[a-z]+\.[a-z]+\.[0-9a-f]{12}@example\.com$`).MatchString(email) {
 		t.Errorf("email = %q", email)
 	}
-	if again := mustMask(t, m, StrategyEmail, text, "  grace.hopper@NAVY.mil "); again != email {
-		t.Errorf("an email is compared case- and space-insensitively: %q vs %q", again, email)
+	for _, input := range []string{"grace.hopper@navy.mil", "Grace.Hopper@navy.mil "} {
+		if again := mustMask(t, m, StrategyEmail, text, input); again == email {
+			t.Errorf("TEXT email identity lost for %q: %q", input, again)
+		}
+	}
+	citext := Field{Type: ColumnType{Class: ClassText, Name: "citext"}}
+	if a, b := mustMask(t, m, StrategyEmail, citext, "Grace.Hopper@navy.mil"), mustMask(t, m, StrategyEmail, citext, "grace.hopper@NAVY.mil"); a != b {
+		t.Errorf("citext email identity differs: %q vs %q", a, b)
 	}
 
 	phone := mustMask(t, m, StrategyPhone, text, "+1 (415) 555-0100")

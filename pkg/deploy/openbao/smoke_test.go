@@ -286,10 +286,8 @@ func mustContain(t *testing.T, out, want string) {
 func newSmoke(t *testing.T) *smoke {
 	t.Helper()
 	for _, img := range []string{smokeOpenBaoImage, DefaultKubectlImage} {
-		if exec.Command("docker", "image", "inspect", img).Run() != nil {
-			if out, err := exec.Command("docker", "pull", img).CombinedOutput(); err != nil {
-				t.Skipf("cannot pull %s: %v\n%s", img, err, out)
-			}
+		if err := testhost.PullDockerImage(context.Background(), img); err != nil {
+			t.Skipf("cannot pull %s: %v", img, err)
 		}
 	}
 	s := &smoke{t: t, dir: t.TempDir(), issuer: "https://kubernetes.default.svc"}
@@ -544,7 +542,7 @@ func (s *smoke) converge(phase string, wantExit int) string {
 	// pull retries the daemon's own store races (`lease does not exist`),
 	// which failed the escrow smoke at caddad801a1f.
 	pullCtx, pullCancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	pullErr := testhost.PullImage(pullCtx, testhost.DockerPull, DefaultKubectlImage, testhost.DefaultPullPolicy)
+	pullErr := testhost.PullDockerImage(pullCtx, DefaultKubectlImage)
 	pullCancel()
 	if pullErr != nil {
 		s.t.Fatalf("converge %s: %v", phase, pullErr)

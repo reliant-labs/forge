@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 func k3dPDBStream(replicas int) string {
@@ -55,6 +56,7 @@ func TestPrunePDBs_K3d(t *testing.T) {
 	if _, err := exec.LookPath("k3d"); err != nil {
 		t.Skip("k3d not installed")
 	}
+	testhost.RequireK3dImages(t)
 	name := fmt.Sprintf("forge-pdbtest-%d", time.Now().UnixNano()%1e8)
 	ctx := context.Background()
 	createArgs, err := k3dkmsg.AddArgs([]string{"cluster", "create", name, "--no-lb", "--wait", "--timeout", "180s"})

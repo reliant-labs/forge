@@ -86,6 +86,9 @@ func (m *Masker) maskText(s Strategy, f Field, v string) string {
 	case StrategyRedact:
 		return fit("[redacted]", f.MaxChars, tag)
 	case StrategyEmail:
+		if f.Type.Name == "citext" {
+			v = strings.ToLower(v)
+		}
 		return m.email(v, f.MaxChars)
 	case StrategyName:
 		return fit(m.name(v), f.MaxChars, tag)
@@ -172,12 +175,11 @@ var (
 	loremWords  = fakedata.Lorem["word"]
 )
 
-// email is `first.last.<hex12>@example.com`. The input is compared case- and
-// space-insensitively, as an email address is.
+// email is `first.last.<hex12>@example.com`. Identity follows the column's
+// equality semantics, not email-address conventions.
 func (m *Masker) email(v string, maxChars int) string {
-	norm := strings.ToLower(strings.TrimSpace(v))
-	s := m.stream("email", norm)
-	tag := hex.EncodeToString(m.sum("email-tag", norm))[:12]
+	s := m.stream("email", v)
+	tag := hex.EncodeToString(m.sum("email-tag", v))[:12]
 	local := asciiLetters(s.pick(firstNames)) + "." + asciiLetters(s.pick(lastNames)) + "." + tag
 	const domain = "@example.com"
 	if maxChars > 0 && utf8.RuneCountInString(local)+len(domain) > maxChars {

@@ -430,6 +430,21 @@ func (p *planner) propagateReferences() {
 						continue
 					}
 				}
+				if want == StrategyKeep && cc.Strategy != StrategyKeep {
+					p.problem("%s.%s requires masking but references kept key %s.%s — classify both ends compatibly; private values must not be copied", child.Name, colName, parent.Name, pc.Name)
+					continue
+				}
+				if want != StrategyKeep && want != StrategyNull {
+					if cc.Type != pc.Type || cc.MaxChars != pc.MaxChars {
+						p.problem("%s.%s and referenced %s.%s have incompatible masking types or character caps — use identical types and caps", child.Name, colName, parent.Name, pc.Name)
+						continue
+					}
+					// Formatting must be shared even when only one end is unique.
+					if cc.Unique != pc.Unique {
+						cc.Unique, pc.Unique = true, true
+						changed = true
+					}
+				}
 				if cc.Strategy == want {
 					continue
 				}

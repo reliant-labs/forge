@@ -1115,7 +1115,7 @@ func (r *BundleReader) CheckIdentityClientApps(s Shape) error {
 	}
 	return fmt.Errorf("this env's hosted identity signs in mobile app(s) %s, and this control plane cannot honour that "+
 		"(it does not advertise %q), so the apps would be recorded without being converged or reported and nobody could tell. "+
-		"Nothing was sent. Upgrade the control plane, or remove the forge.ClientApp(s) from this env's Bundle.client_apps until it is",
+		"Nothing was sent. Upgrade the control plane, or drop sign_in = True from the forge.ClientApp(s) of this env until it is",
 		strings.Join(apps, ", "), missing)
 }
 

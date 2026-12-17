@@ -52,7 +52,7 @@ identity = forge.ManagedIdentity {share_with = "staging"}
 
 `Bundle.identities = [...]`, keyed by `name`: load `deploy/managed-identity/several`.
 
-A **mobile app** (`forge.ClientApp`) signs in through the same broker and registers nothing at the identity provider: load `deploy/managed-identity/mobile` for what a hosted identity records and refuses.
+A **mobile app** (`forge.ClientApp` with `sign_in = True`) signs in through the same broker and registers nothing at the identity provider: load `deploy/managed-identity/mobile` for what a hosted identity records and refuses.
 
 ## Sign-in: owners, signup, methods, social, mail
 

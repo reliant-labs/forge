@@ -25,16 +25,18 @@ _env = lambda out: any -> {str:} {
     {e.name: e.value for e in {w.name: w for w in out.workloads}["api"].spec.env if e.value}
 }
 
-_rn = forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App"}
-_link = forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", universal_link = "https://links.acme.dev/auth/handoff/callback"}
+_rn = forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", sign_in = True}
+_link = forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", sign_in = True, universal_link = "https://links.acme.dev/auth/handoff/callback"}
 
 _plain = _env(_render([_rn], {}))
 _with_link = _env(_render([_link], {}))
 _authored = _env(_render([_rn], {HANDOFF_REDIRECTS = "com.acme.other:/cb,com.acme.mobile-app:/auth/handoff/callback", HANDOFF_BASE_URL = "https://api.acme.dev"}))
 _none = _env(_render([], {}))
+_telemetry_only = _env(_render([forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", universal_link = "https://links.acme.dev/auth/handoff/callback"}], {}))
 
 assert_hosted_broker_gets_the_scheme = _plain.HANDOFF_REDIRECTS == "com.acme.mobile-app:/auth/handoff/callback"
 assert_no_link_no_native_list = "HANDOFF_NATIVE_REDIRECTS" not in _plain
 assert_universal_link = _with_link.HANDOFF_NATIVE_REDIRECTS == "https://links.acme.dev/auth/handoff/callback"
 assert_author_wins = _authored.HANDOFF_REDIRECTS == "com.acme.other:/cb,com.acme.mobile-app:/auth/handoff/callback" and _authored.HANDOFF_BASE_URL == "https://api.acme.dev"
 assert_no_apps_no_handoff_env = "HANDOFF_REDIRECTS" not in _none
+assert_telemetry_only_app_gets_no_handoff_env = "HANDOFF_REDIRECTS" not in _telemetry_only and "HANDOFF_NATIVE_REDIRECTS" not in _telemetry_only

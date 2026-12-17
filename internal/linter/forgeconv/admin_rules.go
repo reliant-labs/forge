@@ -104,140 +104,167 @@ func checkAdmin(rootDir string, protoFiles []string) map[string][]Finding {
 		}
 	}
 
-	out := map[string][]Finding{}
-	add := func(file string, f Finding) {
-		key := filepath.FromSlash(file)
-		f.File = key
-		out[key] = append(out[key], f)
-	}
-
-	var tables map[string]map[string]bool // lazily read: only an action with a subject needs it
-	tablesRead := false
-
+	l := &adminLint{absRoot: absRoot, projectDir: projectDir, sources: sources, out: map[string][]Finding{}}
 	recorded := false
 	for _, svc := range services {
 		file := filepath.ToSlash(svc.ProtoFile)
 		for _, m := range svc.Methods {
-			a := m.Admin
-			if a == nil {
+			if m.Admin == nil {
 				continue
 			}
 			recorded = true
-			line := lines[file+"|"+svc.Name+"|"+m.Name]
-			at := func(rule, msg, fix string) {
-				add(file, Finding{Rule: rule, Severity: SeverityError, Line: line, Message: msg, Remediation: fix + adminSkill})
-			}
-			rpc := svc.Name + "." + m.Name
-
-			// forgeconv-admin-shape: streaming. Nothing else is judged:
-			// `forge generate` refuses the action outright.
-			if m.ClientStreaming || m.ServerStreaming {
-				at(ruleAdminShape,
-					fmt.Sprintf("rpc %s is streaming and declares (forge.v1.method).admin; an admin action is one request and one response, so `forge generate` refuses it", rpc),
-					"remove admin from it, or offer a unary rpc as the action")
-				continue
-			}
-
-			// forgeconv-admin-described
-			if strings.TrimSpace(m.Description) == "" {
-				at(ruleAdminDescribed,
-					fmt.Sprintf("rpc %s is an admin action and has no leading comment; the comment is the help an operator reads before running it", rpc),
-					"write the rpc's leading comment: what the action does, what it changes, and when an operator should run it")
-			}
-			missing, fieldErr := uncommentedRequestFields(absRoot, sources, m)
-			if fieldErr != nil {
-				at(ruleAdminDescribed,
-					fmt.Sprintf("rpc %s is an admin action, but its request documentation cannot be checked: %v", rpc, fieldErr),
-					"make the request proto source available and run `forge generate`")
-			} else if len(missing) > 0 {
-				at(ruleAdminDescribed,
-					fmt.Sprintf("rpc %s is an admin action, but its request fields %s have no comment, so the operator's form shows only their names", rpc, strings.Join(missing, ", ")),
-					"comment each field of "+shortName(m)+": what it holds, its format and its default")
-			}
-
-			// forgeconv-admin-roles
-			var badRoles []string
-			for _, r := range a.Roles {
-				if !reAdminRole.MatchString(r) {
-					badRoles = append(badRoles, fmt.Sprintf("%q", r))
-				}
-			}
-			switch {
-			case len(a.Roles) == 0:
-				at(ruleAdminRoles,
-					fmt.Sprintf("rpc %s is an admin action that names no role, so only the org's owners can run it", rpc),
-					`name the operator roles that may run it: admin: {roles: ["support"]}; each env declares who holds a role`)
-			case len(badRoles) > 0:
-				at(ruleAdminRoles,
-					fmt.Sprintf("rpc %s names roles %s that are not lower_snake ([a-z][a-z0-9_]*), so no env's AdminActions.roles can declare who holds them", rpc, strings.Join(badRoles, ", ")),
-					`spell each role in lower_snake ("support", "billing_admin")`)
-			}
-
-			// forgeconv-admin-shape: the declaration's own consistency.
-			var shape []string
-			fields := svc.Schemas[adminInputFQ(svc, m)]
-			for _, f := range fields {
-				fa := f.Admin
-				if fa == nil {
-					continue
-				}
-				if fa.FromRow != "" && a.Subject == "" {
-					shape = append(shape, fmt.Sprintf("request field %s takes from_row %q but the action declares no subject, so there is no row to take it from", f.Name, fa.FromRow))
-				}
-				if fa.Hidden && fa.FromRow == "" && !canBeUnset(f) {
-					shape = append(shape, fmt.Sprintf("request field %s is hidden but neither prefilled from a row (from_row) nor optional, so the operator can never set it", f.Name))
-				}
-			}
-			if a.Reason == adminaction.ReasonOptional && m.Activity != nil && m.Activity.Mutating {
-				shape = append(shape, "it makes the reason optional, but the rpc mutates (it is not read-named and does not declare idempotency_level = NO_SIDE_EFFECTS); a change to a deployed env records why")
-			}
-			if a.Dangerous && a.BulkMaxRows > 0 {
-				shape = append(shape, fmt.Sprintf("it is dangerous and bulk-runnable (bulk_max_rows: %d); a dangerous action never runs in bulk", a.BulkMaxRows))
-			}
-			if a.BulkMaxRows < 0 || a.BulkMaxRows > adminaction.MaxBulkRows {
-				shape = append(shape, fmt.Sprintf("bulk_max_rows %d is outside 0..%d, so `forge generate` refuses it", a.BulkMaxRows, adminaction.MaxBulkRows))
-			}
-			for _, s := range shape {
-				at(ruleAdminShape, fmt.Sprintf("admin action %s: %s", rpc, s),
-					"fix the (forge.v1.method).admin / (forge.v1.admin_field) declaration")
-			}
-
-			// forgeconv-admin-subject
-			if a.Subject == "" {
-				continue
-			}
-			if !tablesRead {
-				tables, tablesRead = migrationTables(projectDir), true
-			}
-			if tables == nil {
-				continue // no migrations to judge against
-			}
-			cols, ok := tables[a.Subject]
-			if !ok {
-				at(ruleAdminSubject,
-					fmt.Sprintf("admin action %s names subject %q, but no migration creates that table, so no data-browser row offers it", rpc, a.Subject),
-					"set subject to the table the action works on, as db/migrations names it")
-				continue
-			}
-			for _, f := range fields {
-				if f.Admin != nil && f.Admin.FromRow != "" && !cols[f.Admin.FromRow] {
-					at(ruleAdminSubject,
-						fmt.Sprintf("admin action %s: request field %s takes from_row %q, but table %s has no such column", rpc, f.Name, f.Admin.FromRow, a.Subject),
-						"name a column of the subject table in from_row")
-				}
-			}
+			l.judge(svc, m, file, lines[file+"|"+svc.Name+"|"+m.Name])
 		}
 	}
 
 	if declared && !recorded {
-		out[""] = append(out[""], Finding{
+		l.out[""] = append(l.out[""], Finding{
 			Rule:        ruleAdminShape,
 			Severity:    SeverityError,
 			Message:     "gen/forge_descriptor/ predates admin action declarations, so they cannot be checked",
 			Remediation: "run `forge generate`",
 		})
 	}
-	return out
+	return l.out
+}
+
+// adminLint is one run of the admin rules: the sources the raw scan read,
+// the tables the migrations create (read on first need), and the findings.
+type adminLint struct {
+	absRoot, projectDir string
+	sources             map[string]string
+	tables              map[string]map[string]bool
+	tablesRead          bool
+	out                 map[string][]Finding
+}
+
+// adminAt reports one finding of an action, on its rpc's line.
+type adminAt func(rule, msg, fix string)
+
+// judge runs every rule over one rpc declaring admin, in proto file file
+// (slash-separated) on line.
+func (l *adminLint) judge(svc codegen.ServiceDef, m codegen.Method, file string, line int) {
+	at := func(rule, msg, fix string) {
+		key := filepath.FromSlash(file)
+		l.out[key] = append(l.out[key], Finding{Rule: rule, Severity: SeverityError, File: key, Line: line, Message: msg, Remediation: fix + adminSkill})
+	}
+	rpc := svc.Name + "." + m.Name
+
+	// forgeconv-admin-shape: streaming. Nothing else is judged: `forge
+	// generate` refuses the action outright.
+	if m.ClientStreaming || m.ServerStreaming {
+		at(ruleAdminShape,
+			fmt.Sprintf("rpc %s is streaming and declares (forge.v1.method).admin; an admin action is one request and one response, so `forge generate` refuses it", rpc),
+			"remove admin from it, or offer a unary rpc as the action")
+		return
+	}
+	fields := svc.Schemas[adminInputFQ(svc, m)]
+	l.described(at, rpc, m)
+	adminRoles(at, rpc, m.Admin.Roles)
+	adminShape(at, rpc, m, fields)
+	l.subject(at, rpc, m.Admin.Subject, fields)
+}
+
+// described is forgeconv-admin-described: the rpc's comment and each
+// request field's.
+func (l *adminLint) described(at adminAt, rpc string, m codegen.Method) {
+	if strings.TrimSpace(m.Description) == "" {
+		at(ruleAdminDescribed,
+			fmt.Sprintf("rpc %s is an admin action and has no leading comment; the comment is the help an operator reads before running it", rpc),
+			"write the rpc's leading comment: what the action does, what it changes, and when an operator should run it")
+	}
+	missing, err := uncommentedRequestFields(l.absRoot, l.sources, m)
+	switch {
+	case err != nil:
+		at(ruleAdminDescribed,
+			fmt.Sprintf("rpc %s is an admin action, but its request documentation cannot be checked: %v", rpc, err),
+			"make the request proto source available and run `forge generate`")
+	case len(missing) > 0:
+		at(ruleAdminDescribed,
+			fmt.Sprintf("rpc %s is an admin action, but its request fields %s have no comment, so the operator's form shows only their names", rpc, strings.Join(missing, ", ")),
+			"comment each field of "+shortName(m)+": what it holds, its format and its default")
+	}
+}
+
+// adminRoles is forgeconv-admin-roles.
+func adminRoles(at adminAt, rpc string, roles []string) {
+	var bad []string
+	for _, r := range roles {
+		if !reAdminRole.MatchString(r) {
+			bad = append(bad, fmt.Sprintf("%q", r))
+		}
+	}
+	switch {
+	case len(roles) == 0:
+		at(ruleAdminRoles,
+			fmt.Sprintf("rpc %s is an admin action that names no role, so only the org's owners can run it", rpc),
+			`name the operator roles that may run it: admin: {roles: ["support"]}; each env declares who holds a role`)
+	case len(bad) > 0:
+		at(ruleAdminRoles,
+			fmt.Sprintf("rpc %s names roles %s that are not lower_snake ([a-z][a-z0-9_]*), so no env's AdminActions.roles can declare who holds them", rpc, strings.Join(bad, ", ")),
+			`spell each role in lower_snake ("support", "billing_admin")`)
+	}
+}
+
+// adminShape is forgeconv-admin-shape over a unary action: the
+// declaration's own consistency.
+func adminShape(at adminAt, rpc string, m codegen.Method, fields []codegen.SchemaFieldDef) {
+	a := m.Admin
+	var shape []string
+	for _, f := range fields {
+		fa := f.Admin
+		if fa == nil {
+			continue
+		}
+		if fa.FromRow != "" && a.Subject == "" {
+			shape = append(shape, fmt.Sprintf("request field %s takes from_row %q but the action declares no subject, so there is no row to take it from", f.Name, fa.FromRow))
+		}
+		if fa.Hidden && fa.FromRow == "" && !canBeUnset(f) {
+			shape = append(shape, fmt.Sprintf("request field %s is hidden but neither prefilled from a row (from_row) nor optional, so the operator can never set it", f.Name))
+		}
+	}
+	if a.Reason == adminaction.ReasonOptional && m.Activity != nil && m.Activity.Mutating {
+		shape = append(shape, "it makes the reason optional, but the rpc mutates (it is not read-named and does not declare idempotency_level = NO_SIDE_EFFECTS); a change to a deployed env records why")
+	}
+	if a.Dangerous && a.BulkMaxRows > 0 {
+		shape = append(shape, fmt.Sprintf("it is dangerous and bulk-runnable (bulk_max_rows: %d); a dangerous action never runs in bulk", a.BulkMaxRows))
+	}
+	if a.BulkMaxRows < 0 || a.BulkMaxRows > adminaction.MaxBulkRows {
+		shape = append(shape, fmt.Sprintf("bulk_max_rows %d is outside 0..%d, so `forge generate` refuses it", a.BulkMaxRows, adminaction.MaxBulkRows))
+	}
+	for _, s := range shape {
+		at(ruleAdminShape, fmt.Sprintf("admin action %s: %s", rpc, s),
+			"fix the (forge.v1.method).admin / (forge.v1.admin_field) declaration")
+	}
+}
+
+// subject is forgeconv-admin-subject: the subject table and the from_row
+// columns, against the tables the migrations create. Silent when the action
+// names no subject or the project has no migrations to read.
+func (l *adminLint) subject(at adminAt, rpc, subject string, fields []codegen.SchemaFieldDef) {
+	if subject == "" {
+		return
+	}
+	if !l.tablesRead {
+		l.tables, l.tablesRead = migrationTables(l.projectDir), true
+	}
+	if l.tables == nil {
+		return
+	}
+	cols, ok := l.tables[subject]
+	if !ok {
+		at(ruleAdminSubject,
+			fmt.Sprintf("admin action %s names subject %q, but no migration creates that table, so no data-browser row offers it", rpc, subject),
+			"set subject to the table the action works on, as db/migrations names it")
+		return
+	}
+	for _, f := range fields {
+		if f.Admin != nil && f.Admin.FromRow != "" && !cols[f.Admin.FromRow] {
+			at(ruleAdminSubject,
+				fmt.Sprintf("admin action %s: request field %s takes from_row %q, but table %s has no such column", rpc, f.Name, f.Admin.FromRow, subject),
+				"name a column of the subject table in from_row")
+		}
+	}
 }
 
 // canBeUnset reports a field whose absence is a value of its own: proto3

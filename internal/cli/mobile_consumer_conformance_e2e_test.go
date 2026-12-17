@@ -291,7 +291,7 @@ func mobileConsumerFixture(t *testing.T, bin, shape, source string) {
 	// hand edit. Its app_id is the one id app.json carries.
 	for _, env := range []string{"dev", "staging", "prod"} {
 		kcl := readFileE2E(t, filepath.Join(project, "deploy", "kcl", env, "main.k"))
-		for _, want := range []string{`forge.ClientApp {`, `platform = "react-native"`, `app_id = "com.consumer.mobile"`, `frontend = "mobile"`, `client_apps += [_mobile_app]`} {
+		for _, want := range []string{`forge.ClientApp {`, `platform = "react-native"`, `app_id = "com.consumer.mobile"`, `frontend = "mobile"`, `sign_in = True`, `client_apps += [_mobile_app]`} {
 			if !strings.Contains(kcl, want) {
 				t.Fatalf("deploy/kcl/%s/main.k lacks %q after scaffolding the mobile frontend:\n%s", env, want, kcl)
 			}

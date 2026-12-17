@@ -11,6 +11,7 @@ _signin = forge.ClientApp {
     name = "corewake"
     platform = "react-native"
     app_id = "com.corewake.app"
+    sign_in = True
     redirect_path = "/auth/cb"
     universal_link = "https://links.corewake.dev/auth/handoff/callback"
     apple_team_id = "ABCDE12345"
@@ -52,9 +53,9 @@ _plain = forge.render(forge.Bundle {project = "demo", env = "prod"})
 _a = output.client_apps
 assert_one_app_without_observability = len(_a) == 1 and "observability" not in output
 assert_declared_values = _a[0].name == "corewake" and _a[0].platform == "react-native" and _a[0].app_id == "com.corewake.app"
-assert_signin_fields_render = _a[0].redirect_path == "/auth/cb" and _a[0].universal_link == "https://links.corewake.dev/auth/handoff/callback" and _a[0].apple_team_id == "ABCDE12345" and len(_a[0].android_cert_fingerprints) == 1
+assert_signin_fields_render = _a[0].sign_in == True and _a[0].redirect_path == "/auth/cb" and _a[0].universal_link == "https://links.corewake.dev/auth/handoff/callback" and _a[0].apple_team_id == "ABCDE12345" and len(_a[0].android_cert_fingerprints) == 1
 assert_merged_is_one_list = [a.name for a in _merged.client_apps] == ["corewake", "corewake-ios"]
 assert_observability_sees_the_merge = [a.name for a in _merged.observability.client_apps] == ["corewake", "corewake-ios"]
-assert_legacy_only_still_read = [a.name for a in _legacy_only.client_apps] == ["corewake-ios"] and len(_legacy_only.observability.client_apps) == 1
-assert_optional_fields_absent_by_default = "redirect_path" not in _legacy_only.client_apps[0] and "universal_link" not in _legacy_only.client_apps[0]
+assert_legacy_only_renders_as_it_always_did = "client_apps" not in _legacy_only and [a.name for a in _legacy_only.observability.client_apps] == ["corewake-ios"]
+assert_optional_fields_absent_by_default = "sign_in" not in _legacy_only.observability.client_apps[0] and "redirect_path" not in _legacy_only.observability.client_apps[0] and "universal_link" not in _legacy_only.observability.client_apps[0]
 assert_no_apps_no_key = "client_apps" not in _plain

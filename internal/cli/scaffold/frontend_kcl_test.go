@@ -301,7 +301,7 @@ func TestSpliceFrontendIntoEnvKCL_NativeFrontendDeclaresItsClientApp(t *testing.
 				t.Fatalf("status %d", status)
 			}
 			for _, want := range []string{
-				"_mobile_app = forge.ClientApp {\n    name = \"acme-mobile\"\n    platform = \"react-native\"\n    app_id = \"com.acme.mobile\"\n    frontend = \"mobile\"\n}\n",
+				"_mobile_app = forge.ClientApp {\n    name = \"acme-mobile\"\n    platform = \"react-native\"\n    app_id = \"com.acme.mobile\"\n    frontend = \"mobile\"\n    sign_in = True\n}\n",
 				"    client_apps += [_mobile_app]\n",
 			} {
 				if !strings.Contains(out, want) {

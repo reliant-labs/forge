@@ -218,8 +218,10 @@ func clientAppName(projectName, frontendName string) string {
 // Its app_id is the one reverse-DNS id the scaffolded app.json carries as
 // scheme, iOS bundle identifier and Android package, so the login broker's
 // handoff allowlist (derived from this declaration) admits the app as built.
+// It writes sign_in = True: sign-in is an explicit opt-in, and the scaffold's
+// native app ships the sign-in screens, so it is the one that opts in.
 func clientAppDeclaration(projectName, frontendName string) string {
-	return fmt.Sprintf("%s = forge.ClientApp {\n    name = %q\n    platform = \"react-native\"\n    app_id = %q\n    frontend = %q\n}\n",
+	return fmt.Sprintf("%s = forge.ClientApp {\n    name = %q\n    platform = \"react-native\"\n    app_id = %q\n    frontend = %q\n    sign_in = True\n}\n",
 		clientAppIdent(frontendName), clientAppName(projectName, frontendName), templates.NativeAppID(projectName, frontendName), frontendName)
 }
 
@@ -232,6 +234,37 @@ func clientAppEntry(frontendName string) string {
 func clientAppDeclaredIn(content, projectName, frontendName string) bool {
 	re := regexp.MustCompile(`(?s)forge\.ClientApp\s*\{[^}]*?(name\s*=\s*"` + regexp.QuoteMeta(clientAppName(projectName, frontendName)) + `"|frontend\s*=\s*"` + regexp.QuoteMeta(frontendName) + `")`)
 	return re.MatchString(content)
+}
+
+// clientAppSignInRE matches `sign_in = True` inside one forge.ClientApp literal.
+var clientAppSignInRE = regexp.MustCompile(`\bsign_in\s*=\s*True\b`)
+
+// clientAppSignsIn reports whether content declares the ClientApp of
+// frontendName (named for it, or whose frontend it is) with `sign_in = True`.
+// The literal is read to its balanced closing brace: release_health nests one.
+func clientAppSignsIn(content, projectName, frontendName string) bool {
+	src := codegen.StripKCLProse(content)
+	name := regexp.MustCompile(`name\s*=\s*"` + regexp.QuoteMeta(clientAppName(projectName, frontendName)) + `"|frontend\s*=\s*"` + regexp.QuoteMeta(frontendName) + `"`)
+	for _, at := range regexp.MustCompile(`forge\.ClientApp\s*\{`).FindAllStringIndex(src, -1) {
+		depth, end := 1, -1
+		for i := at[1]; i < len(src) && end < 0; i++ {
+			switch src[i] {
+			case '{':
+				depth++
+			case '}':
+				if depth--; depth == 0 {
+					end = i
+				}
+			}
+		}
+		if end < 0 {
+			continue
+		}
+		if body := src[at[1]:end]; name.MatchString(body) && clientAppSignInRE.MatchString(body) {
+			return true
+		}
+	}
+	return false
 }
 
 func frontendKCLPortDecl(projectName, env, frontendName string) string {

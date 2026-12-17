@@ -220,12 +220,12 @@ func checkClientApps(doc map[string]any) error {
 	seen := map[string]string{}
 	for _, apps := range []map[string]map[string]any{topApps, legacyApps} {
 		for name, a := range apps {
-			if a["platform"] != "react-native" {
+			if signIn, _ := a["sign_in"].(bool); a["platform"] != "react-native" || !signIn {
 				continue
 			}
 			id, _ := a["app_id"].(string)
 			if other, dup := seen[id]; dup && other != name {
-				return fmt.Errorf("client_apps %q and %q are both react-native with app_id %q: the app id is the sign-in redirect scheme, so it must be unique", other, name, id)
+				return fmt.Errorf("client_apps %q and %q are both react-native with sign_in and app_id %q: the app id is the sign-in redirect scheme, so it must be unique", other, name, id)
 			}
 			seen[id] = name
 		}
@@ -263,6 +263,16 @@ func checkClientAppList(field string, apps []any) (map[string]map[string]any, er
 		}
 		if !clientAppIDRE.MatchString(appID) {
 			return nil, fmt.Errorf("%s[%d].app_id must be a bundle identifier or package name (1..255 letters, digits, '.', '_' or '-', starting with a letter or digit)", field, i)
+		}
+		if v, ok := app["sign_in"]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return nil, fmt.Errorf("%s[%d].sign_in must be a boolean", field, i)
+			}
+		}
+		if p, _ := app["redirect_path"].(string); p != "" {
+			if signIn, _ := app["sign_in"].(bool); !signIn {
+				return nil, fmt.Errorf("%s[%d].redirect_path is the sign-in redirect, but the app does not sign in: set sign_in: true on the app to sign it in, or remove redirect_path", field, i)
+			}
 		}
 		if p, _ := app["redirect_path"].(string); p != "" && !clientAppRedirectPathRE.MatchString(p) {
 			return nil, fmt.Errorf("%s[%d].redirect_path must be an absolute path (a single leading '/', no query, fragment or whitespace)", field, i)

@@ -2009,6 +2009,9 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// SignIn is forge.ClientApp.sign_in: the app signs its users in through the
+	// login broker. Only such an app has a redirect allowlisted.
+	SignIn bool `json:"sign_in,omitempty"`
 	// The native sign-in fields, all optional (forge.ClientApp): empty means
 	// not declared. RedirectPath defaults to /auth/handoff/callback.
 	RedirectPath            string   `json:"redirect_path,omitempty"`

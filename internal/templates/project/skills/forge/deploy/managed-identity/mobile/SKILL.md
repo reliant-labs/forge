@@ -7,11 +7,13 @@ description: A mobile app (forge.ClientApp) signing in through a HOSTED managed 
 
 A mobile app signs in through **your project's own login broker** (the PKCE sign-in handoff, `auth/handoff`), in the system browser, and holds an opaque `fs_…` session. It is **not** an OIDC client of the identity provider: no `native` application is registered at Zitadel, on the host-run dev IdP or on a hosted instance, so there is nothing to register for the app and nothing for a hosted control plane to refuse.
 
-What a hosted identity adds is small, and all of it follows from one declaration, `forge.ClientApp` on `Bundle.client_apps` (see `auth/handoff`):
+What a hosted identity adds is small, and all of it follows from one declaration, `forge.ClientApp` on `Bundle.client_apps` with **`sign_in = True`** (see `auth/handoff`):
 
 ```python
-client_apps = [forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.app", frontend = "mobile"}]
+client_apps = [forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.app", frontend = "mobile", sign_in = True}]
 ```
+
+Sign-in is an explicit opt-in. A `ClientApp` without `sign_in = True` is telemetry-only: it is not in the allowlist, not recorded with the identity, never makes the env need a sign-in origin and is never refused below, whatever its platform or list (`Bundle.client_apps` or the deprecated `Observability.client_apps`). `universal_link` is independent: it still drives the association files.
 
 | what | where it comes from | where it lands |
 |---|---|---|
@@ -29,11 +31,11 @@ A declared app that a hosted identity cannot honour **fails the render** (or the
 
 | refusal | fix |
 |---|---|
-| `forge.ClientApp [..] … app_id gives no valid private-use redirect scheme` | an `app_id` that is a reverse-domain name starting with a letter (`com.acme.app`), or remove the app from `Bundle.client_apps` |
+| `forge.ClientApp [..] … app_id gives no valid private-use redirect scheme` | an `app_id` that is a reverse-domain name starting with a letter (`com.acme.app`), or drop `sign_in = True` if the app should not sign in |
 | `… sign in through [api], and this env has no web frontend …` | bind the broker to `forge.OnHosted {}` with an exposed port, declare `login_uri` on the identity's application, or add a web frontend that serves `/auth/sign-in` |
 | `HANDOFF_REDIRECTS set by hand on a broker does not allow what forge.ClientApp declares` | add the missing entries, or drop the env var and let forge derive it |
 | `… sign in through the identity's broker, but … has no native_broker application` | declare `applications`, or bind a service workload named `api` to a runtime that can reach the instance |
-| `this control plane cannot honour that (it does not advertise "shape-identity-client-apps" / "converges-identity-client-apps")` | upgrade the control plane, or remove the app from `Bundle.client_apps` until it is. Nothing is sent in the meantime |
+| `this control plane cannot honour that (it does not advertise "shape-identity-client-apps" / "converges-identity-client-apps")` | upgrade the control plane, or drop `sign_in = True` from the app (or remove it from `Bundle.client_apps`) until it is. Nothing is sent in the meantime |
 
 Apps are declared to a control plane only when it names **both** `shape-identity-client-apps` (it decodes the keys) and `converges-identity-client-apps` (it records and reports them); one that decodes without converging would record apps it never reports. An env that declares no app carries neither key and needs nothing of the control plane.
 

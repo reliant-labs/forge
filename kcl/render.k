@@ -1916,8 +1916,11 @@ _client_app_scheme_redirect = lambda a: any -> str {
     "${_client_app_scheme(a)}:${a.redirect_path or _CLIENT_APP_REDIRECT_DEFAULT_PATH}"
 }
 
+# The apps that sign in through the identity's broker: only `sign_in = True`
+# (placement and platform never imply it), the same predicate the broker's
+# handoff allowlist reads (_signing_client_apps).
 _idn_signing_apps = lambda apps: [any] -> [any] {
-    [a for a in apps if _client_app_signs_in(a)]
+    [a for a in apps if a.sign_in]
 }
 
 # The hosted native_broker applications of ids: the ones a mobile app signs in
@@ -1977,9 +1980,9 @@ _idn_client_app_errors = lambda ids: [any], workloads: [any], frontends: [any], 
     _stale = sorted({"${a.workload}: ${m[0]} lists ${m[1]} and lacks ${m[2]}": 0 for m in _stale_lists for a in _brokers if m[3] == a.workload})
     [str(r[1]) for r in [
         [len(_hosted) == 0 or len(_signing) == 0 or len(_brokers) > 0, \
-            "forge.ClientApp ${[a.name for a in _signing]} sign in through the identity's broker, but a hosted identity of this env has no native_broker application, so no workload can broker the sign-in. Declare `applications`, or bind a service workload named 'api' to a runtime that can reach the instance"]
+            "forge.ClientApp ${[a.name for a in _signing]} (sign_in = True) sign in through the identity's broker, but a hosted identity of this env has no native_broker application, so no workload can broker the sign-in. Declare `applications`, or bind a service workload named 'api' to a runtime that can reach the instance"]
         [len(_bad_scheme) == 0 or len(_hosted) == 0, \
-            "forge.ClientApp ${_bad_scheme} sign in on a hosted identity, but their app_id gives no valid private-use redirect scheme: it must be a reverse-domain name starting with a letter, e.g. com.acme.app (the scheme is the lower-cased app_id with '_' as '-'). Change the app_id, or remove the app from Bundle.client_apps if it should not sign in"]
+            "forge.ClientApp ${_bad_scheme} (sign_in = True) sign in on a hosted identity, but their app_id gives no valid private-use redirect scheme: it must be a reverse-domain name starting with a letter, e.g. com.acme.app (the scheme is the lower-cased app_id with '_' as '-'). Change the app_id, or drop sign_in = True from the app if it should not sign in"]
         [len(_no_origin) == 0, \
             "forge.ClientApp ${[a.name for a in _signing]} sign in through ${_no_origin}, and this env has no web frontend, so the broker's own pages are the sign-in origin. A hosted instance cannot know that origin: bind ${_no_origin} to forge.OnHosted {} with an exposed port (the control plane resolves its hostname), declare `login_uri` on the identity's application, or add a web frontend that serves /auth/sign-in"]
         [len(_stale) == 0, \

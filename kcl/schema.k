@@ -9730,6 +9730,11 @@ _legacy_client_apps = lambda o: any -> [any] {
 _all_apps = lambda top: [any], legacy: [any] -> [any] {
     top + [x for x in legacy if x.name not in [t.name for t in top]]
 }
+# The apps that sign in (sign_in = True): the only ones whose redirect is
+# allowlisted and the only ones an app_id must be unique among.
+_signing_apps = lambda apps: [any] -> [any] {
+    [a for a in apps if a.sign_in]
+}
 # The apps whose `frontend` names no Frontend of the env.
 _client_apps_bad_frontend = lambda apps: [any], frontends: [any] -> [str] {
     [a.name for a in apps if a.frontend and a.frontend not in [f.name for f in frontends]]
@@ -9773,18 +9778,27 @@ schema ClientAppReleaseHealth:
 schema ClientApp:
     """A mobile app of this project: an iOS, Android or React Native build
     forge does not ship, declared once for everything that needs to know it
-    exists. Its crashes, errors and sessions are read by `forge obs`, and its
-    `app_id` is the private-use redirect scheme native sign-in hands its
-    one-time code to. It is declared on `Bundle.client_apps`:
+    exists. Its crashes, errors and sessions are read by `forge obs`. It is
+    declared on `Bundle.client_apps`:
 
         client_apps = [
             forge.ClientApp {name = "corewake", platform = "react-native", app_id = "com.corewake.app"}
         ]
 
-    `Observability.client_apps` is still accepted and read (an app declared
-    only there reports as before and also signs in); an app on both is one
-    app, and the two declarations must agree. Declaring apps on the Bundle
-    needs no observability: identity does not depend on telemetry being on.
+    Declaring an app does NOT sign it in. Not every mobile app has users, so
+    native sign-in is an explicit opt-in: `sign_in = True`. Only then does the
+    app's `app_id` become the private-use redirect scheme the login broker
+    hands its one-time code to, and only then does forge allowlist its
+    redirect, serve the broker's built-in sign-in pages for an env without a
+    web frontend, and (on a hosted identity) record the app with the
+    identity. Neither where the app is declared, nor its platform, turns
+    sign-in on.
+
+    `Observability.client_apps` is still accepted and read, with the meaning
+    it has always had: an app declared only there reports telemetry and
+    nothing else, unless it sets `sign_in = True`. An app on both is one app,
+    and the two declarations must agree. Declaring apps on the Bundle needs
+    no observability: identity does not depend on telemetry being on.
 
     An app cannot hold the env's ingest token: anything in a binary is public.
     On Reliant Cloud `forge obs client-key <env> <name>` asks the control plane
@@ -9801,24 +9815,35 @@ schema ClientApp:
       * `platform` — "ios", "android" or "react-native".
       * `app_id`   — the bundle identifier (iOS) or application id / package
         name (Android) the store ships it under. It is a label stamped on the
-        telemetry, not a check: a native client cannot prove what it is.
+        telemetry, not a check: a native client cannot prove what it is. With
+        `sign_in = True` it is also the sign-in redirect scheme.
       * `release_health` — how `forge obs check <env> --client <name>` judges
         a build (forge.ClientAppReleaseHealth).
+      * `sign_in`  — the app signs its users in through the login broker
+        (default False). The Expo scaffold writes `sign_in = True`.
     """
     name: str
     platform: str
     app_id: str
     release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
-    # Native sign-in. All optional; unset, the app signs in through the
-    # private-use scheme `<app_id>:/auth/handoff/callback` and nothing else.
-    #   * `redirect_path` — the path after the scheme (default "/auth/handoff/callback").
+    # Native sign-in is OPT-IN: nothing below signs an app in unless
+    # `sign_in = True`. With it, and with no other field set, the app signs in
+    # through the private-use scheme `<app_id>:/auth/handoff/callback`.
+    #   * `sign_in` — the app signs its users in through the login broker.
+    #     Without it the app is telemetry-only (and, with `universal_link`, a
+    #     deep-link target): forge allowlists no redirect for it.
+    #   * `redirect_path` — the path after the scheme (default
+    #     "/auth/handoff/callback"). It is the sign-in redirect, so it needs
+    #     `sign_in = True`.
     #   * `universal_link` — an https URL the app claims as a universal link /
-    #     App Link: sign-in then returns through it instead of the scheme.
-    #     Exact, no query or fragment. forge allowlists it; serving the
-    #     association files (AASA / assetlinks) is yours.
+    #     App Link. Independent of `sign_in`: it drives the association files
+    #     and plain deep links. With `sign_in = True`, sign-in returns through
+    #     it instead of the scheme and forge allowlists it. Exact, no query or
+    #     fragment.
     #   * `frontend` — the Frontend (type "rn") this app is built from.
     #   * `apple_team_id`, `android_cert_fingerprints` — what the association
     #     files are made from (checked for shape only when set).
+    sign_in: bool = False
     redirect_path: str = ""
     universal_link: str = ""
     frontend: str = ""
@@ -9832,6 +9857,8 @@ schema ClientApp:
             "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
         regex.match(app_id, _CLIENT_APP_ID_RE), \
             "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
+        not redirect_path or sign_in, \
+            "ClientApp '${name}': redirect_path '${redirect_path}' is the sign-in redirect, but the app does not sign in. Set sign_in = True on the ClientApp to sign it in, or remove redirect_path"
         not redirect_path or regex.match(redirect_path, _CLIENT_APP_REDIRECT_PATH_RE), \
             "ClientApp '${name}': redirect_path '${redirect_path}' must be an absolute path (starting with a single '/', no query, fragment or whitespace)"
         not universal_link or regex.match(universal_link, _CLIENT_APP_UNIVERSAL_LINK_RE), \
@@ -11439,8 +11466,8 @@ schema Bundle:
             "Bundle.client_apps names an app twice (${', '.join(_duplicates([a.name for a in client_apps]))}): an app's name is unique within the env"
         len(_client_app_conflicts(client_apps, _legacy_client_apps(observability))) == 0, \
             "forge.ClientApp ${', '.join(_client_app_conflicts(client_apps, _legacy_client_apps(observability)))} is declared on both Bundle.client_apps and Observability.client_apps with different values: declare it once, on Bundle.client_apps"
-        len(_duplicates([a.app_id for a in _all_apps(client_apps, _legacy_client_apps(observability)) if a.platform == "react-native"])) == 0, \
-            "two react-native forge.ClientApps share an app_id: the app id is the app's sign-in redirect scheme, so it must be unique"
+        len(_duplicates([a.app_id for a in _signing_apps(_all_apps(client_apps, _legacy_client_apps(observability))) if a.platform == "react-native"])) == 0, \
+            "two react-native forge.ClientApps with sign_in = True share an app_id: the app id is the app's sign-in redirect scheme, so it must be unique"
         len(_client_apps_bad_frontend(client_apps, frontends)) == 0, \
             "Bundle.client_apps ${', '.join(_client_apps_bad_frontend(client_apps, frontends))} name a frontend this env does not declare: set ClientApp.frontend to one of ${', '.join([f.name for f in frontends])}"
         # EVERY WORKLOAD STATES ITS RUNTIME. There is no env default.

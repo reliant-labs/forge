@@ -2024,7 +2024,7 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	// KCL-resolved port for it and `forge env up` falls back to a literal.
 	declareFrontendInKCL(root, cfg.Name, name, kclFrontendType(frontendType), port, routes)
 	if kind == "mobile" {
-		if err := growSignInForNativeFrontend(root, cfg, inv); err != nil {
+		if err := growSignInForNativeFrontend(root, cfg, inv, name); err != nil {
 			return err
 		}
 	}

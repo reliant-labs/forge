@@ -1308,11 +1308,11 @@ _pgo_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
 
 # --- native sign-in: what the broker's handoff allowlist is derived from -----
 #
-# A ClientApp that signs in (a react-native app, or one that declares a
-# sign-in field) hands the broker its redirect: the private-use scheme named
-# for its app id, `<scheme>:<redirect_path>`, and its universal link when it
-# claims one. An app id that is no reverse-domain name has no valid scheme and
-# contributes nothing (it can still report telemetry).
+# A ClientApp that signs in (`sign_in = True`, and only that: not its
+# placement, platform or any other field) hands the broker its redirect: the
+# private-use scheme named for its app id, `<scheme>:<redirect_path>`, and its
+# universal link when it claims one. An app id that is no reverse-domain name
+# has no valid scheme and contributes nothing (it can still report telemetry).
 _CLIENT_APP_REDIRECT_DEFAULT_PATH: str = "/auth/handoff/callback"
 
 # The URL scheme of an app id: lower case, '_' written '-' (a scheme allows
@@ -1321,17 +1321,19 @@ _client_app_scheme = lambda a: any -> str {
     regex.replace(a.app_id.lower(), "_", "-")
 }
 
-_client_app_signs_in = lambda a: any -> bool {
-    a.platform == "react-native" or a.frontend != "" or a.universal_link != "" or a.redirect_path != ""
+# The env's apps that sign in: the one predicate every sign-in derivation
+# (the handoff allowlist, the built-in pages, a hosted identity's apps) reads.
+_signing_client_apps = lambda b: Bundle -> [ClientApp] {
+    [a for a in _all_client_apps(b) if a.sign_in]
 }
 
 _handoff_scheme_redirects = lambda b: Bundle -> [str] {
-    _apps = [a for a in _all_client_apps(b) if _client_app_signs_in(a) and "." in a.app_id]
+    _apps = [a for a in _signing_client_apps(b) if "." in a.app_id]
     sorted({"${_client_app_scheme(a)}:${a.redirect_path or _CLIENT_APP_REDIRECT_DEFAULT_PATH}": 0 for a in _apps})
 }
 
 _handoff_universal_links = lambda b: Bundle -> [str] {
-    sorted({a.universal_link: 0 for a in _all_client_apps(b) if a.universal_link})
+    sorted({a.universal_link: 0 for a in _signing_client_apps(b) if a.universal_link})
 }
 
 # Whether the env serves a web sign-in page of its own. Without one, a native
@@ -3203,6 +3205,8 @@ _render_client_app = lambda a: ClientApp -> any {
             "min_sessions": a.release_health.min_sessions
             "max_drop": a.release_health.max_drop
         }
+        if a.sign_in:
+            "sign_in": True
         if a.redirect_path:
             "redirect_path": a.redirect_path
         if a.universal_link:
@@ -4390,9 +4394,12 @@ render = lambda bundle: Bundle -> any {
         } for g in bundle.manifests if _manifests_owner(g)]
         if bundle.observability:
             "observability": _render_observability(bundle)
-        # The mobile apps (forge.ClientApp), merged: what native sign-in
-        # allowlists, whether or not observability is declared or on.
-        if _all_client_apps(bundle):
+        # The mobile apps (forge.ClientApp) declared on Bundle.client_apps,
+        # merged with the legacy list, whether or not observability is
+        # declared or on. An env that declares apps only on
+        # Observability.client_apps renders exactly as it always did: its apps
+        # are under `observability`, and the Go side reads both lists.
+        if bundle.client_apps:
             "client_apps": [_render_client_app(a) for a in _all_client_apps(bundle)]
         # Every forge.Telemetry, resolved against where it attaches
         # (_render_telemetry): what pkg/telemetry decodes into Targets. The key

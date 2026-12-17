@@ -196,6 +196,23 @@ type StaticSiteSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	KeepReleases *int32 `json:"keepReleases,omitempty"`
 
+	// KeepAssetReleases is how many releases' files under AssetDir the live
+	// site serves, LiveDigest included: a request for a hashed asset the
+	// live release does not have is answered from the newest of the
+	// previous KeepAssetReleases-1 confirmed releases that has it, so a tab
+	// opened before a deploy keeps lazy-loading its chunks. Unset means
+	// DefaultKeepAssetReleases. Between MinKeepAssetReleases and
+	// MaxKeepAssetReleases (forge.OnHosted.keep_asset_releases).
+	//
+	// An executor that does not honour it must not accept a spec carrying
+	// it: forge refuses to record one for a control plane that does not
+	// advertise release.CapabilityHonorsKeepAssetReleases, rather than let
+	// the declared depth be silently replaced by the executor's own.
+	// +optional
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=16
+	KeepAssetReleases *int32 `json:"keepAssetReleases,omitempty"`
+
 	// Entrypoints are the site-absolute paths that cannot be
 	// content-addressed and are invalidated on every deploy. Empty uses the
 	// planner's default set.
@@ -303,6 +320,18 @@ const MinKeepReleases = 2
 // DefaultKeepReleases is forge's default retention depth.
 const DefaultKeepReleases = 10
 
+// MinKeepAssetReleases is the asset-retention floor: the release going live
+// plus the one open tabs are still running.
+const MinKeepAssetReleases = 2
+
+// DefaultKeepAssetReleases is how many releases' hashed assets a site serves
+// when its spec does not say (the same default OnFirebase renders).
+const DefaultKeepAssetReleases = 10
+
+// MaxKeepAssetReleases is how far back an executor looks for a missing
+// hashed asset: the most releases' assets a site can serve.
+const MaxKeepAssetReleases = 16
+
 // StaticSiteStatus is the observed state of a StaticSite.
 type StaticSiteStatus struct {
 	TierStatus `json:",inline"`
@@ -383,5 +412,21 @@ func (s StaticSiteSpec) EffectiveKeepReleases() int32 {
 		return MinKeepReleases
 	default:
 		return *s.KeepReleases
+	}
+}
+
+// EffectiveKeepAssetReleases applies the default and clamps to
+// [MinKeepAssetReleases, MaxKeepAssetReleases]. Validate refuses a value out
+// of range; the clamp is the defense-in-depth for a spec that skipped it.
+func (s StaticSiteSpec) EffectiveKeepAssetReleases() int32 {
+	switch {
+	case s.KeepAssetReleases == nil:
+		return DefaultKeepAssetReleases
+	case *s.KeepAssetReleases < MinKeepAssetReleases:
+		return MinKeepAssetReleases
+	case *s.KeepAssetReleases > MaxKeepAssetReleases:
+		return MaxKeepAssetReleases
+	default:
+		return *s.KeepAssetReleases
 	}
 }

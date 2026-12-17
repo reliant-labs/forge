@@ -378,7 +378,8 @@ func TestExportedVars_ImmutableDataAndRegexps(t *testing.T) {
 
 // A value the package builds from its own inputs — constants joined by its
 // own helper (pkg/obsquery's ServerFingerprintSQL), or a literal table of
-// basic-field structs (obsquery.AffectedKeys) — is const-shaped too. One
+// basic-field structs (obsquery.AffectedKeys), a field a list of basic values
+// included (obsquery.InferenceMetrics) — is const-shaped too. One
 // that reads the environment, another package, a method or an exported var
 // is still reported, and so is one that IS a constant: it should be const.
 func TestExportedVars_BuiltValuesAndBasicStructTables(t *testing.T) {

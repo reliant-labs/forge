@@ -167,10 +167,14 @@ func vitalsColumns() string {
 
 // VitalsTotalsColumns are VitalsTotalsSQL's columns, in order: the frontend,
 // then each metric's samples and p75 (Vitals' order).
-var VitalsTotalsColumns = append([]string{"service"}, vitalsColumnNames()...)
+func VitalsTotalsColumns() []string {
+	return append([]string{"service"}, vitalsColumnNames()...)
+}
 
 // VitalsTableColumns are a vitals table's columns, in order.
-var VitalsTableColumns = append([]string{"service", "key"}, vitalsColumnNames()...)
+func VitalsTableColumns() []string {
+	return append([]string{"service", "key"}, vitalsColumnNames()...)
+}
 
 func vitalsColumnNames() []string {
 	var out []string

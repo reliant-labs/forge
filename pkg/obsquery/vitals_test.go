@@ -163,7 +163,7 @@ func TestVitalsColumnsMatchTheStatements(t *testing.T) {
 	for _, c := range []struct {
 		sql  string
 		cols []string
-	}{{VitalsTotalsSQL(), VitalsTotalsColumns}, {VitalsByRouteSQL(), VitalsTableColumns}} {
+	}{{VitalsTotalsSQL(), VitalsTotalsColumns()}, {VitalsByRouteSQL(), VitalsTableColumns()}} {
 		at := 0
 		for _, col := range c.cols {
 			i := strings.Index(c.sql[at:], "AS "+col)

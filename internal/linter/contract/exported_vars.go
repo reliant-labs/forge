@@ -299,10 +299,10 @@ func isKubebuilderAPIVar(name string, spec *ast.ValueSpec, idx int) bool {
 //     be spelled `const`, and a getter would only wrap the same value.
 //
 // Deliberately narrow: only LITERAL composites qualify, of basic elements
-// or (for a slice or array) of structs whose fields are all basic — such a
-// struct is a value just like a string element, no more mutable through
-// the slice than a string is. A slice of structs holding pointers,
-// interfaces or funcs, or a map whose values are, is still reported. A
+// or (for a slice or array) of structs whose fields are all basic or lists
+// of basic values — such a struct is a row of data, no more mutable through
+// the slice than a string element is. A slice of structs holding pointers,
+// maps, interfaces or funcs, or a map whose values are, is still reported. A
 // built basic value qualifies only when every input is this package's
 // own (see isPureExpr): one read from the environment, from another
 // package's function, or from an exported var is reported. And one that
@@ -405,18 +405,33 @@ func isBasicElemComposite(pass *analysis.Pass, lit *ast.CompositeLit) bool {
 }
 
 // isBasicStruct reports whether t is a struct (looking through named
-// types) whose every field is basic: a value, copied whole like a string.
+// types) whose every field is basic, or a slice or array of basic values
+// (a row's list of aliases). Such a row is data like the vocabulary it
+// sits in: a []string field is reachable through the table exactly as a
+// []string table's own elements are, and a getter would hand back the same
+// backing arrays.
 func isBasicStruct(t types.Type) bool {
 	st, ok := t.Underlying().(*types.Struct)
 	if !ok || st.NumFields() == 0 {
 		return false
 	}
 	for i := 0; i < st.NumFields(); i++ {
-		if !isBasicType(st.Field(i).Type()) {
+		if !isBasicType(st.Field(i).Type()) && !isBasicList(st.Field(i).Type()) {
 			return false
 		}
 	}
 	return true
+}
+
+// isBasicList reports whether t is a slice or array of basic values.
+func isBasicList(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return isBasicType(u.Elem())
+	case *types.Array:
+		return isBasicType(u.Elem())
+	}
+	return false
 }
 
 // isBasicType reports whether t is a basic (string/numeric/bool) type,

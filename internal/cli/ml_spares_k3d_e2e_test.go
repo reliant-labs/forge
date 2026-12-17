@@ -340,9 +340,13 @@ spec:
 		r, p := sparePods("Running"), sparePods("Pending")
 		return fmt.Sprintf("running=%v pending=%v", r, p), len(r) == 0 && len(p) == 1
 	})
-	time.Sleep(15 * time.Second)
-	if r, p := sparePods("Running"), sparePods("Pending"); len(r) != 0 || len(p) != 1 {
-		t.Errorf("the re-created spare did not stay Pending: running=%v pending=%v", r, p)
+	// Staying Pending is the claim, so hold it for 15s and look throughout.
+	for hold := time.Now().Add(15 * time.Second); time.Now().Before(hold); {
+		if r, p := sparePods("Running"), sparePods("Pending"); len(r) != 0 || len(p) != 1 {
+			t.Errorf("the re-created spare did not stay Pending: running=%v pending=%v", r, p)
+			break
+		}
+		time.Sleep(3 * time.Second)
 	}
 	t.Logf("pending spare: %s", kubectl("-n", "research", "get", "pods", "-l", "forge.dev/spare=true", "-o", "wide"))
 

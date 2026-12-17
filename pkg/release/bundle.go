@@ -612,7 +612,9 @@ type Shape struct {
 	// as it did; a reader treats a database with no entry as dashboards
 	// DISABLED, never open ([Shape.DashboardsFor]). A control plane that
 	// predates it refuses the whole shape, so it is a bundle-document feature
-	// ([BundleFeatureDatabaseDashboards]).
+	// ([BundleFeatureDatabaseDashboards]). A database's branch declarations
+	// (branch_from, branching) ride the same entry
+	// ([BundleFeatureDatabaseBranches]).
 	Databases []ShapeDatabase `json:"databases,omitempty"`
 	// ExternalDatabases are the databases the env's workloads use but forge
 	// does not run (forge.ExternalDatabase): where each one's Service is, the
@@ -1541,6 +1543,9 @@ func (s Shape) Validate() error {
 		return err
 	}
 	if err := validateShapeDatabases(s.Databases); err != nil {
+		return err
+	}
+	if err := s.validateDatabaseBranchesInPreview(); err != nil {
 		return err
 	}
 	if err := s.validateExternalDatabases(); err != nil {

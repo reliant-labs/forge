@@ -1351,6 +1351,20 @@ schema ManagedDatabase(Database):
     (`Bundle.cluster_target`, else the first cluster-bound workload's), in
     `namespace` when set.
 
+    BRANCHES on `spec`: `branchFrom` bootstraps the database as a copy of
+    another env's database (full, masked or schema; once, like `restore`,
+    and never beside it), and `branching` is what this database offers other
+    envs. The source's offer is the authority, never the target's request:
+
+        # deploy/kcl/prod/main.k (the source offers a masked copy to previews)
+        spec = {branching = {allow = [{previewsOf = ["preview"]}], masking = {}}}
+        # deploy/kcl/preview/main.k (each preview instance branches it)
+        spec = {branchFrom = {environment = "prod"}}
+
+    Both are applied only by a control plane that advertises them
+    (`branches-databases`, `masks-database-branches`), and a cluster you run
+    refuses both for now. Load the `db/branching` skill.
+
     OPTIONAL FEATURES on `spec`, each absent unless declared (so a database
     that declares none renders exactly as before), with defaults only inside
     a declared block:
@@ -11808,6 +11822,12 @@ schema Bundle:
         # "full" env keeps every property, so its dashboards may read any.
         not _analytics_unkeepable(observability, frontends), \
             "Observability.analytics.mode = \"aggregate\" keeps every count's group_by and every funnel step's where key, and the platform cannot keep ${', '.join(_analytics_unkeepable(observability, frontends))}: a kept product property starts with a letter or digit and has no `product.` prefix. Rename the prop where track() sends it and where the dashboards read it, or leave this env's mode at \"identified\""
+        # A preview instance runs a pull request's code, so it never holds an
+        # unmasked copy of another env's data: branch it masked or schema.
+        # The source refuses the grant too (DatabaseBranchGrant), and the
+        # platform checks the source's recorded offer; this names the target.
+        not preview or all d in databases { not (d.spec.branchFrom and d.spec.branchFrom.form == "full") }, \
+            "ManagedDatabase ${[d.name for d in databases if d.spec.branchFrom and d.spec.branchFrom.form == 'full']} branches full (unmasked) data into a preview instance, which runs a pull request's code: use form = \"masked\" (or \"schema\")"
         # A PERSISTENT env (no lifecycle, not a preview) is production as far
         # as forge knows, and an instrumented build there is a decision, not
         # a default.

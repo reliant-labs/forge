@@ -570,7 +570,7 @@ func detectExistingFrontendAppsIn(root string, candidates []string) []existingFr
 			_, b := pkg.DevDependencies[dep]
 			return a || b
 		}
-		typ := ""
+		var typ string
 		switch {
 		case has("next"):
 			typ = "nextjs"

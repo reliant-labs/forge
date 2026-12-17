@@ -50,13 +50,13 @@ func (*PgxTracer) start(ctx context.Context, name string, attrs ...attribute.Key
 	if !parent.SpanContext().IsValid() {
 		return ctx
 	}
-	ctx, span := parent.TracerProvider().Tracer(pgxTracerName).Start(ctx, name,
+	ctx, span := parent.TracerProvider().Tracer(pgxTracerName).Start(ctx, name, //nolint:spancheck // ended by endSpan, from the matching Trace*End
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(append([]attribute.KeyValue{
 			attribute.String("db.system.name", System),
 			attribute.String("db.system", System),
 		}, attrs...)...))
-	return context.WithValue(ctx, pgxSpanKey{}, span)
+	return context.WithValue(ctx, pgxSpanKey{}, span) //nolint:spancheck // carried to the Trace*End, which ends it
 }
 
 func ownSpan(ctx context.Context) trace.Span {

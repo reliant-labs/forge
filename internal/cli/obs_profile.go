@@ -151,7 +151,7 @@ snapshots in the range instead of reading a profile, one JSON object per line,
 oldest first:
 
   {"time":"...","pod":"...","env":"...","type":"inuse_space","total":305522094,
-   "unit":"bytes","stacks":186,"profile_id":"...","trigger":"interval"}
+   "unit":"bytes","stacks":136,"profile_id":"...","trigger":"interval"}
 
 trigger is "memory_pressure" for a snapshot taken because the process neared
 its memory limit, "interval" for a periodic one; --snapshots lists inuse_space

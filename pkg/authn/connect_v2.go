@@ -86,7 +86,7 @@ func (p Policy) ClaimsReader() func(context.Context) (*Claims, bool) {
 // foreign to a v2 transport, which would send it as a bare CodeUnknown
 // unless an interceptor such as svcerr's v2 one re-creates it.)
 func GetUserV2(ctx context.Context) (*Claims, error) {
-	claims, ok := ClaimsFromContext(ctx)
+	claims, ok := userOf(ctx)
 	if !ok {
 		return nil, connectv2.NewError(connectv2.CodeUnauthenticated, "no authenticated user")
 	}

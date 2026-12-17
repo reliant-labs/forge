@@ -26,7 +26,8 @@
 // Rate limit, deterministic (pressureGate): one capture per crossing; within
 // the same episode, another only once use has risen a further pressureStep of
 // the limit above the last capture (80% → 90% → 100%); the episode ends when
-// use falls below the threshold minus pressureHysteresis; captures are at
+// use falls below the threshold minus pressureHysteresis (capped at half the
+// threshold so every positive threshold can reset); captures are at
 // least pressureMinGap apart and at most pressurePerHour an hour.
 //
 // It must never hurt the application, like the cycle loop: its own goroutine,
@@ -156,7 +157,7 @@ type pressureGate struct {
 	threshold float64
 
 	// inEpisode is true from a capture until use falls below threshold -
-	// pressureHysteresis; lastShare is the share captured last in it.
+	// min(pressureHysteresis, threshold/2); lastShare is the share captured last in it.
 	inEpisode bool
 	lastShare float64
 	// lastAttempt is when the last capture was tried, delivered or not.
@@ -167,7 +168,7 @@ type pressureGate struct {
 
 // due reports whether a capture fires now at share of the limit in use.
 func (g *pressureGate) due(now time.Time, share float64) bool {
-	if g.inEpisode && share < g.threshold-pressureHysteresis {
+	if g.inEpisode && share < g.threshold-math.Min(pressureHysteresis, g.threshold/2) {
 		g.inEpisode = false
 	}
 	if share < g.threshold-pressureEpsilon {

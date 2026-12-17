@@ -25,7 +25,7 @@ import (
 // busybox 1.36's index digest, the image the run pods use.
 const mlSparePrepullImage = "docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
 
-// TestE2EMLSparesKueuePlaceholderIsPreempted proves decision 29's Kueue
+// TestE2ENightlyMLSparesKueuePlaceholderIsPreempted proves decision 29's Kueue
 // placeholder (docs/proposals/ml-remediation.md §5.1) against a REAL k3d
 // cluster of three fake-GPU nodes (run-ai/fake-gpu-operator), JobSet
 // v0.13.0 and Kueue 0.21.0 from its TestedCharts row (its values, with the
@@ -45,10 +45,10 @@ const mlSparePrepullImage = "docker.io/library/busybox@sha256:73aaf090f3d85aa34e
 //   - the Deployment re-creates the placeholder, which stays Pending, and
 //     mlrecs reports spares-depleted from a discovery snapshot.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLSpares ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyMLSpares ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2EMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
+func TestE2ENightlyMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}

@@ -73,6 +73,23 @@ func TestPressureGateEpisodeEndsOnlyBelowTheHysteresis(t *testing.T) {
 	c.want(time.Minute, 0.81, true, "a new crossing")
 }
 
+func TestPressureGateLowThresholdsResetAndRecross(t *testing.T) {
+	for name, threshold := range map[string]float64{"1%": 0.01, "10%": 0.10} {
+		t.Run(name, func(t *testing.T) {
+			c := newGateClock(t)
+			c.gate.threshold = threshold
+			c.want(0, threshold, true, "first crossing")
+			c.want(time.Minute, threshold*0.75, false, "dip within hysteresis")
+			c.want(time.Minute, threshold, false, "still the same episode")
+			c.want(time.Minute, threshold*0.25, false, "below reset boundary")
+			if c.gate.inEpisode {
+				t.Fatal("low usage must end the episode")
+			}
+			c.want(time.Minute, threshold, true, "recross starts a new episode")
+		})
+	}
+}
+
 func TestPressureGateSpacesCapturesByTheMinimumGap(t *testing.T) {
 	c := newGateClock(t)
 	c.want(0, 0.80, true, "the crossing")

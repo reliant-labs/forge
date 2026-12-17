@@ -653,8 +653,9 @@ schema Profiling:
     # distinct stack), every goroutine_interval and on memory pressure.
     goroutine: bool = True
     # How often the goroutine profile is taken: whole minutes or hours, "1m"
-    # to "24h". Unset: with the heap snapshot, every heap_interval. The
-    # capture cycle ("5m" by default) or less takes it every cycle.
+    # to "24h". Unset: every capture cycle, preserving the cadence of
+    # explicit FORGE_PROFILES selections rendered by this block. Without a
+    # profiling block or explicit FORGE_PROFILES, the runtime follows the heap.
     goroutine_interval?: str
     # Mutex contention, every cycle. Also sets the runtime's mutex sampling
     # rate while the process profiles.

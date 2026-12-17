@@ -113,15 +113,15 @@ service can turn a type on, or the heap cadence up, for a while without a code
 change.
 Invalid values are logged and ignored; they never stop the service.
 
-| Variable                            | Value                                                                                           | Rendered by                                    |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `FORGE_PROFILES`                    | the types, comma-separated (`cpu,heap,alloc`), or `none`                                        | `profiling`                                    |
-| `FORGE_PROFILES_HEAP_INTERVAL`      | Go duration between heap snapshots                                                              | `profiling`                                    |
-| `FORGE_PROFILES_GOROUTINE_INTERVAL` | Go duration between goroutine profiles; unset follows the heap, the cycle (`5m`) is every cycle | `profiling.goroutine_interval`                 |
-| `FORGE_PROFILES_CPU_INTERVAL`       | Go duration between capture cycles, at least 30s                                                | the workload's `env`                           |
-| `FORGE_PROFILES_CPU_DURATION`       | Go duration of each CPU window, 1s to half the cycle                                            | the workload's `env`                           |
-| `FORGE_PROFILES_PGO`                | `on` (default) or `off`: whether CPU samples carry the PGO start lines (below)                  | `off` when the binary's build has PGO disabled |
-| `FORGE_PROFILES_MEMORY_PRESSURE`    | share of the memory limit that triggers a pressure capture: `0.8`, `80%`, or `off`              | `profiling.memory_pressure_percent`            |
+| Variable                            | Value                                                                                                                      | Rendered by                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `FORGE_PROFILES`                    | the types, comma-separated (`cpu,heap,alloc`), or `none`                                                                   | `profiling`                                    |
+| `FORGE_PROFILES_HEAP_INTERVAL`      | Go duration between heap snapshots                                                                                         | `profiling`                                    |
+| `FORGE_PROFILES_GOROUTINE_INTERVAL` | Go duration between goroutine profiles; unset follows the heap for default types, every cycle for explicit type selections | `profiling.goroutine_interval`                 |
+| `FORGE_PROFILES_CPU_INTERVAL`       | Go duration between capture cycles, at least 30s                                                                           | the workload's `env`                           |
+| `FORGE_PROFILES_CPU_DURATION`       | Go duration of each CPU window, 1s to half the cycle                                                                       | the workload's `env`                           |
+| `FORGE_PROFILES_PGO`                | `on` (default) or `off`: whether CPU samples carry the PGO start lines (below)                                             | `off` when the binary's build has PGO disabled |
+| `FORGE_PROFILES_MEMORY_PRESSURE`    | share of the memory limit that triggers a pressure capture: `0.8`, `80%`, or `off`                                         | `profiling.memory_pressure_percent`            |
 
 Mutex and block sampling rates are set only while those profiles are selected,
 and put back when the profiler stops.
@@ -164,7 +164,8 @@ The rate limit is deterministic (`pressureGate`, unit-tested on a fake clock):
 
 - one capture per crossing; within the same episode another only once use has
   risen a further 10% of the limit above the last capture (80% → 90% → 100%);
-- the episode ends when use falls below the threshold minus 10% (hysteresis);
+- the episode ends when use falls below the threshold minus 10 percentage points
+  (hysteresis), capped at half the threshold so low thresholds can reset;
 - at least 30 s between pressure captures, at most 6 an hour;
 - a capture that could not be delivered (collector unreachable: probed first,
   as every cycle is) spaces the next try by 30 s and is not counted, so the
@@ -192,7 +193,10 @@ default, **taken with the heap snapshot** (every `heap_interval`, 2 h, in the
 same cycle) and on memory pressure. `goroutine_interval`
 (`FORGE_PROFILES_GOROUTINE_INTERVAL`, `ProfilesConfig.GoroutineInterval`)
 gives it its own cadence: the capture cycle (`"5m"`) takes it every cycle,
-which was the cadence when goroutine was opt-in. `goroutine = False` in a
+which was the cadence when goroutine was opt-in. Explicit type selections
+(`ProfilesConfig.Types`, `FORGE_PROFILES`, including a KCL `profiling` block)
+keep that every-cycle cadence unless a goroutine interval is supplied; only
+implicit default types follow the heap. `goroutine = False` in a
 workload's `profiling`, or a `FORGE_PROFILES` without it, turns it off.
 
 Measured (`TestGoroutineVolumeEvidence`, a real runtime capture): 302

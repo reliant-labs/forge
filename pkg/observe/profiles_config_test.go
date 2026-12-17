@@ -296,15 +296,21 @@ func TestGoroutineCadenceSettings(t *testing.T) {
 		want     time.Duration
 		wantWarn string
 	}{
-		"default follows the heap":               {want: DefaultHeapInterval},
-		"follows a configured heap interval":     {cfg: ProfilesConfig{HeapInterval: 30 * time.Minute}, want: 30 * time.Minute},
-		"follows the heap interval's env":        {cfg: ProfilesConfig{HeapInterval: 30 * time.Minute}, env: map[string]string{EnvProfilesHeapInterval: "1h"}, want: time.Hour},
-		"config sets its own":                    {cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, want: 20 * time.Minute},
-		"the cycle takes them every cycle":       {cfg: ProfilesConfig{GoroutineInterval: DefaultCPUInterval}, want: DefaultCPUInterval},
-		"shorter than the cycle is raised to it": {cfg: ProfilesConfig{GoroutineInterval: time.Minute}, want: DefaultCPUInterval},
-		"raised to a configured cycle":           {cfg: ProfilesConfig{CPUInterval: 10 * time.Minute, GoroutineInterval: 5 * time.Minute}, want: 10 * time.Minute},
-		"env wins over config":                   {cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, env: map[string]string{EnvProfilesGoroutineInterval: "5m"}, want: 5 * time.Minute},
-		"env alone":                              {env: map[string]string{EnvProfilesGoroutineInterval: "15m"}, want: 15 * time.Minute},
+		"explicit config keeps every cycle":             {cfg: ProfilesConfig{Types: []ProfileType{ProfileGoroutine}}, want: DefaultCPUInterval},
+		"explicit env keeps every cycle":                {env: map[string]string{EnvProfiles: "goroutine"}, want: DefaultCPUInterval},
+		"KCL selected types keep every cycle":           {env: map[string]string{EnvProfiles: "cpu,heap,goroutine"}, want: DefaultCPUInterval},
+		"explicit selection follows configured cycle":   {cfg: ProfilesConfig{Types: []ProfileType{ProfileGoroutine}, CPUInterval: time.Minute}, want: time.Minute},
+		"explicit selection honors new config interval": {cfg: ProfilesConfig{Types: []ProfileType{ProfileGoroutine}, GoroutineInterval: time.Hour}, want: time.Hour},
+		"explicit selection honors new env interval":    {env: map[string]string{EnvProfiles: "goroutine", EnvProfilesGoroutineInterval: "1h"}, want: time.Hour},
+		"default follows the heap":                      {want: DefaultHeapInterval},
+		"follows a configured heap interval":            {cfg: ProfilesConfig{HeapInterval: 30 * time.Minute}, want: 30 * time.Minute},
+		"follows the heap interval's env":               {cfg: ProfilesConfig{HeapInterval: 30 * time.Minute}, env: map[string]string{EnvProfilesHeapInterval: "1h"}, want: time.Hour},
+		"config sets its own":                           {cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, want: 20 * time.Minute},
+		"the cycle takes them every cycle":              {cfg: ProfilesConfig{GoroutineInterval: DefaultCPUInterval}, want: DefaultCPUInterval},
+		"shorter than the cycle is raised to it":        {cfg: ProfilesConfig{GoroutineInterval: time.Minute}, want: DefaultCPUInterval},
+		"raised to a configured cycle":                  {cfg: ProfilesConfig{CPUInterval: 10 * time.Minute, GoroutineInterval: 5 * time.Minute}, want: 10 * time.Minute},
+		"env wins over config":                          {cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, env: map[string]string{EnvProfilesGoroutineInterval: "5m"}, want: 5 * time.Minute},
+		"env alone":                                     {env: map[string]string{EnvProfilesGoroutineInterval: "15m"}, want: 15 * time.Minute},
 		"an invalid env is ignored with a warning": {
 			cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, env: map[string]string{EnvProfilesGoroutineInterval: "often"},
 			want: 20 * time.Minute, wantWarn: EnvProfilesGoroutineInterval,
@@ -340,10 +346,10 @@ func TestGoroutineCadenceSettings(t *testing.T) {
 func TestGoroutineSnapshotFollowsItsInterval(t *testing.T) {
 	setup := func(t *testing.T, cfg ProfilesConfig, send func(context.Context, pprofile.Profiles) error) (*profiler, func(time.Duration) error) {
 		clearProfilesEnv(t)
-		t.Setenv(EnvProfiles, "heap,goroutine")
 		p := testProfiler(func(context.Context) error { return nil }, send)
 		cfg.CPUInterval = time.Minute
 		p.settings, _ = resolveProfileSettings(cfg)
+		p.settings.cpu = false // These fake-clock tests exercise snapshots only.
 		p.interval = p.settings.cpuInterval
 		clock := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
 		p.now = func() time.Time { return clock }
@@ -367,6 +373,19 @@ func TestGoroutineSnapshotFollowsItsInterval(t *testing.T) {
 		}
 		if got := rec.snapshot()["goroutine"]; got != 4 {
 			t.Errorf("goroutine profiles over 45 minutes at 15m = %d, want 4 (0, 15, 30, 45)", got)
+		}
+	})
+
+	t.Run("explicit types preserve every cycle without an interval", func(t *testing.T) {
+		rec := &recordingSender{}
+		_, step := setup(t, ProfilesConfig{Types: []ProfileType{ProfileHeap, ProfileGoroutine}, HeapInterval: 15 * time.Minute}, rec.send)
+		for range 10 {
+			if err := step(time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := rec.snapshot(); got["goroutine"] != 10 || got["inuse_space"] != 1 {
+			t.Errorf("10 cycles: goroutine=%d heap=%d, want 10 and 1", got["goroutine"], got["inuse_space"])
 		}
 	})
 

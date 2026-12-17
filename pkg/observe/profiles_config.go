@@ -58,8 +58,8 @@ const (
 	// converted to deltas.
 	ProfileAlloc ProfileType = "alloc"
 	// ProfileGoroutine is every goroutine's stack, captured every
-	// GoroutineInterval (by default with the heap, every HeapInterval) and
-	// when the process nears its memory limit. On by default.
+	// GoroutineInterval (with the heap by default, every cycle for explicit
+	// type selections) and when the process nears its memory limit. On by default.
 	ProfileGoroutine ProfileType = "goroutine"
 	// ProfileMutex is mutex contention, captured every cycle. Off by default.
 	// Enabling it also sets runtime.SetMutexProfileFraction while the profiler
@@ -84,7 +84,7 @@ const (
 	EnvProfilesHeapInterval = "FORGE_PROFILES_HEAP_INTERVAL"
 	// EnvProfilesGoroutineInterval is how often the goroutine profile is
 	// taken, as a Go duration ("5m", "2h"). Unset, it follows the heap
-	// interval; the capture cycle ("5m" by default) takes it every cycle.
+	// interval for default types, or every cycle for explicit type selections.
 	EnvProfilesGoroutineInterval = "FORGE_PROFILES_GOROUTINE_INTERVAL"
 	// EnvProfilesCPUInterval is the time between capture cycles (the CPU
 	// profile and the opt-in mutex / block profiles; the heap and goroutine
@@ -159,10 +159,9 @@ type ProfilesConfig struct {
 	HeapInterval time.Duration
 
 	// GoroutineInterval is how often the goroutine profile is taken. Zero
-	// means the heap interval (HeapInterval, or its default), so the two land
-	// in the same cycle. A value shorter than the capture cycle (CPUInterval)
-	// is raised to it: setting it to the cycle takes the goroutines every
-	// cycle.
+	// means the heap interval for default types, or every cycle when Types
+	// or FORGE_PROFILES explicitly selects the types (legacy cadence).
+	// A value shorter than the capture cycle (CPUInterval) is raised to it.
 	GoroutineInterval time.Duration
 
 	// CPUInterval is the time between capture cycles. Zero means
@@ -244,11 +243,13 @@ func resolveProfileSettings(cfg ProfilesConfig) (profileSettings, []error) {
 	var warns []error
 
 	types := DefaultProfileTypes()
+	explicitTypes := false
 	if cfg.Types != nil {
 		if err := validateProfileTypes(cfg.Types); err != nil {
 			warns = append(warns, fmt.Errorf("observe.Config.Profiles.Types: %w; using the default %s", err, joinProfileTypes(types)))
 		} else {
 			types = cfg.Types
+			explicitTypes = true
 		}
 	}
 	if v := envValue(EnvProfiles); v != "" {
@@ -256,6 +257,7 @@ func resolveProfileSettings(cfg ProfilesConfig) (profileSettings, []error) {
 			warns = append(warns, fmt.Errorf("%s=%q: %w; ignoring it", EnvProfiles, v, err))
 		} else {
 			types = parsed
+			explicitTypes = true
 		}
 	}
 
@@ -269,7 +271,13 @@ func resolveProfileSettings(cfg ProfilesConfig) (profileSettings, []error) {
 	if interval < cycle {
 		interval = cycle
 	}
-	goroutines := durationSetting(&warns, "GoroutineInterval", EnvProfilesGoroutineInterval, cfg.GoroutineInterval, interval,
+	// Explicit type selections predate GoroutineInterval and captured every
+	// cycle. Only the newly enabled default follows the heap cadence.
+	goroutineDefault := interval
+	if explicitTypes {
+		goroutineDefault = cycle
+	}
+	goroutines := durationSetting(&warns, "GoroutineInterval", EnvProfilesGoroutineInterval, cfg.GoroutineInterval, goroutineDefault,
 		func(d time.Duration) bool { return d > 0 }, "positive")
 	if goroutines < cycle {
 		goroutines = cycle

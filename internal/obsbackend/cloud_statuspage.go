@@ -32,11 +32,11 @@ const (
 	// returns.
 	MaxStatusPageSize = 200
 
-	// ReasonStatusPageNotDeclared: the env's current release declares no
-	// forge.StatusPage.
+	// ReasonStatusPageNotDeclared is the refusal of an env whose current
+	// release declares no forge.StatusPage.
 	ReasonStatusPageNotDeclared = "status_page_not_declared"
-	// ReasonStatusRevisionConflict: the incident changed since the revision
-	// the write named was read.
+	// ReasonStatusRevisionConflict is the refusal of a write whose incident
+	// changed since the revision the write named was read.
 	ReasonStatusRevisionConflict = "status_revision_conflict"
 )
 

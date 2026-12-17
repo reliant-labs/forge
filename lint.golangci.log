@@ -1,0 +1,13 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/41ba2b6a98ef-1317993/lanes/forge-gate.CWkcGS/golangci.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/41ba2b6a98ef-1317993/lanes/forge-gate.CWkcGS/golangci.log: its last bytes
+internal/cli/obs_check.go:420:6: Function 'obsCheck' has too many statements (83 > 80) (funlen)
+func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCheckDoc, error) {
+     ^
+internal/cli/obs_check.go:1204:6: Function 'writeCheckText' has too many statements (81 > 80) (funlen)
+func writeCheckText(w io.Writer, doc obsCheckDoc) {
+     ^
+2 issues:
+* funlen: 2
+0 issues.
+forge test capture: lane golangci: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/41ba2b6a98ef-1317993/lanes/forge-gate.CWkcGS/runs/lint/golangci)
+

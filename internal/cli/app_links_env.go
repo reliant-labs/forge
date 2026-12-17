@@ -39,6 +39,11 @@ const (
 type appLinkConfig struct {
 	// Link is the ClientApp's universal link, "" when it declares none.
 	Link string
+	// SignIn is the ClientApp's sign_in. Only an app that signs in is
+	// allowlisted to return sign-in through the link, so only it is told to
+	// choose the link; the association (the plugin's variables) is
+	// independent of it, because a link also serves plain deep links.
+	SignIn bool
 	// Developer is set for a local env only.
 	Developer bool
 }
@@ -52,7 +57,7 @@ func nativeAppLinkConfig(e *KCLEntities, fe FrontendEntity) appLinkConfig {
 	}
 	for _, a := range e.AllClientApps() {
 		if a.Frontend == fe.Name && a.UniversalLink != "" {
-			return appLinkConfig{Link: a.UniversalLink, Developer: e.Lifecycle == "local"}
+			return appLinkConfig{Link: a.UniversalLink, SignIn: a.SignIn, Developer: e.Lifecycle == "local"}
 		}
 	}
 	return appLinkConfig{}
@@ -60,7 +65,7 @@ func nativeAppLinkConfig(e *KCLEntities, fe FrontendEntity) appLinkConfig {
 
 // appVars are the variables the running app reads.
 func (c appLinkConfig) appVars() [][2]string {
-	if c.Link == "" {
+	if c.Link == "" || !c.SignIn {
 		return nil
 	}
 	return [][2]string{{universalLinkAppEnv, c.Link}}

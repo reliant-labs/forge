@@ -377,7 +377,7 @@ func refuseLedgerPanel(env, kind string) error {
 // one row per figure.
 func queryDeliveryPanel(ctx context.Context, d obsDeps, cb obsbackend.Cloud, n obsbackend.Narrow) (obsbackend.QueryResult, error) {
 	if n.Explain {
-		return obsbackend.QueryResult{Statements: []obsbackend.Statement{obsbackend.DoraPanelStatement}}, nil
+		return obsbackend.QueryResult{Statements: []obsbackend.Statement{obsbackend.DoraPanelStatement()}}, nil
 	}
 	if n.Range.To.Sub(n.Range.From) > obsbackend.MaxDoraRange {
 		return obsbackend.QueryResult{}, obsbackend.Wrong("the range is longer than the 366 days the control plane measures at once")

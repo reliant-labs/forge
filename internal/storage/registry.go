@@ -1074,12 +1074,12 @@ func (r Runner) containerReferences(ctx context.Context) ([]string, error) {
 		}
 	}
 	if len(images) > 0 {
-		b, err = r.docker(ctx, append([]string{"image", "inspect"}, images...)...)
+		chunks, err := r.inspectPresentImages(ctx, images)
 		if err != nil {
 			return nil, err
 		}
-		var inspected []struct{ RepoDigests []string }
-		if err := json.Unmarshal(b, &inspected); err != nil {
+		inspected, err := decodeInspected[struct{ RepoDigests []string }](chunks)
+		if err != nil {
 			return nil, err
 		}
 		for _, im := range inspected {

@@ -213,7 +213,7 @@ type promoteRefusedError struct {
 	// holds that the request did not name. Set for plan_unacknowledged, and
 	// derived from CurrentPlan so the list and the plan cannot disagree.
 	Unacknowledged []string
-// VulnScanPending: a vuln_gate_unscanned refusal whose unjudged
+	// VulnScanPending: a vuln_gate_unscanned refusal whose unjudged
 	// artifacts are all still being scanned on the control plane, so a
 	// retry can pass (DeployPromoteRefusal.vuln_scan_pending).
 	VulnScanPending bool

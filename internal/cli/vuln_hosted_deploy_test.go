@@ -505,17 +505,16 @@ func unscannedRefusal(t *testing.T, pending bool) error {
 // the scan was still running.
 func TestPromoteRetriesARefusalWhoseScanIsPending(t *testing.T) {
 	t.Parallel()
-	newStore := func(c *promoteCaller, clock *scanClock, gate time.Duration) (*hostedStore, *bytes.Buffer) {
-		timing := clock.timing(3*time.Second, 30*time.Second, gate)
+	newStore := func(c *promoteCaller, clock *scanClock, gate time.Duration) (*hostedStore, hostedScanTiming, *bytes.Buffer) {
 		var warn bytes.Buffer
-		return &hostedStore{client: c, endpoint: "https://cp.test", scanTiming: &timing, warn: &warn}, &warn
+		return &hostedStore{client: c, endpoint: "https://cp.test", warn: &warn}, clock.timing(3*time.Second, 30*time.Second, gate), &warn
 	}
 
 	// Pending twice, then admitted: two retries, 6s.
 	c := &promoteCaller{refusals: []error{unscannedRefusal(t, true), unscannedRefusal(t, true)}}
 	clock := &scanClock{now: vulnTestNow}
-	hs, warn := newStore(c, clock, 2*time.Minute)
-	if err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}); err != nil {
+	hs, timing, warn := newStore(c, clock, 2*time.Minute)
+	if err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}, timing); err != nil {
 		t.Fatalf("err = %v", err)
 	}
 	if c.calls != 3 || clock.now.Sub(vulnTestNow) != 6*time.Second {
@@ -528,8 +527,8 @@ func TestPromoteRetriesARefusalWhoseScanIsPending(t *testing.T) {
 	// An older control plane: vuln_scan_pending false, one call, today's refusal.
 	c = &promoteCaller{refusals: []error{unscannedRefusal(t, false)}}
 	clock = &scanClock{now: vulnTestNow}
-	hs, _ = newStore(c, clock, 2*time.Minute)
-	if err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}); err == nil || c.calls != 1 || clock.now != vulnTestNow {
+	hs, timing, _ = newStore(c, clock, 2*time.Minute)
+	if err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}, timing); err == nil || c.calls != 1 || clock.now != vulnTestNow {
 		t.Errorf("err = %v, calls = %d, waited %s", err, c.calls, clock.now.Sub(vulnTestNow))
 	}
 
@@ -541,10 +540,10 @@ func TestPromoteRetriesARefusalWhoseScanIsPending(t *testing.T) {
 	}
 	c = &promoteCaller{refusals: refusals}
 	clock = &scanClock{now: vulnTestNow}
-	hs, _ = newStore(c, clock, 10*time.Second)
-	hs.scanDeadline("v1.0.0", *hs.scanTiming)
+	hs, timing, _ = newStore(c, clock, 10*time.Second)
+	hs.scanDeadline("v1.0.0", timing)
 	clock.now = clock.now.Add(8 * time.Second)
-	err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{})
+	err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}, timing)
 	if err == nil || clock.now.Sub(vulnTestNow) != 10*time.Second || c.calls != 2 {
 		t.Fatalf("err = %v, calls = %d, at %s; want a refusal after 2 calls at 10s", err, c.calls, clock.now.Sub(vulnTestNow))
 	}

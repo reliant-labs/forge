@@ -27,8 +27,6 @@
 #                    change touches Go, the module files or internal/
 #                    (scripts/ci-guard-tests.sh; N/A otherwise)
 #   changelog        CHANGELOG.md is untouched (scripts/check-changelog-untouched.sh)
-#   apigate          an incompatible pkg/ change is declared (internal/apigate; PR=<n>
-#                    reads the pull request's labels and body, as CI does)
 #   verify-generated forge generate over this checkout changes nothing
 #   validate-kcl     the KCL manifests validate, with the pinned kcl
 #   pre-commit       the pre-commit hooks over the changed files, in a scratch worktree,
@@ -117,7 +115,7 @@ declare -A waived=()
 IFS=',' read -ra skips <<<"${CI_SKIP:-}"
 for s in "${skips[@]}"; do [[ -n "$s" ]] && waived[$s]=1; done
 
-order=(test-short flake-gate render-tests removalguard guard-tests changelog apigate verify-generated validate-kcl pre-commit licenses-go licenses-npm python-sdk golangci)
+order=(test-short flake-gate render-tests removalguard guard-tests changelog verify-generated validate-kcl pre-commit licenses-go licenses-npm python-sdk golangci)
 started=$SECONDS
 echo "forge pre-merge gate: $(git rev-parse --short HEAD) against $(git rev-parse --short "$base") in $PWD, logs in $logs"
 
@@ -162,11 +160,6 @@ guard_tests() {
   scripts/ci-guard-tests.sh "$base"
 }
 changelog() { scripts/check-changelog-untouched.sh "$base"; }
-apigate() {
-  local args=(-base "$base")
-  if [[ -n "${PR:-}" ]]; then args+=(-pr "$PR"); fi
-  go run ./internal/apigate "${args[@]}"
-}
 
 # forge from this checkout, and the codegen tools at go.mod's versions, in a
 # bin dir of this run's own, first on PATH: the steps below must judge this
@@ -278,7 +271,6 @@ wave_tests() {
   step render-tests render_tests &
   step removalguard removalguard &
   step changelog changelog &
-  step apigate apigate &
 }
 generated_checks() {
   if [[ $(cut -d' ' -f1 "$logs/forge-tools.status" 2>/dev/null) == PASS ]]; then

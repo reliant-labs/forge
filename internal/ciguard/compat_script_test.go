@@ -1,4 +1,4 @@
-package main
+package ciguard
 
 import (
 	"os/exec"
@@ -9,7 +9,7 @@ import (
 )
 
 // TestCheckCompatScript runs scripts/test-check-compat.sh, the hermetic self-test of
-// the pull-request gate's other compatibility checks (the same file in reliant and
+// the pull-request gate's compatibility checks (the same file in reliant and
 // control-plane): buf breaking against the base, and a forge:breaks-rollback
 // migration, each passing only on a label the owner's account, or the Reliant bot
 // on the owner's instruction, applied.

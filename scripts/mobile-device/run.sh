@@ -35,6 +35,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 project="${PROJECT:-devflow}"
 work="${WORK_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/forge-mobile-device.XXXXXX")}"
+mkdir -p "$work"
 # macOS's /tmp and /var are symlinks, and KCL resolves paths through them badly.
 work="$(cd "$work" && pwd -P)"
 artifacts="${ARTIFACTS_DIR:-$work/artifacts}"

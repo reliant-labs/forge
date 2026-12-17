@@ -179,9 +179,7 @@ jobs:
           ARTIFACTS_DIR: ${{ runner.temp }}/mobile-device-artifacts
           WORK_DIR: ${{ runner.temp }}/mobile-device-work
           TMPDIR: ${{ runner.temp }}
-        run: |
-          mkdir -p "$WORK_DIR"
-          scripts/mobile-device/run.sh ios
+        run: scripts/mobile-device/run.sh ios
 
       - name: Upload artifacts
         if: ${{ !cancelled() }}

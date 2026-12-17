@@ -449,6 +449,16 @@ var newRules = []rolloutGroup{
 	// sizes, deprecated for the database's forge.DatabaseAdvisor. A warning
 	// at any pin; the row is what lets lint.rules raise it.
 	{IntroducedIn: "v1.46.0", Grace: &rolloutGrace{Until: "v1.47.0", Reason: "database.analyze's table sizes were the only place to declare them until forge.DatabaseAdvisor; warn for a release so each project can move them into deploy/kcl before a project that raises the rule sees it gate"}, Rules: []string{ruleAnalyzeSizesDeprecated}},
+	// forge db advise: the query & schema advisor's findings on an env's
+	// database (pkg/dbanalyze Advise). Warning or info at any pin; the row
+	// is what lets lint.rules (or the database's forge.DatabaseAdvisor
+	// rules, which win) raise them, and a raised rule warns through its
+	// first release.
+	{
+		IntroducedIn: "v1.46.0",
+		Grace:        &rolloutGrace{Until: "v1.47.0", Reason: "Every existing database meets the advisor for the first time; its unindexed foreign keys, duplicate and unused indexes warn for a release so each team can fix or accept them (forge db advise ignore) before a raised rule gates"},
+		Rules:        dbanalyze.AdviseRuleIDs(),
+	},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

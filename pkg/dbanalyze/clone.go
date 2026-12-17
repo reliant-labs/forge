@@ -50,6 +50,14 @@ func OpenSource(ctx context.Context, dsn string) (*Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect to the target: %w", parseCause(err))
 	}
+	return NewSource(ctx, conn)
+}
+
+// NewSource makes a Source of a connection the caller opened: through a
+// tunnel, as a role it chose, with settings of its own. The Source owns the
+// connection from then on (Close closes it, and so does a failure here) and
+// makes every transaction on it read-only.
+func NewSource(ctx context.Context, conn *pgx.Conn) (*Source, error) {
 	if _, err := conn.Exec(ctx, "SET default_transaction_read_only = on"); err != nil {
 		_ = conn.Close(context.WithoutCancel(ctx))
 		return nil, fmt.Errorf("connect to the target: %w", err)

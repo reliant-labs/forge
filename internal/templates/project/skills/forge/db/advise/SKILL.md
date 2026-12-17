@@ -1,6 +1,6 @@
 ---
 name: advise
-description: The query & schema advisor — what it judges (foreign keys no index serves, duplicate, invalid and unused indexes, large tables read in full, slow statements from pg_stat_statements, bloat), declaring it per database in KCL (forge.DatabaseAdvisor thresholds, rule severities, accepted findings; forge.DatabaseAdvisorSampling per env), installing pg_stat_statements and hypopg on a ManagedDatabase (spec.extensions), trying an index before building it (ExplainHypothetical), the pkg/dbanalyze Advise library, and what is not built yet (the advise command, the Reliant Cloud sampler, the Advisor tab).
+description: The query & schema advisor — `forge db advise <env> --live` (foreign keys no index serves, duplicate, invalid and unused indexes, large tables read in full, slow statements from pg_stat_statements, bloat), --save/--baseline snapshots, --json, exit codes, --fix writing each index change as its own migration, `forge db advise ignore` writing an accepted finding into KCL; declaring it per database (forge.DatabaseAdvisor thresholds, rule severities, accepted findings; forge.DatabaseAdvisorSampling per env), pg_stat_statements and hypopg on a ManagedDatabase (spec.extensions), trying an index first (ExplainHypothetical), and what is not built yet (the Reliant Cloud sampler and stored report, the Advisor tab).
 ---
 
 # The query & schema advisor
@@ -21,14 +21,113 @@ nothing yet.
 | The rules (`dbanalyze.Advise`) and the snapshot they read (`StatsSnapshot`) | **built**, a Go library |
 | Trying an index first (`ExplainHypothetical`, hypopg or a rolled-back build) | **built**, a Go library |
 | `forge.DatabaseAdvisor` table sizes (`large_table_rows`, `small_table_rows`, `table_rows`) | **read** by `forge db analyze` |
-| The rest of `forge.DatabaseAdvisor` (rule severities, `ignore`, the runtime thresholds) | **declared only**: read by the advise command and the sampler once they ship |
+| `forge db advise <env> --live`: a snapshot taken now, the rules, `--json`, `--fix`, `--save` / `--baseline` | **built** |
+| The rest of `forge.DatabaseAdvisor` (rule severities, `ignore`, the runtime thresholds) | **read** by `forge db advise` |
+| `forge db advise ignore` (writes an ignore entry into the database's KCL) | **built** |
+| `forge db advise <env>` without `--live`: the report Reliant Cloud's sampler stores | **not built**: refuses, exit 2 |
 | `forge.DatabaseAdvisorSampling` (per env) | **declared only**: no sampler reads a database yet |
 | `spec.extensions.pgStatStatements` on a ManagedDatabase | **rendered** on a cluster you run; on Reliant Cloud, refused until the control plane advertises `tracks-database-statements` |
 | `spec.extensions.hypopg` on a ManagedDatabase | **refused** on a cluster you run (the image lacks it); on Reliant Cloud, refused until the control plane advertises `installs-database-hypopg` |
-| an advise command under forge db (per env, with a fix that writes a CONCURRENTLY migration, and an ignore that writes KCL) | **not built** |
 | The Database → Advisor tab, advisor issues | **not built** |
 
-Until the command ships, a project reads the advisor from Go:
+## Running it
+
+```bash
+forge db advise dev --live                          # a snapshot now; findings as a table
+forge db advise dev --live --save "$HOME/advise/dev-base.json"
+forge db advise dev --live --baseline "$HOME/advise/dev-base.json" --json   # a week later: unused indexes, full scans
+forge db advise dev --live --fix                    # write a migration per suggested statement
+forge db advise prod --live --database ledger --confirm-env prod --reason "ISS-7f3a"
+```
+
+`--live` reads the database through the route `forge db query` uses (`db/query`):
+the workload's `DATABASE_URL` (`--workload`, default `api`), a port-forward to a
+cluster or external database (`--database`), or your own route (`--addr`). It
+reads as the same read-only role, under the env's `data_access` policy (an
+audited env needs `--confirm-env <env>` and `--reason`), and appends the read
+to `.forge/audit/<env>.jsonl`. It reads only the catalog and the statistics
+views, in a read-only transaction with a statement timeout (`--timeout`,
+default 30s): never a table's rows. A hosted env's database is refused (exit 2):
+the control plane reads it, and its advisor sampler is not built. Without
+`--live` the command means that sampler's stored report, and refuses (exit 2)
+until it exists.
+
+A role that is not granted `pg_monitor` sees other roles' statement text as
+`<insufficient privilege>`; the slow-query findings then name a `queryid`.
+
+**The window.** unused-index and large-seqscan compare counters over time.
+`--save <file>` keeps the snapshot (owner-readable JSON, `forge.db-stats/v1`);
+a later `--baseline <file>` judges the change since it. Without one the window
+starts at the counters' last reset when the server knows it; otherwise the two
+rules report nothing, and the report says so under `summary.skipped`.
+
+**Grading.** Each finding's severity is the rule's own (warning, or info), then
+`lint.rules` and the warn-first rollout as `forge lint` grades its rules, then
+the database's `forge.DatabaseAdvisor.rules`, which wins. A rule set `off` is
+dropped. An `ignore` entry moves its finding to `advise.accepted`. `--rule <id>`
+narrows the report; `--fail-on error|warning|info` (default `error`) picks what
+fails the run.
+
+**Exit codes.** 0: no finding at or above `--fail-on`. 1: a finding at or above
+it, or the request is wrong (a flag, the data_access policy, a `--fix` the
+migration-safety lint refuses). 2: forge could not look (no stored report, a
+hosted env, the database unreachable, the snapshot failed). A finding never
+reads as 2, and "could not look" never as 0.
+
+**`--json`** prints `forge.db-analyze/v1` with `summary.kind = "advise"`:
+`ok`, `exit_code`, `error`, `target` (`kind: live`, `identity` host:port/db,
+server version), `findings`, `summary` (`kind`, `skipped`), `scope` (env,
+transport, workload, database, policy), `fixes` (with `--fix`) and `advise`:
+`database`, `taken_at`, `stats_reset`, `baseline_taken_at`, `baseline_ignored`,
+`window_start`, the counts `tables` / `indexes` / `statements`,
+`statements_note`, and `accepted` (each finding with `accepted_by`: `rule`,
+`relation`, `reason`, `until`). Every run keeps this document in
+`.forge/db-advise/<env>/<database>.json` (gitignored), which is where `ignore`
+finds a fingerprint.
+
+## Fixing a finding: --fix
+
+`--fix` writes every reported finding's `suggested_sql`, one statement per
+migration file, into the database's migrations directory, named
+`<version>_advise_<create|drop>_<index>.up.sql`; `--finding <fingerprint>`
+(repeatable) writes only those, and refuses one with no suggested SQL (a slow
+query, a duplicate that backs a constraint) or one the run did not report. Each
+file:
+
+- holds its statement alone: `CREATE` / `DROP INDEX CONCURRENTLY` cannot run in
+  a transaction, and forge's migrator runs a lone statement outside one;
+- declares `-- forge:backward-compatible — …` (an index changes how fast the
+  previous release's queries run, not what they return);
+- marks a drop `-- forge:allow-destructive — <rule>, finding <fingerprint>`, so
+  `forge project audit` lists it with the deliberate drops.
+
+The files are then linted with the database's migration-safety rules: an error
+in any of them removes every file the run wrote and fails it (exit 1). A
+database whose migrations another tool applies (goose, atlas, …) is refused:
+write those by hand. A finding with two statements (an invalid index: drop,
+then rebuild) gets two files, in that order. Review, then
+`forge db migrate up` applies them as any other migration.
+
+## Accepting a finding: ignore
+
+```bash
+forge db advise ignore 3f9c0a1e2b4d --reason "the month-end report reads it"
+forge db advise ignore db-advise-bloat:events --reason "pruned nightly" --until 2027-03-31 --database ledger
+```
+
+Name the finding by the fingerprint a run printed, or as `<rule>:<relation>`
+(the table or index). The command writes a `forge.DatabaseAdvisorIgnore` into
+every literal declaration of the database under `deploy/kcl` (a database's
+advisor is declared the same in every env), renders every env, and restores
+the files unless each env declaring the database carries it. It refuses, and
+prints the lines to add by hand, when the advisor or its `ignore` list is
+computed rather than a literal. From then on the finding is listed under
+`advise.accepted` and gates nothing; past `--until` it is reported again.
+
+## From Go
+
+The command is `pkg/dbanalyze` with a route and a grading around it; a program
+reads the advisor the same way:
 
 ```go
 src, _ := dbanalyze.OpenSource(ctx, dsn) // read-only; a pg_monitor role reads every counter
@@ -39,6 +138,9 @@ findings := dbanalyze.Advise(cur, dbanalyze.AdviseOptions{Baseline: base})
 ```
 
 A snapshot is plain JSON (`forge.db-stats/v1`): store it, diff it later.
+`dbanalyze.NewSource` wraps a connection you opened yourself (a tunnel, a
+role of your choosing), and `dbanalyze.NewAdviseReport` fills a document's
+`advise` block.
 
 ## The rules
 

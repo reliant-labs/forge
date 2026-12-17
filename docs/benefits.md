@@ -641,6 +641,38 @@ _Enforced · Forge, on any infrastructure_
 | `db-analyze-query-no-usable-index` | A filter, join or ORDER BY … LIMIT that no index can serve, which reads every row of the table once it holds production data | `forge db analyze queries` |
 | `db-analyze-query-large-seqscan`   | A query whose plan on an anonymized production snapshot sequentially scans a large table                                     | `forge db analyze queries` |
 
+<a id="database-advisor"></a>
+
+### Index and query advisor
+
+`forge db advise <env> --live` reads an environment's database catalog and statistics read-only, reports unindexed foreign keys, duplicate, invalid and unused indexes, large tables read in full, slow statements and bloat, and `--fix` writes each suggested index change as its own migration-safety-checked migration.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** Run `forge db advise dev --live` (`--save` a snapshot, then `--baseline` it a week later for the unused-index and full-scan rules); declare thresholds, severities and accepted findings on the database as `forge.DatabaseAdvisor`, and accept one with `forge db advise ignore`.
+
+**Why:** Which indexes a database lacks or never reads depends on its data and its traffic, which no reading of the migrations can know; an index fix written by hand inside a transaction blocks writes or fails to apply.
+
+**Evidence:**
+
+- command `forge db advise`
+- command `forge db advise ignore`
+- source [`pkg/dbanalyze/advise.go`](../pkg/dbanalyze/advise.go)
+- source [`pkg/dbanalyze/runtime.go`](../pkg/dbanalyze/runtime.go)
+- source [`internal/cli/db_advise.go`](../internal/cli/db_advise.go)
+- source [`internal/cli/db_advise_fix.go`](../internal/cli/db_advise_fix.go)
+- skill `db/advise` (`forge skill load db/advise`)
+
+| Rule                         | Bug class it prevents                                                                             | Lane              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- |
+| `db-advise-fk-without-index` | A foreign key no index leads with, so every delete of a parent row scans the child table          | `forge db advise` |
+| `db-advise-duplicate-index`  | An index another one makes redundant, which every write still maintains                           | `forge db advise` |
+| `db-advise-invalid-index`    | An index a failed CONCURRENTLY build left invalid: no query reads it and every write maintains it | `forge db advise` |
+| `db-advise-unused-index`     | An index no scan read over the unused window, costing every write and its disk for nothing        | `forge db advise` |
+| `db-advise-large-seqscan`    | A large table read in full by sequential scans, over and over, for want of an index               | `forge db advise` |
+| `db-advise-slow-query`       | A statement whose mean execution time reaches the slow-query threshold                            | `forge db advise` |
+| `db-advise-bloat`            | A table whose dead rows are a large share of its rows: autovacuum is not keeping up               | `forge db advise` |
+
 <a id="keep-your-migration-tool"></a>
 
 ### Keep your migration tool

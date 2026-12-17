@@ -241,8 +241,12 @@ show the plan regressions pre-merge analysis cannot.
 The library half is in `pkg/dbanalyze`: `StatsSnapshot` reads a database's catalog, its
 `pg_stat_*` counters and (when loaded) pg_stat_statements; `Advise` judges one, the runtime rules
 (`db-advise-unused-index`, `-large-seqscan`, `-slow-query`, `-bloat`) over the window since a
-baseline snapshot; `ExplainHypothetical` checks a suggested index with hypopg, or on a clone. The
-sampler that takes the snapshots in production and the `forge db advise` verb are later work.
+baseline snapshot; `ExplainHypothetical` checks a suggested index with hypopg, or on a clone.
+`forge db advise <env> --live` takes a snapshot through the `forge db query` route and prints the
+findings as this document with `summary.kind = "advise"`; `--fix` writes each suggested statement
+as its own migration, and `forge db advise ignore` writes an accepted finding into the database's
+`forge.DatabaseAdvisor`. The sampler that takes the snapshots in production, and the stored report
+`forge db advise <env>` will read without `--live`, are later work.
 
 ## Output document (`--json`)
 

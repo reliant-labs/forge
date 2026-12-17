@@ -1199,12 +1199,13 @@ schema DatabaseAdvisor:
     the database's statistics for the runtime rules is per env:
     `advisor_sampling` on the env's ManagedDatabase or ExternalDatabase.
 
-    WHAT READS IT TODAY. `forge db analyze` sizes tables by
+    WHAT READS IT TODAY. `forge db advise <env> --live` reads all of it:
+    the thresholds, `rules` (which win over lint.rules) and `ignore`, which
+    `forge db advise ignore` writes. `forge db analyze` sizes tables by
     `large_table_rows`, `small_table_rows` and `table_rows` (it reads them
     from here before forge.yaml's `database.analyze`, which is deprecated
-    for them). The advisor rules themselves (pkg/dbanalyze Advise), the
-    `forge db advise` command and the Reliant Cloud sampler that will read
-    the rest are being built: until they ship, the rest is declared only.
+    for them). The Reliant Cloud sampler that will judge it on a schedule
+    is not built yet.
 
       * `large_table_rows`: a table at or above it is large (the
         large-seqscan rules).

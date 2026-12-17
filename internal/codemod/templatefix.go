@@ -65,6 +65,10 @@ type templateFix struct {
 	// says src has the old shape in a form rewrite cannot place, and the
 	// edit to make by hand.
 	rewrite func(rel string, src []byte) (out []byte, note, next string)
+	// rewriteIn is rewrite for a fix whose decision reads another file of the
+	// project (the Expo SDK a package.json pins): it is handed the project
+	// directory. Set one of the two.
+	rewriteIn func(dir, rel string, src []byte) (out []byte, note, next string)
 	// companions are project-relative paths of project templates the new
 	// shape runs (the Taskfile's FORGE runs scripts/forge.sh). A run that
 	// rewrites a candidate writes each one the project lacks, so the fix
@@ -135,7 +139,13 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 		if strings.HasSuffix(rel, ".go") && isGenerated(src) || f.tier2 && opts.LeavePristineTemplates && checksums.Verify(src) == checksums.Pristine {
 			continue
 		}
-		out, note, next := f.rewrite(rel, src)
+		var out []byte
+		var note, next string
+		if f.rewriteIn != nil {
+			out, note, next = f.rewriteIn(root, rel, src)
+		} else {
+			out, note, next = f.rewrite(rel, src)
+		}
 		if next != "" {
 			rep.Next = append(rep.Next, rel+": "+next)
 		}

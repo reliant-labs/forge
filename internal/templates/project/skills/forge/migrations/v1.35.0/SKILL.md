@@ -1,13 +1,38 @@
 ---
 name: v1.35.0
-description: Upgrade Expo apps and shared hooks workspaces to the mobile foundation (Expo SDK 58) and the native dev loop. Adapt owned files; preserve custom configuration.
+description: Upgrade Expo apps and shared hooks workspaces to the mobile foundation (Expo SDK 58) and the native dev loop, and fix the web dev-log receiver that let a browser message forge log lines. Adapt owned files; preserve custom configuration.
 version: v1.35.0
-detection: grep -qsE '"expo"[[:space:]]*:' frontends/*/package.json && exit 0; test -f packages/hooks/src/transport.ts && exit 0; exit 1
+automation: fix:dev-log-forged-lines, fix:native-portable-runtime-imports, fix:workspace-hooks-lazy-transport, fix:native-input-ref, fix:native-metro-config
+detection: grep -qsE '"expo"[[:space:]]*:' frontends/*/package.json && exit 0; test -f packages/hooks/src/transport.ts && exit 0; grep -qsF 'return `[browser:${level}] ${line}`;' frontends/*/src/app/%5F_forge/log/route.ts frontends/*/src/lib/devlog-plugin.ts && exit 0; exit 1
 ---
 
 # Upgrading to v1.35.0
 
-Mobile changes only.
+Mostly mobile changes, plus one security fix every web project gets.
+
+## 0. What `forge project upgrade` does for you
+
+Each of these fixes an owned file whose template changed. Each is a codemod
+(`forge fix <name>`, `--dry-run` shows the rewrite; `forge project upgrade` runs them on the
+crossing, `forge generate` names a project one has not reached). A codemod rewrites a file
+**only when it is byte for byte one an earlier forge wrote**, and to exactly today's template;
+an edited file is never touched and is listed with the edit to make, and a file you disowned is
+left alone. They are idempotent.
+
+| `forge fix` | the file | what it fixes |
+|---|---|---|
+| `dev-log-forged-lines` | web: `frontends/<name>/src/app/%5F_forge/log/route.ts` (Next.js), `src/lib/devlog-plugin.ts` (Vite) | **Security, for every web project:** a browser message with a newline can forge `[up]` or `[browser:error]` lines in `.forge/logs`. The receiver now prefixes every line and strips control characters |
+| `native-portable-runtime-imports` | Expo: `src/lib/query-client.ts`, `src/hooks/use-*.ts`; workspaces: `packages/hooks/src/use-api-*.ts` | Import the runtime's portable `/interceptors` entry (every published release exports it), not the root barrel, and give mutations `networkMode: "always"` |
+| `workspace-hooks-lazy-transport` | `packages/hooks/src/transport.ts`, `tsconfig.json` | A generated service no longer throws at import before the transport is registered; the `WebWorker` lib for `AbortSignal` |
+| `native-input-ref` | `packages/ui-native/src/components/input.tsx` | The ref typed from `TextInput`, so one file compiles on React 19 and React Native's strict API |
+| `native-metro-config` | `frontends/<name>/metro.config.js` | The `.js` to `.ts` resolver for generated clients and the native dev-log receiver. **Only on Expo SDK 58+** (the file is not valid on SDK 52); on an older SDK it names the resolver block to add by hand |
+
+Not automated, on purpose: **the Expo SDK upgrade** (Expo's own tools own dependency resolution:
+`npx expo install --fix`; `forge fix native-expo-sdk-58` only names an app still below SDK 58,
+and section 2 is the playbook), and every native **feature** (sign-in, the dev-log forwarder,
+query-lifecycle adapters, `expo-dev.cjs`, the config plugin, the Jest harness, `app/_layout`,
+`app.json`), which are the project's decision: `forge project rescaffold <path>` writes a missing one.
+Sections 1 to 3 below describe each change, for a file a codemod listed or one you edited.
 
 ## 1. Native frontend foundation repairs
 
@@ -87,8 +112,9 @@ existing app.json discovery remains supported.
 The shared helpers import only the runtime's portable `/interceptors` entry, never
 the root barrel: the barrel also re-exports the browser dev-log forwarder and DOM
 telemetry, and Metro does not tree-shake them out of a native production bundle.
-Two edits, in **every** frontend that has these files (web included: they exist in
-every frontend, and a project's paths are `frontends/<name>/src/...`, not
+Two edits, in each **Expo** frontend and, in a workspaces project, `packages/hooks` (the
+`native-portable-runtime-imports` codemod does both. A web frontend gains nothing from them and
+its files are left alone; a project's paths are `frontends/<name>/src/...`, not
 `shared/src/...`):
 
 - `src/lib/query-client.ts` and `src/hooks/use-optimistic-mutation.ts` imported

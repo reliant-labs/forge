@@ -183,8 +183,11 @@ All three receivers (Vite `src/lib/devlog-plugin.ts`, Next.js
 control characters other than newline and tab, and print every line of a message
 with its own `[browser:<level>] ` prefix. A client can no longer forge `[up]` or
 `[browser:error]` lines with an embedded newline, and stack traces become greppable
-per line. These files are owned: copy the new `sanitize()`/`formatEntry()` (or the
-receiver block) into existing apps. Wire protocol and clients are unchanged; tools
+per line. The web receivers are owned files, and the unedited ones are
+replaced by `forge fix dev-log-forged-lines` (which `forge project upgrade` runs): a web project
+needs nothing else. For an edited web receiver, or the native one in `metro.config.js`
+(`forge fix native-metro-config` rewrites an unedited one on SDK 58+), copy the new
+`sanitize()`/`formatEntry()` (or the receiver block) in by hand. Wire protocol and clients are unchanged; tools
 that grep for unprefixed continuation lines will no longer match them.
 
 **Web receivers, three more edits** (they were found by running this on a real

@@ -77,7 +77,9 @@ func startMinIO(t *testing.T) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err = admin.MakeBucket(ctx, bucket, minio.MakeBucketOptions{})
 		cancel()
-		if err == nil {
+		// A slow server can create the bucket after the client gave up on
+		// the request; every retry then hears that it already exists.
+		if err == nil || minio.ToErrorResponse(err).Code == "BucketAlreadyOwnedByYou" {
 			return port
 		}
 		if time.Now().After(deadline) {

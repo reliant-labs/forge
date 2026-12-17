@@ -3,6 +3,7 @@
 package pgtest
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -107,6 +108,61 @@ func TestNew_SucceedsAfterTheSharedServerLosesItsData(t *testing.T) {
 	}
 	if now := readPoolState(); now.Port == st.Port {
 		t.Errorf("the pool still records the broken server on %d", st.Port)
+	}
+}
+
+// The public path heals a shared server that goes away between a scratch
+// database's CREATE and its first ping, on a real server: New re-attaches and
+// makes the database again, instead of failing `forge generate`'s shadow
+// database (reliant's v1.58.0-rc.27, v1.60.0-rc.2 and v1.60.0-rc.3 release
+// gates: `pgtest: ping forge_test_…: 57P03`, control-plane#5298).
+func TestNew_SucceedsWhenTheSharedServerStopsAtTheFirstPing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("boots two embedded postgres servers; runs in task test")
+	}
+	privatePool(t)
+	Shutdown()
+	t.Cleanup(Shutdown)
+
+	db, cleanup, err := New()
+	if err != nil {
+		t.Fatalf("first New: %v", err)
+	}
+	cleanup()
+	_ = db.Close()
+	st := readPoolState()
+	if st.Port == 0 {
+		t.Fatal("no shared server recorded after New")
+	}
+
+	saved := sharedScratch
+	t.Cleanup(func() { sharedScratch = saved })
+	connects := 0
+	sharedScratch.connect = func(dsn string) (*sql.DB, error) {
+		connects++
+		if connects == 1 {
+			// The database was just created; the server stops before the ping.
+			if !stopSharedByPort(st.Port) {
+				t.Fatalf("stop the shared server on %d", st.Port)
+			}
+		}
+		return connectScratch(dsn)
+	}
+
+	db, cleanup, err = New()
+	if err != nil {
+		t.Fatalf("New when the shared server stopped at the first ping: %v", err)
+	}
+	defer cleanup()
+	defer func() { _ = db.Close() }()
+	if err := db.Ping(); err != nil {
+		t.Fatalf("ping the healed scratch database: %v", err)
+	}
+	if connects != 2 {
+		t.Errorf("connected %d times, want the failed first ping and one on the healed server", connects)
+	}
+	if now := readPoolState(); now.Port == st.Port {
+		t.Errorf("the pool still records the stopped server on %d", st.Port)
 	}
 }
 

@@ -20,6 +20,7 @@ package openbao
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -41,6 +42,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // The proxy image Envoy Gateway v1.9.2 deploys (api/v1alpha1.DefaultEnvoyProxyImage).
@@ -116,10 +118,8 @@ func TestPublicSmoke_EnvoyAndOpenBao(t *testing.T) {
 		t.Skip("docker is not available")
 	}
 	for _, img := range []string{smokeOpenBaoImage, smokeEnvoyImage} {
-		if exec.Command("docker", "image", "inspect", img).Run() != nil {
-			if out, err := exec.Command("docker", "pull", img).CombinedOutput(); err != nil {
-				t.Skipf("cannot pull %s: %v\n%s", img, err, out)
-			}
+		if err := testhost.PullDockerImage(context.Background(), img); err != nil {
+			t.Skipf("cannot pull %s: %v", img, err)
 		}
 	}
 

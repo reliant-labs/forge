@@ -471,9 +471,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	}
 
 	deadline := d.Now().Add(o.timeout)
-	changed := &checkChangedOps{d: d, b: b, env: env}
-	ai := &checkAI{b: b}
-	inference := &checkInference{b: b}
+	judges := checkJudges{changed: &checkChangedOps{d: d, b: b, env: env}, ai: &checkAI{b: b}, inference: &checkInference{b: b}}
 	var res obsbackend.HealthResult
 	var liveWin checkLive
 	unjudgeable := false
@@ -505,7 +503,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		// the rest would pass: a changed op that regressed keeps the wait
 		// going rather than ending it INCONCLUSIVE.
 		if o.earlyPass > 0 && earlyPassWhy(liveWin.attribute(res.Report), o.earlyPass) != "" &&
-			earlyPassWhy(liveWin.attribute(inference.apply(ctx, ai.apply(ctx, changed.apply(ctx, res.Report, opts.Overrides), opts.Overrides), opts.Overrides)), o.earlyPass) != "" {
+			earlyPassWhy(liveWin.attribute(judges.apply(ctx, res.Report, opts.Overrides)), o.earlyPass) != "" {
 			break
 		}
 		if !d.Now().Add(obsCheckPollEvery).Before(deadline) {
@@ -532,42 +530,11 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		doc.Waited = d.Now().Sub(deadline.Add(-o.timeout)).Round(time.Second).String()
 	}
 
-	// A control plane judges with the env's recorded policy; --fail-on is this
-	// call's, so it is applied to the answer the same way Evaluate would.
-	if b.Info().Backend == obsbackend.BackendCloud && opts.FailOn != nil {
-		res.Report = releasehealth.Rejudge(res.Report, opts.FailOn)
-	}
-	res.Report = withCurrentRules(res.Report, opts.Overrides)
-	// The ops the release changed, judged by their own figures. After
-	// Rejudge, so their policy follows this call's --fail-on; before
-	// attribution and the alert read, so both see their findings.
-	res.Report = changed.apply(ctx, res.Report, opts.Overrides)
-	// The services' GenAI calls, judged the same way (obs_check_ai.go).
-	res.Report = ai.apply(ctx, res.Report, opts.Overrides)
-	// The inference servers' scraped metrics: warn-only unless fail_on
-	// names an inference finding (obs_check_inference.go).
-	res.Report = inference.apply(ctx, res.Report, opts.Overrides)
-	// An env whose workloads are all crons and jobs serves no requests: it
-	// is judged by their runs (obs_check_runs.go).
-	res.Report = applyCheckRuns(ctx, d, b, res.Report, common.facts.RunWorkloads)
-	// Attribution: a finding the after window cannot pin on the release (a
-	// window that ended before it went liveWin, a rollout the window barely saw,
-	// an issue whose events are another version's) never fails it. Before the
-	// alert read, which a FAIL skips (obs_check_attribution.go).
-	res.Report = attributeCheck(ctx, d, b, res.Report, liveWin)
-	res.Report = judgeCheckAlerts(ctx, d, b, res.Report, opts.Overrides)
-	// Attribution again, over the alerts that read added: idempotent.
-	res.Report = releasehealth.Attribute(res.Report)
-	// --early-pass: the open window is judged as far as it goes, after every
-	// rule above had its say (a re-judged finding or a critical alert, standing
-	// or unread, keeps it from passing early).
-	early := applyCheckEarlyPass(&res.Report, o)
-	// No request data at all is explained by the services whose telemetry
-	// is their own to export (an app adopted by its Dockerfile).
-	if res.Report.NoRequestTelemetry() {
-		res.Report = releasehealth.WithUninstrumented(res.Report, common.facts.SelfInstrumented)
-	}
-	fillCheckDoc(&doc, b.Info(), env, res, o, changed.changes.Base)
+	var early string
+	res.Report, early = judgeCheckReport(ctx, d, b, res.Report, checkJudgement{
+		o: o, opts: opts, facts: common.facts, judges: judges, live: liveWin,
+	})
+	fillCheckDoc(&doc, b.Info(), env, res, o, judges.changed.changes.Base)
 	doc.EarlyPass = early
 	verr := checkDocVerdict(&doc, env, res.Report, o.allowInconclusive, unjudgeable)
 	// Too quiet to judge by traffic: what can still be proven is that the
@@ -577,6 +544,72 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		verr = applyServing(&doc, env, s, verr)
 	}
 	return doc, verr
+}
+
+// checkJudges judge what the release changed by its own figures, beyond
+// the services' request windows: the ops it changed, its services' GenAI
+// calls and its inference servers' scraped metrics.
+type checkJudges struct {
+	changed   *checkChangedOps
+	ai        *checkAI
+	inference *checkInference
+}
+
+// apply judges r over the changed ops, then the GenAI calls
+// (obs_check_ai.go), then the inference servers' metrics: warn-only unless
+// fail_on names an inference finding (obs_check_inference.go).
+func (j checkJudges) apply(ctx context.Context, r releasehealth.Report, overrides map[string]string) releasehealth.Report {
+	r = j.changed.apply(ctx, r, overrides)
+	r = j.ai.apply(ctx, r, overrides)
+	return j.inference.apply(ctx, r, overrides)
+}
+
+// checkJudgement is what judgeCheckReport holds a read report to, beyond
+// the backend it was read from.
+type checkJudgement struct {
+	o      obsCheckOpts
+	opts   releasehealth.Options
+	facts  obsbackend.Facts
+	judges checkJudges
+	live   checkLive
+}
+
+// judgeCheckReport holds the report a check read to every rule the CLI
+// applies on top of the backend's answer, in order, and returns it with
+// the --early-pass reason ("" when it did not pass early).
+func judgeCheckReport(ctx context.Context, d obsDeps, b obsbackend.Backend, r releasehealth.Report, j checkJudgement) (releasehealth.Report, string) {
+	// A control plane judges with the env's recorded policy; --fail-on is this
+	// call's, so it is applied to the answer the same way Evaluate would.
+	if b.Info().Backend == obsbackend.BackendCloud && j.opts.FailOn != nil {
+		r = releasehealth.Rejudge(r, j.opts.FailOn)
+	}
+	r = withCurrentRules(r, j.opts.Overrides)
+	// The ops the release changed, its GenAI calls and its inference
+	// servers, each judged by their own figures. After Rejudge, so their
+	// policy follows this call's --fail-on; before attribution and the
+	// alert read, so both see their findings.
+	r = j.judges.apply(ctx, r, j.opts.Overrides)
+	// An env whose workloads are all crons and jobs serves no requests: it
+	// is judged by their runs (obs_check_runs.go).
+	r = applyCheckRuns(ctx, d, b, r, j.facts.RunWorkloads)
+	// Attribution: a finding the after window cannot pin on the release (a
+	// window that ended before it went live, a rollout the window barely saw,
+	// an issue whose events are another version's) never fails it. Before the
+	// alert read, which a FAIL skips (obs_check_attribution.go).
+	r = attributeCheck(ctx, d, b, r, j.live)
+	r = judgeCheckAlerts(ctx, d, b, r, j.opts.Overrides)
+	// Attribution again, over the alerts that read added: idempotent.
+	r = releasehealth.Attribute(r)
+	// --early-pass: the open window is judged as far as it goes, after every
+	// rule above had its say (a re-judged finding or a critical alert, standing
+	// or unread, keeps it from passing early).
+	early := applyCheckEarlyPass(&r, j.o)
+	// No request data at all is explained by the services whose telemetry
+	// is their own to export (an app adopted by its Dockerfile).
+	if r.NoRequestTelemetry() {
+		r = releasehealth.WithUninstrumented(r, j.facts.SelfInstrumented)
+	}
+	return r, early
 }
 
 func applyCheckEarlyPass(r *releasehealth.Report, o obsCheckOpts) string {
@@ -1206,6 +1239,47 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 		explainText(w, doc.Statements)
 		return
 	}
+	writeCheckHeader(w, doc)
+	writeCheckServices(w, doc.Services)
+	if doc.Subject.LiveAt.After(doc.Subject.PromotedAt) {
+		anchor := "its deploy gates say when it shipped"
+		if doc.Windows != nil && doc.Windows.After.From.Equal(doc.Subject.LiveAt) {
+			anchor += "; the after window starts there"
+		}
+		fmt.Fprintf(w, "live   %s (promoted %s; %s)\n",
+			doc.Subject.LiveAt.Format(time.RFC3339), doc.Subject.PromotedAt.Format(time.RFC3339), anchor)
+	}
+	if len(doc.ChangedOps) > 0 {
+		writeChangedOpsText(w, doc.ChangedOps)
+	}
+	if len(doc.AI) > 0 {
+		writeAIText(w, doc.AI)
+	}
+	if len(doc.AIScores) > 0 {
+		writeAIScoresText(w, doc.AIScores)
+	}
+	if len(doc.Inference) > 0 {
+		writeInferenceText(w, doc.Inference)
+	}
+	if doc.Runs != nil {
+		writeRunsText(w, doc.Runs)
+	}
+	writeCheckFindings(w, doc.Findings)
+	writeCheckAlerts(w, doc)
+	if len(doc.NotEvaluated) > 0 {
+		fmt.Fprintf(w, "\nnot evaluated: %s\n", strings.Join(doc.NotEvaluated, ", "))
+	}
+	for _, th := range doc.Thresholds {
+		if th.Source == releasehealth.SourceRequest {
+			fmt.Fprintf(w, "threshold %s=%s (from this call)\n", th.Name, th.Value)
+		}
+	}
+}
+
+// writeCheckHeader is the check's verdict line and what qualifies it: an
+// inferred marker, the windows, the source judged, an early pass, an
+// unjudgeable window, the serving state and why it is inconclusive.
+func writeCheckHeader(w io.Writer, doc obsCheckDoc) {
 	fmt.Fprintf(w, "%s  %s on %s (%s backend)\n", doc.Verdict, doc.Subject.Release, doc.Scope.Env, doc.Scope.Backend)
 	if doc.Subject.Inferred {
 		fmt.Fprintf(w, "marker INFERRED: no deploy of %s was recorded; %s is the first time its telemetry showed service.version=%s "+
@@ -1233,66 +1307,61 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 	if doc.Reason != "" {
 		fmt.Fprintf(w, "inconclusive: %s\n", doc.Reason)
 	}
-	if len(doc.Services) > 0 {
-		rows := make([][]string, len(doc.Services))
-		for i, s := range doc.Services {
-			share := ""
-			if s.VersionShare != nil {
-				share = fmt.Sprintf("%.0f%%", *s.VersionShare*100)
-			}
-			name := s.Service
-			if s.Signal == releasehealth.SignalIngress || s.Signal == releasehealth.SignalBrowser {
-				name += " (" + s.Signal + ")" // judged without server spans of its own
-			}
-			if s.TimeOnly {
-				name += " (time-only)" // every version's traffic: no version label
-			}
-			rows[i] = []string{name,
-				fmt.Sprintf("%d -> %d", s.Before.Requests, s.After.Requests),
-				fmt.Sprintf("%.1f%% -> %.1f%%", s.Before.ErrorRate*100, s.After.ErrorRate*100),
-				fmt.Sprintf("%.0fms -> %.0fms", s.Before.P95Ms, s.After.P95Ms), share}
+}
+
+// writeCheckServices is the per-service table of the before and after
+// windows; nothing when no service was judged.
+func writeCheckServices(w io.Writer, services []releasehealth.ServiceHealth) {
+	if len(services) == 0 {
+		return
+	}
+	rows := make([][]string, len(services))
+	for i, s := range services {
+		share := ""
+		if s.VersionShare != nil {
+			share = fmt.Sprintf("%.0f%%", *s.VersionShare*100)
 		}
-		fmt.Fprintln(w)
-		obsout.Table(w, []string{"SERVICE", "REQUESTS", "ERRORS", "P95", "ON RELEASE"}, rows, 40)
-	}
-	if doc.Subject.LiveAt.After(doc.Subject.PromotedAt) {
-		anchor := "its deploy gates say when it shipped"
-		if doc.Windows != nil && doc.Windows.After.From.Equal(doc.Subject.LiveAt) {
-			anchor += "; the after window starts there"
+		name := s.Service
+		if s.Signal == releasehealth.SignalIngress || s.Signal == releasehealth.SignalBrowser {
+			name += " (" + s.Signal + ")" // judged without server spans of its own
 		}
-		fmt.Fprintf(w, "live   %s (promoted %s; %s)\n",
-			doc.Subject.LiveAt.Format(time.RFC3339), doc.Subject.PromotedAt.Format(time.RFC3339), anchor)
-	}
-	if len(doc.ChangedOps) > 0 {
-		writeChangedOpsText(w, doc.ChangedOps)
-	}
-	if len(doc.AI) > 0 {
-		writeAIText(w, doc.AI)
-	}
-	if len(doc.AIScores) > 0 {
-		writeAIScoresText(w, doc.AIScores)
-	}
-	if len(doc.Inference) > 0 {
-		writeInferenceText(w, doc.Inference)
-	}
-	if doc.Runs != nil {
-		writeRunsText(w, doc.Runs)
-	}
-	if len(doc.Findings) > 0 {
-		fmt.Fprintln(w)
-		// The code column fits the longest code shown (changed_op_latency
-		// outgrew the old fixed 17).
-		width := 17
-		for _, f := range doc.Findings {
-			width = max(width, len(f.Code))
+		if s.TimeOnly {
+			name += " (time-only)" // every version's traffic: no version label
 		}
-		for _, f := range doc.Findings {
-			fmt.Fprintf(w, "%-4s %-*s %s\n", f.Policy, width, f.Code, f.Message)
-			if f.Unattributed != "" {
-				fmt.Fprintf(w, "     %-*s not this release's: %s\n", width, "", f.Unattributed)
-			}
+		rows[i] = []string{name,
+			fmt.Sprintf("%d -> %d", s.Before.Requests, s.After.Requests),
+			fmt.Sprintf("%.1f%% -> %.1f%%", s.Before.ErrorRate*100, s.After.ErrorRate*100),
+			fmt.Sprintf("%.0fms -> %.0fms", s.Before.P95Ms, s.After.P95Ms), share}
+	}
+	fmt.Fprintln(w)
+	obsout.Table(w, []string{"SERVICE", "REQUESTS", "ERRORS", "P95", "ON RELEASE"}, rows, 40)
+}
+
+// writeCheckFindings lists the findings, one a line, with why a finding
+// is not this release's beneath it; nothing when there are none.
+func writeCheckFindings(w io.Writer, findings []releasehealth.Finding) {
+	if len(findings) == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	// The code column fits the longest code shown (changed_op_latency
+	// outgrew the old fixed 17).
+	width := 17
+	for _, f := range findings {
+		width = max(width, len(f.Code))
+	}
+	for _, f := range findings {
+		fmt.Fprintf(w, "%-4s %-*s %s\n", f.Policy, width, f.Code, f.Message)
+		if f.Unattributed != "" {
+			fmt.Fprintf(w, "     %-*s not this release's: %s\n", width, "", f.Unattributed)
 		}
 	}
+}
+
+// writeCheckAlerts is the alerts that fail no release on their own: the
+// critical ones firing before the promotion, and those not counted, each
+// kind its own paragraph.
+func writeCheckAlerts(w io.Writer, doc obsCheckDoc) {
 	if len(doc.StandingCritical) > 0 {
 		fmt.Fprintln(w)
 		for _, a := range doc.StandingCritical {
@@ -1325,14 +1394,6 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 		for _, a := range doc.PreExistingAlerts {
 			fmt.Fprintf(w, "alert %s firing%s: not counted (its issue %s was first seen %s, before the promotion, and fires no faster under this release)\n",
 				a.Rule, alertSubject(a.Labels), a.Issue.ID, firstNonEmptyStr(a.Issue.FirstVersion, a.Issue.FirstSeenAt.UTC().Format(time.RFC3339)))
-		}
-	}
-	if len(doc.NotEvaluated) > 0 {
-		fmt.Fprintf(w, "\nnot evaluated: %s\n", strings.Join(doc.NotEvaluated, ", "))
-	}
-	for _, th := range doc.Thresholds {
-		if th.Source == releasehealth.SourceRequest {
-			fmt.Fprintf(w, "threshold %s=%s (from this call)\n", th.Name, th.Value)
 		}
 	}
 }

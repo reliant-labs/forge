@@ -425,11 +425,9 @@ func (c Cloud) Experiments(ctx context.Context, req ExperimentsRequest) (Experim
 		}
 		return changes[i].Key < changes[j].Key
 	})
+	// Read every candidate before limiting: ended runs' start times are only
+	// available in their readouts, not in ListChanges.
 	for _, ch := range changes {
-		if len(res.Experiments) == req.Limit {
-			res.Truncated = true
-			break
-		}
 		rin := struct {
 			ChangeID string  `json:"changeId"`
 			RunID    *string `json:"runId,omitempty"`
@@ -473,5 +471,9 @@ func (c Cloud) Experiments(ctx context.Context, req ExperimentsRequest) (Experim
 		}
 		return a.Run.StartedAt.After(b.Run.StartedAt)
 	})
+	if len(res.Experiments) > req.Limit {
+		res.Experiments = res.Experiments[:req.Limit]
+		res.Truncated = true
+	}
 	return res, nil
 }

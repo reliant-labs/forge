@@ -132,10 +132,13 @@ This is a fixed-horizon test: decide once, at the planned sample size, not at
 the first significant look.
 
 --experiment names one change (its changes.yaml key or its id): its open
-experiment run, else its latest; --run names another of its runs. --since
-(default 30d) omits runs that ended before it; a running experiment is always
-listed. Every readout is a query, so do not poll. Experiments run on Reliant
-Cloud: a local env has none.
+experiment run, else its latest; --run names another of its runs. --from or
+--since (default 30d) only selects runs: it omits runs that ended before the
+cutoff; a running experiment is always listed. It does not restrict the
+measurement window: each readout covers its run through now or its end.
+--to is not supported. Results are environment-wide: --instance and --user
+are not supported, even in hosted dev. Every readout is a query, so do not
+poll. Experiments run on Reliant Cloud: a local env has none.
 
 ` + obsExperimentsSchema.Help(),
 		Args: cobra.RangeArgs(0, 1),
@@ -154,6 +157,10 @@ Cloud: a local env has none.
 
 func (o obsExperimentsOpts) validate() error {
 	switch {
+	case o.to != "":
+		return obsbackend.Wrong("--to does not apply to experiments: readouts cover the run through now or its end; --from/--since only select runs")
+	case o.inst.instance != "" || o.inst.user != "":
+		return obsbackend.Wrong("--instance and --user do not apply to experiments: readouts are environment-wide")
 	case o.out.Limit < 1 || o.out.Limit > obsbackend.MaxExperimentsLimit:
 		return obsbackend.Wrong("--limit must be 1-%d", obsbackend.MaxExperimentsLimit)
 	case len(o.filters) > 0:
@@ -184,6 +191,9 @@ func runObsExperiments(ctx context.Context, d obsDeps, env string, o obsExperime
 	if err != nil {
 		return fail(err)
 	}
+	// Experiments are env-wide, including on hosted dev where other verbs
+	// default to this checkout's instance.
+	o.inst.all = true
 	b, _, err := o.open(ctx, d, env, "experiments")
 	if err != nil {
 		return fail(err)
@@ -313,7 +323,7 @@ func renderExperiments(w io.Writer, now time.Time, doc obsExperimentsDoc) {
 		notes = append(notes, fmt.Sprintf("%d experiment(s) ended before the range (raise --since)", doc.Older))
 	}
 	if doc.Truncated {
-		notes = append(notes, "more changes not read (raise --limit)")
+		notes = append(notes, "more experiments not shown (raise --limit)")
 	}
 	if len(notes) > 0 {
 		fmt.Fprintf(w, "\n(%s)\n", strings.Join(notes, "; "))

@@ -54,8 +54,11 @@ read them the way the readout says:
 - **`conflicted` > 0** is a bug to find: units assigned two variants are in no
   arm.
 
-`--since` (default 30d) omits runs that ended before it; running experiments
-are always listed. Every readout is a query: do not poll. A local env has no
+`--from` or `--since` (default 30d) only selects runs: it omits runs that ended
+before the cutoff; running experiments are always listed. It does not narrow
+the measurement window: each readout covers its run through now or its end.
+`--to` is not supported. Results are environment-wide, including in hosted dev;
+`--instance` and `--user` are not supported. Every readout is a query: do not poll. A local env has no
 experiments (runs live in the control plane), and the readout needs `obs:read`,
 which every org member holds and a token must carry.
 

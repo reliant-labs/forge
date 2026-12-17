@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -321,8 +323,74 @@ func TestObsExperimentsLimitTruncates(t *testing.T) {
 	if doc["truncated"] != true || len(doc["experiments"].([]any)) != 1 {
 		t.Errorf("doc = %v", doc)
 	}
-	if len(cc.calls) != 2 {
-		t.Errorf("calls = %v, want the list and one readout", cc.calls)
+	if got := doc["experiments"].([]any)[0].(map[string]any)["key"]; got != "onboarding" {
+		t.Errorf("selected %v, want newest running experiment onboarding", got)
+	}
+	if len(cc.calls) != 5 {
+		t.Errorf("calls = %v, want the list and all four candidates read before limiting", cc.calls)
+	}
+}
+
+func TestObsExperimentsLimitOrdersReadoutsBeforeSelecting(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		t.Run(strconv.FormatBool(running), func(t *testing.T) {
+			cc := newExperimentsCaller()
+			cc.list = `{"changes":[{"id":"a","key":"a"},{"id":"z","key":"z"}]}`
+			cc.readouts = map[string]string{}
+			for _, run := range []struct{ key, start string }{{"a", "2026-10-01"}, {"z", "2026-10-20"}} {
+				reason := "run_ended"
+				if running {
+					reason = "now"
+				}
+				cc.readouts[run.key] = fmt.Sprintf(`{"key":%q,"run":{"startedAt":%q},"readoutEndReason":%q}`,
+					run.key, run.start+"T00:00:00Z", reason)
+			}
+			out, err := runExperimentsCloud(t, cc, "prod", "--limit", "1", "--json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := decode(t, out)
+			exps := doc["experiments"].([]any)
+			if len(exps) != 1 || exps[0].(map[string]any)["key"] != "z" || doc["truncated"] != true {
+				t.Errorf("want newest run z, truncated: %s", out)
+			}
+		})
+	}
+}
+
+func TestObsExperimentsHostedDevIsEnvironmentWide(t *testing.T) {
+	out, err := obsRunHostedDev(t, newExperimentsCaller(), "experiments", "dev", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := decode(t, out)["scope"].(map[string]any)
+	if scope["instance"] != nil || scope["env"] != "dev" || scope["env_id"] != "env-dev" {
+		t.Errorf("want environment-wide hosted-dev scope, got %v", scope)
+	}
+	if strings.Contains(out, "--instance") || strings.Contains(out, "--user") {
+		t.Errorf("suggestions must not carry narrowing: %s", out)
+	}
+}
+
+func TestObsExperimentsRejectsUnsupportedScopeFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"--to", "2026-10-10T00:00:00Z"},
+		{"--instance", aliceInstance},
+		{"--user", "alice@x"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			cc := newExperimentsCaller()
+			out, err := runExperimentsCloud(t, cc, append([]string{"prod", "--json"}, args...)...)
+			if exitCodeForError(err) != 1 || !strings.Contains(err.Error(), args[0]) {
+				t.Fatalf("want refusal of %s, got %v", args[0], err)
+			}
+			if doc := decode(t, out); doc["ok"] != false || doc["scope"] != nil {
+				t.Errorf("refusal must not claim a scope: %s", out)
+			}
+			if len(cc.calls) != 0 {
+				t.Errorf("unsupported scope reached backend: %v", cc.calls)
+			}
+		})
 	}
 }
 

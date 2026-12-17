@@ -614,10 +614,9 @@ schema Profiling:
     runtime's defaults (forge/pkg/observe, PROFILES.md) for this workload.
 
     Unset, a workload built on forge/pkg/observe captures a CPU profile of
-    5s and its goroutine stacks every 5 minutes, a live-heap snapshot every
-    two hours, and a heap and goroutine profile at once when the process
-    passes 80% of its memory limit. Allocation counters, mutex and block
-    profiles are off: allocation counters are cumulative since process
+    5s every 5 minutes, a live-heap snapshot and its goroutine stacks every
+    two hours, and both also at once when the process passes 80% of its
+    memory limit. Allocation counters, mutex and block profiles are off: allocation counters are cumulative since process
     start, so each snapshot repeats every allocation site the process ever
     had and grows with uptime (they were 97.7% of production's stored
     profile rows).
@@ -626,8 +625,14 @@ schema Profiling:
 
         wl.worker | {profiling = forge.Profiling {alloc = True, heap_interval = "1m"}}
 
+    or to take the goroutine stacks every cycle (continuously) instead of
+    with the heap snapshot:
+
+        wl.worker | {profiling = forge.Profiling {goroutine_interval = "5m"}}
+
     It renders FORGE_PROFILES (the selected types),
-    FORGE_PROFILES_HEAP_INTERVAL and, when memory_pressure_percent is set,
+    FORGE_PROFILES_HEAP_INTERVAL and, when set, goroutine_interval as
+    FORGE_PROFILES_GOROUTINE_INTERVAL and memory_pressure_percent as
     FORGE_PROFILES_MEMORY_PRESSURE, which the runtime reads at start; a
     value the workload's own `env` sets wins. It never turns profiling on:
     with profiles off for the env (OTEL_PROFILES_EXPORTER=none) nothing is
@@ -644,9 +649,13 @@ schema Profiling:
     # Cumulative allocation counters (alloc_space, alloc_objects), with the
     # heap snapshot. Exported cumulative, never as deltas.
     alloc: bool = False
-    # Every goroutine's stack, every cycle (grouped by stack, so a profile
-    # is one row per distinct stack), and on memory pressure.
+    # Every goroutine's stack (grouped by stack, so a profile is one row per
+    # distinct stack), every goroutine_interval and on memory pressure.
     goroutine: bool = True
+    # How often the goroutine profile is taken: whole minutes or hours, "1m"
+    # to "24h". Unset: with the heap snapshot, every heap_interval. The
+    # capture cycle ("5m" by default) or less takes it every cycle.
+    goroutine_interval?: str
     # Mutex contention, every cycle. Also sets the runtime's mutex sampling
     # rate while the process profiles.
     mutex: bool = False
@@ -663,6 +672,8 @@ schema Profiling:
     check:
         _profiling_minutes(heap_interval) >= 1 and _profiling_minutes(heap_interval) <= 1440, \
             "Profiling.heap_interval must be whole minutes or hours between 1m and 24h (e.g. \"15m\", \"1h\") — got '${heap_interval}'"
+        goroutine_interval == Undefined or goroutine_interval == None or (_profiling_minutes(goroutine_interval) >= 1 and _profiling_minutes(goroutine_interval) <= 1440), \
+            "Profiling.goroutine_interval must be whole minutes or hours between 1m and 24h (e.g. \"5m\", \"2h\") — got '${goroutine_interval}'"
         memory_pressure_percent == Undefined or memory_pressure_percent == None or (memory_pressure_percent >= 0 and memory_pressure_percent <= 100), \
             "Profiling.memory_pressure_percent must be 0 (off) or 1..100 — got ${memory_pressure_percent}"
 
@@ -760,11 +771,12 @@ schema Workload:
     # mapped binary).
     go_memory_limit_percent?: int
     # Continuous-profiling override for this workload (see Profiling).
-    # Unset: the runtime's defaults, a 5s CPU profile and the goroutine
-    # stacks every 5 minutes, the live heap every two hours, and both at once
-    # past 80% of the memory limit. Rendered as FORGE_PROFILES /
-    # FORGE_PROFILES_HEAP_INTERVAL / FORGE_PROFILES_MEMORY_PRESSURE on every
-    # runtime that runs a process; the workload's own `env` wins.
+    # Unset: the runtime's defaults, a 5s CPU profile every 5 minutes, the
+    # live heap and the goroutine stacks every two hours, and both also at
+    # once past 80% of the memory limit. Rendered as FORGE_PROFILES /
+    # FORGE_PROFILES_HEAP_INTERVAL / FORGE_PROFILES_GOROUTINE_INTERVAL /
+    # FORGE_PROFILES_MEMORY_PRESSURE on every runtime that runs a process;
+    # the workload's own `env` wins.
     profiling?: Profiling
     # Which process and host resource metrics this workload reports (CPU, RSS,
     # fds, threads; the machine's CPU, load, memory and volumes, or in a pod

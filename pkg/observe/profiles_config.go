@@ -10,9 +10,11 @@
 // start: every snapshot repeats every allocation site the process has ever had,
 // so its size grows with uptime. In production they were 97.7% of stored profile
 // rows (PROFILES.md), which is why they, and the mutex / block profiles, are
-// opt-in. Goroutine stacks are on: a profile is one row per distinct stack,
-// not per goroutine, and it is what a leak or a pile-up of blocked work looks
-// like (its cost: PROFILES.md, "Goroutine profiles").
+// opt-in. Goroutine stacks are on, taken with the heap snapshot (every two
+// hours) by default: a profile is one row per distinct stack, not per
+// goroutine, and it is what a leak or a pile-up of blocked work looks like
+// (its cost: PROFILES.md, "Goroutine profiles"). GoroutineInterval set to the
+// capture cycle takes them every cycle instead.
 //
 // Besides the cadence, a process near its memory limit captures a heap and a
 // goroutine profile at once (profiles_pressure.go, MemoryPressure).
@@ -20,10 +22,11 @@
 // Two ways to change them, and the environment wins:
 //
 //   - Config.Profiles, for a binary that always wants something else;
-//   - FORGE_PROFILES, FORGE_PROFILES_HEAP_INTERVAL, FORGE_PROFILES_CPU_INTERVAL,
+//   - FORGE_PROFILES, FORGE_PROFILES_HEAP_INTERVAL,
+//     FORGE_PROFILES_GOROUTINE_INTERVAL, FORGE_PROFILES_CPU_INTERVAL,
 //     FORGE_PROFILES_CPU_DURATION, FORGE_PROFILES_PGO and
 //     FORGE_PROFILES_MEMORY_PRESSURE, the deploy-time override (a workload's
-//     `profiling` block renders the first two and the last, its `env` any of
+//     `profiling` block renders the first three and the last, its `env` any of
 //     them), so one service can turn a type on, or sample faster, for a while
 //     without a code change.
 
@@ -54,7 +57,8 @@ const (
 	// ever had, so it grows with uptime. Values stay cumulative; they are never
 	// converted to deltas.
 	ProfileAlloc ProfileType = "alloc"
-	// ProfileGoroutine is every goroutine's stack, captured every cycle and
+	// ProfileGoroutine is every goroutine's stack, captured every
+	// GoroutineInterval (by default with the heap, every HeapInterval) and
 	// when the process nears its memory limit. On by default.
 	ProfileGoroutine ProfileType = "goroutine"
 	// ProfileMutex is mutex contention, captured every cycle. Off by default.
@@ -78,8 +82,13 @@ const (
 	// EnvProfilesHeapInterval is how often the heap (and, when on, alloc)
 	// snapshot is taken, as a Go duration ("15m", "1m").
 	EnvProfilesHeapInterval = "FORGE_PROFILES_HEAP_INTERVAL"
-	// EnvProfilesCPUInterval is the time between capture cycles (the CPU and
-	// goroutine profiles, and the opt-in mutex / block profiles), as a Go
+	// EnvProfilesGoroutineInterval is how often the goroutine profile is
+	// taken, as a Go duration ("5m", "2h"). Unset, it follows the heap
+	// interval; the capture cycle ("5m" by default) takes it every cycle.
+	EnvProfilesGoroutineInterval = "FORGE_PROFILES_GOROUTINE_INTERVAL"
+	// EnvProfilesCPUInterval is the time between capture cycles (the CPU
+	// profile and the opt-in mutex / block profiles; the heap and goroutine
+	// snapshots are taken on the cycle their interval falls due), as a Go
 	// duration ("5m", "1m"), at least MinCPUInterval.
 	EnvProfilesCPUInterval = "FORGE_PROFILES_CPU_INTERVAL"
 	// EnvProfilesCPUDuration is how long each CPU profile samples, as a Go
@@ -134,9 +143,9 @@ func DefaultProfileTypes() []ProfileType {
 }
 
 // ProfilesConfig chooses which profiles the continuous profiler captures. The
-// zero value is the default: a 5s CPU profile and the goroutine stacks every 5
-// minutes, the live heap every two hours, and a heap and goroutine profile at
-// once when the process passes 80% of its memory limit. The FORGE_PROFILES*
+// zero value is the default: a 5s CPU profile every 5 minutes, the live heap
+// and the goroutine stacks every two hours, and both also at once when the
+// process passes 80% of its memory limit. The FORGE_PROFILES*
 // variables, when set and valid, win over it: they are the deploy-time
 // override.
 type ProfilesConfig struct {
@@ -148,6 +157,13 @@ type ProfilesConfig struct {
 	// means DefaultHeapInterval. A value shorter than the capture cycle
 	// (CPUInterval) is raised to it.
 	HeapInterval time.Duration
+
+	// GoroutineInterval is how often the goroutine profile is taken. Zero
+	// means the heap interval (HeapInterval, or its default), so the two land
+	// in the same cycle. A value shorter than the capture cycle (CPUInterval)
+	// is raised to it: setting it to the cycle takes the goroutines every
+	// cycle.
+	GoroutineInterval time.Duration
 
 	// CPUInterval is the time between capture cycles. Zero means
 	// DefaultCPUInterval; the shortest is MinCPUInterval.
@@ -170,6 +186,7 @@ type ProfilesConfig struct {
 type profileSettings struct {
 	cpu, heap, alloc, goroutine, mutex, block bool
 	heapInterval                              time.Duration
+	goroutineInterval                         time.Duration
 	cpuInterval, cpuDuration                  time.Duration
 	// pgoOff leaves the PGO start-line attributes off CPU samples
 	// (FORGE_PROFILES_PGO=off). The zero value attaches them.
@@ -252,8 +269,13 @@ func resolveProfileSettings(cfg ProfilesConfig) (profileSettings, []error) {
 	if interval < cycle {
 		interval = cycle
 	}
+	goroutines := durationSetting(&warns, "GoroutineInterval", EnvProfilesGoroutineInterval, cfg.GoroutineInterval, interval,
+		func(d time.Duration) bool { return d > 0 }, "positive")
+	if goroutines < cycle {
+		goroutines = cycle
+	}
 
-	s := profileSettings{heapInterval: interval, cpuInterval: cycle, cpuDuration: window,
+	s := profileSettings{heapInterval: interval, goroutineInterval: goroutines, cpuInterval: cycle, cpuDuration: window,
 		memoryPressure: memoryPressureSetting(&warns, cfg.MemoryPressure)}
 	switch v := envValue(EnvProfilesPGO); strings.ToLower(v) {
 	case "", "on":

@@ -63,6 +63,9 @@ func TestProfileSettingsDefaults(t *testing.T) {
 	if s.heapInterval != 2*time.Hour || DefaultHeapInterval != 2*time.Hour {
 		t.Errorf("heap interval = %s, want 2h", s.heapInterval)
 	}
+	if s.goroutineInterval != s.heapInterval {
+		t.Errorf("goroutine interval = %s, want the heap's %s", s.goroutineInterval, s.heapInterval)
+	}
 	if s.cpuInterval != 5*time.Minute || s.cpuDuration != 5*time.Second {
 		t.Errorf("CPU cycle = %s / window = %s, want 5m / 5s", s.cpuInterval, s.cpuDuration)
 	}
@@ -284,4 +287,120 @@ func TestProfileCadenceSettings(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGoroutineCadenceSettings(t *testing.T) {
+	cases := map[string]struct {
+		cfg      ProfilesConfig
+		env      map[string]string
+		want     time.Duration
+		wantWarn string
+	}{
+		"default follows the heap":               {want: DefaultHeapInterval},
+		"follows a configured heap interval":     {cfg: ProfilesConfig{HeapInterval: 30 * time.Minute}, want: 30 * time.Minute},
+		"follows the heap interval's env":        {cfg: ProfilesConfig{HeapInterval: 30 * time.Minute}, env: map[string]string{EnvProfilesHeapInterval: "1h"}, want: time.Hour},
+		"config sets its own":                    {cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, want: 20 * time.Minute},
+		"the cycle takes them every cycle":       {cfg: ProfilesConfig{GoroutineInterval: DefaultCPUInterval}, want: DefaultCPUInterval},
+		"shorter than the cycle is raised to it": {cfg: ProfilesConfig{GoroutineInterval: time.Minute}, want: DefaultCPUInterval},
+		"raised to a configured cycle":           {cfg: ProfilesConfig{CPUInterval: 10 * time.Minute, GoroutineInterval: 5 * time.Minute}, want: 10 * time.Minute},
+		"env wins over config":                   {cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, env: map[string]string{EnvProfilesGoroutineInterval: "5m"}, want: 5 * time.Minute},
+		"env alone":                              {env: map[string]string{EnvProfilesGoroutineInterval: "15m"}, want: 15 * time.Minute},
+		"an invalid env is ignored with a warning": {
+			cfg: ProfilesConfig{GoroutineInterval: 20 * time.Minute}, env: map[string]string{EnvProfilesGoroutineInterval: "often"},
+			want: 20 * time.Minute, wantWarn: EnvProfilesGoroutineInterval,
+		},
+		"a negative config value is ignored with a warning": {
+			cfg: ProfilesConfig{GoroutineInterval: -time.Minute}, want: DefaultHeapInterval, wantWarn: "GoroutineInterval",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			clearProfilesEnv(t)
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			s, warns := resolveProfileSettings(c.cfg)
+			if s.goroutineInterval != c.want {
+				t.Errorf("goroutine interval = %s, want %s", s.goroutineInterval, c.want)
+			}
+			if c.wantWarn == "" && len(warns) > 0 {
+				t.Errorf("unexpected warnings: %v", warns)
+			}
+			if c.wantWarn != "" && (len(warns) != 1 || !strings.Contains(warns[0].Error(), c.wantWarn)) {
+				t.Errorf("warnings = %v, want one naming %q", warns, c.wantWarn)
+			}
+		})
+	}
+}
+
+// TestGoroutineSnapshotFollowsItsInterval drives the cycle with a fake clock:
+// by default the goroutine profile lands in the same cycles as the heap; an
+// interval of one cycle takes it every cycle; a failed delivery is retried
+// on the next cycle.
+func TestGoroutineSnapshotFollowsItsInterval(t *testing.T) {
+	setup := func(t *testing.T, cfg ProfilesConfig, send func(context.Context, pprofile.Profiles) error) (*profiler, func(time.Duration) error) {
+		clearProfilesEnv(t)
+		t.Setenv(EnvProfiles, "heap,goroutine")
+		p := testProfiler(func(context.Context) error { return nil }, send)
+		cfg.CPUInterval = time.Minute
+		p.settings, _ = resolveProfileSettings(cfg)
+		p.interval = p.settings.cpuInterval
+		clock := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+		p.now = func() time.Time { return clock }
+		return p, func(d time.Duration) error {
+			clock = clock.Add(d)
+			return p.cycle(context.Background())
+		}
+	}
+
+	t.Run("default follows the heap", func(t *testing.T) {
+		rec := &recordingSender{}
+		_, step := setup(t, ProfilesConfig{HeapInterval: 15 * time.Minute}, rec.send)
+		for i := 0; i <= 45; i++ {
+			if err := step(time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			got := rec.snapshot()
+			if got["goroutine"] != got["inuse_space"] {
+				t.Fatalf("minute %d: goroutine=%d heap=%d, want them in the same cycles", i, got["goroutine"], got["inuse_space"])
+			}
+		}
+		if got := rec.snapshot()["goroutine"]; got != 4 {
+			t.Errorf("goroutine profiles over 45 minutes at 15m = %d, want 4 (0, 15, 30, 45)", got)
+		}
+	})
+
+	t.Run("an interval of one cycle is every cycle", func(t *testing.T) {
+		rec := &recordingSender{}
+		_, step := setup(t, ProfilesConfig{HeapInterval: 15 * time.Minute, GoroutineInterval: time.Minute}, rec.send)
+		for range 10 {
+			if err := step(time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := rec.snapshot(); got["goroutine"] != 10 || got["inuse_space"] != 1 {
+			t.Errorf("10 cycles: goroutine=%d heap=%d, want 10 and 1", got["goroutine"], got["inuse_space"])
+		}
+	})
+
+	t.Run("a failed delivery is retried next cycle", func(t *testing.T) {
+		rec := &recordingSender{}
+		fail := true
+		_, step := setup(t, ProfilesConfig{HeapInterval: 15 * time.Minute, GoroutineInterval: 15 * time.Minute}, func(ctx context.Context, pd pprofile.Profiles) error {
+			if fail {
+				return context.DeadlineExceeded
+			}
+			return rec.send(ctx, pd)
+		})
+		if err := step(0); err == nil {
+			t.Fatal("a failed delivery must fail the cycle")
+		}
+		fail = false
+		if err := step(time.Minute); err != nil || rec.snapshot()["goroutine"] != 1 {
+			t.Fatalf("retry: err=%v goroutine=%d, want the snapshot on the next cycle", err, rec.snapshot()["goroutine"])
+		}
+		if err := step(time.Minute); err != nil || rec.snapshot()["goroutine"] != 1 {
+			t.Fatalf("a delivered retry restarts the cadence; goroutine=%d", rec.snapshot()["goroutine"])
+		}
+	})
 }

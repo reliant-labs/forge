@@ -327,7 +327,7 @@ func parkedAt(p *profile.Profile) int64 {
 }
 
 // TestGoroutineVolumeEvidence measures what the default goroutine profile
-// costs per cycle (PROFILES.md, "Goroutine profiles"): a real runtime
+// costs per capture (PROFILES.md, "Goroutine profiles"): a real runtime
 // capture of 300 parked goroutines over 30 distinct stacks, 20 of them
 // labelled like in-flight requests (each a distinct trace), converted the
 // way the profiler converts it.

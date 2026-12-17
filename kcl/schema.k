@@ -9944,8 +9944,7 @@ schema AgentEvents:
     events` show them); they are marked ineligible and no automation is
     started from them. The release shape records the declarations as
     `agent_events`; they take effect once the env's control plane converges
-    them (the `observability/alerts` skill, "Platform events and
-    automations").
+    them (the `observability/agent-events` skill).
 
     Fields:
       * `enabled`      — False lets no event of this scope through.

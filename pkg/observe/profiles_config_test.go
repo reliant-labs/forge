@@ -54,8 +54,11 @@ func TestProfileSettingsDefaults(t *testing.T) {
 	if got := s.types(); !slices.Equal(got, DefaultProfileTypes()) {
 		t.Errorf("default types = %v, want %v", got, DefaultProfileTypes())
 	}
-	if !slices.Equal(DefaultProfileTypes(), []ProfileType{ProfileCPU, ProfileHeap}) {
-		t.Errorf("the approved default is CPU and the live heap; got %v", DefaultProfileTypes())
+	if !slices.Equal(DefaultProfileTypes(), []ProfileType{ProfileCPU, ProfileHeap, ProfileGoroutine}) {
+		t.Errorf("the approved default is CPU, the live heap and goroutine stacks; got %v", DefaultProfileTypes())
+	}
+	if s.memoryPressure != DefaultMemoryPressure || DefaultMemoryPressure != 0.8 || !s.pressureCapture() {
+		t.Errorf("memory pressure = %v (capture %v), want 0.8 and on", s.memoryPressure, s.pressureCapture())
 	}
 	if s.heapInterval != 2*time.Hour || DefaultHeapInterval != 2*time.Hour {
 		t.Errorf("heap interval = %s, want 2h", s.heapInterval)

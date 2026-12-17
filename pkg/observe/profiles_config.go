@@ -9,23 +9,31 @@
 // allocation counters (alloc_space / alloc_objects) are cumulative since process
 // start: every snapshot repeats every allocation site the process has ever had,
 // so its size grows with uptime. In production they were 97.7% of stored profile
-// rows (PROFILES.md), which is why they, and the goroutine / mutex / block
-// profiles, are opt-in.
+// rows (PROFILES.md), which is why they, and the mutex / block profiles, are
+// opt-in. Goroutine stacks are on: a profile is one row per distinct stack,
+// not per goroutine, and it is what a leak or a pile-up of blocked work looks
+// like (its cost: PROFILES.md, "Goroutine profiles").
+//
+// Besides the cadence, a process near its memory limit captures a heap and a
+// goroutine profile at once (profiles_pressure.go, MemoryPressure).
 //
 // Two ways to change them, and the environment wins:
 //
 //   - Config.Profiles, for a binary that always wants something else;
 //   - FORGE_PROFILES, FORGE_PROFILES_HEAP_INTERVAL, FORGE_PROFILES_CPU_INTERVAL,
-//     FORGE_PROFILES_CPU_DURATION and FORGE_PROFILES_PGO, the deploy-time override (a workload's
-//     `profiling` block renders the first two, its `env` any of them), so one
-//     service can turn a type on, or sample faster, for a while without a code
-//     change.
+//     FORGE_PROFILES_CPU_DURATION, FORGE_PROFILES_PGO and
+//     FORGE_PROFILES_MEMORY_PRESSURE, the deploy-time override (a workload's
+//     `profiling` block renders the first two and the last, its `env` any of
+//     them), so one service can turn a type on, or sample faster, for a while
+//     without a code change.
 
 package observe
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,8 +54,8 @@ const (
 	// ever had, so it grows with uptime. Values stay cumulative; they are never
 	// converted to deltas.
 	ProfileAlloc ProfileType = "alloc"
-	// ProfileGoroutine is every goroutine's stack, captured every cycle. Off by
-	// default.
+	// ProfileGoroutine is every goroutine's stack, captured every cycle and
+	// when the process nears its memory limit. On by default.
 	ProfileGoroutine ProfileType = "goroutine"
 	// ProfileMutex is mutex contention, captured every cycle. Off by default.
 	// Enabling it also sets runtime.SetMutexProfileFraction while the profiler
@@ -70,8 +78,8 @@ const (
 	// EnvProfilesHeapInterval is how often the heap (and, when on, alloc)
 	// snapshot is taken, as a Go duration ("15m", "1m").
 	EnvProfilesHeapInterval = "FORGE_PROFILES_HEAP_INTERVAL"
-	// EnvProfilesCPUInterval is the time between capture cycles (the CPU
-	// profile, and the opt-in goroutine / mutex / block profiles), as a Go
+	// EnvProfilesCPUInterval is the time between capture cycles (the CPU and
+	// goroutine profiles, and the opt-in mutex / block profiles), as a Go
 	// duration ("5m", "1m"), at least MinCPUInterval.
 	EnvProfilesCPUInterval = "FORGE_PROFILES_CPU_INTERVAL"
 	// EnvProfilesCPUDuration is how long each CPU profile samples, as a Go
@@ -84,6 +92,11 @@ const (
 	// with PGO disabled, since nothing would read them and they cost about a
 	// quarter of a CPU profile's wire size.
 	EnvProfilesPGO = "FORGE_PROFILES_PGO"
+	// EnvProfilesMemoryPressure is the share of the process's memory limit at
+	// which it captures a heap and a goroutine profile at once
+	// (profiles_pressure.go): a fraction ("0.8"), a percentage ("80%"), or
+	// "off".
+	EnvProfilesMemoryPressure = "FORGE_PROFILES_MEMORY_PRESSURE"
 
 	// DefaultCPUInterval is the time between capture cycles by default.
 	DefaultCPUInterval = 5 * time.Minute
@@ -97,6 +110,13 @@ const (
 	// MinCPUDuration is the shortest CPU profile window.
 	MinCPUDuration = time.Second
 
+	// DefaultMemoryPressure is the share of the memory limit at which a
+	// process captures a heap and a goroutine profile by default.
+	DefaultMemoryPressure = 0.8
+	// MemoryPressureOff, as ProfilesConfig.MemoryPressure, turns the
+	// memory-pressure capture off.
+	MemoryPressureOff = -1.0
+
 	// profilerMutexFraction is the runtime's mutex sampling rate while the mutex
 	// profile is on: one contention event in this many is recorded.
 	profilerMutexFraction = 10
@@ -107,13 +127,18 @@ const (
 )
 
 // DefaultProfileTypes is what the profiler captures when neither
-// Config.Profiles.Types nor FORGE_PROFILES says otherwise: CPU and the live heap.
-func DefaultProfileTypes() []ProfileType { return []ProfileType{ProfileCPU, ProfileHeap} }
+// Config.Profiles.Types nor FORGE_PROFILES says otherwise: CPU, the live heap
+// and goroutine stacks.
+func DefaultProfileTypes() []ProfileType {
+	return []ProfileType{ProfileCPU, ProfileHeap, ProfileGoroutine}
+}
 
 // ProfilesConfig chooses which profiles the continuous profiler captures. The
-// zero value is the default: a 5s CPU profile every 5 minutes and the live heap
-// every two hours. The FORGE_PROFILES* variables, when set and valid, win over it:
-// they are the deploy-time override.
+// zero value is the default: a 5s CPU profile and the goroutine stacks every 5
+// minutes, the live heap every two hours, and a heap and goroutine profile at
+// once when the process passes 80% of its memory limit. The FORGE_PROFILES*
+// variables, when set and valid, win over it: they are the deploy-time
+// override.
 type ProfilesConfig struct {
 	// Types is the set to capture. Nil means DefaultProfileTypes; an empty,
 	// non-nil slice captures nothing, so no profiler starts.
@@ -131,6 +156,13 @@ type ProfilesConfig struct {
 	// CPUDuration is how long each CPU profile samples. Zero means
 	// DefaultCPUDuration; it is between MinCPUDuration and half the cycle.
 	CPUDuration time.Duration
+
+	// MemoryPressure is the share of the memory limit (the cgroup's
+	// memory.max or GOMEMLIMIT, whichever the process is nearer) at which a
+	// heap and a goroutine profile are captured at once, as a fraction in
+	// (0, 1]. Zero means DefaultMemoryPressure; MemoryPressureOff (any
+	// negative value) turns it off. See profiles_pressure.go.
+	MemoryPressure float64
 }
 
 // profileSettings is a ProfilesConfig resolved against the environment and the
@@ -142,6 +174,9 @@ type profileSettings struct {
 	// pgoOff leaves the PGO start-line attributes off CPU samples
 	// (FORGE_PROFILES_PGO=off). The zero value attaches them.
 	pgoOff bool
+	// memoryPressure is the share of the memory limit that triggers a
+	// pressure capture; 0 is off.
+	memoryPressure float64
 }
 
 // enabled reports whether any profile is captured at all.
@@ -163,6 +198,12 @@ func (s profileSettings) heapDrops() []string {
 		drop = append(drop, "inuse_objects", "inuse_space")
 	}
 	return drop
+}
+
+// pressureCapture reports whether a memory-pressure capture has anything to
+// capture: it is on, and the heap or the goroutine profile is selected.
+func (s profileSettings) pressureCapture() bool {
+	return s.memoryPressure > 0 && (s.heapSnapshot() || s.goroutine)
 }
 
 // types lists the enabled types, in documented order.
@@ -212,7 +253,8 @@ func resolveProfileSettings(cfg ProfilesConfig) (profileSettings, []error) {
 		interval = cycle
 	}
 
-	s := profileSettings{heapInterval: interval, cpuInterval: cycle, cpuDuration: window}
+	s := profileSettings{heapInterval: interval, cpuInterval: cycle, cpuDuration: window,
+		memoryPressure: memoryPressureSetting(&warns, cfg.MemoryPressure)}
 	switch v := envValue(EnvProfilesPGO); strings.ToLower(v) {
 	case "", "on":
 	case "off":
@@ -260,6 +302,47 @@ func durationSetting(warns *[]error, field, env string, cfg, def time.Duration, 
 		}
 	}
 	return d
+}
+
+// memoryPressureSetting resolves the memory-pressure threshold: the
+// environment, then cfg, then DefaultMemoryPressure. 0 is off. An invalid
+// value is ignored with a warning, like every other setting.
+func memoryPressureSetting(warns *[]error, cfg float64) float64 {
+	f := DefaultMemoryPressure
+	switch {
+	case cfg < 0:
+		f = 0
+	case cfg > 1:
+		*warns = append(*warns, fmt.Errorf("observe.Config.Profiles.MemoryPressure %v is above 1; using %v", cfg, f))
+	case cfg > 0:
+		f = cfg
+	}
+	if v := envValue(EnvProfilesMemoryPressure); v != "" {
+		if parsed, err := parseMemoryPressure(v); err != nil {
+			*warns = append(*warns, fmt.Errorf("%s=%q: %w; ignoring it", EnvProfilesMemoryPressure, v, err))
+		} else {
+			f = parsed
+		}
+	}
+	return f
+}
+
+// parseMemoryPressure parses FORGE_PROFILES_MEMORY_PRESSURE: a fraction in
+// (0, 1] ("0.8"), a percentage in (0%, 100%] ("80%"), or "off" (returned as 0).
+func parseMemoryPressure(v string) (float64, error) {
+	v = strings.TrimSpace(v)
+	if strings.EqualFold(v, "off") {
+		return 0, nil
+	}
+	num, scale := v, 1.0
+	if n, ok := strings.CutSuffix(v, "%"); ok {
+		num, scale = strings.TrimSpace(n), 100
+	}
+	f, err := strconv.ParseFloat(num, 64)
+	if err != nil || math.IsNaN(f) || f <= 0 || f/scale > 1 {
+		return 0, fmt.Errorf("want a fraction in (0, 1] (0.8), a percentage (80%%), or off")
+	}
+	return f / scale, nil
 }
 
 // parseProfileTypes parses FORGE_PROFILES: a comma-separated list of

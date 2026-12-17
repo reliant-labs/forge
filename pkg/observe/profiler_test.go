@@ -225,7 +225,7 @@ func clearProfilesEnv(t *testing.T) {
 	clearOTelEnv(t)
 	for _, k := range []string{EnvProfilesExporter, EnvOTLPProfilesEndpoint, "OTEL_EXPORTER_OTLP_PROFILES_PROTOCOL",
 		"OTEL_EXPORTER_OTLP_PROFILES_HEADERS", "OTEL_EXPORTER_OTLP_COMPRESSION", "OTEL_EXPORTER_OTLP_PROFILES_COMPRESSION",
-		"OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT", EnvProfiles, EnvProfilesHeapInterval, EnvProfilesCPUInterval, EnvProfilesCPUDuration, EnvProfilesPGO} {
+		"OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT", EnvProfiles, EnvProfilesHeapInterval, EnvProfilesCPUInterval, EnvProfilesCPUDuration, EnvProfilesPGO, EnvProfilesMemoryPressure} {
 		t.Setenv(k, "")
 	}
 }
@@ -522,14 +522,14 @@ func TestCycleSendsTheDefaultProfiles(t *testing.T) {
 	if types["samples"] > 0 {
 		t.Error("the redundant samples type was exported")
 	}
-	for _, want := range []string{"cpu", "inuse_space", "inuse_objects"} {
+	for _, want := range []string{"cpu", "inuse_space", "inuse_objects", "goroutine"} {
 		if types[want] == 0 {
 			t.Errorf("default sample type %q never exported; got %v", want, types)
 		}
 	}
-	// Cumulative allocation counters and goroutine stacks are opt-in: they
-	// were 97.7% and 0.6% of production's stored profile rows.
-	for _, off := range []string{"alloc_space", "alloc_objects", "goroutine"} {
+	// Cumulative allocation counters are opt-in: they were 97.7% of
+	// production's stored profile rows.
+	for _, off := range []string{"alloc_space", "alloc_objects"} {
 		if types[off] > 0 {
 			t.Errorf("opt-in sample type %q exported by default; got %v", off, types)
 		}

@@ -2,11 +2,16 @@ package observe
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"runtime/pprof"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -288,5 +293,102 @@ func TestHeapVolumeEvidence(t *testing.T) {
 	// 1% of the previous default's heap rows.
 	if defaultRows*500 >= sparseRows {
 		t.Fatalf("default heap rows %d not bounded below 0.2%% of the previous default's %d", defaultRows, sparseRows)
+	}
+}
+
+// parkAt parks a goroutine at one of several distinct call sites, so the
+// goroutine profile sees distinct stacks the way a server's accept loops,
+// pollers and in-flight handlers are.
+//
+//go:noinline
+func parkAt(site int, stop <-chan struct{}) {
+	if site == 0 {
+		<-stop
+		return
+	}
+	parkAt(site-1, stop)
+}
+
+// parkedAt counts the goroutines in p blocked inside parkAt.
+func parkedAt(p *profile.Profile) int64 {
+	var n int64
+	for _, s := range p.Sample {
+		if len(s.Location) == 0 || len(s.Location[0].Line) == 0 || s.Location[0].Line[0].Function.Name != "runtime.gopark" {
+			continue
+		}
+		for _, l := range s.Location {
+			if len(l.Line) > 0 && strings.HasSuffix(l.Line[0].Function.Name, ".parkAt") {
+				n += s.Value[0]
+				break
+			}
+		}
+	}
+	return n
+}
+
+// TestGoroutineVolumeEvidence measures what the default goroutine profile
+// costs per cycle (PROFILES.md, "Goroutine profiles"): a real runtime
+// capture of 300 parked goroutines over 30 distinct stacks, 20 of them
+// labelled like in-flight requests (each a distinct trace), converted the
+// way the profiler converts it.
+func TestGoroutineVolumeEvidence(t *testing.T) {
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range 300 {
+		wg.Go(func() {
+			if i < 20 {
+				ctx := pprof.WithLabels(context.Background(), pprof.Labels(
+					profileLabelTraceID, fmt.Sprintf("%032x", i+1), profileLabelSpanID, fmt.Sprintf("%016x", i+1)))
+				pprof.SetGoroutineLabels(ctx)
+			}
+			parkAt(i%30, stop)
+		})
+	}
+	t.Cleanup(func() { close(stop); wg.Wait() })
+
+	// Capture once every goroutine is parked, so the stacks are the parked
+	// ones and not wherever a goroutine happened to be on its way there.
+	var raw bytes.Buffer
+	var src *profile.Profile
+	for deadline := time.Now().Add(30 * time.Second); ; runtime.Gosched() {
+		raw.Reset()
+		if err := pprof.Lookup("goroutine").WriteTo(&raw, 0); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if src, err = profile.ParseData(raw.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+		if parkedAt(src) == 300 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of 300 goroutines parked within 30s", parkedAt(src))
+		}
+	}
+	pd, err := pprofToOTLP(bytes.NewReader(raw.Bytes()), testResource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := pprofileotlp.NewExportRequestFromProfiles(pd).MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var zb bytes.Buffer
+	zw := gzip.NewWriter(&zb)
+	_, _ = zw.Write(body)
+	_ = zw.Close()
+
+	goroutines := int64(0)
+	for _, s := range src.Sample {
+		goroutines += s.Value[0]
+	}
+	rows := pd.SampleCount()
+	t.Logf("goroutine profile: %d goroutines -> %d stored rows; OTLP request %d bytes, %d gzipped (%d bytes/row gzipped)",
+		goroutines, rows, len(body), zb.Len(), zb.Len()/max(rows, 1))
+	// A row per distinct (stack, labels): the 30 parked stacks unlabelled,
+	// 20 labelled goroutines a row each, and the test binary's own handful.
+	if rows < 50 || int64(rows) >= goroutines {
+		t.Fatalf("rows=%d for %d goroutines: want one per distinct stack and label set", rows, goroutines)
 	}
 }

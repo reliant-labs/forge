@@ -7,9 +7,12 @@
 | CPU              | `cpu`                          | on      | 5s window every cycle (5 min, jittered) |
 | Heap in-use      | `inuse_space`, `inuse_objects` | on      | every 2 h (`DefaultHeapInterval`)       |
 | Heap allocations | `alloc_space`, `alloc_objects` | off     | with the heap snapshot, cumulative      |
-| Goroutine        | `goroutine`                    | off     | every cycle                             |
+| Goroutine        | `goroutine`                    | on      | every cycle                             |
 | Mutex            | `contentions`, `delay`         | off     | every cycle; mutex fraction 10 while on |
 | Block            | `contentions`, `delay`         | off     | every cycle; block rate 10µs while on   |
+
+Beside the cadence, a process near its memory limit captures the heap and the
+goroutine profile at once (below, "Memory-pressure snapshots").
 
 Before this release the defaults were a 10s CPU window every minute and a heap
 snapshot every 15 minutes. A consumer gets the new defaults by pinning the
@@ -101,26 +104,115 @@ are in [dd-trace-go options.go](https://github.com/DataDog/dd-trace-go/blob/main
 For a temporary incident investigation, override the cadence or capture an
 on-demand pprof instead of expecting sparse defaults to catch a short spike.
 
-`ProfilesConfig` sets a binary's own selection; `FORGE_PROFILES` and
-`FORGE_PROFILES_HEAP_INTERVAL` win over it. A forge workload's `profiling`
-block (KCL, `forge.Profiling`) renders those two variables, so one service can
-turn a type on, or the heap cadence up, for a while without a code change.
+`ProfilesConfig` sets a binary's own selection; the `FORGE_PROFILES*`
+variables win over it. A forge workload's `profiling` block (KCL,
+`forge.Profiling`) renders `FORGE_PROFILES`, `FORGE_PROFILES_HEAP_INTERVAL` and,
+when `memory_pressure_percent` is set, `FORGE_PROFILES_MEMORY_PRESSURE`, so one
+service can turn a type on, or the heap cadence up, for a while without a code
+change.
 Invalid values are logged and ignored; they never stop the service.
 
-| Variable                       | Value                                                                          | Rendered by                                    |
-| ------------------------------ | ------------------------------------------------------------------------------ | ---------------------------------------------- | --------- |
-| `FORGE_PROFILES`               | the types, comma-separated (`cpu,heap,alloc`), or `none`                       | `profiling`                                    |
-| `FORGE_PROFILES_HEAP_INTERVAL` | Go duration between heap snapshots                                             | `profiling`                                    |
-| `FORGE_PROFILES_CPU_INTERVAL`  | Go duration between capture cycles, at least 30s                               | the workload's `env`                           |
-| `FORGE_PROFILES_CPU_DURATION`  | Go duration of each CPU window, 1s to half the cycle                           | the workload's `env`                           |
-| `FORGE_PROFILES_PGO`           | `on` (default) or `off`: whether CPU samples carry the PGO start lines (below) | `off` when the binary's build has PGO disabled | Mutex and |
+| Variable                         | Value                                                                              | Rendered by                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `FORGE_PROFILES`                 | the types, comma-separated (`cpu,heap,alloc`), or `none`                           | `profiling`                                    |
+| `FORGE_PROFILES_HEAP_INTERVAL`   | Go duration between heap snapshots                                                 | `profiling`                                    |
+| `FORGE_PROFILES_CPU_INTERVAL`    | Go duration between capture cycles, at least 30s                                   | the workload's `env`                           |
+| `FORGE_PROFILES_CPU_DURATION`    | Go duration of each CPU window, 1s to half the cycle                               | the workload's `env`                           |
+| `FORGE_PROFILES_PGO`             | `on` (default) or `off`: whether CPU samples carry the PGO start lines (below)     | `off` when the binary's build has PGO disabled |
+| `FORGE_PROFILES_MEMORY_PRESSURE` | share of the memory limit that triggers a pressure capture: `0.8`, `80%`, or `off` | `profiling.memory_pressure_percent`            |
 
-block sampling rates are set only while those profiles are selected, and put
-back when the profiler stops.
+Mutex and block sampling rates are set only while those profiles are selected,
+and put back when the profiler stops.
 
 The first cycle always takes a heap snapshot, so a new process is visible at
 once. A failed heap delivery is retried on the next cycle rather than waiting
 another interval.
+
+## Memory-pressure snapshots
+
+The 2 h heap cadence misses most spikes that end in an OOM kill (control-plane
+#5332 was root-caused from a snapshot that happened to land 4 minutes before
+the kill). So while the profiler runs, a monitor (`profiles_pressure.go`)
+reads the process's memory every 2 s against its limit:
+
+- the cgroup v2 `memory.max` (`max` is none), against the cgroup's working set
+  (`memory.current` minus `inactive_file`, what the kubelet and the OOM killer
+  watch), read through `pkg/resmetrics`;
+- `GOMEMLIMIT` (`debug.SetMemoryLimit(-1)`; unset is none), against the memory
+  the Go runtime has mapped and not released.
+
+When both are set, the one the process is nearer as a share of its limit is
+compared (usually GOMEMLIMIT, which forge renders at 90% of the container
+limit; the cgroup when non-Go memory fills it). With no limit known at start
+the monitor does not run.
+
+When use crosses the threshold (`FORGE_PROFILES_MEMORY_PRESSURE`,
+`ProfilesConfig.MemoryPressure`; default 80%), it captures at once the heap
+snapshot (when `heap` or `alloc` is selected) and the goroutine profile (when
+`goroutine` is), and delivers them with three profile-level attributes, stored
+in `ProfileAttributes`:
+
+| Attribute                  | Value                                                                  |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `forge.profile.trigger`    | `memory_pressure` (absent on periodic captures: read it as `interval`) |
+| `forge.memory.usage_bytes` | decimal bytes in use when it fired                                     |
+| `forge.memory.limit_bytes` | decimal limit it was compared against                                  |
+
+The rate limit is deterministic (`pressureGate`, unit-tested on a fake clock):
+
+- one capture per crossing; within the same episode another only once use has
+  risen a further 10% of the limit above the last capture (80% → 90% → 100%);
+- the episode ends when use falls below the threshold minus 10% (hysteresis);
+- at least 30 s between pressure captures, at most 6 an hour;
+- a capture that could not be delivered (collector unreachable: probed first,
+  as every cycle is) spaces the next try by 30 s and is not counted, so the
+  crossing is still captured once the collector answers.
+
+It never moves the periodic heap cadence, forces no GC (the heap profile is as
+of the last completed GC, which near a memory limit is recent), and like the
+cycle loop runs on its own goroutine with panics recovered. A pressure capture
+costs what a periodic heap and goroutine capture costs, at most 6 times an
+hour and only under pressure.
+
+Verified in a container (`docker run --memory=512m`, test binary allocating
+32 MiB a second): captured at a 447,889,408-byte working set of a 536,870,912
+limit (83%); with `GOMEMLIMIT=460MiB` as well, at 420 MB of Go-mapped memory
+against the 482,344,960-byte GOMEMLIMIT.
+
+## Goroutine profiles: on, and what they cost
+
+A goroutine profile is every goroutine's stack, grouped: one stored row per
+distinct (stack, pprof labels) pair, so 300 goroutines parked at 30 call sites
+are about 30 rows, but each request goroutine that carries trace labels is its
+own row. It is what a leak, a pile-up behind a lock or a stuck dependency
+looks like, and it costs no runtime overhead between captures, so it is on by
+default, every cycle (5 min). `goroutine = False` in a workload's `profiling`,
+or a `FORGE_PROFILES` without it, turns it off.
+
+Measured (`TestGoroutineVolumeEvidence`, a real runtime capture): 302
+goroutines, 30 parked stacks and 20 trace-labelled ones, became **52 rows**, a
+4.0 KB OTLP request, 1.8 KB gzipped (what the sender posts).
+
+Production, 2026-12-17, 24 h of `otel_profiles` (every service, no goroutine
+profiles today): 210,382 rows, 1,075 MiB logical (`byteSize`), 4,436 CPU
+cycles. Goroutine rides every cycle, so it adds 4,436 profiles a day. Rows per
+profile is the number of distinct stacks, bounded by the goroutine count
+(`go.goroutine.count`, 17 to 465 on average per service):
+
+| Rows per goroutine profile                            | Rows/day | vs today's rows | Logical bytes/day |
+| ----------------------------------------------------- | -------: | --------------: | ----------------: |
+| Ceiling: one row per goroutine                        |  686,000 |           +326% |          ~1.5 GiB |
+| Trader's `api` ratio (Oct: 13 rows for 27 goroutines) |  331,000 |           +157% |         ~0.74 GiB |
+| The fixture's ratio (52 rows for 302 goroutines)      | ~118,000 |            +56% |         ~0.27 GiB |
+
+Logical bytes use 2.4 KB a row: in the October measurement a goroutine row was
+half a live-heap row of the same service (1,548 vs 3,036 bytes; control-plane
+`research/profile-volume-2026-10-26/raw-service-type.tsv`), and today's heap
+rows are ~4.8 KB. So the expected cost is **+25% to +70% of today's profile
+bytes** (0.27–0.74 GiB/day logical over 1.05), with +145% the ceiling for a
+fleet whose every goroutine has its own stack. These are logical sizes, not
+billed or compressed bytes; check the real figure after rollout. A service
+whose goroutines are mostly identical workers sits at the low end.
 
 ## Why allocation counters are off
 

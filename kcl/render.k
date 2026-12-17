@@ -1241,11 +1241,19 @@ _profiling_types = lambda p: Profiling -> str {
 
 # A workload's `profiling` override, as the variables forge/pkg/observe reads.
 # Nothing when it is unset (the runtime's defaults apply); each key only where
-# the workload's own env leaves it unset.
+# the workload's own env leaves it unset, and the memory-pressure threshold
+# only when the override names one.
 _profiling_env = lambda w: any, env: {str:} -> {str:str} {
     _p = w.profiling if w.profiling else None
     ({FORGE_PROFILES = _profiling_types(_p)} if _p and not _env_set(env, "FORGE_PROFILES") else {}) \
-        | ({FORGE_PROFILES_HEAP_INTERVAL = _p.heap_interval} if _p and not _env_set(env, "FORGE_PROFILES_HEAP_INTERVAL") else {})
+        | ({FORGE_PROFILES_HEAP_INTERVAL = _p.heap_interval} if _p and not _env_set(env, "FORGE_PROFILES_HEAP_INTERVAL") else {}) \
+        | ({FORGE_PROFILES_MEMORY_PRESSURE = _profiling_memory_pressure(_p.memory_pressure_percent)} if _p and _p.memory_pressure_percent != Undefined and _p.memory_pressure_percent != None and not _env_set(env, "FORGE_PROFILES_MEMORY_PRESSURE") else {})
+}
+
+# The FORGE_PROFILES_MEMORY_PRESSURE value for a Profiling.memory_pressure_percent:
+# "off" for 0, else the percentage ("80%").
+_profiling_memory_pressure = lambda pct: int -> str {
+    "off" if pct == 0 else "${pct}%"
 }
 
 # FORGE_OBSERVE_RESOURCE_METRICS for w: its own `resource_metrics`, else the

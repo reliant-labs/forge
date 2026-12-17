@@ -176,6 +176,13 @@ func TestViteSPATemplatesRender(t *testing.T) {
 		if !strings.Contains(string(providers), "<RouterProvider router={router} />") {
 			t.Error("providers.tsx should mount RouterProvider")
 		}
+		// The runtime shell, as in the Next.js scaffold: without its toast
+		// host the update-available prompt and toast:show events show nothing.
+		for _, want := range []string{"<RuntimeShell auth={runtimeAuth} toast={toast}>", "<ToastNotification toasts={toasts} onDismiss={onDismiss} />", "<RuntimeLayer>"} {
+			if !strings.Contains(string(providers), want) {
+				t.Errorf("providers.tsx should contain %q", want)
+			}
+		}
 	})
 }
 

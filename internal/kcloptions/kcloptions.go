@@ -65,7 +65,7 @@ var Reserved = map[string]string{
 	"namespace":       "the k8s namespace — derived from the env's cluster target",
 	"image_tag":       "the resolved image tag — derived from the env and the build",
 	"release_version": "the release being built or deployed — bound only when a release names it; it becomes service.version in OTEL_RESOURCE_ATTRIBUTES",
-	"release_seqs":    "release id -> sequence (JSON) for the release being deployed and the floors its workloads declare — bound by forge from the release ledger; it orders releases for skew.min_client_release",
+	"release_seqs":    "release id -> sequence (JSON) for the release being deployed and the floors its workloads declare — bound by forge from the env's release ledger (a release's cut time in Unix milliseconds); it orders releases for skew.min_client_release",
 	"image_digests":   "the built images' content digests — captured by `forge env deploy`",
 	"target_arch":     "the deploy-target GOARCH — derived from --target-arch, the env's cluster platform, or forge.yaml deploy.target_arch",
 	"worktree":        "the git worktree basename — resolved by the parallel-dev-stack primitives",

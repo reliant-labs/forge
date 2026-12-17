@@ -16,7 +16,9 @@ package kclrender
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -80,12 +82,47 @@ func WithRelease(ctx context.Context, version string) context.Context {
 	return context.WithValue(ctx, releaseKey{}, version)
 }
 
+type releaseSeqsKey struct{}
+
+// WithReleaseSeqs adds release order to the render: release id → sequence,
+// a larger sequence being a newer release. It surfaces in KCL as
+// option("release_seqs"), from which kcl/render.k derives FORGE_RELEASE_SEQ
+// and FORGE_MIN_CLIENT_RELEASE_SEQ — the numbers forge/pkg/serverkit compares
+// to refuse a browser tab older than a workload's skew.min_client_release.
+// Merged over any order ctx already holds; an empty map leaves ctx unchanged.
+func WithReleaseSeqs(ctx context.Context, seqs map[string]int64) context.Context {
+	if len(seqs) == 0 {
+		return ctx
+	}
+	merged := maps.Clone(ReleaseSeqs(ctx))
+	if merged == nil {
+		merged = make(map[string]int64, len(seqs))
+	}
+	maps.Copy(merged, seqs)
+	return context.WithValue(ctx, releaseSeqsKey{}, merged)
+}
+
+// ReleaseSeqs is the release order WithReleaseSeqs bound to ctx, or nil.
+// Callers must not modify it.
+func ReleaseSeqs(ctx context.Context) map[string]int64 {
+	seqs, _ := ctx.Value(releaseSeqsKey{}).(map[string]int64)
+	return seqs
+}
+
 // ReleaseDArgs is the `-D release_version=<quoted>` binding for ctx's release,
-// or nil. Quoted so an all-digit version stays a str (see image_tag).
+// then `-D release_seqs=<quoted JSON>` for its release order, or nil. Quoted
+// so an all-digit version stays a str (see image_tag), and the order a JSON
+// string render.k decodes (the snapshot pins' convention). encoding/json
+// writes map keys sorted, so one order is always the same binding.
 func ReleaseDArgs(ctx context.Context) []string {
 	var args []string
 	if v := Release(ctx); v != "" {
 		args = append(args, "release_version="+strconv.Quote(v))
+	}
+	if seqs := ReleaseSeqs(ctx); len(seqs) > 0 {
+		if data, err := json.Marshal(seqs); err == nil {
+			args = append(args, "release_seqs="+strconv.Quote(string(data)))
+		}
 	}
 	if pins, ok := ctx.Value(snapshotKey{}).([]string); ok {
 		args = append(args, pins...)

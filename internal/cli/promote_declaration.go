@@ -124,7 +124,7 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		// No bundle was recorded, or an older server cannot serve it.
 		// The promotion's own render of the release, pinned to it, is
 		// the declaration it applies.
-		doc, perr := projectEnvShapeFn(withHostedPinRelease(ctx, version), os.Stderr, env)
+		doc, perr := projectEnvShapeFn(withReleaseOrder(withHostedPinRelease(ctx, version), ledger.Releases, version, entities, os.Stderr), os.Stderr, env)
 		if perr != nil {
 			fmt.Printf("[declare] Warning: env %s's declaration was not recorded (%v).\n"+
 				"[declare]   The deploy continues; `%s env shape %s` reproduces this.\n", env, perr, Name(), env)

@@ -71,8 +71,9 @@ cover it, each on the thing that owns it:
   (`prompt` | `navigation` | `off`; web frontends only) and
   `skew = forge.WorkloadSkew {min_client_release = "<release>"}` on the
   service browsers call (a release id `forge env deploy` cut; the service
-  learns it as FORGE_MIN_CLIENT_RELEASE and enforces it only once the
-  deploy resolves its sequence, `release_seqs` — not yet). Pinning
+  learns it as FORGE_MIN_CLIENT_RELEASE and enforces it on the sequence
+  the deploy reads from the env's release ledger — a floor the ledger
+  does not hold is named, warned about, and not enforced). Pinning
   sessions to the old backend (`pin_window`) is declared but refused
   until it ships. How the handshake works on the wire, and what
   serverkit records: `services/release-handshake`; what a tab does (the

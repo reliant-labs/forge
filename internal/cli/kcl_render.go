@@ -256,6 +256,10 @@ type KCLEntities struct {
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Slos are the env's enabled SLOs (forge.Slo on each workload, the
+	// env's patches applied), with what their burn-rate alerts are derived
+	// from. See SloEntity.
+	Slos []SloEntity `json:"slos,omitempty"`
 	// StatusPage is Bundle.status_page, resolved against UptimeChecks (every
 	// check a component names is one of them). Nil when the env declares
 	// none.
@@ -2062,6 +2066,7 @@ type kclRenderRaw struct {
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Slos                     []SloEntity                               `json:"slos,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
@@ -2518,6 +2523,11 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
 		return nil, err
 	}
+	// The SLOs as the shape will hold them, and that an error budget
+	// selects only SLOs the env declares.
+	if err := validateSloEntities(raw.Slos, raw.DeliveryPolicy); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,
@@ -2557,6 +2567,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		DataAccess:               raw.DataAccess,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Slos:                     raw.Slos,
 		StatusPage:               raw.StatusPage,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,

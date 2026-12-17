@@ -719,6 +719,16 @@ type Shape struct {
 	// exactly as it did; a control plane that predates it refuses the whole
 	// shape, so it is a bundle-document feature ([BundleFeatureReleaseURLs]).
 	HostedFrontends []ShapeHostedFrontend `json:"hosted_frontends,omitempty"`
+	// Slos are the env's service level objectives (forge.Slo on each
+	// workload, a per-env patch applied; a disabled one is not recorded),
+	// sorted by workload and name. A control plane that advertises
+	// [CapabilityEnforcesErrorBudget] computes each one's budget and judges
+	// the env's delivery_policy.error_budget from them; their burn-rate
+	// alerts are ordinary Alerts, evaluated everywhere. Omitted when the env
+	// declares none, so every shape recorded before the field encodes and
+	// hashes exactly as it did; a bundle-document feature
+	// ([BundleFeatureSlos]). See slo.go.
+	Slos []ShapeSlo `json:"slos,omitempty"`
 }
 
 // ApplierForge is [Shape.Applier] for an env forge applies by declaration. It is
@@ -1525,6 +1535,9 @@ func (s Shape) Validate() error {
 	if err := validateHostedFrontends(s.HostedFrontends); err != nil {
 		return err
 	}
+	if err := validateSlos(s.Slos, s.DeliveryPolicy); err != nil {
+		return err
+	}
 	if err := validateReleaseProbes(s.ReleaseProbes); err != nil {
 		return err
 	}
@@ -1733,6 +1746,7 @@ func (s Shape) Canonical() Shape {
 	out.UptimeChecks = canonicalUptimeChecks(s.UptimeChecks)
 	out.StatusPage = canonicalStatusPage(s.StatusPage)
 	out.HostedFrontends = canonicalHostedFrontends(s.HostedFrontends)
+	out.Slos = canonicalSlos(s.Slos)
 	out.ReleaseProbes = canonicalReleaseProbes(s.ReleaseProbes)
 	out.Databases = canonicalShapeDatabases(s.Databases)
 	out.ExternalDatabases = canonicalExternalDatabases(s.ExternalDatabases)

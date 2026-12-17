@@ -124,6 +124,7 @@ func fullyDeclaredShape() release.Shape {
 		},
 		Preview:          &release.ShapePreview{Of: "preview", ExpiresAt: "2026-11-15T12:00:00Z", Source: "pr-12"},
 		HostedFrontends:  []release.ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+		Slos:             []release.ShapeSlo{{Workload: "api", Name: "availability", Service: "api", Kind: release.SloKindAvailability, Target: 0.999, WindowDays: 28, MinRequests: 100}},
 		Telemetry:        release.ShapeTelemetryOf([]telemetry.Target{hostedTelemetryTarget("api")}),
 		TelemetryExports: []release.ShapeTelemetryExport{{Name: "honeycomb", Kind: release.TelemetryExportOTLP, Signals: []string{"traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
 		Changes: map[string]release.ShapeChange{"new-checkout": {

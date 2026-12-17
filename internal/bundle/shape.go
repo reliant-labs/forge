@@ -128,6 +128,9 @@ type ShapeInput struct {
 	// frontends beyond their StaticSites (forge.Frontend.release_urls), or
 	// nil when every one keeps the defaults.
 	HostedFrontends []release.ShapeHostedFrontend
+	// Slos are the env's enabled service level objectives, or nil when it
+	// declares none.
+	Slos []release.ShapeSlo
 }
 
 // ProjectShape projects one env's render into the shape a ledger indexes.
@@ -195,6 +198,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		Changes:             in.Changes,
 		Evaluators:          in.Evaluators,
 		HostedFrontends:     in.HostedFrontends,
+		Slos:                in.Slos,
 	}.WithStoreSecrets(in.Store).Canonical()
 }
 

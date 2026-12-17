@@ -800,6 +800,12 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Service level objectives for the rpcs this workload serves (see
+    # forge.Slo): each generates burn-rate alerts, and a control plane
+    # computes its error budget. An env patches one by name with
+    # forge.patch_slos (a target, or enabled = False). Authoring-only: it
+    # renders into output.slos, never into the spec.
+    slos: [Slo] = []
 
     # --- v1alpha1.WorkloadSpec ---
     kind: str = "service"
@@ -911,6 +917,10 @@ schema Workload:
         replicas > 0, "Workload '${name}': replicas must be positive"
         not telemetry or _tel_targets_self(telemetry), \
             "Workload '${name}': telemetry targets this workload itself, so selector, namespaces, cluster and address are refused (they come from its runtime)"
+        isunique([s.name for s in slos]), \
+            "Workload '${name}': an SLO name is unique within the workload; ${[s.name for s in slos]} repeats one"
+        not slos or kind == "service", \
+            "Workload '${name}': slos count the rpcs a service serves (rpc.server.* metrics), and a '${kind}' serves none. Declare them on the service workload"
         not telemetry or kind != "tool", \
             "Workload '${name}': telemetry is not supported for kind='tool' — a tool is never scheduled, so there is nothing to observe"
         go_memory_limit_percent == Undefined or go_memory_limit_percent == None or (go_memory_limit_percent >= 0 and go_memory_limit_percent <= 95), \

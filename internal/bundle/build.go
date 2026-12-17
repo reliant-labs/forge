@@ -843,8 +843,9 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //     promotion it refuses;
 //   - a backend that does not verify image signatures would admit every
 //     promotion an enforcing customer-key or keyless signing control refuses;
-//   - a backend that does not judge a freeze, a promotion soak or an
-//     approvals rule would admit every promotion it refuses.
+//   - a backend that does not judge a freeze, a promotion soak, an
+//     approvals rule or an error budget would admit every promotion it
+//     refuses.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
@@ -856,6 +857,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckDeliveryControls(shape); err != nil {
+		return err
+	}
+	if err := r.CheckErrorBudget(shape); err != nil {
 		return err
 	}
 	if err := r.CheckReleaseURLs(shape); err != nil {

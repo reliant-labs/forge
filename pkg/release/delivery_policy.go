@@ -91,6 +91,12 @@ type ShapeDeliveryPolicy struct {
 	// it once it advertises [CapabilityEnforcesDeployFreeze]; it is the
 	// bundle feature [BundleFeatureDeployFreeze].
 	Freeze *ShapeFreeze `json:"freeze,omitempty"`
+	// ErrorBudget is forge.ErrorBudget: what a spent or fast-burning error
+	// budget of the env's SLOs does to promotions into it (slo.go). Nil is
+	// no control. A control plane judges it once it advertises
+	// [CapabilityEnforcesErrorBudget]; it is the bundle feature
+	// [BundleFeatureErrorBudget].
+	ErrorBudget *ShapeErrorBudget `json:"error_budget,omitempty"`
 }
 
 // ShapeRequiredGates is the required-gates control: a promotion to this env is
@@ -475,6 +481,9 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 	}
 	if p.Freeze != nil {
 		out.Freeze = p.Freeze.canonical()
+	}
+	if p.ErrorBudget != nil {
+		out.ErrorBudget = p.ErrorBudget.canonical()
 	}
 	// Likewise the default requirement (enforce, naming nothing).
 	if p.RequiredGates != nil {

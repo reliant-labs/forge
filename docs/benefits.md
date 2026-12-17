@@ -4289,13 +4289,14 @@ _Enforced · Reliant Cloud_
 
 **Use:** Declare a change's default and variants in changes.yaml, then choose who gets it: everyone (remote config), a gradual rollout to a stable percentage, or compare versions (an A/B test measured against your own product events). The same user, account, or visitor keeps the same outcome, and ramping up only adds people. The Experiments screen and Reliant agents use the same permissions and audit trail; apps still implement both behaviors.
 
-**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
+**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen, and `forge obs experiments` prints the same readout with a decision hint. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
 
 **Evidence:**
 
 - library [`pkg/changes`](../pkg/changes)
 - library [`pkg/changes/openfeature`](../pkg/changes/openfeature)
 - library [`pkg/experimentstats`](../pkg/experimentstats)
+- command `forge obs experiments`
 - library [`pkg/observe`](../pkg/observe)
 - source [`web-runtime/src/track.ts`](../web-runtime/src/track.ts)
 - source [`web-runtime/src/changes-store.ts`](../web-runtime/src/changes-store.ts)

@@ -352,23 +352,49 @@ func assertDependantFixInactive(t *testing.T, fix, path, old string) {
 	}
 }
 
-// The hook forge wrote from v1.0.16 to v1.14 becomes today's hook, byte for
-// byte; an edited forge hook is listed, and a project's own hook is left
-// alone.
+// The hook forge wrote from v1.0.16 to v1.18 becomes today's hook, byte for
+// byte. A later render already lets a pushed ref through, and an edited forge
+// hook is pre-push-pinned-forge's to list, so it is listed once.
 func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
 	t.Parallel()
-	old, err := os.ReadFile(filepath.Join("testdata", "githooks", "pre-push.v1.0.16"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := readPrePushRender(t, "v1.0.16")
 	const rel = ".githooks/pre-push"
-	assertConverges(t, "pre-push-pushed-refs", rel, string(old), generator.PrePushHook)
+	assertConverges(t, "pre-push-pushed-refs", rel, old, generator.PrePushHook)
+
+	for name, src := range map[string]string{
+		"the v1.19.0 render is left":     readPrePushRender(t, "v1.19.0"),
+		"an edited forge hook is left":   strings.Replace(old, "set -e\n", "set -e\necho mine\n", 1),
+		"the project's own hook is left": "#!/bin/sh\n# our pre-push, which runs forge lint\nexec make lint\n",
+		"today's hook is left":           generator.PrePushHook,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			tfWrite(t, dir, rel, src)
+			rep := runFix(t, dir, "pre-push-pushed-refs", true)
+			if rep.Changed() || len(rep.Next) > 0 || tfRead(t, dir, rel) != src {
+				t.Fatalf("must neither rewrite nor list, got %+v", rep)
+			}
+		})
+	}
+}
+
+// Every hook an earlier forge wrote — the v1.0.16 render and the v1.19.0 one,
+// which ran whichever forge was on PATH — becomes today's hook, which lints
+// with the forge the project pins; an edited forge hook is listed, and a
+// project's own hook is left alone.
+func TestTemplateFix_PrePushPinnedForge(t *testing.T) {
+	t.Parallel()
+	const rel = ".githooks/pre-push"
+	for _, since := range []string{"v1.0.16", "v1.19.0"} {
+		assertConverges(t, "pre-push-pinned-forge", rel, readPrePushRender(t, since), generator.PrePushHook)
+	}
 
 	for name, tc := range map[string]struct {
 		src      string
 		wantNext bool
 	}{
-		"an edited forge hook is listed": {src: strings.Replace(string(old), "set -e\n", "set -e\necho mine\n", 1), wantNext: true},
+		"an edited forge hook is listed": {src: strings.Replace(readPrePushRender(t, "v1.19.0"), "set -e\n", "set -e\necho mine\n", 1), wantNext: true},
 		"the project's own hook is left": {src: "#!/bin/sh\n# our pre-push, which runs forge lint\nexec make lint\n"},
 		"today's hook is left":           {src: generator.PrePushHook},
 	} {
@@ -376,7 +402,7 @@ func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			tfWrite(t, dir, rel, tc.src)
-			rep := runFix(t, dir, "pre-push-pushed-refs", true)
+			rep := runFix(t, dir, "pre-push-pinned-forge", true)
 			if rep.Changed() || tfRead(t, dir, rel) != tc.src {
 				t.Fatalf("must not rewrite, got %+v", rep)
 			}
@@ -385,4 +411,15 @@ func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// readPrePushRender is the .githooks/pre-push the forge release since first
+// wrote, byte for byte (testdata/githooks).
+func readPrePushRender(t *testing.T, since string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "githooks", "pre-push."+since))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

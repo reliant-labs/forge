@@ -13,6 +13,7 @@ import (
 // CAPTURE_NONE=0 (a forge from before it); a capture logs its flags (not the
 // command, a bash given gate.sh's functions as script text) and runs the
 // command, adding the line `forge test capture` adds to a failure's output.
+// `test quarantine skip-regex go` answers $STUB_QUARANTINE.
 const gateRecorderStub = `#!/usr/bin/env bash
 case "$1 $2" in
   "test begin")
@@ -35,6 +36,7 @@ case "$1 $2" in
     ((rc == 0)) || echo "forge test capture: lane: $1 exited with status $rc" >&2
     exit $rc
     ;;
+  "test quarantine") [[ -z ${STUB_QUARANTINE:-} ]] || echo "$STUB_QUARANTINE" ;;
   *) echo "unexpected forge $*"; exit 99 ;;
 esac
 `

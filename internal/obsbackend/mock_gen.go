@@ -1347,6 +1347,53 @@ func (m *MockWorkloadReader) WorkloadsCalls() []MockWorkloadReaderWorkloadsCall 
 // Compile-time check.
 var _ WorkloadReader = (*MockWorkloadReader)(nil)
 
+// forge:section MockExperimentReader
+// forge:hash=134522f37936a1ffcc001cc078b47a8f75916a36d24ad5bf7ddc7f7698960921
+
+// MockExperimentReader is a test mock for the ExperimentReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockExperimentReader.<Method>Func not set" error.
+type MockExperimentReader struct {
+	contractkit.Recorder
+	ExperimentsFunc func(context.Context, ExperimentsRequest) (ExperimentsResult, error)
+}
+
+// Experiments records the call and delegates to ExperimentsFunc when set.
+func (m *MockExperimentReader) Experiments(ctx context.Context, req ExperimentsRequest) (ExperimentsResult, error) {
+	m.Recorder.Record("Experiments", ctx, req)
+	if m.ExperimentsFunc != nil {
+		return m.ExperimentsFunc(ctx, req)
+	}
+	return ExperimentsResult{}, contractkit.MockNotSet("MockExperimentReader", "Experiments")
+}
+
+// MockExperimentReaderExperimentsCall is one recorded call of MockExperimentReader.Experiments, one
+// field per parameter.
+type MockExperimentReaderExperimentsCall struct {
+	Ctx context.Context
+	Req ExperimentsRequest
+}
+
+// ExperimentsCalls returns every recorded Experiments call, oldest first, with
+// its arguments typed. It reads the same log as Calls("Experiments").
+func (m *MockExperimentReader) ExperimentsCalls() []MockExperimentReaderExperimentsCall {
+	var out []MockExperimentReaderExperimentsCall
+	for _, c := range m.Recorder.Calls("Experiments") {
+		var r MockExperimentReaderExperimentsCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ExperimentsRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ ExperimentReader = (*MockExperimentReader)(nil)
+
 // forge:section MockTraceExtentReader
 // forge:hash=1b3353e1446cfd096734feeeb6032073cef1f1eb5821bdff4189f23af011619e
 

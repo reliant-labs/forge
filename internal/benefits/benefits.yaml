@@ -5257,13 +5257,15 @@ benefits:
       `changes:read` token. The evaluation SDK is a Go store and OpenFeature
       provider and a browser loader and OpenFeature provider, recording
       assignments as product events; the readout gives each experiment a
-      verdict on the Experiments screen. A production launch or ramp needs a
+      verdict on the Experiments screen, and `forge obs experiments` prints
+      the same readout with a decision hint. A production launch or ramp needs a
       person. Evaluation is local in the app, from a versioned policy, without
       a network call on each request or changes to load balancers.
     evidence:
       - library: pkg/changes
       - library: pkg/changes/openfeature
       - library: pkg/experimentstats
+      - command: obs experiments
       - library: pkg/observe
       - path: web-runtime/src/track.ts
       - path: web-runtime/src/changes-store.ts

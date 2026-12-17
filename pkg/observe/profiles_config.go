@@ -122,8 +122,8 @@ const (
 	// DefaultMemoryPressure is the share of the memory limit at which a
 	// process captures a heap and a goroutine profile by default.
 	DefaultMemoryPressure = 0.8
-	// MemoryPressureOff, as ProfilesConfig.MemoryPressure, turns the
-	// memory-pressure capture off.
+	// MemoryPressureOff turns the memory-pressure capture off when used as
+	// ProfilesConfig.MemoryPressure.
 	MemoryPressureOff = -1.0
 
 	// profilerMutexFraction is the runtime's mutex sampling rate while the mutex

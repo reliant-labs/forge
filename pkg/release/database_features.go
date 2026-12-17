@@ -33,6 +33,14 @@ const (
 	// CapabilityReplicatesDatabaseSynchronously: the control plane applies
 	// a hosted database's declared synchronous replication.
 	CapabilityReplicatesDatabaseSynchronously = "replicates-database-synchronously"
+	// CapabilityTracksDatabaseStatements: the control plane loads and
+	// creates pg_stat_statements in a hosted database that declares
+	// extensions.pgStatStatements.
+	CapabilityTracksDatabaseStatements = "tracks-database-statements"
+	// CapabilityInstallsHypopg: the control plane runs a hosted database
+	// that declares extensions.hypopg on an image that ships hypopg, and
+	// creates the extension.
+	CapabilityInstallsHypopg = "installs-database-hypopg"
 	// CapabilityBranchesDatabases: the control plane admits a hosted
 	// database's branchFrom against the source's recorded branching, copies
 	// the data across envs, and records a source's branching declaration.
@@ -48,15 +56,17 @@ const (
 // (v1alpha1.DatabaseFeature, by value) to the capability that applies it.
 // A test in internal/deploytarget holds it to v1alpha1.DatabaseFeatures.
 var databaseFeatureCapabilities = map[string]string{
-	"backup.retentionDays": CapabilityAppliesDatabaseRetention,
-	"storageAutogrow":      CapabilityAutogrowsDatabaseStorage,
-	"pooler":               CapabilityPoolsDatabaseConnections,
-	"synchronous":          CapabilityReplicatesDatabaseSynchronously,
-	"databaseRef.pooled":   CapabilityPoolsDatabaseConnections,
-	"branchFrom":           CapabilityBranchesDatabases,
-	"branchFrom.masked":    CapabilityMasksDatabaseBranches,
-	"branching":            CapabilityBranchesDatabases,
-	"branching.masked":     CapabilityMasksDatabaseBranches,
+	"backup.retentionDays":        CapabilityAppliesDatabaseRetention,
+	"storageAutogrow":             CapabilityAutogrowsDatabaseStorage,
+	"pooler":                      CapabilityPoolsDatabaseConnections,
+	"synchronous":                 CapabilityReplicatesDatabaseSynchronously,
+	"databaseRef.pooled":          CapabilityPoolsDatabaseConnections,
+	"extensions.pgStatStatements": CapabilityTracksDatabaseStatements,
+	"extensions.hypopg":           CapabilityInstallsHypopg,
+	"branchFrom":                  CapabilityBranchesDatabases,
+	"branchFrom.masked":           CapabilityMasksDatabaseBranches,
+	"branching":                   CapabilityBranchesDatabases,
+	"branching.masked":            CapabilityMasksDatabaseBranches,
 }
 
 // ManagedDatabaseFeatureCapability is the capability a control plane

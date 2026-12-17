@@ -123,11 +123,19 @@ database:
       dsn_env: FORGE_ANALYZE_DATABASE_URL  # the env var's NAME; never a DSN in forge.yaml
       statement_timeout: 60s             # per statement (default 60s); a timeout is a finding
       lock_timeout: 5s                   # default 5s; another session's lock stops the run (exit 2)
-    table_rows:                          # size hints when the target cannot size a table
+    table_rows:                          # DEPRECATED: forge.DatabaseAdvisor.table_rows
       orders: 40000000
-    large_table_rows: 1000000
-    small_table_rows: 10000              # findings on a table known to be smaller are dropped
+    large_table_rows: 1000000            # DEPRECATED: forge.DatabaseAdvisor.large_table_rows
+    small_table_rows: 10000              # DEPRECATED: forge.DatabaseAdvisor.small_table_rows
 ```
+
+The table sizes (size hints for a target that cannot size a table, and the
+large/small cut-offs; findings on a table known to be smaller than
+`small_table_rows` are dropped) belong to the database now: declare them on
+its `advisor = forge.DatabaseAdvisor {...}` in deploy/kcl (`db/advise`). A
+declared advisor wins; forge.yaml's keys are still read while none is, and
+`forge lint --migration-safety` warns about them
+(`database-analyze-sizes-deprecated`). `target` stays in forge.yaml.
 
 Flags override per run: `--target`, `--dsn-env`, `--base`, `--dir`, `--json`,
 and for queries `--capture DIR` and `--all`.

@@ -38,6 +38,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/config"
 )
@@ -53,6 +54,63 @@ type DatabaseSchemaEntity struct {
 	ORM *DatabaseORMEntity `json:"orm,omitempty"`
 	// MigrationSafety holds its `forge lint --migration-safety` dials.
 	MigrationSafety *DatabaseMigrationSafetyEntity `json:"migration_safety,omitempty"`
+	// Advisor is its query & schema advisor (forge.DatabaseAdvisor). Unlike
+	// the rest it may be declared on a database with no migrations: the
+	// runtime rules read any database.
+	Advisor *DatabaseAdvisorEntity `json:"advisor,omitempty"`
+}
+
+// DatabaseAdvisorEntity is forge.DatabaseAdvisor as the render emits it:
+// every threshold spelled, rules and ignore only when declared.
+type DatabaseAdvisorEntity struct {
+	Enabled          bool                          `json:"enabled"`
+	LargeTableRows   int64                         `json:"large_table_rows"`
+	SmallTableRows   int64                         `json:"small_table_rows"`
+	TableRows        map[string]int64              `json:"table_rows,omitempty"`
+	SlowQueryMeanMS  int64                         `json:"slow_query_mean_ms"`
+	UnusedWindowDays int64                         `json:"unused_window_days"`
+	BloatRatio       float64                       `json:"bloat_ratio"`
+	Rules            map[string]string             `json:"rules,omitempty"`
+	Ignore           []DatabaseAdvisorIgnoreEntity `json:"ignore,omitempty"`
+}
+
+// DatabaseAdvisorIgnoreEntity is forge.DatabaseAdvisorIgnore: one accepted
+// finding.
+type DatabaseAdvisorIgnoreEntity struct {
+	Rule     string `json:"rule"`
+	Relation string `json:"relation"`
+	Reason   string `json:"reason"`
+	Until    string `json:"until,omitempty"`
+}
+
+// DatabaseAdvisorSamplingEntity is forge.DatabaseAdvisorSampling: how
+// Reliant Cloud samples a managed or external database for the advisor in
+// one env. Declared only until the control plane's sampler ships.
+type DatabaseAdvisorSamplingEntity struct {
+	Enabled           bool   `json:"enabled"`
+	Interval          string `json:"interval"`
+	MonitorRoleSecret string `json:"monitor_role_secret,omitempty"`
+}
+
+// Config lowers the advisor into config's model.
+func (a *DatabaseAdvisorEntity) Config() *config.DatabaseAdvisorConfig {
+	if a == nil {
+		return nil
+	}
+	out := &config.DatabaseAdvisorConfig{
+		Enabled:         a.Enabled,
+		LargeTableRows:  a.LargeTableRows,
+		SmallTableRows:  a.SmallTableRows,
+		TableRows:       a.TableRows,
+		SlowQueryMeanMS: a.SlowQueryMeanMS,
+		UnusedWindow:    time.Duration(a.UnusedWindowDays) * 24 * time.Hour,
+		BloatRatio:      a.BloatRatio,
+		Rules:           a.Rules,
+	}
+	for _, ig := range a.Ignore {
+		out.Ignore = append(out.Ignore, config.DatabaseAdvisorIgnore{Rule: ig.Rule, Relation: ig.Relation, Reason: ig.Reason, Until: ig.Until})
+	}
+	return out
 }
 
 // DatabaseMigrationsEntity is forge.DatabaseMigrations: forge.yaml's
@@ -182,6 +240,7 @@ func (s declaredSchema) declaredDatabase(envs []string) config.DeclaredDatabase 
 	if o := n.ORM; o != nil {
 		d.ORM = config.ORMConfig{Package: o.Package}
 	}
+	d.Advisor = n.Advisor.Config()
 	if ms := n.MigrationSafety; ms != nil {
 		d.MigrationSafety = config.MigrationSafetyConfig{
 			Enabled:                  ms.Enabled,
@@ -217,7 +276,7 @@ func unionDeclaredDatabases(perEnv map[string]*KCLEntities) ([]config.DeclaredDa
 			n := normalizedSchema(s.schema)
 			if prev, ok := byName[s.name]; ok {
 				if !reflect.DeepEqual(prev.norm, n) {
-					return nil, fmt.Errorf("database %q declares a different schema in env %s than in env %s (dialect, migrations, orm or migration_safety)\n"+
+					return nil, fmt.Errorf("database %q declares a different schema in env %s than in env %s (dialect, migrations, orm, migration_safety or advisor)\n"+
 						"fix: a database's schema is a fact of the project, not of one env — its release is built once and promoted — so declare it identically in every env (a shared deploy/kcl module both import keeps them so)",
 						s.name, env, strings.Join(prev.envs, ", "))
 				}

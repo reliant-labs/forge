@@ -609,6 +609,45 @@ func collectMigrationSafetyJSON(cfg *config.ProjectConfig) ([]lintJSONFinding, b
 	if err != nil {
 		return nil, false, fmt.Errorf("migration safety lint: %w", err)
 	}
+	var deprecated []lintJSONFinding
+	if cfg != nil {
+		deprecated = analyzeSizesDeprecation(cfg.Database.Analyze, dbs)
+	}
+	all, hasErrors, err := collectMigrationSafetyDatabases(cfg, projectDir, dbs)
+	return append(deprecated, all...), hasErrors, err
+}
+
+// ruleAnalyzeSizesDeprecated is forge.yaml's database.analyze table sizes
+// (large_table_rows, small_table_rows, table_rows), which a database's
+// forge.DatabaseAdvisor declares now. A warning: the keys are still read.
+const ruleAnalyzeSizesDeprecated = "database-analyze-sizes-deprecated"
+
+// analyzeSizesDeprecation warns of forge.yaml's database.analyze table
+// sizes: ignored when the primary database declares forge.DatabaseAdvisor,
+// which wins; deprecated, and still read, when it does not.
+func analyzeSizesDeprecation(analyze config.AnalyzeConfig, dbs []config.DeclaredDatabase) []lintJSONFinding {
+	keys := analyze.DeprecatedAnalyzeThresholds()
+	if len(keys) == 0 {
+		return nil
+	}
+	spelled := "database.analyze." + strings.Join(keys, ", database.analyze.")
+	f := lintJSONFinding{
+		File: "forge.yaml", Severity: "warning", Rule: ruleAnalyzeSizesDeprecated,
+		Message: spelled + " is deprecated: a database's table sizes are declared on it in deploy/kcl, as forge.DatabaseAdvisor " +
+			"(large_table_rows, small_table_rows, table_rows). forge still reads it while no advisor is declared",
+		FixHint: "move the sizes into `advisor = forge.DatabaseAdvisor {...}` on the database's declaration in every env, then " +
+			"delete them from forge.yaml (forge skill load db/advise)",
+	}
+	if primary, ok := config.PrimaryDatabase(dbs); ok && primary.Advisor != nil {
+		f.Message = spelled + " is ignored: database " + primary.Name + " declares forge.DatabaseAdvisor, whose sizes win"
+		f.FixHint = "delete them from forge.yaml"
+	}
+	return []lintJSONFinding{f}
+}
+
+// collectMigrationSafetyDatabases is collectMigrationSafetyJSON's pass over
+// the databases.
+func collectMigrationSafetyDatabases(cfg *config.ProjectConfig, projectDir string, dbs []config.DeclaredDatabase) ([]lintJSONFinding, bool, error) {
 	if len(dbs) == 1 && dbs[0].Source == config.DatabaseSourceForgeYAML {
 		// forge.yaml's one database: read from the loaded config, as always.
 		ruleConfig := migrationlint.DefaultConfig()

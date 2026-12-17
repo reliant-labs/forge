@@ -224,6 +224,7 @@ schema ManagedDatabase:
     dashboards?: DatabaseDashboards
     deletionPolicy: str = "retain"
     engine: str = "postgres"
+    extensions?: DatabaseExtensions
     instances: int = 1
     pooler?: DatabasePooler
     restore?: DatabaseRestore
@@ -252,6 +253,7 @@ managed_database_json = lambda v: ManagedDatabase -> {str:} {
         "dashboards": database_dashboards_json(v.dashboards) if v.dashboards else Undefined
         "deletionPolicy": v.deletionPolicy
         "engine": v.engine
+        "extensions": database_extensions_json(v.extensions) if v.extensions else Undefined
         "instances": v.instances
         "pooler": database_pooler_json(v.pooler) if v.pooler else Undefined
         "restore": database_restore_json(v.restore) if v.restore else Undefined
@@ -532,6 +534,19 @@ database_dashboards_json = lambda v: DatabaseDashboards -> {str:} {
         "maxConcurrency": v.maxConcurrency
         "rowCap": v.rowCap
         "timeoutMs": v.timeoutMs
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseExtensions:
+    """DatabaseExtensions are the Postgres extensions a ManagedDatabase installs for the query & schema advisor (forge.DatabaseAdvisor): what it reads to rank statements, and what lets it try an index before it is built."""
+    hypopg?: bool
+    pgStatStatements?: bool
+
+database_extensions_json = lambda v: DatabaseExtensions -> {str:} {
+    _d = {
+        "hypopg": v.hypopg
+        "pgStatStatements": v.pgStatStatements
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }

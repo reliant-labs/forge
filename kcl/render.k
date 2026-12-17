@@ -44,7 +44,10 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
                               A database of any kind that declares
                               `migrations` also carries {dialect, migrations
                               {dir, driver, apply, status, check}, orm
-                              {package}, migration_safety}
+                              {package}, migration_safety}. A database that
+                              declares `advisor` carries it (whether or not
+                              it declares migrations), and a managed or
+                              external one its `advisor_sampling`
     config_maps, gateways, http_routes, grpc_routes, runtime_classes,
     helm_charts, required_secrets, required_dns, secret_provider,
     rendered_secrets, control_plane
@@ -4101,6 +4104,43 @@ _render_database_schema = lambda db: any -> {str:} {
     } if db.migrations else {}
 }
 
+# A database's advisor (forge.DatabaseAdvisor) and, on a managed or external
+# database, this env's advisor_sampling: present only when declared, so a
+# database that declares neither renders exactly as it did. Unlike the schema
+# half it needs no migrations: the runtime rules read any database.
+_render_database_advisor = lambda db: any -> {str:} {
+    {
+        if db.advisor:
+            "advisor": {
+                "enabled": db.advisor.enabled
+                "large_table_rows": db.advisor.large_table_rows
+                "small_table_rows": db.advisor.small_table_rows
+                if db.advisor.table_rows:
+                    "table_rows": db.advisor.table_rows
+                "slow_query_mean_ms": db.advisor.slow_query_mean_ms
+                "unused_window_days": db.advisor.unused_window_days
+                "bloat_ratio": db.advisor.bloat_ratio
+                if db.advisor.rules:
+                    "rules": db.advisor.rules
+                if db.advisor.ignore:
+                    "ignore": [{
+                        "rule": i.rule
+                        "relation": i.relation
+                        "reason": i.reason
+                        if i.until:
+                            "until": i.until
+                    } for i in db.advisor.ignore]
+            }
+        if "advisor_sampling" in db and db.advisor_sampling:
+            "advisor_sampling": {
+                "enabled": db.advisor_sampling.enabled
+                "interval": db.advisor_sampling.interval
+                if db.advisor_sampling.monitor_role_secret:
+                    "monitor_role_secret": db.advisor_sampling.monitor_role_secret
+            }
+    }
+}
+
 # A database's placement: its runtime, else the primary cluster target.
 _render_database = lambda db: any, bundle: Bundle -> any {
     _rt = _db_runtime(db)
@@ -4111,13 +4151,13 @@ _render_database = lambda db: any, bundle: Bundle -> any {
         "cluster": _target.cluster if _target else None
         "namespace": (db.namespace if db.namespace else _target.namespace) if _target else None
         "spec": tiers.managed_database_json(db.spec) | ({"dashboards": _dashboards_spec(db.dashboards)} if db.dashboards else {})
-    } | _render_database_schema(db)
+    } | _render_database_schema(db) | _render_database_advisor(db)
 }
 
 # A schema-only database (Bundle.schema_only_databases): its name and its
 # schema. Nothing runs or is reached for it, so it carries no placement.
 _render_schema_only_database = lambda d: any -> any {
-    {"name": d.name} | _render_database_schema(d)
+    {"name": d.name} | _render_database_schema(d) | _render_database_advisor(d)
 }
 
 # A hosted forge.Bucket as its forge.dev ManagedBucket: the name, and the
@@ -4226,7 +4266,7 @@ _render_external_database = lambda x: any, bundle: Bundle -> any {
             "tls_server_name": x.tls_server_name
         "reach": x.reach
         "port": x.port
-    } | _render_database_schema(x)
+    } | _render_database_schema(x) | _render_database_advisor(x)
 }
 
 # The Namespaces the cluster runtime deploys into, one per (cluster,

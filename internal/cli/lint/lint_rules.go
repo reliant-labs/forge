@@ -176,6 +176,8 @@ func gradableRules() []string {
 		RuleFlakeCheck,
 		// the quarantine list's graveyard guard (lint_quarantine.go)
 		ruleQuarantineOverdue, ruleQuarantineUnowned,
+		// forge.yaml database.analyze sizes, deprecated for forge.DatabaseAdvisor
+		ruleAnalyzeSizesDeprecated,
 		// golangci-lint's build-tag passes (rolled out as one unit)
 		rolloutGolangciBuildTags,
 	}

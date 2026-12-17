@@ -585,6 +585,7 @@ _Enforced · Forge, on any infrastructure_
 | `migration-compat-conflict`           | A migration that declares both `forge:backward-compatible` and `forge:breaks-rollback`                                                                                                         | `--migration-safety` |
 | `migration-compat-reason`             | A compatibility declaration with no reason, so the rollback decision that reads it has nothing to go on                                                                                        | `--migration-safety` |
 | `migration-compat-undeclared`         | A migration that says neither `forge:backward-compatible` nor `forge:breaks-rollback`, which a rollback decision and the release guard read                                                    | `--migration-safety` |
+| `database-analyze-sizes-deprecated`   | Table sizes left in forge.yaml's deprecated `database.analyze`, which a database's `forge.DatabaseAdvisor` silently overrides once declared                                                    | `--migration-safety` |
 
 <a id="migration-analysis"></a>
 

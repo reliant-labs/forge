@@ -822,6 +822,11 @@ type DatabaseConfig struct {
 	// Analyze configures `forge db analyze`: the database it runs on and the
 	// size hints it judges findings by.
 	Analyze AnalyzeConfig `yaml:"analyze,omitempty"`
+	// Advisor is the database's declared forge.DatabaseAdvisor, lowered
+	// from the env declaration (DeclaredDatabase.Config); nil when none is
+	// declared. Never in forge.yaml: EffectiveDatabaseAdvisor lays Analyze's
+	// deprecated table sizes over the defaults instead.
+	Advisor *DatabaseAdvisorConfig `yaml:"-"`
 	// ORM places the generated data layer. Absent, it is internal/db.
 	ORM ORMConfig `yaml:"orm,omitempty"`
 	// PostgresVersion is the postgres the project runs in production — a

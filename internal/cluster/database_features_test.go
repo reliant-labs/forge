@@ -22,6 +22,7 @@ func TestExpandTierDeclarationsRefusesSelfManagedDatabaseFeatures(t *testing.T) 
 	}{
 		"backup":          {map[string]any{"backup": map[string]any{"retentionDays": 14}}, `managed database "orders": backup.retentionDays applies to Reliant Cloud; on a cluster you run, forge renders no backups`},
 		"storageAutogrow": {map[string]any{"storageAutogrow": map[string]any{"maxGiB": 50}}, `managed database "orders": storageAutogrow applies to Reliant Cloud`},
+		"hypopg":          {map[string]any{"extensions": map[string]any{"hypopg": true}}, `managed database "orders": extensions.hypopg needs a Postgres image that ships hypopg`},
 		"branchFrom":      {map[string]any{"branchFrom": map[string]any{"environment": "prod"}}, `managed database "orders": branchFrom applies to Reliant Cloud for now`},
 		"branching":       {map[string]any{"branching": map[string]any{"allow": []any{map[string]any{"environments": []any{"staging"}, "forms": []any{"schema"}}}}}, `managed database "orders": branching applies to Reliant Cloud for now`},
 	}
@@ -166,5 +167,33 @@ func TestExpandTierDeclarationsRefusesPoolerNameCollisions(t *testing.T) {
 	}
 	if _, err := expandTierDeclarations([]any{databaseRecord("orders", "shop-data"), databaseRecord("orders-pooler", "shop-data")}, nil, nil); err != nil {
 		t.Errorf("the same names with no pooler were refused: %v", err)
+	}
+}
+
+// A cluster-bound database that declares pg_stat_statements expands into a
+// Cluster carrying a pg_stat_statements.* parameter: CloudNativePG's managed
+// extensions then preload the library and create the extension. Declared
+// beside synchronous replication, both land in one postgresql stanza.
+func TestExpandTierDeclarationsRendersPgStatStatements(t *testing.T) {
+	rec := databaseRecord("orders", "shop-data")
+	rec["spec"] = map[string]any{"instances": 2, "synchronous": map[string]any{}, "extensions": map[string]any{"pgStatStatements": true}}
+	out, err := expandTierDeclarations([]any{rec}, nil, nil)
+	if err != nil {
+		t.Fatalf("pg_stat_statements on a cluster you run was refused: %v", err)
+	}
+	var pg map[string]any
+	for _, o := range out {
+		m, _ := o.(map[string]any)
+		if m["kind"] != "Cluster" {
+			continue
+		}
+		spec, _ := m["spec"].(map[string]any)
+		pg, _ = spec["postgresql"].(map[string]any)
+	}
+	if want := map[string]any{"pg_stat_statements.track": "top"}; !reflect.DeepEqual(pg["parameters"], want) {
+		t.Errorf("Cluster spec.postgresql.parameters = %#v, want %#v", pg["parameters"], want)
+	}
+	if pg["synchronous"] == nil {
+		t.Errorf("Cluster spec.postgresql lost synchronous beside the extension: %#v", pg)
 	}
 }

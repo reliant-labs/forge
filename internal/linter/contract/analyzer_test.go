@@ -339,6 +339,11 @@ func TestExportedVars_Good(t *testing.T) {
 	analysistest.Run(t, testdata, contract.ExportedVarsAnalyzer, "varsok")
 }
 
+func TestExportedVars_DeprecatedGetterCompatibility(t *testing.T) {
+	testkit.Slow(t, "execs go")
+	analysistest.Run(t, analysistest.TestData(), contract.ExportedVarsAnalyzer, "varscompat")
+}
+
 func TestExportedVars_Bad(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs analysistest, which loads packages via go list; runs in task test")

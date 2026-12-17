@@ -121,6 +121,13 @@ func runExportedVars(pass *analysis.Pass) (interface{}, error) {
 					continue
 				}
 
+				// Exception: a deprecated compatibility variable initialized by
+				// its documented replacement getter. Removing the old name
+				// would break callers while they migrate to that getter.
+				if isDeprecatedGetterCompatibility(pass, genDecl, valueSpec, i) {
+					continue
+				}
+
 				// Exception: const-shaped immutable data — a lookup table,
 				// a fixed vocabulary, or a compiled regexp. See
 				// isConstShapedData for why a getter buys nothing here.
@@ -136,6 +143,43 @@ func runExportedVars(pass *analysis.Pass) (interface{}, error) {
 	})
 
 	return nil, nil
+}
+
+// isDeprecatedGetterCompatibility permits only the transitional API shape
+// `var X = GetX()` with a Go deprecation paragraph directing callers to GetX.
+// Deprecation alone is not an escape hatch for mutable globals: the initializer
+// must call that exported, package-local, zero-argument replacement function.
+// Check each name separately so a grouped declaration cannot exempt siblings.
+func isDeprecatedGetterCompatibility(pass *analysis.Pass, decl *ast.GenDecl, spec *ast.ValueSpec, idx int) bool {
+	if len(spec.Values) != len(spec.Names) || idx >= len(spec.Values) {
+		return false
+	}
+	call, ok := spec.Values[idx].(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	getter, ok := call.Fun.(*ast.Ident)
+	if !ok || getter.Name != "Get"+spec.Names[idx].Name {
+		return false
+	}
+	fn, ok := pass.TypesInfo.Uses[getter].(*types.Func)
+	if !ok || fn.Pkg() != pass.Pkg {
+		return false
+	}
+	doc := spec.Doc
+	if doc == nil && !decl.Lparen.IsValid() {
+		doc = decl.Doc
+	}
+	if doc == nil {
+		return false
+	}
+	for _, paragraph := range strings.Split(doc.Text(), "\n\n") {
+		prefix := "Deprecated: Use " + getter.Name
+		if strings.HasPrefix(paragraph, prefix+" ") || strings.HasPrefix(paragraph, prefix+".") || paragraph == prefix+"\n" {
+			return true
+		}
+	}
+	return false
 }
 
 // hasEmbedDirective reports whether the given var GenDecl is preceded by a

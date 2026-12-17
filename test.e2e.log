@@ -1,0 +1,1055 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/caddad801a1f-1942903/lanes/forge-gate.PNJOeV/e2e.log
+=== FAIL go panic (e2e.log)
+panic: test timed out after 1h30m0s
+	running tests:
+		TestE2EMergeProperty/an_entity_on_each_of_two_services (4m11s)
+		TestE2EMergeProperty/custom_rpcs_on_two_services (4m24s)
+		TestE2EMergeProperty/two_entities_referencing_the_same_parent (4m3s)
+		TestE2EScaffoldNounsLeaveLintGreen/binary (4s)
+		TestE2EScaffoldNounsLeaveLintGreen/frontend-nextjs (55s)
+		TestE2EScaffoldNounsLeaveLintGreen/frontend-vite-spa (1m18s)
+		TestE2EScaffoldNounsLeaveLintGreen/handler-file (6s)
+		TestE2EScaffoldNounsLeaveLintGreen/library (5s)
+		TestE2EScaffoldNounsLeaveLintGreen/scenario (17s)
+
+goroutine 2971 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive, 4 minutes]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x16996158c488, 0x169960f87af8)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+testing.runTests({0x5db63dc, 0x1d}, {0x5e97209, 0x2a}, 0x169960f98390, {0xbd63030, 0x1bf3, 0x1bf3}, {0xc2c0f4c66d4e8d90, 0x4e987d149b5, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x16996102e140)
+	/usr/local/go/src/testing/testing.go:2602 +0x6af
+github.com/reliant-labs/forge/internal/cli.TestMain(0x16996102e140)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/main_test.go:270 +0x89a
+main.main()
+	_testmain.go:14356 +0xa5
+
+goroutine 2826 [chan receive, 12 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996225e908)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225e908)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:91 +0x5f
+testing.tRunner(0x16996225e908, 0x169960cae5b0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2828 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x14, 0x1699619f2ac8, 0x4, 0x1699607d50e0, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x1699619f2af6?, 0x1699619f2c20?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x1699624432c0)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x474e7d?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961518000)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961518000)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961518000)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runLintE2E(0x16996225f208, {0x169961105180, 0x43}, {0x169961b070e0, 0x25}, {0x169961af61b0, 0x22}, {0x169962443240, 0x3, 0x4})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:811 +0x28c
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225f208)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:110 +0x416
+testing.tRunner(0x16996225f208, 0x169960caf5e0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 32 [chan receive, 11 minutes]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x1699613e98c8, 0xbca4e40)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+### /home/workspace/.cache/main-gate/forge/logs/caddad801a1f-1942903/lanes/forge-gate.PNJOeV/e2e.log: its last bytes
+npmoverlay: packed @reliantlabs/forge-web-runtime@0.14.6 from /home/workspace/.cache/main-gate/forge/src/web-runtime (950910 bytes, 39.14s)
+  postgres: postgres serving on :39355 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :32983 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :32983 (pid 862484)
+  postgres: postgres serving on :40809 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :38897 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  postgres: postgres serving on :45529 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :34777 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :38897 (pid 1045695)
+  idp: ready on :34777 (pid 1064307)
+2026/12/17 03:28:03 WARN the issuer returned no refresh token, so sessions end when their access token expires; request the offline_access scope (oidc_scopes) to keep people signed in
+  postgres: postgres serving on :40587 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :42295 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :42295 (pid 1465062)
+2026/12/17 03:34:50 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=699a87ff-681c-4051-97e7-e8b0547a2dad app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/17 03:35:05 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=699a87ff-681c-4051-97e7-e8b0547a2dad app.client=backend product.kind=credential product.method=password product.provider=forge
+panic: test timed out after 1h30m0s
+	running tests:
+		TestE2EMergeProperty/an_entity_on_each_of_two_services (4m11s)
+		TestE2EMergeProperty/custom_rpcs_on_two_services (4m24s)
+		TestE2EMergeProperty/two_entities_referencing_the_same_parent (4m3s)
+		TestE2EScaffoldNounsLeaveLintGreen/binary (4s)
+		TestE2EScaffoldNounsLeaveLintGreen/frontend-nextjs (55s)
+		TestE2EScaffoldNounsLeaveLintGreen/frontend-vite-spa (1m18s)
+		TestE2EScaffoldNounsLeaveLintGreen/handler-file (6s)
+		TestE2EScaffoldNounsLeaveLintGreen/library (5s)
+		TestE2EScaffoldNounsLeaveLintGreen/scenario (17s)
+
+goroutine 2971 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive, 4 minutes]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x16996158c488, 0x169960f87af8)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+testing.runTests({0x5db63dc, 0x1d}, {0x5e97209, 0x2a}, 0x169960f98390, {0xbd63030, 0x1bf3, 0x1bf3}, {0xc2c0f4c66d4e8d90, 0x4e987d149b5, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x16996102e140)
+	/usr/local/go/src/testing/testing.go:2602 +0x6af
+github.com/reliant-labs/forge/internal/cli.TestMain(0x16996102e140)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/main_test.go:270 +0x89a
+main.main()
+	_testmain.go:14356 +0xa5
+
+goroutine 2826 [chan receive, 12 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996225e908)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225e908)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:91 +0x5f
+testing.tRunner(0x16996225e908, 0x169960cae5b0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2828 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x14, 0x1699619f2ac8, 0x4, 0x1699607d50e0, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x1699619f2af6?, 0x1699619f2c20?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x1699624432c0)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x474e7d?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961518000)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961518000)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961518000)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runLintE2E(0x16996225f208, {0x169961105180, 0x43}, {0x169961b070e0, 0x25}, {0x169961af61b0, 0x22}, {0x169962443240, 0x3, 0x4})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:811 +0x28c
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225f208)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:110 +0x416
+testing.tRunner(0x16996225f208, 0x169960caf5e0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 32 [chan receive, 11 minutes]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x1699613e98c8, 0xbca4e40)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 29 [select, 89 minutes]:
+database/sql.(*DB).connectionOpener(0x169962eff1e0, {0xbc7c6c0, 0x1699614a06e0})
+	/usr/local/go/src/database/sql/sql.go:1266 +0x89
+created by database/sql.OpenDB in goroutine 53
+	/usr/local/go/src/database/sql/sql.go:846 +0x135
+
+goroutine 3158 [syscall, 1 minutes]:
+syscall.Syscall6(0xf7, 0x3, 0x15, 0x169961a17d88, 0x4, 0x169960f802d0, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x169961a17db6?, 0x169961a17ee0?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x169962664900)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x4cf49d?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x1699616e4b60)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x1699616e4b60)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x1699616e4b60)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runCmdTimeout.func1()
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_frontend_e2e_test.go:425 +0x71
+created by github.com/reliant-labs/forge/internal/cli.runCmdTimeout in goroutine 2867
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_frontend_e2e_test.go:424 +0x1c5
+
+goroutine 2830 [chan receive, 12 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996225f688)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225f688)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:91 +0x5f
+testing.tRunner(0x16996225f688, 0x169960c9c000)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 88 [chan receive, 24 minutes]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x16996148f448, 0xbca4b28)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2923 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621ff8c8)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621ff8c8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621ff8c8, 0x1699623b5560)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2829 [chan receive, 12 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996225f448)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225f448)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:91 +0x5f
+testing.tRunner(0x16996225f448, 0x169960caf9d0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2827 [chan receive, 12 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996225eb48)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225eb48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:91 +0x5f
+testing.tRunner(0x16996225eb48, 0x169960cae9a0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2924 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621ffb08)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621ffb08)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621ffb08, 0x1699623b55c0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 987 [IO wait, 1 minutes]:
+internal/poll.runtime_pollWait(0x7b9d6d736200, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x169960e1aa80?, 0x100?, 0x0)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Accept(0x169960e1aa80)
+	/usr/local/go/src/internal/poll/fd_unix.go:618 +0x27d
+net.(*netFD).accept(0x169960e1aa80)
+	/usr/local/go/src/net/fd_unix.go:149 +0x29
+net.(*TCPListener).accept(0x16996182bb40)
+	/usr/local/go/src/net/tcpsock_posix.go:159 +0x1b
+net.(*TCPListener).Accept(0x16996182bb40)
+	/usr/local/go/src/net/tcpsock.go:387 +0x30
+net/http.(*Server).Serve(0x1699619097c0, {0xbc73fd8, 0x16996182bb40})
+	/usr/local/go/src/net/http/server.go:3578 +0x379
+github.com/reliant-labs/forge/internal/npmoverlay.Start.func1()
+	/home/workspace/.cache/main-gate/forge/src/internal/npmoverlay/npmoverlay.go:214 +0x25
+created by github.com/reliant-labs/forge/internal/npmoverlay.Start in goroutine 983
+	/home/workspace/.cache/main-gate/forge/src/internal/npmoverlay/npmoverlay.go:214 +0x9b5
+
+goroutine 2911 [chan receive, 8 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996153d208)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EFreshScaffoldLintExitsZeroForEveryKind.func1(0x16996153d208)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:223 +0x6c
+testing.tRunner(0x16996153d208, 0x169962b34e80)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1566
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2925 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621ffd48)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621ffd48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621ffd48, 0x1699623b5620)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 1876 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x26, 0x1699623795a0, 0x4, 0x169960f1e090, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x1699623795ce?, 0x1699623796f8?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x169962282940)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x427ce5?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961a7c4e0)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961a7c4e0)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961a7c4e0)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runMergeProperty.func1({0x1699625c26c0, 0x51}, {0x169961af61b0?, 0x169962ad8fa0?}, {0x169962379d68?, 0x1c8?, 0x169962ce9080?})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:119 +0xbd
+github.com/reliant-labs/forge/internal/cli.runMergeProperty.func2({0x1699625c26c0, 0x51}, {0x169961af61b0, 0x22}, {0x169962379d68, 0x1, 0x1})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:124 +0xb1
+github.com/reliant-labs/forge/internal/cli.runMergeProperty(0x169961a5cfc8, {0x169961af61b0, 0x22}, 0x169961281d10, {{0x5c45cf9?, 0x169960f0df60?}, {0x16996274e000?, 0x0?}}, {{0x5c4c37b, 0x6}, ...})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:138 +0x512
+github.com/reliant-labs/forge/internal/cli.TestE2EMergeProperty.func2(0x169961a5cfc8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:67 +0x99
+testing.tRunner(0x169961a5cfc8, 0x1699619072d0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 88
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2919 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621fefc8)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621fefc8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621fefc8, 0x1699623b53e0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 3142 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6c4c3c00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x169961efc060?, 0x16996141c200?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x169961efc060, {0x16996141c200, 0x200, 0x200})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169962a0b0c8, {0x16996141c200?, 0x0?, 0x0?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962910420, {0xbc51a70, 0x169962a0b0c8})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962910420}, {0xbc51a70, 0x169962a0b0c8}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169962a0b0c8?, {0xbc51cd0?, 0x169962910420?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169962a0b0c8, {0xbc51cd0, 0x169962910420})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962910420}, {0xbc51af0, 0x169962a0b0c8}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x1699611ada40?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 1877
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 2921 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621ff448)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621ff448)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621ff448, 0x1699623b54a0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 3160 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6c511000, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x16996266a240?, 0x169961a4fac3?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x16996266a240, {0x169961a4fac3, 0x53d, 0x53d})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169962213838, {0x169961a4fac3?, 0x0?, 0x610?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962c82c90, {0xbc51a70, 0x169962213838})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962c82c90}, {0xbc51a70, 0x169962213838}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169962213838?, {0xbc51cd0?, 0x169962c82c90?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169962213838, {0xbc51cd0, 0x169962c82c90})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962c82c90}, {0xbc51af0, 0x169962213838}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x0?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 1875
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 2915 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621fe6c8)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621fe6c8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621fe6c8, 0x1699623b5260)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2920 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621ff208)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621ff208)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621ff208, 0x1699623b5440)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 1570 [chan receive]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x169961e5c248, 0xbca4e98)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2918 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621fed88)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621fed88)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621fed88, 0x1699623b5380)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2922 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621ff688)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621ff688)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621ff688, 0x1699623b5500)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2969 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6c511200, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x1699624533e0?, 0x169960f49c12?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x1699624533e0, {0x169960f49c12, 0x3ee, 0x3ee})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169961f923b0, {0x169960f49c12?, 0x0?, 0x12?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962404450, {0xbc51a70, 0x169961f923b0})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962404450}, {0xbc51a70, 0x169961f923b0}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169961f923b0?, {0xbc51cd0?, 0x169962404450?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169961f923b0, {0xbc51cd0, 0x169962404450})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962404450}, {0xbc51af0, 0x169961f923b0}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x72636e6920732765?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 2828
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 1566 [chan receive, 8 minutes]:
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2144 +0x425
+testing.tRunner(0x169961e398c8, 0xbca4aa8)
+	/usr/local/go/src/testing/testing.go:2201 +0x123
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2917 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621feb48)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621feb48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621feb48, 0x1699623b5320)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2832 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x1a, 0x169961a1aac8, 0x4, 0x169960f1e750, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x169961a1aaf6?, 0x169961a1ac20?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x1699623decc0)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x474e7d?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961a7cea0)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961a7cea0)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961a7cea0)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runLintE2E(0x16996225fb08, {0x169961e861e0, 0x43}, {0x169961b070e0, 0x25}, {0x169961af61b0, 0x22}, {0x1699623dec40, 0x3, 0x4})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:811 +0x28c
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225fb08)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:110 +0x416
+testing.tRunner(0x16996225fb08, 0x169960c9cbd0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 3168 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6c511a00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x1699623e8fc0?, 0x169960f48412?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x1699623e8fc0, {0x169960f48412, 0x3ee, 0x3ee})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169960b1ba18, {0x169960f48412?, 0x0?, 0x12?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962c83500, {0xbc51a70, 0x169960b1ba18})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962c83500}, {0xbc51a70, 0x169960b1ba18}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169960b1ba18?, {0xbc51cd0?, 0x169962c83500?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169960b1ba18, {0xbc51cd0, 0x169962c83500})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962c83500}, {0xbc51af0, 0x169960b1ba18}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x0?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 2832
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 2910 [chan receive, 8 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996153cb48)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EFreshScaffoldLintExitsZeroForEveryKind.func1(0x16996153cb48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:223 +0x6c
+testing.tRunner(0x16996153cb48, 0x169962b34e40)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1566
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 3161 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6d736400, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x1699628b1080?, 0x169961b7d7df?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x1699628b1080, {0x169961b7d7df, 0x821, 0x821})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169962b082d8, {0x169961b7d7df?, 0x542e6f666e492e71?, 0x610?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962c82120, {0xbc51a70, 0x169962b082d8})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962c82120}, {0xbc51a70, 0x169962b082d8}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169962b082d8?, {0xbc51cd0?, 0x169962c82120?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169962b082d8, {0xbc51cd0, 0x169962c82120})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962c82120}, {0xbc51af0, 0x169962b082d8}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x2c6c655367202c73?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 1876
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 3159 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6d736c00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x16996266a120?, 0x169962675851?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x16996266a120, {0x169962675851, 0x7af, 0x7af})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169962213808, {0x169962675851?, 0x0?, 0xecd?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962c82ba0, {0xbc51a70, 0x169962213808})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962c82ba0}, {0xbc51a70, 0x169962213808}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169962213808?, {0xbc51cd0?, 0x169962c82ba0?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169962213808, {0xbc51cd0, 0x169962c82ba0})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962c82ba0}, {0xbc51af0, 0x169962213808}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x7365696c70706120?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 3158
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 3195 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6c511600, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x169961cfaba0?, 0x16996232e000?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x169961cfaba0, {0x16996232e000, 0x200, 0x200})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169962369198, {0x16996232e000?, 0x0?, 0x0?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169962910270, {0xbc51a70, 0x169962369198})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169962910270}, {0xbc51a70, 0x169962369198}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169962369198?, {0xbc51cd0?, 0x169962910270?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169962369198, {0xbc51cd0, 0x169962910270})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169962910270}, {0xbc51af0, 0x169962369198}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x7365696c70706120?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 2866
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 2970 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6d736a00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x169962453500?, 0x1699606af812?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x169962453500, {0x1699606af812, 0x3ee, 0x3ee})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169961f923e0, {0x1699606af812?, 0x0?, 0x12?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x1699624044e0, {0xbc51a70, 0x169961f923e0})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x1699624044e0}, {0xbc51a70, 0x169961f923e0}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169961f923e0?, {0xbc51cd0?, 0x1699624044e0?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169961f923e0, {0xbc51cd0, 0x1699624044e0})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x1699624044e0}, {0xbc51af0, 0x169961f923e0}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x7365696c70706120?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 2833
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+
+goroutine 1875 [syscall, 1 minutes]:
+syscall.Syscall6(0xf7, 0x3, 0x16, 0x1699623735a0, 0x4, 0x169960f80360, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x1699623735ce?, 0x1699623736f8?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x169962664940)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x427ce5?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x1699616e4d00)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x1699616e4d00)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x1699616e4d00)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runMergeProperty.func1({0x1699611044b0, 0x4b}, {0x169961af61b0?, 0x16996237dea0?}, {0x169960717d68?, 0x1c8?, 0x169961d6a770?})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:119 +0xbd
+github.com/reliant-labs/forge/internal/cli.runMergeProperty.func2({0x1699611044b0, 0x4b}, {0x169961af61b0, 0x22}, {0x169962373d68, 0x1, 0x1})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:124 +0xb1
+github.com/reliant-labs/forge/internal/cli.runMergeProperty(0x169961a5cd88, {0x169961af61b0, 0x22}, 0x169961281d10, {{0x5c45cf9?, 0x1699618a7f60?}, {0x0?, 0x0?}}, {{0x5c4c37b, 0x6}, ...})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:138 +0x512
+github.com/reliant-labs/forge/internal/cli.TestE2EMergeProperty.func2(0x169961a5cd88)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:67 +0x99
+testing.tRunner(0x169961a5cd88, 0x169961906d90)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 88
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 1877 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x2d, 0x16996240d5a0, 0x4, 0x169960c21320, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x16996240d5ce?, 0x16996240d6f8?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x169961ed1380)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x427ce5?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961b4b1e0)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961b4b1e0)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961b4b1e0)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runMergeProperty.func1({0x1699632fe240, 0x58}, {0x169961af61b0?, 0x169961f08b90?}, {0x16996240dd68?, 0x1c8?, 0x169961524b80?})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:119 +0xbd
+github.com/reliant-labs/forge/internal/cli.runMergeProperty.func2({0x1699632fe240, 0x58}, {0x169961af61b0, 0x22}, {0x16996240dd68, 0x1, 0x1})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:124 +0xb1
+github.com/reliant-labs/forge/internal/cli.runMergeProperty(0x169961a5d208, {0x169961af61b0, 0x22}, 0x169961281d10, {{0x5c45cf9?, 0x169960f0af60?}, {0x169962750000?, 0x0?}}, {{0x5c4c37b, 0x6}, ...})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:138 +0x512
+github.com/reliant-labs/forge/internal/cli.TestE2EMergeProperty.func2(0x169961a5d208)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/merge_property_e2e_test.go:67 +0x99
+testing.tRunner(0x169961a5d208, 0x169961907810)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 88
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2833 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x1c, 0x169960f18ac8, 0x4, 0x1699607d5170, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x169960f18af6?, 0x169960f18c20?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x169962443380)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x474e7d?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961518340)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961518340)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961518340)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runLintE2E(0x16996225fd48, {0x169961104910, 0x48}, {0x169961b070e0, 0x25}, {0x169961af61b0, 0x22}, {0x169962443300, 0x3, 0x4})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:811 +0x28c
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996225fd48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:110 +0x416
+testing.tRunner(0x16996225fd48, 0x169960c9d3b0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2866 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x17, 0x169961f18a48, 0x4, 0x169960f80120, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x169961f18a76?, 0x169961f18ba0?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x1699623b6640)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x474e7d?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x169961b4a4e0)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x169961b4a4e0)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x169961b4a4e0)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.runCmdKeep(0x169961be38c8, {0x1699614dfa90, 0x3d}, {0x5c3f0ed, 0x2}, {0x169961f18f18, 0x3, 0x3})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_e2e_test.go:502 +0x1bf
+github.com/reliant-labs/forge/internal/cli.runCmd(0x169961be38c8, {0x1699614dfa90, 0x3d}, {0x5c3f0ed, 0x2}, {0x169961f18f18, 0x3, 0x3})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_e2e_test.go:487 +0x78
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x169961be38c8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:93 +0x17f
+testing.tRunner(0x169961be38c8, 0x169960c9dc00)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2867 [select, 1 minutes]:
+github.com/reliant-labs/forge/internal/cli.runCmdTimeout(0x169961be3d48, {0x16996102aeb0, 0x4c}, 0x8bb2c97000, {0x169961af61b0, 0x22}, {0x16996273dad0, 0x3, 0x3})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_frontend_e2e_test.go:436 +0x226
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x169961be3d48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:96 +0x1dd
+testing.tRunner(0x169961be3d48, 0x169960b104d0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2916 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x1699621fe908)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x1699621fe908)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x1699621fe908, 0x1699623b52c0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2868 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x19, 0x16996189ea88, 0x4, 0x169960f80510, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x16996189eab6?, 0x16996189ebe0?, 0x5c6f4b?, 0x18?, 0xb856478?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x1699623b6840)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x8?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x1699616e4680)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x1699616e4680)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x1699616e4680)
+	/usr/local/go/src/os/exec/exec.go:1061 +0x8f
+github.com/reliant-labs/forge/internal/cli.assertScaffoldIsEslintCleanAsEmitted(0x16996148f8c8, {0x16996070c0c0, 0x5c})
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_lint_clean_e2e_test.go:828 +0xcf
+github.com/reliant-labs/forge/internal/cli.TestE2EScaffoldNounsLeaveLintGreen.func2(0x16996148f8c8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/scaffold_nouns_lint_clean_e2e_test.go:107 +0x3bf
+testing.tRunner(0x16996148f8c8, 0x169960b108c0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1570
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2926 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996148fd48)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x16996148fd48)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x16996148fd48, 0x1699623b5680)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 2927 [chan receive, 11 minutes]:
+testing.(*testState).waitParallel(0x1699614aeeb0)
+	/usr/local/go/src/testing/testing.go:2379 +0xaa
+testing.(*T).Parallel(0x16996153c6c8)
+	/usr/local/go/src/testing/testing.go:1960 +0x245
+github.com/reliant-labs/forge/internal/cli.TestE2EProjectNewDisableShapes.func2(0x16996153c6c8)
+	/home/workspace/.cache/main-gate/forge/src/internal/cli/disable_shapes_e2e_test.go:87 +0x5c
+testing.tRunner(0x16996153c6c8, 0x1699623b56e0)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 32
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 3199 [IO wait]:
+internal/poll.runtime_pollWait(0x7b9d6c510c00, 0x72)
+	/usr/local/go/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x169961d4b2c0?, 0x169961af881e?, 0x1)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/usr/local/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x169961d4b2c0, {0x169961af881e, 0x3e2, 0x3e2})
+	/usr/local/go/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/usr/local/go/src/os/file_posix.go:30
+os.(*File).Read(0x169961e62b58, {0x169961af881e?, 0x0?, 0x1e?})
+	/usr/local/go/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x169961d50660, {0xbc51a70, 0x169961e62b58})
+	/usr/local/go/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0xbc51cd0, 0x169961d50660}, {0xbc51a70, 0x169961e62b58}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:415 +0x151
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os.genericWriteTo(0x169961e62b58?, {0xbc51cd0?, 0x169961d50660?})
+	/usr/local/go/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x169961e62b58, {0xbc51cd0, 0x169961d50660})
+	/usr/local/go/src/os/file.go:273 +0x9c
+io.copyBuffer({0xbc51cd0, 0x169961d50660}, {0xbc51af0, 0x169961e62b58}, {0x0, 0x0, 0x0})
+	/usr/local/go/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/usr/local/go/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/usr/local/go/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x1699611ada40?)
+	/usr/local/go/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 2868
+	/usr/local/go/src/os/exec/exec.go:767 +0x92b
+FAIL	github.com/reliant-labs/forge/internal/cli	5401.227s
+FAIL
+forge test capture: lane e2e: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/caddad801a1f-1942903/lanes/forge-gate.PNJOeV/runs/e2e/e2e)
+

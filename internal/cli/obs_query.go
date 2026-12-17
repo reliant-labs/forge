@@ -93,7 +93,12 @@ sum(Requests); see obs traffic).
 --panel FILE is one dashboard panel as JSON (the panels[] element of a
 dashboards/*.json; kinds line, number, table, bar, heatmap, sql) flattened to a
 table. Panels over the hosted platform's own tables (issues, sessions, funnel)
-need the control plane.
+need the control plane. A delivery panel ({"id":"dora","kind":"delivery"})
+reads the control plane's release ledger, not telemetry: it prints the four
+DORA figures over the range (pass the dashboard's, --since 30d), one row per
+figure with its definition, exactly as obs dora does. A service selection does
+not narrow it, as on the dashboard. The other ledger kinds have their own verbs:
+promotions is obs changes, release_health is obs check.
 
 --sql returns the result rows as selected: every column, in SELECT order, for
 any column types. On a hosted env whose control plane predates that, a SELECT
@@ -161,11 +166,21 @@ func runObsQuery(ctx context.Context, d obsDeps, env string, o obsQueryOpts) err
 	if req.Params, err = parseParams(o.params); err != nil {
 		return fail(err)
 	}
+	if req.Panel != nil {
+		if err := refuseLedgerPanel(env, req.Panel.Kind); err != nil {
+			return fail(err)
+		}
+	}
 	b, _, err := o.open(ctx, d, env, "query")
 	if err != nil {
 		return fail(err)
 	}
-	res, err := b.Query(ctx, req)
+	var res obsbackend.QueryResult
+	if req.Panel != nil && dashspec.PanelKind(req.Panel.Kind) == dashspec.KindDelivery {
+		res, err = queryDeliveryPanel(ctx, d, b, env, n)
+	} else {
+		res, err = b.Query(ctx, req)
+	}
 	if mode == QueryModeRaw && !n.Explain {
 		sql := req.SQL
 		if req.Panel != nil {
@@ -331,4 +346,43 @@ func panelOf(p dashspec.Panel) obsquery.Panel {
 		})
 	}
 	return out
+}
+
+// ── delivery panels ─────────────────────────────────────────────────────
+
+// refuseLedgerPanel refuses the ledger panel kinds that have a verb of their
+// own instead of a table here: a promotions panel is the change feed, a
+// release_health panel the release verdict.
+func refuseLedgerPanel(env, kind string) error {
+	switch dashspec.PanelKind(kind) {
+	case dashspec.KindPromotions:
+		return obsbackend.Wrong("a promotions panel reads the release ledger, not telemetry: list them with obs changes").
+			With(obsbackend.Cmd("forge", "obs", "changes", env))
+	case dashspec.KindReleaseHealth:
+		return obsbackend.Wrong("a release_health panel is the release verdict, not a query: judge the release with obs check").
+			With(obsbackend.Cmd("forge", "obs", "check", env))
+	}
+	return nil
+}
+
+// queryDeliveryPanel runs a delivery panel: the env's DORA figures over n's
+// range, read as obs dora reads them (GetDoraMetrics, the panel's own read),
+// one row per figure.
+func queryDeliveryPanel(ctx context.Context, d obsDeps, b obsbackend.Backend, env string, n obsbackend.Narrow) (obsbackend.QueryResult, error) {
+	if n.Explain {
+		return obsbackend.QueryResult{Statements: []obsbackend.Statement{obsbackend.DoraPanelStatement}}, nil
+	}
+	cb, ok := b.(obsbackend.Cloud)
+	if !ok {
+		return obsbackend.QueryResult{}, obsbackend.Undetermined("a delivery panel reads the control plane's release ledger; env %s's releases are recorded on this machine", env).
+			With(obsbackend.Cmd("forge", "env", "releases", "list", env))
+	}
+	if n.Range.To.Sub(n.Range.From) > obsbackend.MaxDoraRange {
+		return obsbackend.QueryResult{}, obsbackend.Wrong("the range is longer than the 366 days the control plane measures at once")
+	}
+	res, err := cb.Dora(ctx, obsbackend.DoraRequest{Project: d.project(), Windows: []obsbackend.Range{n.Range}})
+	if err != nil {
+		return obsbackend.QueryResult{}, err
+	}
+	return obsbackend.DoraTable(res.Windows[0]), nil
 }

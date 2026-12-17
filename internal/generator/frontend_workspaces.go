@@ -431,23 +431,7 @@ func writeHooksPackage(projectDir string, layout FrontendWorkspaceLayout) error 
 	// tsc will fail here, which is the intended guardrail. "WebWorker"
 	// supplies AbortSignal (the generated hooks take one per call) and the
 	// other fetch-era globals Hermes has, without document or window.
-	tsconfig := `{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ES2022", "WebWorker"],
-    "jsx": "preserve",
-    "declaration": true,
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "isolatedModules": true
-  },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
-}
-`
+	tsconfig := workspaceHooksTSConfig
 	if err := writeIfMissing(filepath.Join(hooksDir, "tsconfig.json"), tsconfig); err != nil {
 		return err
 	}
@@ -457,126 +441,17 @@ func writeHooksPackage(projectDir string, layout FrontendWorkspaceLayout) error 
 	// DOM-free; the actual Transport (fetch-backed on web, custom-fetch
 	// on React Native) is constructed in the frontend's own connect.ts
 	// and handed to setApiTransport(transport) before any hook runs.
-	transportTS := `import { createClient, type Transport } from "@connectrpc/connect";
-import type { DescService } from "@bufbuild/protobuf";
-
-/**
- * Module-level transport. Each frontend constructs its own Transport
- * (browser fetch in Next.js, custom fetch in React Native) and registers
- * it once at startup via setApiTransport(). Hooks generated under
- * src/generated/ resolve their connect clients lazily against whichever
- * transport is registered when the hook fires.
- *
- * Keeping the transport in a module-level singleton (rather than a
- * React Context) lets the hooks package stay framework-agnostic — no
- * <Provider> wiring required from React Native, Next.js, Expo, etc.
- */
-let _transport: Transport | null = null;
-
-export function setApiTransport(t: Transport) {
-  _transport = t;
-}
-
-export function getApiTransport(): Transport {
-  if (!_transport) {
-    throw new Error(
-      "ApiTransport not initialized — call setApiTransport(transport) " +
-        "from your frontend's connect.ts before rendering hooks.",
-    );
-  }
-  return _transport;
-}
-
-// Resolve at RPC invocation, not client construction: service modules create
-// clients while the root barrel is still loading, before frontend bootstrap.
-// Swaps affect subsequent calls; already-started calls keep their transport.
-const forwardingTransport: Transport = {
-  unary: (...args) => getApiTransport().unary(...args),
-  stream: (...args) => getApiTransport().stream(...args),
-};
-
-/**
- * connectClient creates a typed Connect client that resolves the registered
- * Transport on each call. Mirrors the per-frontend connectClient() helper
- * so generated hooks can call ` + "`connectClient(UserService)`" + ` exactly
- * like they do in the non-workspace layout.
- */
-export function connectClient<S extends DescService>(service: S) {
-  return createClient(service, forwardingTransport);
-}
-`
+	transportTS := workspaceHooksTransportTS
 	if err := writeIfMissing(filepath.Join(hooksDir, "src", "transport.ts"), transportTS); err != nil {
 		return err
 	}
 
-	useAPIQuery := `import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
-
-import type { ConnectClientError } from "@reliantlabs/forge-web-runtime/interceptors";
-
-/**
- * useApiQuery wraps a Connect client promise-returning call in a
- * @tanstack/react-query useQuery. The hooks package is DOM-free so this
- * helper works in both Next.js and React Native.
- *
- * Generated per-service hooks live alongside this file under
- * src/generated/ — see ./generated/index.ts. Use this base wrapper for
- * one-off or composite operations that don't map to a generated hook.
- *
- * TError stays a parameter here — unlike the generated hooks, this wrapper
- * takes an ARBITRARY promise, so it cannot know the transport that produced
- * it. It DEFAULTS to ConnectClientError because the documented use is a
- * Connect client call, and that is the shape the transport's error-normalize
- * interceptor throws. React Query's ` + "`Error`" + ` hid reason/code/status/
- * retryable and left message prose as the only thing a call site could match.
- */
-export function useApiQuery<TData, TError = ConnectClientError>(
-  key: readonly unknown[],
-  fetcher: () => Promise<TData>,
-  options?: Omit<
-    UseQueryOptions<TData, TError, TData, readonly unknown[]>,
-    "queryKey" | "queryFn"
-  >,
-) {
-  return useQuery<TData, TError, TData, readonly unknown[]>({
-    queryKey: key,
-    queryFn: fetcher,
-    ...options,
-  });
-}
-`
+	useAPIQuery := workspaceHooksUseAPIQuery
 	if err := writeIfMissing(filepath.Join(hooksDir, "src", "use-api-query.ts"), useAPIQuery); err != nil {
 		return err
 	}
 
-	useAPIMutation := `import { useMutation, type UseMutationOptions } from "@tanstack/react-query";
-
-import type { ConnectClientError } from "@reliantlabs/forge-web-runtime/interceptors";
-
-/**
- * useApiMutation wraps a Connect client promise-returning call in a
- * @tanstack/react-query useMutation. The hooks package is DOM-free so
- * this helper works in both Next.js and React Native.
- *
- * TError stays a parameter here — unlike the generated hooks, this wrapper
- * takes an ARBITRARY promise, so it cannot know the transport that produced
- * it. It DEFAULTS to ConnectClientError because the documented use is a
- * Connect client call, and that is the shape the transport's error-normalize
- * interceptor throws. React Query's ` + "`Error`" + ` hid reason/code/status/
- * retryable and left message prose as the only thing a call site could match.
- */
-export function useApiMutation<TData, TVariables, TError = ConnectClientError>(
-  mutationFn: (variables: TVariables) => Promise<TData>,
-  options?: Omit<
-    UseMutationOptions<TData, TError, TVariables>,
-    "mutationFn"
-  >,
-) {
-  return useMutation<TData, TError, TVariables>({
-    mutationFn,
-    ...options,
-  });
-}
-`
+	useAPIMutation := workspaceHooksUseAPIMutation
 	if err := writeIfMissing(filepath.Join(hooksDir, "src", "use-api-mutation.ts"), useAPIMutation); err != nil {
 		return err
 	}
@@ -1035,4 +910,153 @@ func WriteUINativePackageFiles(projectDir string, layout FrontendWorkspaceLayout
 		return err
 	}
 	return nil
+}
+
+// The owned starter files of the shared hooks package (packages/hooks), kept as
+// constants so a codemod can name what a fresh scaffold writes
+// (WorkspaceHooksStarter) without a second copy of the text.
+
+const workspaceHooksTransportTS = `import { createClient, type Transport } from "@connectrpc/connect";
+import type { DescService } from "@bufbuild/protobuf";
+
+/**
+ * Module-level transport. Each frontend constructs its own Transport
+ * (browser fetch in Next.js, custom fetch in React Native) and registers
+ * it once at startup via setApiTransport(). Hooks generated under
+ * src/generated/ resolve their connect clients lazily against whichever
+ * transport is registered when the hook fires.
+ *
+ * Keeping the transport in a module-level singleton (rather than a
+ * React Context) lets the hooks package stay framework-agnostic — no
+ * <Provider> wiring required from React Native, Next.js, Expo, etc.
+ */
+let _transport: Transport | null = null;
+
+export function setApiTransport(t: Transport) {
+  _transport = t;
+}
+
+export function getApiTransport(): Transport {
+  if (!_transport) {
+    throw new Error(
+      "ApiTransport not initialized — call setApiTransport(transport) " +
+        "from your frontend's connect.ts before rendering hooks.",
+    );
+  }
+  return _transport;
+}
+
+// Resolve at RPC invocation, not client construction: service modules create
+// clients while the root barrel is still loading, before frontend bootstrap.
+// Swaps affect subsequent calls; already-started calls keep their transport.
+const forwardingTransport: Transport = {
+  unary: (...args) => getApiTransport().unary(...args),
+  stream: (...args) => getApiTransport().stream(...args),
+};
+
+/**
+ * connectClient creates a typed Connect client that resolves the registered
+ * Transport on each call. Mirrors the per-frontend connectClient() helper
+ * so generated hooks can call ` + "`connectClient(UserService)`" + ` exactly
+ * like they do in the non-workspace layout.
+ */
+export function connectClient<S extends DescService>(service: S) {
+  return createClient(service, forwardingTransport);
+}
+`
+
+const workspaceHooksTSConfig = `{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "WebWorker"],
+    "jsx": "preserve",
+    "declaration": true,
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}
+`
+
+const workspaceHooksUseAPIQuery = `import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
+
+import type { ConnectClientError } from "@reliantlabs/forge-web-runtime/interceptors";
+
+/**
+ * useApiQuery wraps a Connect client promise-returning call in a
+ * @tanstack/react-query useQuery. The hooks package is DOM-free so this
+ * helper works in both Next.js and React Native.
+ *
+ * Generated per-service hooks live alongside this file under
+ * src/generated/ — see ./generated/index.ts. Use this base wrapper for
+ * one-off or composite operations that don't map to a generated hook.
+ *
+ * TError stays a parameter here — unlike the generated hooks, this wrapper
+ * takes an ARBITRARY promise, so it cannot know the transport that produced
+ * it. It DEFAULTS to ConnectClientError because the documented use is a
+ * Connect client call, and that is the shape the transport's error-normalize
+ * interceptor throws. React Query's ` + "`Error`" + ` hid reason/code/status/
+ * retryable and left message prose as the only thing a call site could match.
+ */
+export function useApiQuery<TData, TError = ConnectClientError>(
+  key: readonly unknown[],
+  fetcher: () => Promise<TData>,
+  options?: Omit<
+    UseQueryOptions<TData, TError, TData, readonly unknown[]>,
+    "queryKey" | "queryFn"
+  >,
+) {
+  return useQuery<TData, TError, TData, readonly unknown[]>({
+    queryKey: key,
+    queryFn: fetcher,
+    ...options,
+  });
+}
+`
+
+const workspaceHooksUseAPIMutation = `import { useMutation, type UseMutationOptions } from "@tanstack/react-query";
+
+import type { ConnectClientError } from "@reliantlabs/forge-web-runtime/interceptors";
+
+/**
+ * useApiMutation wraps a Connect client promise-returning call in a
+ * @tanstack/react-query useMutation. The hooks package is DOM-free so
+ * this helper works in both Next.js and React Native.
+ *
+ * TError stays a parameter here — unlike the generated hooks, this wrapper
+ * takes an ARBITRARY promise, so it cannot know the transport that produced
+ * it. It DEFAULTS to ConnectClientError because the documented use is a
+ * Connect client call, and that is the shape the transport's error-normalize
+ * interceptor throws. React Query's ` + "`Error`" + ` hid reason/code/status/
+ * retryable and left message prose as the only thing a call site could match.
+ */
+export function useApiMutation<TData, TVariables, TError = ConnectClientError>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+  options?: Omit<
+    UseMutationOptions<TData, TError, TVariables>,
+    "mutationFn"
+  >,
+) {
+  return useMutation<TData, TError, TVariables>({
+    mutationFn,
+    ...options,
+  });
+}
+`
+
+// WorkspaceHooksStarter is the text `forge generate` writes, if missing, for
+// each packages/hooks file that carries scaffold-once source, keyed by its path
+// below packages/hooks.
+func WorkspaceHooksStarter() map[string]string {
+	return map[string]string{
+		"src/transport.ts":        workspaceHooksTransportTS,
+		"src/use-api-query.ts":    workspaceHooksUseAPIQuery,
+		"src/use-api-mutation.ts": workspaceHooksUseAPIMutation,
+		"tsconfig.json":           workspaceHooksTSConfig,
+	}
 }

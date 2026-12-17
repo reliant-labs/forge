@@ -5,7 +5,8 @@ package serverkit
 // Every request a Connect handler answers passes through the same ordered
 // stack: a trace span, panic recovery, a request id, logging, metrics, the
 // RPC's deadline and slow-call watchdog, authentication, audit, rate limiting,
-// the activity stream, the stream drain and protovalidate.
+// the release handshake, the activity stream, the stream drain and
+// protovalidate.
 // The order is a decision, and it used to be re-derived inline in every
 // project's serve.go. NewChain is that stack as a library: every slot has a
 // working default except Auth, which a caller must name, so a chain that
@@ -142,6 +143,10 @@ const (
 	// NoValidate skips protovalidate: requests reach the handler with their
 	// buf.validate rules unchecked.
 	NoValidate Omit = "validate"
+	// NoRelease drops the release handshake: responses no longer name the
+	// service's release, callers' releases are not recorded, and a declared
+	// client release floor is not enforced.
+	NoRelease Omit = "release"
 )
 
 // OmittedSlot names the slot o drops. It is how observe.Chain, which cannot
@@ -243,7 +248,18 @@ type ChainDeps struct {
 	// marks user errors Error too.
 	ServerSpan []observe.ServerSpanOption
 
-	// Extras are the project's own interceptors, run after RateLimit and
+	// Release is the release handshake (release.go): it stamps the
+	// service's release on every response, records the caller's on the
+	// server span and the forge.rpc.release_skew counter, and refuses a
+	// caller older than the declared floor client_outdated. It runs after
+	// RateLimit and before Extras. nil is
+	// ReleaseInterceptor(ReleaseConfigFromEnv()) on Meter and Logger — the
+	// FORGE_RELEASE* variables the workload render injects; a process with
+	// none of them set stamps nothing and enforces nothing. NoRelease drops
+	// it.
+	Release connect.Interceptor
+
+	// Extras are the project's own interceptors, run after Release and
 	// before Activity, the stream drain and protovalidate.
 	Extras []connect.Interceptor
 
@@ -290,8 +306,8 @@ type Chain struct {
 }
 
 // NewChain builds the chain, outermost first: optional Outer → trace → recovery → request-id →
-// logging → tracing → metrics → deadline → auth → audit → rate-limit → extras
-// → activity → stream-drain → protovalidate → svcerr (the handler's errors
+// logging → tracing → metrics → deadline → auth → audit → rate-limit → release
+// → extras → activity → stream-drain → protovalidate → svcerr (the handler's errors
 // become their Connect codes). Every slot but Auth is defaulted;
 // see ChainDeps for each default and how to drop it. It fails when Auth is
 // missing or names no audience, when an Omit is given for the wrong slot, and
@@ -339,8 +355,19 @@ func NewChain(deps ChainDeps) (*Chain, error) {
 	if err != nil {
 		return nil, err
 	}
+	release, err := chainSlot(deps.Release, NoRelease, func() (connect.Interceptor, error) {
+		cfg := ReleaseConfigFromEnv()
+		cfg.Meter, cfg.Logger = deps.Meter, logger
+		return ReleaseInterceptor(cfg), nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
-	extras := make([]connect.Interceptor, 0, len(deps.Extras)+3)
+	extras := make([]connect.Interceptor, 0, len(deps.Extras)+4)
+	if release != nil {
+		extras = append(extras, release)
+	}
 	extras = append(extras, deps.Extras...)
 	if activityIC != nil {
 		extras = append(extras, activityIC)
@@ -411,6 +438,7 @@ func validateChainDeps(deps ChainDeps) error {
 		{"Activity", deps.Activity, NoActivity},
 		{"StreamDrain", deps.StreamDrain, NoStreamDrain},
 		{"Validate", deps.Validate, NoValidate},
+		{"Release", deps.Release, NoRelease},
 		{"RateLimit", deps.RateLimit, ""},
 	} {
 		if o, ok := s.value.(Omit); ok && o != s.omit {
@@ -502,6 +530,8 @@ func omitName(o Omit) string {
 		return "NoStreamDrain"
 	case NoValidate:
 		return "NoValidate"
+	case NoRelease:
+		return "NoRelease"
 	}
 	return string(o)
 }

@@ -190,6 +190,25 @@
       "since": "v1.10.0"
     },
     {
+      "name": "forge.rpc.release_skew",
+      "type": "counter",
+      "unit": "{call}",
+      "description": "RPC calls by how the release the caller loaded compares with the server's own (serverkit.ReleaseInterceptor): same, skewed (another release — a tab opened before a deploy, or a newer frontend reaching a pod the rollout has not replaced yet), outdated (older than the service's declared floor, refused client_outdated) or unknown (the caller or the server names no release).",
+      "attributes": [
+        {
+          "key": "forge.release.skew",
+          "values": [
+            "same",
+            "skewed",
+            "outdated",
+            "unknown"
+          ]
+        }
+      ],
+      "stability": "experimental",
+      "since": "v1.37.0"
+    },
+    {
       "name": "forge.server.drain.duration",
       "type": "histogram",
       "unit": "s",

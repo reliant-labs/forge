@@ -11,6 +11,9 @@ const (
 	drainSince = "v0.1.46"
 	// resourceSince is the release pkg/resmetrics first reported in.
 	resourceSince = "v1.10.0"
+	// releaseSkewSince is the release serverkit's release handshake first
+	// counted skewed requests in.
+	releaseSkewSince = "v1.37.0"
 )
 
 const rejectedName = "forge.metrics.rejected_attributes"
@@ -65,6 +68,8 @@ func builtinSpecs() []Spec {
 		{Name: "go.sql.connections_closed_max_lifetime", Type: Counter, Unit: "{connection}", Description: "Connections closed because of SetConnMaxLifetime.", Attributes: []Attribute{attr("db.system")}, Stability: Stable, Since: legacySince},
 
 		{Name: "forge.server.drain.duration", Type: Histogram, Unit: "s", Description: "How long each phase of a graceful shutdown took: the pre-stop pause, the listener drain (unary requests and long-lived streams), stopping workers and operators, the caller's teardown, each node a lifecyclekit supervisor stops (node), and the whole shutdown (total).", Attributes: []Attribute{attr("phase", "pre_stop", "listener", "workers", "operators", "teardown", "node", "total")}, Stability: Experimental, Since: drainSince},
+
+		{Name: "forge.rpc.release_skew", Type: Counter, Unit: "{call}", Description: "RPC calls by how the release the caller loaded compares with the server's own (serverkit.ReleaseInterceptor): same, skewed (another release — a tab opened before a deploy, or a newer frontend reaching a pod the rollout has not replaced yet), outdated (older than the service's declared floor, refused client_outdated) or unknown (the caller or the server names no release).", Attributes: []Attribute{attr("forge.release.skew", "same", "skewed", "outdated", "unknown")}, Stability: Experimental, Since: releaseSkewSince},
 
 		{Name: rejectedName, Type: Counter, Unit: "{attribute}", Description: "Measurements whose attribute was not in the metric's declaration, corrected before export. A rising value means code records an attribute the schema does not list.", Attributes: []Attribute{attr("metric"), attr("reason", RejectUndeclaredKey, RejectUndeclaredValue)}, Stability: Experimental, Since: builtinSince},
 	}, resourceSpecs()...)

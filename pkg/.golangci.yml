@@ -163,6 +163,15 @@ linters:
         linters:
           - forbidigo
 
+      # serverkit/releaseenv.go reads FORGE_RELEASE* — the release a deploy
+      # ships and the workload's declared client floor, which forge's workload
+      # render injects into every process (kcl/render.k _release_env), the
+      # same deploy-time contract as the OTEL_* variables above. Scoped to
+      # that one file: ReleaseInterceptor itself takes a ReleaseConfig.
+      - path: ^serverkit/releaseenv\.go$
+        linters:
+          - forbidigo
+
       # credentials/env.go reads FORGE_HOME and XDG_CONFIG_HOME — where the
       # shared credentials file lives, a contract between every CLI that
       # shares it (forge's own variable and the OS convention), not an app's

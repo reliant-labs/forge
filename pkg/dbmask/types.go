@@ -50,8 +50,14 @@ type ColumnRef struct {
 // Types has its type derived from its schemadef declared type, which cannot
 // tell an enum from other user types; Inspect fills Types from the catalog.
 type Schema struct {
-	Tables []schemadef.Table
-	Types  map[ColumnRef]ColumnType
+	Tables     []schemadef.Table
+	Types      map[ColumnRef]ColumnType
+	partitions []partition
+}
+
+type partition struct {
+	table schemadef.Table
+	root  tableKey
 }
 
 // Inspect reads the schema of the database q is connected to: every user
@@ -65,19 +71,30 @@ func Inspect(ctx context.Context, q schemadef.Queryer) (Schema, error) {
 	// Read partition roots through their descendants, never each partition a
 	// second time. Policies and masking are resolved on the logical root.
 	parts, err := q.QueryContext(ctx, `
-		SELECT n.nspname, c.relname FROM pg_class c
-		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relispartition`)
+		WITH RECURSIVE ancestry AS (
+		    SELECT inhrelid AS leaf, inhparent AS parent FROM pg_inherits
+		    UNION ALL
+		    SELECT a.leaf, i.inhparent FROM ancestry a
+		    JOIN pg_inherits i ON i.inhrelid = a.parent
+		)
+		SELECT n.nspname, c.relname, rn.nspname, r.relname
+		FROM ancestry a
+		JOIN pg_class c ON c.oid = a.leaf
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_class r ON r.oid = a.parent
+		JOIN pg_namespace rn ON rn.oid = r.relnamespace
+		WHERE c.relispartition AND NOT r.relispartition`)
 	if err != nil {
 		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
 	}
-	partitions := map[tableKey]bool{}
+	partitions := map[tableKey]tableKey{}
 	for parts.Next() {
-		var k tableKey
-		if err := parts.Scan(&k.schema, &k.name); err != nil {
+		var k, root tableKey
+		if err := parts.Scan(&k.schema, &k.name, &root.schema, &root.name); err != nil {
 			_ = parts.Close()
 			return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
 		}
-		partitions[k] = true
+		partitions[k] = root
 	}
 	partErr := parts.Err()
 	_ = parts.Close()
@@ -85,8 +102,11 @@ func Inspect(ctx context.Context, q schemadef.Queryer) (Schema, error) {
 		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", partErr)
 	}
 	roots := make([]schemadef.Table, 0, len(tables))
+	var descendants []partition
 	for _, t := range tables {
-		if !partitions[tableKey{t.Schema, t.Name}] {
+		if root, ok := partitions[tableKey{t.Schema, t.Name}]; ok {
+			descendants = append(descendants, partition{table: t, root: root})
+		} else {
 			roots = append(roots, t)
 		}
 	}
@@ -125,7 +145,7 @@ func Inspect(ctx context.Context, q schemadef.Queryer) (Schema, error) {
 	if err := rows.Err(); err != nil {
 		return Schema{}, fmt.Errorf("dbmask: read column types: %w", err)
 	}
-	return Schema{Tables: tables, Types: types}, nil
+	return Schema{Tables: tables, Types: types, partitions: descendants}, nil
 }
 
 // classifyCatalogType maps a base type's pg_type name, category and kind to

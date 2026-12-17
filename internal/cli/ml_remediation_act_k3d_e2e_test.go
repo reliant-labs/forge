@@ -34,7 +34,12 @@ import (
 //     policy digest it cordons and replaces, reports applied, and the run
 //     restarts again.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2EMLRemediationExecutorActChaos ./internal/cli/
+// It is the one k3d ML e2e main's gate still runs: in December 2026 it caught
+// a real product race (markJobSet dropping a resume, control-plane#4985),
+// where its siblings' reds were cluster start-up on a loaded gate host, so
+// they run nightly as TestE2ENightly*.
+//
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2EMLRemediationExecutorActChaos ./internal/cli/
 func TestE2EMLRemediationExecutorActChaos(t *testing.T) {
 	c := newMLRCluster(t, "fmla", 2)
 	cp := startMLRStubCP(t)

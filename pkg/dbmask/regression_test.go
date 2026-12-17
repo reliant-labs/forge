@@ -36,6 +36,54 @@ func TestReferenceMaskingCompatibility(t *testing.T) {
 	}
 }
 
+func TestReferenceMaskingChainConverges(t *testing.T) {
+	for _, override := range []bool{false, true} {
+		s := Schema{}
+		for i, name := range []string{"a_refs", "b_keys", "z_keys"} {
+			table := schemadef.Table{Schema: "public", Name: name, PKCols: []string{"key"}, Columns: []schemadef.Column{col("key", "TEXT", pk)}}
+			if i != 1 {
+				table.Columns[0].Comment = "forge:pii=name"
+			}
+			if i < 2 {
+				parent := []string{"b_keys", "z_keys"}[i]
+				table.ForeignKeys = []schemadef.ForeignKey{{Name: name + "_fk", Column: "key", RefTable: parent, RefColumn: "key"}}
+			}
+			s.Tables = append(s.Tables, table)
+		}
+		policy := Policy{}
+		if override {
+			policy.Tables = map[string]TablePolicy{"a_refs": {Columns: map[string]Strategy{"key": StrategyName}}}
+		}
+		plan := mustPlan(t, s, policy)
+		for _, table := range s.Tables {
+			c := planned(t, plan, table.Name, "key")
+			if c.Strategy != StrategyName || !c.Unique {
+				t.Fatalf("chain did not converge: %+v", c)
+			}
+		}
+	}
+}
+
+func TestPartitionMarkerCompatibility(t *testing.T) {
+	for _, marker := range []string{"forge:secret", "forge:pii=phone"} {
+		for _, strategy := range []Strategy{StrategyKeep, StrategyHash, StrategyNull} {
+			s := Schema{
+				Tables:     []schemadef.Table{{Schema: "public", Name: "root", Columns: []schemadef.Column{col("value", "BIGINT", notNull)}}},
+				partitions: []partition{{root: tableKey{"public", "root"}, table: schemadef.Table{Schema: "public", Name: "leaf", Columns: []schemadef.Column{col("value", "BIGINT", notNull, comment(marker))}}}},
+			}
+			policy := Policy{Tables: map[string]TablePolicy{"root": {Columns: map[string]Strategy{"value": strategy}}}}
+			_, err := NewPlan(s, policy)
+			if strategy == StrategyHash {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil {
+				t.Fatalf("accepted %s under %s root", marker, strategy)
+			}
+		}
+	}
+}
+
 func TestDeclaredIntegerMasking(t *testing.T) {
 	m, err := NewMasker([]byte("0123456789abcdef"))
 	if err != nil {

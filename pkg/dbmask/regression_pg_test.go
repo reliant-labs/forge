@@ -30,6 +30,49 @@ func TestPlan_RejectsDifferentReferenceCaps(t *testing.T) {
 	}
 }
 
+func TestPlan_PartitionPrivateMarkers(t *testing.T) {
+	requireRealPG(t)
+	p := newPair(t)
+	ctx := context.Background()
+	if _, err := p.source.Exec(ctx, `
+		CREATE TABLE private_events (id int, phone bigint, token text NOT NULL) PARTITION BY RANGE (id);
+		CREATE TABLE private_events_mid PARTITION OF private_events FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id);
+		CREATE TABLE private_events_leaf PARTITION OF private_events_mid FOR VALUES FROM (0) TO (10);
+		INSERT INTO private_events VALUES (1, 15551234567, 'CANARY-secret');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ table, column, marker string }{
+		{"private_events_leaf", "phone", "forge:pii=phone"},
+		{"private_events_leaf", "token", "forge:secret"},
+		{"private_events_mid", "phone", "forge:pii=phone"},
+	} {
+		t.Run(tc.table+"_"+tc.column, func(t *testing.T) {
+			if _, err := p.source.Exec(ctx, "COMMENT ON COLUMN "+tc.table+"."+tc.column+" IS '"+tc.marker+"'"); err != nil {
+				t.Fatal(err)
+			}
+			schema, err := Inspect(ctx, p.sourceDB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy := Policy{Tables: map[string]TablePolicy{"private_events": {Columns: map[string]Strategy{tc.column: StrategyKeep}}}}
+			if _, err := NewPlan(schema, policy); err == nil || !strings.Contains(err.Error(), "private classification incompatible with root") {
+				t.Fatalf("accepted private partition under kept root: %v", err)
+			}
+			if tc.column == "phone" {
+				if _, err := NewPlan(schema, Policy{}); err == nil {
+					t.Fatal("accepted leaf PII under implicitly kept bigint root")
+				}
+			}
+			policy.Tables["private_events"].Columns[tc.column] = StrategyHash
+			mustPlan(t, schema, policy)
+			if _, err := p.source.Exec(ctx, "COMMENT ON COLUMN "+tc.table+"."+tc.column+" IS NULL"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestCopy_MaskingRegressions(t *testing.T) {
 	requireRealPG(t)
 	ctx := context.Background()

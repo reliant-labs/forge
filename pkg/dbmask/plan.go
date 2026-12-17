@@ -177,6 +177,7 @@ func NewPlan(schema Schema, policy Policy) (*Plan, error) {
 	}
 	p.collectForeignKeys()
 	p.propagateReferences()
+	p.checkPartitions()
 	p.checkColumns()
 	p.subset()
 	if len(p.problems) > 0 {
@@ -408,60 +409,71 @@ func (p *planner) collectForeignKeys() {
 // references, so a masked key stays joined to its references. A reference
 // into a table that keeps no rows is nulled instead.
 func (p *planner) propagateReferences() {
+	// Refusals are meaningful only once every parent strategy has settled.
 	for pass := 0; pass <= len(p.order)+1; pass++ {
-		changed := false
-		for _, g := range p.fks {
-			child, parent := p.tables[g.child], p.tables[g.parent]
-			if child.Rows == RowsNone {
-				continue
-			}
-			for i, colName := range g.cols {
-				cc := columnPtr(child, colName)
-				pc := columnPtr(parent, g.parentCols[i])
-				if cc == nil || pc == nil {
-					continue
-				}
-				want := pc.Strategy
-				if parent.Rows == RowsNone {
-					want = StrategyNull
-					if cc.NotNull {
-						p.problem("%s keeps no rows, but %s.%s references it and is NOT NULL — give %s rows = none too, or keep %s's rows",
-							parent.Name, child.Name, colName, child.Name, parent.Name)
-						continue
-					}
-				}
-				if want == StrategyKeep && cc.Strategy != StrategyKeep {
-					p.problem("%s.%s requires masking but references kept key %s.%s — classify both ends compatibly; private values must not be copied", child.Name, colName, parent.Name, pc.Name)
-					continue
-				}
-				if want != StrategyKeep && want != StrategyNull {
-					if cc.Type != pc.Type || cc.MaxChars != pc.MaxChars {
-						p.problem("%s.%s and referenced %s.%s have incompatible masking types or character caps — use identical types and caps", child.Name, colName, parent.Name, pc.Name)
-						continue
-					}
-					// Formatting must be shared even when only one end is unique.
-					if cc.Unique != pc.Unique {
-						cc.Unique, pc.Unique = true, true
-						changed = true
-					}
-				}
-				if cc.Strategy == want {
-					continue
-				}
-				if cc.ClassifiedBy == ByPolicy {
-					p.problem("masking policy writes %s.%s with %s, but it references %s.%s, written with %s — a reference must be written as the column it references; drop the override",
-						child.Name, colName, cc.Strategy, parent.Name, g.parentCols[i], want)
-					continue
-				}
-				cc.Strategy, cc.ClassifiedBy = want, ByForeignKey
-				changed = true
-			}
-		}
-		if !changed {
+		if !p.propagateReferencePass(false) {
+			p.propagateReferencePass(true)
 			return
 		}
 	}
 	p.problem("foreign keys form a cycle whose columns are classified differently — classify them alike")
+}
+
+func (p *planner) propagateReferencePass(validate bool) bool {
+	problem := func(format string, args ...any) {
+		if validate {
+			p.problem(format, args...)
+		}
+	}
+	changed := false
+	for _, g := range p.fks {
+		child, parent := p.tables[g.child], p.tables[g.parent]
+		if child.Rows == RowsNone {
+			continue
+		}
+		for i, colName := range g.cols {
+			cc := columnPtr(child, colName)
+			pc := columnPtr(parent, g.parentCols[i])
+			if cc == nil || pc == nil {
+				continue
+			}
+			want := pc.Strategy
+			if parent.Rows == RowsNone {
+				want = StrategyNull
+				if cc.NotNull {
+					problem("%s keeps no rows, but %s.%s references it and is NOT NULL — give %s rows = none too, or keep %s's rows",
+						parent.Name, child.Name, colName, child.Name, parent.Name)
+					continue
+				}
+			}
+			if want == StrategyKeep && cc.Strategy != StrategyKeep {
+				problem("%s.%s requires masking but references kept key %s.%s — classify both ends compatibly; private values must not be copied", child.Name, colName, parent.Name, pc.Name)
+				continue
+			}
+			if want != StrategyKeep && want != StrategyNull {
+				if cc.Type != pc.Type || cc.MaxChars != pc.MaxChars {
+					problem("%s.%s and referenced %s.%s have incompatible masking types or character caps — use identical types and caps", child.Name, colName, parent.Name, pc.Name)
+					continue
+				}
+				// Formatting must be shared even when only one end is unique.
+				if cc.Unique != pc.Unique {
+					cc.Unique, pc.Unique = true, true
+					changed = true
+				}
+			}
+			if cc.Strategy == want {
+				continue
+			}
+			if cc.ClassifiedBy == ByPolicy {
+				problem("masking policy writes %s.%s with %s, but it references %s.%s, written with %s — a reference must be written as the column it references; drop the override",
+					child.Name, colName, cc.Strategy, parent.Name, g.parentCols[i], want)
+				continue
+			}
+			cc.Strategy, cc.ClassifiedBy = want, ByForeignKey
+			changed = true
+		}
+	}
+	return changed
 }
 
 func columnPtr(t *TablePlan, name string) *ColumnPlan {
@@ -471,6 +483,34 @@ func columnPtr(t *TablePlan, name string) *ColumnPlan {
 		}
 	}
 	return nil
+}
+
+// checkPartitions checks private markers that are not inherited by the root.
+// A descendant is read through the root, so its own policy cannot mask it.
+func (p *planner) checkPartitions() {
+	for _, part := range p.schema.partitions {
+		root := p.tables[part.root]
+		if root != nil && root.Rows == RowsNone {
+			continue
+		}
+		for _, c := range part.table.Columns {
+			if !c.DeclaresSecret() && !c.DeclaresPII() {
+				continue
+			}
+			var resolved *ColumnPlan
+			if root != nil {
+				resolved = columnPtr(root, c.Name)
+			}
+			if resolved != nil {
+				leaf := *resolved
+				p.classify(part.table, c, &leaf, nil, false, false)
+				if resolved.Strategy != StrategyKeep && (resolved.Strategy == StrategyNull || resolved.Strategy == leaf.Strategy) {
+					continue
+				}
+			}
+			p.problem("partition %s.%s.%s has a private classification incompatible with root %s.%s — mask the root column compatibly", part.table.Schema, part.table.Name, c.Name, part.root.schema, part.root.name)
+		}
+	}
 }
 
 // checkColumns refuses what no copy could write: NULL into a NOT NULL

@@ -1034,7 +1034,7 @@ func workloadIdent(name string) string {
 
 // detectApp reads root and fills an AppSpec, or says why it cannot.
 func detectApp(root, project string, claimable bool) (*appDetection, error) {
-	d := &appDetection{spec: generator.AppSpec{ProjectName: project, Claimable: claimable}}
+	d := &appDetection{spec: generator.AppSpec{ProjectName: project, ModulePath: goModulePath(root), Claimable: claimable}}
 	composeName := findComposeFile(root)
 	var compose *composeFile
 	if composeName != "" {

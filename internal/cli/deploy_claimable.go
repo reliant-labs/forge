@@ -360,6 +360,12 @@ func dispatchClaimableDeploy(ctx context.Context, envName string, f deployCmdFla
 		stage = ""
 		project := hostedProjectName()
 		if project == "" {
+			// A forge.yaml that names the project but does not load (an
+			// adopted Go app without module_path) reads as no name at all:
+			// say what is wrong with it, not "set name".
+			if _, err := loadProjectConfig(); err != nil {
+				return fmt.Errorf("--claimable needs the project's name from forge.yaml, which does not load: %w", err)
+			}
 			return fmt.Errorf("--claimable needs the project's name: set `name` in forge.yaml, then: %s env deploy %s --claimable", Name(), envName)
 		}
 		// Before any proof of work, any account and any build: can the

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/testkit"
@@ -849,5 +850,27 @@ func TestDetectApp_CredentialDevCommandsAreRefused(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A Go app adopted for its Dockerfile (usememos/memos, gotify/server) has a
+// go.mod, so forge.yaml must name its module: without module_path no forge
+// command loaded the config, and `env deploy --claimable` said "set `name`"
+// of a forge.yaml that had one (2026-12-15, 2026-12-17).
+func TestNewApp_GoModuleAppNamesItsModule(t *testing.T) {
+	root := writeAppTree(t, map[string]string{
+		"go.mod":     "module github.com/acme/notes\n\ngo 1.24\n",
+		"main.go":    "package main\n\nfunc main() {}\n",
+		"Dockerfile": "FROM golang:1.24 AS build\nWORKDIR /src\nCOPY . .\nRUN go build -o /app .\nFROM alpine\nCOPY --from=build /app /app\nEXPOSE 8080\nCMD [\"/app\"]\n",
+	})
+	if err := adoptApp(t, root, "notes", true, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadProjectDir(root)
+	if err != nil {
+		t.Fatalf("the adopted forge.yaml does not load: %v", err)
+	}
+	if cfg.Name != "notes" || cfg.ModulePath != "github.com/acme/notes" {
+		t.Errorf("name %q, module_path %q; want notes and the go.mod's module", cfg.Name, cfg.ModulePath)
 	}
 }

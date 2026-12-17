@@ -44,7 +44,7 @@ func TestCallerOf_SkipsTheDatabaseStackAndGeneratedCode(t *testing.T) {
 	r := New(t.TempDir())
 	dbStack := []runtime.Frame{
 		{Function: "runtime.Callers", File: "/go/src/runtime/extern.go"},
-		{Function: "github.com/reliant-labs/forge/pkg/querycapture.(*Recorder).Record", File: "/f/pkg/querycapture/recorder.go"},
+		{Function: "github.com/reliant-labs/forge/internal/querycapture.(*Recorder).Record", File: "/f/internal/querycapture/recorder.go"},
 		{Function: "github.com/reliant-labs/forge/pkg/orm.(*bindConn).QueryContext", File: "/f/pkg/orm/bind_conn.go"},
 		{Function: "github.com/uptrace/bun.(*SelectQuery).Scan", File: "/m/bun/query_select.go"},
 		{Function: "github.com/uptrace/bun/dialect/pgdialect.x", File: "/m/bun/dialect/pgdialect/x.go"},

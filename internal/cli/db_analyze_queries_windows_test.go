@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/querycapture"
 )
 
 func TestFrameResolverExpandsWindowsShortPathAboveDeletedDirectories(t *testing.T) {

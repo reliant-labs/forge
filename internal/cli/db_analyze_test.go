@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/pkg/migratekit/compat"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -57,7 +57,7 @@ func analyzeTarget(t *testing.T, setup ...dbanalyze.MigrationFile) string {
 
 func unmarkedAnalyzeTarget(t *testing.T, setup ...dbanalyze.MigrationFile) string {
 	t.Helper()
-	testkit.Slow(t, "boots postgres (pkg/dbanalyze's own tests cover the mechanism under -short)")
+	testkit.Slow(t, "boots postgres (internal/dbanalyze's own tests cover the mechanism under -short)")
 	dsn, cleanup, err := dbanalyze.PrepareScratch(context.Background(), setup)
 	if err != nil {
 		t.Fatalf("target: %v", err)

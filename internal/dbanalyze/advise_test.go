@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 )
 
 // adviseSchema is a schema with one of each thing the advisor rules tell

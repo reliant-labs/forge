@@ -103,8 +103,7 @@ stays real at every tier.
   pgx pool) built while it is set write each distinct statement shape, once
   per caller, to `<pid>-<random>.jsonl` in that directory: the SQL as sent
   (bound values as `$n`, normalized), its fingerprint, and the file:line and
-  test that ran it (`forge/pkg/querycapture`; `querycapture.Read` merges a
-  directory). Unset, nothing is installed. SQL run on a bare `*sql.DB` is not
+  test that ran it. Unset, nothing is installed. SQL run on a bare `*sql.DB` is not
   captured, and a query no test runs is never captured, so never analyzed.
   `forge db analyze queries --capture /tmp/qc` then plans the shapes whose
   callers changed and reports filters, joins and sorts no index serves

@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 )
 
 // source is a target with a serial, so a migration's INSERT advances a

@@ -3,7 +3,7 @@
 // `forge db analyze` — what a migration measurably does on a real postgres:
 // which locks it takes, whether it rewrites a table, whether a constraint
 // validation scans one, how long it runs. The mechanism (the rolled-back
-// session, the measurement, the rules, the document) is forge/pkg/dbanalyze;
+// session, the measurement, the rules, the document) is forge/internal/dbanalyze;
 // this file decides WHICH migrations, on WHICH database, and grades the
 // findings like `forge lint`'s. Design: docs/proposals/db-analyze.md.
 //
@@ -30,11 +30,11 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cli/lint"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/internal/migrationgit"
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/querycapture"
 	"github.com/reliant-labs/forge/pkg/migratekit/compat"
 	"github.com/reliant-labs/forge/pkg/pgtest"
-	"github.com/reliant-labs/forge/pkg/querycapture"
 	"github.com/reliant-labs/forge/pkg/redact"
 )
 

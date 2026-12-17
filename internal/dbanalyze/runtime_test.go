@@ -15,7 +15,7 @@ import (
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/pkg/pgtest"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )

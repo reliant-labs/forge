@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 )
 
 // A Source reads the target's own version, statistics and migration state

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/querycapture"
 )
 
 // recordFromHere is one call site: every call records from the same line.
@@ -49,7 +49,7 @@ func TestRecorder_DedupsPerShapeAndCaller(t *testing.T) {
 			t.Fatalf("shape %s: want 1 caller, got %+v", s.SQL, s.Callers)
 		}
 		cs := s.Callers[0]
-		if cs.Caller.File != "pkg/querycapture/recorder_test.go" || cs.Caller.Module != "github.com/reliant-labs/forge" {
+		if cs.Caller.File != "internal/querycapture/recorder_test.go" || cs.Caller.Module != "github.com/reliant-labs/forge" {
 			t.Errorf("caller %+v: want the module-relative test file", cs.Caller)
 		}
 		if cs.Caller.Line == 0 || (cs.Caller.AbsFile != "" && !filepath.IsAbs(cs.Caller.AbsFile)) {

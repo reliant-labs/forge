@@ -300,7 +300,7 @@ var databaseStack = []string{
 	"testing",
 	"github.com/reliant-labs/forge/pkg/orm",
 	"github.com/reliant-labs/forge/pkg/crud",
-	"github.com/reliant-labs/forge/pkg/querycapture",
+	"github.com/reliant-labs/forge/internal/querycapture",
 	"github.com/reliant-labs/forge/pkg/observe/dbtrace",
 }
 

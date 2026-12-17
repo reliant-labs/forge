@@ -131,18 +131,6 @@ linters:
         linters:
           - forbidigo
 
-      # FORGE_QUERY_CAPTURE_DIR switches on query-shape capture for
-      # `forge db analyze` (docs/proposals/db-analyze.md, Phase 2). Its
-      # consumer is a test run: `FORGE_QUERY_CAPTURE_DIR=… task test` fans out
-      # to one binary per package, every one of which builds its own ORM
-      # clients, and the environment is the only channel that reaches all of
-      # them — the same reason pgtest reads FORGE_TEST_POSTGRES_URL. It never
-      # changes what a query does, only whether its shape is written down.
-      # Scoped to the one reader, FromEnv.
-      - path: ^querycapture/recorder\.go$
-        linters:
-          - forbidigo
-
       # release.CaptureProvenance runs `git` against the caller's checkout,
       # and a child git needs the ambient environment to run at all (PATH,
       # HOME for its config, GIT_* for a worktree). The ONE variable it adds
@@ -201,21 +189,6 @@ linters:
         linters:
           - forbidigo
 
-      # The live cosign test runs the real cosign against a registry and a
-      # KMS key only when asked (FORGE_TEST_COSIGN_LIVE and the paths it
-      # names). A test-harness switch: it never runs in a shipped binary and
-      # changes nothing about how the package behaves.
-      - path: ^imagesign/live_test\.go$
-        linters:
-          - forbidigo
-
-      # The hypopg test plans with hypopg, which no embedded postgres ships,
-      # only on a server FORGE_TEST_HYPOPG_URL names. The same test-only
-      # switch as the live cosign test's.
-      - path: ^dbanalyze/hypopg_live_test\.go$
-        linters:
-          - forbidigo
-
       # The component type-contract test reads CI for the same reason: a
       # missing npm is a skip on a laptop and a failure in CI. Same test-only
       # switch.
@@ -259,22 +232,3 @@ linters:
       - path: ^profilequery/pgo_test\.go$
         linters:
           - forbidigo
-
-      # revive's `exported` rule also reports names that stutter with their
-      # package. These three are public v1 API: renaming one is a breaking
-      # change, which forge does not ship within v1 (reliant.md, "Semver at
-      # major 1"). They wait for v2. Each is excluded by file AND name, so
-      # any other stutter, or a missing doc comment in the same file, still
-      # fails.
-      - path: ^telemetry/collector/netpol\.go$
-        linters:
-          - revive
-        text: "collector\\.CollectorRef by other packages, and that stutters"
-      - path: ^retry/errors\.go$
-        linters:
-          - revive
-        text: "retry\\.RetryAfterOf by other packages, and that stutters"
-      - path: ^config/filelayer\.go$
-        linters:
-          - revive
-        text: "config\\.ConfigPathEnvFor by other packages, and that stutters"

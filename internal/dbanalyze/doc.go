@@ -21,7 +21,7 @@
 //     migrated schema stays in the copy for a later pass (EXPLAIN) until the
 //     caller drops it.
 //   - [AnalyzeQueries] is that later pass: it plans captured query shapes
-//     (forge/pkg/querycapture) on the migrated copy with EXPLAIN
+//     (forge/internal/querycapture) on the migrated copy with EXPLAIN
 //     (GENERIC_PLAN) — as is, and with enable_seqscan off — and reports, per
 //     table, whether an index serves the statement's filters, joins and
 //     ORDER BY … LIMIT.

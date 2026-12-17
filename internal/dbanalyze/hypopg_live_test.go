@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 )
 
 // envHypopgURL names a database with hypopg available (CREATE EXTENSION
@@ -16,7 +16,7 @@ import (
 //	docker run -d --name hypopg -e POSTGRES_PASSWORD=pw -p 127.0.0.1:55439:5432 postgres:16
 //	docker exec hypopg sh -c 'apt-get update && apt-get install -y postgresql-16-hypopg'
 //	FORGE_TEST_HYPOPG_URL='postgres://postgres:pw@127.0.0.1:55439/postgres?sslmode=disable' \
-//	  go test -run TestSourceExplainHypotheticalWithHypopg ./pkg/dbanalyze/
+//	  go test -run TestSourceExplainHypotheticalWithHypopg ./internal/dbanalyze/
 const envHypopgURL = "FORGE_TEST_HYPOPG_URL"
 
 func TestSourceExplainHypotheticalWithHypopg(t *testing.T) {

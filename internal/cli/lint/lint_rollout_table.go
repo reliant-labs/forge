@@ -32,13 +32,13 @@ package lint
 import (
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/internal/linter/callerpath"
 	"github.com/reliant-labs/forge/internal/linter/migrationlint"
 	"github.com/reliant-labs/forge/internal/linter/seo"
 	"github.com/reliant-labs/forge/internal/linter/slowtest"
 	"github.com/reliant-labs/forge/internal/linter/staticexport"
 	"github.com/reliant-labs/forge/internal/linter/testwait"
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
 )
 
 // rolloutGroup is a set of rules that share a declaration.

@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/querycapture"
 )
 
 // With FORGE_QUERY_CAPTURE_DIR set, NewPgxTracer also records the shape of

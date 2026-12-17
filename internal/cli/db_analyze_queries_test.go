@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
+	"github.com/reliant-labs/forge/internal/querycapture"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 

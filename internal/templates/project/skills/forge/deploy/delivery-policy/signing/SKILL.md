@@ -128,7 +128,7 @@ opt-in (and, for a customer key with none, `public_key`). Set
 `control_plane_verifies = True` to have the images signed and verified.
 
 - **Off the promotion path.** The control plane's verifier runs the same
-  verification (forge's `pkg/imagesign`, a pinned cosign) against the registry
+  verification (forge's own, with a pinned cosign) against the registry
   for each release the env's project records, and again when the env's signing
   policy changes, and stores a verdict per image digest and policy. The
   promote reads the verdict; nothing reaches the network inside the

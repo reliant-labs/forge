@@ -26,7 +26,14 @@ of them**: each one is complete, and each later one costs more.
 | 3 Harden it | gated promotion, CI deploys, real health checks | a little config per env |
 | 4 Move in | forge's Go stack (generated API, ORM, typed frontend hooks) | a port; only when it pays |
 
-Not this skill: a Vite or Next.js app with no server is a **static site**
+**No Dockerfile?** A Next.js, Remix, SvelteKit, Nuxt, Astro, Node, Django,
+FastAPI, Flask, Python (Procfile), Rails, Rack, Go or Rust app builds from the
+Dockerfile forge maintains for its stack: `--kind app` declares
+`forge.DockerBuild {stack = "django"}`, rendered at every build into
+`.forge/dockerfiles/`. `forge project detect --dockerfile` prints it with its
+guesses; `--write-dockerfile` writes it into the repository to own.
+
+Not this skill: an app with no server (any generator) is a **static site**
 (`forge project new --in-place --kind site --name <name>`, then `deploy/static-site`).
 A Go server with its own protos is Tier 4 from the start (`migration/port-go`).
 Your pipeline keeps deploying? `--kind observe` (monitoring and recorded

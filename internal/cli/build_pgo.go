@@ -390,7 +390,7 @@ func commandBinary(c0 string) string {
 // from the project root: the scaffolded one, which builds every cmd/<bin>
 // into /app/<bin> and runs the primary binary by default.
 func isProjectDockerfile(d *DockerBuild) bool {
-	if d.DockerfileSource != nil || d.ContextSource != nil {
+	if d.DockerfileSource != nil || d.ContextSource != nil || d.Stack != "" {
 		return false
 	}
 	dockerfile := pgoProjectPath(d.Dockerfile)

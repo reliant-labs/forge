@@ -37,6 +37,10 @@ type appDetection struct {
 	installs []string
 	// dockerignoreMissing are entries .dockerignore should list.
 	dockerignoreMissing []string
+	// writeDockerfile writes forge's Dockerfile into an app that has none
+	// (--write-dockerfile) instead of rendering it at build time; dryRun
+	// prints it instead of writing it.
+	writeDockerfile, dryRun bool
 }
 
 // composeFileNames are the compose files `docker compose` reads by default,
@@ -81,7 +85,7 @@ var skipAppDir = map[string]bool{"node_modules": true, "vendor": true, "deploy":
 // hasAppToAdopt reports whether root holds something --kind app adopts: a
 // Dockerfile, or a compose service it builds.
 func hasAppToAdopt(root string) bool {
-	if len(findDockerfiles(root)) > 0 {
+	if len(findDockerfiles(root)) > 0 || len(stackTemplateUnits(root)) > 0 {
 		return true
 	}
 	if f := findComposeFile(root); f != "" {
@@ -1033,8 +1037,11 @@ func workloadIdent(name string) string {
 }
 
 // detectApp reads root and fills an AppSpec, or says why it cannot.
-func detectApp(root, project string, claimable bool) (*appDetection, error) {
+func detectApp(root, project string, claimable bool, opts ...appDetectOption) (*appDetection, error) {
 	d := &appDetection{spec: generator.AppSpec{ProjectName: project, Claimable: claimable}}
+	for _, o := range opts {
+		o(d)
+	}
 	composeName := findComposeFile(root)
 	var compose *composeFile
 	if composeName != "" {
@@ -1073,6 +1080,15 @@ func detectApp(root, project string, claimable bool) (*appDetection, error) {
 	}
 	sort.Strings(d.secrets)
 	return d, nil
+}
+
+// appDetectOption sets how detectApp treats an app with no Dockerfile.
+type appDetectOption func(*appDetection)
+
+// withWriteDockerfile writes forge's Dockerfile into the repository (dryRun:
+// prints it) instead of rendering it at build time.
+func withWriteDockerfile(write, dryRun bool) appDetectOption {
+	return func(d *appDetection) { d.writeDockerfile, d.dryRun = write, dryRun }
 }
 
 // fromCompose makes one workload per compose service the app builds, a
@@ -1265,6 +1281,9 @@ func (d *appDetection) addSecret(name string) {
 func (d *appDetection) fromDockerfiles(root string, compose *composeFile) error {
 	files := findDockerfiles(root)
 	if len(files) == 0 {
+		if units := stackTemplateUnits(root); len(units) > 0 {
+			return d.fromStackTemplates(root, units, d.writeDockerfile, d.dryRun)
+		}
 		return fmt.Errorf("no Dockerfile at the root or in a top-level directory, and no compose service with a build")
 	}
 	var pgService *composeService
@@ -1442,7 +1461,10 @@ func (d *appDetection) dedupeNames() {
 func (d *appDetection) checkDockerignore(root string) {
 	contexts := map[string]bool{}
 	for _, w := range d.spec.Workloads {
-		if w.Build != nil {
+		// A stack build brings forge's own .dockerignore (deploy/, .forge,
+		// secrets/ among it), which BuildKit reads beside the rendered
+		// Dockerfile.
+		if w.Build != nil && w.Build.Stack == "" {
 			contexts[w.Build.Context] = true
 		}
 	}

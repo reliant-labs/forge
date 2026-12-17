@@ -95,6 +95,11 @@ type StaticSiteFrontend struct {
 	// install command.
 	DevRunner string
 
+	// BuildCmd is the declared build argv; nil means `npm run build`.
+	// Static is a "static" type frontend (see StageInput.Static).
+	BuildCmd []string
+	Static   bool
+
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*).
 	BuildEnv map[string]string
@@ -312,6 +317,8 @@ func (p StaticSiteProvider) stageInput(fe StaticSiteFrontend) StageInput {
 		Name:               fe.Name,
 		Path:               fe.Path,
 		DevRunner:          fe.DevRunner,
+		BuildCmd:           fe.BuildCmd,
+		Static:             fe.Static,
 		BuildEnv:           fe.BuildEnv,
 		PublicDir:          fe.Spec.PublicDir,
 		BasePath:           fe.Spec.BasePath,

@@ -69,43 +69,12 @@ applies to both.
 
 ### Already have the site? Adopt it where it stands
 
-An existing Vite SPA or Next.js static export (a landing page on Cloudflare
-Pages, Netlify, Firebase) becomes a forge project without moving a file:
-
-```bash
-cd my-site                                    # the app's root: package.json + vite.config / next.config
-reliant forge project new --in-place --kind site --name my-site --dry-run   # every file it would write; writes nothing
-reliant forge project new --in-place --kind site --name my-site
-```
-
-That writes `forge.yaml` (no `module_path`: a site has no Go module),
-`deploy/kcl/kcl.mod` and `deploy/kcl/{dev,staging,prod}/main.k`, each
-declaring the root app (`path = "."`, `type = "vite"`, `public_dir = "dist"`
-or the literal `build.outDir` it found) bound to its dev server in dev and to
-`forge.OnHosted {}` in staging and prod. The app's own files are untouched,
-and `.gitignore` is merged. With no go.mod, every Go step (codegen, tidy,
-golangci-lint, the contract linter) skips by itself, and the root app is in
-the inventory `forge lint` and `forge build` load. A bare `--in-place` over
-such a directory stops and names `--kind site` rather than scaffolding a Go
-server beside the app.
-
-Because it never edits the app, adoption ends with what the app still needs:
-
-- **Next.js**: it runs the `--static-export` checks and prints each finding
-  with file:line. An app that is not yet a static export needs
-  `output: "export"` in its `next.config`, and `create-next-app`'s Next 16
-  default `cacheComponents: true` must go (`next build` refuses an export with
-  it). Make both edits before the first hosted build.
-- **Vite**: a stock `vite.config` ignores the `PORT` that `env up` sets, so
-  the dev env declares the port Vite really listens on (its literal
-  `server.port`, else 5173) instead of a resolved one. To let forge pick a
-  free port per checkout, read `process.env.PORT` in `vite.config` and switch
-  the dev `port` back to `plugin.resolve_port(...)`; the comment on that line
-  shows both.
-
-Build-time keys (`VITE_*`, `NEXT_PUBLIC_*`) become `env_vars` on the frontend
-in each env, and are baked in per release; values that must change without a
-rebuild belong in `runtime_config`.
+`reliant forge project new --in-place --kind site` (`--dry-run` first) adopts
+an existing site without moving a file: a Vite SPA or Next.js static export,
+or any other generator (Astro, SvelteKit adapter-static, Nuxt generate,
+Eleventy, Hugo, Remix or React Router SPA mode, plain HTML) as a
+`type = "static"` frontend with its own `build_cmd`. What it writes and what
+the app still needs: `deploy/static-site/adopt`.
 
 ## 2. Bind it to a static runtime, per env
 

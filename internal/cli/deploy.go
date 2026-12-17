@@ -3111,6 +3111,8 @@ func frontendToFirebase(f FrontendEntity) deploytarget.FirebaseFrontend {
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
+		BuildCmd:      f.BuildCmd,
+		Static:        f.Type == frontendTypeStatic,
 		BuildEnv:      buildEnv,
 		Project:       f.Project,
 		VersionEnvVar: frontendVersionEnvVar(f.Type),
@@ -3181,6 +3183,8 @@ func frontendToStaticSite(f FrontendEntity) deploytarget.StaticSiteFrontend {
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
+		BuildCmd:      f.BuildCmd,
+		Static:        f.Type == frontendTypeStatic,
 		BuildEnv:      frontendBuildEnv(f),
 		Project:       f.Project,
 		VersionEnvVar: frontendVersionEnvVar(f.Type),
@@ -3201,6 +3205,8 @@ func frontendToBuildOnly(f FrontendEntity) deploytarget.BuildOnlyFrontend {
 		Name:      f.Name,
 		Path:      f.Path,
 		DevRunner: f.DevRunner,
+		BuildCmd:  f.BuildCmd,
+		Static:    f.Type == frontendTypeStatic,
 		BuildEnv:  frontendBuildEnv(f),
 		PublicDir: f.PublicDir,
 	}
@@ -3233,7 +3239,9 @@ func frontendBuildEnv(f FrontendEntity) map[string]string {
 	// Force LAST so it wins over any explicit env_vars entry AND (downstream,
 	// via MergeExtraWins) any exported shell value. Present-but-empty for the
 	// default "off".
-	buildEnv[frontendMockEnvVar(f.Type)] = frontendConfigMockValue(f.Config)
+	if frontendEnvPrefix(f.Type) != "" {
+		buildEnv[frontendMockEnvVar(f.Type)] = frontendConfigMockValue(f.Config)
+	}
 	return buildEnv
 }
 

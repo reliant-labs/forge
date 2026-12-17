@@ -361,6 +361,7 @@ forge project capabilities	cmd	allow-version-skew:bool json:bool project-dir/C:s
 forge project checkouts	cmd	allow-version-skew:bool json:bool project-dir/C:string tree:bool
 forge project delete	group	allow-version-skew:bool project-dir/C:string
 forge project delete service	cmd	allow-version-skew:bool dry-run:bool keep-types:bool project-dir/C:string yes:bool
+forge project detect	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge project disown	cmd	absent:bool allow-version-skew:bool dry-run:bool project-dir/C:string reason:string
 forge project doctor	group	allow-version-skew:bool json:bool project-dir/C:string signal:string timeout:duration verbose/v:bool
 forge project doctor parity	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string

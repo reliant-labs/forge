@@ -76,11 +76,13 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 		_ = exec.CommandContext(cleanup, "docker", "network", "rm", "k3d-"+name).Run()
 	})
 
-	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
+	// The gate's e2e lane creates clusters beside other tests' on one
+	// daemon; 180s killed a create there (forge main at 463b77fc7c16).
+	createCtx, cancelCreate := context.WithTimeout(ctx, 300*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
-		"--wait", "--timeout", "150s",
+		"--wait", "--timeout", "240s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*",
 		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})

@@ -171,14 +171,21 @@ func runObsQuery(ctx context.Context, d obsDeps, env string, o obsQueryOpts) err
 			return fail(err)
 		}
 	}
-	b, _, err := o.open(ctx, d, env, "query")
-	if err != nil {
-		return fail(err)
-	}
+	var b obsbackend.Backend
 	var res obsbackend.QueryResult
 	if req.Panel != nil && dashspec.PanelKind(req.Panel.Kind) == dashspec.KindDelivery {
-		res, err = queryDeliveryPanel(ctx, d, b, env, n)
+		var cb obsbackend.Cloud
+		cb, err = openDeliveryLedger(ctx, d, env, o.backend)
+		if err != nil {
+			return fail(err)
+		}
+		b = cb
+		res, err = queryDeliveryPanel(ctx, d, cb, n)
 	} else {
+		b, _, err = o.open(ctx, d, env, "query")
+		if err != nil {
+			return fail(err)
+		}
 		res, err = b.Query(ctx, req)
 	}
 	if mode == QueryModeRaw && !n.Explain {
@@ -368,14 +375,9 @@ func refuseLedgerPanel(env, kind string) error {
 // queryDeliveryPanel runs a delivery panel: the env's DORA figures over n's
 // range, read as obs dora reads them (GetDoraMetrics, the panel's own read),
 // one row per figure.
-func queryDeliveryPanel(ctx context.Context, d obsDeps, b obsbackend.Backend, env string, n obsbackend.Narrow) (obsbackend.QueryResult, error) {
+func queryDeliveryPanel(ctx context.Context, d obsDeps, cb obsbackend.Cloud, n obsbackend.Narrow) (obsbackend.QueryResult, error) {
 	if n.Explain {
 		return obsbackend.QueryResult{Statements: []obsbackend.Statement{obsbackend.DoraPanelStatement}}, nil
-	}
-	cb, ok := b.(obsbackend.Cloud)
-	if !ok {
-		return obsbackend.QueryResult{}, obsbackend.Undetermined("a delivery panel reads the control plane's release ledger; env %s's releases are recorded on this machine", env).
-			With(obsbackend.Cmd("forge", "env", "releases", "list", env))
 	}
 	if n.Range.To.Sub(n.Range.From) > obsbackend.MaxDoraRange {
 		return obsbackend.QueryResult{}, obsbackend.Wrong("the range is longer than the 366 days the control plane measures at once")

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // TestMaintenanceMountsSurviveRegistryRemoval is H1 against a real Docker
@@ -30,6 +31,9 @@ func TestMaintenanceMountsSurviveRegistryRemoval(t *testing.T) {
 			t.Fatalf("docker %v: %v: %s", args, err, b)
 		}
 		return strings.TrimSpace(string(b))
+	}
+	if err := testhost.PullDockerImage(ctx, "registry:2"); err != nil {
+		t.Fatalf("pull registry:2: %v", err)
 	}
 	labels := testdocker.Labels("storage-registry-volume")
 	run(append(append([]string{"run", "-d", "--name", name}, labels...), "registry:2")...)

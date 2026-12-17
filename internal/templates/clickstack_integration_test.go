@@ -26,6 +26,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/clickstack"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/profilequery"
 
 	collectorlogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -135,6 +136,20 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 	}
 	files = append(files, "-f", testdocker.ComposeLabels(t, "templates-clickstack", strings.Fields(string(services))...))
 	t.Cleanup(func() { _, _ = compose("down", "--volumes", "--remove-orphans") })
+
+	// Pull the images first, with testhost's retries: compose pulls each once
+	// with none, and a daemon losing a layer mid-pull fails `up` (forge main
+	// at a8651d8e19fb, the MinIO test's twin). compose names the images, its
+	// services' dependencies' included, one per line on stdout.
+	images, err := composeCmd("config", "--images", clickstack.Service, clickstack.ProfilesService).Output()
+	if err != nil {
+		var stderr []byte
+		if ee, ok := err.(*exec.ExitError); ok {
+			stderr = ee.Stderr
+		}
+		t.Fatalf("docker compose config --images: %v\n%s", err, stderr)
+	}
+	testhost.RequireImages(t, strings.Fields(string(images))...)
 
 	start := time.Now()
 	if out, err := compose("up", "-d", "--wait", "--wait-timeout", "300", clickstack.Service); err != nil {

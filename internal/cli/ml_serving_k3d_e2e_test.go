@@ -24,6 +24,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // The model the e2e serves: facebook/opt-125m at a pinned revision (~251 MB,
@@ -84,7 +85,7 @@ func TestE2EMLServingKServeCPU(t *testing.T) {
 		t.Skip("creates a real k3d cluster and serves a model on CPU")
 	}
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
-	requireDockerDaemon(t)
+	requireK3dImages(t) // and a docker daemon
 
 	h := newMLServingHarness(t)
 	defer h.phase("total")()
@@ -433,8 +434,8 @@ func (h *mlServingHarness) localRepo(repo string) string {
 // ensureVLLMImage makes the CPU vLLM image present under its tag (k3d image
 // import keeps tags, not registry digests), pulling it by digest once.
 func (h *mlServingHarness) ensureVLLMImage() {
-	if exec.Command("docker", "image", "inspect", mlServingVLLMDigestRef).Run() != nil {
-		h.run("docker", "pull", mlServingVLLMDigestRef)
+	if err := testhost.PullDockerImage(context.Background(), mlServingVLLMDigestRef); err != nil {
+		h.t.Fatalf("pull the vLLM image: %v", err)
 	}
 	h.run("docker", "tag", mlServingVLLMDigestRef, mlServingVLLMTag)
 }

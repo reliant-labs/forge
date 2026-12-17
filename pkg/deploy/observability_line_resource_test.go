@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/observe"
 )
 
@@ -192,6 +193,9 @@ func runCollectorFile(t *testing.T, cfg collectorDoc, processors map[string]any,
 	cfgPath := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(cfgPath, b, 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if err := testhost.PullDockerImage(context.Background(), contribImage); err != nil {
+		t.Fatalf("pull the collector image: %v", err)
 	}
 	name := fmt.Sprintf("forge-line-resource-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })

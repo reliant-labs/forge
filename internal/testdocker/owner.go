@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // The owner labels: which test process a container belongs to, in a form a
@@ -150,7 +152,7 @@ func ComposeLabels(t testing.TB, owner string, services ...string) string {
 		t.Fatal("testdocker: ComposeLabels needs at least one service")
 	}
 	path := filepath.Join(t.TempDir(), "forge-test-labels.compose.yml")
-	if err := os.WriteFile(path, []byte(composeOverride(LabelPairs(owner), services)), 0o644); err != nil {
+	if err := atomicfile.WriteFile(path, []byte(composeOverride(LabelPairs(owner), services)), 0o644); err != nil {
 		t.Fatalf("testdocker: writing the compose label override: %v", err)
 	}
 	return path

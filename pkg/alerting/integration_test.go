@@ -62,10 +62,8 @@ func startClickHouse(t *testing.T) (addr string) {
 	if exec.Command("docker", "version").Run() != nil {
 		testdocker.Unavailable(t, "docker is not available")
 	}
-	if exec.Command("docker", "image", "inspect", chImage).Run() != nil {
-		if out, err := exec.Command("docker", "pull", chImage).CombinedOutput(); err != nil {
-			testdocker.Unavailable(t, "cannot pull %s: %v\n%s", chImage, err, out)
-		}
+	if err := testhost.PullDockerImage(context.Background(), chImage); err != nil {
+		testdocker.Unavailable(t, "cannot pull %s: %v", chImage, err)
 	}
 	name := fmt.Sprintf("alerting-it-ch-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })

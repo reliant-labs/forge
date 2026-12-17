@@ -540,9 +540,11 @@ func (s *smoke) converge(phase string, wantExit int) string {
 	// The image is made present before the run's budget starts. An image
 	// evicted between runs was otherwise pulled inside it, and on a loaded
 	// host the pull ate the four minutes: the run was killed (exit -1) after
-	// its script had printed its answer (forge main gate, 2026-12-16).
+	// its script had printed its answer (forge main gate, 2026-12-16). The
+	// pull retries the daemon's own store races (`lease does not exist`),
+	// which failed the escrow smoke at caddad801a1f.
 	pullCtx, pullCancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	pullErr := testhost.DockerPull(pullCtx, DefaultKubectlImage)
+	pullErr := testhost.PullImage(pullCtx, testhost.DockerPull, DefaultKubectlImage, testhost.DefaultPullPolicy)
 	pullCancel()
 	if pullErr != nil {
 		s.t.Fatalf("converge %s: %v", phase, pullErr)

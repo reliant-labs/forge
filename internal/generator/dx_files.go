@@ -712,11 +712,23 @@ fi
 // of HEAD is not refused.
 //
 // The forge that lints is $FORGE_BIN when set (word-split, as the Taskfile's
-// FORGE_BIN is), else `forge` on PATH, else Reliant's `reliant forge`; with
-// none of them the push is refused with what to install, never let through
-// unlinted. It is resolved only when a lint runs (run_forge), so a push that
-// lints nothing — a ref deletion, a tag on a pushed commit — needs no forge.
-// The dispatcher is not named forge: FORGE_BIN=forge would call itself.
+// FORGE_BIN is). Otherwise, in a project with scripts/forge.sh, it is the
+// forge that script runs — forge.yaml's forge_version, exactly what the
+// Taskfile's FORGE and CI run — because a forge on PATH is whichever one was
+// installed last: a stale local build that predates the pin lints with old
+// rules, or refuses a forge.yaml key the pin added before it can hand the
+// command over (`unknown key "features.runbooks"`, ranger under v1.36.0). The
+// script runs the PATH forge itself for a pin no release names (dev, a +dirty
+// build). Without the script, or when no forge is on PATH but Reliant's is
+// (`reliant forge`, a module build that always hands a command to the pin),
+// it is `forge` on PATH, else `reliant forge`. The hook never passes the
+// script FORGE_BIN: the script honours it too, but exec's it as one path,
+// where the hook word-splits it. With no forge to run the push is refused
+// with what to install, never let through unlinted (the script refuses for
+// an unpublished pin with no forge on PATH, and otherwise fetches the pin).
+// It is resolved only when a lint runs (run_forge), so a push that lints
+// nothing — a ref deletion, a tag on a pushed commit — needs no forge. The
+// dispatcher is not named forge: FORGE_BIN=forge would call itself.
 //
 // Paths are read NUL-separated (-z), so a name git would quote (non-ASCII,
 // a space) reaches --scope as it is on disk. A path containing a newline
@@ -740,11 +752,16 @@ const PrePushHook = `#!/bin/sh
 set -e
 
 # run_forge runs the forge to lint with: $FORGE_BIN (as the Taskfile reads
-# it), else forge on PATH, else Reliant's. Resolved only when a lint runs, so
-# a push with nothing to lint needs no forge.
+# it), else the forge the project pins through scripts/forge.sh (the
+# Taskfile's FORGE) — unless there is no forge on PATH and Reliant's is,
+# which hands every command to the pin itself — else forge on PATH, else
+# Reliant's. Resolved only when a lint runs, so a push with nothing to lint
+# needs no forge.
 run_forge() {
 	if [ -n "${FORGE_BIN:-}" ]; then
 		$FORGE_BIN "$@"
+	elif [ -f scripts/forge.sh ] && { command -v forge >/dev/null 2>&1 || ! command -v reliant >/dev/null 2>&1; }; then
+		sh scripts/forge.sh "$@"
 	elif command -v forge >/dev/null 2>&1; then
 		forge "$@"
 	elif command -v reliant >/dev/null 2>&1; then

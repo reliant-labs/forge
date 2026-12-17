@@ -2519,6 +2519,11 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse kcl json: %w", err)
 	}
+	// What KCL cannot check of a freeze or a soak (that a zone exists, the
+	// length of a window), refused at render rather than at the first cut.
+	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,

@@ -3098,7 +3098,9 @@ benefits:
       Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut
       inside `forge env deploy`) does it, fetching the vulnerability database
       once per machine when it has none (`--no-vuln-db-pull` or
-      `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list
+      `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans
+      the uploaded SBOMs downloads nothing, and its deploy prints the control
+      plane's verdict after the rollout. Read it back with `forge vuln list
       <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or
       npm/pnpm/yarn dependency to its fix and runs your gate over the result.
     why: >-
@@ -5257,13 +5259,15 @@ benefits:
       `changes:read` token. The evaluation SDK is a Go store and OpenFeature
       provider and a browser loader and OpenFeature provider, recording
       assignments as product events; the readout gives each experiment a
-      verdict on the Experiments screen. A production launch or ramp needs a
+      verdict on the Experiments screen, and `forge obs experiments` prints
+      the same readout with a decision hint. A production launch or ramp needs a
       person. Evaluation is local in the app, from a versioned policy, without
       a network call on each request or changes to load balancers.
     evidence:
       - library: pkg/changes
       - library: pkg/changes/openfeature
       - library: pkg/experimentstats
+      - command: obs experiments
       - library: pkg/observe
       - path: web-runtime/src/track.ts
       - path: web-runtime/src/changes-store.ts

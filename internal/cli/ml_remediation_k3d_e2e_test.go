@@ -27,10 +27,10 @@ const jobsetManifests = "https://github.com/kubernetes-sigs/jobset/releases/down
 // (forge#3474, 2026-12-09) failed there on that CRD.
 const jobsetK3sImage = "rancher/k3s:v1.35.5-k3s1"
 
-// TestE2EMLRemediationPlanAgainstFakeGPUs runs the built forge binary's
+// TestE2ENightlyMLRemediationPlanAgainstFakeGPUs runs the built forge binary's
 // `forge ml remediation plan --context <k3d> --json` against a REAL k3d
 // cluster of two fake-GPU nodes (run-ai/fake-gpu-operator, as
-// TestE2EMLDiscoverAgainstFakeGPUs) running a JobSet, and proves:
+// TestE2ENightlyMLDiscoverAgainstFakeGPUs) running a JobSet, and proves:
 //
 //   - healthy: exit 0, no action;
 //
@@ -42,10 +42,10 @@ const jobsetK3sImage = "rancher/k3s:v1.35.5-k3s1"
 //   - the cluster is unchanged afterwards: the node is still schedulable and
 //     the JobSet's pods still run.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLRemediationPlan ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyMLRemediationPlan ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2EMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
+func TestE2ENightlyMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}

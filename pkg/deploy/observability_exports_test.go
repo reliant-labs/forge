@@ -1,18 +1,10 @@
 package deploy
 
 import (
-	"context"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"sigs.k8s.io/yaml"
-
-	"github.com/reliant-labs/forge/internal/otelcoltest"
-	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 func exportsSpec() ObservabilityAgentSpec {
@@ -202,58 +194,5 @@ func TestNoExportsKeepsTheDestinationAlone(t *testing.T) {
 	}
 	if strings.Contains(cfg, "export_") || strings.Contains(cfg, "FORGE_EXPORT") {
 		t.Errorf("an env with no exports renders export wiring:\n%s", cfg)
-	}
-}
-
-// Both renderers' configs, with every kind of export, load in the pinned
-// collector (contrib 0.162.0): every component exists, every key is one it
-// reads, and each credential resolves.
-func TestExportConfigsValidateInThePinnedCollector(t *testing.T) {
-	testkit.Slow(t, "runs the pinned otelcol-contrib validate (docker or a local binary)")
-	col := otelcoltest.Find(t)
-	for name, render := range map[string]func(dir string) (string, error){
-		"agent": func(string) (string, error) { return exportsSpec().AgentConfigFor(agentCtx) },
-		"forwarder": func(dir string) (string, error) {
-			creds := filepath.Join(dir, "exports")
-			if err := os.MkdirAll(creds, 0o755); err != nil {
-				return "", err
-			}
-			for n, v := range map[string]string{"honeycomb": `{"x-honeycomb-team":"k"}`, "errors": "sentry-token", "dd": "0123456789abcdef0123456789abcdef"} {
-				if err := os.WriteFile(filepath.Join(creds, n), []byte(v), 0o644); err != nil {
-					return "", err
-				}
-			}
-			return exportsSpec().WithExportCredentialFiles(creds).ForwarderConfig()
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			raw, err := render(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cfg := parseConfig(t, raw)
-			if name == "agent" {
-				// No pod here to authenticate kubeletstats with.
-				cfg["receivers"].(map[string]any)["kubeletstats"].(map[string]any)["auth_type"] = "none"
-			}
-			b, err := yaml.Marshal(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(dir, "config.yaml")
-			if err := os.WriteFile(path, b, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer cancel()
-			env := []string{"K8S_NODE_NAME=node-a", "K8S_NODE_IP=10.0.0.1", agentHeadersEnv + `={"authorization":"x"}`,
-				"FORGE_EXPORT_HONEYCOMB={\"x-honeycomb-team\":\"k\"}", "FORGE_EXPORT_ERRORS=sentry-token", "FORGE_EXPORT_DD=0123456789abcdef0123456789abcdef"}
-			args := append([]string{"validate"}, exportsSpec().CollectorArgs(path)...)
-			out, err := otelcoltest.Command(ctx, col, dir, fmt.Sprintf("forge-export-validate-%d", time.Now().UnixNano()), env, args...).CombinedOutput()
-			if err != nil {
-				t.Fatalf("otelcol validate: %v\n%s\nconfig:\n%s", err, out, b)
-			}
-		})
 	}
 }

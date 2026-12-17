@@ -163,6 +163,41 @@ func pprofToOTLPWith(r io.Reader, res *resource.Resource, startLines bool, drop 
 	return pd, nil
 }
 
+// profileAttribute is one profile-level attribute: it lands in the stored
+// row's ProfileAttributes, beside the translator's pprof.profile.* ones.
+type profileAttribute struct{ key, value string }
+
+// putProfileAttributes adds attrs, as string attributes, to every profile in
+// pd. The profiles share one dictionary, so each attribute is one entry of its
+// attribute table however many sample types carry it.
+func putProfileAttributes(pd pprofile.Profiles, attrs []profileAttribute) error {
+	if len(attrs) == 0 {
+		return nil
+	}
+	dic := pd.Dictionary()
+	idx := make([]int32, len(attrs))
+	for i, a := range attrs {
+		key, err := pprofile.SetString(dic.StringTable(), a.key)
+		if err != nil {
+			return fmt.Errorf("attach %s: %w", a.key, err)
+		}
+		kv := dic.AttributeTable().AppendEmpty()
+		kv.SetKeyStrindex(key)
+		kv.Value().SetStr(a.value)
+		idx[i] = int32(dic.AttributeTable().Len() - 1)
+	}
+	for i := 0; i < pd.ResourceProfiles().Len(); i++ {
+		sps := pd.ResourceProfiles().At(i).ScopeProfiles()
+		for j := 0; j < sps.Len(); j++ {
+			profs := sps.At(j).Profiles()
+			for k := 0; k < profs.Len(); k++ {
+				profs.At(k).AttributeIndices().Append(idx...)
+			}
+		}
+	}
+	return nil
+}
+
 // dropSampleType removes the named sample type from p, leaving at least one.
 func dropSampleType(p *profile.Profile, name string) {
 	if len(p.SampleType) < 2 {

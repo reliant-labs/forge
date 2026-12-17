@@ -78,6 +78,12 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureTelemetry:                   {"shape.telemetry"},
 	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
 	BundleFeatureVulnScopedExemptions:        {"shape.delivery_policy.vuln_gate.scoped_exemptions"},
+	BundleFeatureDeployFreeze:                {"shape.delivery_policy.freeze"},
+	BundleFeaturePromotionSoak:               {"shape.delivery_policy.health_gate.min_soak", "shape.delivery_policy.health_gate.require"},
+	BundleFeatureApprovalRules: {
+		"shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.requester_counts",
+		"shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback",
+	},
 	// A layer feature: it adds BundleServiceCatalogPath to the manifests
 	// layer and no document key.
 	BundleFeatureServiceCatalog: {},
@@ -264,6 +270,11 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture or the doc helper no longer exercises it", want, strays)
 		}
 	}
+	for _, want := range []string{"shape.delivery_policy.freeze", "shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback"} {
+		if !strayRoots[want] {
+			t.Fatalf("the full document does not stray at %q (strays %v): the fixture no longer exercises it", want, strays)
+		}
+	}
 	if !strayRoots["shape.changes"] {
 		t.Fatalf("the full document does not stray at shape.changes (strays %v): the fixture no longer exercises it", strays)
 	}
@@ -327,7 +338,8 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil
 	gateless := *full.Shape.DeliveryPolicy
-	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook = nil, nil, nil
+	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook, gateless.Freeze = nil, nil, nil, nil
+	gateless.Approvals = gateless.Approvals.withoutRules()
 	wantShape.DeliveryPolicy = &gateless
 	wantShape.Identity = &ShapeIdentity{Name: full.Shape.Identity.Name, Runtime: full.Shape.Identity.Runtime, Login: full.Shape.Identity.Login, Roles: full.Shape.Identity.Roles}
 	wantShape.ControlPlaneSecrets = []ShapeControlPlaneSecret{full.Shape.ControlPlaneSecrets[0]}
@@ -443,6 +455,14 @@ func healthGatedPolicy() *ShapeDeliveryPolicy {
 	p.HealthGate = &ShapeHealthGate{Mode: DeliveryEnforce, After: []string{"staging"}}
 	p.RequiredGates = &ShapeRequiredGates{Mode: DeliveryEnforce, Names: []string{"e2e"}}
 	p.ApprovalHook = &ShapeApprovalHook{Mode: DeliveryEnforce, URL: "https://approvals.acme.test/forge", TimeoutSeconds: 10}
+	// The promotion controls (delivery_controls.go): a soak, a freeze and
+	// approvals rules, which stay valid with the rules stripped (two named
+	// approvers).
+	p.HealthGate.MinSoak, p.HealthGate.Require = "1h", HealthGateRequireRan
+	p.Freeze = &ShapeFreeze{Mode: DeliveryEnforce, AllowRollback: true, Override: FreezeOverrideReason, Windows: []ShapeFreezeWindow{
+		{Name: "weekend", Reason: "no weekend deploys", Timezone: "America/New_York", WeeklyStart: "Fri 15:00", WeeklyEnd: "Mon 09:00"},
+	}}
+	p.Approvals = ShapeApprovals{Mode: DeliveryEnforce, Required: 2, Approvers: []string{"ana@acme.test", "bo@acme.test"}, ApproverRoles: []string{ApprovalRoleAdmin}, Expires: "72h", ExemptRollback: true}
 	return &p
 }
 

@@ -243,6 +243,84 @@ func TestTemplateFix_GolangciAppendAssign(t *testing.T) {
 	}
 }
 
+func TestTemplateFix_GolangciGovetFindcall(t *testing.T) {
+	t.Parallel()
+	for _, guard := range []string{"", "on"} {
+		out, err := templates.ProjectTemplates().Render("golangci.yml.tmpl", struct {
+			Module, TypedAccessGuard, LoaderPackage string
+		}{"example.com/fx", guard, "pkg/config"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		render := string(out)
+		old := oldify(t, render, golangciFindcallItem, "")
+		assertConverges(t, "golangci-govet-findcall", ".golangci.yml", old, render)
+	}
+
+	const govet = "linters:\n  settings:\n    govet:\n"
+	for _, tc := range []struct {
+		name, src, want string
+		next            bool
+	}{
+		{
+			name: "items at the key's indent, a comment before the next key",
+			src:  govet + "      enable-all: true\n      disable:\n      - shadow\n    # revive's rules\n    revive: {}\n",
+			want: govet + "      enable-all: true\n      disable:\n      - shadow\n" + reindent(golangciFindcallItem, "        ", "      ") + "    # revive's rules\n    revive: {}\n",
+		},
+		{
+			name: "last line of the file, no trailing newline",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow",
+			want: govet + "      enable-all: true\n      disable:\n        - shadow\n" + golangciFindcallItem,
+		},
+		{
+			name: "already disabled",
+			src:  govet + "      enable-all: true\n      disable:\n        - findcall\n",
+		},
+		{
+			name: "already disabled, flow style",
+			src:  govet + "      enable-all: true\n      disable: [shadow, findcall]\n",
+		},
+		{
+			name: "explicit findcall name",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow\n      settings:\n        findcall:\n          name: Println\n",
+		},
+		{
+			name: "explicit findcall settings with quoted keys and flow mapping",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow\n      'settings': {\"findcall\": {name: Println}}\n",
+		},
+		{
+			name: "explicit findcall settings through alias",
+			src:  "analyzers: &analyzers\n  findcall:\n    name: Println\n" + govet + "      enable-all: true\n      disable:\n        - shadow\n      settings: *analyzers\n",
+		},
+		{
+			name: "explicit findcall settings without disable list",
+			src:  govet + "      enable-all: true\n      settings:\n        findcall:\n          name: Println\n",
+		},
+		{
+			name: "govet does not enable all",
+			src:  govet + "      enable:\n        - nilness\n",
+		},
+		{
+			name: "flow-style list is listed",
+			src:  govet + "      enable-all: true\n      disable: [shadow]\n",
+			next: true,
+		},
+		{
+			name: "no disable list is listed",
+			src:  govet + "      enable-all: true\n    revive: {}\n",
+			next: true,
+		},
+	} {
+		out, _, next := rewriteGolangciGovetFindcall(".golangci.yml", []byte(tc.src))
+		if got := string(out); got != tc.want {
+			t.Errorf("%s: rewrite:\n%s", tc.name, firstDiff(got, tc.want))
+		}
+		if (next != "") != tc.next {
+			t.Errorf("%s: next = %q, want listed=%v", tc.name, next, tc.next)
+		}
+	}
+}
+
 func TestTemplateFix_TaskfileShortSkipSummary(t *testing.T) {
 	t.Parallel()
 	golden, err := os.ReadFile(filepath.Join("..", "templates", "testdata", "golden", "Taskfile.yml.golden"))
@@ -352,23 +430,49 @@ func assertDependantFixInactive(t *testing.T, fix, path, old string) {
 	}
 }
 
-// The hook forge wrote from v1.0.16 to v1.14 becomes today's hook, byte for
-// byte; an edited forge hook is listed, and a project's own hook is left
-// alone.
+// The hook forge wrote from v1.0.16 to v1.18 becomes today's hook, byte for
+// byte. A later render already lets a pushed ref through, and an edited forge
+// hook is pre-push-pinned-forge's to list, so it is listed once.
 func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
 	t.Parallel()
-	old, err := os.ReadFile(filepath.Join("testdata", "githooks", "pre-push.v1.0.16"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := readPrePushRender(t, "v1.0.16")
 	const rel = ".githooks/pre-push"
-	assertConverges(t, "pre-push-pushed-refs", rel, string(old), generator.PrePushHook)
+	assertConverges(t, "pre-push-pushed-refs", rel, old, generator.PrePushHook)
+
+	for name, src := range map[string]string{
+		"the v1.19.0 render is left":     readPrePushRender(t, "v1.19.0"),
+		"an edited forge hook is left":   strings.Replace(old, "set -e\n", "set -e\necho mine\n", 1),
+		"the project's own hook is left": "#!/bin/sh\n# our pre-push, which runs forge lint\nexec make lint\n",
+		"today's hook is left":           generator.PrePushHook,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			tfWrite(t, dir, rel, src)
+			rep := runFix(t, dir, "pre-push-pushed-refs", true)
+			if rep.Changed() || len(rep.Next) > 0 || tfRead(t, dir, rel) != src {
+				t.Fatalf("must neither rewrite nor list, got %+v", rep)
+			}
+		})
+	}
+}
+
+// Every hook an earlier forge wrote — the v1.0.16 render and the v1.19.0 one,
+// which ran whichever forge was on PATH — becomes today's hook, which lints
+// with the forge the project pins; an edited forge hook is listed, and a
+// project's own hook is left alone.
+func TestTemplateFix_PrePushPinnedForge(t *testing.T) {
+	t.Parallel()
+	const rel = ".githooks/pre-push"
+	for _, since := range []string{"v1.0.16", "v1.19.0"} {
+		assertConverges(t, "pre-push-pinned-forge", rel, readPrePushRender(t, since), generator.PrePushHook)
+	}
 
 	for name, tc := range map[string]struct {
 		src      string
 		wantNext bool
 	}{
-		"an edited forge hook is listed": {src: strings.Replace(string(old), "set -e\n", "set -e\necho mine\n", 1), wantNext: true},
+		"an edited forge hook is listed": {src: strings.Replace(readPrePushRender(t, "v1.19.0"), "set -e\n", "set -e\necho mine\n", 1), wantNext: true},
 		"the project's own hook is left": {src: "#!/bin/sh\n# our pre-push, which runs forge lint\nexec make lint\n"},
 		"today's hook is left":           {src: generator.PrePushHook},
 	} {
@@ -376,7 +480,7 @@ func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			tfWrite(t, dir, rel, tc.src)
-			rep := runFix(t, dir, "pre-push-pushed-refs", true)
+			rep := runFix(t, dir, "pre-push-pinned-forge", true)
 			if rep.Changed() || tfRead(t, dir, rel) != tc.src {
 				t.Fatalf("must not rewrite, got %+v", rep)
 			}
@@ -385,4 +489,15 @@ func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// readPrePushRender is the .githooks/pre-push the forge release since first
+// wrote, byte for byte (testdata/githooks).
+func readPrePushRender(t *testing.T, since string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "githooks", "pre-push."+since))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

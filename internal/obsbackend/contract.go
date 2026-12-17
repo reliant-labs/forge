@@ -195,6 +195,16 @@ type WorkloadReader interface {
 	Workloads(ctx context.Context, n Narrow) (WorkloadsResult, error)
 }
 
+// ExperimentReader reads an env's Forge Changes experiment readouts
+// (`forge obs experiments`). Only the cloud backend implements it: runs,
+// their frozen metrics and splits are the control plane's, and its
+// GetChangeReadout decides with pkg/experimentstats.
+//
+//forge:contract
+type ExperimentReader interface {
+	Experiments(ctx context.Context, req ExperimentsRequest) (ExperimentsResult, error)
+}
+
 // TraceExtentReader reads when one trace ran, from its spans: the range
 // `forge obs logs --trace` reads when none was named. Both backends implement
 // it.

@@ -7,7 +7,8 @@ package cli
 //   - THE CUT (this file, scanReleaseAtCut): right after the SBOMs are
 //     written, grype scans each one and the cut prints a summary and the
 //     gate's verdict for the env it was cut for. Advisory everywhere: it never
-//     fails a cut.
+//     fails a cut. An env whose control plane scans the uploaded SBOMs is
+//     left to it (vuln_hosted_deploy.go).
 //   - A SELF-HOSTED PROMOTE (vuln_gate_promote.go): forge judges the
 //     promotion before its own write, where it judges required_gates, and
 //     records the verdict on the promotion. A control-plane env is judged by
@@ -166,13 +167,36 @@ type cutVulnInput struct {
 	// NoDBPull is --no-vuln-db-pull (or FORGE_VULN_DB_PULL=never): scan only
 	// with a database this machine already has, never download one.
 	NoDBPull bool
+	// ServerScanner is the control plane that scans the SBOMs this cut
+	// uploads: the env's ledger is one that advertises vuln-sbom-upload
+	// (cutServerScanner). "" for any other env. Its scan is the one a
+	// promotion meets, so the cut neither downloads the database nor scans
+	// here unless LocalScan asks it to.
+	ServerScanner string
+	// LocalScan is FORGE_VULN_DB_PULL=always: scan on this machine as well,
+	// even where ServerScanner scans the release.
+	LocalScan bool
 }
 
-// envVulnDBPull is the machine-wide opt-out of the cut's database download:
-// FORGE_VULN_DB_PULL=never (or off, false, 0). A machine-wide switch beside
-// the flag because the database is the machine's, not the project's: an
+// envVulnDBPull is the machine-wide switch of the cut's database download:
+// FORGE_VULN_DB_PULL=never (or off, false, 0, no) opts out; always (or on,
+// true, 1, yes) also scans on this machine an env whose control plane scans
+// the release itself (cutLocalScanForced). A machine-wide switch beside the
+// flag because the database is the machine's, not the project's: an
 // air-gapped runner that imports it (`forge vuln db import`) says so once.
 const envVulnDBPull = "FORGE_VULN_DB_PULL"
+
+// cutLocalScanForced reports FORGE_VULN_DB_PULL naming the opt-in to the
+// local scan: always, on, true, 1 or yes. On an env with no control plane
+// those spell what the cut does anyway; on one whose control plane scans
+// the release they make the cut download the database and scan here too.
+func cutLocalScanForced(getenv func(string) string) bool {
+	switch strings.ToLower(strings.TrimSpace(getenv(envVulnDBPull))) {
+	case "always", "on", "true", "1", "yes":
+		return true
+	}
+	return false
+}
 
 // cutDBPullDisabled reports whether the cut must not download the database:
 // the flag, or FORGE_VULN_DB_PULL naming an opt-out.
@@ -197,6 +221,12 @@ type cutVulnVerdict struct {
 	// NotScanned says why nothing was scanned; Doc is nil then.
 	NotScanned string
 	Doc        *vulnscan.Document
+	// ServerScanner is set when the cut left the scan to the env's control
+	// plane (cutVulnInput.ServerScanner); Doc and NotScanned are empty then.
+	ServerScanner string
+	// Release is the version cut, for the command that reads the control
+	// plane's verdict.
+	Release string
 }
 
 // scanReleaseAtCut scans the SBOMs a cut just generated and judges them by
@@ -217,6 +247,15 @@ type cutVulnVerdict struct {
 // network, a mirror down) is "not scanned" too: never a failed cut. The
 // verdict at the cut is advisory either way (§1.8): the promotion gate
 // judges again, and refuses an unscanned release under a graded enforce.
+//
+// AN ENV WHOSE CONTROL PLANE SCANS THE RELEASE (in.ServerScanner): the
+// control plane scans every SBOM the cut uploads, and its verdict is the one
+// a promotion meets, so a local scan would only be advisory. It is skipped by
+// default, database and all: the download is ~2 minutes on a machine without
+// one, which is every fresh cloud workspace and agent sandbox. The deploy
+// prints the control plane's verdict after its rollout instead
+// (vuln_hosted_deploy.go). FORGE_VULN_DB_PULL=always (in.LocalScan) scans
+// here too, exactly as on an env with no control plane.
 func scanReleaseAtCut(ctx context.Context, in cutVulnInput) *cutVulnVerdict {
 	if in.Release == nil || in.Entities == nil || cloud.ClaimableActive() {
 		return nil
@@ -237,6 +276,10 @@ func scanReleaseAtCut(ctx context.Context, in cutVulnInput) *cutVulnVerdict {
 	}
 	if withSBOM == 0 {
 		v.NotScanned = "no artifact has an SBOM"
+		return v
+	}
+	if in.ServerScanner != "" && !in.LocalScan {
+		v.ServerScanner, v.Release = in.ServerScanner, in.Release.Version
 		return v
 	}
 	log := in.Log
@@ -300,6 +343,11 @@ func printCutVulnVerdict(w io.Writer, v *cutVulnVerdict) {
 	if v == nil || cloud.ClaimableActive() {
 		return
 	}
+	if v.ServerScanner != "" {
+		_, _ = fmt.Fprintf(w, "[build] vulnerabilities: scanned by the control plane at %s from the uploaded SBOMs, not on this machine "+
+			"(verdict: forge vuln list %s --release %s; %s=always scans here too)\n", v.ServerScanner, v.Env, v.Release, envVulnDBPull)
+		return
+	}
 	mode := string(v.Declared)
 	if mode == "" {
 		mode = string(release.DeliveryAudit)
@@ -310,6 +358,24 @@ func printCutVulnVerdict(w io.Writer, v *cutVulnVerdict) {
 		return
 	}
 	doc := v.Doc
+	_, _ = fmt.Fprintf(w, "[build] vulnerabilities: %s\n", vulnCountsLine(*doc))
+	_, _ = fmt.Fprintf(w, "[build]   vuln_gate (%s, %s): %s%s\n", v.Env, mode, cutVerdictText(v), advisorySuffix(v))
+	for _, u := range doc.Coverage.Unscanned {
+		_, _ = fmt.Fprintf(w, "[build]   not scanned: %s (%s)\n", u.Artifact, u.Reason)
+	}
+	for _, n := range doc.Notes {
+		_, _ = fmt.Fprintf(w, "[build]   note: %s\n", n)
+	}
+	if len(doc.Gate.Blocking) > 0 {
+		_, _ = fmt.Fprintf(w, "[build]   → forge vuln show %s %s · forge vuln list %s --release %s\n", v.Env, doc.Gate.Blocking[0], v.Env, doc.Release)
+	}
+}
+
+// vulnCountsLine is a document's findings by severity, with how many are
+// fixable and KEV-listed, and the scanner and database that found them:
+//
+//	1 critical, 4 high, 11 medium, 0 low (3 fixable, 1 KEV) · grype v0.122.1, db 2026-11-20
+func vulnCountsLine(doc vulnscan.Document) string {
 	c := doc.Counts
 	fixable, kev := 0, 0
 	for _, f := range doc.Findings {
@@ -327,21 +393,10 @@ func printCutVulnVerdict(w io.Writer, v *cutVulnVerdict) {
 	if c.Total() > 0 {
 		counts += fmt.Sprintf(" (%d fixable, %d KEV)", fixable, kev)
 	}
-	db := ""
 	if !doc.DB.BuiltAt.IsZero() {
-		db = fmt.Sprintf(" · %s %s, db %s", doc.DB.Scanner, doc.DB.Version, doc.DB.BuiltAt.Format("2006-01-02"))
+		counts += fmt.Sprintf(" · %s %s, db %s", doc.DB.Scanner, doc.DB.Version, doc.DB.BuiltAt.Format("2006-01-02"))
 	}
-	_, _ = fmt.Fprintf(w, "[build] vulnerabilities: %s%s\n", counts, db)
-	_, _ = fmt.Fprintf(w, "[build]   vuln_gate (%s, %s): %s%s\n", v.Env, mode, cutVerdictText(v), advisorySuffix(v))
-	for _, u := range doc.Coverage.Unscanned {
-		_, _ = fmt.Fprintf(w, "[build]   not scanned: %s (%s)\n", u.Artifact, u.Reason)
-	}
-	for _, n := range doc.Notes {
-		_, _ = fmt.Fprintf(w, "[build]   note: %s\n", n)
-	}
-	if len(doc.Gate.Blocking) > 0 {
-		_, _ = fmt.Fprintf(w, "[build]   → forge vuln show %s %s · forge vuln list %s --release %s\n", v.Env, doc.Gate.Blocking[0], v.Env, doc.Release)
-	}
+	return counts
 }
 
 // cutVerdictText is the verdict clause of the gate line.

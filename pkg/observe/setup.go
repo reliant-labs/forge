@@ -53,14 +53,15 @@ type Config struct {
 
 	// ProfilesDisabled turns continuous profiling off, like
 	// OTEL_PROFILES_EXPORTER=none. Profiling is ON by default whenever an OTLP
-	// endpoint is configured: a 5s CPU profile every 5 minutes plus a
-	// live-heap snapshot every two hours. See profiler.go.
+	// endpoint is configured: a 5s CPU profile every 5 minutes, the live heap
+	// and the goroutines every two hours, and both also when the process nears
+	// its memory limit. See profiler.go.
 	ProfilesDisabled bool
 
-	// Profiles chooses which profiles are captured and how often the heap is
-	// snapshotted. The zero value is the default (CPU and the live heap);
-	// allocation, goroutine, mutex and block profiles are opt-in. The
-	// FORGE_PROFILES and FORGE_PROFILES_HEAP_INTERVAL variables win over it.
+	// Profiles chooses which profiles are captured and how often the heap and
+	// the goroutines are snapshotted. The zero value is the default (CPU, the live heap and the
+	// goroutines, plus the memory-pressure snapshot); allocation, mutex and
+	// block profiles are opt-in. The FORGE_PROFILES* variables win over it.
 	// See profiles_config.go.
 	Profiles ProfilesConfig
 

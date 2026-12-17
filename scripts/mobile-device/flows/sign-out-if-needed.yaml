@@ -4,8 +4,4 @@ appId: ${APP_ID}
 - runFlow:
     when:
       visible: "Signed in as.*"
-    commands:
-      - tapOn: "Sign out"
-      - extendedWaitUntil:
-          visible: "Sign in"
-          timeout: 30000
+    file: sign-out.yaml

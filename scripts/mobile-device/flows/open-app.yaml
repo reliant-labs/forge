@@ -1,6 +1,6 @@
-# Subflow: (re)open the Debug dev client on the project's Metro. A dev client
-# shows its launcher after a cold start, so every launch goes through the
-# dev-client deep link. Env: APP_ID, METRO_URL (URL-encoded).
+# Subflow: (re)launch the Debug build, which loads its bundle from the
+# project's Metro (the host and port are baked in or preset by the driver).
+# Env: APP_ID.
 appId: ${APP_ID}
 ---
 - stopApp
@@ -8,11 +8,17 @@ appId: ${APP_ID}
 - tapOn:
     id: "Close"
     optional: true
-- openLink: ${APP_ID}://expo-development-client/?url=${METRO_URL}
-# iOS asks before a custom-scheme link opens the app from the OS.
-- tapOn:
-    text: "Open"
-    optional: true
-- extendedWaitUntil:
-    visible: "Sign in|Signed in as.*"
-    timeout: 120000
+- launchApp
+# iOS asks 'Open in "<app>"?' when the Expo CLI opened its URL after the build.
+# The alert hides the app from the accessibility tree until it is answered, and
+# a tap that lands while it is still animating in does nothing: tap until the
+# Sign in screen shows.
+- retry:
+    maxRetries: 4
+    commands:
+      - tapOn:
+          text: "Open"
+          optional: true
+      - extendedWaitUntil:
+          visible: "Sign in|Signed in as.*"
+          timeout: 30000

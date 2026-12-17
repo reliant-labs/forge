@@ -94,7 +94,6 @@ type AdviseOptions struct {
 	// bloated: a fraction in (0, 1). Zero (or out of range) means
 	// DefaultBloatRatio.
 	BloatRatio float64
-
 }
 
 // Advise applies the advisor rules to a snapshot and returns the findings,

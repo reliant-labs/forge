@@ -518,6 +518,15 @@ func (p *planner) checkPartitions() {
 func (p *planner) checkColumns() {
 	for _, k := range p.order {
 		t := p.tables[k]
+		// FK propagation replaces ClassifiedBy, so consult the original schema
+		// markers when checking the final strategy. A reference must not turn
+		// a credential's null/hash into shape-preserving masking.
+		for _, source := range p.sources[k].Columns {
+			c := columnPtr(t, source.Name)
+			if source.DeclaresSecret() && c != nil && c.Strategy != StrategyNull && c.Strategy != StrategyHash && c.Strategy != StrategyRedact {
+				p.problem("%s.%s is a forge:secret column resolved to %s — use null, hash or redact and classify both ends of any reference compatibly", t.Name, c.Name, c.Strategy)
+			}
+		}
 		for _, c := range t.Columns {
 			switch {
 			case c.Strategy == StrategyNull && c.NotNull && c.ClassifiedBy == ByPolicy:

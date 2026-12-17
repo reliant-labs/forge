@@ -36,6 +36,65 @@ func TestReferenceMaskingCompatibility(t *testing.T) {
 	}
 }
 
+func TestSecretReferenceStrategies(t *testing.T) {
+	masker, err := NewMasker([]byte("secret-reference-test-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const credential = "alphabeticAPItoken"
+	for _, strategy := range []Strategy{
+		StrategyKeep, StrategyPhone, StrategyEmail, StrategyName, StrategyText,
+		StrategyAddress, StrategyIP, StrategyHash, StrategyNull, StrategyRedact,
+	} {
+		for _, required := range []bool{false, true} {
+			for _, chain := range []bool{false, true} {
+				t.Run(string(strategy)+"/not-null="+strconv.FormatBool(required)+"/chain="+strconv.FormatBool(chain), func(t *testing.T) {
+					parent := schemadef.Table{Schema: "public", Name: "z_parent", PKCols: []string{"key"}, Columns: []schemadef.Column{col("key", "TEXT", pk)}}
+					child := schemadef.Table{Schema: "public", Name: "a_child", Columns: []schemadef.Column{col("token", "TEXT", comment("forge:secret"))},
+						ForeignKeys: []schemadef.ForeignKey{{Name: "token_fk", Column: "token", RefTable: parent.Name, RefColumn: "key"}}}
+					child.Columns[0].NotNull = required
+					s := Schema{Tables: []schemadef.Table{parent, child}}
+					if chain {
+						middle := schemadef.Table{Schema: "public", Name: "b_middle", Columns: []schemadef.Column{col("key", "TEXT")},
+							ForeignKeys: []schemadef.ForeignKey{{Name: "key_fk", Column: "key", RefTable: parent.Name, RefColumn: "key"}}}
+						s.Tables[1].ForeignKeys[0].RefTable = middle.Name
+						s.Tables = append(s.Tables, middle)
+					}
+					policy := Policy{Tables: map[string]TablePolicy{parent.Name: {Columns: map[string]Strategy{"key": strategy}}}}
+					// Exercise the marker-derived phone path as well as policy-derived
+					// strategies. This credential would be copied verbatim by phone.
+					if strategy == StrategyPhone {
+						s.Tables[0].Columns[0].Comment = "forge:pii=phone"
+						policy = Policy{}
+						got, err := masker.Mask(strategy, Field{Type: ColumnType{Class: ClassText, Name: "text"}}, credential)
+						if err != nil || got != credential {
+							t.Fatalf("phone fixture: got %q, err %v", got, err)
+						}
+					}
+					plan, err := NewPlan(s, policy)
+					if strategy == StrategyHash {
+						if err != nil {
+							t.Fatal(err)
+						}
+						c := planned(t, plan, child.Name, "token")
+						got, err := maskValue(masker, c, credential)
+						if err != nil || got == credential || c.Strategy != StrategyHash {
+							t.Fatalf("unsafe resolved secret: %+v, got %q, err %v", c, got, err)
+						}
+					} else if strategy == StrategyNull || strategy == StrategyRedact {
+						// The referenced primary key cannot be nulled or redacted.
+						if err == nil {
+							t.Fatal("accepted invalid parent key strategy")
+						}
+					} else if plan != nil || err == nil || !strings.Contains(err.Error(), "forge:secret") && !strings.Contains(err.Error(), "private values must not be copied") {
+						t.Fatalf("unsafe secret reference accepted: plan %v, err %v", plan, err)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestReferenceMaskingChainConverges(t *testing.T) {
 	for _, override := range []bool{false, true} {
 		s := Schema{}

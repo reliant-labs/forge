@@ -155,10 +155,11 @@ func (w *counterWindow) tableDelta(t *TableStats) (d TableStats, whole, ok bool)
 // tableDelta's.
 func (w *counterWindow) indexScans(ix *IndexStats) (scans int64, whole, ok bool) {
 	if w.base == nil {
-		return ix.IdxScan, true, true
+		// A database reset says nothing about when this index was created.
+		return ix.IdxScan, false, true
 	}
 	b := w.indexes[relationKey{ix.Schema, ix.Name}]
-	if b == nil || b.Table != ix.Table {
+	if b == nil || b.Table != ix.Table || ix.OID == 0 || b.OID != ix.OID {
 		return ix.IdxScan, false, true
 	}
 	if ix.IdxScan < b.IdxScan {
@@ -180,7 +181,7 @@ func (a *adviser) unusedIndexes(w *counterWindow) []Finding {
 		// An index that enforces something is kept for that, read or not;
 		// a partitioned index's scans are its partitions', which the
 		// snapshot leaves out.
-		if !x.Valid || x.Building || x.Unique || x.Primary || x.Constraint != "" || x.Partitioned {
+		if a.removed[x] || !x.Valid || x.Building || x.Unique || x.Primary || x.Constraint != "" || x.Partitioned {
 			continue
 		}
 		scans, whole, ok := w.indexScans(x)
@@ -197,6 +198,7 @@ func (a *adviser) unusedIndexes(w *counterWindow) []Finding {
 		if a.onlyFKCover(key, x) {
 			continue
 		}
+		a.removed[x] = true
 		table, name := qualified(x.Schema, x.Table), qualified(x.Schema, x.Name)
 		days := w.span(a.snap.TakenAt).Hours() / 24
 		evidence := map[string]any{

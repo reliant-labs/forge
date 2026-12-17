@@ -195,8 +195,12 @@ guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=
 # The e2e lane's hang detector. The whole corpus runs in one process here
 # (Actions splits it across e2e-suite.yml's shards) beside every other lane,
 # and at 41bb6b313ce1 it crossed 60m still making progress (its last
-# subtests 1-43s old, none hung), so it gets the shards' headroom.
-e2e_timeout=90m
+# subtests 1-43s old, none hung), so it gets the shards' headroom. The
+# serial k3d ML corpus grew since (the Ray tests, 086c7a0fd and 8f25915f0):
+# the lane took ~3700s at the last green, and at a4a87761d5a5 and
+# caddad801a1f, with the cli shards near twice their usual time, it crossed
+# 90m still making progress (its running subtests 4s-4m old, none hung).
+e2e_timeout=120m
 e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' -skip '^TestE2ENightly' ./internal/cli/; }
 
 # cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one

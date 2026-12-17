@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -55,6 +56,8 @@ type HypotheticalIndex struct {
 	Name string `json:"name"`
 	// Used reports whether the After plan reads it.
 	Used bool `json:"used"`
+	// names includes the partition indexes created with a partitioned parent.
+	names []string
 }
 
 // Improves reports whether the hypothetical indexes made the plan cheaper
@@ -182,10 +185,6 @@ func (h *hypothetical) withHypopg(ctx context.Context, pg *pgconn.PgConn, schema
 		if err != nil {
 			return err
 		}
-		// hypopg's indexes live in the backend, past the transaction.
-		defer func() {
-			_, _ = pg.Exec(context.WithoutCancel(ctx), "SELECT "+quoteIdent(schema)+".hypopg_reset()").ReadAll()
-		}()
 		for _, def := range h.indexes {
 			res := pg.ExecParams(ctx, "SELECT indexname FROM "+quoteIdent(schema)+".hypopg_create_index($1)",
 				[][]byte{[]byte(def)}, nil, nil, nil).Read()
@@ -204,6 +203,12 @@ func (h *hypothetical) withHypopg(ctx context.Context, pg *pgconn.PgConn, schema
 		plan.finish(before, after)
 		return nil
 	})
+	// hypopg state survives rollback. Reset only once inTx has left the
+	// transaction, including when an error aborted it.
+	if _, cleanupErr := pg.Exec(context.WithoutCancel(ctx), "SELECT "+quoteIdent(schema)+".hypopg_reset()").ReadAll(); cleanupErr != nil {
+		_ = pg.Close(context.WithoutCancel(ctx))
+		err = errors.Join(err, fmt.Errorf("reset hypopg (connection closed): %w", cleanupErr))
+	}
 	return plan, err
 }
 
@@ -225,13 +230,20 @@ func (h *hypothetical) built(ctx context.Context, pg *pgconn.PgConn) (*Hypotheti
 			if _, err := pg.Exec(ctx, def).ReadAll(); err != nil {
 				return fmt.Errorf("build %q: %w", def, err)
 			}
-			// On a partitioned table the parent's index is the one named.
-			name, err := scalar(ctx, pg, "SELECT relname FROM pg_class WHERE relkind IN ('i', 'I') AND NOT (oid = ANY ('"+
-				existing+"'::oid[])) ORDER BY relkind = 'I' DESC, oid LIMIT 1")
+			// Keep the parent as Name, but match every child the planner reads.
+			res, err := pg.Exec(ctx, "SELECT relname FROM pg_class WHERE relkind IN ('i', 'I') AND NOT (oid = ANY ('"+
+				existing+"'::oid[])) ORDER BY relkind = 'I' DESC, oid").ReadAll()
 			if err != nil {
 				return fmt.Errorf("find the index %q built: %w", def, err)
 			}
-			plan.Indexes = append(plan.Indexes, HypotheticalIndex{Definition: def, Name: name})
+			if len(res) != 1 || len(res[0].Rows) == 0 {
+				return fmt.Errorf("no index built by %q", def)
+			}
+			ix := HypotheticalIndex{Definition: def, Name: string(res[0].Rows[0][0])}
+			for _, row := range res[0].Rows {
+				ix.names = append(ix.names, string(row[0]))
+			}
+			plan.Indexes = append(plan.Indexes, ix)
 		}
 		// The new indexes have no statistics of their own; the table's
 		// are what the planner sizes them by.
@@ -250,7 +262,7 @@ func (p *HypotheticalPlan) finish(before, after *rawPlan) {
 	p.BeforeCost, p.AfterCost = before.Cost, after.Cost
 	after.walk(func(n *rawPlan) {
 		for i := range p.Indexes {
-			if n.Index != "" && n.Index == p.Indexes[i].Name {
+			if n.Index != "" && (n.Index == p.Indexes[i].Name || slices.Contains(p.Indexes[i].names, n.Index)) {
 				p.Indexes[i].Used = true
 			}
 		}

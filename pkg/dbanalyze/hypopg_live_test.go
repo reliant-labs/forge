@@ -66,6 +66,20 @@ func TestSourceExplainHypotheticalWithHypopg(t *testing.T) {
 			t.Errorf("index %s exists", ix.Name)
 		}
 	}
+	// The second definition aborts the transaction after the first has
+	// allocated backend-local state. Reusing the source must start clean.
+	if _, err := src.ExplainHypothetical(ctx, "SELECT * FROM forge_hypopg_events WHERE account_id = 3",
+		[]string{"CREATE INDEX ON forge_hypopg_events (account_id)", "CREATE INDEX ON forge_hypopg_events (missing_column)"}); err == nil {
+		t.Fatal("expected the second definition to fail")
+	}
+	clean, err := src.ExplainHypothetical(ctx, "SELECT * FROM forge_hypopg_events WHERE account_id = 3",
+		[]string{"CREATE INDEX ON forge_hypopg_events (id)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clean.BeforeCost != plan.BeforeCost || clean.Improves() {
+		t.Fatalf("hypopg leaked after an aborted transaction: %+v", clean)
+	}
 	// The session path takes hypopg too when the database has it.
 	plan, err = s.ExplainHypothetical(ctx, "SELECT * FROM forge_hypopg_events WHERE account_id = 3",
 		[]string{"CREATE INDEX ON forge_hypopg_events (account_id)"})

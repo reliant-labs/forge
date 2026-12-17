@@ -40,6 +40,7 @@ func runtimeSnapshot(after time.Duration, idxScans map[string]int64, seqScan, se
 		},
 	}
 	add := func(ix dbanalyze.IndexStats) {
+		ix.OID = uint32(len(snap.Indexes) + 1)
 		ix.IdxScan = idxScans[ix.Name]
 		snap.Indexes = append(snap.Indexes, ix)
 	}
@@ -121,7 +122,7 @@ func TestAdviseRuntimeWindows(t *testing.T) {
 		wantUnused bool
 	}{
 		{"no baseline, no reset: no window", runtimeSnapshot(15*24*time.Hour, unread, 0, 0), nil, false},
-		{"no baseline, reset 15 days ago: counts from zero", reset(runtimeSnapshot(15*24*time.Hour, map[string]int64{}, 0, 0), t0), nil, true},
+		{"no baseline, old reset does not prove index age", reset(runtimeSnapshot(15*24*time.Hour, map[string]int64{}, 0, 0), t0), nil, false},
 		{"no baseline, reset 15 days ago, read since", reset(runtimeSnapshot(15*24*time.Hour, unread, 0, 0), t0), nil, false},
 		{"baseline of another database", runtimeSnapshot(15*24*time.Hour, unread, 0, 0),
 			func() *dbanalyze.StatsSnapshot { b := runtimeSnapshot(0, unread, 0, 0); b.Database = "other"; return b }(), false},

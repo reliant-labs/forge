@@ -20,6 +20,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
@@ -55,10 +56,8 @@ func startClickHouse(t *testing.T) clickhouse.Conn {
 		testdocker.Unavailable(t, "docker is not available")
 	}
 	// Pulled before t.Parallel, so the tests do not race one pull.
-	if exec.Command("docker", "image", "inspect", chImage).Run() != nil {
-		if out, err := exec.Command("docker", "pull", chImage).CombinedOutput(); err != nil {
-			testdocker.Unavailable(t, "cannot pull %s: %v\n%s", chImage, err, out)
-		}
+	if err := testhost.PullDockerImage(context.Background(), chImage); err != nil {
+		testdocker.Unavailable(t, "cannot pull %s: %v", chImage, err)
 	}
 	t.Parallel()
 	clickHouseSlots <- struct{}{}

@@ -144,6 +144,8 @@ const (
 // that is a partition of a partitioned index is left out: its parent stands
 // for it.
 type IndexStats struct {
+	// OID identifies the index within this database, including across renames.
+	OID uint32 `json:"oid,omitempty"`
 	Schema string `json:"schema"`
 	// Table is the indexed table's name, in Schema.
 	Table string `json:"table"`
@@ -386,7 +388,7 @@ SELECT json_build_object(
 		       s.last_vacuum, s.last_autovacuum, s.last_analyze, s.last_autoanalyze
 		FROM rels r LEFT JOIN pg_stat_all_tables s ON s.relid = r.oid) t), '[]'::json),
 	'indexes', COALESCE((SELECT json_agg(x ORDER BY x.schema, x."table", x.name) FROM (
-		SELECT r.nspname AS schema, r.relname AS "table", ic.relname AS name, am.amname AS method,
+		SELECT ic.oid AS oid, r.nspname AS schema, r.relname AS "table", ic.relname AS name, am.amname AS method,
 		       (SELECT COALESCE(json_agg(json_build_object(
 		                   'column', a.attname,
 		                   'expression', CASE WHEN i.indkey[k - 1] = 0 THEN pg_get_indexdef(i.indexrelid, k, true) END,
@@ -438,4 +440,5 @@ SELECT json_build_object(
 	'extensions', COALESCE((SELECT json_agg(json_build_object('name', e.extname, 'version', e.extversion, 'schema', n.nspname)
 	                                 ORDER BY e.extname)
 	                        FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace), '[]'::json)
+
 )::text`

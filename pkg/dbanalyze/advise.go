@@ -94,6 +94,7 @@ type AdviseOptions struct {
 	// bloated: a fraction in (0, 1). Zero (or out of range) means
 	// DefaultBloatRatio.
 	BloatRatio float64
+
 }
 
 // Advise applies the advisor rules to a snapshot and returns the findings,
@@ -157,7 +158,7 @@ func Advise(snap *StatsSnapshot, opts AdviseOptions) []Finding {
 	if snap == nil {
 		return []Finding{}
 	}
-	a := &adviser{snap: snap, cfg: opts.Config, opts: opts, tables: map[relationKey]*TableStats{}, byTable: map[relationKey][]*IndexStats{}, allocated: map[relationKey]bool{}}
+	a := &adviser{snap: snap, cfg: opts.Config, opts: opts, tables: map[relationKey]*TableStats{}, byTable: map[relationKey][]*IndexStats{}, allocated: map[relationKey]bool{}, removed: map[*IndexStats]bool{}}
 	for i := range snap.Tables {
 		t := &snap.Tables[i]
 		a.tables[relationKey{t.Schema, t.Name}] = t
@@ -193,6 +194,7 @@ type adviser struct {
 	snap      *StatsSnapshot
 	cfg       Config
 	opts      AdviseOptions
+	removed   map[*IndexStats]bool
 	tables    map[relationKey]*TableStats
 	byTable   map[relationKey][]*IndexStats
 	allocated map[relationKey]bool
@@ -265,13 +267,12 @@ func (a *adviser) fkWithoutIndex() []Finding {
 	return out
 }
 
-// fkCoveredBy reports whether a valid, full index on table other than skip
-// has the columns as its leading keys, in any order: postgres finds the
-// referencing rows of one referenced key with an equality on every column.
+// fkCoveredBy reports whether a remaining valid, full index other than skip
+// has the columns as its leading keys, in any order.
 func (a *adviser) fkCoveredBy(table relationKey, cols []string, skip *IndexStats) bool {
 	want := slices.Sorted(slices.Values(cols))
 	for _, ix := range a.byTable[table] {
-		if ix == skip || !ix.Valid || ix.Predicate != "" || len(ix.Keys) < len(cols) {
+		if ix == skip || a.removed[ix] || !ix.Valid || ix.Building || ix.Predicate != "" || len(ix.Keys) < len(cols) {
 			continue
 		}
 		if ix.Method != "btree" && (ix.Method != "hash" || len(cols) != 1) {
@@ -360,6 +361,13 @@ func (a *adviser) duplicateFinding(table string, x, by *IndexStats, kind string)
 		f.SuggestedSQL = []string{"DROP INDEX IF EXISTS " + sqlTable(x.Schema, x.Name)}
 	default:
 		f.SuggestedSQL = []string{"DROP INDEX CONCURRENTLY IF EXISTS " + sqlTable(x.Schema, x.Name)}
+	}
+	if len(f.SuggestedSQL) > 0 {
+		if a.onlyFKCover(relationKey{x.Schema, x.Table}, x) {
+			f.SuggestedSQL = nil
+		} else {
+			a.removed[x] = true
+		}
 	}
 	return f
 }

@@ -390,11 +390,14 @@ func openBase(dsn string) (*sql.DB, error) {
 	return db, nil
 }
 
-func pingWithRetry(db *sql.DB) error {
+func pingWithRetry(db *sql.DB) error { return pingUntil(db, nil) }
+
+// pingUntil is pingWithRetry giving up at once on an error stop matches.
+func pingUntil(db *sql.DB, stop func(error) bool) error {
 	var err error
 	for i := 0; i < 60; i++ {
-		if err = db.Ping(); err == nil {
-			return nil
+		if err = db.Ping(); err == nil || (stop != nil && stop(err)) {
+			return err
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -687,22 +690,15 @@ func NewClone(template string) (*sql.DB, func(), error) {
 // newOnShared creates the scratch database on the shared server, empty or as
 // a copy of template.
 func newOnShared(template string) (*sql.DB, func(), error) {
-	name := scratchName(scratchTestPrefix)
-	s, err := createOnShared(name, template)
+	s, name, db, err := sharedScratch.open(func(name string) (*server, error) {
+		s, err := createOnShared(name, template)
+		if err != nil {
+			return nil, wrapCreate(name, err)
+		}
+		return s, nil
+	})
 	if err != nil {
-		return nil, nil, wrapCreate(name, err)
-	}
-
-	dsn := replaceDBName(s.baseURL, name)
-	db, err := open(dsn)
-	if err != nil {
-		_, _ = s.baseDB.Exec("DROP DATABASE IF EXISTS " + name)
 		return nil, nil, err
-	}
-	if err := pingWithRetry(db); err != nil {
-		_ = db.Close()
-		_, _ = s.baseDB.Exec("DROP DATABASE IF EXISTS " + name)
-		return nil, nil, fmt.Errorf("pgtest: ping %s: %w", name, err)
 	}
 	// A copy keeps its template's ACL; an empty database gets the Postgres
 	// 15+ public schema whatever server it is on.

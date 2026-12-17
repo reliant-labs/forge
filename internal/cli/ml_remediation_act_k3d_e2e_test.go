@@ -13,7 +13,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
 
-// TestE2EMLRemediationExecutorActChaos runs the executor's image in mode act
+// TestE2ENightlyMLRemediationExecutorActChaos runs the executor's image in mode act
 // on a k3d cluster of three fake-GPU nodes running a one-pod JobSet, against
 // a stub control plane on the host, and proves, in order:
 //
@@ -34,8 +34,13 @@ import (
 //     policy digest it cordons and replaces, reports applied, and the run
 //     restarts again.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2EMLRemediationExecutorActChaos ./internal/cli/
-func TestE2EMLRemediationExecutorActChaos(t *testing.T) {
+// It runs nightly, like the other k3d ML e2es: on the loaded main-gate host
+// its cluster could not start in time (forge main red at 466dac64a0ab). The
+// product race it caught (markJobSet dropping a resume, control-plane#4985)
+// stays gated by internal/mlremediator's TestAct_MarkRetriesAStaleResourceVersion.
+//
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2ENightlyMLRemediationExecutorActChaos ./internal/cli/
+func TestE2ENightlyMLRemediationExecutorActChaos(t *testing.T) {
 	c := newMLRCluster(t, "fmla", 2)
 	cp := startMLRStubCP(t)
 	policy := c.applyExecutor(t, cp.URL, `mode = "act"

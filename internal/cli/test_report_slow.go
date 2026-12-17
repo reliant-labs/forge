@@ -295,6 +295,9 @@ type slowAgg struct {
 	failures int
 	state    string
 	sampled  bool
+	// seen is how many runs it was seen in when more than durs times
+	// (GetTest's outcomes, some without a duration); 0 is len(durs).
+	seen int
 }
 
 // slowTable keys the aggregates by test.
@@ -326,7 +329,7 @@ func (t slowTable) ranked() []testSlowTest {
 		if state == "" {
 			state = string(testreport.StateHealthy)
 		}
-		out = append(out, testSlowTest{ID: a.id, Lanes: lanes, Runs: len(a.durs), MedianMS: med, P90MS: p90, MaxMS: mx, Failures: a.failures, FlakeState: state, Sampled: a.sampled})
+		out = append(out, testSlowTest{ID: a.id, Lanes: lanes, Runs: max(a.seen, len(a.durs)), MedianMS: med, P90MS: p90, MaxMS: mx, Failures: a.failures, FlakeState: state, Sampled: a.sampled})
 	}
 	slices.SortFunc(out, func(a, b testSlowTest) int {
 		return cmp.Or(cmp.Compare(b.MedianMS, a.MedianMS), cmp.Compare(b.P90MS, a.P90MS), cmp.Compare(a.ID.String(), b.ID.String()))
@@ -620,28 +623,44 @@ func slowFromControlPlane(ctx context.Context, doc *testSlowDoc, q slowQuery, re
 		}
 		a.state = slowFlakeState(resp.Flake.State)
 		var durs []int64
-		var failures int
+		var seen, failures int
 		lanes := map[string]bool{}
 		for _, oc := range resp.Outcomes {
 			if oc.At.Before(q.since) || (q.lane != "" && oc.Lane != q.lane) || oc.Status == "TEST_CASE_STATUS_SKIP" {
 				continue
 			}
-			durs = append(durs, int64(oc.DurationMS))
+			seen++
+			// An outcome with no duration is not a 0s run: a control plane
+			// may record none for a passing case. Only measured times count.
+			if oc.DurationMS > 0 {
+				durs = append(durs, int64(oc.DurationMS))
+			}
 			lanes[oc.Lane] = true
 			if oc.Status == "TEST_CASE_STATUS_FAIL" {
 				failures++
 			}
 		}
-		if len(durs) == 0 {
+		if seen == 0 {
 			// Its outcomes are all older than the runs it was slowest in:
 			// keep what the runs said, and say so.
 			a.sampled = true
 			return
 		}
+		a.failures = max(a.failures, failures)
+		if len(durs) < seen {
+			// Some outcomes carry no time: the times are the runs' measured
+			// ones (where it was among the slowest), over fewer runs than
+			// it was seen in.
+			for l := range lanes {
+				a.lanes[l] = true
+			}
+			a.seen, a.sampled = seen, true
+			return
+		}
 		// Its newest outcomes may stop short of the window's start.
 		oldestInWindow := len(resp.Outcomes) > 0 && !resp.Outcomes[len(resp.Outcomes)-1].At.Before(q.since)
 		a.sampled = len(resp.Outcomes) >= slowOutcomesPerTest && oldestInWindow
-		a.durs, a.lanes, a.failures = durs, lanes, max(a.failures, failures)
+		a.durs, a.lanes = durs, lanes
 	})
 	if unmeasured > 0 {
 		doc.Notes = append(doc.Notes, fmt.Sprintf("%d test(s) could not be read (GetTest): their times are from the runs they were slowest in, their flake state unknown", unmeasured))

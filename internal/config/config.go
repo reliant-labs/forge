@@ -1084,10 +1084,32 @@ type CIGateConfig struct {
 	// Unset is every test package whose binary links a changed package
 	// (full transitive reach). See CIGateAffectedReach.
 	AffectedReach *CIGateAffectedReach `yaml:"affected_reach,omitempty"`
+	// SharedVerdicts, when set, turns on shared verdicts: the gate reuses a
+	// check's PASS another machine published for this exact tree, from git
+	// notes on the tree (`forge ci gate --shared-verdicts`). Unset (the
+	// default) keeps verdicts on this machine. See CIGateSharedVerdicts.
+	SharedVerdicts *CIGateSharedVerdicts `yaml:"shared_verdicts,omitempty"`
 	// ExtraChecks are the project's own rows. By default each runs in the
 	// `checks` lane, so the scaffolded CI job (`task ci:checks`) and a
 	// developer's `task ci` run the same ones.
 	ExtraChecks []CIGateCheck `yaml:"extra_checks,omitempty"`
+}
+
+// CIGateSharedVerdicts is ci.gate.shared_verdicts: where the gate reads
+// (and, with Publish, writes) verdicts shared across machines.
+//
+// Trust: whoever can push Ref to Remote can assert a PASS for any tree. Only
+// a trusted gate (main's, a release's) should publish; every other gate
+// should only read.
+type CIGateSharedVerdicts struct {
+	// Remote is the git remote the notes are fetched from and pushed to.
+	// Default origin.
+	Remote string `yaml:"remote,omitempty"`
+	// Ref is the notes ref. Default refs/notes/forge-ci-verdicts.
+	Ref string `yaml:"ref,omitempty"`
+	// Publish makes every gate run push the PASSes it earned
+	// (`--publish-verdicts`). Default false.
+	Publish bool `yaml:"publish,omitempty"`
 }
 
 // CIGateCheck is one project-owned check in `forge ci gate`.
@@ -1938,6 +1960,7 @@ type FeaturesConfig struct {
 	Ingress       *bool `yaml:"ingress,omitempty"`
 	Operators     *bool `yaml:"operators,omitempty"`
 	SignIn        *bool `yaml:"sign_in,omitempty"`
+	Runbooks      *bool `yaml:"runbooks,omitempty"`
 
 	// derived is the loader-resolved state of every feature. nil (zero value)
 	// falls back to the historical "absent = enabled" semantics.
@@ -1975,6 +1998,8 @@ func (f FeaturesConfig) pinned(name FeatureName) (on, ok bool) {
 		p = f.Operators
 	case FeatureSignIn:
 		p = f.SignIn
+	case FeatureRunbooks:
+		p = f.Runbooks
 	}
 	if p == nil {
 		return false, false
@@ -2014,6 +2039,8 @@ func (f FeaturesConfig) Pin(name FeatureName, on bool) (_ FeaturesConfig, ok boo
 		f.Operators = &v
 	case FeatureSignIn:
 		f.SignIn = &v
+	case FeatureRunbooks:
+		f.Runbooks = &v
 	default:
 		return f, false
 	}
@@ -2180,6 +2207,18 @@ func (f FeaturesConfig) OperatorsEnabled() bool { return f.resolve(FeatureOperat
 // fail-closed interceptor, JWT and API-key validation) is not this feature.
 func (f FeaturesConfig) SignInEnabled() bool { return f.resolve(FeatureSignIn) }
 
+// RunbooksEnabled reports whether `forge generate` writes the default runbook
+// pages (`features.runbooks`): docs/runbooks/README.md and the alerts/,
+// services/ and dependencies/ `*_gen.md` pages, which describe forge's hosted
+// alert pipeline. It derives from observability, so it is on exactly where the
+// dashboards and alert catalog are.
+//
+// Pinned off, generate writes no page and no README and retires the pristine
+// `*_gen.md` pages it wrote before; README.md and every hand-written page are
+// left alone. Observability itself (dashboards, the alert catalog under
+// deploy/observability) is unaffected.
+func (f FeaturesConfig) RunbooksEnabled() bool { return f.resolve(FeatureRunbooks) }
+
 // DisabledFeatureError returns the canonical user-facing error for a
 // disabled feature. Centralised so every gate site emits the same
 // wording — sub-agents and humans grepping for the string find one
@@ -2223,6 +2262,7 @@ const (
 	FeatureIngress       FeatureName = "ingress"
 	FeatureOperators     FeatureName = "operators"
 	FeatureSignIn        FeatureName = "sign_in"
+	FeatureRunbooks      FeatureName = "runbooks"
 )
 
 // allFeatureNames lists every feature in display order.
@@ -2230,6 +2270,7 @@ var allFeatureNames = []FeatureName{
 	FeatureCodegen, FeatureORM, FeatureMigrations, FeatureContracts,
 	FeatureFrontend, FeatureObservability, FeatureHotReload, FeatureCI,
 	FeatureBuild, FeatureDeploy, FeatureIngress, FeatureOperators, FeatureSignIn,
+	FeatureRunbooks,
 }
 
 // FeatureNames returns every feature name in display order.

@@ -28,13 +28,11 @@ func gateFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"gate.sh", "ci-e2e-scaffold.sh"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fixtureFile(t, root, "scripts/"+name, string(data))
+	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "gate.sh"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	fixtureFile(t, root, "scripts/gate.sh", string(data))
 	fixtureFile(t, root, "bin/git", "#!/usr/bin/env bash\ncase $* in *--show-toplevel*) echo \"$FIXTURE_ROOT\";; *) echo fixture;; esac\n")
 	fixtureFile(t, root, "scripts/ci-test-packages.sh", "#!/usr/bin/env bash\necho ./fixture/$1\n")
 	// A shard of ci.yml's full lanes: one go test named for its lane (unit-1).
@@ -55,7 +53,7 @@ func fixtureFile(t *testing.T, root, name, content string) {
 func runGateFixture(t *testing.T, root, script string, extra ...string) (int, string) {
 	t.Helper()
 	// A hang guard, not a speed assertion: on the loaded main-gate host a
-	// stub lane takes about a second, and a serial run of twelve lanes and
+	// stub lane takes about a second, and a serial run of eleven lanes and
 	// the coverage stage overran a 5s bound.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -65,7 +63,7 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 	// open, and without a WaitDelay CombinedOutput waits on it for as long as
 	// the package's own timeout.
 	cmd.WaitDelay = time.Second
-	// Do not let the developer's gate/scaffold settings influence the fixture.
+	// Do not let the developer's gate settings influence the fixture.
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
 		if key != "PATH" && key != "GOFLAGS" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") {
@@ -90,13 +88,16 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 
 // gateGoStub stands in for go. gate.sh asks `go env GOFLAGS` before it starts
 // a lane; that answers empty and is never a lane (under BARRIER it would be a
-// extra arrival the barrier never releases). Twelve lanes: e2e, cli-1..cli-4,
-// unit-1..unit-2, guards, scaffold and the three integration lanes.
+// extra arrival the barrier never releases). Eleven lanes: e2e, cli-1..cli-4,
+// unit-1..unit-2, guards and the three integration lanes.
 const gateGoStub = `#!/usr/bin/env bash
 [[ $1 == env ]] && exit 0
 lane=${*: -1}
 lane=${lane##*/}
-[[ $* == *'-tags e2e'* ]] && lane=e2e
+if [[ $* == *'-tags e2e'* ]]; then
+  lane=e2e
+  printf '%s\n' "$@" >"$FIXTURE_ROOT/e2e.args"
+fi
 if [[ ${SERIAL:-0} == 1 ]]; then
   mkdir "$FIXTURE_ROOT/active" || exit 1
   trap 'rmdir "$FIXTURE_ROOT/active"' EXIT
@@ -105,7 +106,7 @@ if [[ ${BARRIER:-0} == 1 ]]; then
   touch "$FIXTURE_ROOT/$lane.started"
   while :; do
     files=("$FIXTURE_ROOT/"*.started)
-    ((${#files[@]} == 12)) && break
+    ((${#files[@]} == 11)) && break
     sleep 0.01
   done
 fi
@@ -126,18 +127,35 @@ func prepareGate(t *testing.T, root string) {
 echo judged >>"$FIXTURE_ROOT/coverage.calls"
 exit ${COVERAGE_RESULT:-0}
 `)
+}
+
+// The automatic gate keeps ordinary e2e tests, but leaves nightly e2e and
+// scaffold to the nightly workflow. Assert the exact selectors passed to go,
+// so either removing the skip or broadening it to ordinary tests fails.
+func TestGateSelectsOrdinaryE2EWithoutScaffold(t *testing.T) {
+	root := gateFixture(t)
+	prepareGate(t, root)
 	fixtureFile(t, root, "scripts/ci-e2e-scaffold.sh", `#!/usr/bin/env bash
-if [[ ${SERIAL:-0} == 1 ]]; then
-  mkdir "$FIXTURE_ROOT/active" || exit 1
-  trap 'rmdir "$FIXTURE_ROOT/active"' EXIT
-fi
-if [[ ${BARRIER:-0} == 1 ]]; then touch "$FIXTURE_ROOT/scaffold.started"; fi
-case ${SCAFFOLD_RESULT:-pass} in
-  host) echo 'required tool(s) not on PATH: buf (E2E Scaffold needs go, node, pnpm and buf)'; exit 2;;
-  mixed) echo 'assertion failed'; echo 'required tool(s) not on PATH: buf (E2E Scaffold needs go, node, pnpm and buf)'; exit 2;;
-  fail) echo 'build failed'; exit 1;;
-esac
+touch "$FIXTURE_ROOT/scaffold.called"
+exit 1
 `)
+	code, out := runGateFixture(t, root, "gate.sh", "FORGE_TESTS=off")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "e2e.args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := "\n" + string(data)
+	for _, selector := range []string{"\n-run\n^TestE2E\n", "\n-skip\n^TestE2ENightly\n"} {
+		if !strings.Contains(args, selector) {
+			t.Errorf("e2e arguments %q missing exact selector %q", string(data), selector)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "scaffold.called")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("automatic gate invoked scaffold (stat error: %v)", err)
+	}
 }
 
 // A green set of commands without profiles is not proof of coverage. Run the
@@ -158,47 +176,5 @@ func TestGateRejectsMissingCoverage(t *testing.T) {
 	code, out := runGateFixture(t, root, "gate.sh", "FORGE_TESTS=off")
 	if code != 1 || !strings.Contains(out, "coverage: FAIL") || !strings.Contains(out, "coverage under") || !strings.Contains(out, "is incomplete") {
 		t.Fatalf("automatic gate accepted missing profiles: exit %d: %s", code, out)
-	}
-}
-
-func TestScaffoldStopsOnFailedStep(t *testing.T) {
-	for _, step := range []string{"install", "tools", "overlay"} {
-		t.Run(step, func(t *testing.T) {
-			root := gateFixture(t)
-			for _, tool := range []string{"node", "pnpm", "buf"} {
-				fixtureFile(t, root, "bin/"+tool, "#!/usr/bin/env bash\nexit 0\n")
-			}
-			fixtureFile(t, root, "bin/forge", `#!/usr/bin/env bash
-if [[ $* == '--version' ]]; then exit 0; fi
-echo "forge $*" >>"$FIXTURE_ROOT/calls"
-[[ ${FAIL_STEP} != tools ]]
-`)
-			fixtureFile(t, root, "bin/go", `#!/usr/bin/env bash
-echo "go $*" >>"$FIXTURE_ROOT/calls"
-case $1 in
-  install) [[ ${FAIL_STEP} != install ]];;
-  build) exit 1;;
-  *) echo 'unexpected go command'; exit 99;;
-esac
-`)
-			code, out := runGateFixture(t, root, "ci-e2e-scaffold.sh", "FAIL_STEP="+step)
-			if code != 1 {
-				t.Fatalf("failed %s step: exit %d: %s", step, code, out)
-			}
-			calls, err := os.ReadFile(filepath.Join(root, "calls"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := "go install ./cmd/forge ./cmd/contractlint\n"
-			if step != "install" {
-				want += "forge tools install\n"
-			}
-			if step == "overlay" {
-				want += "go build -o " + filepath.Join(root, "work/npm-overlay") + " ./internal/npmoverlay/cmd/npm-overlay\n"
-			}
-			if string(calls) != want {
-				t.Fatalf("steps continued after failure: got %q, want %q", calls, want)
-			}
-		})
 	}
 }

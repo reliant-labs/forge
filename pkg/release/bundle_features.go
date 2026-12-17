@@ -230,6 +230,20 @@ const (
 	// the gate stripped. An off gate is stripped for a reader that does not
 	// decode it.
 	BundleFeatureLicenseGate = "shape-license-gate"
+	// BundleFeatureSigningPublicKey is ShapeSigning.PublicKey: a customer
+	// key's public half, which a control plane that advertises
+	// [CapabilityEnforcesImageSigning] verifies the env's images with. A
+	// reader that does not decode it is sent the signing control without it.
+	BundleFeatureSigningPublicKey = "shape-signing-public-key"
+	// BundleFeatureSigningControlPlaneVerifies is
+	// ShapeSigning.ControlPlaneVerifies: the env's opt-in to its control
+	// plane's verification of a customer or keyless signature. A reader
+	// that does not decode it is sent the signing control without it, which
+	// is the control it recorded before the opt-in existed; an ENFORCING
+	// opt-in is refused, never stripped, to a reader that does not decode it
+	// and advertise [CapabilityEnforcesImageSigning]
+	// ([BundleReader.CheckImageSigning]).
+	BundleFeatureSigningControlPlaneVerifies = "shape-signing-control-plane-verifies"
 	// BundleFeatureAnalyticsPrivacy is ShapeObservabilityPolicy.Analytics: the
 	// product-analytics ceiling ("aggregate" or "off") the env holds every
 	// source to. A control plane that predates it refuses the key. It is
@@ -596,12 +610,28 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // to declare or record a license gate there ([BundleReader.CheckLicenseGate]).
 const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 
+// CapabilityEnforcesImageSigning is advertised beside the bundle features by
+// a control plane whose promote JUDGES an env's delivery_policy.signing with a
+// customer key or keyless Sigstore inside the promotion transaction: every
+// image the release ships that the org pushed must carry a signature, and a
+// SLSA provenance attestation naming the release, that verify under the env's
+// key or identity (pkg/imagesign's verification, run by the control plane
+// against the registry, never read from the release's record). It refuses
+// signature_unverified, signature_missing, signature_invalid,
+// provenance_missing or provenance_invalid under enforce and records a
+// signing gate either way. Like [CapabilityEnforcesLicenseGate] it is
+// deliberately not in [BundleDocFeatures], and a control plane adds it by
+// hand in the change that makes its promote judge signatures. Until a control
+// plane names it, forge refuses to declare an ENFORCING customer or keyless
+// signing control there ([BundleReader.CheckImageSigning]).
+const CapabilityEnforcesImageSigning = "enforces-image-signing"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies}
 
 }
 
@@ -881,6 +911,16 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		pol.RequiredGates, pol.ApprovalHook = nil, nil
 		s.DeliveryPolicy = &pol
 	}
+	if !r.Supports(BundleFeatureSigningPublicKey) && s.DeliveryPolicy != nil && s.DeliveryPolicy.Signing.PublicKey != "" {
+		pol := *s.DeliveryPolicy
+		pol.Signing.PublicKey = ""
+		s.DeliveryPolicy = &pol
+	}
+	if !r.Supports(BundleFeatureSigningControlPlaneVerifies) && s.DeliveryPolicy != nil && s.DeliveryPolicy.Signing.ControlPlaneVerifies {
+		pol := *s.DeliveryPolicy
+		pol.Signing.ControlPlaneVerifies = false
+		s.DeliveryPolicy = &pol
+	}
 	if !r.Supports(BundleFeatureLicenseGate) && s.DeliveryPolicy != nil && s.DeliveryPolicy.LicenseGate != nil {
 		pol := *s.DeliveryPolicy
 		pol.LicenseGate = nil
@@ -1021,6 +1061,34 @@ func (r *BundleReader) CheckLicenseGate(s Shape) error {
 	return fmt.Errorf("this env declares delivery_policy.license_gate, and this control plane does not judge it "+
 		"(it does not advertise %q), so it would admit every promotion the gate refuses. Upgrade the control plane, "+
 		"or remove license_gate and run `forge security scan` in CI for the same verdict until it is", CapabilityEnforcesLicenseGate)
+}
+
+// CheckImageSigning refuses a shape whose delivery policy ENFORCES signing
+// with a customer key or keyless Sigstore AND opts in to the control plane's
+// verification ([ShapeSigning.ControlPlaneVerifies]) to a reader that does
+// not judge it: one that does not decode the opt-in and advertise
+// [CapabilityEnforcesImageSigning] would record the policy and admit every
+// promotion whose images it refuses (forge does not verify an env's images
+// where a control plane is its ledger). A control that does not opt in is
+// the declaration every control plane recorded before the opt-in existed,
+// and passes as it always did. The org_kms key (the control plane's own
+// bundle signature), an audit or off control, and the nil reader (this
+// forge's own machine ledger, whose promote forge judges) always pass.
+// Callers run it before anything is written.
+func (r *BundleReader) CheckImageSigning(s Shape) error {
+	if s.DeliveryPolicy == nil {
+		return nil
+	}
+	sig := s.DeliveryPolicy.Signing
+	if sig.Mode != DeliveryEnforce || !sig.VerifiedByControlPlane() {
+		return nil
+	}
+	if r.Supports(BundleFeatureSigningControlPlaneVerifies) && r.Supports(CapabilityEnforcesImageSigning) {
+		return nil
+	}
+	return fmt.Errorf("this env's delivery_policy.signing enforces a %s key with control_plane_verifies, and this control plane does not verify image signatures "+
+		"(it does not advertise %q), so it would admit every promotion whose images do not verify. Upgrade the control plane, "+
+		"or set signing's mode to \"audit\" until it is (forge still signs and attests each image at the cut)", sig.Key, CapabilityEnforcesImageSigning)
 }
 
 // CheckIdentities refuses a shape with several identities to a reader that

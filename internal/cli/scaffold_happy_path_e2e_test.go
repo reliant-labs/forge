@@ -135,12 +135,12 @@ message Bookmark {
 	runCmd(t, projectDir, "go", "build", "./...")
 }
 
-// TestE2EProjectNewScaffoldCompilesWithoutVerify: `project new` skips its own
+// TestE2ENightlyProjectNewScaffoldCompilesWithoutVerify: `project new` skips its own
 // compile check by default, so the guarantee that a fresh scaffold builds
 // lives here, run explicitly: the tree `project new` returns compiles (and
 // vets) with no `forge generate` in between, and `--verify` runs the check
 // inside the command.
-func TestE2EProjectNewScaffoldCompilesWithoutVerify(t *testing.T) {
+func TestE2ENightlyProjectNewScaffoldCompilesWithoutVerify(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

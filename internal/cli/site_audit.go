@@ -86,6 +86,10 @@ axe-core accessibility pass. Every finding names its fix. Scores are
 Lighthouse-compatible (Lighthouse's SEO and accessibility audits and weights),
 not Lighthouse itself.
 
+It does not score speed. How fast the site is for its real users (Core Web
+Vitals: LCP, INP and CLS p75 per page) is in the env's telemetry already:
+forge obs vitals <env> (forge skill load observability/site-speed).
+
 What it audits:
 
   forge site audit              the project's site frontend, as built: its

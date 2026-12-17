@@ -336,7 +336,7 @@ func TestPushToMainRunsOnlyWindows(t *testing.T) {
 
 // pushTriggered is every workflow a push may start. ci.yml's push runs the
 // Windows job alone (TestPushToMainRunsOnlyWindows). e2e-suite.yml,
-// e2e-scaffold.yml, consumer-canary.yml and scorecard.yml left push on
+// e2e-scaffold.yml and scorecard.yml left push on
 // 2026-12-02: control-plane's main-gate runs the e2e and scaffold lanes on
 // our runners, and the rest run nightly, weekly or on demand.
 var pushTriggered = []string{"ci.yml"}
@@ -376,7 +376,7 @@ func TestOnlyCIRunsOnPush(t *testing.T) {
 			}
 		}
 		switch e.Name() {
-		case "e2e-suite.yml", "e2e-scaffold.yml", "consumer-canary.yml":
+		case "e2e-suite.yml", "e2e-scaffold.yml":
 			for _, ev := range []string{"workflow_call", "workflow_dispatch"} {
 				if _, ok := wf.On[ev]; !ok {
 					t.Errorf("%s has no %s trigger: nightly.yml calls it and a person must be able to run it", e.Name(), ev)

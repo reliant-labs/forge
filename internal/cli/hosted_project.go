@@ -129,7 +129,8 @@ func delegatedOrgError(cred cloud.Credential) error {
 	if cred.From != "" {
 		from += " " + cred.From
 	}
-	fix := "use a token minted in that organization (`forge cloud token create --org <org>`, set as the env's token variable); see `forge skill load deploy/hosting/throwaway`"
+	fix := "on Reliant Cloud, select that organization in the web app's Settings → API tokens and mint a token there, then store it in the env's declared token variable (FORGE_CONTROL_PLANE_TOKEN by default), without an overriding --token; " +
+		"only on control planes that support CLI token administration, use an authorized human session with `forge cloud token create --env <env> --org <org> --name sandbox --scopes deploy:read,deploy:write`; see `forge skill load deploy/hosting/throwaway`"
 	if cred.Source == cloud.SourceHelper {
 		fix = "ask the credential helper for that organization instead: under Reliant, " +
 			reliantForgeOrgEnv + "=<org id> forge env deploy <env>"

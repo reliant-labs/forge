@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestE2EGraphLintAndNarrowDeps pins composition graph PR 5 on a real
+// TestE2ENightlyGraphLintAndNarrowDeps pins composition graph PR 5 on a real
 // scaffold:
 //
 //  1. a fresh graph-mode project is clean under `forge lint --graph`;
@@ -23,7 +23,7 @@ import (
 //     project still passes (the scaffold's root-config Deps only warn);
 //  5. `forge fix narrow-deps` writes the 1-method interface and its mock,
 //     the project builds, and the rule goes quiet.
-func TestE2EGraphLintAndNarrowDeps(t *testing.T) {
+func TestE2ENightlyGraphLintAndNarrowDeps(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

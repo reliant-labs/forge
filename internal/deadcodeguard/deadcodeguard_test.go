@@ -264,6 +264,7 @@ func TestRulesFireOnPlantedDefects(t *testing.T) {
 		"phantom-field|deadcodeguardfixture/internal/phantom.Badge.label",
 		"phantom-field|deadcodeguardfixture/internal/phantom.Component.Ports",
 		"phantom-field|deadcodeguardfixture/internal/phantom.Component.Schedule",
+		"phantom-field|deadcodeguardfixture/internal/phantom.Cross.TestOnly",
 		"phantom-field|deadcodeguardfixture/internal/phantom.Outer.Inner",
 		"phantom-field|deadcodeguardfixture/internal/phantom.label.text",
 	}

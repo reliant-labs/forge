@@ -2273,6 +2273,7 @@ _render_runtime = lambda w: any, rt: any, bundle: Bundle -> any {
         "working_dir": rt.working_dir if rt.working_dir else None
         "timeout": rt.timeout
         "platform": rt.platform
+        "from_commit": True if rt.from_commit else None
     } if rt.type == "external" else {
         "type": "build-only"
         "build_variants": [_render_build_variant(bv) for bv in rt.build_variants]
@@ -2923,6 +2924,8 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "mode": _delivery_signing_mode(p, hosted)
             "key": p.signing.key if p.signing else "org_kms"
             "key_ref": p.signing.key_ref if p.signing and p.signing.key_ref else None
+            "public_key": p.signing.public_key if p.signing and p.signing.public_key else None
+            "control_plane_verifies": True if p.signing and p.signing.control_plane_verifies else None
             "oidc_issuer": p.signing.oidc_issuer if p.signing and p.signing.oidc_issuer else None
             "oidc_subject": p.signing.oidc_subject if p.signing and p.signing.oidc_subject else None
         }
@@ -3167,7 +3170,15 @@ _render_observability = lambda b: Bundle -> any {
         # The mobile apps that report into the env (forge.ClientApp): rendered
         # only when declared, so an env without them renders as before.
         if _o.client_apps:
-            "client_apps": [{"name": a.name, "platform": a.platform, "app_id": a.app_id} for a in _o.client_apps]
+            "client_apps": [{
+                "name": a.name, "platform": a.platform, "app_id": a.app_id
+                "release_health": {
+                    "crash_free_sessions_min": a.release_health.crash_free_sessions_min
+                    "crash_free_users_min": a.release_health.crash_free_users_min
+                    "min_sessions": a.release_health.min_sessions
+                    "max_drop": a.release_health.max_drop
+                }
+            } for a in _o.client_apps]
         "signals": {
             "traces": _o.signals.traces
             "metrics": _o.signals.metrics
@@ -3226,6 +3237,39 @@ _render_observability = lambda b: Bundle -> any {
         # env's into the Product dashboard). Omitted when undeclared.
         if _o.analytics:
             "analytics": _render_project_analytics(_o.analytics)
+        # The read source `forge obs check` queries directly (forge.ObservabilityRead):
+        # rendered only when declared, so an env without it renders as before.
+        if _o.read:
+            "read": _render_obs_read(_o.read, b.release_health)
+    }
+}
+
+# Observability.read, resolved: where each source is and how its series are
+# labelled, never a credential value (only the env var that holds it).
+# `fail_on_explicit` is the codes the env's release_health.fail_on names
+# itself, not by default: a check the source cannot answer holds the verdict
+# only when fail_on names it (selfhosted-metrics decision 4). The read's own
+# `fail_on_explicit`, when declared, is that list (warn_on still takes codes
+# out). Otherwise it is the declared release_health's fail_on: the Bundle
+# refuses a read beside a release_health whose fail_on equals the default
+# without `fail_on_explicit`, the one case KCL cannot tell apart. No
+# release_health names nothing.
+_render_obs_read = lambda r: ObservabilityRead, h: any -> any {
+    _p = r.prometheus
+    {
+        if _p:
+            "prometheus": {
+                "url": _p.url
+                if _p.credential:
+                    "token_env": _p.credential.token_env
+                if _p.tenant:
+                    "tenant": _p.tenant
+                if _p.selector:
+                    "selector": _p.selector
+                "labels": {"service": _p.labels.service, "version": _p.labels.version}
+                "judge_by": _p.judge_by
+            }
+        "fail_on_explicit": sorted([c for c in r.fail_on_explicit if not h or c not in h.warn_on]) if r.fail_on_explicit not in [None, Undefined] else (sorted([c for c in h.fail_on if c not in h.warn_on]) if h else [])
     }
 }
 
@@ -5594,11 +5638,13 @@ _flux_delivery_chart = lambda b: Bundle -> any {
     flux_delivery_lib.flux_delivery_chart(b.env, _flux_delivery_ns(b.flux_delivery, b.project, b.env), _fd.apply_identities, _fd.values, _fd.placement, _fd.distribution)
 }
 
-# SIGNING ON A SELF-HOSTED DELIVERY IS AT MOST `audit`. Nothing signs an env's
-# bundles without a control plane yet, so an `enforce` would admit no release
-# at all; it is recorded as asked and resolved to audit, and forge says so.
-# `signing` with a `customer` or `keyless` key is not capped: forge signs the
-# env's images with it and enforces it at promote.
+# SIGNING ON A SELF-HOSTED DELIVERY IS AT MOST `audit` with the org's key.
+# Only a control plane holds it, so an `enforce` would admit no release at
+# all; it is recorded as asked and resolved to audit, and forge says so.
+# `signing` with a `customer` or `keyless` key is not capped, and neither is
+# `flux_verify` beside it: forge signs the env's images with that key at the
+# cut and enforces them at promote, and signs each bundle it publishes for the
+# env's Flux, whose OCIRepository then verifies it (spec.verify).
 _flux_delivery_signing_cap = lambda mode: str -> str {
     "audit" if mode == "enforce" else mode
 }
@@ -5627,7 +5673,7 @@ _render_flux_delivery = lambda b: Bundle -> {str: any} {
         # Resolved as the shape records them: unset follows where the env
         # delivers (`off` without a control plane, forge #1653).
         "signing": {"requested": _sign, "effective": _sign if _flux_delivery_image_signing(_p) else _flux_delivery_signing_cap(_sign)}
-        "flux_verify": {"requested": _verify, "effective": _flux_delivery_signing_cap(_verify)}
+        "flux_verify": {"requested": _verify, "effective": _verify if _flux_delivery_image_signing(_p) else _flux_delivery_signing_cap(_verify)}
     }
 }
 

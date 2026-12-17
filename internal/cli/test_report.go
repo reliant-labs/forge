@@ -305,7 +305,15 @@ func reportVerdictLine(rep *testreport.Report) string {
 	case exitOK:
 		return "PASS: every recorded test passed"
 	case exitWrong:
-		return fmt.Sprintf("FAIL: %d test(s) failed", rep.Totals.Failed+rep.Totals.PackagesFailed)
+		n := rep.Totals.Failed + rep.Totals.PackagesFailed
+		switch {
+		case rep.Error == "":
+		case n == 0:
+			return "FAIL: " + rep.Error
+		default:
+			return fmt.Sprintf("FAIL: %d test(s) failed; %s", n, rep.Error)
+		}
+		return fmt.Sprintf("FAIL: %d test(s) failed", n)
 	case exitRefused:
 		return "REFUSED: " + rep.Error
 	}
@@ -356,8 +364,14 @@ func renderTestReport(w io.Writer, rep *testreport.Report, a *testlocal.Assembly
 	}
 	fmt.Fprintln(w, head)
 	fmt.Fprintf(w, "Runs: %s\n", what)
-	for _, r := range rep.Runs {
+	for i, r := range rep.Runs {
 		line := fmt.Sprintf("  %-14s %s  %s, exit %d", r.Lane, r.ID, r.Source, r.ExitCode)
+		if r.NoTests {
+			line = fmt.Sprintf("  %-14s %s  %s, %s (no tests)", r.Lane, r.ID, r.Source, noTestsVerdict(r.ExitCode))
+		}
+		if i < len(a.Lanes) {
+			line += laneCost(&a.Lanes[i].LaneManifest)
+		}
 		if r.URL != "" {
 			line += "  " + r.URL
 		}
@@ -414,6 +428,35 @@ func renderTestReport(w io.Writer, rep *testreport.Report, a *testlocal.Assembly
 		fmt.Fprintf(w, "  next: %s\n", s)
 	}
 	fmt.Fprintln(w, reportVerdictLine(rep))
+}
+
+// noTestsVerdict is a no-tests lane's verdict: its exit code's.
+func noTestsVerdict(code int) string {
+	if code == 0 {
+		return "pass"
+	}
+	return fmt.Sprintf("fail (exit %d)", code)
+}
+
+// laneCost is a lane's wall time and CPU time, as the report's run line
+// ends: "  1m23s  cpu 6m52s"; "" for what was not recorded.
+func laneCost(l *testreport.LaneManifest) string {
+	var s string
+	if !l.StartedAt.IsZero() && l.FinishedAt.After(l.StartedAt) {
+		s += "  " + roundDuration(l.FinishedAt.Sub(l.StartedAt))
+	}
+	if l.Resources != nil {
+		s += "  cpu " + roundDuration(time.Duration(l.Resources.CPUMS())*time.Millisecond)
+	}
+	return s
+}
+
+// roundDuration is d to a tenth of a second, whole seconds from a minute.
+func roundDuration(d time.Duration) string {
+	if d >= time.Minute {
+		return d.Round(time.Second).String()
+	}
+	return d.Round(100 * time.Millisecond).String()
 }
 
 func renderReportCoverage(w io.Writer, rep *testreport.Report) {

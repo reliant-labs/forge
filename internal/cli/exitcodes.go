@@ -230,7 +230,8 @@ const (
 
 	// The image signature check (delivery_policy.signing with a customer
 	// key or keyless Sigstore), judged by forge for an env with no control
-	// plane (image_signing.go).
+	// plane (image_signing.go), and by a control plane that advertises
+	// release.CapabilityEnforcesImageSigning.
 	//
 	// reasonSignatureMissing: an image the release ships carries no
 	// signature. exitRefused, as sbom_missing: nothing is wrong with the
@@ -248,6 +249,11 @@ const (
 	// release, project, commit or builder. exitWrong: we looked, and the
 	// image is not what this release says it ships.
 	reasonProvenanceInvalid = release.RefusalProvenanceInvalid
+	// reasonSignatureUnverified: the env's control plane has no verdict on
+	// an image's signature yet, or could not reach the registry to reach
+	// one. exitRefused: the one signing refusal waiting (and a retry)
+	// fixes.
+	reasonSignatureUnverified = release.RefusalSignatureUnverified
 )
 
 // exitCodeForRefusal maps a refusal REASON to its exit code — the one table
@@ -274,7 +280,7 @@ func exitCodeForRefusal(reason string) int {
 		reasonHealthGateUnproven, reasonHealthGatePending,
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
 		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
-		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing:
+		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing, reasonSignatureUnverified:
 		return exitRefused
 	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid, reasonProvenanceInvalid:
 		return exitWrong

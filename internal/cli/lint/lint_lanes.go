@@ -108,6 +108,42 @@ func lanesOff(cfg *config.ProjectConfig) (map[string]bool, error) {
 	return off, nil
 }
 
+// parseSkipLanes resolves --skip's values to lane names, as lint.lanes keys
+// resolve (an alias, either spelling, or the spelling without "-lint"). An
+// unknown lane is refused before anything runs: a typo would leave the lane
+// running while the caller believes it skipped it.
+func parseSkipLanes(values []string) (map[string]bool, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	skip := map[string]bool{}
+	for _, v := range values {
+		for _, k := range strings.Split(v, ",") {
+			if strings.TrimSpace(k) == "" {
+				continue
+			}
+			lanes, ok := resolveLaneSwitch(k)
+			if !ok {
+				return nil, cliutil.UserErr("forge lint --skip", fmt.Sprintf("%q is not a forge lint lane", strings.TrimSpace(k)), "",
+					"name one of: "+strings.Join(laneSwitchNames(), ", "))
+			}
+			for _, l := range lanes {
+				skip[l] = true
+			}
+		}
+	}
+	return skip, nil
+}
+
+// skippedNote is how a lane --skip left out is named.
+const skippedNote = "--skip: not run"
+
+// skippedOutcome is the outcome of a lane --skip left out: not run, and
+// named in the verdict as skipped.
+func skippedOutcome(name string, gates bool) lintStepOutcome {
+	return lintStepOutcome{name: name, gates: gates, skipMsg: name + ": " + skippedNote}
+}
+
 // offOutcome is the outcome of a lane lint.lanes switched off.
 func offOutcome(name string, gates bool) lintStepOutcome {
 	return lintStepOutcome{name: name, gates: gates, off: true}

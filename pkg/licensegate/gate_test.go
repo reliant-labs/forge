@@ -149,3 +149,88 @@ func TestEvaluateAllowAndDeny(t *testing.T) {
 		t.Errorf("deny list blocks %v", ev.Blocking)
 	}
 }
+
+// nestedSBOM nests an AGPL package under an MIT one (and a GPL one under
+// that), a package under a manifest (`file`) component, and lists one
+// package twice under the same bom-ref.
+const nestedSBOM = `{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+	{"type":"library","name":"permissive-parent","version":"1.0.0","licenses":[{"license":{"id":"MIT"}}],"components":[
+		{"type":"library","name":"ghostscript-wrapper","version":"1.0.0","purl":"pkg:npm/ghostscript-wrapper@1.0.0","licenses":[{"license":{"id":"AGPL-3.0-only"}}],"components":[
+			{"type":"library","name":"grandchild","version":"0.1.0","licenses":[{"expression":"GPL-3.0-only"}]}]}]},
+	{"type":"file","name":"/package-lock.json","components":[
+		{"type":"library","name":"left-pad","version":"1.3.0"}]},
+	{"type":"library","name":"lodash","version":"4.17.21","bom-ref":"lodash","licenses":[{"license":{"id":"MIT"}}],"components":null},
+	{"type":"library","name":"shared","version":"2.0.0","bom-ref":"shared","licenses":[{"license":{"id":"LGPL-3.0-or-later"}}],"components":[
+		{"type":"library","name":"lodash","version":"4.17.21","bom-ref":"lodash","licenses":[{"license":{"id":"MIT"}}]},
+		{"type":"library","name":"unref","version":"1.0.0"},
+		{"type":"library","name":"unref","version":"1.0.0"}]}]}`
+
+func names(cs []Component) string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name+"="+strings.Join(c.Licenses, "+"))
+	}
+	return strings.Join(out, " ")
+}
+
+func TestParseCycloneDXReadsNestedComponents(t *testing.T) {
+	cs, err := ParseCycloneDX([]byte(nestedSBOM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Parents before their children; the file component's child is kept;
+	// the repeated bom-ref "lodash" is read once; the two unreferenced
+	// "unref" entries are both kept.
+	want := "permissive-parent=MIT ghostscript-wrapper=AGPL-3.0-only grandchild=GPL-3.0-only left-pad= lodash=MIT shared=LGPL-3.0-or-later unref= unref="
+	if got := names(cs); got != want {
+		t.Fatalf("components = %s\nwant       %s", got, want)
+	}
+	j := Judge(cs, Policy{}, now)
+	got := map[string]Action{}
+	for _, f := range j.Findings {
+		got[f.Component.Name] = f.Action
+	}
+	if got["ghostscript-wrapper"] != ActionBlock || got["grandchild"] != ActionWarn || j.Known != 5 || j.Unknown != 3 {
+		t.Errorf("nested AGPL/GPL packages were not judged: %+v", j.Findings)
+	}
+}
+
+// A repeated bom-ref that reads differently is not merged: a duplicate
+// reference must never hide a license.
+func TestParseCycloneDXKeepsSameBOMRefThatReadsDifferently(t *testing.T) {
+	cs, err := ParseCycloneDX([]byte(`{"bomFormat":"CycloneDX","components":[
+		{"type":"library","name":"a","bom-ref":"r","licenses":[{"license":{"id":"MIT"}}],"components":[
+			{"type":"library","name":"a","bom-ref":"r","licenses":[{"license":{"id":"AGPL-3.0-only"}}]}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(cs); got != "a=MIT a=AGPL-3.0-only" {
+		t.Fatalf("components = %s", got)
+	}
+}
+
+func TestParseCycloneDXBoundsNestingDepth(t *testing.T) {
+	nest := func(depth int) []byte {
+		var b strings.Builder
+		b.WriteString(`{"bomFormat":"CycloneDX","components":[`)
+		for i := 0; i < depth; i++ {
+			b.WriteString(`{"type":"library","name":"n","components":[`)
+		}
+		b.WriteString(strings.Repeat(`]}`, depth))
+		b.WriteString(`]}`)
+		return []byte(b.String())
+	}
+	cs, err := ParseCycloneDX(nest(1000))
+	if err != nil || len(cs) != 1000 {
+		t.Fatalf("1000 levels: %d components, err %v", len(cs), err)
+	}
+	if _, err := ParseCycloneDX(nest(200000)); err == nil {
+		t.Fatal("a document nested 200000 levels deep was read")
+	}
+}
+
+func TestParseCycloneDXRefusesMalformedNesting(t *testing.T) {
+	if _, err := ParseCycloneDX([]byte(`{"bomFormat":"CycloneDX","components":[{"type":"library","name":"a","components":{"name":"b"}}]}`)); err == nil {
+		t.Fatal("a component whose components are not an array was read")
+	}
+}

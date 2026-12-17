@@ -294,7 +294,7 @@ func TestMocksStepPresetRunsMockStep(t *testing.T) {
 // harness emitter and the prereqs it reads (the service list and module
 // path), and none of the emitters a Deps edit cannot have moved — nor the
 // Tier-1 stomp guard, whose reason to skip is the mocks preset's. That it
-// writes the bytes a full run writes is TestE2EGenerateStepsHarness.
+// writes the bytes a full run writes is TestE2ENightlyGenerateStepsHarness.
 func TestHarnessStepPresetShape(t *testing.T) {
 	allow := stepPresetAllowlist[harnessStepPreset]
 	if allow == nil {

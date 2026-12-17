@@ -54,14 +54,14 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsAlertsCmd())
 	cmd.AddCommand(newObsLogsCmd(), newObsTracesCmd(), newObsTraceCmd(), newObsEndpointsCmd(), newObsOpsCmd(), newObsBlastRadiusCmd(), newObsQueryCmd())
 	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd())
-	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd())
+	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd(), newObsVitalsCmd())
 	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd())
 	cmd.AddCommand(newObsStatusCmd(), newObsDigestCmd(), newObsWorkloadsCmd(), newObsTelemetryCmd(), newObsDoctorCmd())
 	cmd.AddCommand(newObsMetricsGroupCmd())
 	cmd.AddCommand(newObsDashboardsCmd())
 	cmd.AddCommand(newObsInitCmd(), newObsTokensCmd(), newObsReceiversCmd())
 	cmd.AddCommand(newObsCheckinCmd())
-	cmd.AddCommand(newObsClientKeyCmd())
+	cmd.AddCommand(newObsClientKeyCmd(), newObsBuildsCmd())
 	cmd.PersistentFlags().StringVar(&obsProjectFlag, "project", "",
 		"the forge project name, for a repo with no forge.yaml (default: forge.yaml `name`)")
 	cmd.PersistentFlags().StringVar(&obsControlPlaneFlag, "control-plane", "",

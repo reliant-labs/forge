@@ -76,8 +76,11 @@ For each consumer, in the same release:
    `converge` Job).
 2. Point its login at the JWT mount and role, with the store's audience.
 3. Mount the audience-bound projected token and the CA ConfigMap
-   (`tls.ca_configmap`, published into the namespace by the converge Job) into its
-   pod, and make the client read the token file on every login.
+   (`tls.ca_configmap`) into its pod, and make the client read the token file on
+   every login. The converge Job publishes the CA into the store's own namespace
+   and every namespace holding a SecretStore for it; a client anywhere else needs
+   its namespace in `openbao.ca_namespaces` (also the place for a client whose
+   role an app writes at runtime through `pkg/secretaccess`).
 4. Remove the old Kubernetes-auth or AppRole configuration, so the client cannot
    fall back to a path that no longer exists.
 

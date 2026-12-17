@@ -30,7 +30,7 @@ import (
 // binary with them — pointing DATABASE_URL at a real database rather than the
 // compose one — and requires /healthz. `--help` would not do: cobra answers
 // it before validating positional arguments, so it accepts the broken form.
-func TestE2EScaffoldE2EHarnessCommand(t *testing.T) {
+func TestE2ENightlyScaffoldE2EHarnessCommand(t *testing.T) {
 	sharedTestPostgres(t)
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)

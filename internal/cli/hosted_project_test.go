@@ -140,8 +140,15 @@ func TestDelegatedOrgErrorNamesTheFixForTheCredential(t *testing.T) {
 			t.Errorf("helper refusal %q lacks %q", helper, want)
 		}
 	}
-	login := delegatedOrgError(cloud.Credential{Source: cloud.SourceLogin, From: "/home/u/.config/forge/credentials.json"}).Error()
-	if strings.Contains(login, "RELIANT_FORGE_ORG") || !strings.Contains(login, "forge cloud token create --org <org>") {
-		t.Errorf("non-helper refusal %q: want the org token route, not the helper's", login)
+	for _, source := range []cloud.CredentialSource{cloud.SourceLogin, cloud.SourceEnv, cloud.SourceFlag} {
+		msg := delegatedOrgError(cloud.Credential{Source: source}).Error()
+		if strings.Contains(msg, "RELIANT_FORGE_ORG") {
+			t.Errorf("non-helper refusal %q: want the org token route, not the helper's", msg)
+		}
+		for _, want := range []string{"select that organization", "Settings → API tokens", "declared token variable", "FORGE_CONTROL_PLANE_TOKEN", "without an overriding --token", "only on control planes that support CLI token administration", "--name sandbox --scopes deploy:read,deploy:write"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("%s refusal %q lacks %q", source, msg, want)
+			}
+		}
 	}
 }

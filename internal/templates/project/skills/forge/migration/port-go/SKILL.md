@@ -75,6 +75,7 @@ service ChatService {
 }
 ```
 
+- **Placement:** above `service X {` as shown, or from the file header as `// forge:unmanaged ChatService — <why>` above `syntax` / `package`. Use the header form when the proto also feeds a generator that renders service comments (protoc's Python gRPC plugin copies them into servicer docstrings); a header comment is attached to no service.
 - **What forge still does:** buf generates the service's Go/TS code as before, it stays in `gen/forge_descriptor/`, and its rpcs' `auth_required` declarations still project into `internal/middleware/procedures_gen.go` (whether an rpc is public is part of the contract, whoever serves it — so a hand-written server can use the generated open set).
 - **What forge skips:** everything service-scoped — handler dir and rpc stubs, scaffold tests, mocks, CRUD wiring and entities, the mount, compose entry and subcommand, frontend hooks and pages. `forge scaffold` skips it and refuses `scaffold service|rpc|entity --from-proto` on it; `forge lint`'s list-filter rule and `forge project shapes` treat its rpcs as not forge's.
 - **The ledger:** `forge project audit --json` lists every unmanaged service under the shape category's `unmanaged_services`; `generate` prints the count each run.

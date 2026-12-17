@@ -34,10 +34,9 @@
 #   below are ci.yml's matrix sizes (internal/ciguard holds them equal).
 #   guards     go test -p 1 -count=1 over the guards, no -race (ci.yml
 #              `test-short-warm`'s guards step; it says why not -race)
-#   e2e        the whole -tags e2e corpus, TestE2E* (task test:e2e, e2e-suite.yml
-#              and nightly.yml's select: all)
-#   scaffold   forge project new and its own gates (scripts/ci-e2e-scaffold.sh,
-#              e2e-scaffold.yml)
+#   e2e        the -tags e2e corpus, TestE2E* but TestE2ENightly* (e2e-suite.yml's
+#              select: pr); the nightly ones and E2E Scaffold (scripts/ci-e2e-scaffold.sh)
+#              run in nightly.yml, on Actions: no main-gate red in 30 days was theirs
 #   integration-storage, integration-clickhouse, integration
 #              ci.yml's integration selectors, coverage and environment
 #              (scripts/ci-test-integration.sh)
@@ -46,7 +45,7 @@
 #
 # The integration lanes start only once e2e has finished (owner, cp#4736):
 # they bring up OpenBao, MinIO, ClickStack and PgBouncer containers, and e2e's
-# k3d clusters and scaffolded stacks must not share the docker engine with
+# k3d clusters must not share the docker engine with
 # them. e2e ends well before the longest cli shard, so the wall time is the
 # same.
 #
@@ -88,11 +87,9 @@
 # establish that the lane failed ONLY on the host (see below).
 #
 # EXIT. 0 every lane passed; 1 a lane failed; 2 no lane failed but one could
-# not prove anything (UNPROVEN: a tool could not be provisioned, or
-# scaffold's explicit missing-tool exit 2).
+# not prove anything (UNPROVEN: a tool could not be provisioned).
 # Test output can mix host trouble with real assertion failures, so a failed
 # command is conservatively FAIL regardless of host-looking text in its log.
-# Only the scaffold preflight's explicit exit code proves a host-only failure.
 #
 #   GATE_LANES=unit,cli   run only those lanes (a lane left out is listed as
 #                         NOT RUN, and the stage cannot pass: exit 2); `unit`
@@ -103,6 +100,28 @@
 #   GATE_TOOLS_BIN=dir    where the tools are provisioned (THE TOOLS)
 #   GATE_FORGE_LINT=1     the lint stage also runs `forge lint` (forge's own
 #                         lint, which main's Lint job does not run)
+#
+# THE RECORD. Every lane is recorded as a lane of a `forge test` run, which
+# control-plane's main gate uploads (`forge test report <run>... --upload`).
+# An invocation's logs are $GATE_LOG_DIR/forge-gate.XXXXXX (printed), and its
+# runs are each directory under its runs/ that holds a run.json:
+#
+#   test stage  runs/<lane>, one run per lane. The unit and cli shards and the
+#               integration lanes record themselves into it with their test
+#               results and coverage, as lane unit-race, cli-race or
+#               integration* (scripts/ci-test-full-shard.sh,
+#               ci-test-integration.sh); e2e, guards and coverage
+#               are recorded into it as lane <lane>.
+#   lint stage  runs/lint, one run, with one lane per gate lane (golangci,
+#               vet, vet_e2e, gofmt_clean, forge_lint).
+#
+# The test stage cannot be one run: its four cli shards are four lanes of one
+# name, cli-race, which the coverage lane counts by name. A lane recorded here,
+# not by its own script, is `forge test capture --format none`: its duration,
+# CPU and exit status, no test results. The recorder is this checkout's forge
+# (scripts/ci-forge.sh); one whose capture has no --format none records those
+# lanes nowhere, and they run exactly as unrecorded. A record never changes a
+# lane's exit status or the table.
 #
 # Run it as one heavy command (`reliant forge slot run -- task gate`, or your
 # harness's heavy flag); it takes 25-60 minutes. Never detach it.
@@ -136,6 +155,17 @@ provision() {
   bin=$(cd "$bin" && pwd) || exit 2
   export PATH="$bin:$PATH"
   echo "tools: provisioned into $bin ($logs/tools.log)"
+  find_recorder
+  if [[ -z $recorder ]]; then
+    echo "record: this checkout's forge has no \`test capture --format none\`: only the lanes whose scripts record themselves are recorded"
+    return 0
+  fi
+  # The lint stage's lanes share one run: begun before they start, so no two
+  # of them race to create it.
+  if [[ $mode == lint ]]; then
+    CI=true FORGE_TESTS=on FORGE_TEST_RUN=$(run_dir) "$recorder" test begin >>"$logs/tools.log" 2>&1
+  fi
+  echo "record: every lane is recorded under $logs/runs"
 }
 
 # pkgs <set>: scripts/ci-test-packages.sh's set, refusing an empty one (a lane
@@ -167,8 +197,7 @@ guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=
 # and at 41bb6b313ce1 it crossed 60m still making progress (its last
 # subtests 1-43s old, none hung), so it gets the shards' headroom.
 e2e_timeout=90m
-e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' ./internal/cli/; }
-scaffold() { scripts/ci-e2e-scaffold.sh; }
+e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' -skip '^TestE2ENightly' ./internal/cli/; }
 
 # cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one
 # per line, its own first; nothing without cgroup v2. GATE_CGROUP_ROOT and
@@ -309,7 +338,8 @@ run_lane() {
   export CI=true
   # Each shard has a separate run directory; stale or concurrent gate profiles
   # cannot satisfy this invocation's completeness check.
-  export FORGE_TEST_RUN="$logs/runs/$1"
+  FORGE_TEST_RUN=$(run_dir "$1")
+  export FORGE_TEST_RUN
   export FORGE_TESTS=on
   case $1 in
     unit-[1-9]*) PATH=$unit_path shard unit $((${1#unit-} - 1)) "$unit_shards" ;;
@@ -322,17 +352,44 @@ run_lane() {
   esac
 }
 
+# run_dir NAME: the run lane NAME records into (THE RECORD).
+run_dir() {
+  if [[ $mode == lint ]]; then echo "$logs/runs/lint"; else echo "$logs/runs/$1"; fi
+}
+
+# recorder: the forge that records the lanes their scripts do not (THE
+# RECORD), once it can (find_recorder); empty, it records none.
+recorder=""
+find_recorder() {
+  local help
+  help=$("$PWD/scripts/ci-forge.sh" test capture --help 2>&1) || return 0
+  if grep -q -- '--format.*none' <<<"$help"; then recorder=$PWD/scripts/ci-forge.sh; fi
+}
+
+# recorded NAME: run_lane NAME, recorded by `forge test capture --format none`
+# when its script does not record it. capture runs a command, not a function,
+# so the command is a bash handed this one's functions, and the variables they
+# read, as script text in GATE_LANE_SCRIPT (not on its command line, which the
+# record keeps; nor left in the lane's environment); in run_lane's
+# environment, so it records what run_lane's scripts would.
+recorded() {
+  case $1 in
+    unit-[1-9]* | cli-[1-9]* | integration*) run_lane "$1"; return ;;
+  esac
+  [[ -n $recorder ]] || { run_lane "$1"; return; }
+  # shellcheck disable=SC2016 # expanded by the lane's bash
+  GATE_LANE_SCRIPT="$(declare -p mode logs unit_path cli_path unit_shards cli_shards ci_goflags shard_timeout e2e_timeout 2>/dev/null; declare -f)" \
+    CI=true FORGE_TESTS=on "$recorder" test capture --format none --quarantine off --run "$(run_dir "$1")" --lane "$1" -- \
+    "$BASH" -u -o pipefail -c 'eval "$GATE_LANE_SCRIPT" && unset GATE_LANE_SCRIPT && run_lane "$1"' gate-lane "$1"
+}
+
 # lane NAME: run it with its output in $logs/NAME.log; record "<status> <seconds>".
 lane() {
   local name=$1 t0=$SECONDS rc=0 status
   echo "▶ $name"
-  (run_lane "$name") >"$logs/$name.log" 2>&1 || rc=$?
+  (recorded "$name") >"$logs/$name.log" 2>&1 || rc=$?
   if ((rc == 0)); then
     status=PASS
-  elif [[ $name == scaffold && $rc == 2 ]] &&
-    [[ $(wc -l <"$logs/$name.log") == 1 ]] &&
-    grep -q '^required tool(s) not on PATH: .* (E2E Scaffold needs go, node, pnpm and buf)$' "$logs/$name.log"; then
-    status=UNPROVEN
   else
     status=FAIL
   fi
@@ -395,7 +452,7 @@ case $mode in
     cli_lanes=() unit_lanes=()
     for ((i = 1; i <= cli_shards; i++)); do cli_lanes+=("cli-$i"); done
     for ((i = 1; i <= unit_shards; i++)); do unit_lanes+=("unit-$i"); done
-    all=(e2e "${cli_lanes[@]}" "${unit_lanes[@]}" guards scaffold integration-storage integration-clickhouse integration) # longest first
+    all=(e2e "${cli_lanes[@]}" "${unit_lanes[@]}" guards integration-storage integration-clickhouse integration) # longest first
     selected=("${all[@]}")
     if [[ -n "${GATE_LANES:-}" ]]; then
       IFS=',' read -ra asked <<<"$GATE_LANES"

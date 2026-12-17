@@ -24,9 +24,9 @@ import (
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
-// TestE2EScaffoldBasicProject creates a project with a single service,
+// TestE2ENightlyScaffoldBasicProject creates a project with a single service,
 // runs generate, and verifies the full toolchain: build, vet, test, lint.
-func TestE2EScaffoldBasicProject(t *testing.T) {
+func TestE2ENightlyScaffoldBasicProject(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -75,9 +75,9 @@ func TestE2EScaffoldBasicProject(t *testing.T) {
 	runCmd(t, projectDir, "buf", "lint")
 }
 
-// TestE2EScaffoldMultiServiceProject creates a project with multiple services
+// TestE2ENightlyScaffoldMultiServiceProject creates a project with multiple services
 // and a frontend, then verifies everything builds.
-func TestE2EScaffoldMultiServiceProject(t *testing.T) {
+func TestE2ENightlyScaffoldMultiServiceProject(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -122,7 +122,7 @@ func TestE2EScaffoldMultiServiceProject(t *testing.T) {
 	// Test
 	runCmd(t, projectDir, "go", "test", "./...")
 
-	// golangci-lint — last in the function; see TestE2EScaffoldBasicProject.
+	// golangci-lint — last in the function; see TestE2ENightlyScaffoldBasicProject.
 	requireTool(t, "golangci-lint")
 	runGolangciLintE2E(t, projectDir, "./...")
 }
@@ -188,9 +188,9 @@ func TestE2EScaffoldVersion(t *testing.T) {
 	}
 }
 
-// TestE2EScaffoldServerStartup creates a project and verifies the server
+// TestE2ENightlyScaffoldServerStartup creates a project and verifies the server
 // can start and respond to health checks.
-func TestE2EScaffoldServerStartup(t *testing.T) {
+func TestE2ENightlyScaffoldServerStartup(t *testing.T) {
 	// Boot needs a real database (see the DATABASE_URL note below); take it
 	// from the ONE shared embedded server rather than starting another.
 	sharedTestPostgres(t)

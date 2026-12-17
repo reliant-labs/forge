@@ -195,7 +195,20 @@ forge env build prod --release v0.1.0 --plan   # what would be pushed and record
 forge env build prod --release v0.1.0      # build once, push, record the release
 forge env deploy prod v0.1.0               # publish; the platform syncs it and writes config.js
 forge env status prod                      # the release prod runs, and its health
+forge obs check prod --wait --json         # judge it; a quiet site answers at once (below)
 ```
+
+The deploy returns once the site serves the release: a static site has no
+process to crash-loop, so a deploy whose hosted tiers are all static sites does
+not hold for the platform's stability window. `forge obs check prod --wait`
+then judges it. A site with too little traffic before the promotion to compare
+against (a new site, a landing page) is not waited on: the check answers at its
+first read with `reason_code` `thin_baseline` or `no_request_telemetry` (exit
+2, not proven good by traffic) and `serving.state: serving` once the site's
+release marker and root answer through the CDN for this release. That is the
+whole post-deploy check for a quiet site: report it live and verified, and do
+not wait out the window. `serving.state: not_serving` is exit 1 (the CDN serves
+another release, or an error).
 
 `forge env render` (and every deploy and build) refuses a Next.js frontend on
 a static runtime whose forge.yaml `output` is not `static`: its build would be
@@ -274,6 +287,11 @@ alt text. Scores are Lighthouse-compatible, not Lighthouse. `--json` prints the
 report document; the exit code is 1 when an error finding exists, 2 when the
 audit could not run. forge never rewrites a site's own files, so an existing
 site fixes what the audit names.
+
+The audit does not score speed. Page speed is measured on every real page view
+already: the browser SDK reports Core Web Vitals (LCP, INP, CLS) per page into
+the env's telemetry, so a question about the site's speed or performance is
+`forge obs vitals <env>` (`observability/site-speed`), not a Lighthouse run.
 
 ## Runtime config
 

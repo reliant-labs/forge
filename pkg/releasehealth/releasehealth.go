@@ -592,6 +592,11 @@ type ServiceHealth struct {
 	// Browser is a frontend's own browser telemetry over both windows, judged
 	// beside the server figures. Nil when the service sent none.
 	Browser *BrowserHealth `json:"browser,omitempty"`
+	// TimeOnly says the after window was judged by time alone, every
+	// version's traffic, because its series carry no version label and the
+	// source opts into that (a Prometheus source's judge_by = "time"): an old
+	// version still serving would be judged as the release.
+	TimeOnly bool `json:"time_only,omitempty"`
 }
 
 // EndpointHealth is one endpoint's before and after.
@@ -834,7 +839,8 @@ type Input struct {
 
 // Finding is one thing a release did.
 type Finding struct {
-	// Code is one of release.HealthFindings.
+	// Code is one of release.HealthFindings, or of ClientFindings for a
+	// mobile app's build (JudgeClient).
 	Code string `json:"code"`
 	// Service is empty for a finding that is not about one service.
 	Service string `json:"service,omitempty"`
@@ -1110,7 +1116,8 @@ func Evaluate(in Input) Report {
 // that it barely served.
 func (r Report) unproven() bool {
 	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != "" ||
-		slices.ContainsFunc(r.NotEvaluated, AIHolds) || slices.ContainsFunc(r.NotEvaluated, InferenceHolds)
+		slices.ContainsFunc(r.NotEvaluated, AIHolds) || slices.ContainsFunc(r.NotEvaluated, InferenceHolds) ||
+		slices.ContainsFunc(r.NotEvaluated, SourceHolds)
 }
 
 // requestsProve reports whether r's request and browser evidence alone, with
@@ -1501,6 +1508,8 @@ func InconclusiveCode(r Report) string {
 		return ReasonAINotEvaluated
 	case len(r.InferenceHeld()) > 0 && r.requestsProve():
 		return ReasonInferenceNotEvaluated
+	case len(r.SourceHeld()) > 0 && r.requestsProve():
+		return ReasonSourceNotEvaluated
 	case r.Runs != nil && r.NoRequestTelemetry():
 		return ReasonNoRuns
 	case r.NoRequestTelemetry():
@@ -1547,6 +1556,13 @@ func InconclusiveWhy(r Report) string {
 			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedInference))
 		}
 		return "the requests would pass the release, but its inference figures could not be judged: " + strings.Join(notes, "; ")
+	}
+	if held := r.SourceHeld(); len(held) > 0 && r.requestsProve() {
+		notes := make([]string, len(held))
+		for i, e := range held {
+			notes[i] = strings.TrimSuffix(e, sourceGated)
+		}
+		return "the requests would pass the release, but fail_on names findings the telemetry source cannot judge: " + strings.Join(notes, "; ")
 	}
 	if r.Runs != nil && r.NoRequestTelemetry() {
 		return noRunsWhy(r)

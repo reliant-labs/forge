@@ -54,7 +54,12 @@ type fakeZitadel struct {
 	generators    map[string]map[string]any
 	// hideSigningKey makes the email provider list omit the HTTP signing key.
 	hideSigningKey bool
-	invites        map[string]int // user id -> invite codes sent
+	// emailLag makes the email provider search leave out a provider created
+	// through the fake for that many searches, as real Zitadel's projection
+	// does while it trails the write.
+	emailLag         int
+	emailUnprojected map[string]int // provider id -> searches still leaving it out
+	invites          map[string]int // user id -> invite codes sent
 
 	keyOwner  map[string]string // key id -> user id
 	patOwner  map[string]string // token -> user id
@@ -1443,6 +1448,10 @@ func (f *fakeZitadel) emailAPI(w http.ResponseWriter, r *http.Request) {
 	case rest == "_search":
 		var all []any
 		for _, s := range f.smtp {
+			if f.emailUnprojected[s.ID] > 0 {
+				f.emailUnprojected[s.ID]--
+				continue
+			}
 			all = append(all, f.emailJSON(s))
 		}
 		lo, hi := f.pageOf(body, len(all))
@@ -1452,6 +1461,12 @@ func (f *fakeZitadel) emailAPI(w http.ResponseWriter, r *http.Request) {
 		s.Endpoint, _ = body["endpoint"].(string)
 		s.Desc, _ = body["description"].(string)
 		f.smtp = append(f.smtp, s)
+		if f.emailLag > 0 {
+			if f.emailUnprojected == nil {
+				f.emailUnprojected = map[string]int{}
+			}
+			f.emailUnprojected[s.ID] = f.emailLag
+		}
 		f.mutate("create email http")
 		reply(w, 200, map[string]any{"id": s.ID, "signingKey": s.SigningKey, "details": details()})
 	case len(parts) == 2 && parts[0] == "http" && r.Method == "PUT":

@@ -68,7 +68,17 @@ forge env deploy prod v1.7.1      # deploy a release that already exists; builds
 forge env deploy prod --dry-run   # render/print without applying
 forge env status prod             # verify: bound release, running digests, rollout, health
 forge env verify prod             # would a deploy change anything? read-only parity, per workload
+forge obs check prod --wait --json   # judge the release: 0 PASS, 1 FAIL, 2 not proven, 8 check later
 ```
+
+After a deploy, `forge obs check <env> --wait --json` judges the release by its
+traffic. A quiet env (too few requests before the promotion to compare
+against) is not waited on: the check answers at once, exit 2 with `reason_code`
+`thin_baseline` or `no_request_telemetry`, and `serving.state: serving` when it
+verified the env serves the release (pinned workloads on their digests, static
+sites' release markers through the CDN). Report that as live and verified, not
+proven by traffic; `serving.state: not_serving` is exit 1
+(`observability/check`).
 
 Nothing is written until the plan is confirmed: with no terminal and no
 `--yes`, deploy exits **5** having built, pushed and cut. There is no rollback:
@@ -87,7 +97,8 @@ exactly as it reads a rendered KCL one: `env render`, `env status`,
 `env deploy`, `env verify`, `obs`, `release record`, `build`. `forge env validate
 [<env>|<file>]` checks one offline (schema, lowering, the render's refusals, hosted
 admission) with no forge.yaml and no control plane: exit 0 valid, 1 not, with each
-error's field path.
+error's field path. An env named only by forge.yaml's legacy `envs:` is checked as
+well.
 
 ```yaml
 apiVersion: forge.dev/env/v1

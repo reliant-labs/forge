@@ -37,6 +37,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // openbaoImage is the version control-plane runs in prod.
@@ -57,10 +58,8 @@ func startOpenBao(t *testing.T) *bao {
 	if exec.Command("docker", "version").Run() != nil {
 		t.Skip("docker is not available")
 	}
-	if exec.Command("docker", "image", "inspect", openbaoImage).Run() != nil {
-		if out, err := exec.Command("docker", "pull", openbaoImage).CombinedOutput(); err != nil {
-			t.Skipf("cannot pull %s: %v\n%s", openbaoImage, err, out)
-		}
+	if err := testhost.PullDockerImage(context.Background(), openbaoImage); err != nil {
+		t.Skipf("cannot pull %s: %v", openbaoImage, err)
 	}
 	out, err := exec.Command("docker", append(append([]string{"run", "-d", "--rm"}, testdocker.Publish(8200)...),
 		"-e", "BAO_DEV_ROOT_TOKEN_ID="+rootToken,

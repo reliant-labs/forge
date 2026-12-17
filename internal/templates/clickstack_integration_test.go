@@ -26,6 +26,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/clickstack"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/profilequery"
 
 	collectorlogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -112,7 +113,7 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 	}
 
 	project := fmt.Sprintf("forge-cs-gate-%d", time.Now().UnixNano())
-	compose := func(args ...string) ([]byte, error) {
+	composeCmd := func(args ...string) *exec.Cmd {
 		cmd := exec.Command("docker", append([]string{"compose", "-p", project, "-f", filepath.Join(root, "docker-compose.yml")}, args...)...)
 		cmd.Dir = root
 		// Exactly what OnCompose.env hands the compose process in `forge env up`.
@@ -122,9 +123,24 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 			clickstack.EnvUIPort+"="+uiPort,
 			clickstack.EnvProfilesOTLPPort+"="+profilesPort[1],
 		)
-		return cmd.CombinedOutput()
+		return cmd
 	}
+	compose := func(args ...string) ([]byte, error) { return composeCmd(args...).CombinedOutput() }
 	t.Cleanup(func() { _, _ = compose("down", "--volumes", "--remove-orphans") })
+
+	// Pull the images first, with testhost's retries: compose pulls each once
+	// with none, and a daemon losing a layer mid-pull fails `up` (forge main
+	// at a8651d8e19fb, the MinIO test's twin). compose names the images, its
+	// services' dependencies' included, one per line on stdout.
+	images, err := composeCmd("config", "--images", clickstack.Service, clickstack.ProfilesService).Output()
+	if err != nil {
+		var stderr []byte
+		if ee, ok := err.(*exec.ExitError); ok {
+			stderr = ee.Stderr
+		}
+		t.Fatalf("docker compose config --images: %v\n%s", err, stderr)
+	}
+	testhost.RequireImages(t, strings.Fields(string(images))...)
 
 	start := time.Now()
 	if out, err := compose("up", "-d", "--wait", "--wait-timeout", "300", clickstack.Service); err != nil {

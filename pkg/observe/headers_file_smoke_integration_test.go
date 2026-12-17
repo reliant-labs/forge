@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"sigs.k8s.io/yaml"
 
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/observe"
 )
@@ -45,6 +46,9 @@ func TestHeadersFileSmokeAgainstContribCollector(t *testing.T) {
 		t.Skip("docker unavailable: " + err.Error())
 	}
 	const image = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0"
+	if err := testhost.PullDockerImage(context.Background(), image); err != nil {
+		t.Fatalf("pull the collector image: %v", err)
+	}
 
 	run := func(args ...string) string {
 		t.Helper()

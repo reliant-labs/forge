@@ -54,7 +54,7 @@ func ImagePullFailed(out []byte) bool {
 // containerd lease holding the half-extracted layers was collected under it
 // (`failed to prepare extraction snapshot … lease does not exist`), which a
 // concurrent pull, prune or GC on the host causes. Forge main went red on it
-// (TestE2EMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
+// (TestE2ENightlyMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
 // k3d-proxy pull). The registry answered and the image is fine, so a fresh
 // pull succeeds: retry it, but never call it a network outage. Its sibling
 // loses the half-extracted layer's files instead (`failed to extract layer …

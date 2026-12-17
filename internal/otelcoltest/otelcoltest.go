@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // Image is the collector forge pins (kcl/base.k OTEL_COLLECTOR_IMAGE).
@@ -62,7 +64,11 @@ func Command(ctx context.Context, c Collector, dir, name string, env []string, a
 		}
 		return cmd
 	}
-	full := []string{"run", "--rm", "--name", name, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", dir + ":" + dir}
+	// Labelled so a collector left running by a killed test is reaped by its
+	// owner process (testdocker.OwnerPIDLabel): killing `docker run` does not
+	// stop its container.
+	full := append([]string{"run", "--rm", "--name", name, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", dir + ":" + dir},
+		testdocker.Labels("otelcol")...)
 	if c.HostNetwork {
 		full = append(full, "--network", "host")
 	}

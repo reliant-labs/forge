@@ -243,6 +243,84 @@ func TestTemplateFix_GolangciAppendAssign(t *testing.T) {
 	}
 }
 
+func TestTemplateFix_GolangciGovetFindcall(t *testing.T) {
+	t.Parallel()
+	for _, guard := range []string{"", "on"} {
+		out, err := templates.ProjectTemplates().Render("golangci.yml.tmpl", struct {
+			Module, TypedAccessGuard, LoaderPackage string
+		}{"example.com/fx", guard, "pkg/config"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		render := string(out)
+		old := oldify(t, render, golangciFindcallItem, "")
+		assertConverges(t, "golangci-govet-findcall", ".golangci.yml", old, render)
+	}
+
+	const govet = "linters:\n  settings:\n    govet:\n"
+	for _, tc := range []struct {
+		name, src, want string
+		next            bool
+	}{
+		{
+			name: "items at the key's indent, a comment before the next key",
+			src:  govet + "      enable-all: true\n      disable:\n      - shadow\n    # revive's rules\n    revive: {}\n",
+			want: govet + "      enable-all: true\n      disable:\n      - shadow\n" + reindent(golangciFindcallItem, "        ", "      ") + "    # revive's rules\n    revive: {}\n",
+		},
+		{
+			name: "last line of the file, no trailing newline",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow",
+			want: govet + "      enable-all: true\n      disable:\n        - shadow\n" + golangciFindcallItem,
+		},
+		{
+			name: "already disabled",
+			src:  govet + "      enable-all: true\n      disable:\n        - findcall\n",
+		},
+		{
+			name: "already disabled, flow style",
+			src:  govet + "      enable-all: true\n      disable: [shadow, findcall]\n",
+		},
+		{
+			name: "explicit findcall name",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow\n      settings:\n        findcall:\n          name: Println\n",
+		},
+		{
+			name: "explicit findcall settings with quoted keys and flow mapping",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow\n      'settings': {\"findcall\": {name: Println}}\n",
+		},
+		{
+			name: "explicit findcall settings through alias",
+			src:  "analyzers: &analyzers\n  findcall:\n    name: Println\n" + govet + "      enable-all: true\n      disable:\n        - shadow\n      settings: *analyzers\n",
+		},
+		{
+			name: "explicit findcall settings without disable list",
+			src:  govet + "      enable-all: true\n      settings:\n        findcall:\n          name: Println\n",
+		},
+		{
+			name: "govet does not enable all",
+			src:  govet + "      enable:\n        - nilness\n",
+		},
+		{
+			name: "flow-style list is listed",
+			src:  govet + "      enable-all: true\n      disable: [shadow]\n",
+			next: true,
+		},
+		{
+			name: "no disable list is listed",
+			src:  govet + "      enable-all: true\n    revive: {}\n",
+			next: true,
+		},
+	} {
+		out, _, next := rewriteGolangciGovetFindcall(".golangci.yml", []byte(tc.src))
+		if got := string(out); got != tc.want {
+			t.Errorf("%s: rewrite:\n%s", tc.name, firstDiff(got, tc.want))
+		}
+		if (next != "") != tc.next {
+			t.Errorf("%s: next = %q, want listed=%v", tc.name, next, tc.next)
+		}
+	}
+}
+
 func TestTemplateFix_TaskfileShortSkipSummary(t *testing.T) {
 	t.Parallel()
 	golden, err := os.ReadFile(filepath.Join("..", "templates", "testdata", "golden", "Taskfile.yml.golden"))

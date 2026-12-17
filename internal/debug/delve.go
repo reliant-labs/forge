@@ -228,7 +228,7 @@ func (d *DelveDebugger) spawn(ctx context.Context, dlvArgs, env []string, output
 	if err := waitForServer(ctx, addr, dlvReadyTimeout, exited); err != nil {
 		if !errors.Is(err, errDlvExited) {
 			_ = cmd.Process.Kill()
-			<-exited
+			<-exited //nolint:errcheck // reaped; its exit status only reports the kill
 		}
 		if outputPath != "" {
 			return fmt.Errorf("waiting for dlv: %w (dlv output: %s)%s", err, outputPath, dlvOutputTail(outputPath))

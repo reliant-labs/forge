@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // Image is the Prometheus the tests run, pinned by digest.
@@ -205,8 +206,9 @@ func Start(t *testing.T, seed *Seed) string {
 		t.Skip("docker unavailable: " + err.Error())
 	}
 	name := fmt.Sprintf("forge-promtest-%d", time.Now().UnixNano())
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::9090",
-		"--entrypoint", "sh", Image, "-c", "sleep 3600").CombinedOutput(); err != nil {
+	args := append([]string{"run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::9090"}, testdocker.Labels("promtest")...)
+	if out, err := exec.Command("docker", append(args,
+		"--entrypoint", "sh", Image, "-c", "sleep 3600")...).CombinedOutput(); err != nil {
 		t.Skipf("cannot start %s: %v\n%s", Image, err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })

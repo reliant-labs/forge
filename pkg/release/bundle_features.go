@@ -244,6 +244,27 @@ const (
 	// and advertise [CapabilityEnforcesImageSigning]
 	// ([BundleReader.CheckImageSigning]).
 	BundleFeatureSigningControlPlaneVerifies = "shape-signing-control-plane-verifies"
+	// BundleFeatureDeployFreeze is ShapeDeliveryPolicy.Freeze: when
+	// promotions into the env are refused (forge.Freeze). A reader that does
+	// not decode it is sent the policy without it; an ENFORCING freeze is
+	// refused, never stripped, to a reader that does not decode it and
+	// advertise [CapabilityEnforcesDeployFreeze]
+	// ([BundleReader.CheckDeliveryControls]).
+	BundleFeatureDeployFreeze = "shape-deploy-freeze"
+	// BundleFeaturePromotionSoak is ShapeHealthGate.MinSoak and
+	// ShapeHealthGate.Require (forge.HealthGate.min_soak, require). A reader
+	// that does not decode them is sent the gate without them, which asks a
+	// PASS verdict and no soak; an ENFORCING gate that declares either is
+	// refused, never stripped, to a reader that does not decode them and
+	// advertise [CapabilityEnforcesPromotionSoak].
+	BundleFeaturePromotionSoak = "shape-promotion-soak"
+	// BundleFeatureApprovalRules is ShapeApprovals.ApproverRoles,
+	// RequesterCounts, Expires and ExemptRollback (forge.Approvals). Stripping
+	// them could leave a rule that names nobody (required = 2 by roles
+	// alone), so a policy declaring any is refused, never stripped, to a
+	// reader that does not decode them, and, enforcing, to one that does not
+	// advertise [CapabilityEnforcesApprovals].
+	BundleFeatureApprovalRules = "shape-approval-rules"
 	// BundleFeatureAnalyticsPrivacy is ShapeObservabilityPolicy.Analytics: the
 	// product-analytics ceiling ("aggregate" or "off") the env holds every
 	// source to. A control plane that predates it refuses the key. It is
@@ -503,6 +524,17 @@ const CapabilityServesMarkdownNegotiation = "serves-markdown-negotiation"
 // let the opt-out be silently ignored.
 const CapabilityHonorsEdgeLogOptOut = "honors-edge-log-opt-out"
 
+// CapabilityHonorsKeepAssetReleases is advertised beside the bundle features
+// by a control plane that SERVES as many releases' hashed assets as a hosted
+// static site declares (StaticSiteSpec.KeepAssetReleases,
+// forge.OnHosted.keep_asset_releases), and retains at least that many
+// archived releases. Not in [BundleDocFeatures], for the same reason as
+// [CapabilityServesMarkdownNegotiation]: decoding the field is not honouring
+// it, and an older control plane would serve its own default depth with
+// nothing saying so. Until a control plane names it, forge refuses to record
+// a site that declares it ([BundleReader.CheckKeepAssetReleases]).
+const CapabilityHonorsKeepAssetReleases = "honors-keep-asset-releases"
+
 // CapabilityAutoscalesWorkloads is advertised beside the bundle features by a
 // control plane that APPLIES a hosted workload's autoscale
 // (WorkloadSpec.Autoscale): its operator renders the HorizontalPodAutoscaler,
@@ -626,12 +658,42 @@ const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 // signing control there ([BundleReader.CheckImageSigning]).
 const CapabilityEnforcesImageSigning = "enforces-image-signing"
 
+// CapabilityEnforcesDeployFreeze is advertised beside the bundle features by
+// a control plane whose promote JUDGES an env's delivery_policy.freeze inside
+// the promotion transaction, with its own clock: refused
+// [RefusalDeployFrozen] under enforce, the override and rollback rules
+// applied, recorded as a [DeployFreezeGateName] gate either way. Like
+// [CapabilityEnforcesLicenseGate] it is deliberately not in
+// [BundleDocFeatures], and a control plane adds it by hand in the change that
+// makes its promote judge freezes. Until a control plane names it, forge
+// refuses to declare an ENFORCING freeze there
+// ([BundleReader.CheckDeliveryControls]).
+const CapabilityEnforcesDeployFreeze = "enforces-deploy-freeze"
+
+// CapabilityEnforcesPromotionSoak is advertised beside the bundle features by
+// a control plane whose promote JUDGES an env's health_gate.min_soak and
+// health_gate.require = "ran": refused [RefusalPromotionSoakPending] while
+// the release has not soaked, recorded as a [PromotionSoakGateName] gate.
+// Hand-advertised, as [CapabilityEnforcesDeployFreeze] is; until a control
+// plane names it, forge refuses to declare an ENFORCING gate with either.
+const CapabilityEnforcesPromotionSoak = "enforces-promotion-soak"
+
+// CapabilityEnforcesApprovals is advertised beside the bundle features by a
+// control plane whose promote JUDGES an env's delivery_policy.approvals: a
+// promotion whose quorum is not met becomes a pending promotion request that
+// people approve or deny, recorded as a [PromotionApprovalsGateName] gate once
+// it ships. Hand-advertised, as [CapabilityEnforcesDeployFreeze] is; until a
+// control plane names it, forge refuses to declare an ENFORCING approvals
+// rule that uses approver_roles, requester_counts, expires or
+// exempt_rollback there.
+const CapabilityEnforcesApprovals = "enforces-approvals"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules}
 
 }
 
@@ -929,6 +991,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			s.DeliveryPolicy = nil // all that differed from the default was what the reader cannot decode
 		}
 	}
+	if s.DeliveryPolicy != nil {
+		s.DeliveryPolicy = r.limitDeliveryControls(s.DeliveryPolicy)
+	}
 	if !r.Supports(BundleFeatureStorage) {
 		s.Buckets = nil
 		if s.DataAccess != nil && s.DataAccess.Storage != "" {
@@ -1154,6 +1219,21 @@ func (r *BundleReader) CheckEdgeLogOptOut(sites []string) error {
 	return fmt.Errorf("static site %s opts out of edge logs (ObservabilitySignals.edge = False, or observability disabled), and this "+
 		"control plane does not honour that opt-out (it does not advertise %q). Upgrade the control plane, or remove the opt-out until it is",
 		strings.Join(sites, ", "), CapabilityHonorsEdgeLogOptOut)
+}
+
+// CheckKeepAssetReleases refuses static sites that declare their asset
+// retention depth (sites names them) to a reader that does not honour it:
+// one that does not advertise [CapabilityHonorsKeepAssetReleases] would serve
+// its own default depth instead. No such site, and the nil reader, always
+// pass. Callers run it before anything is written.
+func (r *BundleReader) CheckKeepAssetReleases(sites []string) error {
+	if len(sites) == 0 || r.Supports(CapabilityHonorsKeepAssetReleases) {
+		return nil
+	}
+	return fmt.Errorf("static site %s declares keep_asset_releases (forge.OnHosted), and this control plane does not honour a declared asset "+
+		"retention depth (it does not advertise %q), so it would serve its own default instead. Upgrade the control plane, or remove "+
+		"keep_asset_releases until it is (the platform keeps serving previous releases' assets at its default depth)",
+		strings.Join(sites, ", "), CapabilityHonorsKeepAssetReleases)
 }
 
 // CheckAutoscaledWorkloads refuses hosted workloads that declare autoscale

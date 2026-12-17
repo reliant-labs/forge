@@ -127,8 +127,12 @@ Before **55/180**, after **180/180**.
 | missed scheduled job | `observability/heartbeats` | `adopt/data-ml-jobs` | ✅ |
 | dashboards | `observability/dashboards` | `db/dashboards` | ✅ |
 | grafana | `observability/dashboards` | `observability/destination/exports` | ✅ |
-| dora metrics | `observability/dashboards` | `observability/metrics` | ✅ |
-| deployment frequency | `observability/dashboards` | ✅ | ✅ |
+| dora metrics | `observability/dora` | `observability/metrics` | ✅ |
+| deployment frequency | `observability/dora` | ✅ | ✅ |
+| change failure rate | `observability/dora` | | ✅ |
+| lead time | `observability/dora` | | ✅ |
+| time to restore | `observability/dora` | | ✅ |
+| mttr | `observability/dora` | | ✅ |
 | did my deploy work | `observability/check` | `deploy/hosting/workflow-secrets` | ✅ |
 | release health | `observability/release-health` | ✅ | ✅ |
 | verify a deploy | `observability/check` | `deploy/external` | ✅ |

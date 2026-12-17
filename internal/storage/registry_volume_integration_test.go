@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/testhost"
 )
 
@@ -27,7 +28,8 @@ func TestMaintenanceMountsSurviveRegistryRemoval(t *testing.T) {
 	if err := testhost.PullDockerImage(ctx, "registry:2"); err != nil {
 		t.Fatalf("pull registry:2: %v", err)
 	}
-	run("run", "-d", "--name", name, "registry:2")
+	labels := testdocker.Labels("storage-registry-volume")
+	run(append(append([]string{"run", "-d", "--name", name}, labels...), "registry:2")...)
 	t.Cleanup(func() { _, _ = scope.Docker(context.Background(), "rm", "-f", helper, name) })
 	r := Runner{Policy: DefaultPolicy(), Command: scope.Command(Exec)}
 	info, err := r.inspect(ctx, name)
@@ -49,7 +51,7 @@ func TestMaintenanceMountsSurviveRegistryRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run(append(append([]string{"run", "-d", "--rm", "--pull=never", "--name", helper}, mounts...), info.Image)...)
+	run(append(append(append([]string{"run", "-d", "--rm", "--pull=never", "--name", helper}, labels...), mounts...), info.Image)...)
 	since := time.Now()
 	helperGone := scope.Watch(ctx, since, "container="+helper, "destroy")
 	volumeGone := scope.Watch(ctx, since, "volume="+volume, "destroy")

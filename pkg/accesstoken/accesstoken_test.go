@@ -898,7 +898,7 @@ func TestDaemonResume_IsOneDaemonActingAsOnePerson(t *testing.T) {
 func TestEnvironmentBinding(t *testing.T) {
 	now := time.Now()
 	env := &Resource{Kind: ResourceEnvironment, ID: "env-prod"}
-	for _, s := range []Scope{ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead, ScopeVulnRead, ScopeTestsRead, ScopeChangesRead} {
+	for _, s := range []Scope{ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead, ScopeVulnRead, ScopeTestsRead, ScopeChangesRead, ScopeStatusWrite, ScopeStatusPublish} {
 		// obs:content:read binds the same way but acts as a person: obs_content_test.go.
 		bound := Grant{OrgID: "org", Name: "ci", Scopes: SetOf(s), Resource: env}
 		if err := bound.Validate(now); err != nil {
@@ -915,6 +915,7 @@ func TestEnvironmentBinding(t *testing.T) {
 		switch s {
 		case ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead,
 			ScopeChangesRead, ScopeChangesWrite, ScopeChangesLaunch, ScopeVulnRead, ScopeTestsRead, ScopeObsContentRead,
+			ScopeStatusWrite, ScopeStatusPublish,
 			ScopeMLLedger: // required, not optional: TestMLLedgerScope_GrantRules
 			continue
 		}

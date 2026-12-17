@@ -14,7 +14,7 @@ import "github.com/reliant-labs/forge/pkg/toolpins"
 // turned seven months-old lines red with no commit in between. Bumping it is
 // a deliberate one-line change here plus the four files the test names, made
 // in a PR that also fixes whatever the new release reports.
-const GolangciLintVersion = "v2.14.0"
+const GolangciLintVersion = "v2.16.0"
 
 // PrettierVersion is the one prettier release that formats a scaffolded
 // frontend's sources, and therefore the one every formatter of those sources

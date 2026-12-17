@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,8 +81,9 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 	_ = l.Close()
 
 	project := "forge-minio-acl-" + strconv.Itoa(os.Getpid())
-	compose := func(public string, args ...string) ([]byte, error) {
-		cmd := exec.Command("docker", append([]string{"compose", "-p", project, "-f", filepath.Join(root, "docker-compose.yml")}, args...)...)
+	files := []string{"-f", filepath.Join(root, "docker-compose.yml")}
+	composeCmd := func(public string, args ...string) *exec.Cmd {
+		cmd := exec.Command("docker", append(append([]string{"compose", "-p", project}, files...), args...)...)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(),
 			"MINIO_PORT="+strconv.Itoa(port),
@@ -90,8 +92,18 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 			"MINIO_BUCKETS=uploads",
 			"MINIO_PUBLIC_BUCKETS="+public,
 		)
-		return cmd.CombinedOutput()
+		return cmd
 	}
+	compose := func(public string, args ...string) ([]byte, error) {
+		return composeCmd(public, args...).CombinedOutput()
+	}
+	// Owner labels on every service's container, through an override file
+	// beside the generated one (testdocker.ComposeLabels).
+	services, err := composeCmd("", "config", "--services").Output()
+	if err != nil {
+		t.Fatalf("docker compose config --services: %v", err)
+	}
+	files = append(files, "-f", testdocker.ComposeLabels(t, "templates-minio", strings.Fields(string(services))...))
 	t.Cleanup(func() { _, _ = compose("", "down", "--volumes", "--remove-orphans") })
 	up := func(public string) {
 		t.Helper()

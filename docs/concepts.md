@@ -455,7 +455,10 @@ forge then scans each SBOM with `grype` against one vulnerability database share
 by every project on the machine, and the cut prints what it found. The cut
 downloads that database when the machine has none (200 MB, once) and refreshes it
 when it is a day old; `--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` stops that,
-and the cut then says "not scanned" unless a database is already there. `forge vuln
+and the cut then says "not scanned" unless a database is already there. An env whose
+ledger is a control plane that scans uploaded SBOMs skips the download and the local
+scan: the control plane scans them, and the deploy prints its verdict after the
+rollout (`FORGE_VULN_DB_PULL=always` scans locally too). `forge vuln
 list`, `show`, `scan` and `sbom` read it back. A static site's SBOM comes from its
 lockfile, not from the bundle, so it can overstate what was bundled; an artifact
 forge could not describe is recorded as `unavailable` and reads "not scanned",

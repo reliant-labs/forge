@@ -199,13 +199,6 @@ func withAICost(services []AIServiceCalls, cost map[string]*releasehealth.AICost
 	}
 }
 
-// AIScoresReader reads the env's scores: what release health's ai_score and
-// ai_feedback compare. Only a backend with the tenant's scores table (the
-// control plane's) has them.
-type AIScoresReader interface {
-	AIScores(ctx context.Context, req AIScoresRequest) (AIScoresResult, error)
-}
-
 // AIScoresRequest reads one window's scores.
 type AIScoresRequest struct {
 	Narrow

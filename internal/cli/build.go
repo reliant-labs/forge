@@ -2173,12 +2173,15 @@ func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, l
 		return nil
 	})
 	// The advisory verdict on those SBOMs, printed under the release line
-	// (vuln_gate.go).
+	// (vuln_gate.go). An env whose control plane scans the SBOMs this cut
+	// uploads is left to it, unless FORGE_VULN_DB_PULL=always.
 	var vulns *cutVulnVerdict
 	_ = timedStep(ctx, "vuln-scan", func(ctx context.Context) error {
 		vulns = scanReleaseAtCut(ctx, cutVulnInput{
 			ProjectDir: cut.ProjectDir, Env: cut.Env, Entities: cut.Entities, Release: rel, Hosted: ledger.Hosted, Log: os.Stderr,
-			NoDBPull: cutDBPullDisabled(noVulnDBPull, os.Getenv),
+			NoDBPull:      cutDBPullDisabled(noVulnDBPull, os.Getenv),
+			ServerScanner: cutServerScanner(ctx, ledger),
+			LocalScan:     cutLocalScanForced(os.Getenv),
 		})
 		return nil
 	})

@@ -103,6 +103,18 @@ refused: it answers a missing hashed asset with the page and a 200, so
 declare `spa_fallback = "/index.html"` instead. `OnHosted` has no
 `bucket` field at all, so "a hosted site that names a bucket" does not compile.
 
+Version skew (a tab still running the release it loaded): every static runtime
+declares `keep_asset_releases`, how many releases' hashed `asset_dir` files stay
+serveable, the new one included (`OnHosted`: unset 10, 2..16, refused on a
+workload binding; `OnFirebase`: 10, at least 2; `OnBucket`: 2, rendered now and
+honoured once the bucket carry-forward ships). `Frontend.skew`
+(`forge.FrontendSkew`) declares the release handshake and what a tab does on a
+mismatch (`reload`: prompt, navigation or off); `Workload.skew`
+(`forge.WorkloadSkew`) the oldest frontend build a service still answers
+(`min_client_release`). Both render only when declared. `WorkloadSkew`'s
+pinning fields (`pin_window`, `pin_max_replicas`) are refused by the render
+until pinning ships.
+
 ### Cross-repo sources
 
 A `Frontend` declares its code EITHER as a `path` (a directory in this

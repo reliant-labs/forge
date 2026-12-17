@@ -13,6 +13,6 @@ output = forge.render(forge.Bundle {
     control_plane = forge.ControlPlane {}
     secret_provider = forge.HostedSecrets {}
     identity = forge.ManagedIdentity {roles = [forge.IdentityRole {key = "admin"}]}
-    client_apps = [forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.mobile"}]
+    client_apps = [forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.mobile", sign_in = True}]
     workloads = [fw.Workload {name = "api", kind = "service", image = "ghcr.io/acme/api", runtime = forge.OnHosted {}, ports = [fw.Port {name = "http", port = 8080, expose = True}], env = {HANDOFF_REDIRECTS = "com.acme.other:/cb"}}]
 })

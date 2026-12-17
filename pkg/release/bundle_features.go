@@ -265,6 +265,14 @@ const (
 	// reader that does not decode them, and, enforcing, to one that does not
 	// advertise [CapabilityEnforcesApprovals].
 	BundleFeatureApprovalRules = "shape-approval-rules"
+	// BundleFeatureAdminActions is Shape.AdminActions: the admin actions an
+	// env enables (forge.AdminActions), and the admin_jwks control-plane
+	// secret kind that carries their keys. A reader that does not decode it
+	// is sent the shape without them; an ENABLED declaration is refused,
+	// never stripped, to a reader that does not also advertise
+	// [CapabilityServesAdminActions] and [CapabilityDeliversAdminKeys]
+	// ([BundleReader.CheckAdminActions]).
+	BundleFeatureAdminActions = "shape-admin-actions"
 	// BundleFeatureAnalyticsPrivacy is ShapeObservabilityPolicy.Analytics: the
 	// product-analytics ceiling ("aggregate" or "off") the env holds every
 	// source to. A control plane that predates it refuses the key. It is
@@ -688,12 +696,30 @@ const CapabilityEnforcesPromotionSoak = "enforces-promotion-soak"
 // exempt_rollback there.
 const CapabilityEnforcesApprovals = "enforces-approvals"
 
+// CapabilityServesAdminActions is advertised beside the bundle features by a
+// control plane that SERVES an env's Shape.AdminActions: it lists the
+// actions of the env's running release, authorizes a caller (the env-bound
+// admin:invoke grant and the env's roles), applies the approvals, rate and
+// bulk limits, audits, mints a short-lived operator token and calls the
+// app's admin listener. Hand-advertised, as [CapabilityEnforcesDeployFreeze]
+// is; until a control plane names it, forge refuses to enable admin actions
+// there ([BundleReader.CheckAdminActions]).
+const CapabilityServesAdminActions = "serves-admin-actions"
+
+// CapabilityDeliversAdminKeys is advertised beside the bundle features by a
+// control plane that converges an env's operator-token signing key (one per
+// AdminActions.key_generation) and delivers its JWKS snapshot as the
+// [ControlPlaneSecretAdminJWKS] secret, re-delivering it daily and
+// withdrawing it when the env disables admin actions. Hand-advertised; until
+// a control plane names it, forge refuses to enable admin actions there.
+const CapabilityDeliversAdminKeys = "delivers-admin-keys"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureAdminActions}
 
 }
 
@@ -967,6 +993,7 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if !r.Supports(BundleFeatureReleaseURLs) {
 		s.HostedFrontends = nil
 	}
+	s = r.limitAdminActions(s)
 	if !r.Supports(BundleFeaturePromotionChecks) && s.DeliveryPolicy != nil &&
 		(s.DeliveryPolicy.RequiredGates != nil || s.DeliveryPolicy.ApprovalHook != nil) {
 		pol := *s.DeliveryPolicy

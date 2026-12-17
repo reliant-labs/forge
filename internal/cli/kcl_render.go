@@ -250,6 +250,10 @@ type KCLEntities struct {
 	// differs from db_query. Nil when both are audited, the default: absence
 	// means audited, never open.
 	DataAccess *release.ShapeDataAccess `json:"data_access,omitempty"`
+	// AdminActions is Bundle.admin_actions: the env's admin-actions policy
+	// and per-action overrides. Nil unless the env enables admin actions.
+	// See AdminActionsEntity.
+	AdminActions *AdminActionsEntity `json:"admin_actions,omitempty"`
 	// ReleaseHealth is Bundle.release_health, resolved. Nil when the env
 	// declares none (the defaults).
 	ReleaseHealth *release.ShapeReleaseHealth `json:"release_health,omitempty"`
@@ -2068,6 +2072,7 @@ type kclRenderRaw struct {
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
 	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
+	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
@@ -2566,6 +2571,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		DeliveryPolicy:           raw.DeliveryPolicy,
 		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,
+		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
 		StatusPage:               raw.StatusPage,

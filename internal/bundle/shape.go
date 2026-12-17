@@ -128,6 +128,9 @@ type ShapeInput struct {
 	// frontends beyond their StaticSites (forge.Frontend.release_urls), or
 	// nil when every one keeps the defaults.
 	HostedFrontends []release.ShapeHostedFrontend
+	// AdminActions is the env's admin actions (forge.AdminActions) joined
+	// with the release's manifest, or nil when the env does not enable them.
+	AdminActions *release.ShapeAdminActions
 }
 
 // ProjectShape projects one env's render into the shape a ledger indexes.
@@ -195,6 +198,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		Changes:             in.Changes,
 		Evaluators:          in.Evaluators,
 		HostedFrontends:     in.HostedFrontends,
+		AdminActions:        in.AdminActions,
 	}.WithStoreSecrets(in.Store).Canonical()
 }
 

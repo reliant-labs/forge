@@ -701,32 +701,8 @@ func (p ShapeDeliveryPolicy) validate() error {
 		}
 	}
 
-	a := p.Approvals
-	if a.Required < 1 || a.Required > 5 {
-		return bad("approvals required %d is out of range (1 to 5)", a.Required)
-	}
-	if a.Required > 1 {
-		if a.Mode == DeliveryOff {
-			return bad("approvals requires %d people but is off: off asks nobody", a.Required)
-		}
-		// Roles name who may approve without naming each person, so they
-		// satisfy "who" on their own.
-		if len(a.Approvers) == 0 && len(a.ApproverRoles) == 0 {
-			return bad("approvals requires %d people but declares no approvers or approver_roles", a.Required)
-		}
-		if len(a.ApproverRoles) == 0 && len(a.Approvers) < a.Required {
-			return bad("approvals requires %d people but declares only %d approver(s)", a.Required, len(a.Approvers))
-		}
-	}
-	people := map[string]bool{}
-	for _, who := range a.Approvers {
-		if strings.TrimSpace(who) == "" || strings.ContainsAny(who, " \t\n") {
-			return bad("approvals names an approver %q (expected a non-empty identifier with no spaces)", who)
-		}
-		if people[who] {
-			return bad("approvals names %q twice", who)
-		}
-		people[who] = true
+	if err := p.Approvals.validateQuorum(); err != nil {
+		return bad("%v", err)
 	}
 
 	if g := p.HealthGate; g != nil {
@@ -767,6 +743,40 @@ func (p ShapeDeliveryPolicy) validate() error {
 	}
 	if err := p.validateDeliveryControls(); err != nil {
 		return bad("%v", err)
+	}
+	return nil
+}
+
+// validateQuorum holds an approvals rule's head count to forge.Approvals'
+// checks: required in range, enough people named to reach it, and each
+// approver an identifier named once. Shared by the delivery policy and
+// admin actions (forge.AdminActions.approvals), which reuse the rule.
+func (a ShapeApprovals) validateQuorum() error {
+	if a.Required < 1 || a.Required > 5 {
+		return fmt.Errorf("approvals required %d is out of range (1 to 5)", a.Required)
+	}
+	if a.Required > 1 {
+		if a.Mode == DeliveryOff {
+			return fmt.Errorf("approvals requires %d people but is off: off asks nobody", a.Required)
+		}
+		// Roles name who may approve without naming each person, so they
+		// satisfy "who" on their own.
+		if len(a.Approvers) == 0 && len(a.ApproverRoles) == 0 {
+			return fmt.Errorf("approvals requires %d people but declares no approvers or approver_roles", a.Required)
+		}
+		if len(a.ApproverRoles) == 0 && len(a.Approvers) < a.Required {
+			return fmt.Errorf("approvals requires %d people but declares only %d approver(s)", a.Required, len(a.Approvers))
+		}
+	}
+	people := map[string]bool{}
+	for _, who := range a.Approvers {
+		if strings.TrimSpace(who) == "" || strings.ContainsAny(who, " \t\n") {
+			return fmt.Errorf("approvals names an approver %q (expected a non-empty identifier with no spaces)", who)
+		}
+		if people[who] {
+			return fmt.Errorf("approvals names %q twice", who)
+		}
+		people[who] = true
 	}
 	return nil
 }

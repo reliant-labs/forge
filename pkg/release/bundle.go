@@ -719,6 +719,15 @@ type Shape struct {
 	// exactly as it did; a control plane that predates it refuses the whole
 	// shape, so it is a bundle-document feature ([BundleFeatureReleaseURLs]).
 	HostedFrontends []ShapeHostedFrontend `json:"hosted_frontends,omitempty"`
+	// AdminActions is the env's admin actions (forge.AdminActions): the
+	// rpcs operators may run against it, who holds each role, and the
+	// approvals, rate and bulk limits they run under. Recorded only when the
+	// env enables them; absence means none, so every shape recorded before
+	// the field encodes and hashes exactly as it did. A bundle-document
+	// feature ([BundleFeatureAdminActions]), sent only to a control plane
+	// that also serves them and delivers their keys
+	// ([BundleReader.CheckAdminActions]). See admin_actions.go.
+	AdminActions *ShapeAdminActions `json:"admin_actions,omitempty"`
 }
 
 // ApplierForge is [Shape.Applier] for an env forge applies by declaration. It is
@@ -804,6 +813,12 @@ const (
 	// cluster (key "token"). Derived from the executor; never declared by
 	// hand.
 	ControlPlaneSecretMLRemediateKey = "ml_remediate_key"
+	// ControlPlaneSecretAdminJWKS is the JWKS snapshot of the env's
+	// operator-token signing keys (key [AdminJWKSKey]), which an app's admin
+	// listener verifies operator tokens against. Derived from
+	// Bundle.admin_actions; never declared by hand, and recorded only beside
+	// an enabled [Shape.AdminActions].
+	ControlPlaneSecretAdminJWKS = "admin_jwks"
 )
 
 // ControlPlaneSecretDeliveryStore is the Delivery of a control-plane secret the
@@ -823,6 +838,7 @@ var ControlPlaneSecretKinds = []string{
 	ControlPlaneSecretIdentity, ControlPlaneSecretIdentityJWKS,
 	ControlPlaneSecretIdentityMachineKey, ControlPlaneSecretTelemetryToken,
 	ControlPlaneSecretMLLedgerToken, ControlPlaneSecretMLRemediateKey,
+	ControlPlaneSecretAdminJWKS,
 }
 
 // ShapeControlPlaneSecret is one Secret the control plane supplies: a
@@ -1525,6 +1541,9 @@ func (s Shape) Validate() error {
 	if err := validateHostedFrontends(s.HostedFrontends); err != nil {
 		return err
 	}
+	if err := s.AdminActions.validate(); err != nil {
+		return err
+	}
 	if err := validateReleaseProbes(s.ReleaseProbes); err != nil {
 		return err
 	}
@@ -1559,6 +1578,9 @@ func (s Shape) Validate() error {
 		}
 		if c.Kind == ControlPlaneSecretIdentity && len(c.Keys) == 0 {
 			return fmt.Errorf("%w: shape control-plane secret %s: an %s secret names its keys, because they depend on the applications", ErrInvalid, c.Key(), ControlPlaneSecretIdentity)
+		}
+		if c.Kind == ControlPlaneSecretAdminJWKS && (s.AdminActions == nil || !s.AdminActions.Enabled) {
+			return fmt.Errorf("%w: shape control-plane secret %s: an %s secret is delivered only to an env that enables admin_actions", ErrInvalid, c.Key(), ControlPlaneSecretAdminJWKS)
 		}
 		if delivered[c.Key()] {
 			return fmt.Errorf("%w: shape names control-plane secret %s twice", ErrInvalid, c.Key())
@@ -1733,6 +1755,7 @@ func (s Shape) Canonical() Shape {
 	out.UptimeChecks = canonicalUptimeChecks(s.UptimeChecks)
 	out.StatusPage = canonicalStatusPage(s.StatusPage)
 	out.HostedFrontends = canonicalHostedFrontends(s.HostedFrontends)
+	out.AdminActions = s.AdminActions.canonical()
 	out.ReleaseProbes = canonicalReleaseProbes(s.ReleaseProbes)
 	out.Databases = canonicalShapeDatabases(s.Databases)
 	out.ExternalDatabases = canonicalExternalDatabases(s.ExternalDatabases)

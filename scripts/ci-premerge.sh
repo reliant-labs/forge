@@ -30,7 +30,7 @@
 #   apigate          an incompatible pkg/ change is declared (internal/apigate; PR=<n>
 #                    reads the pull request's labels and body, as CI does)
 #   verify-generated forge generate over this checkout changes nothing
-#   validate-kcl     the KCL manifests validate, with the pinned kcl
+#   validate-kcl     the KCL manifests validate, rendered through forge's own KCL runtime
 #   pre-commit       the pre-commit hooks over the changed files, in a scratch worktree,
 #                    with the pinned pre-commit
 #   licenses-go      the Go import graph's licenses (scripts/check-licenses.sh)
@@ -179,10 +179,7 @@ forge_tools() {
     GOBIN="$bin" PATH="$bin:$PATH" "$bin/forge" tools install --force
 }
 verify_generated() { PATH="$bin:$PATH" "$bin/forge" ci verify-generated; }
-validate_kcl() {
-  command -v kcl >/dev/null 2>&1 || skip "kcl is not on PATH (ci-tools could not install it: see ci-tools.log)"
-  PATH="$bin:$PATH" "$bin/forge" ci validate-kcl
-}
+validate_kcl() { PATH="$bin:$PATH" "$bin/forge" ci validate-kcl; }
 pre_commit() {
   local pc=()
   if command -v pre-commit >/dev/null 2>&1; then

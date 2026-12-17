@@ -183,6 +183,9 @@ func gradableRules() []string {
 	}
 	// forge db analyze (graded here, reported by its own command)
 	rules = append(rules, dbanalyze.RuleIDs()...)
+	// forge db advise (graded here, then by the database's
+	// forge.DatabaseAdvisor; reported by its own command)
+	rules = append(rules, dbanalyze.AdviseRuleIDs()...)
 	rules = append(rules, staticexport.RuleIDs()...)
 	rules = append(rules, seo.RuleIDs()...)
 	rules = append(rules, runbookRuleIDs()...)

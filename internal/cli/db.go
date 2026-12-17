@@ -88,6 +88,7 @@ When something is wedged:
 	cmd.AddCommand(newDBResetCommand())
 	cmd.AddCommand(newDBQueryCommand())
 	cmd.AddCommand(newDBAnalyzeCommand())
+	cmd.AddCommand(newDBAdviseCommand())
 	cmd.AddCommand(newDBRestoreCommand())
 	cmd.AddCommand(newDBBackupsCommand())
 

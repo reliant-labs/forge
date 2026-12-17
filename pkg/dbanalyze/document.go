@@ -40,7 +40,10 @@ type Document struct {
 	Queries  []Query   `json:"queries"`
 	Findings []Finding `json:"findings"`
 	Summary  Summary   `json:"summary"`
-	ExitCode int       `json:"exit_code"`
+	// Advise is the snapshot an advisor document judged and the findings
+	// its database accepted (summary.kind "advise"); absent otherwise.
+	Advise   *AdviseReport `json:"advise,omitempty"`
+	ExitCode int           `json:"exit_code"`
 	// Error says why the analysis could not be made (ExitCouldNotAnalyze).
 	Error string `json:"error,omitempty"`
 }
@@ -84,6 +87,10 @@ const (
 	// TargetDSN is a database the project provides, typically an anonymized
 	// snapshot of production.
 	TargetDSN TargetKind = "dsn"
+	// TargetLive is an environment's own database, read where it runs (its
+	// catalog and statistics, through a read-only connection) by the
+	// advisor: nothing is applied to it and it is never copied.
+	TargetLive TargetKind = "live"
 )
 
 // Migration is one migration file and what its statements did.
@@ -338,7 +345,14 @@ type Summary struct {
 	// asked for and none was.
 	QueriesReason string    `json:"queries_reason,omitempty"`
 	Skipped       []Skipped `json:"skipped"`
+	// Kind is what the document reports: SummaryKindAdvise for the advisor's
+	// findings on a snapshot (Document.Advise is then set); absent for an
+	// analysis of migrations and query shapes.
+	Kind string `json:"kind,omitempty"`
 }
+
+// SummaryKindAdvise is Summary.Kind of an advisor document.
+const SummaryKindAdvise = "advise"
 
 // Skipped is something the analysis did not examine, and why.
 type Skipped struct {

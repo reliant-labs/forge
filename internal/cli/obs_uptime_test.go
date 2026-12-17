@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -169,8 +170,28 @@ func TestObsUptimeJSONDocument(t *testing.T) {
 	}
 }
 
+func TestObsUptimeHistoricalDownDuration(t *testing.T) {
+	res := obsbackend.UptimeResult{}
+	var out bytes.Buffer
+	// The fixture is an incident open for three minutes at obsNow. Render
+	// days later, without changing the historical range's state or duration.
+	doc := uptimeDoc(obsout.Scope{To: obsNow}, uptimeFacts(), "site", res)
+	down := obsNow.Add(-3 * time.Minute)
+	doc.Checks[0].State = "down"
+	doc.Checks[0].DownSince = &down
+	renderObsUptime(&out, doc, obsNow.Add(72*time.Hour))
+	if !strings.Contains(out.String(), "down 3m") {
+		t.Fatalf("historical duration = %s", out.String())
+	}
+}
+
 func TestObsUptimeCheckNarrowsToOne(t *testing.T) {
-	out, _, err := runUptimeCloud(t, uptimeFacts(), "prod", "--json", "--check", "api")
+	out, tc, err := runUptimeCloud(t, uptimeFacts(), "prod", "--json", "--check", "api")
+	for _, sql := range tc.sqls {
+		if !strings.Contains(sql, "check = 'api'") {
+			t.Errorf("missing server-side check predicate: %s", sql)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

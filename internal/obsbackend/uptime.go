@@ -10,10 +10,11 @@ import (
 // every incident that reaches Narrow's range.
 type UptimeRequest struct {
 	Narrow
+	Check string
 }
 
-// UptimeResult is what an uptime read found: the Checks with probes in the
-// range or an incident that reaches it, and those Incidents, newest first.
+// UptimeResult is what an uptime read found: the Checks with known probes
+// through the range's end (including lookback), and Incidents, newest first.
 // ChecksTruncated and IncidentsTruncated say a list was cut at its maximum
 // (obsquery.MaxUptimeChecks, obsquery.MaxUptimeIncidents).
 type UptimeResult struct {
@@ -37,7 +38,7 @@ func Uptime(ctx context.Context, b Backend, req UptimeRequest) (UptimeResult, er
 	if len(req.Services) > 0 {
 		return UptimeResult{}, Wrong("--service does not apply to uptime checks; narrow with --check")
 	}
-	sts, err := obsquery.UptimeQuery{Range: req.Range.To.Sub(req.Range.From)}.Statements()
+	sts, err := obsquery.UptimeQuery{Range: req.Range.To.Sub(req.Range.From), Check: req.Check}.Statements()
 	if err != nil {
 		return UptimeResult{}, compileErr(err)
 	}

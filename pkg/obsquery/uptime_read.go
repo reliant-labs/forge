@@ -46,6 +46,8 @@ const (
 type UptimeQuery struct {
 	// Range is the length of the range read.
 	Range time.Duration
+	// Check restricts both reads before their row limits; empty reads all checks.
+	Check string
 }
 
 // UptimeStatement is one compiled read of an UptimeQuery.
@@ -61,8 +63,8 @@ func (q UptimeQuery) Statements() ([]UptimeStatement, error) {
 		return nil, invalid("the range is longer than the %s metrics are kept", MaxRangeUptime)
 	}
 	return []UptimeStatement{
-		{Purpose: "checks", SQL: UptimeCheckRowsSQL()},
-		{Purpose: "incidents", SQL: UptimeIncidentRowsSQL()},
+		{Purpose: "checks", SQL: uptimeCheckRowsSQL(q.Check)},
+		{Purpose: "incidents", SQL: uptimeIncidentRowsSQL(q.Check)},
 	}, nil
 }
 
@@ -72,8 +74,8 @@ var UptimeCheckRowsColumns = []string{
 	"has_timing", "p50_ms", "p95_ms", "has_cert", "tls_days_left", "last_probe", "last_up", "last_status",
 }
 
-// UptimeCheckRowsSQL is one row per check with probes in the range or an
-// incident that reaches it (UptimeChecksSQL's checks): its env and name, its
+// UptimeCheckRowsSQL is one row per check with known probes through the
+// range's end, including lookback (UptimeChecksSQL's checks): its env and name, its
 // state at the end of the range, the range's probes and failed probes, its
 // incidents and their downtime in seconds, the open incident's start (0 when
 // none), the p50 and p95 probe time in milliseconds (has_timing 0 when none
@@ -82,6 +84,10 @@ var UptimeCheckRowsColumns = []string{
 // status (the HTTP status as "HTTP 200", or the error type). Down first, then
 // unknown, then by availability, lowest first.
 func UptimeCheckRowsSQL() string {
+	return uptimeCheckRowsSQL("")
+}
+
+func uptimeCheckRowsSQL(check string) string {
 	return uptimeChecksCTEs() + `,
 newest AS (
   SELECT env_id, check, argMax(up, ts) AS last_up, argMax(error, ts) AS last_status FROM probes GROUP BY env_id, check)
@@ -93,6 +99,7 @@ SELECT c.env AS env, c.check AS check, c.state AS state, c.probes AS probes, c.f
        toUnixTimestamp(c.last_probe) AS last_probe, toUInt8(n.last_up) AS last_up, n.last_status AS last_status
 FROM checks AS c
 LEFT JOIN newest AS n ON n.env_id = c.env_id AND n.check = c.check
+WHERE ` + uptimeCheckPredicate("c.check", check) + `
 ORDER BY indexOf(['down', 'unknown', 'up'], c.state), ifNull(c.availability, 2), c.check, c.env
 LIMIT ` + strconv.Itoa(MaxUptimeChecks+1)
 }
@@ -108,12 +115,24 @@ var UptimeIncidentRowsColumns = []string{
 // the next passing probe closed it (0 while open), its seconds to that end (or
 // to the end of the range while open), its failed probes and its last error.
 func UptimeIncidentRowsSQL() string {
+	return uptimeIncidentRowsSQL("")
+}
+
+func uptimeCheckPredicate(column, check string) string {
+	if check == "" {
+		return "1"
+	}
+	return column + " = " + sqlString(check)
+}
+
+func uptimeIncidentRowsSQL(check string) string {
 	return uptimeIncidentCTEs() + `
 SELECT env, check, toUnixTimestamp(started) AS started_at, toUInt8(ended IS NULL) AS is_open,
        ifNull(toUnixTimestamp(ended), 0) AS ended_at,
        dateDiff('second', started, ifNull(ended, {to:DateTime64(9)})) AS duration_seconds,
        failures AS failed_probes, last_error
 FROM incidents
+WHERE ` + uptimeCheckPredicate("check", check) + `
 ORDER BY started DESC, check, env
 LIMIT ` + strconv.Itoa(MaxUptimeIncidents+1)
 }

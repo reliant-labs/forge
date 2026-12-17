@@ -204,7 +204,7 @@ func runObsUptime(ctx context.Context, d obsDeps, env string, o obsUptimeOpts) e
 	if err != nil {
 		return fail(err)
 	}
-	res, err := obsbackend.Uptime(ctx, b, obsbackend.UptimeRequest{Narrow: n})
+	res, err := obsbackend.Uptime(ctx, b, obsbackend.UptimeRequest{Narrow: n, Check: o.check})
 	if err != nil {
 		return fail(err)
 	}
@@ -357,7 +357,7 @@ func renderObsUptime(w io.Writer, doc obsUptimeDoc, now time.Time) {
 	}
 	rows := make([][]string, len(doc.Checks))
 	for i, c := range doc.Checks {
-		rows[i] = []string{c.Check, uptimeStateCell(c, now), uptimePct(c.AvailabilityPct),
+		rows[i] = []string{c.Check, uptimeStateCell(c, doc.Scope.To), uptimePct(c.AvailabilityPct),
 			uptimeFailures(c), uptimeMs(c.P50Ms), uptimeMs(c.P95Ms), uptimeLast(c, now), uptimeIncidentsCell(c)}
 	}
 	obsout.Table(w, []string{"CHECK", "STATE", "AVAILABILITY", "FAILED", "P50", "P95", "LAST PROBE", "INCIDENTS"}, rows, 48)

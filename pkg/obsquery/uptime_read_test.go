@@ -38,6 +38,22 @@ func TestUptimeStatementsAreScopedSQLPanels(t *testing.T) {
 	}
 }
 
+func TestUptimeCheckPredicatePrecedesBothLimits(t *testing.T) {
+	for _, check := range []string{"site", "a'\\b"} {
+		sts, err := (UptimeQuery{Check: check}).Statements()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range sts {
+			compileTraffic(t, st.SQL)
+			predicate := "check = " + sqlString(check)
+			if at := strings.LastIndex(st.SQL, predicate); at < 0 || at > strings.LastIndex(st.SQL, "LIMIT ") {
+				t.Errorf("%s: predicate missing before limit: %s", st.Purpose, st.SQL)
+			}
+		}
+	}
+}
+
 // The column lists name what the statements select, in order.
 func TestUptimeColumnsMatchTheStatements(t *testing.T) {
 	for _, c := range []struct {

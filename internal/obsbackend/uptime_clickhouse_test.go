@@ -71,6 +71,57 @@ func TestUptimeAgainstClickHouse(t *testing.T) {
 	if len(got.Statements) != 2 || got.Statements[0].Purpose != "uptime checks" || got.Statements[1].Purpose != "uptime incidents" {
 		t.Errorf("statements = %+v", got.Statements)
 	}
+
+	// No probes in a short window is not no-data: use the latest known
+	// probe, keeping availability absent and deriving state at range end.
+	for _, tc := range []struct {
+		check    string
+		from, to time.Duration
+		state    string
+		last     time.Duration
+	}{
+		{"api", 20 * time.Minute, 25 * time.Minute, obsquery.UptimeUp, 19 * time.Minute},
+		{"api", 55 * time.Minute, time.Hour, obsquery.UptimeUnknown, 19 * time.Minute},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			n := obsbackend.Narrow{Range: obsbackend.Range{From: base.Add(tc.from), To: base.Add(tc.to)}}
+			res, err := obsbackend.Uptime(context.Background(), l, obsbackend.UptimeRequest{Narrow: n, Check: tc.check})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Checks) != 1 {
+				t.Fatalf("checks = %+v", res.Checks)
+			}
+			c := res.Checks[0]
+			if c.State != tc.state || c.Probes != 0 || c.AvailabilityPct != nil || c.LastProbeAt == nil || !c.LastProbeAt.Equal(base.Add(tc.last)) || c.LastResult != obsquery.UptimePass {
+				t.Errorf("check = %+v", c)
+			}
+		})
+	}
+
+	// Put the requested check after both global caps: older than 500
+	// incidents, and alphabetically after 500 otherwise equivalent checks.
+	var rows []string
+	for i := 0; i <= obsquery.MaxUptimeChecks; i++ {
+		for m := 0; m < 3; m++ {
+			rows = append(rows, fmt.Sprintf("({'deployment.environment.name':'dev'}, 'uptime-prober', 'uptime.check.up', {'check':'aaa-%03d'}, '%s', 0)", i, base.Add(time.Duration(57+m)*time.Minute).Format("2006-01-02 15:04:05")))
+		}
+	}
+	write(t, "INSERT INTO otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES "+strings.Join(rows, ","))
+	all, err := obsbackend.Uptime(context.Background(), l, obsbackend.UptimeRequest{Narrow: n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !all.ChecksTruncated || !all.IncidentsTruncated {
+		t.Fatalf("expected both global caps: %+v", all)
+	}
+	selected, err := obsbackend.Uptime(context.Background(), l, obsbackend.UptimeRequest{Narrow: n, Check: "site"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected.Checks) != 1 || selected.Checks[0].Check != "site" || len(selected.Incidents) != 2 || selected.ChecksTruncated || selected.IncidentsTruncated {
+		t.Fatalf("selected = %+v", selected)
+	}
 }
 
 func uptimeCheckLine(c obsquery.UptimeCheck) string {

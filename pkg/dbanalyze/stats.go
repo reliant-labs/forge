@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -39,7 +43,64 @@ type StatsSnapshot struct {
 	Tables      []TableStats `json:"tables"`
 	Indexes     []IndexStats `json:"indexes"`
 	ForeignKeys []ForeignKey `json:"foreign_keys"`
+	// Extensions are the extensions installed in the database, by name:
+	// what tells a reader whether pg_stat_statements or hypopg is there.
+	Extensions []Extension `json:"extensions,omitempty"`
+	// Statements are pg_stat_statements' counters for this database, one
+	// per statement (queryid, summed over roles), the SnapshotStatements
+	// with the most execution time first. Nil when pg_stat_statements is
+	// not installed in the database or not loaded; StatementsNote then says
+	// which.
+	Statements []StatementStats `json:"statements,omitempty"`
+	// StatementsReset is when pg_stat_statements' counters were last reset
+	// (pg_stat_statements_info, extension version 1.9 and newer); nil when
+	// unknown.
+	StatementsReset *time.Time `json:"statements_reset,omitempty"`
+	// StatementsNote says why Statements is empty, or that some statements'
+	// text is hidden from the reading role: "" when there is nothing to say.
+	StatementsNote string `json:"statements_note,omitempty"`
 }
+
+// Extension is one installed extension.
+type Extension struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Schema holds the extension's objects.
+	Schema string `json:"schema"`
+}
+
+// StatementStats is one statement's pg_stat_statements counters in a
+// database, summed over the roles that ran it. Like every counter in a
+// snapshot they are cumulative, since StatementsReset or since postgres
+// first saw the statement.
+type StatementStats struct {
+	// QueryID is pg_stat_statements' queryid: stable while the relations
+	// the statement reads keep their OIDs, so not across a restore or a
+	// clone.
+	QueryID int64 `json:"queryid"`
+	// Query is the statement as pg_stat_statements keeps it, its constants
+	// replaced by $n; HiddenQueryText when the reading role may not see it
+	// (grant it pg_read_all_stats, or pg_monitor).
+	Query string `json:"query"`
+	Calls int64  `json:"calls"`
+	// TotalExecMS is the time spent executing it, in milliseconds.
+	TotalExecMS    float64 `json:"total_exec_ms"`
+	Rows           int64   `json:"rows"`
+	SharedBlksHit  int64   `json:"shared_blks_hit"`
+	SharedBlksRead int64   `json:"shared_blks_read"`
+}
+
+// HiddenQueryText is the text pg_stat_statements shows a role for a
+// statement another role ran, unless it holds pg_read_all_stats.
+const HiddenQueryText = "<insufficient privilege>"
+
+// SnapshotStatements is how many of pg_stat_statements' statements a
+// snapshot keeps: those with the most total execution time.
+const SnapshotStatements = 200
+
+// snapshotMarker opens every statement a snapshot runs, so the slow-query
+// rule knows its own reads in pg_stat_statements and leaves them out.
+const snapshotMarker = "/* forge dbanalyze snapshot */"
 
 // TableStats is one table (or partitioned table, or materialized view) with
 // its pg_stat_all_tables counters. A partitioned table has no counters of its
@@ -83,6 +144,8 @@ const (
 // that is a partition of a partitioned index is left out: its parent stands
 // for it.
 type IndexStats struct {
+	// OID identifies the index within this database, including across renames.
+	OID    uint32 `json:"oid,omitempty"`
 	Schema string `json:"schema"`
 	// Table is the indexed table's name, in Schema.
 	Table string `json:"table"`
@@ -180,8 +243,113 @@ func readStatsSnapshot(ctx context.Context, q rowQuerier) (*StatsSnapshot, error
 		return nil, fmt.Errorf("decode the catalog and statistics: %w", err)
 	}
 	snap.Schema = StatsSchemaVersion
+	if err := readStatements(ctx, q, snap); err != nil {
+		return nil, err
+	}
 	return snap, nil
 }
+
+// readStatements fills the snapshot's Statements from pg_stat_statements
+// when the database has the extension and the server loaded it, and says in
+// StatementsNote why not otherwise. Whether it is loaded is read before the
+// view is: reading it unloaded fails, which would abort a transaction the
+// snapshot is read in.
+func readStatements(ctx context.Context, q rowQuerier, snap *StatsSnapshot) error {
+	i := slices.IndexFunc(snap.Extensions, func(e Extension) bool { return e.Name == "pg_stat_statements" })
+	if i < 0 {
+		snap.StatementsNote = "pg_stat_statements is not installed in this database: add it to shared_preload_libraries " +
+			"and CREATE EXTENSION pg_stat_statements"
+		return nil
+	}
+	ext := snap.Extensions[i]
+	var preload string
+	if err := q.QueryRowContext(ctx, snapshotMarker+" SELECT current_setting('shared_preload_libraries')").Scan(&preload); err != nil {
+		return fmt.Errorf("read shared_preload_libraries: %w", err)
+	}
+	if !preloads(preload, "pg_stat_statements") {
+		snap.StatementsNote = "pg_stat_statements is installed but not loaded: add it to shared_preload_libraries " +
+			"(a restart) to record statements"
+		return nil
+	}
+	view := quoteIdent(ext.Schema) + ".pg_stat_statements"
+	reset := "NULL::timestamptz"
+	if extensionAtLeast(ext.Version, 1, 9) {
+		reset = "(SELECT stats_reset FROM " + quoteIdent(ext.Schema) + ".pg_stat_statements_info)"
+	}
+	var doc string
+	if err := q.QueryRowContext(ctx, fmt.Sprintf(statementsSQL, view, SnapshotStatements, reset)).Scan(&doc); err != nil {
+		return fmt.Errorf("read pg_stat_statements: %w", err)
+	}
+	var st struct {
+		Statements []StatementStats `json:"statements"`
+		Reset      *time.Time       `json:"stats_reset"`
+	}
+	if err := json.Unmarshal([]byte(doc), &st); err != nil {
+		return fmt.Errorf("decode pg_stat_statements: %w", err)
+	}
+	snap.Statements, snap.StatementsReset = st.Statements, st.Reset
+	if snap.Statements == nil {
+		snap.Statements = []StatementStats{}
+	}
+	hidden := 0
+	for _, s := range snap.Statements {
+		if s.Query == HiddenQueryText {
+			hidden++
+		}
+	}
+	if hidden > 0 {
+		snap.StatementsNote = fmt.Sprintf("%d of %d statements' text is hidden from this role: grant it pg_monitor "+
+			"(pg_read_all_stats) to read it", hidden, len(snap.Statements))
+	}
+	return nil
+}
+
+// preloads reports whether a shared_preload_libraries value names lib: a
+// comma-separated list of names or paths, each possibly quoted.
+func preloads(setting, lib string) bool {
+	for _, p := range strings.Split(setting, ",") {
+		p = strings.Trim(strings.TrimSpace(p), `"`)
+		p = strings.TrimSuffix(path.Base(p), ".so")
+		if p == lib {
+			return true
+		}
+	}
+	return false
+}
+
+// extensionAtLeast reports whether an extension version "major.minor" is at
+// least major.minor.
+func extensionAtLeast(version string, major, minor int) bool {
+	ma, mi, _ := strings.Cut(version, ".")
+	x, err := strconv.Atoi(ma)
+	if err != nil {
+		return false
+	}
+	y, _ := strconv.Atoi(mi)
+	return x > major || x == major && y >= minor
+}
+
+// statementsSQL reads pg_stat_statements' entries for the current database
+// (the view, its limit and the reset expression are formatted in). The
+// columns are read through to_jsonb because postgres 13 renamed them
+// (total_time became total_exec_time).
+const statementsSQL = snapshotMarker + `
+WITH s AS (
+	SELECT s.queryid, s.query, s.calls, s.rows, s.shared_blks_hit, s.shared_blks_read,
+	       COALESCE((to_jsonb(s) ->> 'total_exec_time')::float8, (to_jsonb(s) ->> 'total_time')::float8, 0) AS total_exec_ms
+	FROM %[1]s s
+	WHERE s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND s.queryid IS NOT NULL
+), g AS (
+	SELECT queryid, COALESCE(min(query) FILTER (WHERE query <> '<insufficient privilege>'), min(query)) AS query, sum(calls)::bigint AS calls, sum(total_exec_ms) AS total_exec_ms,
+	       sum(rows)::bigint AS rows, sum(shared_blks_hit)::bigint AS shared_blks_hit,
+	       sum(shared_blks_read)::bigint AS shared_blks_read
+	FROM s GROUP BY queryid
+)
+SELECT json_build_object(
+	'statements', (SELECT json_agg(g ORDER BY g.total_exec_ms DESC, g.queryid)
+	               FROM (SELECT * FROM g ORDER BY total_exec_ms DESC, queryid LIMIT %[2]d) g),
+	'stats_reset', %[3]s
+)::text`
 
 // statsSnapshotSQL reads the whole snapshot as one JSON document, in one
 // statement — so every part is read at the same instant — over either
@@ -189,7 +357,7 @@ func readStatsSnapshot(ctx context.Context, q rowQuerier) (*StatsSnapshot, error
 // which would wait behind an ACCESS EXCLUSIVE lock on the table.
 // pg_stat_all_indexes.last_idx_scan is read through to_jsonb so the query
 // also runs on a postgres older than 16, which lacks it.
-const statsSnapshotSQL = `
+const statsSnapshotSQL = snapshotMarker + `
 WITH rels AS (
 	SELECT c.oid, n.nspname, c.relname, c.relkind, c.reltuples, c.relpages
 	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -220,7 +388,7 @@ SELECT json_build_object(
 		       s.last_vacuum, s.last_autovacuum, s.last_analyze, s.last_autoanalyze
 		FROM rels r LEFT JOIN pg_stat_all_tables s ON s.relid = r.oid) t), '[]'::json),
 	'indexes', COALESCE((SELECT json_agg(x ORDER BY x.schema, x."table", x.name) FROM (
-		SELECT r.nspname AS schema, r.relname AS "table", ic.relname AS name, am.amname AS method,
+		SELECT ic.oid::bigint AS oid, r.nspname AS schema, r.relname AS "table", ic.relname AS name, am.amname AS method,
 		       (SELECT COALESCE(json_agg(json_build_object(
 		                   'column', a.attname,
 		                   'expression', CASE WHEN i.indkey[k - 1] = 0 THEN pg_get_indexdef(i.indexrelid, k, true) END,
@@ -268,5 +436,9 @@ SELECT json_build_object(
 		JOIN rels r ON r.oid = con.conrelid
 		JOIN pg_class rc ON rc.oid = con.confrelid
 		JOIN pg_namespace rn ON rn.oid = rc.relnamespace
-		WHERE con.contype = 'f' AND con.conparentid = 0) f), '[]'::json)
+		WHERE con.contype = 'f' AND con.conparentid = 0) f), '[]'::json),
+	'extensions', COALESCE((SELECT json_agg(json_build_object('name', e.extname, 'version', e.extversion, 'schema', n.nspname)
+	                                 ORDER BY e.extname)
+	                        FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace), '[]'::json)
+
 )::text`

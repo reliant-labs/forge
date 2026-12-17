@@ -128,6 +128,9 @@ func TestStatsSnapshotReadsTheCatalog(t *testing.T) {
 
 	indexes := map[string]dbanalyze.IndexStats{}
 	for _, ix := range snap.Indexes {
+		if ix.OID == 0 {
+			t.Errorf("index %s has no catalog OID", ix.Name)
+		}
 		indexes[ix.Name] = ix
 	}
 	pattern := indexes["orders_status_pattern"]

@@ -58,7 +58,7 @@ func startMinIO(t *testing.T) int {
 	testhost.RequireImages(t, minioImage)
 	name := fmt.Sprintf("blobstore-minio-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("blobstore")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "MINIO_ROOT_USER="+minioUser, "-e", "MINIO_ROOT_PASSWORD="+minioSecret,
 		minioImage, "server", "/data")...).CombinedOutput(); err != nil {
@@ -77,7 +77,9 @@ func startMinIO(t *testing.T) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err = admin.MakeBucket(ctx, bucket, minio.MakeBucketOptions{})
 		cancel()
-		if err == nil {
+		// A slow server can create the bucket after the client gave up on
+		// the request; every retry then hears that it already exists.
+		if err == nil || minio.ToErrorResponse(err).Code == "BucketAlreadyOwnedByYou" {
 			return port
 		}
 		if time.Now().After(deadline) {

@@ -24,6 +24,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/mlcollect"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/testhost"
 )
 
@@ -70,7 +71,7 @@ func requireFakeGPUOperatorChart(t *testing.T) string {
 	return chart
 }
 
-// TestE2EMLDiscoverAgainstFakeGPUs runs `forge ml discover` against a REAL
+// TestE2ENightlyMLDiscoverAgainstFakeGPUs runs `forge ml discover` against a REAL
 // throwaway k3d cluster whose one node has fake NVIDIA GPUs from
 // run-ai/fake-gpu-operator, and proves:
 //
@@ -90,12 +91,12 @@ func requireFakeGPUOperatorChart(t *testing.T) string {
 // fake-gpu-operator chart and images from ghcr.io. A missing tool is a named
 // skip on a laptop and a hard failure with FORGE_E2E_REQUIRE_TOOLS=1:
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLDiscover ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyMLDiscover ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name; no other
 // cluster is read or touched, and the developer's kubeconfig is never
 // modified.
-func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
+func TestE2ENightlyMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}
@@ -145,7 +146,7 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	// k3s server can take more than 120s to come up.
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
 		"--wait", "--timeout", "150s",
 		// A shared dev box's disk is often past kubelet's default eviction
@@ -156,7 +157,7 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 		// k3s's packaged RuntimeClass "nvidia" collides with the one the
 		// fake-gpu-operator chart creates (see the install below).
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-discover")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

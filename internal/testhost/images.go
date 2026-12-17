@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -53,7 +54,7 @@ func ImagePullFailed(out []byte) bool {
 // containerd lease holding the half-extracted layers was collected under it
 // (`failed to prepare extraction snapshot … lease does not exist`), which a
 // concurrent pull, prune or GC on the host causes. Forge main went red on it
-// (TestE2EMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
+// (TestE2ENightlyMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
 // k3d-proxy pull). The registry answered and the image is fine, so a fresh
 // pull succeeds: retry it, but never call it a network outage. Its sibling
 // loses the half-extracted layer's files instead (`failed to extract layer …
@@ -225,8 +226,43 @@ func RequireImages(t testing.TB, refs ...string) {
 	dockerImages.Require(t, refs...)
 }
 
+// PullDockerImage makes ref present in docker's image store now, with
+// DefaultPullPolicy's retries (PullImage). It is the one way a test or test
+// helper pulls an image: a bare `docker pull`, or a `docker run`/`compose up`
+// left to pull for itself, makes one attempt, and on a loaded host that loses
+// to a concurrent pull of the same layers. Unlike RequireImages it remembers
+// nothing, for a test that runs an image a prune may have removed since, and
+// it returns the failure, so the caller keeps its own skip-or-fail rule.
+func PullDockerImage(ctx context.Context, ref string) error {
+	return PullImage(ctx, DockerPull, ref, DefaultPullPolicy)
+}
+
+// RequireK3dImages makes every image `k3d cluster create` pulls present in
+// docker's store before the test creates a cluster (K3dImages, at the
+// installed k3d's versions), with RequireImages' retries and skip rule.
+//
+// k3d itself pulls them once per cluster, with no retry, so one EOF from
+// ghcr.io failed TestE2EDirectApplyEnvInstallsNoFlux on main (Actions run
+// 46923913273, control-plane#4636). The caller has already checked that k3d
+// and a docker daemon are there.
+func RequireK3dImages(t testing.TB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "k3d", "version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("k3d version: %v\n%s", err, out)
+	}
+	refs, err := K3dImages(string(out), os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	RequireImages(t, refs...)
+}
+
 // DockerPull makes ref present in docker's image store: nothing when it is
-// already there, else a `docker pull`.
+// already there, else one `docker pull`. Tests call PullDockerImage, which
+// retries it.
 func DockerPull(ctx context.Context, ref string) error {
 	if exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil {
 		return nil

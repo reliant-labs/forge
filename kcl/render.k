@@ -1241,11 +1241,20 @@ _profiling_types = lambda p: Profiling -> str {
 
 # A workload's `profiling` override, as the variables forge/pkg/observe reads.
 # Nothing when it is unset (the runtime's defaults apply); each key only where
-# the workload's own env leaves it unset.
+# the workload's own env leaves it unset, and the goroutine interval and the
+# memory-pressure threshold only when the override names them.
 _profiling_env = lambda w: any, env: {str:} -> {str:str} {
     _p = w.profiling if w.profiling else None
     ({FORGE_PROFILES = _profiling_types(_p)} if _p and not _env_set(env, "FORGE_PROFILES") else {}) \
-        | ({FORGE_PROFILES_HEAP_INTERVAL = _p.heap_interval} if _p and not _env_set(env, "FORGE_PROFILES_HEAP_INTERVAL") else {})
+        | ({FORGE_PROFILES_HEAP_INTERVAL = _p.heap_interval} if _p and not _env_set(env, "FORGE_PROFILES_HEAP_INTERVAL") else {}) \
+        | ({FORGE_PROFILES_GOROUTINE_INTERVAL = _p.goroutine_interval} if _p and _p.goroutine_interval != Undefined and _p.goroutine_interval != None and not _env_set(env, "FORGE_PROFILES_GOROUTINE_INTERVAL") else {}) \
+        | ({FORGE_PROFILES_MEMORY_PRESSURE = _profiling_memory_pressure(_p.memory_pressure_percent)} if _p and _p.memory_pressure_percent != Undefined and _p.memory_pressure_percent != None and not _env_set(env, "FORGE_PROFILES_MEMORY_PRESSURE") else {})
+}
+
+# The FORGE_PROFILES_MEMORY_PRESSURE value for a Profiling.memory_pressure_percent:
+# "off" for 0, else the percentage ("80%").
+_profiling_memory_pressure = lambda pct: int -> str {
+    "off" if pct == 0 else "${pct}%"
 }
 
 # FORGE_OBSERVE_RESOURCE_METRICS for w: its own `resource_metrics`, else the
@@ -2916,6 +2925,20 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "locations": sorted(e.locations)
     } for e in p.vuln_gate.exemptions if e.packages or e.artifacts or e.locations}
     _lic = {e.package: {"package": e.package, "reason": e.reason, "expires": e.expires} for e in p.license_gate.exemptions} if p.license_gate else {}
+    # Freeze windows by name (unique: Freeze's check), rendered sorted.
+    _fw = {w.name: {
+        "name": w.name
+        "reason": w.reason
+        "timezone": w.timezone
+        if w.start:
+            "start": w.start
+        if w.end:
+            "end": w.end
+        if w.weekly_start:
+            "weekly_start": w.weekly_start
+        if w.weekly_end:
+            "weekly_end": w.weekly_end
+    } for w in p.freeze.windows} if p.freeze else {}
     {
         "trusted_builder": {"mode": p.trusted_builder.mode, "builders": sorted(p.trusted_builder.builders)}
         # Unset signing / flux_verify resolve for where the env delivers:
@@ -2944,9 +2967,38 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                 "scoped_exemptions": [_scoped[i] for i in sorted(_scoped)]
         }
         "bundle_kinds": {"mode": p.bundle_kinds.mode, "allow": sorted(p.bundle_kinds.allow), "deny": sorted(p.bundle_kinds.deny)}
-        "approvals": {"mode": p.approvals.mode, "required": p.approvals.required, "approvers": sorted(p.approvals.approvers)}
+        # The approvals rules beyond required / approvers are rendered only
+        # when they differ from the default, so a policy that declares none
+        # renders (and hashes) as it did before them.
+        "approvals": {
+            "mode": p.approvals.mode
+            "required": p.approvals.required
+            "approvers": sorted(p.approvals.approvers)
+            if p.approvals.approver_roles:
+                "approver_roles": sorted(p.approvals.approver_roles)
+            if not p.approvals.requester_counts:
+                "requester_counts": False
+            if p.approvals.expires != "24h":
+                "expires": p.approvals.expires
+            if p.approvals.exempt_rollback:
+                "exempt_rollback": True
+        }
         if p.health_gate:
-            "health_gate": {"mode": p.health_gate.mode, "after": sorted(p.health_gate.after)}
+            "health_gate": {
+                "mode": p.health_gate.mode
+                "after": sorted(p.health_gate.after)
+                if p.health_gate.min_soak:
+                    "min_soak": p.health_gate.min_soak
+                if p.health_gate.require != "healthy":
+                    "require": p.health_gate.require
+            }
+        if p.freeze:
+            "freeze": {
+                "mode": p.freeze.mode
+                "windows": [_fw[n] for n in sorted(_fw)]
+                "allow_rollback": p.freeze.allow_rollback
+                "override": p.freeze.override
+            }
         if p.required_gates:
             "required_gates": {"mode": p.required_gates.mode, "names": sorted(p.required_gates.names)}
         if p.approval_hook:

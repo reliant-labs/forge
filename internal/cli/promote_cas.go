@@ -212,6 +212,10 @@ type promoteRefusedError struct {
 	// holds that the request did not name. Set for plan_unacknowledged, and
 	// derived from CurrentPlan so the list and the plan cannot disagree.
 	Unacknowledged []string
+	// VulnScanPending: a vuln_gate_unscanned refusal whose unjudged
+	// artifacts are all still being scanned on the control plane, so a
+	// retry can pass (DeployPromoteRefusal.vuln_scan_pending).
+	VulnScanPending bool
 	// cause is the wire error, for errors.As/Unwrap — never for display
 	// beyond what Detail already says.
 	cause error
@@ -367,6 +371,7 @@ func (s *hostedStore) refusalFromWire(env string, err error) *promoteRefusedErro
 		out.ExpectedUnbound = w.ExpectedUnbound
 		out.ActualPhase = w.ActualPhase
 		out.Detail = w.Detail
+		out.VulnScanPending = w.VulnScanPending
 		out.adoptCurrentPlan(w.CurrentPlan)
 		if len(w.Floors) > 0 {
 			out.Floors = floorsFromWire(env, w.Floors)

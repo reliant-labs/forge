@@ -209,6 +209,13 @@ linters:
         linters:
           - forbidigo
 
+      # The hypopg test plans with hypopg, which no embedded postgres ships,
+      # only on a server FORGE_TEST_HYPOPG_URL names. The same test-only
+      # switch as the live cosign test's.
+      - path: ^dbanalyze/hypopg_live_test\.go$
+        linters:
+          - forbidigo
+
       # The component type-contract test reads CI for the same reason: a
       # missing npm is a skip on a laptop and a failure in CI. Same test-only
       # switch.

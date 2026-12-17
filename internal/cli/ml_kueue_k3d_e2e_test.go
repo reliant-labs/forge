@@ -16,9 +16,10 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
-// TestE2EKueueTestedValuesStartTheController installs forge's tested Kueue
+// TestE2ENightlyKueueTestedValuesStartTheController installs forge's tested Kueue
 // chart (mldiscover.TestedCharts) with exactly its tested values, evaluated
 // from their KCL source, on a REAL k3d cluster, and proves the controller
 // Deployment becomes Available with those values in its config. Kueue
@@ -26,10 +27,10 @@ import (
 // it), so a value the controller does not know fails here, not in a user's
 // cluster.
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 20m -run TestE2EKueueTestedValues ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 20m -run TestE2ENightlyKueueTestedValues ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2EKueueTestedValuesStartTheController(t *testing.T) {
+func TestE2ENightlyKueueTestedValuesStartTheController(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}
@@ -90,12 +91,12 @@ func TestE2EKueueTestedValuesStartTheController(t *testing.T) {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-kueue")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

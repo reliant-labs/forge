@@ -70,7 +70,9 @@ anything, counting the tables that run births.
 - Tables a forge library owns are off by default: `audit_log`
   (forge/pkg/audit), `activity_events` (forge/pkg/activity), `alert_instances`
   and `alert_events` (forge/pkg/alerting/pgstore). The library's own store is
-  their data path. A table counts as the library's only when it has that name
+  their data path; to write a row of yours atomically with an alert
+  transition, give pgstore's `Store.WithTxHook` a hook, which runs on
+  `Apply`'s own `*sql.Tx` and rolls it back with its error. A table counts as the library's only when it has that name
   AND every column the library reads and writes, so an app table that only
   shares the name keeps its store. One is projected anyway when a CRUD rpc
   names it or its comment says `forge:entity`. Generate prints a note for each

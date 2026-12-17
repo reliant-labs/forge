@@ -77,6 +77,8 @@ Cheapest tier first (full rules: `docs/ci.md`, "Testing tiers"):
 ## CI
 
 control-plane's `pr` workflow checks the head merged onto main, reviews it and the bot squash-merges; no merge queue.
+Open a PR with `../control-plane/scripts/pr-open.sh` (a draft goes ready with `scripts/pr-ready.sh` there): it first
+runs the preflight, that check's cheap steps on your pushed head merged onto main, and refuses on a failure.
 Main is judged by control-plane's main-gate workflow on our runners (`task gate`, `gate:lint`, `gate:build`; where
 `testing.Short()`-gated tests first run), its verdict a note on `refs/notes/ci-full`; a red opens `main-red: forge` and
 stops the line. Actions runs only the Windows job on a push to main. Lanes, budgets, caches, Windows: `docs/ci.md`, "CI: what runs where".

@@ -401,7 +401,7 @@ func slowFromLocal(ctx context.Context, doc *testSlowDoc, q slowQuery) error {
 
 // --- The control plane ---
 
-// The TestsService reads --slow composes.
+// The TestsService reads --slow composes (and --cost, without GetTestCost).
 const (
 	procListTestRuns = "controlplane.v1.TestsService/ListTestRuns"
 	procGetTestRun   = "controlplane.v1.TestsService/GetTestRun"
@@ -442,7 +442,7 @@ func projectTestReader(ctx context.Context) (*slowRemote, error) {
 		return nil, &exitCodeError{code: exitRefused, msg: fmt.Sprintf("not signed in to %s (%v)", ep.URL, firstLine(err.Error()))}
 	}
 	client := cloud.NewClient(ep, cred)
-	client.DeclareScope(string(accesstoken.ScopeTestsRead), procListTestRuns, procGetTestRun, procGetTest)
+	client.DeclareScope(string(accesstoken.ScopeTestsRead), procListTestRuns, procGetTestRun, procGetTest, procGetTestCost)
 	return &slowRemote{client: client, project: project, url: ep.URL}, nil
 }
 
@@ -489,6 +489,23 @@ type wireTestRunSummary struct {
 	// Event is the run's mark (field 28); "" from a control plane that
 	// predates it.
 	Event string `json:"event"`
+	// What --cost reads besides: the lane's times, exit code and outcome,
+	// and (fields 29-31, from a control plane with "lane-resources") its
+	// CPU time, host and whether it records no tests by design.
+	StartedAt  time.Time                `json:"startedAt"`
+	FinishedAt time.Time                `json:"finishedAt"`
+	ExitCode   int                      `json:"exitCode"`
+	Outcome    string                   `json:"outcome"`
+	Resources  *wireTestRunResourcesOut `json:"resources"`
+	Host       string                   `json:"host"`
+	NoTests    bool                     `json:"noTests"`
+}
+
+// wireTestRunResourcesOut is TestRunResources as the control plane answers
+// it (int64 as strings).
+type wireTestRunResourcesOut struct {
+	CPUUserMS   wireInt64 `json:"cpuUserMs"`
+	CPUSystemMS wireInt64 `json:"cpuSystemMs"`
 }
 
 // wireListTestRunsResponse is ListTestRunsResponse.
@@ -501,6 +518,8 @@ type wireListTestRunsResponse struct {
 type wireGetTestRunResponse struct {
 	Failures []struct {
 		Test wireTestKey `json:"test"`
+		// Verdict is how ingest classified the failure (--cost).
+		Verdict string `json:"verdict"`
 	} `json:"failures"`
 	Slowest []struct {
 		Test       wireTestKey `json:"test"`

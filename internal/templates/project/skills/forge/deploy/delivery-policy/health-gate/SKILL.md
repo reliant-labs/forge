@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/health-gate
-description: Configure delivery_policy.health_gate — require a release to prove good in upstream envs before promotion, interpret release-health refusals, and record an incident override. Use when staging must pass before prod deploys.
+description: Configure delivery_policy.health_gate — require a release to prove good in upstream envs before promotion, interpret release-health refusals, record an incident override, and declare a soak (min_soak) or a ran-only proof (require). Use when staging must pass before prod deploys.
 ---
 
 # The promotion health gate
@@ -35,3 +35,26 @@ skip it or supply it. The check runs inside the promotion's transaction.
   acknowledged code `health_gate` plus the note; the flag spells both.)
 - `after` may name several envs; each must have proved R. An env not in this
   project's control plane, or a local one, never proves anything.
+
+## Soak and "ran there" (declared only for now)
+
+```kcl
+health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}    # R live in staging for 1h, and proved good
+health_gate = forge.HealthGate {after = ["qa"], require = "ran"}          # R applied in qa and not judged FAIL
+```
+
+- `min_soak` (a duration, `30m` to `720h`): R must also have been live in
+  EVERY env in `after` for at least this long, counted from its promotion
+  there being applied. Unset, the verdict window is the only soak. A refusal
+  while it soaks is `promotion_soak_pending` (exit 4): waiting fixes it.
+- `require`: `"healthy"` (the default, the PASS verdict above) or `"ran"` (R
+  was applied there and not judged FAIL), for a low-traffic hop whose verdict
+  comes out INCONCLUSIVE.
+- Both need `after`.
+
+**They are declared only, and enforced by nothing yet.** A control plane
+judges them once it advertises `enforces-promotion-soak`. Until then
+`forge env deploy` refuses a gate in `enforce` that declares either (use
+`audit`, or leave them out), and an `audit` gate records them without effect.
+On an env with no control plane they are recorded only, as the gate itself
+is.

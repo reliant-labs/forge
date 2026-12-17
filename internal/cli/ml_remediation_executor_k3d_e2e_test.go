@@ -21,6 +21,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mlremediator"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
 
@@ -234,13 +235,13 @@ func newMLRCluster(t *testing.T, prefix string, agents int) *mlrCluster {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", c.name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", c.name,
 		"--servers", "1", "--agents", strconv.Itoa(agents), "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-remediation-executor")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}
@@ -389,7 +390,7 @@ func (c *mlrCluster) plantGPUProblem(t *testing.T, node string) {
 	c.kubectl("patch", "node", node, "--subresource=status", "--type=strategic", "-p", patch)
 }
 
-// TestE2EMLRemediationExecutorRecommend runs the executor's image, rendered
+// TestE2ENightlyMLRemediationExecutorRecommend runs the executor's image, rendered
 // by forge's KCL in recommend, on a k3d cluster with fake GPUs and a JobSet,
 // against a stub control plane on the host, and proves:
 //
@@ -402,8 +403,8 @@ func (c *mlrCluster) plantGPUProblem(t *testing.T, node string) {
 //   - the cluster is unchanged: the node is schedulable and unannotated and
 //     the run's pod still runs. Its record is Events only.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2EMLRemediationExecutorRecommend ./internal/cli/
-func TestE2EMLRemediationExecutorRecommend(t *testing.T) {
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ENightlyMLRemediationExecutorRecommend ./internal/cli/
+func TestE2ENightlyMLRemediationExecutorRecommend(t *testing.T) {
 	c := newMLRCluster(t, "fmlx", 1)
 	cp := startMLRStubCP(t)
 	policy := c.applyExecutor(t, cp.URL, `mode = "recommend"`)

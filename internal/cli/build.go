@@ -4023,7 +4023,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 	dockerArgs = append(dockerArgs[:1:1], append(coverArgs, dockerArgs[1:]...)...)
 	// The image's timestamps follow the last change to ITS inputs (context +
 	// Dockerfile), so an unrelated commit does not move its digest.
-	epoch := ""
+	var epoch string
 	if d != nil && d.ContextDir != "" {
 		// Another repository's checkout: its own history dates it.
 		epoch = resolveSourceDateEpoch(ctx, d.ContextDir)

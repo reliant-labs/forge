@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
@@ -45,8 +46,9 @@ func Start(t *testing.T) (obsbackend.DockerRunner, Writer) {
 		t.Skip("docker unavailable: " + err.Error())
 	}
 	name := fmt.Sprintf("forge-obsbackend-%d", time.Now().UnixNano())
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name,
-		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD=pw", clickHouseImage).CombinedOutput(); err != nil {
+	args := append([]string{"run", "-d", "--rm", "--name", name}, testdocker.Labels("obsbackend")...)
+	if out, err := exec.Command("docker", append(args,
+		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD=pw", clickHouseImage)...).CombinedOutput(); err != nil {
 		t.Skipf("cannot start %s: %v\n%s", clickHouseImage, err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })

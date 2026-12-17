@@ -19,8 +19,8 @@ func TestEventsReadScope_ParseAndIsInTheClosedSet(t *testing.T) {
 	if AllScopes[len(AllScopes)-1] != ScopeEventsRead {
 		t.Errorf("events:read is not appended last: %v", AllScopes)
 	}
-	if i := slices.Index(AllScopes, ScopeEventsRead); i < 1 || AllScopes[i-1] != ScopeMLRemediate {
-		t.Errorf("events:read must follow ml:remediate, the member before it: %v", AllScopes)
+	if i := slices.Index(AllScopes, ScopeEventsRead); i < 1 || AllScopes[i-1] != ScopeStatusPublish {
+		t.Errorf("events:read must follow status:publish, the member before it: %v", AllScopes)
 	}
 	if RequiresActingUser(ScopeEventsRead) || RegistryOnly(ScopeEventsRead) || IsOAuthClientScope(ScopeEventsRead) {
 		t.Error("events:read acts as a person, is registry-only or is an OAuth client scope")

@@ -33,9 +33,10 @@ const (
 	// changes:launch), read its Changes snapshot (changes:read), read its
 	// vulnerability findings (vuln:read), read
 	// the test runs recorded against it (tests:read), read its captured
-	// GenAI content (obs:content:read) or fence its training runs'
-	// checkpoints (ml:ledger, which must be bound), and no other env of
-	// the org.
+	// GenAI content (obs:content:read), fence its training runs'
+	// checkpoints (ml:ledger, which must be bound) or draft and publish its
+	// status page incidents (status:write, status:publish), and no other
+	// env of the org.
 	ResourceEnvironment ResourceKind = "environment"
 )
 
@@ -115,6 +116,11 @@ var scopeResourceRules = map[Scope]struct {
 	// events:read reads one env's platform events when bound: an
 	// automation that follows prod's feed sees no other env's.
 	ScopeEventsRead: {kind: ResourceEnvironment, required: false},
+	// A status page belongs to one environment, so both status scopes may
+	// be confined to one: an agent's token that drafts prod's incidents
+	// only, or a publish grant for one product's page and no other's.
+	ScopeStatusWrite:   {kind: ResourceEnvironment, required: false},
+	ScopeStatusPublish: {kind: ResourceEnvironment, required: false},
 }
 
 // admitsOnDaemon reports whether scope may ride a token bound to a DAEMON:

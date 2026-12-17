@@ -17,6 +17,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/templates"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/webruntimepeers"
 )
 
@@ -333,7 +334,8 @@ func TestE2ENightlyNextjsDockerfileStaticImageBuilds(t *testing.T) {
 	}
 
 	name := "forge-e2e-nextjs-static-" + id
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::8080", tag).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", append(append([]string{"run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::8080"},
+		testdocker.Labels("cli-frontend-bundle")...), tag)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })

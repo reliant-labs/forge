@@ -231,8 +231,9 @@ func (c Cloud) DeleteIssueComment(ctx context.Context, req DeleteIssueCommentReq
 	return err
 }
 
-// DeleteIssueCommentWithID also returns the issue id used by the successful
-// operation, since the control plane's delete response has no issue document.
+// DeleteIssueCommentWithID implements IssueCommentIDDeleter: it also returns
+// the issue id used by the successful operation, since the control plane's
+// delete response has no issue document.
 func (c Cloud) DeleteIssueCommentWithID(ctx context.Context, req DeleteIssueCommentRequest) (string, error) {
 	if strings.TrimSpace(req.CommentID) == "" {
 		return "", Wrong("name the comment to delete by its id (comment.id in forge obs issue <id> --timeline-limit N --json)")

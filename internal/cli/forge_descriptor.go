@@ -634,7 +634,10 @@ func serviceMarkerComments(svc *protogen.Service) string {
 
 // headerComments is the comment text of a file's header: everything written
 // above or beside `syntax` and `package`, which protobuf attaches to those
-// two declarations and no generator renders into a service's API docs.
+// two declarations and no generator renders into a service's API docs. (The
+// leading ones still reach every generated Go file's header — protoc-gen-go
+// and connect-go copy them — so the docs teach the comment trailing
+// `package`.)
 func headerComments(f *protogen.File) string {
 	var b strings.Builder
 	locs := f.Desc.SourceLocations()
@@ -685,7 +688,7 @@ func checkHeaderUnmanagedMarkers(f *protogen.File) error {
 	for _, name := range codegen.HeaderUnmanagedMarkers(header) {
 		switch {
 		case name == "":
-			return fmt.Errorf("%s: file header: %q names no service. In the header (above `syntax` or `package`) write `// %s <ServiceName> — <why>`; to mark one service from its own declaration, put the bare marker above `service X {` instead", path, codegen.ProtoMarkerUnmanaged, codegen.ProtoMarkerUnmanaged)
+			return fmt.Errorf("%s: file header: %q names no service. In the header write `// %s <ServiceName> — <why>` on the line after `package …;`, followed by a blank line (a comment trailing `package` is copied into no generated file); to mark one service from its own declaration, put the bare marker above `service X {` instead", path, codegen.ProtoMarkerUnmanaged, codegen.ProtoMarkerUnmanaged)
 		case !declared[name]:
 			return fmt.Errorf("%s: file header: `%s %s` names a service this file does not declare (it declares: %s). Fix the name, or move the marker to the file that declares %s", path, codegen.ProtoMarkerUnmanaged, name, strings.Join(names, ", "), name)
 		}
@@ -713,7 +716,7 @@ func checkUnmanagedMarkers(f *protogen.File) error {
 		}
 		for _, m := range svc.Methods {
 			if codegen.CommentMarksUnmanaged(string(m.Comments.Leading)) || codegen.CommentMarksUnmanaged(string(m.Comments.Trailing)) {
-				return fmt.Errorf("%s: rpc %s.%s carries %q, which applies to a whole service and does nothing on an rpc. Move it above `service %s {` (or name the service in the file header: `// forge:unmanaged %s`) to leave every rpc of the service to your own handlers, or delete it",
+				return fmt.Errorf("%s: rpc %s.%s carries %q, which applies to a whole service and does nothing on an rpc. Move it above `service %s {` (or name the service in the file header, on the line after `package …;`: `// forge:unmanaged %s`) to leave every rpc of the service to your own handlers, or delete it",
 					path, svc.Desc.Name(), m.Desc.Name(), codegen.ProtoMarkerUnmanaged, svc.Desc.Name(), svc.Desc.Name())
 			}
 		}

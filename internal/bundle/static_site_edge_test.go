@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// What Build hands release.BundleReader.CheckMarkdownNegotiation and
-// CheckEdgeLogOptOut: every forge StaticSite whose spec asks for it, and
-// nothing else (edgeLogs: true and an absent key both mean on).
+// What Build hands release.BundleReader.CheckMarkdownNegotiation,
+// CheckEdgeLogOptOut and CheckKeepAssetReleases: every forge StaticSite whose
+// spec asks for it, and nothing else (edgeLogs: true and an absent key both
+// mean on).
 func TestStaticSitesWhereEdgeFields(t *testing.T) {
 	doc := func(name, spec string) string {
 		return "---\n# cluster: hosted\napiVersion: forge.dev/v1alpha1\nkind: StaticSite\nmetadata:\n  name: " + name + "\nspec:" + spec + "\n"
@@ -16,6 +17,7 @@ func TestStaticSitesWhereEdgeFields(t *testing.T) {
 		doc("off", "\n  edgeLogs: false") +
 		doc("on", "\n  edgeLogs: true\n  markdownNegotiation: false") +
 		doc("plain", " {}") +
+		doc("assets", "\n  keepAssetReleases: 4") +
 		"---\napiVersion: example.com/v1\nkind: StaticSite\nmetadata:\n  name: other\nspec:\n  markdownNegotiation: true\n  edgeLogs: false\n"
 	docs, err := parseStream(stream)
 	if err != nil {
@@ -26,6 +28,9 @@ func TestStaticSitesWhereEdgeFields(t *testing.T) {
 	}
 	if got, want := staticSitesWhere(docs, specEdgeLogsOff), []string{"off"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("edge-off sites = %v, want %v", got, want)
+	}
+	if got, want := staticSitesWhere(docs, specKeepAssetReleases), []string{"assets"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("keep-asset-releases sites = %v, want %v", got, want)
 	}
 }
 

@@ -167,10 +167,24 @@ func vitalsColumns() string {
 
 // VitalsTotalsColumns are VitalsTotalsSQL's columns, in order: the frontend,
 // then each metric's samples and p75 (Vitals' order).
-var VitalsTotalsColumns = append([]string{"service"}, vitalsColumnNames()...)
+//
+// Deprecated: Use GetVitalsTotalsColumns for a fresh slice.
+var VitalsTotalsColumns = GetVitalsTotalsColumns()
 
 // VitalsTableColumns are a vitals table's columns, in order.
-var VitalsTableColumns = append([]string{"service", "key"}, vitalsColumnNames()...)
+//
+// Deprecated: Use GetVitalsTableColumns for a fresh slice.
+var VitalsTableColumns = GetVitalsTableColumns()
+
+// GetVitalsTotalsColumns returns VitalsTotalsSQL's columns in a fresh slice.
+func GetVitalsTotalsColumns() []string {
+	return append([]string{"service"}, vitalsColumnNames()...)
+}
+
+// GetVitalsTableColumns returns a vitals table's columns in a fresh slice.
+func GetVitalsTableColumns() []string {
+	return append([]string{"service", "key"}, vitalsColumnNames()...)
+}
 
 func vitalsColumnNames() []string {
 	var out []string

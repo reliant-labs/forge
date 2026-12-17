@@ -6,7 +6,7 @@
 #   scripts/gate.sh [test]   the test stage (`task gate`): every lane below,
 #                            concurrently, one table
 #   scripts/gate.sh lint     the lint stage (`task gate:lint`): main's Lint job
-#                            (ci.yml `lint`), exactly
+#                            (ci.yml `lint`), exactly, plus `forge lint`
 #
 # THE TOOLS. Before any lane, scripts/gate-tools.sh provisions what the lanes
 # need at forge's own pins into GATE_TOOLS_BIN (default .forge/tools/bin,
@@ -108,8 +108,9 @@
 #                         THREAD BUDGET cannot hold them)
 #   GATE_LOG_DIR=dir      the lanes' logs (default: a fresh temp dir, printed)
 #   GATE_TOOLS_BIN=dir    where the tools are provisioned (THE TOOLS)
-#   GATE_FORGE_LINT=1     the lint stage also runs `forge lint` (forge's own
-#                         lint, which main's Lint job does not run)
+#   GATE_FORGE_LINT=0     the lint stage skips its `forge lint` lane (forge's
+#                         own lint over itself, which it asks every project to
+#                         gate on; on by default)
 #
 # THE RECORD. Every lane is recorded as a lane of a `forge test` run, which
 # control-plane's main gate uploads (`forge test report <run>... --upload`).
@@ -526,8 +527,10 @@ case $mode in
     # golangci-lint of another release finds other things, so it cannot
     # judge: that is UNPROVEN (2). gofmt_clean is scripts/ci-gofmt.sh: every
     # tracked .go file outside testdata is gofmt-clean (it was fmtguard's
-    # unit test, ~160s of a -race shard). `forge lint` is not main's Lint job (forge
-    # main does not pass it today): GATE_FORGE_LINT=1 adds it as a lane.
+    # unit test, ~160s of a -race shard). forge_lint is `forge lint` over forge
+    # itself, built from this checkout: every lane forge asks a project to
+    # gate (contract, test-waits, golangci per build tag, ...), which main's
+    # Lint job does not run. GATE_FORGE_LINT=0 leaves it out.
     echo "forge gate (lint): $(git rev-parse --short HEAD), logs in $logs"
     provision
     pin=$(sed -n 's|^ *golangci-lint) set -- golangci/golangci-lint v\([^ ]*\) .*|\1|p' .github/actions/install-release-tool/action.yml)
@@ -554,7 +557,7 @@ case $mode in
     }
     gofmt_clean() { scripts/ci-gofmt.sh; }
     lanes=(golangci vet vet_e2e gofmt_clean)
-    [[ ${GATE_FORGE_LINT:-} != 1 ]] || lanes+=(forge_lint)
+    [[ ${GATE_FORGE_LINT:-1} == 0 ]] || lanes+=(forge_lint)
     at_once=${#lanes[@]}
     size_lanes
     for s in "${lanes[@]}"; do

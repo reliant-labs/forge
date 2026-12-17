@@ -536,6 +536,17 @@ const CapabilityServesMarkdownNegotiation = "serves-markdown-negotiation"
 // let the opt-out be silently ignored.
 const CapabilityHonorsEdgeLogOptOut = "honors-edge-log-opt-out"
 
+// CapabilityHonorsKeepAssetReleases is advertised beside the bundle features
+// by a control plane that SERVES as many releases' hashed assets as a hosted
+// static site declares (StaticSiteSpec.KeepAssetReleases,
+// forge.OnHosted.keep_asset_releases), and retains at least that many
+// archived releases. Not in [BundleDocFeatures], for the same reason as
+// [CapabilityServesMarkdownNegotiation]: decoding the field is not honouring
+// it, and an older control plane would serve its own default depth with
+// nothing saying so. Until a control plane names it, forge refuses to record
+// a site that declares it ([BundleReader.CheckKeepAssetReleases]).
+const CapabilityHonorsKeepAssetReleases = "honors-keep-asset-releases"
+
 // CapabilityAutoscalesWorkloads is advertised beside the bundle features by a
 // control plane that APPLIES a hosted workload's autoscale
 // (WorkloadSpec.Autoscale): its operator renders the HorizontalPodAutoscaler,
@@ -1223,6 +1234,21 @@ func (r *BundleReader) CheckEdgeLogOptOut(sites []string) error {
 	return fmt.Errorf("static site %s opts out of edge logs (ObservabilitySignals.edge = False, or observability disabled), and this "+
 		"control plane does not honour that opt-out (it does not advertise %q). Upgrade the control plane, or remove the opt-out until it is",
 		strings.Join(sites, ", "), CapabilityHonorsEdgeLogOptOut)
+}
+
+// CheckKeepAssetReleases refuses static sites that declare their asset
+// retention depth (sites names them) to a reader that does not honour it:
+// one that does not advertise [CapabilityHonorsKeepAssetReleases] would serve
+// its own default depth instead. No such site, and the nil reader, always
+// pass. Callers run it before anything is written.
+func (r *BundleReader) CheckKeepAssetReleases(sites []string) error {
+	if len(sites) == 0 || r.Supports(CapabilityHonorsKeepAssetReleases) {
+		return nil
+	}
+	return fmt.Errorf("static site %s declares keep_asset_releases (forge.OnHosted), and this control plane does not honour a declared asset "+
+		"retention depth (it does not advertise %q), so it would serve its own default instead. Upgrade the control plane, or remove "+
+		"keep_asset_releases until it is (the platform keeps serving previous releases' assets at its default depth)",
+		strings.Join(sites, ", "), CapabilityHonorsKeepAssetReleases)
 }
 
 // CheckAutoscaledWorkloads refuses hosted workloads that declare autoscale

@@ -261,7 +261,9 @@ const (
 	// exists because code generators render a service's leading comments,
 	// detached blocks included, into the generated API docs (protoc's Python
 	// gRPC plugin copies them into the servicer docstrings); no generator
-	// attaches a syntax or package comment to a service.
+	// attaches a syntax or package comment to a service. The skills teach
+	// the comment trailing `package`, because protoc-gen-go and connect-go
+	// copy the leading syntax/package comments into every Go file header.
 	ProtoMarkerUnmanaged = "forge:unmanaged"
 
 	// ProtoMarkerRequestOption declares that a List request field is a
@@ -483,7 +485,11 @@ var headerUnmanagedRE = regexp.MustCompile(`(?m)^[ \t]*(?://+)?[ \t]*` + regexp.
 // docstrings) would publish it as API documentation. A header comment is
 // attached to the syntax or package declaration instead, so
 // `// forge:unmanaged ChatService — <why>` there marks ChatService
-// unmanaged without being rendered anywhere. A marker that names no service does
+// unmanaged without being rendered as service docs. The documented spot is
+// the comment TRAILING `package` (the line after it, then a blank line):
+// protoc-gen-go and protoc-gen-connect-go copy the LEADING comments of
+// `syntax` and `package` into every generated Go file's header, and no
+// generator renders a trailing one. A marker that names no service does
 // nothing in a header.
 func HeaderUnmanagedMarkers(comment string) []string {
 	var out []string

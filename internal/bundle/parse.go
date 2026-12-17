@@ -352,6 +352,12 @@ func specMarkdownNegotiation(spec map[string]any) bool {
 	return v
 }
 
+// specKeepAssetReleases: the spec declares its asset retention depth.
+func specKeepAssetReleases(spec map[string]any) bool {
+	_, ok := spec["keepAssetReleases"]
+	return ok
+}
+
 // specEdgeLogsOff: the spec opts out of edge logs (an explicit false).
 func specEdgeLogsOff(spec map[string]any) bool {
 	v, ok := spec["edgeLogs"].(bool)

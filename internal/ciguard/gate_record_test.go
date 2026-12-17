@@ -117,7 +117,8 @@ func TestGateRecordsTheLintStagesLanesInOneRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := gateLintFixture(t)
 			fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
-			code, out := runGateFixture(t, root, "gate-lint.sh", append([]string{"GATE_THREADS=off", "FORGE_TESTS=off", "CI="}, tc.env...)...)
+			// GATE_FORGE_LINT=0: the fixture has no forge to build and lint with.
+			code, out := runGateFixture(t, root, "gate-lint.sh", append([]string{"GATE_THREADS=off", "FORGE_TESTS=off", "CI=", "GATE_FORGE_LINT=0"}, tc.env...)...)
 			if code != tc.code {
 				t.Fatalf("exit %d, want %d: %s", code, tc.code, out)
 			}

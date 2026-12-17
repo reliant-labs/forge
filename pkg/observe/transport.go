@@ -16,6 +16,7 @@
 // Note this is the opposite of ClientStackDeps.Transport, which must NOT be
 // wrapped in otelhttp: there the otelconnect interceptor already opens the
 // client span, and wrapping would nest a duplicate span under every RPC.
+
 package observe
 
 import "net/http"

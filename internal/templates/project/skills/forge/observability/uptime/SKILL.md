@@ -1,6 +1,6 @@
 ---
 name: observability/uptime
-description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
+description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule, and their results from the CLI with `forge obs uptime` (each check's availability, failed probes, p50/p95, state and incidents). `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
 keywords:
   - uptime monitoring
   - is my site down
@@ -8,6 +8,12 @@ keywords:
   - pingdom
   - certificate expiry
   - ssl expiry
+  - uptime results
+  - availability
+  - downtime
+  - outages
+  - is my site up
+  - obs uptime
 ---
 
 # Uptime checks

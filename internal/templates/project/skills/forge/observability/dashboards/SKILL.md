@@ -4,10 +4,6 @@ description: Process/role dashboards derived from deployed executable and compos
 keywords:
   - dashboards
   - grafana
-  - dora metrics
-  - deployment frequency
-  - change failure rate
-  - lead time
 ---
 
 # Observability: generated dashboards

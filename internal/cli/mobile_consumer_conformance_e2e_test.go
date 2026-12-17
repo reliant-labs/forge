@@ -482,9 +482,28 @@ func assertMobileOnlyProjectGrewLoginBroker(t *testing.T, r mobileConsumerRunner
 	}
 	// Idempotent: a second pass over the same project changes nothing.
 	r.run(t, project, bin, "generate")
-	if again := r.run(t, project, bin, "env", "config", "dev"); again != out {
-		t.Errorf("`forge env config dev` changed across a second generate")
+	// The env was never launched, so no .forge/ports-dev.json pins its ports:
+	// a read-only render re-probes the machine (resolve_port is
+	// availability-checked), and a stack another parallel test brings up
+	// between the two renders moves the dev DSN, the ClickStack ports and the
+	// like to the next free port. The ports are the allocator's pick, not
+	// generate's output, so compare everything else.
+	again := r.run(t, project, bin, "env", "config", "dev")
+	if a, b := normalizeAllocatedHostPorts(out), normalizeAllocatedHostPorts(again); a != b {
+		t.Errorf("`forge env config dev` changed across a second generate (host ports ignored):\n--- first\n%s\n--- second\n%s", a, b)
 	}
+}
+
+var (
+	allocatedHostAddr = regexp.MustCompile(`\b(localhost|127\.0\.0\.1):\d+`)
+	allocatedPortVar  = regexp.MustCompile(`(?m)^(\s*[A-Z0-9_]*PORT\s+)\d+\s*$`)
+)
+
+// normalizeAllocatedHostPorts blanks every host port an `env config` document
+// prints: the port of a localhost address and the value of a *_PORT variable.
+func normalizeAllocatedHostPorts(doc string) string {
+	doc = allocatedHostAddr.ReplaceAllString(doc, "$1:<port>")
+	return allocatedPortVar.ReplaceAllString(doc, "${1}<port>")
 }
 
 // assertNoDevlogInExport proves the production bundle carries no dev-log

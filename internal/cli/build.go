@@ -108,6 +108,10 @@ type buildOptions struct {
 	buildTarget string
 	composition *compositionRun
 	planJSON    bool
+	// policyChangeReason is `forge env build --policy-change-reason`: the
+	// person's reason for a declaration that loosens the env's delivery
+	// policy (deploy_policy_change.go).
+	policyChangeReason string
 	// declareAtBuild is the deprecated --declare-at-build (or
 	// FORGE_DECLARE_AT_BUILD=1): a release cut records the env's declaration
 	// from this checkout even when the control plane already holds one, as

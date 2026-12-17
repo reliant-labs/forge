@@ -229,7 +229,14 @@ Exit codes (release deploys):
      Flux was not granted and this credential cannot grant them. NOTHING was
      recorded, pushed or pointed. The output names each missing permission
      (--json: .delivery_grants) and the bootstrap a cluster admin runs; re-run
-     the deploy once they have. Re-running before that changes nothing
+     the deploy once they have. Re-running before that changes nothing.
+     Also a declaration that LOOSENS the env's delivery_policy, refused by
+     its control plane (delivery_policy_change_reason_required or
+     _quorum_required, person_login_required, admin_required; --json:
+     .policy_change names each loosening): an org owner or admin, signed in
+     as themselves, re-runs with --policy-change-reason "<why>" (recorded),
+     or the KCL keeps the control. --policy-change-reason under CI, --actor
+     or a machine token is refused before anything is built
 
 5 USED TO MEAN THE TIMEOUT, which is now 8. The confirmation gate took 5
 because it is the one outcome that must be impossible to misread as success:
@@ -373,8 +380,14 @@ func newDeployCmd() *cobra.Command {
 				return err
 			}
 			apply.promote = promote
+			// --policy-change-reason is refused here too, from a pipeline
+			// (deploy_policy_change.go); every declaration below sends it.
+			base, err := policyChangeContext(cmd, "forge env deploy", apply.policyChangeReason, promote.actor)
+			if err != nil {
+				return err
+			}
 			// The deploy's last line says how it ended (deploy_outcome.go).
-			ctx, outcome := withDeployOutcome(cmd.Context(), args[0])
+			ctx, outcome := withDeployOutcome(base, args[0])
 			err = dispatchDeployCmd(ctx, args[0], apply)
 			// os.Stdout as it is now, not at init: a caller (a test, the MCP
 			// server) may have redirected it for this run.
@@ -420,6 +433,7 @@ func registerDeployApplyFlags(cmd *cobra.Command, f *deployCmdFlags) {
 	flags.DurationVar(&f.rolloutTimeout, "rollout-timeout", 0, "Per-resource readiness budget (e.g. 90s, 10m). Applies to EACH Deployment and one-shot Job, not the set. Default 5m.")
 	flags.BoolVar(&f.rolloutFailFast, "rollout-fail-fast", false, "Stop at the FIRST resource that fails instead of waiting for the rest. Default reports every failure, which is usually what you want when diagnosing a bad deploy.")
 	flags.StringArrayVar(&f.rolloutOrder, "rollout-order", nil, "Wait for these applications FIRST, in this order, before the rest (repeatable). A wait ordering, not an apply ordering — Kubernetes converges concurrently — so it controls what a phased deploy reports first: put the migration or the API server here and its failure surfaces before its dependents time out.")
+	registerPolicyChangeReasonFlag(flags, &f.policyChangeReason)
 }
 
 // promoteCmdFlags is the RELEASE half of `forge env deploy`'s flag set: the
@@ -628,6 +642,11 @@ type deployCmdFlags struct {
 	// are only ever refused (refuseDeployRenderOptions); the field exists so
 	// the refusal can name what was given.
 	renderOptions []string
+	// policyChangeReason is --policy-change-reason: the person's reason for
+	// a declaration that loosens the env's delivery policy
+	// (deploy_policy_change.go). Sent on every declaration this deploy
+	// makes, whichever half (release or apply) makes it.
+	policyChangeReason string
 
 	rolloutMode     string
 	rolloutTimeout  time.Duration

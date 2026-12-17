@@ -3,6 +3,7 @@ package obsquery
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,12 +159,39 @@ func TestVitalReadingGradesBeforeRounding(t *testing.T) {
 	}
 }
 
+func TestVitalsColumnGettersReturnFreshSlices(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		get    func() []string
+		legacy []string
+	}{
+		{"totals", GetVitalsTotalsColumns, VitalsTotalsColumns},
+		{"table", GetVitalsTableColumns, VitalsTableColumns},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cols := c.get()
+			if !slices.Equal(cols, c.legacy) {
+				t.Fatalf("columns %v, want legacy columns %v", cols, c.legacy)
+			}
+			cols[0] = "changed"
+			if c.legacy[0] != "service" || !slices.Equal(c.get(), c.legacy) {
+				t.Fatal("mutating a getter's result changed shared columns")
+			}
+		})
+	}
+}
+
 // The column lists name what the statements select, in order.
 func TestVitalsColumnsMatchTheStatements(t *testing.T) {
 	for _, c := range []struct {
 		sql  string
 		cols []string
-	}{{VitalsTotalsSQL(), VitalsTotalsColumns()}, {VitalsByRouteSQL(), VitalsTableColumns()}} {
+	}{
+		{VitalsTotalsSQL(), GetVitalsTotalsColumns()},
+		{VitalsByRouteSQL(), GetVitalsTableColumns()},
+		{VitalsTotalsSQL(), VitalsTotalsColumns},
+		{VitalsByRouteSQL(), VitalsTableColumns},
+	} {
 		at := 0
 		for _, col := range c.cols {
 			i := strings.Index(c.sql[at:], "AS "+col)

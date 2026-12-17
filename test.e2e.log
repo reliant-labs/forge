@@ -1,0 +1,103 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/466dac64a0ab-1299157/lanes/forge-gate.YqHgA2/e2e.log
+=== FAIL go TestE2EMLRemediationExecutorActChaos (e2e.log)
+--- FAIL: TestE2EMLRemediationExecutorActChaos (520.02s)
+    ml_remediation_act_k3d_e2e_test.go:44: a k3d cluster did not come up (signal: killed)
+    ml_remediation_executor_k3d_e2e_test.go:207: cleanup: k3d cluster delete fmla-793888934: err=<nil>
+        INFO[0001] Deleting cluster 'fmla-793888934'            
+        ERRO[0021] docker failed to remove the container 'k3d-fmla-793888934-server-0': Error response from daemon: cannot remove container "k3d-fmla-793888934-server-0": could not kill container: tried to kill container, but did not receive an exit event 
+        INFO[0021] Deleting cluster network 'k3d-fmla-793888934' 
+        WARN[0021] Failed to delete cluster network 'k3d-fmla-793888934': 'docker failed to remove network 'k3d-fmla-793888934': Error response from daemon: error while removing network: network k3d-fmla-793888934 has active endpoints (name:"k3d-fmla-793888934-server-0" id:"fd60f0f97eff")' 
+        INFO[0021] Deleting 1 attached volumes...               
+        WARN[0021] Failed to delete volume 'k3d-fmla-793888934-images' of cluster 'fmla-793888934': docker failed to delete volume 'k3d-fmla-793888934-images': Error response from daemon: remove k3d-fmla-793888934-images: volume is in use - [e07a67d2052cfa39a2b0cf03a6c4c141288eab38e85502dedc8d1a3bf0a63a9d] -> Try to delete it manually 
+        INFO[0021] Removing cluster details from default kubeconfig... 
+        INFO[0021] Removing standalone kubeconfig file (if there is one)... 
+        INFO[0021] Successfully deleted cluster fmla-793888934! 
+  postgres: postgres serving on :44055 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :38661 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :38661 (pid 2131149)
+### /home/workspace/.cache/main-gate/forge/logs/466dac64a0ab-1299157/lanes/forge-gate.YqHgA2/e2e.log: its last bytes
+--- FAIL: TestE2EMLRemediationExecutorActChaos (520.02s)
+    ml_remediation_act_k3d_e2e_test.go:44: a k3d cluster did not come up (signal: killed)
+    ml_remediation_executor_k3d_e2e_test.go:207: cleanup: k3d cluster delete fmla-793888934: err=<nil>
+        [36mINFO[0m[0001] Deleting cluster 'fmla-793888934'            
+        [31mERRO[0m[0021] docker failed to remove the container 'k3d-fmla-793888934-server-0': Error response from daemon: cannot remove container "k3d-fmla-793888934-server-0": could not kill container: tried to kill container, but did not receive an exit event 
+        [36mINFO[0m[0021] Deleting cluster network 'k3d-fmla-793888934' 
+        [33mWARN[0m[0021] Failed to delete cluster network 'k3d-fmla-793888934': 'docker failed to remove network 'k3d-fmla-793888934': Error response from daemon: error while removing network: network k3d-fmla-793888934 has active endpoints (name:"k3d-fmla-793888934-server-0" id:"fd60f0f97eff")' 
+        [36mINFO[0m[0021] Deleting 1 attached volumes...               
+        [33mWARN[0m[0021] Failed to delete volume 'k3d-fmla-793888934-images' of cluster 'fmla-793888934': docker failed to delete volume 'k3d-fmla-793888934-images': Error response from daemon: remove k3d-fmla-793888934-images: volume is in use - [e07a67d2052cfa39a2b0cf03a6c4c141288eab38e85502dedc8d1a3bf0a63a9d] -> Try to delete it manually 
+        [36mINFO[0m[0021] Removing cluster details from default kubeconfig... 
+        [36mINFO[0m[0021] Removing standalone kubeconfig file (if there is one)... 
+        [36mINFO[0m[0021] Successfully deleted cluster fmla-793888934! 
+  postgres: postgres serving on :44055 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :38661 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :38661 (pid 2131149)
+2026/12/17 09:25:38 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=0a539013-4aa5-4416-9093-ecffc4f6b895 app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/17 09:25:47 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=0a539013-4aa5-4416-9093-ecffc4f6b895 app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/17 09:28:06 WARN the issuer returned no refresh token, so sessions end when their access token expires; request the offline_access scope (oidc_scopes) to keep people signed in
+  postgres: postgres serving on :33219 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :33673 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :33673 (pid 2428161)
+npmoverlay: packed @reliantlabs/forge-web-runtime@0.14.6 from /home/workspace/.cache/main-gate/forge/src/web-runtime (950910 bytes, 41.705s)
+  postgres: postgres serving on :38427 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :33471 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :33471 (pid 2542898)
+  postgres: postgres serving on :45865 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :43119 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :43119 (pid 2565385)
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-2531121300
+cli: kept fixture tree /tmp/npmoverlay-157121130
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1491719253
+cli: kept fixture tree /tmp/forge-e2e-shared-project-3701324388
+cli: kept fixture tree /tmp/forge-runtime-fixture-2058249647
+cli: kept fixture tree /tmp/forge-e2e-shared-project-4112654444
+cli: kept fixture tree /tmp/forge-e2e-shared-project-2342051457
+FAIL	github.com/reliant-labs/forge/internal/cli	2306.800s
+FAIL
+forge test capture: lane e2e: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/466dac64a0ab-1299157/lanes/forge-gate.YqHgA2/runs/e2e/e2e)
+

@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy
-description: What an env's releases must prove before they ship — `forge.DeliveryPolicy`, the per-env controls (trusted builder, signing (bundles by the control plane; images by forge, with your own KMS key or keyless Sigstore), provenance/SBOM, Flux verification, admission verification, signed promotions, vulnerability gate, bundle kinds, approvals, the promotion health gate, required gates, the approval hook), their off/audit/enforce modes and defaults (signing and flux_verify depend on whether the env has a control plane), what bundle signing proves, what is mandatory and NOT in the policy, and which controls are recorded but not enforced yet.
+description: What an env's releases must prove before they ship — `forge.DeliveryPolicy`, the per-env controls (trusted builder, signing (bundles by the control plane; images by forge, with your own KMS key or keyless Sigstore), provenance/SBOM, Flux verification, admission verification, signed promotions, vulnerability gate, bundle kinds, approvals and their rules, the promotion health gate and its soak, deploy freezes, required gates, the approval hook), their off/audit/enforce modes and defaults (signing and flux_verify depend on whether the env has a control plane), what bundle signing proves, what is mandatory and NOT in the policy, and which controls are recorded but not enforced yet.
 ---
 
 # Delivery policy
@@ -69,11 +69,12 @@ recorded only, as before the opt-in existed (deprecated; forge warns). Load
 | `signed_promotions` | **audit** | the converger refuses an unsigned or replayed promotion; a signing outage then blocks every deploy | a promotion is an in-toto statement signed by the org's pipeline identity; the converger and a webhook verify it, including `previous_digest` | forge F18; control-plane C13, C16 | recorded, not enforced yet |
 | `vuln_gate` | **enforce**; **audit** when `provenance_sbom` is `off` and no mode is declared | a release must prove it ships no known KEV or fixable critical, as it must pass lint and tests; no SBOM, nothing to scan. Warn first (below) | grype over the release's SBOMs, judged by the rule below: a KEV-listed advisory or a fixable critical blocks; unscanned is never a pass. Self-hosted: refused `vuln_gate_blocked` / `vuln_gate_unscanned` (exit 4) | forge, before its promotion write, for an env with no control plane (rollout row `vuln-gate`); a control-plane env: the control plane scans the SBOM it is sent and judges at promote, once it advertises `enforces-vuln-gate` | **enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet |
 | `bundle_kinds` | **audit** | a narrowing can reject a bundle that built yesterday | narrows the kinds a bundle may carry for this env (`allow` / `deny`), on top of the mandatory ingest baseline; empty lists narrow nothing | control-plane C19 (ingest) | recorded, not enforced yet |
-| `approvals` | **audit** | `enforce` makes every promotion wait for a person | a promotion stays pending until `required` distinct people approve; `--yes` cannot bypass it | control-plane C12 | recorded, not enforced yet |
-| `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see `deploy/delivery-policy/health-gate` | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env |
+| `approvals` | **audit** | `enforce` makes every promotion wait for a person | a promotion stays pending until `required` distinct people approve; `--yes` cannot bypass it; rules: `approver_roles`, `requester_counts` (four eyes), `expires`, `exempt_rollback` (`deploy/delivery-policy/approvals`) | control-plane C12 | recorded, not enforced yet; the rules are **declared only** until the control plane advertises `enforces-approvals` |
+| `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see `deploy/delivery-policy/health-gate`; `min_soak` and `require = "ran"` | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env. `min_soak` / `require`: **declared only** until it advertises `enforces-promotion-soak` |
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
 | `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge before its promotion write for an env with no control plane; a control-plane env: the control plane at promote, in the promotion's transaction | **enforced by forge** for a self-hosted env; by a control plane that advertises `enforces-license-gate`, and forge refuses to declare it to one that does not |
+| `freeze` | none until declared; then **enforce** | declaring windows is the opt-in | weekly or dated windows (IANA zone) inside which a promotion is refused `deploy_frozen` (exit 4); rollbacks admitted by default; a person may override with a reason (`deploy/delivery-policy/freeze`) | the control plane, at promote, with its own clock | **declared only** until the control plane advertises `enforces-deploy-freeze`; forge refuses `enforce` until then, and on an env with no control plane |
 
 The rule behind the defaults: **a control that cannot block a deploy and costs
 you nothing defaults to `enforce`; a control that can refuse a deploy defaults to
@@ -103,7 +104,17 @@ platform raises it; until then the env runs as audit.
 
 ### `health_gate`
 
-Configuration, release-health verdicts, refusals and the incident override: `deploy/delivery-policy/health-gate`.
+Configuration, release-health verdicts, refusals, the incident override, and
+the soak (`min_soak`) and "ran there" proof (`require = "ran"`):
+`deploy/delivery-policy/health-gate`. `min_soak` and `require` are
+**declared only** until the env's control plane advertises
+`enforces-promotion-soak`.
+
+### `freeze`
+
+**Declared only:** enforced once the env's control plane advertises
+`enforces-deploy-freeze`, and refused in `enforce` until then. Windows, the
+rollback and override rules, and what forge refuses: `deploy/delivery-policy/freeze`.
 
 ### `required_gates`
 
@@ -182,15 +193,12 @@ pass `--override-vuln-gate "<why>"` to `forge env deploy`, which records who and
 
 ### `approvals`
 
-`required` counts distinct people, the requester included.
-
-- `required = 1` (the default): **one-person approval.** The requester's own
-  authorization is the approval. This is what a single-owner org wants, and what
-  Reliant's own prod uses.
-- `required = 2` (up to 5): the **two-person rule.** It needs `approvers`: the
-  org members who may approve, at least `required` of them. Declaring it with no
-  approvers (or fewer than `required`) is refused at render, because nobody could
-  ever satisfy it.
+`required` counts distinct people, the requester included: `1` (the default)
+is one-person approval, `2`..`5` the two-person rule with `approvers` or
+`approver_roles`. The rules beyond a head count (`approver_roles`,
+`requester_counts`, `expires`, `exempt_rollback`) are **declared only** until
+the env's control plane advertises `enforces-approvals`. All of it:
+`deploy/delivery-policy/approvals`.
 
 ### `signing`
 
@@ -209,8 +217,9 @@ pass, so it is refused at render, naming both:
 | `trusted_builder` = `enforce` with `provenance_sbom` = `off` | the builder is read from the provenance |
 | `vuln_gate` = `enforce` with `provenance_sbom` = `off` | the gate scans the SBOM |
 | `approval_hook` with both or neither of `url` and `argv`, an `http` url to a remote host, a url carrying credentials, or `timeout_seconds` outside 1..60 | the hook could not be asked safely |
-| `required_gates` naming `health_gate`, `required_gates` or `approval_hook` | those are the ledger's own verdicts |
-| `approvals.required` > 1 with no approvers, fewer than `required`, a duplicate, or mode `off` | nobody could satisfy it, or it would never apply |
+| `required_gates` naming `health_gate`, `required_gates` or `approval_hook` | those are the ledger's own verdicts; the new controls use `@forge/` identities outside the caller gate-name syntax |
+| `approvals.required` > 1 with no approvers or roles, fewer approvers than `required` and no roles, a duplicate, or mode `off` | nobody could satisfy it, or it would never apply |
+| a bad freeze window, soak or approvals rule | see `deploy/delivery-policy/freeze`, `…/health-gate`, `…/approvals` |
 | `signing.key = "customer"` without `key_ref`, `"keyless"` without an OIDC identity, or a field the chosen key model does not use | the declaration does not say whose signature to trust |
 | `signing.control_plane_verifies` without a `control_plane`, with `key = "org_kms"`, or with a `customer` key and no `public_key` | nothing could verify what it opts in to |
 | an exemption without a reason or with a date that is not `YYYY-MM-DD` | exemptions are time-boxed and justified |
@@ -229,6 +238,7 @@ Turning `signing` off alone is accepted, because `flux_verify` defaults to
 | `approval_hook.argv` | the control plane cannot run your command; use `url` |
 | `required_gates` or `approval_hook` = `enforce`, to a control plane that does not advertise `enforces-promotion-checks` (refused by `forge env deploy`, not at render) | it would admit every promotion the policy refuses; use `audit` until the control plane is upgraded |
 | `signing` = `enforce` with `key = "customer"` or `"keyless"`, to a control plane that does not advertise `enforces-image-signing` (refused by `forge env deploy`, not at render) | it would admit every promotion whose images do not verify; use `audit` until the control plane is upgraded |
+| an enforcing `freeze`, soak (`min_soak` / `require`) or approvals rule, to a control plane that does not advertise `enforces-deploy-freeze` / `enforces-promotion-soak` / `enforces-approvals` (refused by `forge env deploy`) | it would admit every promotion it refuses; use `audit` until the control plane is upgraded |
 | `signing` = `enforce` with `key = "customer"` and no `public_key` | the control plane verifies with the key's public half and holds no KMS credentials; declare the PEM `cosign public-key --key <key_ref>` prints |
 
 ## Not in this policy (mandatory for every env)

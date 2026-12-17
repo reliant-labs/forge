@@ -8046,18 +8046,44 @@ schema Approvals:
     members (by email) who may approve; the control plane resolves them.
     A rule needing more than one person must name at least that many.
     Default mode `audit`, required 1.
+
+        approvals = forge.Approvals {mode = "enforce", required = 1, requester_counts = False, approver_roles = ["admin"]}
+
+    `approver_roles` lets every org member with one of those roles ("owner",
+    "admin") approve, beside `approvers`. `requester_counts = False` is the
+    four-eyes rule: the requester's own authorization never counts, so
+    required = 1 means one OTHER person. `expires` (a duration, default
+    "24h", at most 720h) is how long a pending request and its approvals
+    stay open. `exempt_rollback = True` lets a promotion to a release this
+    env already ran with a PASS verdict ship without the quorum (default:
+    the rule applies to rollbacks too). These four are judged by a control
+    plane that advertises `enforces-approvals`; forge refuses to declare
+    them in `enforce` to one that does not, and to an env with no control
+    plane, where no server could collect an approval (use `approval_hook`
+    with an argv).
     """
     mode: ControlMode = "audit"
     required: int = 1
     approvers: [str] = []
+    approver_roles: [str] = []
+    requester_counts: bool = True
+    expires: str = "24h"
+    exempt_rollback: bool = False
 
     check:
         required >= 1 and required <= 5, \
             "Approvals.required ${required} is out of range: 1 (one person) to 5"
-        required == 1 or len(approvers) > 0, \
-            "Approvals.required = ${required} but no approvers are declared: name the org members who may approve, at least ${required}"
-        required == 1 or len(approvers) >= required, \
+        required == 1 or len(approvers) > 0 or len(approver_roles) > 0, \
+            "Approvals.required = ${required} but no approvers are declared: name the org members who may approve, at least ${required}, or the approver_roles whose members may"
+        required == 1 or len(approver_roles) > 0 or len(approvers) >= required, \
             "Approvals.required = ${required} but only ${len(approvers)} approver(s) are declared: name at least ${required}"
+        requester_counts or len(approvers) > 0 or len(approver_roles) > 0, \
+            "Approvals.requester_counts = False but no approvers are declared: name the org members (approvers) or roles (approver_roles) who may approve instead of the requester"
+        all r in approver_roles { r in ["owner", "admin"] }, \
+            "Approvals.approver_roles ${[r for r in approver_roles if r not in ['owner', 'admin']]} are not org roles: name \"owner\" or \"admin\""
+        isunique(approver_roles), "Approvals.approver_roles names a role twice"
+        regex.match(expires, _DURATION_RE), \
+            "Approvals.expires '${expires}' is not a duration: write it as 30m, 24h or 72h"
         required == 1 or mode != "off", \
             "Approvals.required = ${required} with mode = \"off\": off asks nobody, so the rule would never apply. Set mode, or required = 1"
         len([a for a in approvers if a.strip() == "" or " " in a]) == 0, \
@@ -8088,17 +8114,121 @@ schema HealthGate:
     --override-health-gate "<why>"`, recorded on the promotion with who and
     why. Enforced by the control plane at promote, inside the promotion's
     transaction; a self-hosted env with no control plane records it only.
+
+        health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}
+        health_gate = forge.HealthGate {after = ["qa"], require = "ran"}
+
+    `require` is what "proved" means in each `after` env: "healthy" (the
+    default, the PASS verdict above) or "ran" (R was applied there and not
+    judged FAIL), for a low-traffic hop whose verdict comes out
+    INCONCLUSIVE. `min_soak` (a duration: "30m", "24h"; at most 720h) also
+    asks that R has been live in EVERY env in `after` for at least that long,
+    counted from its promotion there being applied; unset, the verdict
+    window is the only soak. Both are judged by a control plane that
+    advertises `enforces-promotion-soak`; forge refuses to declare either
+    in `enforce` to one that does not.
     """
     mode: ControlMode = "enforce"
     after: [str] = []
+    min_soak?: str
+    require: "healthy" | "ran" = "healthy"
 
     check:
         len([e for e in after if not regex.match(e, _HEALTH_GATE_ENV_RE)]) == 0, \
             "HealthGate.after ${[e for e in after if not regex.match(e, _HEALTH_GATE_ENV_RE)]} are not env names: name the envs under deploy/kcl/ this one follows, e.g. [\"staging\"]"
         isunique(after), "HealthGate.after names an env twice"
+        not min_soak or regex.match(min_soak, _DURATION_RE), \
+            "HealthGate.min_soak '${min_soak}' is not a duration: write it as 30m, 1h or 24h"
+        not min_soak or len(after) > 0, \
+            "HealthGate.min_soak needs `after`: the soak is measured in the envs this one follows, e.g. after = [\"staging\"]"
+        require == "healthy" or len(after) > 0, \
+            "HealthGate.require = \"${require}\" needs `after`: name the envs a release must have run in first, e.g. after = [\"staging\"]"
 
 _REQUIRED_GATE_RE = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"
+# The gate names the enforcing ledger records its own verdicts under
+# (release.ValidateRequiredGateName): a caller that could write one could
+# forge the ledger's verdict.
 _RESERVED_GATE_NAMES = ["health_gate", "required_gates", "approval_hook"]
+
+# FreezeWindow times: a date or a date and a wall-clock time
+# (YYYY-MM-DD[THH:MM]), and a weekday and a time ("Fri 15:00").
+_FREEZE_TS_RE = r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(T([01][0-9]|2[0-3]):[0-5][0-9])?$"
+_FREEZE_WEEKLY_RE = r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([01][0-9]|2[0-3]):[0-5][0-9]$"
+# A FreezeWindow time as a number that orders like the time: YYYYMMDDHHMM,
+# a bare date meaning 00:00. Only for a value _FREEZE_TS_RE matched.
+_freeze_ts_key = lambda v: str -> int {
+    int(v[:4] + v[5:7] + v[8:10] + (v[11:13] + v[14:16] if len(v) > 10 else "0000"))
+}
+# An IANA zone name's shape; whether the zone exists is checked in Go, which
+# carries the zone database (release.ShapeFreezeWindow).
+_FREEZE_ZONE_RE = r"^(UTC|[A-Za-z_]+(/[A-Za-z0-9_+-]+)+)$"
+
+schema FreezeWindow:
+    """One period in which promotions into the env are refused.
+
+        forge.FreezeWindow {name = "weekend", weekly_start = "Fri 15:00", weekly_end = "Mon 09:00", timezone = "America/New_York", reason = "no weekend deploys"}
+        forge.FreezeWindow {name = "holidays", start = "2026-12-20", end = "2027-01-03", reason = "year-end freeze"}
+
+    Declare either `weekly_start` + `weekly_end` (recurring every week; the
+    end may wrap into the next week) or `start` + `end` (once, at most 31
+    days: a freeze with no end is `PINNED`). Times are wall-clock in
+    `timezone`, an IANA zone (DST follows the zone); a dated window is
+    [start, end), a bare date meaning 00:00. The control plane judges a
+    window with its own clock, never the caller's. `reason` is shown to
+    whoever is refused.
+    """
+    name: str
+    reason: str
+    timezone: str = "UTC"
+    start?: str
+    end?: str
+    weekly_start?: str
+    weekly_end?: str
+
+    check:
+        regex.match(name, _HEALTH_GATE_ENV_RE), \
+            "FreezeWindow.name '${name}' must be lowercase letters, digits and -, e.g. \"weekend\""
+        reason.strip() != "", "FreezeWindow '${name}' needs a reason: it is shown to whoever is refused"
+        (start and end and not weekly_start and not weekly_end) or (weekly_start and weekly_end and not start and not end), \
+            "FreezeWindow '${name}': declare either start + end (once) or weekly_start + weekly_end (every week)"
+        not start or not end or (regex.match(start, _FREEZE_TS_RE) and regex.match(end, _FREEZE_TS_RE) and _freeze_ts_key(start) < _freeze_ts_key(end)), \
+            "FreezeWindow '${name}': start '${start}' and end '${end}' must be YYYY-MM-DD or YYYY-MM-DDTHH:MM, with start before end"
+        not weekly_start or not weekly_end or (regex.match(weekly_start, _FREEZE_WEEKLY_RE) and regex.match(weekly_end, _FREEZE_WEEKLY_RE) and weekly_start != weekly_end), \
+            "FreezeWindow '${name}': weekly_start '${weekly_start}' and weekly_end '${weekly_end}' must be a weekday and a time, like \"Fri 15:00\" and \"Mon 09:00\", and differ"
+        regex.match(timezone, _FREEZE_ZONE_RE), \
+            "FreezeWindow '${name}'.timezone '${timezone}' must be an IANA time zone, like \"America/New_York\" or \"UTC\""
+
+schema Freeze:
+    """When promotions into this env are refused: a deploy freeze.
+
+        freeze = forge.Freeze {windows = [
+            forge.FreezeWindow {name = "weekend", weekly_start = "Fri 15:00", weekly_end = "Mon 09:00", timezone = "America/New_York", reason = "no weekend deploys"}
+        ]}
+
+    Inside a window a promotion is refused `deploy_frozen` (exit 4).
+    Admitted anyway: a redeploy of what the env already runs, and, with
+    `allow_rollback` (the default), a release this env already ran with a
+    PASS verdict: recovery is never frozen. `override` says who may promote
+    through a freeze: "reason" (the default: a PERSON, with a recorded
+    reason; a machine token never overrides), "approval" (the override
+    also needs this env's approvals quorum, so `approvals` must enforce a
+    quorum beyond the requester), or "none". Ad-hoc freezes set on the
+    control plane obey the same rules.
+
+    Declaring windows is the opt-in, so the default mode is `enforce`;
+    `audit` admits and records what enforce would refuse. Judged by a
+    control plane that advertises `enforces-deploy-freeze`; forge refuses
+    to declare an enforcing freeze to one that does not, and to an env with
+    no control plane.
+    """
+    mode: ControlMode = "enforce"
+    windows: [FreezeWindow] = []
+    allow_rollback: bool = True
+    override: "reason" | "approval" | "none" = "reason"
+
+    check:
+        isunique([w.name for w in windows]), \
+            "Freeze.windows names a window twice: ${[w.name for w in windows if len([x for x in windows if x.name == w.name]) > 1]}"
 
 schema RequiredGates:
     """The checks a promotion to this env must carry, each passed.
@@ -8194,8 +8324,11 @@ schema DeliveryPolicy:
     what the env declared. A control plane enforces `signing` and
     `flux_verify` (bundles), `health_gate`, `required_gates` and
     `approval_hook`, and `signing` with a `customer` or `keyless` key (images)
-    once it advertises `enforces-image-signing`; every other control is
-    recorded and blocks nothing yet. Load `deploy/delivery-policy`.
+    once it advertises `enforces-image-signing`; `freeze`, the health gate's
+    `min_soak` / `require` and the approvals rules once it advertises
+    `enforces-deploy-freeze`, `enforces-promotion-soak` and
+    `enforces-approvals`; every other control is recorded and blocks
+    nothing yet. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -8229,8 +8362,12 @@ schema DeliveryPolicy:
     # The licenses what a release ships may carry. UNSET = no gate. See
     # LicensePolicy.
     license_gate?: LicensePolicy
+    # When promotions into this env are refused. UNSET = never. See Freeze.
+    freeze?: Freeze
 
     check:
+        not freeze or freeze.override != "approval" or _delivery_quorum_beyond_requester(approvals), \
+            "DeliveryPolicy.freeze.override = \"approval\" needs approvals that enforce a quorum beyond the requester (approvals = forge.Approvals {mode = \"enforce\", required = 2, ...} or requester_counts = False): otherwise the override asks nobody but the person overriding. Use override = \"reason\", or declare the approvals"
         # An ENFORCING control cannot be satisfied when what it checks is never
         # produced. Audit over a missing prerequisite only records "unverifiable",
         # so it is allowed: it is noise, not a deploy that can never pass.
@@ -8242,6 +8379,24 @@ schema DeliveryPolicy:
             "DeliveryPolicy: vuln_gate is \"enforce\" but provenance_sbom is \"off\": the gate scans the SBOM, which would not exist, so no release could pass. Set vuln_gate to \"audit\" or \"off\", or turn provenance_sbom on"
         provenance_sbom.mode != "off" or not license_gate or license_gate.mode != "enforce", \
             "DeliveryPolicy: license_gate is \"enforce\" but provenance_sbom is \"off\": the gate reads the SBOM, which would not exist, so no release could pass. Set license_gate to \"audit\" or \"off\", or turn provenance_sbom on"
+
+# Whether approvals ENFORCE a quorum someone other than the requester must
+# meet: more than one person, or the requester not counting.
+_delivery_quorum_beyond_requester = lambda a: Approvals -> bool {
+    a.mode == "enforce" and (a.required > 1 or not a.requester_counts)
+}
+
+# The approvals fields only a control plane that collects approvals can
+# judge, declared in enforce (release.ShapeApprovals.UsesRules). An env with
+# no control plane has no server to hold a pending request. (A check message
+# is evaluated even when its condition holds, so this takes an unset policy
+# too and answers [].)
+_delivery_approval_rules = lambda p -> [str] {
+    [] if not p or p.approvals.mode != "enforce" else (["approver_roles"] if p.approvals.approver_roles else []) \
+        + (["requester_counts = False"] if not p.approvals.requester_counts else []) \
+        + (["expires"] if p.approvals.expires != "24h" else []) \
+        + (["exempt_rollback"] if p.approvals.exempt_rollback else [])
+}
 
 # signing / flux_verify resolved for where the env delivers: the declaration,
 # else `audit` with a control plane and `off` without one.
@@ -11777,6 +11932,10 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
+        not delivery_policy or control_plane or not delivery_policy.freeze or delivery_policy.freeze.mode != "enforce", \
+            "Bundle.delivery_policy.freeze is \"enforce\", but this env has no control_plane: nothing judges a deploy freeze for an env forge promotes itself yet, so the freeze would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
+        not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
+            "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \
             "Bundle.delivery_policy.signing sets control_plane_verifies, but this env has no control_plane: forge itself signs and verifies its images (drop control_plane_verifies), or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy, applier == "flux")) == 0, \

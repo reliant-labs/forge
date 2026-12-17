@@ -23,7 +23,7 @@ import (
 // rayE2EImage is the Ray image the deploy/ray skill's template runs (CPU).
 const rayE2EImage = "rayproject/ray:2.52.0-py311-cpu"
 
-// TestE2ERaySkillTemplateRunsAQueuedRayJob evaluates the deploy/ray skill's
+// TestE2ENightlyRaySkillTemplateRunsAQueuedRayJob evaluates the deploy/ray skill's
 // template exactly as the skill prints it, installs its two charts (forge's
 // tested KubeRay and Kueue, with their tested values) on a REAL k3d cluster,
 // applies its queues and RayJob, and proves Kueue admits the RayJob and Ray
@@ -32,10 +32,10 @@ const rayE2EImage = "rayproject/ray:2.52.0-py311-cpu"
 // label, K8S_NAMESPACE), and pins the skill's claim that Kueue refuses a
 // queued RayJob that would outlive its job.
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ERaySkillTemplate ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyRaySkillTemplate ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
+func TestE2ENightlyRaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster and runs Ray")
 	}
@@ -77,11 +77,13 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 		_ = exec.CommandContext(cleanup, "docker", "network", "rm", "k3d-"+name).Run()
 	})
 
-	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
+	// The gate's e2e lane creates clusters beside other tests' on one
+	// daemon; 180s killed a create there (forge main at 463b77fc7c16).
+	createCtx, cancelCreate := context.WithTimeout(ctx, 300*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
-		"--wait", "--timeout", "150s",
+		"--wait", "--timeout", "240s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*",
 		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-kuberay")...))

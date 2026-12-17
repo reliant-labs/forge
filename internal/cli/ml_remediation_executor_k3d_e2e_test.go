@@ -390,7 +390,7 @@ func (c *mlrCluster) plantGPUProblem(t *testing.T, node string) {
 	c.kubectl("patch", "node", node, "--subresource=status", "--type=strategic", "-p", patch)
 }
 
-// TestE2EMLRemediationExecutorRecommend runs the executor's image, rendered
+// TestE2ENightlyMLRemediationExecutorRecommend runs the executor's image, rendered
 // by forge's KCL in recommend, on a k3d cluster with fake GPUs and a JobSet,
 // against a stub control plane on the host, and proves:
 //
@@ -403,8 +403,8 @@ func (c *mlrCluster) plantGPUProblem(t *testing.T, node string) {
 //   - the cluster is unchanged: the node is schedulable and unannotated and
 //     the run's pod still runs. Its record is Events only.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2EMLRemediationExecutorRecommend ./internal/cli/
-func TestE2EMLRemediationExecutorRecommend(t *testing.T) {
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ENightlyMLRemediationExecutorRecommend ./internal/cli/
+func TestE2ENightlyMLRemediationExecutorRecommend(t *testing.T) {
 	c := newMLRCluster(t, "fmlx", 1)
 	cp := startMLRStubCP(t)
 	policy := c.applyExecutor(t, cp.URL, `mode = "recommend"`)

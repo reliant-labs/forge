@@ -23,7 +23,7 @@ import (
 	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
-// TestE2ERayServeSkillTemplateServesAnAnswer evaluates the deploy/ray/serving
+// TestE2ENightlyRayServeSkillTemplateServesAnAnswer evaluates the deploy/ray/serving
 // skill's template exactly as the skill prints it, installs forge's tested
 // KubeRay chart (with deploy/ray's values) on a REAL k3d cluster, applies the
 // template's ConfigMap and RayService, and proves on CPU what the skill says:
@@ -41,10 +41,10 @@ import (
 //     is left alone, a queued one is refused unless upgradeStrategy is None,
 //     and a queued None one is admitted (one Workload) and serves.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 45m -run TestE2ERayServeSkillTemplate ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 45m -run TestE2ENightlyRayServeSkillTemplate ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2ERayServeSkillTemplateServesAnAnswer(t *testing.T) {
+func TestE2ENightlyRayServeSkillTemplateServesAnAnswer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster and runs Ray Serve")
 	}

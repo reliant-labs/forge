@@ -8,41 +8,41 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // Real Distribution DELETE + offline GC + restart against a disposable volume.
 // The protecting Kubernetes API is empty; no existing machine policy is loaded.
+// Docker is the gate host's shared daemon, so every call, the product's
+// whole-daemon reference scans included, is confined to this test's own
+// containers (dockerScope).
 func TestRegistryMaintenanceEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	name := fmt.Sprintf("k3d-forge-storage-test-%d", time.Now().UnixNano())
 	volume := name + "-data"
-	run := func(args ...string) []byte {
-		t.Helper()
-		b, e := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
-		if e != nil {
-			t.Fatalf("docker %v: %v: %s", args, e, b)
-		}
-		return b
+	scope := newDockerScope(t, name)
+	run := func(args ...string) { t.Helper(); scope.Must(ctx, args...) }
+	if err := testhost.PullDockerImage(ctx, "registry:2"); err != nil {
+		t.Fatalf("pull registry:2: %v", err)
 	}
 	run("volume", "create", volume)
 	t.Cleanup(func() {
 		for _, n := range []string{name + "-forge-gc", name + "-forge-retention", name} {
-			_ = exec.Command("docker", "rm", "-f", n).Run()
+			_, _ = scope.Docker(context.Background(), "rm", "-f", n)
 		}
-		_ = exec.Command("docker", "volume", "rm", volume).Run()
+		_, _ = scope.Docker(context.Background(), "volume", "rm", volume)
 	})
 	run(append(append([]string{"run", "-d", "--name", name, "-p", "127.0.0.1::5000"}, testdocker.Labels("storage-registry")...),
 		"-v", volume+":/var/lib/registry", "registry:2")...)
 	p := DefaultPolicy()
 	p.RegistryKeep = 2
-	r := Runner{Policy: p, PolicyPath: filepath.Join(t.TempDir(), "storage.json"), Command: func(ctx context.Context, command string, args ...string) ([]byte, error) {
+	r := Runner{Policy: p, PolicyPath: filepath.Join(t.TempDir(), "storage.json"), Command: scope.Command(func(ctx context.Context, command string, args ...string) ([]byte, error) {
 		if command == "kubectl" {
 			// The scan asks which resources exist before listing them; an empty
 			// cluster still has to answer both questions.
@@ -54,7 +54,7 @@ func TestRegistryMaintenanceEndToEnd(t *testing.T) {
 			return []byte(`{"items":[]}`), nil
 		}
 		return Exec(ctx, command, args...)
-	}}
+	})}
 	base, err := r.endpoint(ctx, name)
 	if err != nil {
 		t.Fatal(err)

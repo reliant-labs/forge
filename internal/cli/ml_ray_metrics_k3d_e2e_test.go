@@ -29,13 +29,13 @@ import (
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
-// TestE2ERayMetricsSkillScrapesALiveRay runs forge's tested KubeRay chart and
+// TestE2ENightlyRayMetricsSkillScrapesALiveRay runs forge's tested KubeRay chart and
 // a Ray 2.52 cluster (a head and a worker) on a REAL k3d cluster, gives it
 // work (tasks, an actor, objects, a Ray Serve app with traffic, and a RayJob
 // that runs to completion), and proves the deploy/ray skill's "Metrics" as
 // printed:
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ERayMetricsSkill ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ENightlyRayMetricsSkill ./internal/cli/
 //
 // Its Ray selector selects exactly the cluster's head and worker, and every
 // Ray container declares the port it scrapes (8080, named metrics). Its
@@ -50,7 +50,7 @@ import (
 // scrapes through kubectl port-forwards (as a host target), so it needs no
 // in-cluster image; the pod discovery and cluster stamp of the node agent are
 // pinned by pkg/telemetry/collector and pkg/deploy.
-func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
+func TestE2ENightlyRayMetricsSkillScrapesALiveRay(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster and runs Ray")
 	}

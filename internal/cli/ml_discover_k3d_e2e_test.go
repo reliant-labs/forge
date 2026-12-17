@@ -71,7 +71,7 @@ func requireFakeGPUOperatorChart(t *testing.T) string {
 	return chart
 }
 
-// TestE2EMLDiscoverAgainstFakeGPUs runs `forge ml discover` against a REAL
+// TestE2ENightlyMLDiscoverAgainstFakeGPUs runs `forge ml discover` against a REAL
 // throwaway k3d cluster whose one node has fake NVIDIA GPUs from
 // run-ai/fake-gpu-operator, and proves:
 //
@@ -91,12 +91,12 @@ func requireFakeGPUOperatorChart(t *testing.T) string {
 // fake-gpu-operator chart and images from ghcr.io. A missing tool is a named
 // skip on a laptop and a hard failure with FORGE_E2E_REQUIRE_TOOLS=1:
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLDiscover ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyMLDiscover ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name; no other
 // cluster is read or touched, and the developer's kubeconfig is never
 // modified.
-func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
+func TestE2ENightlyMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}

@@ -23,12 +23,13 @@ var (
 // ownerGuardExempt is the test files that name a container-creating command
 // without creating anything, each with why.
 var ownerGuardExempt = map[string]string{
-	"internal/k3dkmsg/kmsg_test.go":        "k3d create argv fixtures for the /dev/kmsg seam; no cluster is created",
-	"internal/k3dkmsg/kmsg_host_test.go":   "k3d create argv fixtures for the /dev/kmsg seam; no cluster is created",
-	"internal/cli/k3d_kmsg_test.go":        "createK3dCluster runs against stubbed seams; no cluster is created",
-	"internal/cli/dev_cluster_cov_test.go": "k3d is a fake script on PATH; no cluster is created",
-	"internal/cli/cluster_phase_test.go":   "createK3dCluster and ensureDeclaredCluster run against stubbed seams",
-	"internal/cli/kubeconfig_lock_test.go": "an argv rewrite under test; nothing is run",
+	"internal/k3dkmsg/kmsg_test.go":         "k3d create argv fixtures for the /dev/kmsg seam; no cluster is created",
+	"internal/k3dkmsg/kmsg_host_test.go":    "k3d create argv fixtures for the /dev/kmsg seam; no cluster is created",
+	"internal/cli/k3d_kmsg_test.go":         "createK3dCluster runs against stubbed seams; no cluster is created",
+	"internal/cli/dev_cluster_cov_test.go":  "k3d is a fake script on PATH; no cluster is created",
+	"internal/cli/cluster_phase_test.go":    "createK3dCluster and ensureDeclaredCluster run against stubbed seams",
+	"internal/cli/kubeconfig_lock_test.go":  "an argv rewrite under test; nothing is run",
+	"internal/storage/daemon_scope_test.go": "detached run literals are scope.args argv fixtures only; no container is created by them",
 }
 
 // TestTestContainersCarryOwnerLabels keeps every container a forge test

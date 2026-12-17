@@ -145,6 +145,21 @@ func TestPullImageRetriesALostLayerExtraction(t *testing.T) {
 	}
 }
 
+// blobGone is the failure that turned forge main red at 4dd6fd9cf09c,
+// verbatim: the daemon lost a blob from its own content store mid-pull.
+const blobGone = `docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: NotFound: content digest sha256:f5c38d4fd491fd9abe220021a80c599d4407b2d130cc8e050c38137d0d7f7577: not found`
+
+func TestPullImageRetriesALostContentStoreBlob(t *testing.T) {
+	f := &fakePuller{replies: []error{errors.New(blobGone), nil}}
+	var waits []time.Duration
+	if err := PullImage(context.Background(), f.pull, "ghcr.io/k3d-io/k3d-proxy:5.9.0", testPolicy(5, &waits)); err != nil {
+		t.Fatalf("PullImage = %v, want the second attempt to succeed", err)
+	}
+	if len(f.calls) != 2 {
+		t.Errorf("pulled %d times, want 2", len(f.calls))
+	}
+}
+
 // A store race that never clears is a failure, never a network-outage skip.
 func TestPullImageFailsAPersistentDaemonStoreRace(t *testing.T) {
 	f := &fakePuller{replies: []error{errors.New(leaseGone)}}

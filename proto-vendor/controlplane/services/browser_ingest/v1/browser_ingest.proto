@@ -1,0 +1,236 @@
+syntax = "proto3";
+
+package controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "forge/v1/forge.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/reliant-labs/control-plane/gen/services/browser_ingest/v1;browser_ingestv1";
+
+// === BrowserIngestService ===
+//
+// Publishable keys for browser telemetry sent to the workspace proxy's keyed
+// ingest route:
+//
+//   POST https://<ingest host>/k/<key>/v1/{traces,logs,metrics}
+//
+// A frontend served OFF the platform's own hosting (Firebase, a bucket) has no
+// same-origin /_otel route, so its browser SDK posts cross-origin to the ingest
+// host. The key in the path tells the proxy which org and environment the data
+// belongs to, and the key's origin allowlist is the CORS policy. The identity is
+// therefore resolved server-side from the key and never read from anything the
+// browser sends.
+//
+// THE KEY IS PUBLISHABLE, like a Sentry DSN: it ships in the frontend bundle.
+// Holding it lets a browser on an allowed origin send telemetry INTO the
+// environment and nothing more; no RPC here or anywhere returns telemetry for a
+// key. What bounds abuse is the origin allowlist, per-key and per-IP rate limits,
+// the environment's own browser opt-out, and RevokeKey.
+//
+// CALLERS. forge's deploy calls EnsureKey for every frontend bound to Firebase or
+// a bucket in an environment with hosted observability, and renders the returned
+// `endpoint` into the frontend's OTEL_ENDPOINT. It is declarative: every deploy
+// states the full declaration, EnsureKey makes the world match, and a re-run of an
+// unchanged project changes nothing. Operators use the same RPC for the platform's
+// own frontend (tenant zero), whose control-plane deploy does not call
+// control-plane.
+//
+// THE ORG IS NEVER A REQUEST FIELD. It is resolved from the caller's identity (the
+// rule of DeployService), and the environment must belong to it; an environment
+// of another org answers NotFound exactly like one that does not exist. A machine
+// credential is accepted with the deploy scopes (deploy:write to mint or revoke,
+// deploy:read to list), which is what lets a CI pipeline run `forge env deploy`.
+//
+// APP KEYS. A mobile app (forge.ClientApp: iOS, Android, React Native) is not a
+// browser: it sends no Origin, so no allowlist can bind its key. EnsureKey with
+// `app` set mints an APP key instead, bound to the app's platform and app id
+// (bundle id / package name). The proxy then admits its traces, logs and metrics
+// with no Origin and no CORS (a web page cannot use the key: its OTLP content type
+// needs a preflight, which an app key refuses), never admits session replay, and
+// limits it per key and per source address like a browser key (the CLI's tighter
+// per-address limit would starve an audience behind carrier NAT). The gateway
+// stamps the app's identity AUTHORITATIVELY on everything sent with the key:
+// resource attributes forge.client_app (the name), forge.client_app.platform,
+// forge.client_app.id, and service.name = the name, overwriting whatever the app
+// sent. An environment that switched browser telemetry off drops app telemetry
+// too: the opt-out covers every client the platform does not run.
+//
+// THE APP KEY IS PUBLISHABLE TOO: it ships inside the app binary, like a Sentry
+// DSN or a Firebase config, and anyone can extract it. Holding it lets a sender
+// write telemetry into ONE environment under ONE service name (the app's) and
+// nothing more; it never reads, and it cannot write as a backend service, so an
+// extracted key cannot plant issues on the API. Abuse is bounded by the per-key
+// and per-address rate limits, the body cap, the server-stamped identity and
+// service.name, the absence of replay, and RevokeKey (Ensure then mints a
+// replacement, which reaches users with the next build). What is NOT promised is
+// the authenticity of the data: nothing proves a request came from a genuine
+// build of the app (App Attest / Play Integrity are the follow-up).
+//
+// ERRORS: InvalidArgument (a malformed frontend, origin, app or id; origins with
+// an app, or neither), PermissionDenied (not an admin / a credential without the
+// scope), NotFound (no such environment or key in the caller's org),
+// FailedPrecondition (no ingest host is configured on this control plane, or the
+// name already holds a live key of the other kind), Unavailable (not configured
+// on this server).
+service BrowserIngestService {
+  option (forge.v1.service) = {
+    name: "BrowserIngestService"
+    version: "1.0.0"
+    description: "Publishable keys for browser telemetry ingest on the workspace proxy"
+  };
+
+  // EnsureKey makes a live key exist for (environment, frontend) and holds its
+  // origin allowlist at exactly `origins`. Idempotent: a repeat with the same
+  // declaration returns the same key, `created` false, and changes nothing; a
+  // repeat with different origins replaces the allowlist and keeps the key (the
+  // endpoint baked into a shipped bundle keeps working). A revoked key is never
+  // revived: Ensure after RevokeKey mints a new one.
+  //
+  // origins are web origins (scheme://host[:port]); forge derives them from the
+  // frontend's declared domains plus the target's default domains (Firebase
+  // <site>.web.app and <site>.firebaseapp.com). Anything but an origin (a path, a
+  // wildcard, "null") is InvalidArgument.
+  //
+  // With `app` set the key is an APP key (see APP KEYS above): `frontend` is the
+  // ClientApp's name, origins must be empty, and the same (environment, name,
+  // platform, app_id) returns the same key unchanged. A changed platform or
+  // app_id keeps the key and rebinds it. A name that already holds a live key of
+  // the other kind (a browser key for an app, an app key for a browser) is
+  // FailedPrecondition: the kind of a key is never flipped in place.
+  //
+  // Requires the admin role (deploy:write for a machine credential).
+  rpc EnsureKey(EnsureKeyRequest) returns (EnsureKeyResponse) {
+    option (forge.v1.method) = {
+      auth_required: true
+      idempotent: true
+      activity: {
+        verb: "provision"
+        target: {
+          kind: "browser_ingest_key"
+          id: "response.key.id"
+          label: "frontend"
+        }
+        env: "environment_id"
+      }
+    };
+  }
+
+  // ListKeys returns the caller's org's keys, newest first, optionally for one
+  // environment. Revoked keys are omitted unless asked for.
+  //
+  // Requires membership (deploy:read for a machine credential).
+  rpc ListKeys(ListKeysRequest) returns (ListKeysResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (forge.v1.method) = {
+      auth_required: true
+      idempotent: true
+    };
+  }
+
+  // RevokeKey ends a key: its endpoint answers 404 within the proxy's cache
+  // window (about a minute). Idempotent. A frontend that still ships the key
+  // sends telemetry nowhere until its next deploy mints a replacement with
+  // EnsureKey.
+  //
+  // Requires the admin role (deploy:write for a machine credential).
+  rpc RevokeKey(RevokeKeyRequest) returns (RevokeKeyResponse) {
+    option (forge.v1.method) = {
+      auth_required: true
+      idempotent: true
+      activity: {
+        verb: "revoke"
+        target: {
+          kind: "browser_ingest_key"
+          id: "key_id"
+        }
+      }
+    };
+  }
+}
+
+message BrowserIngestKey {
+  string id = 1;
+  string environment_id = 2;
+  // The forge frontend the key belongs to (forge.yaml frontends[].name).
+  string frontend = 3;
+  // The publishable key, rbk_ followed by 26 characters.
+  string key = 4;
+  // The base URL a browser SDK posts to: https://<ingest host>/k/<key>. The SDK
+  // appends /v1/traces, /v1/logs and /v1/metrics, so this is the value for the
+  // frontend's OTEL_ENDPOINT.
+  string endpoint = 5;
+  // The origins allowed to send, normalized (lowercase, default port elided) and
+  // sorted.
+  repeated string allowed_origins = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+  // Set once revoked.
+  google.protobuf.Timestamp revoked_at = 9;
+  // Set for an APP key: the app the key is bound to. `frontend` is then the
+  // ClientApp's name and allowed_origins is empty. Unset for a browser key.
+  ClientApp app = 10;
+}
+
+// ClientApp is the mobile app an APP key is bound to (forge.ClientApp).
+message ClientApp {
+  // ios, android or react-native.
+  string platform = 1 [(buf.validate.field).string = {
+    in: [
+      "ios",
+      "android",
+      "react-native"
+    ]
+  }];
+  // The app's store identity: the iOS bundle id or the Android package name
+  // (com.example.app).
+  string app_id = 2 [(buf.validate.field).string.pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"];
+}
+
+message EnsureKeyRequest {
+  string environment_id = 1 [(buf.validate.field).string.min_len = 1];
+  // The forge frontend, or with `app` the ClientApp's name. Either way it is
+  // the key's name within the environment: one live key per name.
+  string frontend = 2 [(buf.validate.field).string.min_len = 1];
+  // Required (at least one) for a browser key; must be empty with `app`. The
+  // handler enforces both: the field allows zero items so an app key can omit it.
+  repeated string origins = 3 [(buf.validate.field).repeated = {max_items: 32}];
+  // The org this request acts in (docs/orgs.md). Unset: the caller's default
+  // org. A person must be a member of it; a machine credential may name only
+  // its own org.
+  optional string org_id = 4;
+  // Set to mint an APP key for a mobile app instead of a browser key.
+  optional ClientApp app = 5;
+}
+
+message EnsureKeyResponse {
+  BrowserIngestKey key = 1;
+  // True when this call minted the key.
+  bool created = 2;
+}
+
+message ListKeysRequest {
+  // Restrict to one environment. Empty lists every environment of the org.
+  optional string environment_id = 1;
+  optional bool include_revoked = 2;
+  // The org this request acts in (docs/orgs.md). Unset: the caller's default
+  // org. A person must be a member of it; a machine credential may name only
+  // its own org.
+  optional string org_id = 3;
+}
+
+message ListKeysResponse {
+  repeated BrowserIngestKey keys = 1;
+}
+
+message RevokeKeyRequest {
+  string key_id = 1 [(buf.validate.field).string.min_len = 1];
+  // The org this request acts in (docs/orgs.md). Unset: the caller's default
+  // org. A person must be a member of it; a machine credential may name only
+  // its own org.
+  optional string org_id = 2;
+}
+
+message RevokeKeyResponse {
+  BrowserIngestKey key = 1;
+}

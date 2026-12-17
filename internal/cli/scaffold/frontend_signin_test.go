@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,6 +81,8 @@ func bornWithoutSignInProject(t *testing.T, extra func(root string)) (root strin
 			t.Fatal(err)
 		}
 	}
+	// The scaffold declares the app (sign_in = True) before it grows the broker.
+	DeclareFrontendInKCL(root, "demo", "mobile", "rn", 0, nil)
 	layout := configproto.For("demo")
 	data := layout.TemplateData("github.com/example/demo")
 	data.NoSignIn = true
@@ -115,7 +118,7 @@ func serverInventory() codegen.Inventory {
 // broker's declarations, once.
 func TestGrowSignInForNativeFrontend_GrowsAProjectBornWithoutSignIn(t *testing.T) {
 	root, cfg := bornWithoutSignInProject(t, nil)
-	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 		t.Fatal(err)
 	}
 	if !config.DeclaresSignInConfigFields(root) {
@@ -137,7 +140,7 @@ func TestGrowSignInForNativeFrontend_GrowsAProjectBornWithoutSignIn(t *testing.T
 			t.Errorf("%s declares no identity", rel)
 		}
 	}
-	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 		t.Fatal(err)
 	}
 	for rel, want := range snapshot {
@@ -185,7 +188,7 @@ func TestGrowSignInForNativeFrontend_HonorsTheOptOuts(t *testing.T) {
 			if got := signInGrowthDeclined(root, cfg, serverInventory()) == ""; got != tc.wantGrown {
 				t.Fatalf("may grow = %v, want %v", got, tc.wantGrown)
 			}
-			if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+			if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 				t.Fatal(err)
 			}
 			after, _ := os.ReadFile(filepath.Join(root, configproto.For("demo").RootPath()))
@@ -239,7 +242,7 @@ func TestGrowSignInForNativeFrontend_BindsTheAPIInEveryEnv(t *testing.T) {
 			t.Fatalf("precondition: a project born without a service binds _api in %s", env)
 		}
 	}
-	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 		t.Fatal(err)
 	}
 	for env, binder := range map[string]string{"dev": "_on_host", "staging": "_hosted", "prod": "_hosted"} {
@@ -251,7 +254,7 @@ func TestGrowSignInForNativeFrontend_BindsTheAPIInEveryEnv(t *testing.T) {
 	for _, env := range []string{"dev", "staging", "prod"} {
 		snapshot[env] = envMain(env)
 	}
-	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 		t.Fatal(err)
 	}
 	for env, want := range snapshot {
@@ -274,7 +277,7 @@ func TestGrowSignInForNativeFrontend_KeepsAnAPIBindingTheAuthorMade(t *testing.T
 			t.Fatal(err)
 		}
 	})
-	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(root, "deploy", "kcl", "dev", "main.k"))
@@ -292,11 +295,65 @@ func TestGrowSignInForNativeFrontend_OptOutsBindNoAPI(t *testing.T) {
 		b, _ := os.ReadFile(p)
 		_ = os.WriteFile(p, append(b, []byte("features:\n  sign_in: false\n")...), 0o644)
 	})
-	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(root, "deploy", "kcl", "dev", "main.k"))
 	if strings.Contains(codegen.StripKCLProse(string(b)), "(_api)") {
 		t.Error("the API was bound although no broker was grown")
+	}
+}
+
+// Native sign-in is an explicit opt-in: a mobile app whose ClientApp the
+// author declared without `sign_in = True` signs nobody in, so no broker is
+// grown for it, however it was scaffolded.
+func TestGrowSignInForNativeFrontend_NeedsTheAppsOptIn(t *testing.T) {
+	root, cfg := bornWithoutSignInProject(t, nil)
+	for _, env := range []string{"dev", "staging", "prod"} {
+		p := filepath.Join(root, "deploy", "kcl", env, "main.k")
+		b, _ := os.ReadFile(p)
+		if !strings.Contains(string(b), "    sign_in = True\n") {
+			t.Fatalf("precondition: the scaffold's ClientApp in %s lacks sign_in = True:\n%s", env, b)
+		}
+		if err := os.WriteFile(p, []byte(strings.ReplaceAll(string(b), "    sign_in = True\n", "")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := os.ReadFile(filepath.Join(root, configproto.For("demo").RootPath()))
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory(), "mobile"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(filepath.Join(root, configproto.For("demo").RootPath()))
+	if string(before) != string(after) {
+		t.Error("the config proto grew the broker's fields for an app that does not sign in")
+	}
+	for _, rel := range []string{"deploy/kcl/identity.k", "idp-steps.yaml"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+			t.Errorf("%s was written for an app that does not sign in", rel)
+		}
+	}
+}
+
+func TestClientAppSignsIn(t *testing.T) {
+	const decl = "_m = forge.ClientApp {\n    name = \"acme-mobile\"\n    platform = \"react-native\"\n    app_id = \"com.acme.mobile\"\n    release_health = forge.ClientAppReleaseHealth {min_sessions = 5}\n    frontend = \"mobile\"\n%s}\n"
+	for _, tc := range []struct {
+		name, extra string
+		want        bool
+	}{
+		{"opted in", "    sign_in = True\n", true},
+		{"opted in after a nested literal", "    sign_in=True\n", true},
+		{"explicitly off", "    sign_in = False\n", false},
+		{"unset", "", false},
+		{"only a comment says so", "    # sign_in = True\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := clientAppSignsIn(fmt.Sprintf(decl, tc.extra), "acme", "mobile"); got != tc.want {
+				t.Errorf("clientAppSignsIn = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	other := "_o = forge.ClientApp {\n    name = \"other\"\n    platform = \"ios\"\n    app_id = \"com.other.app\"\n    sign_in = True\n}\n"
+	if clientAppSignsIn(other, "acme", "mobile") {
+		t.Error("another app's sign_in counted for the frontend's app")
 	}
 }

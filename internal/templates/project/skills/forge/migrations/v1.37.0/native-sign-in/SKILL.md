@@ -35,25 +35,33 @@ back for an opaque `fs_…` bearer session. The server renews the tokens behind 
 ## 1. Declare the app
 
 Declare it once, on the Bundle (`deploy/kcl/<env>/main.k`). `app_id` is the app's iOS
-bundle identifier, Android package **and** its sign-in redirect scheme:
+bundle identifier, Android package **and** its sign-in redirect scheme, and **`sign_in = True`
+is what signs the app in**: native sign-in is an explicit opt-in, so neither where the app
+is declared nor its platform turns it on.
 
 ```
 client_apps = [
-    forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.mobile", frontend = "mobile"}
+    forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.mobile", frontend = "mobile", sign_in = True}
 ]
 ```
 
 A frontend scaffolded as `--kind mobile` writes this declaration itself, in every env
-(`_<frontend>_app`, `app_id` = `com.<project>.<frontend>`, the id its `app.json` carries). An
-Expo app scaffolded before v1.35.0 has none: add it by hand, with the `app_id` equal to the
-`scheme` in `app.json`, or the handoff answers 404.
+(`_<frontend>_app`, `app_id` = `com.<project>.<frontend>`, the id its `app.json` carries,
+`sign_in = True`). An Expo app scaffolded before v1.37.0 has none: add it by hand, with the
+`app_id` equal to the `scheme` in `app.json`, or the handoff answers 404.
 
-`Observability.client_apps` still works and is read too (an app declared only there also
-signs in); move it to `Bundle.client_apps`, which does not depend on telemetry being on.
+A `ClientApp` without `sign_in = True` is telemetry-only (and a deep-link target, with
+`universal_link`): forge allowlists no redirect for it, serves no sign-in pages for it and
+does not record it with a hosted identity. `redirect_path` without `sign_in = True` is a load
+error. `Observability.client_apps` still works and is read too, with the meaning it always
+had (telemetry only, unless the app sets `sign_in = True`); move it to `Bundle.client_apps`,
+which does not depend on telemetry being on. Moving an app between the two lists never
+changes whether it signs in.
 Optional fields: `redirect_path` (default `/auth/handoff/callback`), `universal_link` (an
-exact https URL the app claims), `apple_team_id`, `android_cert_fingerprints`.
+exact https URL the app claims; independent of `sign_in`), `apple_team_id`,
+`android_cert_fingerprints`.
 
-`forge env up` then derives, for the identity's broker workload, `HANDOFF_REDIRECTS`
+For an app with `sign_in = True`, `forge env up` then derives, for the identity's broker workload, `HANDOFF_REDIRECTS`
 (`<app_id lower-cased, '_' as '-'>:<redirect_path>`), `HANDOFF_NATIVE_REDIRECTS` (the
 universal links) and, when the env has no web frontend, `BUILTIN_AUTH_PAGES=true`. A value
 you set on the workload wins. For the derivation to see `BUILTIN_AUTH_PAGES` unset, its config

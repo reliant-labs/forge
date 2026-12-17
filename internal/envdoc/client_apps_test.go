@@ -67,7 +67,7 @@ control_plane: {}
 `
 
 func TestTopLevelClientAppsDocument(t *testing.T) {
-	const app = "  - {name: mobile, platform: react-native, app_id: com.example.app, redirect_path: /auth/cb, " +
+	const app = "  - {name: mobile, platform: react-native, app_id: com.example.app, sign_in: true, redirect_path: /auth/cb, " +
 		"universal_link: 'https://links.example.com/auth/handoff/callback', apple_team_id: ABCDE12345}\n"
 	t.Run("declared with no observability", func(t *testing.T) {
 		dir := t.TempDir()
@@ -78,16 +78,19 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 		}
 	})
 	valid := "{name: mobile, platform: react-native, app_id: com.example.app}"
+	signing := "{name: mobile, platform: react-native, sign_in: true, app_id: com.example.app}"
 	for name, declaration := range map[string]string{
-		"duplicate name":      "client_apps: [" + valid + ", " + valid + "]\n",
-		"bad universal link":  "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'http://x.com/cb'}]\n",
-		"query in link":       "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb?a=1'}]\n",
-		"relative path":       "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
-		"bad team id":         "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
-		"bad fingerprint":     "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",
-		"undeclared frontend": "client_apps: [{name: mobile, platform: react-native, app_id: com.a, frontend: nope}]\n",
-		"shared rn app id":    "client_apps: [" + valid + ", {name: other, platform: react-native, app_id: com.example.app}]\n",
-		"disagrees":           "client_apps: [" + valid + "]\nobservability:\n  enabled: true\n  client_apps: [{name: mobile, platform: react-native, app_id: com.other.app}]\n",
+		"duplicate name":           "client_apps: [" + valid + ", " + valid + "]\n",
+		"bad universal link":       "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'http://x.com/cb'}]\n",
+		"query in link":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb?a=1'}]\n",
+		"relative path":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
+		"bad team id":              "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
+		"bad fingerprint":          "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",
+		"undeclared frontend":      "client_apps: [{name: mobile, platform: react-native, app_id: com.a, frontend: nope}]\n",
+		"shared rn app id":         "client_apps: [" + signing + ", {name: other, platform: react-native, sign_in: true, app_id: com.example.app}]\n",
+		"redirect without sign_in": "client_apps: [{name: mobile, platform: react-native, app_id: com.a, redirect_path: /cb}]\n",
+		"sign_in not a bool":       "client_apps: [{name: mobile, platform: react-native, app_id: com.a, sign_in: 'yes'}]\n",
+		"disagrees":                "client_apps: [" + valid + "]\nobservability:\n  enabled: true\n  client_apps: [{name: mobile, platform: react-native, app_id: com.other.app}]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -96,5 +99,21 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 				t.Fatalf("Load error = %v, want a client_apps refusal", err)
 			}
 		})
+	}
+}
+
+// Telemetry-only apps never sign in, so two of them may share an app id (an
+// iOS and an Android build, or two react-native builds), exactly as before
+// sign_in existed.
+func TestClientAppsSharingAnAppIDNeedNoUniqueness(t *testing.T) {
+	dir := t.TempDir()
+	writeDoc(t, dir, "prod.yaml", noObservability+"client_apps: [{name: one, platform: react-native, app_id: com.example.app}, {name: two, platform: react-native, app_id: com.example.app}]\n")
+	if _, _, err := Load(dir, "prod", Options{}); err != nil {
+		t.Fatalf("two telemetry-only react-native apps sharing an app_id were refused: %v", err)
+	}
+	dir = t.TempDir()
+	writeDoc(t, dir, "prod.yaml", noObservability+"client_apps: [{name: one, platform: react-native, sign_in: true, app_id: com.example.app}, {name: two, platform: react-native, app_id: com.example.app}]\n")
+	if _, _, err := Load(dir, "prod", Options{}); err != nil {
+		t.Fatalf("a signing app and a telemetry-only app sharing an app_id were refused: %v", err)
 	}
 }

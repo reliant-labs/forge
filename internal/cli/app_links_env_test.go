@@ -11,11 +11,15 @@ import (
 const appLinkTestLink = "https://links.acme.example/auth/handoff/callback"
 
 func appLinkEnv(lifecycle, link string) (*KCLEntities, FrontendEntity) {
+	return appLinkEnvSigningIn(lifecycle, link, true)
+}
+
+func appLinkEnvSigningIn(lifecycle, link string, signIn bool) (*KCLEntities, FrontendEntity) {
 	fe := FrontendEntity{Name: "mobile", Type: "rn", Path: "frontends/mobile"}
 	return &KCLEntities{
 		Lifecycle: lifecycle,
 		ClientApps: []ClientAppEntity{
-			{Name: "acme-mobile", Platform: "react-native", AppID: "com.acme.mobile", Frontend: "mobile", UniversalLink: link},
+			{Name: "acme-mobile", Platform: "react-native", AppID: "com.acme.mobile", Frontend: "mobile", UniversalLink: link, SignIn: signIn},
 		},
 		Frontends: []FrontendEntity{fe},
 	}, fe
@@ -73,8 +77,26 @@ func TestNativeAppLinkConfig(t *testing.T) {
 	}
 }
 
+// The link and sign-in are independent: an app that does not sign in still
+// claims its link (the association files, plain deep links), but is not
+// allowlisted to return a sign-in through it, so the running app is not told to
+// choose it.
+func TestNativeAppLinkConfig_LinkWithoutSignIn(t *testing.T) {
+	e, fe := appLinkEnvSigningIn("local", appLinkTestLink, false)
+	got := nativeAppLinkConfig(e, fe)
+	if got.Link != appLinkTestLink || got.SignIn {
+		t.Fatalf("config = %+v", got)
+	}
+	if len(got.appVars()) != 0 {
+		t.Errorf("an app that does not sign in was told to sign in through its link: %v", got.appVars())
+	}
+	if want := [][2]string{{"FORGE_UNIVERSAL_LINK", appLinkTestLink}, {"FORGE_APP_LINK_MODE", "developer"}}; !slices.Equal(got.pluginVars(), want) {
+		t.Errorf("the association must not depend on sign_in; plugin vars = %v", got.pluginVars())
+	}
+}
+
 func TestWithAppLinkEnv_NeverReplacesADeveloperValue(t *testing.T) {
-	c := appLinkConfig{Link: appLinkTestLink, Developer: true}
+	c := appLinkConfig{Link: appLinkTestLink, SignIn: true, Developer: true}
 	env := nativeOriginEnvMap(withAppLinkEnv([]string{"FORGE_UNIVERSAL_LINK=https://mine.example/cb"}, c))
 	if env["FORGE_UNIVERSAL_LINK"] != "https://mine.example/cb" || env["FORGE_APP_LINK_MODE"] != "developer" || env["EXPO_PUBLIC_FORGE_UNIVERSAL_LINK"] != appLinkTestLink {
 		t.Errorf("env = %v", env)

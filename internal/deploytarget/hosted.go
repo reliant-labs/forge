@@ -800,6 +800,27 @@ func checkAutoscaleApplied(ctx context.Context, c HostedCaller, plan []hostedPla
 	return reader.CheckAutoscaledWorkloads(scaled)
 }
 
+// checkScratchVolumesAdmitted refuses the plan's workloads that mount an
+// emptyDir unless the control plane admits one (an older one refuses the
+// field at admission, after the release is recorded). It asks only when a
+// workload mounts one.
+func checkScratchVolumesAdmitted(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var mounting []string
+	for _, item := range plan {
+		if spec, ok := item.Spec.(v1alpha1.WorkloadSpec); ok && slices.ContainsFunc(spec.Volumes, func(v v1alpha1.Volume) bool { return v.Source.EmptyDir != nil }) {
+			mounting = append(mounting, item.Name)
+		}
+	}
+	if len(mounting) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckScratchVolumes(mounting)
+}
+
 // checkManagedEmailsDelivered refuses the plan's hosted mail senders unless
 // the control plane delivers hosted mail (release.CapabilityManagesEmail). A
 // reader of one names it through emailRef, which the plan already requires
@@ -1948,6 +1969,11 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) (err err
 	// Before the environment is ensured or the bundle recorded: a control
 	// plane that predates autoscale would run the workload at one replica.
 	if err := checkAutoscaleApplied(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a workload's scratch volume: an older control plane
+	// refuses it at admission, after the release is recorded.
+	if err := checkScratchVolumesAdmitted(ctx, c, plan); err != nil {
 		return err
 	}
 	// Likewise for a hosted Email: a control plane that does not deliver

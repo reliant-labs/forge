@@ -375,6 +375,7 @@ func (s WorkloadSpec) Validate(p Profile) error {
 	if p == ProfileRestricted {
 		errs = append(errs, restrictedSidecarErrors(s)...)
 		errs = append(errs, restrictedSMTPServerErrors(s.SMTPServers)...)
+		errs = append(errs, restrictedVolumeErrors(s.Volumes)...)
 	}
 	return errors.Join(errs...)
 }
@@ -425,6 +426,21 @@ func restrictedSMTPServerErrors(servers []SMTPServer) []error {
 	for _, srv := range servers {
 		if !slices.Contains(SMTPSubmissionPorts, srv.Port) {
 			errs = append(errs, fmt.Errorf("smtpServers %s: port %d is not allowed under the restricted profile: a hosted workload sends mail only by submission, on 587 (STARTTLS) or 465 (implicit TLS), never 25", srv.Host, srv.Port))
+		}
+	}
+	return errs
+}
+
+// restrictedVolumeErrors is what the Restricted profile adds for a volume
+// beyond its field classification (only an emptyDir source is Restricted): a
+// size limit. Without one the volume is bounded only by the node's disk; with
+// one it is bounded twice, by the limit and by the pod's ephemeral storage,
+// which an emptyDir counts against on the hosted platform.
+func restrictedVolumeErrors(volumes []Volume) []error {
+	var errs []error
+	for _, v := range volumes {
+		if ed := v.Source.EmptyDir; ed != nil && ed.SizeLimitBytes <= 0 {
+			errs = append(errs, fmt.Errorf("volumes[%s]: an emptyDir needs sizeLimitBytes under the restricted profile: hosted scratch space is bounded", v.Name))
 		}
 	}
 	return errs

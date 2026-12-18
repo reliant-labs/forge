@@ -243,6 +243,13 @@ Turning `signing` off alone is accepted, because `flux_verify` defaults to
 | an enforcing `freeze`, soak (`min_soak` / `require`), approvals rule or `error_budget`, to a control plane that does not advertise `enforces-deploy-freeze` / `enforces-promotion-soak` / `enforces-approvals` / `enforces-error-budget` (refused by `forge env deploy`) | it would admit every promotion it refuses; use `audit` until the control plane is upgraded |
 | `signing` = `enforce` with `key = "customer"` and no `public_key` | the control plane verifies with the key's public half and holds no KMS credentials; declare the PEM `cosign public-key --key <key_ref>` prints |
 
+## Loosening a policy
+
+Strengthening is immediate. A control plane that enforces the ratchet admits a
+declaration that loosens the stored policy only from an org owner or admin,
+signed in as themselves, with `--policy-change-reason "<why>"`; never a
+pipeline. Load `deploy/delivery-policy/changes`.
+
 ## Not in this policy (mandatory for every env)
 
 These protect other users of the platform and the platform itself, so they are not an env's choice and

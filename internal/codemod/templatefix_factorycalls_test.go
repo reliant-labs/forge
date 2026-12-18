@@ -27,11 +27,12 @@ func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			dir := t.TempDir()
 			tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
-			writeFactoryServiceInventory(t, dir, "CreateWidgetRequest", "CreateWidgetRequest2")
+			writeFactoryServiceInventory(t, dir, "CreateWidgetRequest", "CreateWidgetRequest2", "CreateOauth2tokenRequest")
 			tfWrite(t, dir, "internal/handlers/widget/handlers.go", `package widget
  type NewCreateWidgetRequest struct{}
  var ForgeNewCreateWidgetRequest = 1
  var NewCreateWidgetRequest2 = 1
+ func NewCreateOauth2TokenRequest() {}
  func NewTestWidget(t, options any) {}
  func NewMigratedTestDB(t any) {}
  func NewCustomSetup(t any) {}
@@ -46,7 +47,8 @@ func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
   first := w.NewCreateWidgetRequest(t, db, 0)
   second := w.NewCreateWidgetRequest(t, db, 1, w.FactoryOwner("user"))
   other := w.NewCreateWidgetRequest2(t, db, 0)
-  _ = first; _ = second; _ = other
+  normalized := w.NewCreateOauth2TokenRequest(t, db, 0)
+  _ = first; _ = second; _ = other; _ = normalized
  }
  func TestCustom(t *testing.T) { w.NewCreateWidgetRequest(t, db, 0) }
  `
@@ -62,6 +64,9 @@ func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
 			}
 			if strings.Count(got, "w.Forge2_NewCreateWidgetRequest(") != 2 || !strings.Contains(got, "w.ForgeNewCreateWidgetRequest2(t, db, 0)") {
 				t.Fatal(got)
+			}
+			if !strings.Contains(got, "w.ForgeNewCreateOauth2TokenRequest(t, db, 0)") {
+				t.Fatal("did not migrate Go-normalized factory name", got)
 			}
 			for _, setup := range []string{"w.NewMigratedTestDB(t)", "w.NewTestWidget(t, w.WithDB(db))", "w.NewCustomSetup(t)"} {
 				if !strings.Contains(got, setup) {

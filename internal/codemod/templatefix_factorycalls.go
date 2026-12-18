@@ -50,7 +50,8 @@ func rewriteCRUDFactoryCalls(dir, rel string, src []byte) ([]byte, string, strin
 	for _, svc := range services {
 		for _, method := range svc.Methods {
 			if strings.HasPrefix(method.Name, "Create") {
-				factories["New"+method.InputType] = true
+				input := codegen.MethodTemplateData{InputType: method.InputType}
+				factories["New"+input.InputGoName()] = true
 			}
 		}
 	}

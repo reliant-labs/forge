@@ -1,11 +1,13 @@
 package codegen
 
 import (
+	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/kclrender"
 )
 
 // sampleFrontendConfig is a realistic public web config: an API URL with a
@@ -68,11 +70,7 @@ func TestGenerateFrontendConfigKCL_Shape(t *testing.T) {
 // The generated module has to be real KCL, not merely plausible text.
 func TestGenerateFrontendConfigKCL_Compiles(t *testing.T) {
 	if testing.Short() {
-		t.Skip("compiles KCL with the kcl binary; skipped under -short")
-	}
-	kclBin, err := exec.LookPath("kcl")
-	if err != nil {
-		t.Skip("kcl binary not installed")
+		t.Skip("evaluates KCL through the native runtime; skipped under -short")
 	}
 
 	mod, err := GenerateFrontendConfigKCL([]FrontendConfig{sampleFrontendConfig()}, "demo")
@@ -99,23 +97,25 @@ func TestGenerateFrontendConfigKCL_Compiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(kclBin, "run", "main.k")
-	cmd.Dir = dir
-	got, err := cmd.CombinedOutput()
+	got, err := kclrender.Run(dir, filepath.Join(dir, "main.k"), nil)
 	if err != nil {
-		t.Fatalf("kcl run failed: %v\n%s\n--- module ---\n%s", err, got, mod)
+		t.Fatalf("render failed: %v\n--- module ---\n%s", err, mod)
 	}
-
-	rendered := string(got)
+	var rendered struct {
+		RuntimeConfig map[string]any `json:"runtime_config"`
+	}
+	if err := json.Unmarshal(got, &rendered); err != nil {
+		t.Fatalf("decode the render: %v\n%s", err, got)
+	}
 	// The default flows through, the required value is the author's, and
 	// the keys are the env_var spellings the TypeScript module reads.
-	for _, want := range []string{
-		"API_URL: http://localhost:8080",
-		"OIDC_ISSUER: https://idp.example.com",
-		"OTEL_ENDPOINT: https://otel.example.com",
+	for key, want := range map[string]string{
+		"API_URL":       "http://localhost:8080",
+		"OIDC_ISSUER":   "https://idp.example.com",
+		"OTEL_ENDPOINT": "https://otel.example.com",
 	} {
-		if !strings.Contains(rendered, want) {
-			t.Errorf("rendered runtime config missing %q:\n%s", want, rendered)
+		if rendered.RuntimeConfig[key] != want {
+			t.Errorf("runtime_config[%s] = %#v, want %q:\n%s", key, rendered.RuntimeConfig[key], want, got)
 		}
 	}
 }
@@ -124,11 +124,7 @@ func TestGenerateFrontendConfigKCL_Compiles(t *testing.T) {
 // an error at render time, not an undefined value in the browser.
 func TestGenerateFrontendConfigKCL_RequiredFieldEnforced(t *testing.T) {
 	if testing.Short() {
-		t.Skip("compiles KCL with the kcl binary; skipped under -short")
-	}
-	kclBin, err := exec.LookPath("kcl")
-	if err != nil {
-		t.Skip("kcl binary not installed")
+		t.Skip("evaluates KCL through the native runtime; skipped under -short")
 	}
 
 	mod, err := GenerateFrontendConfigKCL([]FrontendConfig{sampleFrontendConfig()}, "demo")
@@ -149,9 +145,7 @@ func TestGenerateFrontendConfigKCL_RequiredFieldEnforced(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(kclBin, "run", "main.k")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := kclrender.Run(dir, filepath.Join(dir, "main.k"), nil)
 	if err == nil {
 		t.Fatalf("omitting a required frontend config field should fail KCL rendering, got:\n%s", out)
 	}

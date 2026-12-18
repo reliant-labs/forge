@@ -90,7 +90,6 @@ require (
 	go.temporal.io/sdk/contrib/opentelemetry v0.9.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.60.0
-	golang.org/x/exp v0.0.0-20261117202309-7a49493bfd90
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
@@ -111,8 +110,8 @@ require (
 	k8s.io/client-go v0.37.4
 	k8s.io/component-helpers v0.37.4
 	k8s.io/streaming v0.37.4
-	kcl-lang.io/kcl-go v0.13.3
-	kcl-lang.io/lib v0.13.3
+	kcl-lang.io/kcl-go v0.13.4
+	kcl-lang.io/lib v0.13.4
 	mvdan.cc/sh/v3 v3.15.0
 	oras.land/oras-go/v2 v2.7.1
 	sigs.k8s.io/controller-runtime v0.25.3
@@ -314,6 +313,7 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
+	golang.org/x/exp v0.0.0-20261117202309-7a49493bfd90 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.5.0 // indirect
 	google.golang.org/genproto v0.0.0-20261116203732-fd2c7689a808 // indirect

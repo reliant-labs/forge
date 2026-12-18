@@ -271,3 +271,28 @@ COMMENT ON COLUMN public."invoices".total_cents IS 'forge:fill=handler';
 		t.Errorf("forge:fill on a qualified COMMENT ON COLUMN was not applied: %+v", col)
 	}
 }
+
+// forge:pii and forge:public are column vocabulary: a valid classification is
+// clean, an unknown kind or a reasonless public is a finding at its line.
+func TestCollectColumnMarkerFindings_PIIClassification(t *testing.T) {
+	dir := writeColumnMarkersFixture(t, "0001_pii.up.sql", `
+COMMENT ON COLUMN users.email IS 'forge:pii=email';
+COMMENT ON COLUMN users.bio IS 'forge:pii — anything the user types';
+COMMENT ON COLUMN products.title IS 'forge:public — catalogue text';
+COMMENT ON COLUMN users.phone IS 'forge:pii=fone';
+COMMENT ON COLUMN users.handle IS 'forge:public';
+`)
+	findings, err := collectColumnMarkerFindings(dir)
+	if err != nil {
+		t.Fatalf("collectColumnMarkerFindings: %v", err)
+	}
+	if len(findings) != 2 {
+		t.Fatalf("findings = %+v, want the unknown kind and the reasonless public", findings)
+	}
+	if f := findings[0]; f.Object != "users.phone" || f.Line != 5 || !strings.Contains(f.Problem, "forge:pii=fone names no kind of personal data") {
+		t.Errorf("first finding = %+v", f)
+	}
+	if f := findings[1]; f.Object != "users.handle" || f.Line != 6 || !strings.Contains(f.Problem, "needs a reason") {
+		t.Errorf("second finding = %+v", f)
+	}
+}

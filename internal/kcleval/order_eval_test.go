@@ -9,11 +9,14 @@ package kcleval_test
 // alone and needed a second `kcl run -E forge=<module>` pass.
 
 import (
-	"os"
-	"os/exec"
+	"bytes"
+	"encoding/json"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/kcleval"
+	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -36,7 +39,8 @@ empty_list = []
 empty_obj = {}
 `
 
-// orderGolden is `kcl run --format json` (kcl 0.13.1) of orderSource, captured
+// orderGolden is `kcl run --format json` (kcl 0.13.1) of orderSource, which
+// TestEvalJSONMatchesTheRuntime holds to the runtime forge links, captured
 // verbatim: 4-space indent, KCL's number text, no HTML escaping, `[]` and `{}`
 // for empty containers.
 const orderGolden = `{
@@ -120,30 +124,26 @@ func TestEvalYAMLKeepsDeclaredOrder(t *testing.T) {
 	}
 }
 
-// TestEvalJSONMatchesKclRun compares against a real `kcl` when one is on PATH,
-// so the golden above cannot drift from what kcl prints. Skipped without one:
-// forge itself needs no kcl binary.
-func TestEvalJSONMatchesKclRun(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
-	kcl, err := exec.LookPath("kcl")
-	if err != nil {
-		t.Skip("no kcl on PATH; orderGolden pins its output")
-	}
+// TestEvalJSONMatchesTheRuntime compares against the KCL runtime's own JSON
+// document, so the golden above cannot drift from what KCL emits when the
+// runtime forge links is bumped. The runtime's document is compact; `kcl run
+// --format json` prints it indented four spaces, which json.Indent does
+// without touching key order or number text.
+func TestEvalJSONMatchesTheRuntime(t *testing.T) {
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 	dir := project(t, map[string]string{
 		"deploy/kcl/kcl.mod": kclMod,
 		"deploy/kcl/lib/o.k": orderSource,
 	})
-	// A package home of its own. kcl prints "waiting for package-cache
-	// lock..." on STDOUT while another kcl holds the shared one (~/.kcl), and
-	// on a machine running other kcl processes that line led `want` and
-	// failed the comparison.
-	run := exec.Command(kcl, "run", dir+"/deploy/kcl/lib/o.k", "--format", "json")
-	run.Env = append(os.Environ(), "KCL_PKG_PATH="+t.TempDir())
-	want, err := run.Output()
+	raw, err := kclrender.Run(dir, filepath.Join(dir, "deploy", "kcl", "lib", "o.k"), nil)
 	if err != nil {
-		t.Skipf("kcl run failed (%v); orderGolden pins its output", err)
+		t.Fatal(err)
 	}
-	if got := evalOrder(t, kcleval.FormatJSON); string(got) != string(want) {
-		t.Errorf("forge kcl eval differs from kcl run --format json.\ngot:\n%s\nwant:\n%s", got, want)
+	var want bytes.Buffer
+	if err := json.Indent(&want, raw, "", "    "); err != nil {
+		t.Fatalf("the runtime's document is not JSON: %v\n%s", err, raw)
+	}
+	if got := evalOrder(t, kcleval.FormatJSON); strings.TrimSpace(string(got)) != want.String() {
+		t.Errorf("forge kcl eval differs from the KCL runtime's JSON.\ngot:\n%s\nwant:\n%s", got, want.String())
 	}
 }

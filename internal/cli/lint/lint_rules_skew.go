@@ -80,9 +80,11 @@ func unknownRuleSkew(cfg *config.ProjectConfig) (ruleSkew, bool) {
 	if cfg.ModulePath == forgecompat.ModulePath {
 		return forgeCheckoutSkew(cfg.ProjectDir(), version, commit)
 	}
-	pin, ok := rolloutPin(cfg.ForgeVersion)
+	// Compare identities, not rollout release windows: a pseudo-version
+	// must not look older than itself or a prior pseudo-version.
+	pin := canonicalVersion(cfg.ForgeVersion)
 	running := canonicalVersion(version)
-	if !ok || running == "" || semver.Compare(running, pin) >= 0 {
+	if pin == "" || pin == "v0.0.0" || running == "" || semver.Compare(running, pin) >= 0 {
 		return ruleSkew{}, false
 	}
 	return ruleSkew{

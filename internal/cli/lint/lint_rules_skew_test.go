@@ -93,9 +93,16 @@ func TestLintRulesUnknownKeyAgainstThePin(t *testing.T) {
 		{"a pseudo-version before the pin", "v1.33.1-0.20261210101129-ec6a1009e4c7", "v1.36.0", true},
 		{"a release before the pin", "v1.35.2", "v1.36.0", true},
 		{"the pinned release", "v1.36.0", "v1.36.0", false},
+		{"the pinned pseudo-version", "v1.36.1-0.20261216235309-54d1f32a3a2c", "v1.36.1-0.20261216235309-54d1f32a3a2c", false},
+		{"a newer pseudo-version in the same patch", "v1.36.1-0.20261217000000-55c1e8820aaa", "v1.36.1-0.20261216235309-54d1f32a3a2c", false},
+		{"an older pseudo-version in the same patch", "v1.36.1-0.20261216235309-54d1f32a3a2c", "v1.36.1-0.20261217000000-55c1e8820aaa", true},
+		{"a pseudo-version pin without a prefix", "v1.36.1-0.20261216235309-54d1f32a3a2c", " 1.36.1-0.20261216235309-54d1f32a3a2c ", false},
 		{"a forge after the pin", "v1.37.0", "v1.36.0", false},
 		{"a build that names no version", "dev", "v1.36.0", false},
 		{"no pin", "v1.33.0", "", false},
+		{"invalid pin", "v1.33.0", "invalid", false},
+		{"sentinel pin", "v0.0.0-dev", "v0.0.0", false},
+		{"sentinel pin without a prefix", "v0.0.0-dev", " 0.0.0 ", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			withRunningForge(t, c.running, "", false)
@@ -112,8 +119,12 @@ func TestLintRulesUnknownKeyAgainstThePin(t *testing.T) {
 			if unknown == nil || owned == nil {
 				t.Fatalf("want a finding per key, got %+v", o.findings)
 			}
-			if got := unknown.Severity == lintSevWarning; got != c.warns {
-				t.Errorf("unknown key: warning=%v, want %v: %+v", got, c.warns, *unknown)
+			wantSeverity := lintSevError
+			if c.warns {
+				wantSeverity = lintSevWarning
+			}
+			if unknown.Severity != wantSeverity {
+				t.Errorf("unknown key: severity=%s, want %s: %+v", unknown.Severity, wantSeverity, *unknown)
 			}
 			if !strings.Contains(unknown.Message, c.running) {
 				t.Errorf("the finding must name the running forge %s: %q", c.running, unknown.Message)

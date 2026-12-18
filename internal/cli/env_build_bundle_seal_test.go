@@ -124,6 +124,12 @@ func fullyDeclaredShape() release.Shape {
 		},
 		Preview:         &release.ShapePreview{Of: "preview", ExpiresAt: "2026-11-15T12:00:00Z", Source: "pr-12"},
 		HostedFrontends: []release.ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+		AdminActions: &release.ShapeAdminActions{
+			Enabled: true, Port: release.DefaultAdminPort, RatePerMinute: 10, BulkMaxRows: 50, KeyGeneration: 2,
+			Roles:          map[string]release.ShapeAdminRole{"support": {Members: []string{"ana@acme.test"}}},
+			Actions:        []release.ShapeAdminAction{{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}}},
+			ManifestDigest: "sha256:" + rep64('e'),
+		},
 		AgentEvents: &release.ShapeAgentEvents{
 			Env:    &release.ShapeAgentEventsRule{Enabled: true, Events: []string{"release.*", "issue.new"}},
 			Alerts: map[string]release.ShapeAgentEventsRule{"HighErrorRate": {Enabled: true, MinSeverity: "critical"}},

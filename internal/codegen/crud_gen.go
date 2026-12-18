@@ -2188,6 +2188,11 @@ type CRUDTestEntityData struct {
 	DeleteMethod          CRUDMethodTemplateData
 	Fields                []CRUDTestFieldData // entity proto message fields (minus PK, minus deleted_at)
 	UpdateEntityField     string              // Go field name holding entity in UpdateRequest, e.g. "Project"
+
+	// CreateFactoryName is the create-request factory the lifecycle test
+	// calls, resolved against the package's hand-written names by the same
+	// resolver the emitter uses. Empty means New<InputType>.
+	CreateFactoryName string
 }
 
 // CRUDTestFieldData holds per-field data for generating test values.

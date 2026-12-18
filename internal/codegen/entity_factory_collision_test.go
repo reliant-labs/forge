@@ -59,8 +59,8 @@ func TestEntityFactory_SkipsNamesThePackageDeclaresByHand(t *testing.T) {
 	if strings.Join(kept, ",") != "Environment,Widget,Release" {
 		t.Errorf("kept row factories %v, want Environment,Widget,Release", kept)
 	}
-	if len(g.creates) != 1 {
-		t.Errorf("the request factory names nothing the package declares; it must be kept: %+v", g.creates)
+	if len(g.creates) != 1 || g.creates[0].funcName != "NewCreateDeploymentRequest" {
+		t.Errorf("the request factory names nothing the package declares; it must be kept as is: %+v", g.creates)
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "NewDeployment is not generated") || !strings.Contains(notes[0], "by hand") {
 		t.Errorf("notes = %q, want one naming NewDeployment", notes)
@@ -74,11 +74,13 @@ func TestEntityFactory_SkipsNamesThePackageDeclaresByHand(t *testing.T) {
 		t.Errorf("the other factories were dropped too:\n%s", out)
 	}
 
-	// A request factory whose name the package already declares goes too.
+	// A request factory whose name the package already declares is NOT left
+	// out: the scaffolded lifecycle test calls it, so it moves to a free name
+	// (factory_naming_test.go proves the caller follows).
 	g2, notes2 := dropCollidingFactories(factoryGroup{creates: []createRequestSpec{{funcName: "NewCreateDeploymentRequest"}}},
 		map[string]bool{"NewCreateDeploymentRequest": true})
-	if len(g2.creates) != 0 || len(notes2) != 1 {
-		t.Errorf("a colliding request factory must be dropped with a note: creates=%v notes=%q", g2.creates, notes2)
+	if len(g2.creates) != 1 || g2.creates[0].funcName != "ForgeNewCreateDeploymentRequest" || len(notes2) != 1 {
+		t.Errorf("a colliding request factory must move to a free name with a note: creates=%v notes=%q", g2.creates, notes2)
 	}
 }
 

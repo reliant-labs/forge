@@ -3009,19 +3009,7 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
         # The approvals rules beyond required / approvers are rendered only
         # when they differ from the default, so a policy that declares none
         # renders (and hashes) as it did before them.
-        "approvals": {
-            "mode": p.approvals.mode
-            "required": p.approvals.required
-            "approvers": sorted(p.approvals.approvers)
-            if p.approvals.approver_roles:
-                "approver_roles": sorted(p.approvals.approver_roles)
-            if not p.approvals.requester_counts:
-                "requester_counts": False
-            if p.approvals.expires != "24h":
-                "expires": p.approvals.expires
-            if p.approvals.exempt_rollback:
-                "exempt_rollback": True
-        }
+        "approvals": _render_approvals(p.approvals)
         if p.health_gate:
             "health_gate": {
                 "mode": p.health_gate.mode
@@ -4602,6 +4590,12 @@ render = lambda bundle: Bundle -> any {
         # open, so a real env's render is unchanged.
         if _render_data_access(bundle.data_access, bundle.lifecycle or ""):
             "data_access": _render_data_access(bundle.data_access, bundle.lifecycle or "")
+        # The env's admin actions policy and per-action overrides, only when it
+        # enables them: absence is the off switch, so an env that never opts
+        # in renders as before. Go joins it with the release's admin-action
+        # manifest and records it in the release shape.
+        if _render_admin_actions(bundle.admin_actions):
+            "admin_actions": _render_admin_actions(bundle.admin_actions)
         # The env's uptime checks, resolved: declared ones plus the ones forge
         # derives for a hosted env. Go records them in the release shape.
         if _render_uptime_checks(bundle):

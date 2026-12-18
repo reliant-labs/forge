@@ -7818,7 +7818,7 @@ schema ControlPlaneSecret:
     # `ml_ledger_token` are the kinds an author declares. The `identity*` kinds
     # are DERIVED from Bundle.identity (forge.ManagedIdentity) and refused here:
     # the identity declaration is the declaration.
-    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" | "ml_remediate_key" = "telemetry_token"
+    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" | "ml_remediate_key" | "admin_jwks" = "telemetry_token"
     # The data keys the control plane writes, when the kind does not fix them
     # (`identity`: they depend on the applications). Empty = the kind's own.
     keys: [str] = []
@@ -8641,6 +8641,183 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
     _q = _data_access_db_query(data_access, lifecycle)
     _s = _data_access_storage(data_access, lifecycle)
     ({"db_query": _q} | ({"storage": _s} if _s != _q else {})) if _q != "audited" or _s != _q else {}
+}
+
+# ---------------------------------------------------------------------------
+# AdminActions — the rpcs operators may run against a deployed env.
+# ---------------------------------------------------------------------------
+
+# An app role an admin action names: lower_snake (pkg/release adminRoleRE).
+_ADMIN_ROLE_RE = r"^[a-z][a-z0-9_]*$"
+# An AdminActions.actions key: "Service.Method", or "pkg.Service/Method" when
+# the short form names more than one rpc.
+_ADMIN_ACTION_KEY_RE = r"^([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+/[A-Za-z_][A-Za-z0-9_]*)$"
+# The org roles an AdminRole may name (pkg/release AdminOrgRoles).
+_ADMIN_ORG_ROLES = ["owner", "admin", "member"]
+
+schema AdminActions:
+    """The admin actions this env lets operators run: the rpcs that declare
+    `(forge.v1.method).admin`, run from the Forge console, `forge admin call`
+    and workflows by the control plane, which authorizes and audits each run
+    and calls the app's internal admin listener with a short-lived operator
+    token. Set on `Bundle.admin_actions`.
+
+        admin_actions = forge.AdminActions {
+            enabled = True
+            roles = {
+                support = forge.AdminRole {members = ["ana@acme.test"]}
+                billing = forge.AdminRole {org_roles = ["admin"]}
+            }
+            approvals = forge.Approvals {mode = "enforce", required = 1, requester_counts = False, approvers = ["bo@acme.test"]}
+            actions = {"OrderService.RefundOrder" = forge.AdminActionPolicy {roles = ["billing"]}}
+        }
+
+    OFF BY DEFAULT. UNSET or `enabled = False` offers no action: the control
+    plane mints no operator token for the env and delivers no keys, and the
+    app starts no admin listener. Each env opts in on its own, so turning
+    actions on in staging never turns them on in prod.
+
+    WHO MAY RUN AN ACTION is two layers. The control plane's env-bound
+    `admin:invoke` grant decides who may operate this env at all; `roles`
+    maps each app role an action names (its proto `roles`) to the org
+    members, by email, and the org roles ("owner", "admin", "member") that
+    hold it HERE. An org owner holds every role. A role nobody holds in this
+    env is shown in the console as unheld, not refused.
+
+    `approvals` is the rule every mutating action needs before it runs
+    (forge.Approvals, always `mode = "enforce"`); an action's own policy
+    replaces it. `impersonation` lets an action that declares `impersonate`
+    run "as user X" (off unless both say so). `rate_per_minute` (default 30,
+    at most 600) limits one operator in this env; `bulk_max_rows` (default
+    100, at most 1000) caps one bulk run over the proto's own cap.
+    `key_generation` is the env's operator-key generation: bump it to rotate
+    the signing key. `port` is the admin listener's port (9444), which no
+    route, ingress or domain may ever name.
+
+    `actions` overrides one action in this env, keyed "Service.Method" (or
+    "pkg.Service/Method" when two packages share the short name): hide it
+    (`enabled = False`), replace its roles, its approvals or lower its bulk
+    cap. An override naming an rpc the release does not offer is refused.
+
+    Needs a control plane: the control plane holds the keys, the roles and
+    the audit trail. Loosening this block (enabling it, adding members or
+    roles, dropping approvals, turning impersonation on) is a delivery-policy
+    change the control plane may hold for review. See the
+    `deploy/admin-actions` skill.
+    """
+    enabled: bool = False
+    roles: {str:AdminRole} = {}
+    approvals?: Approvals
+    impersonation: bool = False
+    rate_per_minute: int = 30
+    bulk_max_rows: int = 100
+    key_generation: int = 1
+    port: int = 9444
+    actions: {str:AdminActionPolicy} = {}
+
+    check:
+        all r, _ in roles { regex.match(r, _ADMIN_ROLE_RE) }, \
+            "AdminActions.roles keys ${[r for r, _ in roles if not regex.match(r, _ADMIN_ROLE_RE)]} are not lower_snake: name each role as an action's proto roles do (support, billing_admin)"
+        rate_per_minute >= 1 and rate_per_minute <= 600, \
+            "AdminActions.rate_per_minute ${rate_per_minute} is out of range: 1 to 600 actions per operator per minute"
+        bulk_max_rows >= 0 and bulk_max_rows <= 1000, \
+            "AdminActions.bulk_max_rows ${bulk_max_rows} is out of range: 0 (no bulk runs) to 1000"
+        key_generation >= 1, \
+            "AdminActions.key_generation ${key_generation} must be at least 1: bump it to rotate the env's operator key, never lower it"
+        port > 1024 and port < 65536, \
+            "AdminActions.port ${port} is out of range: 1025 to 65535"
+        not approvals or approvals.mode == "enforce", \
+            "AdminActions.approvals must be mode = \"enforce\": an audited rule would ask nobody before an action ran. Drop approvals to need none"
+        all k, _ in actions { regex.match(k, _ADMIN_ACTION_KEY_RE) }, \
+            "AdminActions.actions keys ${[k for k, _ in actions if not regex.match(k, _ADMIN_ACTION_KEY_RE)]} do not name an rpc: write \"Service.Method\", or \"pkg.Service/Method\""
+
+schema AdminRole:
+    """Who holds one app role in an env (AdminActions.roles): org members by
+    email, and org roles whose every member holds it.
+
+        support = forge.AdminRole {members = ["ana@acme.test"], org_roles = ["admin"]}
+    """
+    members: [str] = []
+    org_roles: [str] = []
+
+    check:
+        all r in org_roles { r in _ADMIN_ORG_ROLES }, \
+            "AdminRole.org_roles ${[r for r in org_roles if r not in _ADMIN_ORG_ROLES]} are not org roles: name \"owner\", \"admin\" or \"member\""
+        isunique(org_roles), "AdminRole.org_roles names a role twice"
+        len([m for m in members if m.strip() == "" or " " in m]) == 0, \
+            "AdminRole.members must be org members' emails, non-empty with no spaces"
+        isunique(members), "AdminRole.members names a member twice"
+
+schema AdminActionPolicy:
+    """One admin action's policy in an env (AdminActions.actions), replacing
+    what the proto and the env declare for it.
+
+        actions = {"OrderService.RefundOrder" = forge.AdminActionPolicy {enabled = False}}
+    """
+    # False hides the action in this env.
+    enabled: bool = True
+    # Replaces the proto's roles here. Unset keeps them.
+    roles?: [str]
+    # Replaces the env's approvals rule for this action (mode "enforce").
+    approvals?: Approvals
+    # Lowers the action's bulk cap here (0 = no bulk runs). Unset keeps it.
+    bulk_max_rows?: int
+
+    check:
+        roles in [Undefined, None] or len(roles) > 0, \
+            "AdminActionPolicy.roles is empty: nobody but an org owner could run the action. Hide it with enabled = False instead"
+        roles in [Undefined, None] or all r in roles { regex.match(r, _ADMIN_ROLE_RE) }, \
+            "AdminActionPolicy.roles ${[r for r in roles if not regex.match(r, _ADMIN_ROLE_RE)] if roles else []} are not lower_snake"
+        roles in [Undefined, None] or isunique(roles), "AdminActionPolicy.roles names a role twice"
+        not approvals or approvals.mode == "enforce", \
+            "AdminActionPolicy.approvals must be mode = \"enforce\": an audited rule would ask nobody before the action ran"
+        bulk_max_rows in [Undefined, None] or (bulk_max_rows >= 0 and bulk_max_rows <= 1000), \
+            "AdminActionPolicy.bulk_max_rows ${bulk_max_rows} is out of range: 0 (no bulk runs) to 1000"
+
+# One forge.Approvals rule as the render records it: the rules beyond required
+# and approvers only when they differ from the default, so a rule that
+# declares none renders (and hashes) as it did before them.
+_render_approvals = lambda a: Approvals -> {str:} {
+    {
+        "mode": a.mode
+        "required": a.required
+        "approvers": sorted(a.approvers)
+        if a.approver_roles:
+            "approver_roles": sorted(a.approver_roles)
+        if not a.requester_counts:
+            "requester_counts": False
+        if a.expires != "24h":
+            "expires": a.expires
+        if a.exempt_rollback:
+            "exempt_rollback": True
+    }
+}
+
+# Bundle.admin_actions as the render records it: empty unless enabled (the
+# absence of a declaration is the off switch), else the policy and the
+# per-action overrides, which Go joins with the release's admin-action
+# manifest (pkg/release ResolveAdminActions).
+_render_admin_actions = lambda a: AdminActions -> {str:} {
+    {
+        "enabled": True
+        "port": a.port
+        "roles": {r: {"members": sorted(v.members), "org_roles": sorted(v.org_roles)} for r, v in a.roles}
+        if a.approvals:
+            "approvals": _render_approvals(a.approvals)
+        "impersonation": a.impersonation
+        "rate_per_minute": a.rate_per_minute
+        "bulk_max_rows": a.bulk_max_rows
+        "key_generation": a.key_generation
+        "actions": {k: {
+            "enabled": v.enabled
+            if v.roles not in [Undefined, None]:
+                "roles": sorted(v.roles)
+            if v.approvals:
+                "approvals": _render_approvals(v.approvals)
+            if v.bulk_max_rows not in [Undefined, None]:
+                "bulk_max_rows": v.bulk_max_rows
+        } for k, v in a.actions}
+    } if a and a.enabled else {}
 }
 
 # The release-health finding codes (pkg/release Health*).
@@ -11831,6 +12008,11 @@ schema Bundle:
     # query`). UNSET follows `lifecycle`: open for local/ephemeral, audited
     # otherwise. See DataAccess.
     data_access?: DataAccess
+    # The admin actions operators may run against this env (rpcs declaring
+    # `(forge.v1.method).admin`), who holds each role, and the approvals and
+    # limits they run under. UNSET or enabled = False: none, and no admin
+    # listener. Needs a control plane. See AdminActions.
+    admin_actions?: AdminActions
     # How this env's promotions are judged by `forge obs check` and release
     # health: the window, the thresholds, and which findings fail. UNSET =
     # the defaults. See ReleaseHealth.
@@ -12145,6 +12327,10 @@ schema Bundle:
             "Bundle.delivery_policy.signing sets control_plane_verifies, but this env has no control_plane: forge itself signs and verifies its images (drop control_plane_verifies), or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy, applier == "flux")) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy, applier == 'flux'))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}${', deliver through the env\'s own Flux (applier = \"flux\") and sign with your own key (signing.key = \"customer\" or \"keyless\"): forge signs each bundle it publishes and that Flux verifies it' if 'flux_verify' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}, or deliver through a control plane"
+        not admin_actions or not admin_actions.enabled or control_plane, \
+            "Bundle.admin_actions is enabled, but this env has no control_plane: the control plane authorizes, audits and signs every admin action, and holds the env's operator keys. Deliver through a control plane, or set enabled = False"
+        all s in control_plane_secrets { s.kind != ADMIN_JWKS_SECRET_KIND }, \
+            "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind == ADMIN_JWKS_SECRET_KIND]} have kind admin_jwks. That kind is DERIVED from Bundle.admin_actions and never declared by hand: enable admin actions and forge lists the Secret"
         not hub_converges or control_plane, \
             "Bundle.hub_converges = ${hub_converges} needs control_plane = forge.ControlPlane {}: the control plane's hub is what converges the units it lists"
         not (hub_converges and lifecycle), \

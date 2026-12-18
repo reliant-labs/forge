@@ -146,4 +146,37 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	if by := rules(renderUptime(t, `forge.Uptime {skip = ["site"]}`)); !strings.Contains(by["UptimeCheckFailing"].Expr, "IN ('api')") || strings.Contains(by["UptimeCheckFailing"].Expr, "'site'") {
 		t.Errorf("a skipped check is still read by the alert:\n%s", by["UptimeCheckFailing"].Expr)
 	}
+
+	// default_alerts = False: the check stays in the shape (probed, drawn,
+	// on a status page) and out of every uptime alert. A derived check is
+	// kept out by declaring it under its own name.
+	e = renderUptime(t, `forge.Uptime {checks = [
+        forge.UptimeCheck {name = "site", target = "site", default_alerts = False}
+        forge.UptimeCheck {name = "canary", url = "https://canary.example.com/", default_alerts = False}
+    ]}`)
+	checks := shapeUptimeChecksOf(e)
+	if uptimeNames(checks) != "api,canary,site" {
+		t.Fatalf("checks = %q, want api,canary,site", uptimeNames(checks))
+	}
+	for _, c := range checks {
+		if c.AlertsArmed() != (c.Name == "api") {
+			t.Errorf("check %s: AlertsArmed = %v (default_alerts %v)", c.Name, c.AlertsArmed(), c.DefaultAlerts)
+		}
+	}
+	if err := (release.Shape{Kind: release.EnvPersistent, UptimeChecks: checks}).Canonical().Validate(); err != nil {
+		t.Errorf("checks kept out of the alerts must satisfy the shape's validation: %v", err)
+	}
+	by = rules(e)
+	for _, name := range []string{"UptimeCheckFailing", "UptimeCheckDown", "CertificateExpiring", "CertificateExpiringSoon"} {
+		if expr := by[name].Expr; !strings.Contains(expr, "IN ('api')") || strings.Contains(expr, "'site'") || strings.Contains(expr, "'canary'") {
+			t.Errorf("%s reads a check declared with default_alerts = False:\n%s", name, expr)
+		}
+	}
+	quiet := renderUptime(t, `forge.Uptime {defaults = False, checks = [forge.UptimeCheck {name = "canary", url = "https://canary.example.com/", default_alerts = False}]}`)
+	if by := rules(quiet); by["UptimeCheckFailing"].Alert != "" || by["CertificateExpiring"].Alert != "" {
+		t.Error("an env whose every check has default_alerts = False still carries uptime alerts")
+	}
+	if len(shapeUptimeChecksOf(quiet)) != 1 {
+		t.Error("a check with default_alerts = False left the shape")
+	}
 }

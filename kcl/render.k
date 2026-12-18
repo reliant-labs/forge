@@ -3164,6 +3164,9 @@ _uptime_declared = lambda c: any, b: Bundle -> any {
         "timeout_seconds": _uptime_seconds(c.timeout)
         "expect_status": sorted(c.expect_status) if c.expect_status else None
         "expect_body": c.expect_body if c.expect_body else None
+        # Recorded only when off: an absent key arms the alerts, as it did
+        # before the field existed.
+        "default_alerts": False if not c.default_alerts else None
         "source": "user"
     }
 }

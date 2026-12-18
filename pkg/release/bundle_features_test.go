@@ -44,6 +44,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureReleaseHealthAlertBaseline:      {"shape.release_health.alert_baseline_min_firings"},
 	BundleFeatureReleaseHealthServices:           {"shape.release_health.services"},
 	BundleFeatureUptimeChecks:                    {"shape.uptime_checks"},
+	BundleFeatureUptimeCheckDefaultAlerts:        {"shape.uptime_checks[].default_alerts"},
 	BundleFeatureReleaseProbes:                   {"shape.release_probes"},
 	BundleFeatureDataAccess:                      {"shape.data_access"},
 	BundleFeatureDatabaseDashboards:              {"shape.databases"},
@@ -219,7 +220,7 @@ func fullBundleDoc() BundleDoc {
 			ControlPlaneSecrets:      []ShapeControlPlaneSecret{{Name: "reliant-otel-auth", Namespace: "app", Cluster: "ctx", ConnectedCluster: "c", Kind: ControlPlaneSecretTelemetryToken, Delivery: ControlPlaneSecretDeliveryStore}},
 			DataAccess:               &ShapeDataAccess{DBQuery: DBQueryDeny, Storage: StorageAudited},
 			ReleaseHealth:            &ShapeReleaseHealth{WindowSeconds: 1800, MinRequests: 100, MaxErrorRateIncrease: 0.02, MaxP95Ratio: 2, NewIssueMinEvents: 5, FailOn: []string{HealthErrorRate}},
-			UptimeChecks:             []ShapeUptimeCheck{{Name: "web", Target: "web", Method: "GET", IntervalSeconds: 60, TimeoutSeconds: 10, Source: UptimeSourceDefault}},
+			UptimeChecks:             []ShapeUptimeCheck{{Name: "web", Target: "web", Method: "GET", IntervalSeconds: 60, TimeoutSeconds: 10, DefaultAlerts: new(bool), Source: UptimeSourceDefault}},
 			ReleaseProbes:            []ShapeReleaseProbe{{Target: "web", Kind: ReleaseProbeKindFrontend, Paths: []string{"/"}, Method: "GET", RatePerMin: 4, TimeoutSeconds: 10, Source: ReleaseProbeSourceDefault}},
 			Databases:                []ShapeDatabase{{Name: "orders", Dashboards: &ShapeDatabaseDashboards{Enabled: true, RowCap: 500, TimeoutMs: 3000, MaxConcurrency: 1}}},
 			ExternalDatabases:        []ShapeExternalDatabase{{Name: "ledger", Cluster: "ctx", Namespace: "app", Service: "pgbouncer", Database: "ledger", Username: "ledger_ro", PasswordSecret: "ledger-ro", PasswordKey: "password", SSLMode: ExternalDatabaseSSLRequire}},
@@ -383,6 +384,16 @@ func TestANewReaderGetsTheFullDocument(t *testing.T) {
 	uptime := (&BundleReader{Features: []string{BundleFeatureUptimeChecks}}).Limit(full)
 	if len(uptime.Shape.UptimeChecks) != 1 || uptime.Shape.ReleaseHealth != nil || uptime.Shape.StoreSecrets != nil || uptime.Shape.FrontendTelemetry != nil {
 		t.Errorf("a reader of uptime checks only: %+v", uptime)
+	}
+	// A reader of uptime checks that predates default_alerts gets the check
+	// without the key (its prober decodes checks strictly); the alert
+	// decision is already in the shape's alerts.
+	if uptime.Shape.UptimeChecks[0].DefaultAlerts != nil || full.Shape.UptimeChecks[0].DefaultAlerts == nil {
+		t.Errorf("default_alerts: sent %v to a reader without %s (input kept %v)", uptime.Shape.UptimeChecks[0].DefaultAlerts, BundleFeatureUptimeCheckDefaultAlerts, full.Shape.UptimeChecks[0].DefaultAlerts)
+	}
+	quiet := (&BundleReader{Features: []string{BundleFeatureUptimeChecks, BundleFeatureUptimeCheckDefaultAlerts}}).Limit(full)
+	if len(quiet.Shape.UptimeChecks) != 1 || quiet.Shape.UptimeChecks[0].AlertsArmed() {
+		t.Errorf("a reader of default_alerts lost the opt-out: %+v", quiet.Shape.UptimeChecks)
 	}
 	probes := (&BundleReader{Features: []string{BundleFeatureReleaseProbes}}).Limit(full)
 	if len(probes.Shape.ReleaseProbes) != 1 || probes.Shape.UptimeChecks != nil || probes.Shape.ReleaseHealth != nil {

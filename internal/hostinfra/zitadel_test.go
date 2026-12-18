@@ -325,6 +325,10 @@ func TestZitadelEnv_CarriesTheLoadBearingSettings(t *testing.T) {
 		// are not the same knob.
 		"ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_PASSWORDLESSTYPE":    "0",
 		"ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_MFAINITSKIPLIFETIME": "0s",
+		// A cheap password hash: the default cost makes one password check
+		// outlast the broker's request timeout on a loaded CI runner.
+		"ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_ALGORITHM": "bcrypt",
+		"ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_COST":      "8",
 		// Its own database, on the app's host-native postgres.
 		"ZITADEL_DATABASE_POSTGRES_HOST":     "localhost",
 		"ZITADEL_DATABASE_POSTGRES_PORT":     "5433",

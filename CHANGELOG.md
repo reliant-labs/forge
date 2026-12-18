@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.39.0] - 2026-12-18
+
+### Added
+
+- **auth:** pkg/adminaction mints and verifies single-use operator tokens bound to one rpc call ([#3790](https://github.com/reliant-labs/forge/pull/3790))
+- **skill:** skill search finds forge features by the words users type (keywords, stop words, migration notes ranked last) ([#3710](https://github.com/reliant-labs/forge/pull/3710))
+
+### Changed
+
+- **deps:** Go 1.27.5 toolchain and newest Go deps (grpc 1.86, otel 1.48, connect-go 2.2, vanguard 0.6, x/\*), ClickHouse 26.8.68.13 test image ([#3779](https://github.com/reliant-labs/forge/pull/3779))
+- **deploy:** env deploy and env build evaluate each identical KCL render once ([#3695](https://github.com/reliant-labs/forge/pull/3695))
+- **generator:** ConnectV2 scaffold test expects connect-go v2.2.0 ([#3807](https://github.com/reliant-labs/forge/pull/3807))
+
+### Fixed
+
+- **auth:** report an API key or session that could not be checked as retryable, not Unauthenticated ([#3778](https://github.com/reliant-labs/forge/pull/3778))
+- **storage:** the Go cache's hard-pressure trim no longer deletes entries running builds are reading ([#3804](https://github.com/reliant-labs/forge/pull/3804))
+- **generate:** fail when the composition graph's packages do not load instead of writing an untyped graph ([#3806](https://github.com/reliant-labs/forge/pull/3806))
+
 ## [v1.38.0] - 2026-12-18
 
 ### Added
@@ -10766,7 +10785,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.38.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.39.0...HEAD
+[v1.39.0]: https://github.com/reliant-labs/forge/compare/v1.38.0...v1.39.0
 [v1.38.0]: https://github.com/reliant-labs/forge/compare/v1.37.0...v1.38.0
 [v1.37.0]: https://github.com/reliant-labs/forge/compare/v1.36.0...v1.37.0
 [v1.36.0]: https://github.com/reliant-labs/forge/compare/v1.35.0...v1.36.0

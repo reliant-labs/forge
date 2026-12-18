@@ -35,13 +35,23 @@ package toolpins
 import "strings"
 
 // The pinned versions, as release tags. They are also Syft().Version,
-// Grype().Version, KCL().Version and Cosign().Version.
+// Grype().Version, KCL().Version and Cosign().Version; KCLRuntimeVersion is
+// the one that is no executable's.
 const (
 	SyftVersion  = "v1.57.2"
 	GrypeVersion = "v0.122.1"
-	// KCLVersion is the KCL CLI release, the same tag as the kcl-lang.io
-	// runtime forge embeds (KCL releases its repositories in lockstep).
+	// KCLVersion is the KCL CLI release (kcl-lang/cli), KCL().Version. forge
+	// runs the CLI only to resolve a kcl.mod's git, OCI and registry
+	// dependencies (`kcl mod metadata`); it renders nothing with it. It can
+	// trail KCLRuntimeVersion: KCL cuts a runtime patch release without a
+	// CLI (or kpm) release to match, as it did for v0.13.4.
 	KCLVersion = "v0.13.3"
+	// KCLRuntimeVersion is the KCL runtime release every forge render runs:
+	// the kcl-lang.io/kcl-go and kcl-lang.io/lib modules forge links, and
+	// the native library (libkcl, from kcl-lang/kcl's release) they load.
+	// A consumer that evaluates KCL the way forge does pins its own
+	// kcl-lang.io modules to this tag.
+	KCLRuntimeVersion = "v0.13.4"
 	// CosignVersion is the newest cosign v2 release. v2 still writes the
 	// `sha256-<hex>.sig` / `.att` tags every v2 and v3 verifier reads (v3
 	// defaults to the new bundle format, which a v2 verifier cannot).

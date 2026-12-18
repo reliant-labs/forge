@@ -467,9 +467,10 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, telErr)
 	}
 	// The env's admin actions: its policy, joined with the release's
-	// admin-action manifest once forge generates one (until then the policy
-	// alone is recorded, with no actions).
-	adminActions, adminErr := shapeAdminActionsOf(entities, nil)
+	// admin-action manifest (gen/forge_admin_actions), each action with the
+	// workload that serves it. An enabled action no workload serves, or an
+	// override naming no action, is refused here.
+	adminActions, adminErr := projectAdminActions(projectDir, entities)
 	if adminErr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, adminErr)
 	}

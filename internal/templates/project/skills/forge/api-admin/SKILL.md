@@ -22,7 +22,8 @@ The app half is shipped; the control plane that runs actions is not:
 | `AdminProcedures` / `AdminOnlyProcedures` in `procedures_gen.go` | shipped |
 | **admin-only rpcs answer 404 on the public listener** | shipped: enforced at runtime, in every env |
 | the app's internal admin listener (`internal/app/admin_listener.go`, port `forge-admin`) | shipped: serves actions to verified operator tokens only |
-| the per-env `forge.AdminActions` switch and its render (port, env, keys Secret, NetworkPolicy) | shipped: `forge skill load deploy/admin-actions` |
+| the per-env `forge.AdminActions` switch and its render (port, env, keys Secret, NetworkPolicy) on the workloads whose process serves an action | shipped: `forge skill load deploy/admin-actions` |
+| each env's release shape records every action's manifest entry and the one workload serving it | shipped: refused at projection when an enabled action has no single serving workload |
 | the control plane that authorizes, audits, mints tokens and delivers keys | **not shipped**: `forge env deploy` refuses an env enabling actions until it advertises them |
 | `forge admin list/call/runs/approve/decline` (below) | shipped in the CLI; answers exit 2 "this control plane does not serve admin actions yet" until the control plane does |
 | the Forge console's Actions area, workflow steps | not shipped |
@@ -176,7 +177,9 @@ app re-checks them on the wire, as for any caller).
   actions to different services never conflict). Each is a document of schema
   `forge.dev/admin-actions/v1` (`forge/pkg/adminaction`: `Manifest`,
   `Action`, `Field`; `ReadManifest` reads the directory back as one
-  document, `Decode` validates one file). Per action: `id` (the rpc's full
+  document, `Decode` validates one file; the same names live in the
+  standard-library-only `forge/pkg/adminaction/manifest`, for a reader that
+  needs the manifest and nothing else). Per action: `id` (the rpc's full
   proto name), `procedure`, `service`, `method`, `audience`, `label`, `help`,
   `roles`, `subject`, `fields`, `confirm`, `reason`, `idempotent`,
   `impersonate`, `dangerous`, `user_callable`, `dry_run`, `bulk_max_rows`,
@@ -184,7 +187,11 @@ app re-checks them on the wire, as for any caller).
   Schemas with field help and validation; redacted response properties carry
   `x-forge-redact: true`), and `schema_digest`. The defaults above are
   applied, so a reader needs no proto knowledge. A project with no action has
-  no such directory.
+  no such directory. An env enabling admin actions records each entry in its
+  release shape (`shape.admin_actions.actions`, with `manifest_digest`), so the
+  control plane works from the recorded release, never the repo; its
+  `schema_digest` is unchanged by a JSON re-encoding (it is taken over the
+  compact, HTML-escaped schema).
 - **`procedures_gen.go`** in the middleware package gains `AdminProcedures`
   (every action's procedure) and `AdminOnlyProcedures` (those not
   `user_callable`): the sets the listeners derive from the same descriptors.

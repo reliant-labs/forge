@@ -27,6 +27,7 @@ import (
 	kcl "kcl-lang.io/kcl-go"
 	kclapi "kcl-lang.io/kcl-go/pkg/kcl"
 
+	"github.com/reliant-labs/forge/internal/adminserve"
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/devstack"
 	"github.com/reliant-labs/forge/internal/forgecompat"
@@ -236,6 +237,34 @@ func withDevStackDArgs(dArgs []string) []string {
 	return out
 }
 
+// withAdminServeDArg appends the project's `forge_admin_serves=` binding
+// (internal/adminserve): which of its processes serve the admin actions it
+// declares, so the render gives the internal admin listener's port, env and
+// key volume only to the workloads that run one (kcl/render.k
+// _admin_serves). Bound here, for the reason withDevStackDArgs is: a render
+// forge applies from (internal/cluster) and one it reads entities from
+// (internal/cli) must agree on which workloads carry the port, or the shape
+// would name a workload the cluster never opened it on. A caller that
+// already bound the key wins.
+//
+// The project is workDir or the nearest directory above it with a
+// forge.yaml. Nothing is bound — and no workload gets an admin listener —
+// when it declares no action, which costs one directory read per render.
+func withAdminServeDArg(workDir string, dArgs []string) []string {
+	for _, existing := range dArgs {
+		if strings.HasPrefix(existing, adminserve.DArgName+"=") {
+			return dArgs
+		}
+	}
+	add := adminserve.DArg(workDir)
+	if add == "" {
+		return dArgs
+	}
+	out := make([]string, 0, len(dArgs)+1)
+	out = append(out, dArgs...)
+	return append(out, add)
+}
+
 // Run renders the KCL at source — a package directory or a single .k
 // file — and returns the raw JSON result.
 //
@@ -328,7 +357,7 @@ func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, err
 	cli := kcl.NewOption()
 	cli.Merge(
 		kcl.WithWorkDir(workDir),
-		kcl.WithOptions(withKubeconfigDArg(withDevStackDArgs(withPreviewDArgs(source, dArgs)))...),
+		kcl.WithOptions(withAdminServeDArg(workDir, withKubeconfigDArg(withDevStackDArgs(withPreviewDArgs(source, dArgs))))...),
 		kcl.WithExternalPkgs(append([]string{forgeArg}, kclprojects.ExternalPkgArgs(imports)...)...),
 		kcl.WithLogger(os.Stderr),
 	)

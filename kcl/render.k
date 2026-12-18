@@ -1384,8 +1384,9 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
 # forge.AdminActions: the internal admin listener's port, env and keys.
 #
 # An env that enables admin actions (Bundle.admin_actions) gives each
-# forge-built service on a cluster or hosted runtime what its generated admin
-# listener (forge/pkg/serverkit NewAdminListener) reads:
+# forge-built service on a cluster or hosted runtime WHOSE PROCESS SERVES AN
+# ADMIN ACTION (_admin_serves_action) what its generated admin listener
+# (forge/pkg/serverkit NewAdminListener) reads:
 #
 #   port   ADMIN_PORT_NAME at AdminActions.port (h2c), never exposed, never
 #          given a domain; pkg/deploy's NetworkPolicy admits it only from the
@@ -1408,13 +1409,45 @@ _admin_on = lambda bundle: Bundle -> bool {
 
 # Whether w runs an admin listener on rt: a forge-built service on a runtime
 # the control plane reaches (a cluster through a port-forward, hosted through
-# its executor). The app itself starts the listener only when it declares an
-# admin action.
+# its executor) whose process serves at least one admin action.
 _admin_serves = lambda w: any, rt: any, bundle: Bundle -> bool {
     _admin_runs(bundle.admin_actions, w, rt)
 }
 _admin_runs = lambda a: any, w: any, rt: any -> bool {
-    bool(a and a.enabled) and w.kind == "service" and bool(w.build) and bool(rt) and rt.type in ["cluster", "hosted"]
+    bool(a and a.enabled) and w.kind == "service" and bool(w.build) and bool(rt) and rt.type in ["cluster", "hosted"] and _admin_serves_action(w)
+}
+
+# Which processes serve the project's admin actions: `-D forge_admin_serves`,
+# {"binary": <the module's binary>, "commands": [<command path>, ...]}, the
+# command paths of the processes (//forge:root) whose route sets serve a
+# service declaring an action. forge binds it on every render it drives,
+# from gen/forge_admin_actions/ and gen/forge_service_catalog.json
+# (internal/adminserve), for the reason frontend_outputs is an option: it is
+# a fact of the project's CODE, the same in every env. Unbound — a plain
+# `kcl run`, or a project that declares no action — no workload serves one.
+_admin_serving = lambda -> {str:} {
+    _raw = option("forge_admin_serves") or ""
+    json.decode(_raw) if _raw else {}
+}
+
+# The executable w runs: its command's, else its GoBuild's package name, else
+# "" (forge cannot tell). internal/adminserve Workload.Binary is the same rule.
+_admin_base = lambda p: str -> str {
+    _t = p.rstrip("/")
+    _t.split("/")[-1] if _t else ""
+}
+_admin_binary = lambda w: any -> str {
+    _admin_base(w.command[0]) if w.command else (_admin_base(w.build.cmd) if w.build and w.build.type == "go" and w.build.cmd else "")
+}
+
+# Whether w's process serves an admin action: it runs the module's binary
+# with the command path of a process that does as its args.
+# internal/adminserve Project.Serves is the same rule, and the release shape
+# names each action's workload by it.
+_admin_serves_action = lambda w: any -> bool {
+    _s = _admin_serving()
+    _bin = _admin_binary(w)
+    bool(_s) and bool(_bin) and _bin == _s.binary and (w.args or []) in (_s.commands or [])
 }
 
 # The admin_jwks Secrets the control plane delivers: one per cluster

@@ -75,6 +75,11 @@ var Reserved = map[string]string{
 	// is not a static export; this is how it knows. A caller-supplied value
 	// would let a server build through the refusal.
 	"frontend_outputs": "each frontend's production build shape — read from each frontend's next.config",
+	// The render gives the internal admin listener only to the workloads
+	// whose process serves an admin action (kclrender.withAdminServeDArg);
+	// a caller-supplied value would open the port where nothing serves it,
+	// or close it where the release shape says an action is served.
+	"forge_admin_serves": "which processes serve the project's admin actions — read from gen/forge_admin_actions and gen/forge_service_catalog.json",
 	// An immutable release render binds both from the release snapshot
 	// (kclrender.WithSnapshot / SnapshotDArgs). A caller-supplied pin map
 	// would deploy images the release never recorded.

@@ -881,6 +881,16 @@ func sizeForClaimable(group *deploytarget.ServiceGroup) {
 func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 	keep := int32(v1alpha1.DefaultKeepReleases)
 	spec := &v1alpha1.StaticSiteSpec{BasePath: f.BasePath, AssetDir: f.AssetDir, KeepReleases: &keep}
+	// A declared asset retention depth (OnHosted.keep_asset_releases), sent
+	// only when declared so every other site publishes the spec it did
+	// before the field; a control plane that does not honour it is refused
+	// (release.CapabilityHonorsKeepAssetReleases). The carried assets live in
+	// the archived releases, so the env retains at least that many.
+	if h := f.Runtime.Hosted; h != nil && h.KeepAssetReleases != nil {
+		assets := int32(*h.KeepAssetReleases)
+		spec.KeepAssetReleases = &assets
+		keep = max(keep, assets)
+	}
 	if len(f.RuntimeConfigSpec) > 0 {
 		spec.RuntimeConfig = f.RuntimeConfigSpec
 	}

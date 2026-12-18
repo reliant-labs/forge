@@ -101,7 +101,8 @@ cd "$dir"
 # gate is in here.
 rm -f .git/index.lock .git/HEAD.lock
 if [[ -n "$origin" ]]; then
-  # The caller's origin, never fetched from: gh (apigate -pr) reads it.
+  # The caller's origin, never fetched from: a step that reads the remote
+  # (gh) finds the same repository the caller's checkout names.
   if git remote get-url origin >/dev/null 2>&1; then
     git remote set-url origin "$origin"
   else

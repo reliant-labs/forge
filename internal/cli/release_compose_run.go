@@ -355,7 +355,8 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 	if err != nil {
 		return err
 	}
-	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest}}
+	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest},
+		ComponentVersions: opts.componentVersions.versions()}
 	if len(models) > 0 {
 		rel.Artifacts = models
 	}

@@ -42,6 +42,11 @@ type GraphGenInput struct {
 	// Roots, when set, receives the roots as processes — the reach the
 	// deploy config (config_gen.k's ROOTS) projects.
 	Roots *[]GraphRoot
+	// UntypedImports, when set, receives what GenerateGraph warns of when
+	// a package it loaded could not import a module from outside the
+	// project ("<pkg> could not import <module>"), so a caller that can
+	// bring go.mod up to date can compose again.
+	UntypedImports *[]string
 	// Mixed generates only the adopted roots of a legacy project
 	// (CompositionMixed): their constructors in MixedComposeFile, a graph of
 	// exactly what they reach, and nothing the legacy composition owns
@@ -188,6 +193,12 @@ func GenerateGraph(in GraphGenInput) error {
 	m, err := assembleGraph(in)
 	if err != nil {
 		return err
+	}
+	if in.UntypedImports != nil {
+		*in.UntypedImports = slices.Clone(m.u.untypedImports)
+	}
+	for _, w := range m.u.untypedImports {
+		fmt.Fprintf(in.warnings(), "  ⚠️  %s, so the composition graph matched the nodes built from it by name, not type; if the module is meant to be there, run `go mod tidy` and `forge generate` again\n", w)
 	}
 	for _, w := range staleGraphMethods(m.compose, m.byName) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
@@ -375,6 +386,16 @@ func assembleGraph(in GraphGenInput) (*graphModel, error) {
 		return nil, fmt.Errorf("the composition graph cannot be typed, because a Go module it imports could not be downloaded (%v, after %d attempts). "+
 			"Without types forge cannot tell what each root reaches, and the graph it would write is wrong, not degraded — a server root that reaches no listener and no database — so nothing in internal/app was written. "+
 			"Fix: check the network or GOPROXY (`go mod download` shows the failure on its own), then run `forge generate` again", m.u.fetchErr, graphLoadAttempts)
+	}
+	if m.u.exportErr != nil {
+		return nil, fmt.Errorf("the composition graph cannot be typed, because the export data of a package it imports could not be read (%v, after %d attempts). "+
+			"Without that package's types forge cannot tell what the nodes built from it are or which lifecycle methods they have, and the graph it would write is wrong, not degraded — a worker that no longer runs a relay — so nothing in internal/app was written. "+
+			"Fix: the build cache lost or garbled the file (a cache trim or `go clean -cache` while generate ran, or a full disk); run `forge generate` again, and if it persists, `go clean -cache` first", m.u.exportErr, graphLoadAttempts)
+	}
+	if m.u.loadErr != nil {
+		return nil, fmt.Errorf("the composition graph cannot be typed, because go could not load internal/app and the component packages (%v). "+
+			"Without types forge cannot tell what each node is, which lifecycle methods it has or what each root reaches, and the graph it would write is wrong, not degraded — a server root that reaches no listener and no database — so nothing in internal/app was written. "+
+			"Fix: %s", m.u.loadErr, m.u.loadErr.Fix())
 	}
 	m.u.typeNodes(m.nodes)
 	if err := m.checkOptionalNilable(); err != nil {

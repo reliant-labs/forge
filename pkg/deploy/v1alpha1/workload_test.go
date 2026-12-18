@@ -532,19 +532,25 @@ func TestWorkloadPodLevelProfiles(t *testing.T) {
 
 	err := podSpec().Validate(ProfileRestricted)
 	for field, reason := range map[string]string{
-		"volumes":        "use storageGiB for a persistent disk",
-		"serviceAccount": "borrow its identity",
-		"nodeSelector":   "hosted placement",
-		"tolerations":    "hosted placement",
-		"podAnnotations": "platform integrations",
+		"volumes[key].source.secret": "use managedSecret in env",
+		"serviceAccount":             "borrow its identity",
+		"nodeSelector":               "hosted placement",
+		"tolerations":                "hosted placement",
+		"podAnnotations":             "platform integrations",
 	} {
 		mustFail(t, err, field+": not allowed under the restricted profile: ")
 		mustFail(t, err, reason)
-		if FieldProfiles[field] != ProfileFull {
-			t.Errorf("FieldProfiles[%q] = %s, want full", field, FieldProfiles[field])
+		key := strings.ReplaceAll(field, "[key]", "")
+		if FieldProfiles[key] != ProfileFull {
+			t.Errorf("FieldProfiles[%q] = %s, want full", key, FieldProfiles[key])
 		}
 	}
-	for _, field := range []string{"ports.appProtocol", "ports.domains", "sidecars"} {
+	// A hosted workload's own scratch space: an emptyDir, size-limited.
+	mustFail(t, err, "volumes[scratch]: an emptyDir needs sizeLimitBytes")
+	scratch := svc()
+	scratch.Volumes = []Volume{{Name: "data", MountPath: "/var/opt/memos", Source: VolumeSource{EmptyDir: &EmptyDirVolumeSource{SizeLimitBytes: 256 << 20}}}}
+	mustPass(t, scratch, ProfileRestricted)
+	for _, field := range []string{"ports.appProtocol", "ports.domains", "sidecars", "volumes", "volumes.source.emptyDir"} {
 		if FieldProfiles[field] != ProfileRestricted {
 			t.Errorf("FieldProfiles[%q] = %s, want restricted", field, FieldProfiles[field])
 		}

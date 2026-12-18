@@ -85,8 +85,9 @@ type Policy struct {
 	// safety floor and the live-build lease, down to gocache.PressureFloor,
 	// oldest first, until the free space is back a quarter above the line
 	// (or the cache at its low-water mark). A build that loses an entry then
-	// fails, so this line is for a disk nearly full. Zero means twice
-	// host_reserve_gib, so the trim acts while builds are still admitted.
+	// fails, so this line is for a disk nearly full. Zero means
+	// host_reserve_gib, the free space under which a heavy build is no longer
+	// admitted: above it the soft line trims, never past a running build.
 	GoCachePressureFreeGiB uint64 `json:"go_cache_pressure_free_gib,omitempty"`
 	// GoCacheSoftPressureFreePercent is the soft disk-pressure line, as a
 	// share of the volume the cache lives on (never under the hard line):

@@ -29,7 +29,8 @@ import (
 // Rejections reach the wire exactly as the v1 interceptor's do: the same
 // code and the same message ("missing Authorization header (…)", "invalid
 // authorization format", "invalid token: <err>", "identity enrichment
-// failed: <err>"), built as v2 *connect.Error values, because a v2 transport
+// failed: <err>", or a validator's failure to check the credential as a
+// retryable code), built as v2 *connect.Error values, because a v2 transport
 // sends any other error as a bare CodeUnknown. An Enrich or MapError hook
 // may return a *connect.Error of either major; it is passed through with
 // its code, message and details, and its error metadata — the
@@ -86,7 +87,7 @@ func (p Policy) ClaimsReader() func(context.Context) (*Claims, bool) {
 // foreign to a v2 transport, which would send it as a bare CodeUnknown
 // unless an interceptor such as svcerr's v2 one re-creates it.)
 func GetUserV2(ctx context.Context) (*Claims, error) {
-	claims, ok := ClaimsFromContext(ctx)
+	claims, ok := userOf(ctx)
 	if !ok {
 		return nil, connectv2.NewError(connectv2.CodeUnauthenticated, "no authenticated user")
 	}

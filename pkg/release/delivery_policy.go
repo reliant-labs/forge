@@ -85,6 +85,24 @@ type ShapeDeliveryPolicy struct {
 	// control plane that advertises [CapabilityEnforcesLicenseGate] at its
 	// own; it is the bundle feature [BundleFeatureLicenseGate].
 	LicenseGate *ShapeLicenseGate `json:"license_gate,omitempty"`
+	// Freeze is forge.Freeze: when promotions into this env are refused
+	// (delivery_controls.go). Nil is no freeze, and how a policy that
+	// declares none (or only its defaults) encodes. A control plane judges
+	// it once it advertises [CapabilityEnforcesDeployFreeze]; it is the
+	// bundle feature [BundleFeatureDeployFreeze].
+	Freeze *ShapeFreeze `json:"freeze,omitempty"`
+	// ErrorBudget is forge.ErrorBudget: what a spent or fast-burning error
+	// budget of the env's SLOs does to promotions into it (slo.go). Nil is
+	// no control. A control plane judges it once it advertises
+	// [CapabilityEnforcesErrorBudget]; it is the bundle feature
+	// [BundleFeatureErrorBudget].
+	ErrorBudget *ShapeErrorBudget `json:"error_budget,omitempty"`
+	// Dora is forge.DoraPolicy: what counts as a failed change in this env's
+	// delivery figures (dora_policy.go). It blocks nothing. Nil is
+	// [DefaultDoraPolicy], and how a policy that declares none (or only its
+	// defaults) encodes; read it with [ShapeDeliveryPolicy.DoraResolved]. It
+	// is the bundle feature [BundleFeatureDoraPolicy].
+	Dora *ShapeDoraPolicy `json:"dora,omitempty"`
 }
 
 // ShapeRequiredGates is the required-gates control: a promotion to this env is
@@ -130,6 +148,17 @@ type ShapeApprovalHook struct {
 type ShapeHealthGate struct {
 	Mode  DeliveryMode `json:"mode"`
 	After []string     `json:"after"`
+	// MinSoak is forge.HealthGate.min_soak: how long R must have been live
+	// in every env of After (from its promotion there being applied), a Go
+	// duration. Empty is no soak beyond the verdict window.
+	MinSoak string `json:"min_soak,omitempty"`
+	// Require is what "proved" means in each env of After:
+	// [HealthGateRequireHealthy] (a PASS verdict; empty, its canonical
+	// spelling) or [HealthGateRequireRan] (applied and not judged FAIL).
+	// MinSoak and Require are the bundle feature
+	// [BundleFeaturePromotionSoak]; both are absent when at their default,
+	// so a gate that declares neither encodes as it did before them.
+	Require string `json:"require,omitempty"`
 }
 
 // ShapeControl is a control with no parameters beyond its mode.
@@ -333,10 +362,28 @@ type ShapeBundleKinds struct {
 // approve a promotion, the requester included. 1 is one-person approval.
 // Approvers are the org members who may approve; more than one required needs
 // at least that many.
+//
+// The rules after Approvers are the bundle feature [BundleFeatureApprovalRules],
+// each absent at its default, so a policy that declares none encodes and
+// hashes as it did before them.
 type ShapeApprovals struct {
 	Mode      DeliveryMode `json:"mode"`
 	Required  int          `json:"required"`
 	Approvers []string     `json:"approvers"`
+	// ApproverRoles are org roles ([ApprovalRoleOwner], [ApprovalRoleAdmin])
+	// whose members may approve, beside Approvers.
+	ApproverRoles []string `json:"approver_roles,omitempty"`
+	// RequesterCounts is forge.Approvals.requester_counts. Nil is its
+	// default, true: the requester's own authorization is one of the
+	// Required. False is the four-eyes rule. Read it with
+	// [ShapeApprovals.RequesterCountsToward].
+	RequesterCounts *bool `json:"requester_counts,omitempty"`
+	// Expires is how long a pending request and its approvals stay open, a
+	// Go duration. Empty is [DefaultApprovalExpiry].
+	Expires string `json:"expires,omitempty"`
+	// ExemptRollback lets a promotion to a release this env already ran with
+	// a PASS verdict ship without the quorum.
+	ExemptRollback bool `json:"exempt_rollback,omitempty"`
 }
 
 // DefaultDeliveryPolicy is every control at its default for an env that
@@ -409,7 +456,7 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 	out.TrustedBuilder.Builders = sortedNonNil(p.TrustedBuilder.Builders)
 	out.BundleKinds.Allow = sortedNonNil(p.BundleKinds.Allow)
 	out.BundleKinds.Deny = sortedNonNil(p.BundleKinds.Deny)
-	out.Approvals.Approvers = sortedNonNil(p.Approvals.Approvers)
+	out.Approvals = p.Approvals.canonical()
 	// An exemption with no scope is canonically an entry of Exemptions,
 	// whichever list a producer put it in; each scope list is sorted.
 	ex := append([]ShapeVulnExempt{}, p.VulnGate.Exemptions...)
@@ -426,13 +473,26 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 	sort.Slice(scoped, func(i, j int) bool { return scoped[i].Identity() < scoped[j].Identity() })
 	out.VulnGate.Exemptions, out.VulnGate.ScopedExemptions = ex, scoped
 	// The default gate (enforce, naming nothing) is the absence of one, so a
-	// policy that spells it out hashes as one that does not.
+	// policy that spells it out hashes as one that does not. A gate that
+	// asks a soak or "ran" of no env is kept, for validate to refuse.
 	if p.HealthGate != nil {
-		g := ShapeHealthGate{Mode: p.HealthGate.Mode, After: sortedNonNil(p.HealthGate.After)}
+		g := ShapeHealthGate{Mode: p.HealthGate.Mode, After: sortedNonNil(p.HealthGate.After), MinSoak: p.HealthGate.MinSoak, Require: p.HealthGate.Require}
+		if g.Require == HealthGateRequireHealthy {
+			g.Require = ""
+		}
 		out.HealthGate = &g
-		if g.Mode == DeliveryEnforce && len(g.After) == 0 {
+		if g.Mode == DeliveryEnforce && len(g.After) == 0 && g.MinSoak == "" && g.Require == "" {
 			out.HealthGate = nil
 		}
+	}
+	if p.Freeze != nil {
+		out.Freeze = p.Freeze.canonical()
+	}
+	if p.ErrorBudget != nil {
+		out.ErrorBudget = p.ErrorBudget.canonical()
+	}
+	if p.Dora != nil {
+		out.Dora = p.Dora.canonical()
 	}
 	// Likewise the default requirement (enforce, naming nothing).
 	if p.RequiredGates != nil {
@@ -659,30 +719,8 @@ func (p ShapeDeliveryPolicy) validate() error {
 		}
 	}
 
-	a := p.Approvals
-	if a.Required < 1 || a.Required > 5 {
-		return bad("approvals required %d is out of range (1 to 5)", a.Required)
-	}
-	if a.Required > 1 {
-		if a.Mode == DeliveryOff {
-			return bad("approvals requires %d people but is off: off asks nobody", a.Required)
-		}
-		if len(a.Approvers) == 0 {
-			return bad("approvals requires %d people but declares no approvers", a.Required)
-		}
-		if len(a.Approvers) < a.Required {
-			return bad("approvals requires %d people but declares only %d approver(s)", a.Required, len(a.Approvers))
-		}
-	}
-	people := map[string]bool{}
-	for _, who := range a.Approvers {
-		if strings.TrimSpace(who) == "" || strings.ContainsAny(who, " \t\n") {
-			return bad("approvals names an approver %q (expected a non-empty identifier with no spaces)", who)
-		}
-		if people[who] {
-			return bad("approvals names %q twice", who)
-		}
-		people[who] = true
+	if err := p.Approvals.validateQuorum(); err != nil {
+		return bad("%v", err)
 	}
 
 	if g := p.HealthGate; g != nil {
@@ -720,6 +758,48 @@ func (p ShapeDeliveryPolicy) validate() error {
 		if err := h.validate(); err != nil {
 			return bad("approval_hook: %v", err)
 		}
+	}
+	if err := p.validateDeliveryControls(); err != nil {
+		return bad("%v", err)
+	}
+	if p.Dora != nil {
+		if err := p.Dora.validate(); err != nil {
+			return bad("%v", err)
+		}
+	}
+	return nil
+}
+
+// validateQuorum holds an approvals rule's head count to forge.Approvals'
+// checks: required in range, enough people named to reach it, and each
+// approver an identifier named once. Shared by the delivery policy and
+// admin actions (forge.AdminActions.approvals), which reuse the rule.
+func (a ShapeApprovals) validateQuorum() error {
+	if a.Required < 1 || a.Required > 5 {
+		return fmt.Errorf("approvals required %d is out of range (1 to 5)", a.Required)
+	}
+	if a.Required > 1 {
+		if a.Mode == DeliveryOff {
+			return fmt.Errorf("approvals requires %d people but is off: off asks nobody", a.Required)
+		}
+		// Roles name who may approve without naming each person, so they
+		// satisfy "who" on their own.
+		if len(a.Approvers) == 0 && len(a.ApproverRoles) == 0 {
+			return fmt.Errorf("approvals requires %d people but declares no approvers or approver_roles", a.Required)
+		}
+		if len(a.ApproverRoles) == 0 && len(a.Approvers) < a.Required {
+			return fmt.Errorf("approvals requires %d people but declares only %d approver(s)", a.Required, len(a.Approvers))
+		}
+	}
+	people := map[string]bool{}
+	for _, who := range a.Approvers {
+		if strings.TrimSpace(who) == "" || strings.ContainsAny(who, " \t\n") {
+			return fmt.Errorf("approvals names an approver %q (expected a non-empty identifier with no spaces)", who)
+		}
+		if people[who] {
+			return fmt.Errorf("approvals names %q twice", who)
+		}
+		people[who] = true
 	}
 	return nil
 }

@@ -703,6 +703,7 @@ func annotationDescriptors() map[string]protoreflect.MessageDescriptor {
 		"binary_config":   (&forgev1.BinaryConfigOptions{}).ProtoReflect().Descriptor(),
 		"frontend_config": (&forgev1.FrontendConfigOptions{}).ProtoReflect().Descriptor(),
 		"filter":          (&forgev1.ListFilterOptions{}).ProtoReflect().Descriptor(),
+		"admin_field":     (&forgev1.AdminFieldOptions{}).ProtoReflect().Descriptor(),
 	}
 }
 
@@ -982,7 +983,7 @@ func scanAnnotationRegion(region string, descs map[string]protoreflect.MessageDe
 		if !ok {
 			out = append(out, annViolation{
 				claim:  "(forge.v1." + ext + ")",
-				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter)",
+				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter, admin_field)",
 			})
 			continue
 		}
@@ -996,7 +997,7 @@ func scanAnnotationRegion(region string, descs map[string]protoreflect.MessageDe
 		if !ok {
 			out = append(out, annViolation{
 				claim:  "(forge.v1." + ext + ")",
-				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter)",
+				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter, admin_field)",
 			})
 			continue
 		}
@@ -1454,7 +1455,7 @@ func scaffoldedMiddlewareIdents(t *testing.T) map[string]bool {
 	fset := token.NewFileSet()
 	for name, data := range map[string]any{
 		"middleware.go.tmpl":            struct{ Name string }{Name: "demo"},
-		"middleware-procedures.go.tmpl": struct{ Imports, Open, Deadlines []struct{} }{},
+		"middleware-procedures.go.tmpl": struct{ Imports, Open, Deadlines, Admin, AdminOnly []struct{} }{},
 	} {
 		src, err := templates.ProjectTemplates().Render(name, data)
 		if err != nil {

@@ -1,4 +1,4 @@
-// Package seeddata materializes deterministic, FK-coherent demo data
+// Package seedplan materializes deterministic, FK-coherent demo data
 // directly into a development database — at RUNTIME, never as a persisted
 // seed file in the user's project.
 //

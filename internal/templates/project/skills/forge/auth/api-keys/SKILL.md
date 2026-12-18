@@ -30,7 +30,8 @@ On an rpc without `auth_required: false`:
 | nothing | `401`: missing credential |
 | `fk_…` while `APIKeyValidator` returns `nil` | `401 API keys are not enabled on this server` |
 | `fk_` too short to carry a lookup prefix | `401 malformed API key`. Your validator, and your store, are never called. |
-| a key your validator rejects, or a store error | `401 invalid API key`. Your error never reaches the caller; it is logged server-side as the failure's `cause`. |
+| a key your validator rejects (no such key, revoked, expired, mismatch) | `401 invalid API key`. Your error never reaches the caller; it is logged server-side as the failure's `cause`. |
+| a key your validator could not check: a context deadline or cancellation (a query timeout included), a network or `database/sql` connection error, or an error wrapping `auth.ErrAPIKeyUnavailable` | `503 the API key could not be checked; try again` (Connect `unavailable`, or `deadline_exceeded` / `canceled` when the request's own context ended). The key may be valid, so a client retries rather than discarding it. Your error is logged as the `cause`. |
 | your validator returns `(nil, nil)` | `401`. No principal is a failure. |
 | a bad Bearer token beside a good key | `401`. The Bearer token is the credential. |
 
@@ -75,7 +76,7 @@ On an rpc without `auth_required: false`:
    }
    ```
 
-   Return errors freely. The caller only reads `invalid API key`, and your error, including a store failure's text, reaches the log as the cause. `enrichClaims` in `internal/middleware/middleware.go` (or your `ClaimsEnricher`) still runs after this, as it does for a JWT.
+   Return errors freely. The caller reads `invalid API key` for a rejection and `the API key could not be checked; try again` for a failure to check, and your error, including a store failure's text, reaches the log as the cause. A failure to check is recognised from the error itself: a context deadline or cancellation, a network error, `driver.ErrBadConn` or `sql.ErrConnDone`. Every other error is a rejection, so `sql.ErrNoRows` stays `invalid API key`. A transient failure it cannot recognise (a pool-exhausted error, a cache that is warming up) is yours to mark: `return nil, fmt.Errorf("%w: %w", auth.ErrAPIKeyUnavailable, err)`. Wrapping `auth.ErrInvalidAPIKey` marks a rejection, and wins over anything else in the chain. `enrichClaims` in `internal/middleware/middleware.go` (or your `ClaimsEnricher`) still runs after this, as it does for a JWT.
 
    **You don't mark the claims as a key's; forge does.** The Authenticator stamps every claims set your validator returns with `Claims.Credential = auth.APIKeyCredential(<lookup prefix>)`, and every token's with `auth.TokenCredential()`. The marker is unforgeable by a token. Its fields are unexported and the field is `json:"-"`, so no JWT payload, and no `UserResolver` that decodes one, can set it. The token path overwrites whatever its validator returned, and the auth interceptor restores it after Enrich. Never mark a key in `Claims.Raw`: `Raw` also holds a token's decoded claims, so anyone who can get a token issued with that claim can forge it.
 

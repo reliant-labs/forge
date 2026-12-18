@@ -1,6 +1,12 @@
 ---
 name: deploy/domains
 description: Serving your own hostname — the `forge domain` commands for hosted sites and ports, why a hosted domain is a control-plane resource rather than spec, `Port.domains` on a cluster you operate, reading a bound domain's state, and restricting a port to source addresses with `allowedSourceCIDRs`.
+keywords:
+  - custom domain
+  - dns
+  - https certificate
+  - tls certificate
+  - ssl certificate
 ---
 
 # Custom domains

@@ -201,6 +201,19 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		})
 		taken[r.Alert] = true
 	}
+	// The SLOs' burn-rate alerts are rules the env's SLOs declare: a rule of
+	// the env's own may not take one's name.
+	burns, err := sloBurnAlerts(envName, e)
+	if err != nil {
+		return nil, nil, fmt.Errorf("slos: %w", err)
+	}
+	for _, b := range burns {
+		if taken[b.Alert] {
+			return nil, nil, fmt.Errorf("observability.alerts: rule %q reuses the name of the burn-rate alert of slo %q; rename the rule", b.Alert, b.Labels[obsdash.SloLabel])
+		}
+		out = append(out, b)
+		taken[b.Alert] = true
+	}
 	for _, name := range obsdash.AlertDefaultAlertNames() {
 		if taken[name] {
 			return nil, nil, fmt.Errorf("observability.alerts: rule %q reuses the name of a generated default; rename it, or tune the default with Alerts.defaults", name)

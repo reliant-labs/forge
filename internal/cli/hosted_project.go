@@ -116,6 +116,28 @@ func bindHostedProject(ctx context.Context, env string, decl *cloud.Declaration,
 	return bindHostedProjectLocked(ctx, env, decl, org)
 }
 
+// reliantForgeOrgEnv names the org Reliant's credential helper mints its
+// token in (reliant's `auth forge-credential`); see code_source.go.
+const reliantForgeOrgEnv = "RELIANT_FORGE_ORG"
+
+// delegatedOrgError is --org refused for a credential that already acts in
+// one org. It says how to get a credential for the other org instead: from a
+// credential helper that can mint one there (Reliant's reads
+// RELIANT_FORGE_ORG), or a token minted in that org.
+func delegatedOrgError(cred cloud.Credential) error {
+	from := string(cred.Source)
+	if cred.From != "" {
+		from += " " + cred.From
+	}
+	fix := "on Reliant Cloud, select that organization in the web app's Settings → API tokens and mint a token there, then store it in the env's declared token variable (FORGE_CONTROL_PLANE_TOKEN by default), without an overriding --token; " +
+		"only on control planes that support CLI token administration, use an authorized human session with `forge cloud token create --env <env> --org <org> --name sandbox --scopes deploy:read,deploy:write`; see `forge skill load deploy/hosting/throwaway`"
+	if cred.Source == cloud.SourceHelper {
+		fix = "ask the credential helper for that organization instead: under Reliant, " +
+			reliantForgeOrgEnv + "=<org id> forge env deploy <env>"
+	}
+	return fmt.Errorf("--org cannot retarget a delegated capability: this credential (%s) already acts in one organization; to deploy into another, %s", from, fix)
+}
+
 func bindHostedProjectLocked(ctx context.Context, env string, decl *cloud.Declaration, org string) (cloud.Endpoint, error) {
 	ep, err := projectEndpoint(env, decl)
 	if err != nil {
@@ -127,7 +149,7 @@ func bindHostedProjectLocked(ctx context.Context, env string, decl *cloud.Declar
 	}
 	if cred.Kind != "human" {
 		if org != "" {
-			return ep, fmt.Errorf("--org cannot retarget a delegated capability")
+			return ep, delegatedOrgError(cred)
 		}
 		// A delegated capability is already scoped server-side to its org
 		// and keeps the GetTenant contract: there is no project to bind,

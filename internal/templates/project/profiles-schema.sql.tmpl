@@ -15,7 +15,7 @@
 --                       service, env, version) for profile-guided builds. 30d TTL.
 --
 -- The raw table's columns and types must match the exporter's INSERT (contrib
--- v0.162.0, exporter/clickhouseexporter profiles_table.sql); only the TTL
+-- v0.167.0, exporter/clickhouseexporter profiles_table.sql); only the TTL
 -- differs. The text indexes need ClickHouse >= 26.2.
 
 CREATE TABLE IF NOT EXISTS default.otel_profiles

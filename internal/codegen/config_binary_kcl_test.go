@@ -3,12 +3,11 @@ package codegen
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -79,15 +78,12 @@ func TestPerBinaryKCL_SecretIsScopedToItsBinary(t *testing.T) {
 	}
 }
 
-// The hermetic end-to-end proof: evaluate the generated module with the real
-// kcl binary and assert on the projected env maps. This is what a workload's
+// The hermetic end-to-end proof: evaluate the generated module through
+// forge's KCL runtime and assert on the projected env maps. This is what a workload's
 // Deployment env is built from, so it is the honest statement of "each
 // binary carries only its own env vars".
 func TestPerBinaryKCL_EndToEndDisjointEnvMaps(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping per-binary env-map e2e proof")
-	}
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -102,12 +98,8 @@ func TestPerBinaryKCL_EndToEndDisjointEnvMaps(t *testing.T) {
 
 	write("kcl.mod", "[package]\nname = \"perbin_proof\"\n")
 	write(ConfigSchemaModule+".k", perBinaryKCL(t))
-	// A minimal local `forge` module supplying just SecretRef. The real
-	// forge module is deliberately NOT used here: this test is about the
-	// CONFIG projection, and the deploy vocabulary around it is being
-	// reshaped separately.
-	write("forge/kcl.mod", "[package]\nname = \"forge\"\n")
-	write("forge/core.k", "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n")
+	// `import forge` (SecretRef) is the module this binary embeds, which
+	// kclrender supplies: the one every real render of the projection uses.
 
 	write("main.k", `import `+ConfigSchemaModule+` as config_gen
 
@@ -146,11 +138,7 @@ assert_shared_admin = str(_admin_env["LOG_LEVEL"]) == "debug"
 assert_shared_gateway = str(_gateway_env["LOG_LEVEL"]) == "info"
 `)
 
-	// kcltest.Run, not exec+CombinedOutput: under a parallel `go test ./...`
-	// kcl prints "waiting for package-cache lock..." on stdout ahead of the
-	// JSON, which made this assertion fail with `invalid character 'w'`
-	// against a render that was actually correct. See internal/kcltest.
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s", err, out)
 	}
@@ -182,10 +170,7 @@ assert_shared_gateway = str(_gateway_env["LOG_LEVEL"]) == "info"
 // not a silently ignored line — the schema split is enforced by the type
 // system, not by convention.
 func TestPerBinaryKCL_CrossBinaryFieldIsATypeError(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping cross-binary type-error proof")
-	}
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -199,18 +184,14 @@ func TestPerBinaryKCL_CrossBinaryFieldIsATypeError(t *testing.T) {
 	}
 	write("kcl.mod", "[package]\nname = \"perbin_typeerr\"\n")
 	write(ConfigSchemaModule+".k", perBinaryKCL(t))
-	write("forge/kcl.mod", "[package]\nname = \"forge\"\n")
-	write("forge/core.k", "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n")
 	write("main.k", "import "+ConfigSchemaModule+" as config_gen\n\nbad = config_gen.GatewayConfig {admin_api_key = \"leak\"}\n")
 
-	cmd := exec.CommandContext(t.Context(), "kcl", "run", ".", "--format", "json")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := kclrender.Run(dir, dir, nil)
 	if err == nil {
 		t.Fatalf("expected a KCL type error authoring admin's field on GatewayConfig, got success:\n%s", out)
 	}
-	if !strings.Contains(string(out), "admin_api_key") {
-		t.Errorf("error should name the offending field:\n%s", out)
+	if !strings.Contains(err.Error(), "admin_api_key") {
+		t.Errorf("error should name the offending field:\n%v", err)
 	}
 }
 
@@ -285,16 +266,13 @@ func TestPerBinaryKCL_CommandScopedConfigsGetAProcessSelector(t *testing.T) {
 	}
 }
 
-// The deploy half of command scoping, evaluated with the real kcl binary:
+// The deploy half of command scoping, evaluated through forge's KCL runtime:
 // which workload gets which env is decided by the workload's own argv, in
 // every shape control-plane writes one, and a credential reaches only the
 // process whose config declares it.
 func TestPerBinaryKCL_ProcessSelectorRoutesEnvByArgv(t *testing.T) {
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping process-selector proof")
-	}
 	if testing.Short() {
-		t.Skip("-short: evaluates the generated module with the kcl binary; runs in task test")
+		t.Skip("-short: evaluates the generated module through the KCL runtime; runs in task test")
 	}
 
 	dir := t.TempDir()
@@ -309,8 +287,6 @@ func TestPerBinaryKCL_ProcessSelectorRoutesEnvByArgv(t *testing.T) {
 	}
 	write("kcl.mod", "[package]\nname = \"process_proof\"\n")
 	write(ConfigSchemaModule+".k", commandScopedKCL(t))
-	write("forge/kcl.mod", "[package]\nname = \"forge\"\n")
-	write("forge/core.k", "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n")
 	write("main.k", `import `+ConfigSchemaModule+` as config_gen
 
 _p = config_gen.ReliantProcess {
@@ -353,7 +329,7 @@ assert_monolith = _monolith["RELIANT_ROLES"] == "api,worker" and "GRPC_PORT" not
 # A subcommand with no config of its own gets the root config alone.
 assert_daemon_root_only = _daemon["RELIANT_LOG_LEVEL"] == "debug" and "GRPC_PORT" not in _daemon and "RELIANT_ROLES" not in _daemon
 `)
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s", err, out)
 	}
@@ -381,11 +357,8 @@ assert_daemon_root_only = _daemon["RELIANT_LOG_LEVEL"] == "debug" and "GRPC_PORT
 // not a refusal: it projects as `<Config> {}`. The refusal of an unset config
 // with a required field is TestPerBinaryKCL_UnsetOptionalConfigRendersAsItsDefault's.)
 func TestPerBinaryKCL_ProcessSelectorRefusals(t *testing.T) {
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping process-selector refusals")
-	}
 	if testing.Short() {
-		t.Skip("-short: evaluates the generated module with the kcl binary; runs in task test")
+		t.Skip("-short: evaluates the generated module through the KCL runtime; runs in task test")
 	}
 	cases := []struct {
 		name, main, want string
@@ -402,8 +375,6 @@ func TestPerBinaryKCL_ProcessSelectorRefusals(t *testing.T) {
 			for name, body := range map[string]string{
 				"kcl.mod":                 "[package]\nname = \"process_refusal\"\n",
 				ConfigSchemaModule + ".k": commandScopedKCL(t),
-				"forge/kcl.mod":           "[package]\nname = \"forge\"\n",
-				"forge/core.k":            "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n",
 				"main.k":                  "import " + ConfigSchemaModule + " as config_gen\n\n" + c.main + "\n",
 			} {
 				p := filepath.Join(dir, name)
@@ -414,14 +385,12 @@ func TestPerBinaryKCL_ProcessSelectorRefusals(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.CommandContext(t.Context(), "kcl", "run", ".", "--format", "json")
-			cmd.Dir = dir
-			out, err := cmd.CombinedOutput()
+			out, err := kclrender.Run(dir, dir, nil)
 			if err == nil {
 				t.Fatalf("want a KCL assertion failure, got success:\n%s", out)
 			}
-			if !strings.Contains(string(out), c.want) {
-				t.Errorf("failure should contain %q:\n%s", c.want, out)
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("failure should contain %q:\n%v", c.want, err)
 			}
 		})
 	}

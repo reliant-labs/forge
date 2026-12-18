@@ -706,6 +706,7 @@ _Enforced · Reliant Cloud_
 - source [`kcl/tiers/tiers_gen.k`](../kcl/tiers/tiers_gen.k)
 - command `forge db backups`
 - command `forge db restore`
+- skill `db/backups` (`forge skill load db/backups`)
 
 <a id="schema-behavior-from-columns"></a>
 
@@ -954,6 +955,9 @@ _Recorded · Forge, on any infrastructure_
 - source [`internal/templates/ci/github/ci.yml.tmpl`](../internal/templates/ci/github/ci.yml.tmpl)
 - skill `testing` (`forge skill load testing`)
 - skill `ci` (`forge skill load ci`)
+- skill `testing/code-coverage` (`forge skill load testing/code-coverage`)
+- skill `testing/flakes` (`forge skill load testing/flakes`)
+- skill `ci/test-report` (`forge skill load ci/test-report`)
 
 <a id="slow-test-enforcement"></a>
 
@@ -1939,6 +1943,10 @@ _Enforced · Forge, on any infrastructure_
 | `forgeconv-mcp-described`            | An MCP tool rpc with no comment, a terse one or one that restates its name, or uncommented request fields, leaves a model choosing and filling the tool from names alone                                                                  | `--conventions`     |
 | `forgeconv-mcp-mutating`             | An rpc opted in to MCP that mutates without `mcp_mutating: true` is silently not served; `mcp_mutating` on a read declares nothing                                                                                                        | `--conventions`     |
 | `forgeconv-mcp-shape`                | `mcp` on a streaming rpc, two rpcs projecting to one tool name, or more than 40 tools on one listener                                                                                                                                     | `--conventions`     |
+| `forgeconv-admin-described`          | An admin action rpc, or a field of its request, with no comment, leaves an operator running a change to a live env from names alone                                                                                                       | `--conventions`     |
+| `forgeconv-admin-roles`              | An admin action naming no operator role, or a role no env can declare holders for, that only org owners can ever run                                                                                                                      | `--conventions`     |
+| `forgeconv-admin-shape`              | An admin action on a streaming rpc, a form field prefilled from no row or hidden beyond reach, an optional reason on a mutation, or a dangerous action runnable in bulk                                                                   | `--conventions`     |
+| `forgeconv-admin-subject`            | An admin action offered on rows of a table no migration creates, or prefilled from a column that table lacks                                                                                                                              | `--conventions`     |
 | `forge-proto-markers`                | A misspelled `// forge:` marker in a `.proto` comment is inert and warns nowhere                                                                                                                                                          | `--proto-markers`   |
 | `forge-proto-options`                | A `(forge.v1.*)` annotation naming a field this binary does not define compiles under buf and is read by nothing                                                                                                                          | `--proto-options`   |
 | `forge-proto-format`                 | A `.proto` that `buf format` would rewrite, which the scaffolded pre-commit hook refuses at commit time after `forge lint` passed                                                                                                         | `--proto-format`    |
@@ -2582,6 +2590,7 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/middleware/webhook.go`](../pkg/middleware/webhook.go)
 - source [`pkg/middleware/redact.go`](../pkg/middleware/redact.go)
 - source [`pkg/middleware/audit.go`](../pkg/middleware/audit.go)
+- skill `api/rate-limit` (`forge skill load api/rate-limit`)
 
 <a id="ssrf-guard"></a>
 

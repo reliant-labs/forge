@@ -1,4 +1,10 @@
 // Copyright (c) 2025 Reliant Labs
+
+// Package components embeds forge's web component library: the React (TSX)
+// layouts, charts, diagrams, deck slides and UI primitives a project's
+// frontend can copy in, with a registry that names, categorises and
+// describes each one. The React Native primitives live in the sibling
+// package native.
 package components
 
 import (

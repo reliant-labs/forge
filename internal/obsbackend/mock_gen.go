@@ -1394,6 +1394,53 @@ func (m *MockDeliveryReader) TelemetryDeliveriesCalls() []MockDeliveryReaderTele
 // Compile-time check.
 var _ DeliveryReader = (*MockDeliveryReader)(nil)
 
+// forge:section MockDoraReader
+// forge:hash=2e68d31ee9ebe759b9639c47b54576cfc023ff25e9b55e505538bec5add491a6
+
+// MockDoraReader is a test mock for the DoraReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockDoraReader.<Method>Func not set" error.
+type MockDoraReader struct {
+	contractkit.Recorder
+	DoraFunc func(context.Context, DoraRequest) (DoraResult, error)
+}
+
+// Dora records the call and delegates to DoraFunc when set.
+func (m *MockDoraReader) Dora(ctx context.Context, req DoraRequest) (DoraResult, error) {
+	m.Recorder.Record("Dora", ctx, req)
+	if m.DoraFunc != nil {
+		return m.DoraFunc(ctx, req)
+	}
+	return DoraResult{}, contractkit.MockNotSet("MockDoraReader", "Dora")
+}
+
+// MockDoraReaderDoraCall is one recorded call of MockDoraReader.Dora, one
+// field per parameter.
+type MockDoraReaderDoraCall struct {
+	Ctx context.Context
+	Req DoraRequest
+}
+
+// DoraCalls returns every recorded Dora call, oldest first, with
+// its arguments typed. It reads the same log as Calls("Dora").
+func (m *MockDoraReader) DoraCalls() []MockDoraReaderDoraCall {
+	var out []MockDoraReaderDoraCall
+	for _, c := range m.Recorder.Calls("Dora") {
+		var r MockDoraReaderDoraCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(DoraRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ DoraReader = (*MockDoraReader)(nil)
+
 // forge:section MockPromotionGateReader
 // forge:hash=a0f939ebe45467863da0dbc6684bcead900c66e7e6822e8f1fcdef2d889589f6
 

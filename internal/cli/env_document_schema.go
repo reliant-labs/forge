@@ -207,7 +207,7 @@ var envRuntimeVariants = map[string]reflect.Type{
 // decodes; nil is a runtime with no block of its own.
 var envFrontendRuntimeVariants = map[string]reflect.Type{
 	FrontendRuntimeHost:      nil,
-	FrontendRuntimeHosted:    nil,
+	FrontendRuntimeHosted:    reflect.TypeOf(HostedFrontendRuntime{}),
 	FrontendRuntimeBuildOnly: nil,
 	FrontendRuntimeBucket:    reflect.TypeOf(BucketRuntime{}),
 	FrontendRuntimeFirebase:  reflect.TypeOf(FirebaseRuntime{}),

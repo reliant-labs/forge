@@ -171,6 +171,7 @@ schema StaticSite:
     domains?: [str]
     edgeLogs?: bool
     entrypoints?: [str]
+    keepAssetReleases?: int
     keepReleases?: int
     liveDigest?: str
     markdownNegotiation?: bool
@@ -185,6 +186,8 @@ schema StaticSite:
         basePath == Undefined or regex.match(basePath, "^/.*$"), "StaticSite.basePath must match ^/.*$"
         bucket == Undefined or len(bucket) <= 222, "StaticSite.bucket must be at most 222 characters"
         domains == Undefined or len(domains) <= 8, "StaticSite.domains allows at most 8 entries"
+        keepAssetReleases == Undefined or keepAssetReleases >= 2, "StaticSite.keepAssetReleases must be at least 2"
+        keepAssetReleases == Undefined or keepAssetReleases <= 16, "StaticSite.keepAssetReleases must be at most 16"
         keepReleases == Undefined or keepReleases >= 0, "StaticSite.keepReleases must be at least 0"
         liveDigest == Undefined or regex.match(liveDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.liveDigest must match ^sha256:[a-f0-9]{64}$"
         previousDigest == Undefined or regex.match(previousDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.previousDigest must match ^sha256:[a-f0-9]{64}$"
@@ -201,6 +204,7 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "domains": v.domains
         "edgeLogs": v.edgeLogs
         "entrypoints": v.entrypoints
+        "keepAssetReleases": v.keepAssetReleases
         "keepReleases": v.keepReleases
         "liveDigest": v.liveDigest
         "markdownNegotiation": v.markdownNegotiation
@@ -1024,7 +1028,7 @@ workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
 # kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full
 # profile, with the reason admission gives. Paths are JSON names joined
 # with "."; a list element shares its list's path ("env.secretRef").
-# Deprecated lookups schedule, sidecars and cron remain for v1 compatibility; an empty
+# Deprecated lookups schedule, sidecars, volumes and cron remain for v1 compatibility; an empty
 # reason means admitted, not refused. Test the reason, not key membership.
 RESTRICTED_FIELD_REASONS: {str:str} = {
     "clusterRBAC" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
@@ -1050,7 +1054,10 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "terminationGracePeriodSeconds" = "the hosted platform sets the grace period, because it holds shared node capacity past SIGTERM; tune PRE_STOP_DELAY and SHUTDOWN_TIMEOUT, which it derives from"
     "tolerations" = "hosted placement (the isolation pool) is decided by the platform, never by the workload's author; a toleration would let a pod onto nodes reserved for something else"
     "version" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
-    "volumes" = "a Secret, ConfigMap or PVC volume reads namespace objects you did not write; use storageGiB for a persistent disk, and env for configuration"
+    "volumes" = ""
+    "volumes.source.configMap" = "a ConfigMap volume reads a namespace object you did not write; use env for configuration"
+    "volumes.source.pvc" = "a PVC volume reads a namespace object you did not write; use storageGiB for a persistent disk, or an emptyDir for scratch space"
+    "volumes.source.secret" = "a Secret volume reads a namespace object you did not write; use managedSecret in env for a credential"
 }
 
 RESTRICTED_KIND_REASONS: {str:str} = {

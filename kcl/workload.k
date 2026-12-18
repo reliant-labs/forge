@@ -393,12 +393,96 @@ schema OnHosted:
     reliant platform's node pools are amd64), so a hosted image's arch is
     a property of the platform, never of the machine running `forge build`
     (an arm64 Mac would otherwise push an arm64 image the nodes cannot exec).
-    Override only for a control plane whose pools are arm64."""
+    Override only for a control plane whose pools are arm64.
+
+    `protection` puts an access gate in front of the binding's platform
+    URL (forge.Protection): who may load it before the app sees a request.
+    Only a workload or a frontend has a URL to gate, so every other schema
+    that binds OnHosted (a database, bucket, store, LLM, email, identity)
+    refuses it. Unset, a binding in a preview instance (Bundle.preview) is
+    protected by default and every other binding is public; load
+    `deploy/protection`.
+
+    `keep_asset_releases` is the one field a FRONTEND binding reads and a
+    workload binding refuses: how many releases' content-hashed assets
+    (the frontend's `asset_dir`) the hosted site serves, the release going
+    live included. A tab opened before a deploy keeps lazy-loading the
+    chunks its release built; the platform serves a missing one from the
+    newest earlier release that has it. The same field, and the same count,
+    as OnFirebase.keep_asset_releases. Unset: 10. At least 2 (the release
+    going live plus the one open tabs run), at most 16 (how far back the
+    platform's origin looks). The env keeps at least that many archived
+    releases. Declaring it needs a control plane that honours it
+    ("honors-keep-asset-releases"); one that does not is refused at deploy,
+    naming it, rather than silently serving its own default."""
     type: "hosted" = "hosted"
     platform: str = "amd64"
+    protection?: Protection
+    keep_asset_releases?: int
 
     check:
         platform in ["amd64", "arm64"], "OnHosted.platform must be 'amd64' or 'arm64' (the GOARCH of the control plane's platform's nodes)"
+        keep_asset_releases == Undefined or keep_asset_releases == None or (keep_asset_releases >= 2 and keep_asset_releases <= 16), \
+            "OnHosted.keep_asset_releases must be between 2 and 16 — at least the release going live plus the one open tabs are still running (fewer deletes the chunks those tabs lazy-load next), at most the 16 releases the platform's origin looks back through"
+
+schema Protection:
+    """Who may load a hosted URL before the app sees the request: the
+    platform's access gate in front of a workload or frontend on
+    `forge.OnHosted`, declared per env on its runtime binding.
+
+        web | {runtime = forge.OnHosted {protection = forge.Protection {}}}   # team only
+        web | {runtime = forge.OnHosted {protection = forge.Protection {modes = []}}}  # public
+        web | {runtime = forge.OnHosted {protection = forge.Protection {
+            modes = ["org_members", "password"]
+            password = forge.ManagedSecret {name = "PREVIEW_PASSWORD"}
+        }}}
+
+    `modes` are alternatives; any one admits a visitor:
+
+      * "org_members"  — signed in to the platform as a member of the org
+                         that owns the env.
+      * "bypass_token" — a token minted for this env, for CI, end-to-end
+                         tests, webhooks and probes.
+      * "password"     — a shared password, read from the env's secret
+                         store (`password`, a forge.ManagedSecret), never
+                         from KCL. A paid-plan feature on Reliant Cloud.
+
+    An empty `modes` is an explicit "public". `exempt_paths` are path
+    prefixes served without the gate (a webhook receiver, /.well-known);
+    `session_hours` is how long a visitor stays admitted after passing it.
+
+    The gate is the PLATFORM's, in front of the app: it never reads,
+    consumes or replaces the app's own sign-in (the request's
+    Authorization header reaches the app untouched).
+
+    Unset on a binding, a preview instance (Bundle.preview, which `forge
+    env preview create` binds) resolves to `forge.Protection {}` (org
+    members and bypass tokens) and every other env to public. The resolved
+    gate of each binding is recorded in the release shape (`protection`).
+    The control plane enforces it once it advertises `enforces-protection`;
+    load `deploy/protection`.
+    """
+    modes: ["org_members" | "bypass_token" | "password"] = ["org_members", "bypass_token"]
+    password?: ManagedSecret
+    exempt_paths: [str] = []
+    session_hours: int = 168
+
+    check:
+        len(modes) == len({m = None for m in modes}), "Protection.modes ${modes} lists a mode twice"
+        ("password" in modes) == bool(password), \
+            "Protection.password is required exactly when modes includes \"password\": name the env's secret-store value, password = forge.ManagedSecret {name = \"PREVIEW_PASSWORD\"}"
+        not password or not password.optional, "Protection.password cannot be optional: a gate with no password would admit nobody, or everybody"
+        all p in exempt_paths { p.startswith("/") and p != "/" }, \
+            "Protection.exempt_paths ${exempt_paths}: each entry is a path prefix starting with / and never / itself (a public binding is modes = [])"
+        len(exempt_paths) == len({p = None for p in exempt_paths}), "Protection.exempt_paths ${exempt_paths} lists a path twice"
+        1 <= session_hours <= 720, "Protection.session_hours ${session_hours} must be 1..720 (30 days)"
+
+# Whether a runtime binding declares a forge.Protection: only a hosted
+# workload or frontend may. Every other schema that binds OnHosted refuses it
+# with this, in its own check block.
+_declares_protection = lambda rt: any -> bool {
+    bool(rt and rt.type == "hosted" and rt.protection)
+}
 
 # Match hostlaunch.ExeName for a declared target. Do not append a second
 # extension when the output name already ends in .exe (in any casing).
@@ -708,6 +792,43 @@ schema Profiling:
         memory_pressure_percent == Undefined or memory_pressure_percent == None or (memory_pressure_percent >= 0 and memory_pressure_percent <= 100), \
             "Profiling.memory_pressure_percent must be 0 (off) or 1..100 — got ${memory_pressure_percent}"
 
+schema WorkloadSkew:
+    """Which frontend releases a service still serves: the backend half of
+    version-skew handling (the frontend half is forge.FrontendSkew).
+
+        skew = forge.WorkloadSkew {min_client_release = "4f1c2a9b7d3e"}
+
+    `min_client_release` is the OLDEST frontend build this service still
+    answers: a release id, the build id a frontend's bundle reports as
+    service.version (the 12-hex id forge derives, or the version a project
+    sets). A browser on an older build is answered FailedPrecondition with
+    `x-forge-error-reason: client_outdated`, and its runtime reloads onto
+    the live release. Raise it deliberately, when a contract older tabs
+    still call is retired. Unset: no floor. A client that sends no release
+    (an older runtime, curl, another service) is never refused.
+
+    PINNING (`pin_window`, `pin_max_replicas`) is declared here and NOT
+    AVAILABLE YET: the render refuses either. It would keep the previous
+    release's pods serving the sessions that loaded it for `pin_window`
+    after a rollout (hosted only), at the cost of a second ReplicaSet and a
+    longer window in which two releases share one database schema.
+    """
+    min_client_release?: str
+    # Phase 3, refused by the render today: how long the previous release
+    # keeps serving the sessions pinned to it ("30m", "2h").
+    pin_window?: str
+    # Phase 3, refused by the render today: the previous release's replica
+    # cap during the window. Default 1.
+    pin_max_replicas?: int
+
+    check:
+        not min_client_release or (regex.match(min_client_release, r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$") and len(min_client_release) <= 128), \
+            "WorkloadSkew.min_client_release '${min_client_release}' must be a frontend release id: the build id its bundle reports as service.version (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
+        not pin_window or regex.match(pin_window, r"^[1-9][0-9]*[mh]$"), \
+            "WorkloadSkew.pin_window must be whole minutes or hours, like \"30m\" or \"2h\" — got '${pin_window}'"
+        pin_max_replicas == Undefined or pin_max_replicas == None or pin_max_replicas >= 1, \
+            "WorkloadSkew.pin_max_replicas must be at least 1"
+
 # ---------------------------------------------------------------------------
 # The workload.
 # ---------------------------------------------------------------------------
@@ -835,6 +956,16 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Which platform events about this workload (its alerts, issues,
+    # crash loops ...) may reach Reliant automations; it only narrows (see
+    # forge.AgentEvents). Authoring-only: it renders into the env's
+    # output.agent_events, never into the spec. UNSET = every event about it
+    # is eligible.
+    agent_events?: AgentEvents
+    # Which frontend releases this service still answers (see
+    # WorkloadSkew). Service kind only. Authoring-only: it renders as the
+    # workload's `skew`, never into the spec.
+    skew?: WorkloadSkew
 
     # --- v1alpha1.WorkloadSpec ---
     kind: str = "service"

@@ -1133,7 +1133,7 @@ func (r *Repo[M]) scopeRead(q *bun.SelectQuery) {
 // stored — a held-back column reports its stored value, not whatever the
 // caller's struct carried for it. NoReadBack turns that off for one call.
 //
-// opts tune this one call; see Preserve and NoReadBack.
+// opts tune this one call; see Preserve, NoReadBack and KeepUpdatedAt.
 func (r *Repo[M]) Update(ctx context.Context, db orm.Context, entity *M, opts ...UpdateOption) error {
 	if err := r.prepare(db, "update"); err != nil {
 		return err
@@ -1153,12 +1153,13 @@ func (r *Repo[M]) Update(ctx context.Context, db orm.Context, entity *M, opts ..
 	ctx, span := r.startSpan(ctx, "Update")
 	defer span.End()
 
-	if r.m.timestamps {
+	stamp := r.m.timestamps && !o.keepUpdatedAt
+	if stamp {
 		r.stampUpdated(entity)
 	}
 	r.normalizeArrays(entity)
 
-	if r.m.timestamps && r.m.hasUpdatedAt {
+	if stamp && r.m.hasUpdatedAt {
 		cols = appendCol(cols, "updated_at")
 	}
 	b := r.newBinder(db)
@@ -1188,7 +1189,8 @@ func (r *Repo[M]) Update(ctx context.Context, db orm.Context, entity *M, opts ..
 // UpdateMasked writes ONLY the named columns (AIP-134 update_mask paths;
 // proto field names == column names). Paths outside the updatable allowlist
 // return *orm.UnknownFieldError, which pkg/crud maps to a clean
-// InvalidArgument. updated_at is stamped on masked writes too.
+// InvalidArgument. updated_at is stamped on masked writes too, unless the
+// call passes KeepUpdatedAt.
 //
 // A ,skipupdate column named by the mask is a deliberate assertion (rotating
 // a secret, reassigning an owner) and must be written — the opposite of
@@ -1210,8 +1212,9 @@ func (r *Repo[M]) Update(ctx context.Context, db orm.Context, entity *M, opts ..
 // column of a wide row — that read-back is most of the statement's cost;
 // pass NoReadBack to make it exec-only.
 //
-// opts tune this one call. Preserve is a full-replace option and is
-// rejected here: the mask already names exactly what is written.
+// opts tune this one call (NoReadBack, KeepUpdatedAt). Preserve is a
+// full-replace option and is rejected here: the mask already names exactly
+// what is written.
 func (r *Repo[M]) UpdateMasked(ctx context.Context, db orm.Context, entity *M, fields []string, opts ...UpdateOption) error {
 	if err := r.prepare(db, "update"); err != nil {
 		return err
@@ -1233,7 +1236,7 @@ func (r *Repo[M]) UpdateMasked(ctx context.Context, db orm.Context, entity *M, f
 	ctx, span := r.startSpan(ctx, "UpdateMasked")
 	defer span.End()
 
-	stampUpdated := r.m.timestamps && r.m.hasUpdatedAt
+	stampUpdated := r.m.timestamps && r.m.hasUpdatedAt && !o.keepUpdatedAt
 	if stampUpdated {
 		r.stampUpdated(entity)
 	}
@@ -1408,13 +1411,39 @@ func (r *Repo[M]) UpdateWhere(ctx context.Context, db orm.Context, values *M, fi
 	return n, nil
 }
 
-// UpdateOption tunes one Update or UpdateMasked call. See Preserve and
-// NoReadBack.
+// UpdateOption tunes one Update or UpdateMasked call. See Preserve,
+// NoReadBack and KeepUpdatedAt.
 type UpdateOption func(*updateOptions)
 
 type updateOptions struct {
-	preserve   []string
-	noReadBack bool
+	preserve      []string
+	noReadBack    bool
+	keepUpdatedAt bool
+}
+
+// KeepUpdatedAt makes ONE Update or UpdateMasked leave the managed
+// updated_at as stored: the repository neither stamps it nor names it in
+// the SET clause, so the write changes exactly the columns it was asked to.
+//
+// Under managed timestamps (stampable created_at AND updated_at columns)
+// every write re-stamps updated_at by default, because a column the caller
+// cannot name in a mask has to mean something, and "the row last changed"
+// is what it means for nearly every table. Some writes are not edits in the
+// row's own terms: hiding a published entry of an append-only ledger whose
+// trigger refuses any change to updated_at, flipping a moderation flag, a
+// worker's bookkeeping column. Those pass KeepUpdatedAt rather than
+// bypassing the generated store with a hand-built UPDATE, which would also
+// give up the soft-delete guard, the version check and the NotFound answer.
+//
+// The column is read back like every column the write does not set, so the
+// entity reports the stored updated_at afterwards (with NoReadBack it keeps
+// what the caller put there). Preserve("updated_at") does not do this: the
+// generated CRUD op preserves a forge:read-only updated_at on every client
+// Update, and that write must still be stamped. On an entity without managed
+// timestamps the option changes nothing; a plain updated_at column is written
+// when a mask names it and left alone when not.
+func KeepUpdatedAt() UpdateOption {
+	return func(o *updateOptions) { o.keepUpdatedAt = true }
 }
 
 // NoReadBack makes ONE Update or UpdateMasked exec-only: the statement

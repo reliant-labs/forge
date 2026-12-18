@@ -169,18 +169,51 @@ ios)
   # A copy from an earlier run keeps its session in the keychain, which this
   # project's fresh IdP no longer knows.
   xcrun simctl uninstall "$device" "$app_id" 2>/dev/null || true
+  # Build only. `expo run:ios` would also install the app and then open it
+  # with `simctl openurl`, which times out (NSPOSIXErrorDomain 60) on a loaded
+  # runner and fails the whole command even though the build is fine. So the
+  # build is device-less and this script installs and launches the app itself,
+  # with bounded retries.
   log "build the Debug dev client (iOS)"
-  (cd "$mobile" && RCT_METRO_PORT="$metro_port" npx expo run:ios --no-bundler --device "$device") >"$artifacts/ios-build.log" 2>&1 \
+  rm -rf "$work/ios-app"
+  (cd "$mobile" && RCT_METRO_PORT="$metro_port" npx expo run:ios --no-bundler --device generic --output "$work/ios-app") >"$artifacts/ios-build.log" 2>&1 \
     || { tail -60 "$artifacts/ios-build.log"; exit 1; }
+  app_path="$(find "$work/ios-app" -maxdepth 2 -name '*.app' -type d | head -1)"
+  [ -d "$app_path" ] || { echo "cannot find the built .app under $work/ios-app" >&2; tail -30 "$artifacts/ios-build.log"; exit 1; }
+  bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Info.plist")"
   if [ "$metro_port" != 8081 ]; then
     # The dev client looks for Metro at RCTMetroPort, which the build leaves at
     # 8081 whatever RCT_METRO_PORT said. A free 8081 (CI) never gets here.
-    app_path="$(sed -n 's/^› Installing \(.*\.app\)$/\1/p' "$artifacts/ios-build.log" | tail -1)"
-    [ -d "$app_path" ] || { echo "cannot find the built .app in ios-build.log" >&2; exit 1; }
     /usr/libexec/PlistBuddy -c "Set :RCTMetroPort $metro_port" "$app_path/Info.plist"
     codesign --force --sign - "$app_path" >/dev/null
-    xcrun simctl install "$device" "$app_path"
   fi
+
+  log "install and launch $bundle_id on the simulator"
+  # Each simctl call gets its own deadline and a few tries: a slow runner can
+  # stall one for minutes, and a retry usually goes straight through.
+  retry() { # retry <tries> <seconds> <description> <command...>
+    local tries="$1" secs="$2" what="$3" n
+    shift 3
+    for n in $(seq 1 "$tries"); do
+      if perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; then return 0; fi
+      echo "$what: attempt $n/$tries failed"
+      sleep 5
+    done
+    return 1
+  }
+  retry 3 120 "simctl install" xcrun simctl install "$device" "$app_path" \
+    || { echo "could not install $app_path" >&2; exit 1; }
+  xcrun simctl get_app_container "$device" "$bundle_id" >/dev/null \
+    || { echo "$bundle_id is not installed after simctl install" >&2; exit 1; }
+  launched="$work/simctl-launch.out"
+  retry 3 60 "simctl launch" sh -c 'xcrun simctl launch "$0" "$1" | tee "$2"' "$device" "$bundle_id" "$launched" \
+    || { echo "could not launch $bundle_id" >&2; exit 1; }
+  # `launch` prints "<bundle id>: <pid>". Simulator processes are host
+  # processes, so the app is running if that pid still exists a few seconds on.
+  app_pid="$(sed -n 's/^.*: \([0-9][0-9]*\)$/\1/p' "$launched" | tail -1)"
+  sleep 5
+  [ -n "$app_pid" ] && kill -0 "$app_pid" 2>/dev/null \
+    || { echo "$bundle_id is not running after launch (pid '${app_pid:-?}')" >&2; exit 1; }
   flows=(01-sign-in 02-relaunch-keeps-session 03-sign-out-then-credentials)
   ;;
 android)

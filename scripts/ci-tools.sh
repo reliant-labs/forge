@@ -18,8 +18,10 @@
 # THE PINS, each read from the one place forge already declares it:
 #   kcl            .github/actions/install-release-tool/action.yml's kcl line
 #                  (repo, tag, asset, sha256, member), which
-#                  TestReleaseToolPinsMatchForge holds to templates.KCLVersion,
-#                  the KCL forge embeds.
+#                  TestReleaseToolPinsMatchForge holds to templates.KCLCLIVersion:
+#                  the KCL CLI forge resolves a kcl.mod's remote dependencies
+#                  with. Nothing renders with it; forge renders through the KCL
+#                  runtime it links (templates.KCLRuntimeVersion).
 #   golangci-lint  the same file's golangci-lint line, which the same test holds
 #                  to templates.GolangciLintVersion: the release ci.yml's golangci
 #                  job installs.

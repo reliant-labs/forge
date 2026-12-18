@@ -31,7 +31,7 @@ func withoutPublicMetadataToken(where string, step map[string]any) map[string]an
 	env, _ := step["env"].(map[string]any)
 	_, isRun := step["run"].(string)
 	if !publicMetadataStep.MatchString(where) || !isRun || step["uses"] != nil || env["GITHUB_TOKEN"] != "${{ github.token }}" ||
-		(env["APIGATE_GH"] != "./scripts/ci-public-gh.sh" && env["COMPAT_GH"] != "./scripts/ci-public-gh.sh") {
+		env["COMPAT_GH"] != "./scripts/ci-public-gh.sh" {
 		return step
 	}
 	trimmed := make(map[string]any, len(env))
@@ -199,14 +199,13 @@ func TestCandidateCICredentialGuardCatchesRegressions(t *testing.T) {
 		{"transitive credential", "steps: [{uses: './.github/actions/child'}]", `runs: {steps: [{env: {GH_TOKEN: '${{ github.token }}'}}]}`, "credential"},
 		{"required gate checkout", "", "", "gate must not check out"},
 		// The one admitted exposure, and its near misses.
-		{"pr-checks metadata read", "pr-checks:" + metadataStep(`APIGATE_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}"`), "", ""},
 		{"pr-checks compat metadata read", "pr-checks:" + metadataStep(`COMPAT_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}"`), "", ""},
-		{"metadata token in another job", "candidate:" + metadataStep(`APIGATE_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}"`), "", "credential"},
-		{"token without the public adapter", "pr-checks:" + metadataStep(`APIGATE_GH: gh, GITHUB_TOKEN: "${{ github.token }}"`), "", "credential"},
-		{"a secret in place of the workflow token", "pr-checks:" + metadataStep(`APIGATE_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ secrets.PAT }}"`), "", "credential"},
-		{"a second token beside it", "pr-checks:" + metadataStep(`APIGATE_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}", GH_TOKEN: "${{ github.token }}"`), "", "credential"},
-		{"handed to an action", "pr-checks:\n    steps: [{uses: 'some/action@v1', run: x, env: {APIGATE_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: '${{ github.token }}'}}]", "", "credential"},
-		{"pr-checks widens permissions", "pr-checks:\n    permissions: {contents: read, pull-requests: write}" + metadataStep(`APIGATE_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}"`), "", "cannot expand"},
+		{"metadata token in another job", "candidate:" + metadataStep(`COMPAT_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}"`), "", "credential"},
+		{"token without the public adapter", "pr-checks:" + metadataStep(`COMPAT_GH: gh, GITHUB_TOKEN: "${{ github.token }}"`), "", "credential"},
+		{"a secret in place of the workflow token", "pr-checks:" + metadataStep(`COMPAT_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ secrets.PAT }}"`), "", "credential"},
+		{"a second token beside it", "pr-checks:" + metadataStep(`COMPAT_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}", GH_TOKEN: "${{ github.token }}"`), "", "credential"},
+		{"handed to an action", "pr-checks:\n    steps: [{uses: 'some/action@v1', run: x, env: {COMPAT_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: '${{ github.token }}'}}]", "", "credential"},
+		{"pr-checks widens permissions", "pr-checks:\n    permissions: {contents: read, pull-requests: write}" + metadataStep(`COMPAT_GH: ./scripts/ci-public-gh.sh, GITHUB_TOKEN: "${{ github.token }}"`), "", "cannot expand"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := "permissions: {contents: read}\njobs:\n  candidate:\n    " + tc.job + "\n"
@@ -226,7 +225,7 @@ func TestCandidateCICredentialGuardCatchesRegressions(t *testing.T) {
 
 // metadataStep is a job body with one compatibility step whose env is env.
 func metadataStep(env string) string {
-	return "\n    steps: [{run: 'go run ./internal/apigate -pr 7', env: {" + env + "}}]"
+	return "\n    steps: [{run: 'scripts/check-compat.sh proto', env: {" + env + "}}]"
 }
 
 func requireCICommands(t *testing.T, names ...string) {

@@ -90,7 +90,22 @@ type AppWorkload struct {
 	DevDir           string
 	// Notes are `# check:` lines written above its declaration.
 	Notes []string
+	// Volumes are the paths the image writes to (its Dockerfile's VOLUME):
+	// each hosted env mounts a size-limited emptyDir there, the only
+	// writable path under the hosted read-only root filesystem.
+	Volumes []string
+	// ClaimableEnv and ClaimableArgs hold a multi-worker app server to one
+	// worker on the claimable plan's memory (WEB_CONCURRENCY=1, and the
+	// image's CMD with --workers 1). The claimable env's main.k sets them;
+	// nil sets nothing.
+	ClaimableEnv  map[string]string
+	ClaimableArgs []string
 }
+
+// HostedScratchBytes is the size limit of each emptyDir an adopted
+// workload's VOLUME becomes on a hosted env: room for an app's SQLite file
+// and uploads, within the claimable plan's ephemeral storage.
+const HostedScratchBytes = 256 << 20
 
 // AppBuild is a forge.DockerBuild.
 type AppBuild struct {
@@ -542,6 +557,17 @@ func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 				adds = append(adds, fmt.Sprintf("env.%s = forge.ManagedSecret {name = %s}", s, kclStr(s)))
 			}
 		}
+		if len(w.Volumes) > 0 {
+			adds = append(adds, "volumes = "+kclScratchVolumes(w.Volumes))
+		}
+		if claimable {
+			for _, k := range sortedKeys(w.ClaimableEnv) {
+				adds = append(adds, fmt.Sprintf("env.%s = %s", k, kclStr(w.ClaimableEnv[k])))
+			}
+			if len(w.ClaimableArgs) > 0 {
+				adds = append(adds, "args = "+kclList(w.ClaimableArgs))
+			}
+		}
 		line := fmt.Sprintf("        _hosted(wl.%s)", w.Ident)
 		if len(adds) > 0 {
 			line += " | {" + strings.Join(adds, ", ") + "}"
@@ -559,6 +585,16 @@ func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 // ---------------------------------------------------------------------------
 // KCL literals
 // ---------------------------------------------------------------------------
+
+// kclScratchVolumes is one size-limited emptyDir per path: scratch-1, ...
+func kclScratchVolumes(paths []string) string {
+	vols := make([]string, len(paths))
+	for i, p := range paths {
+		vols[i] = fmt.Sprintf("fw.Volume {name = \"scratch-%d\", mountPath = %s, source = fw.VolumeSource {emptyDir = fw.EmptyDirVolumeSource {sizeLimitBytes = forge.mib(%d)}}}",
+			i+1, kclStr(p), HostedScratchBytes>>20)
+	}
+	return "[" + strings.Join(vols, ", ") + "]"
+}
 
 // kclStr is s as a KCL string expression. KCL interpolates `${…}` inside a
 // string, so a literal "${" is spliced in from two strings.

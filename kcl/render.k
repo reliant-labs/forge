@@ -2503,10 +2503,22 @@ _hosted_sidecar_violations = lambda w: any -> [str] {
         for s in (w.sidecars or []) if w.kind in ["job", "cron"] and not s.native]
 }
 
+# A hosted workload may mount an emptyDir of its own, size-limited
+# (v1alpha1 restrictedVolumeErrors); every other source reads a namespace
+# object and is refused with the reason admission gives.
+_hosted_volume_violations = lambda w: any -> [str] {
+    ["volumes[${v.name}] (secret): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.secret']}" for v in (w.volumes or []) if v.source and v.source.secret] \
+    + ["volumes[${v.name}] (configMap): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.configMap']}" for v in (w.volumes or []) if v.source and v.source.configMap] \
+    + ["volumes[${v.name}] (pvc): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.pvc']}" for v in (w.volumes or []) if v.source and v.source.pvc] \
+    + ["volumes[${v.name}]: an emptyDir needs sizeLimitBytes on the hosted runtime: hosted scratch space is bounded" \
+        for v in (w.volumes or []) if v.source and v.source.emptyDir != None and v.source.emptyDir != Undefined and not v.source.emptyDir.sizeLimitBytes]
+}
+
 _mask_violations = lambda w: any, rt: any -> [str] {
     _hosted = ["${f}: ${tiers.RESTRICTED_FIELD_REASONS[f]}" for f in tiers.RESTRICTED_FIELD_REASONS if tiers.RESTRICTED_FIELD_REASONS[f] and f in w and _set(w, f)] \
         + ["env ${k} (${_channel(v)}): ${tiers.RESTRICTED_FIELD_REASONS['env.' + _channel(v)]}" for k, v in w.env if "env." + _channel(v) in tiers.RESTRICTED_FIELD_REASONS and not (_channel(v) == "secretRef" and v.store_key)] \
         + _hosted_sidecar_violations(w) \
+        + _hosted_volume_violations(w) \
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \

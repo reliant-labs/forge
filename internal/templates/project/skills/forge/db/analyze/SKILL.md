@@ -83,7 +83,7 @@ a copy of one database does not isolate it.
 | `--target` | Runs on | Analyzes |
 |---|---|---|
 | `scratch` (default) | pgtest's embedded postgres (or `FORGE_TEST_POSTGRES_URL`), at `database.postgres_version` | migrations added or changed since `--base` (default: merge-base with the remote default branch); the unchanged ones are applied first as setup, from a cached template |
-| `dsn` | a database you provide — an **anonymized snapshot of prod** | every migration its `schema_migrations` lacks |
+| `dsn` | a database you provide — an **anonymized snapshot of prod** (build one with `forge/pkg/dbmask`: `db/masking`) | every migration its `schema_migrations` lacks |
 
 On a scratch target tables are empty: rewrites, locks and validation scans are
 still observed exactly (they do not depend on rows), but durations are not

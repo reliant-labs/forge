@@ -353,6 +353,7 @@ func dispatchClaimableDeploy(ctx context.Context, envName string, f deployCmdFla
 		if reasons := claimableAdmission(envName, entities, limits.limits); len(reasons) > 0 {
 			return claimableIneligibleError(envName, limits.limits, reasons)
 		}
+		warnFullBaseImages(out, projectDir, entities)
 		stage = refusedUnmergedMigrations
 		if err := claimableMigrationNote(out, projectDir, entities); err != nil {
 			return err

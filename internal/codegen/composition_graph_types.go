@@ -45,6 +45,13 @@ type graphUniverse struct {
 	produced map[string]types.Type // node Name → produced type
 	deps     map[string]map[string]types.Type
 
+	// dir is the project's absolute directory and byPath the loaded
+	// packages by import path; loaded caches the packages loaded on demand
+	// beyond them (pkgByPath), nil for one that failed to load.
+	dir    string
+	byPath map[string]*packages.Package
+	loaded map[string]*packages.Package
+
 	// fetchErr is a module download that still failed in transport after
 	// every attempt: the universe is missing packages because the network
 	// failed, not because the tree is mid-edit. assembleGraph refuses it.
@@ -149,9 +156,11 @@ func loadGraphUniverse(projectDir string, comps []BuildComponent) *graphUniverse
 		return u
 	}
 	byDir := map[string]*packages.Package{}
+	u.dir, u.byPath = absProject, map[string]*packages.Package{}
 	for _, p := range pkgs {
 		if p.Types != nil {
 			byDir[filepath.Clean(packageDir(p))] = p
+			u.byPath[p.PkgPath] = p
 		}
 	}
 	u.lookup = func(dir string) *packages.Package {
@@ -170,6 +179,38 @@ func loadGraphUniverse(projectDir string, comps []BuildComponent) *graphUniverse
 	}
 	u.app = u.lookup(filepath.Join(absProject, "internal", "app"))
 	return u
+}
+
+// pkgByPath is the package at an import path with its syntax and types:
+// one the universe holds, or else one loaded now (and kept) from the
+// project's module, which resolves it as the build would. nil when it does
+// not load or type.
+func (u *graphUniverse) pkgByPath(path string) *packages.Package {
+	if p := u.byPath[path]; p != nil {
+		return p
+	}
+	if p, done := u.loaded[path]; done {
+		return p
+	}
+	if u.loaded == nil {
+		u.loaded = map[string]*packages.Package{}
+	}
+	u.loaded[path] = nil
+	if u.dir == "" {
+		return nil
+	}
+	cfg := &packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes |
+			packages.NeedImports | packages.NeedSyntax | packages.NeedTypesInfo,
+		Dir: u.dir,
+		Env: goexec.Env(),
+	}
+	pkgs, err := packages.Load(cfg, path)
+	if err != nil || len(pkgs) != 1 || pkgs[0].Types == nil || pkgs[0].TypesInfo == nil {
+		return nil
+	}
+	u.loaded[path] = pkgs[0]
+	return pkgs[0]
 }
 
 // typeNodes fills the produced type, Deps field types and lifecycle of every

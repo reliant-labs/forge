@@ -876,6 +876,7 @@ benefits:
       - path: kcl/tiers/tiers_gen.k
       - command: db backups
       - command: db restore
+      - skill: db/backups
 
   - id: schema-behavior-from-columns
     category: data
@@ -1116,6 +1117,9 @@ benefits:
       - path: internal/templates/ci/github/ci.yml.tmpl
       - skill: testing
       - skill: ci
+      - skill: testing/code-coverage
+      - skill: testing/flakes
+      - skill: ci/test-report
 
   - id: slow-test-enforcement
     category: test
@@ -3394,6 +3398,7 @@ benefits:
       - path: pkg/middleware/webhook.go
       - path: pkg/middleware/redact.go
       - path: pkg/middleware/audit.go
+      - skill: api/rate-limit
 
   - id: ssrf-guard
     category: security

@@ -58,6 +58,9 @@ func TestSpec_DerivesEverythingFromTheDeclaration(t *testing.T) {
 	if app.Kind != identity.AppNativeBroker || !app.DevMode {
 		t.Errorf("app = %+v, want a dev-mode native broker", app)
 	}
+	if !app.IDTokenUserinfoAssertion {
+		t.Errorf("app = %+v: the ID token must carry the profile claims, so the broker needs no userinfo request to show who signed in", app)
+	}
 	if app.LoginURI != "http://localhost:3000/auth/sign-in" {
 		t.Errorf("login uri = %q", app.LoginURI)
 	}

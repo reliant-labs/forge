@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/goexec"
 )
 
 // A node handed g.Probes serves them only when the code it hands them to
@@ -165,7 +166,7 @@ type OpaqueRoot struct{ Opaque *Opaque }
 	// The graph is typed only when the module loads as it stands: complete
 	// its requirements from the module cache (generate scrubs -mod=mod).
 	tidy := exec.Command("go", "mod", "tidy")
-	tidy.Dir, tidy.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off")
+	tidy.Dir, tidy.Env = dir, goexec.WithTrimpath(append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off"))
 	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("go mod tidy: %v\n%s", err, out)
 	}

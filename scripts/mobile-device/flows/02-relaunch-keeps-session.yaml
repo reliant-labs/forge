@@ -3,8 +3,6 @@
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
-# Any signed-in identity proves the session survived. The email itself is the
-# server's userinfo answer, which falls back to the user id when the IdP is
-# slower than the broker's 3s bound (a loaded CI runner).
-- assertVisible: "Signed in as.+"
+# The session survived, and the broker still knows whose it is.
+- assertVisible: "Signed in as ${EMAIL}"
 - takeScreenshot: 02-relaunched-still-signed-in

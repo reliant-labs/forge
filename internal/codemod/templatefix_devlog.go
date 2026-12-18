@@ -21,7 +21,7 @@ import (
 // codemod reaches an existing project. The files a project can have are exactly
 // the distinct blobs forge shipped (frozen under testdata/mobile, hashed below).
 
-const playbookDevLogWeb = "forge skill load migrations/v1.38.0/native-dev-loop (\"Dev-log receivers sanitize output\")"
+const playbookDevLogWeb = "forge skill load migrations/v1.40.0/native-dev-loop (\"Dev-log receivers sanitize output\")"
 
 // devLogForgedLine is the formatEntry body every old receiver shares.
 const devLogForgedLine = "return `[browser:${level}] ${line}`;"

@@ -66,14 +66,16 @@ func TestUpgradeCodemods_CoverageOffUnderRaceReachesV123Projects(t *testing.T) {
 	}
 }
 
-func TestUpgradeCodemods_MobileRepairsReachV137Projects(t *testing.T) {
+func TestUpgradeCodemods_MobileRepairsReachV139Projects(t *testing.T) {
 	for _, tc := range []struct {
 		from, to string
 		want     bool
 	}{
-		{"v1.37.0", "v1.38.0", true},
-		{"v1.37.0", "v1.37.0", false},
-		{"v1.38.0", "v1.38.0", false},
+		{"v1.37.0", "v1.40.0", true},
+		{"v1.38.0", "v1.40.0", true},
+		{"v1.39.0", "v1.40.0", true},
+		{"v1.39.0", "v1.39.0", false},
+		{"v1.40.0", "v1.40.0", false},
 	} {
 		selected := map[string]bool{}
 		for _, c := range upgradeCodemods(tc.from, tc.to) {
@@ -90,7 +92,27 @@ func TestUpgradeCodemods_MobileRepairsReachV137Projects(t *testing.T) {
 	}
 }
 
-func TestRunCodemodChain_V137DevLogReceivers(t *testing.T) {
+func TestMobilePlaybooksReachV139Projects(t *testing.T) {
+	metas, err := loadMigrationMetas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	evals := evaluatePlaybookMetas(metas, "v1.39.0", "v1.40.0", migrationsState{}, func(string) bool { return true })
+	found := false
+	for _, ev := range evals {
+		if ev.Meta.ID == "v1.40.0" {
+			found = true
+			if !ev.applies {
+				t.Errorf("mobile playbook not applicable: %s", ev.reason)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("v1.39.0 upgrade did not discover the v1.40.0 mobile playbook")
+	}
+}
+
+func TestRunCodemodChain_V139DevLogReceivers(t *testing.T) {
 	for _, tc := range []struct {
 		marker, rel, fixture string
 	}{
@@ -117,7 +139,7 @@ func TestRunCodemodChain_V137DevLogReceivers(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			report, err := runCodemodChain(dir, "v1.37.0", "v1.38.0", true)
+			report, err := runCodemodChain(dir, "v1.39.0", "v1.40.0", true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,7 +153,7 @@ func TestRunCodemodChain_V137DevLogReceivers(t *testing.T) {
 			if string(got) == string(old) || !strings.Contains(string(got), "function sanitize") || strings.Contains(string(got), "${prefix}${msg}\\n") {
 				t.Fatalf("receiver was not sanitized:\n%s", got)
 			}
-			again, err := runCodemodChain(dir, "v1.37.0", "v1.38.0", true)
+			again, err := runCodemodChain(dir, "v1.39.0", "v1.40.0", true)
 			if err != nil || again.Changed() {
 				t.Fatalf("second run = %+v, %v; want no changes", again, err)
 			}

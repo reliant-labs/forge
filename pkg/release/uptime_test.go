@@ -123,6 +123,30 @@ func TestShapeCanonicalSortsAndNormalizesUptimeChecks(t *testing.T) {
 	}
 }
 
+// default_alerts: absent and true are one meaning (armed), so a producer that
+// spells true out hashes like one that leaves it out; false is recorded.
+func TestShapeUptimeCheckDefaultAlerts(t *testing.T) {
+	armed, spelled, quiet := uptimeCheck("a"), uptimeCheck("a"), uptimeCheck("a")
+	on := true
+	spelled.DefaultAlerts = &on
+	quiet.DefaultAlerts = new(bool)
+	if !armed.AlertsArmed() || !spelled.AlertsArmed() || quiet.AlertsArmed() {
+		t.Fatalf("AlertsArmed: absent %v, true %v, false %v", armed.AlertsArmed(), spelled.AlertsArmed(), quiet.AlertsArmed())
+	}
+	e1, err1 := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{armed}}.Encode()
+	e2, err2 := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{spelled}}.Encode()
+	if err1 != nil || err2 != nil || string(e1) != string(e2) || strings.Contains(string(e1), "default_alerts") {
+		t.Errorf("default_alerts = true encodes unlike absent: %v %v\n%s\n%s", err1, err2, e1, e2)
+	}
+	e3, err := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{quiet}}.Encode()
+	if err != nil || !strings.Contains(string(e3), `"default_alerts":false`) {
+		t.Errorf("default_alerts = false is not recorded: %v\n%s", err, e3)
+	}
+	if err := (Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{quiet}}).Validate(); err != nil {
+		t.Errorf("a check kept out of the alerts is invalid: %v", err)
+	}
+}
+
 func TestShapeValidateRefusesDuplicateAndInvalidUptimeChecks(t *testing.T) {
 	s := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{uptimeCheck("a"), uptimeCheck("a")}}
 	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "twice") {

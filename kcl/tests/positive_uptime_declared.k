@@ -36,7 +36,7 @@ output = forge.render(forge.Bundle {
         checks = [
             forge.UptimeCheck {name = "shop", url = "https://shop.example.com/healthz", interval = "30s", timeout = "5s", expect_status = ["200", "2xx"], expect_body = "ok"}
             forge.UptimeCheck {name = "billing-health", route = "billing"}
-            forge.UptimeCheck {name = "api-ready", target = "api", path = "/readyz", method = "HEAD"}
+            forge.UptimeCheck {name = "api-ready", target = "api", path = "/readyz", method = "HEAD", default_alerts = False}
             forge.UptimeCheck {name = "site", target = "site", path = "/", interval = "2m"}
         ]
     }
@@ -56,3 +56,6 @@ assert_declared_replaces_derived = _by.site.source == "user" and _by.site.interv
 # A status page is opt-in only: checks alone render none.
 assert_no_status_page = "status_page" not in output
 assert_derived_kept = _by.api.source == "default" and _by["route-billing"].source == "default"
+# default_alerts is recorded only when off: absent arms the uptime alerts.
+assert_default_alerts_off_recorded = _by["api-ready"].default_alerts == False
+assert_default_alerts_on_absent = all c in output.uptime_checks { "default_alerts" not in c or c.name == "api-ready" }

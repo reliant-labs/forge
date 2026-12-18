@@ -44,6 +44,11 @@ A component is a public name for one or more checks of this env, and its state
 is the worst of theirs. The page is opt-in per component: a check no component
 names never appears on it, so a derived `route-admin` check cannot leak.
 
+A check a component names still feeds the uptime alerts like any other. A
+check that exists only for the page (a dependency watched but not owned, or
+one another alert already pages for) is declared with `default_alerts = False`:
+it is probed and shown, and never alerts (`observability/uptime`).
+
 `checks` must name checks in the env's final list: the derived ones
 (`<frontend>`, `<workload>`, `route-<route>`), minus `Uptime.skip`, plus
 `Uptime.checks`. Render refuses any other name and lists the checks the env

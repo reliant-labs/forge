@@ -1,6 +1,6 @@
 ---
 name: observability/uptime
-description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
+description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, a check that is recorded but never alerts (`default_alerts = False`), the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
 ---
 
 # Uptime checks
@@ -61,6 +61,7 @@ Exactly one target:
 | `timeout` | `10s` | `1s` to `1m`, and shorter than the interval |
 | `expect_status` | any 2xx or 3xx | statuses (`"200"`) or classes (`"2xx"`) |
 | `expect_body` | none | substring, up to 256 bytes; needs `GET` |
+| `default_alerts` | `True` | `False` keeps the check out of the uptime alerts (see [Alerts](#alerts)) |
 
 A check you declare with a derived check's name replaces it. Regions are not
 declared: v1 probes from the platform's own cluster.
@@ -111,6 +112,27 @@ for turning them off per env):
 
 Both carry the why-fired payload: the last status (or how the probe failed),
 the latency, the certificate's expiry and when the failure began.
+
+### A check that never alerts
+
+A canary, a third-party dependency, or a status-page component someone else
+is paged for: record the check, but alert on nothing.
+
+```python
+forge.UptimeCheck {name = "docs", url = "https://docs.example.com", default_alerts = False}
+```
+
+It is still probed, written to telemetry, drawn on the _Uptime_ dashboard and
+shown on a status page; neither default reads it. A derived check is kept out
+the same way: declare it under its derived name (which replaces it) with
+`default_alerts = False`. The choice is made at render, in the alert rules
+recorded with the release, so any control plane honours it.
+
+`default_alerts` decides *whether* a check alerts. Where an alert goes and how
+loud it is stay with routing: every uptime alert carries the label `check`, so
+"alert, but never page" is a route (`forge.AlertRoute {match = {check = "docs"},
+receiver = "slack"}` ahead of the route that sends `severity = critical` to the
+pager), and env-wide levels are the default's tuning (`observability/alerts`).
 
 A prober that stops writing is not every check failing: `UptimeCheckFailing`
 ignores a check whose newest probe is more than 15 minutes old. The platform

@@ -87,6 +87,8 @@ type releaseRecordOptions struct {
 	token     string
 	jsonOut   bool
 	sbom      recordSBOMOptions
+	// components is --component-version NAME=VERSION (repeatable).
+	components componentVersionsFlag
 }
 
 // releaseRecordResult is what `--json` prints, and what the text output says.
@@ -116,6 +118,10 @@ type releaseRecordResult struct {
 	// SBOMs is each recorded artifact's SBOM: its digest, or why it has
 	// none. Empty when the record names no artifact.
 	SBOMs []recordSBOMEntry `json:"sboms,omitempty"`
+	// ComponentVersions are the versions of the separately versioned
+	// products the recorded release ships (--component-version), as the
+	// release records them.
+	ComponentVersions map[string]string `json:"component_versions,omitempty"`
 }
 
 func newReleaseRecordCmd() *cobra.Command {
@@ -183,6 +189,7 @@ Examples:
 	f.StringArrayVar(&o.sbom.specs, "sbom", nil, "An SBOM your pipeline produced for a workload, CycloneDX or SPDX JSON: <workload>=<path> (repeatable; default: generated from the workload's --image)")
 	f.BoolVar(&o.sbom.noSBOM, "no-sbom", false, "Record without SBOMs (each workload shows as not scanned)")
 	f.StringVar(&o.sbom.source, "sbom-source", "", "Version-only records: describe this source tree's lockfiles as the release's SBOM")
+	registerComponentVersionFlag(f, &o.components, "Record the version of a separately versioned product the release ships, as NAME=VERSION (repeatable; e.g. reliant=v1.60.0). Evidence, never identity: a re-record that differs only in it is still a retry, and a version already recorded is never replaced")
 	_ = cmd.MarkFlagRequired("env")
 	_ = cmd.MarkFlagRequired("version")
 	return cmd
@@ -522,7 +529,8 @@ func recordReleaseIn(ctx context.Context, o releaseRecordOptions, sc recordScope
 	in := recordInput{
 		project: project, env: env, version: version, commit: commit,
 		artifacts: artifacts, workloads: workloads, run: run, createdAt: createdAt,
-		ci: runFromEnvironment(sc.getenv) != (release.Run{}) || sc.getenv("CI") != "",
+		components: o.components.versions(),
+		ci:         runFromEnvironment(sc.getenv) != (release.Run{}) || sc.getenv("CI") != "",
 	}
 	// ORDER MATTERS: nothing outside this machine is touched until the
 	// record is accepted.
@@ -604,6 +612,8 @@ func recordedRelease(in recordInput) release.Release {
 		Run:        in.run,
 		RecordOnly: true,
 		SourceSBOM: in.sourceSBOM,
+
+		ComponentVersions: in.components,
 	}
 }
 
@@ -615,6 +625,9 @@ type recordInput struct {
 	run                           release.Run
 	// sourceSBOM is the release's source SBOM (--sbom-source), or nil.
 	sourceSBOM *release.SBOMRef
+	// components are the release's component versions
+	// (--component-version), or nil.
+	components map[string]string
 	// createdAt is the release's CreatedAt, the instant its SBOM referrers
 	// were stamped with; zero means now.
 	createdAt time.Time
@@ -666,6 +679,8 @@ func recordReleaseInto(ctx context.Context, target recordLedger, in recordInput)
 		Promoted:       !bound || before.ID != written.ID,
 		PromotionID:    written.ID,
 		RunURL:         run.URL,
+
+		ComponentVersions: rel.ComponentVersions,
 	}
 	if target.ledger.Hosted {
 		res.Ledger = "hosted"
@@ -682,6 +697,9 @@ func printReleaseRecord(w io.Writer, r releaseRecordResult) {
 	fmt.Fprintf(w, "✓ %s %s as deployed to %s (%s ledger: %s)\n", what, r.Version, r.Env, r.Ledger, r.Location)
 	if r.Commit != "" {
 		fmt.Fprintf(w, "  commit   %s\n", r.Commit)
+	}
+	if label := release.ComponentVersionsLabel(r.ComponentVersions); label != "" {
+		fmt.Fprintf(w, "  ships    %s\n", label)
 	}
 	names := make([]string, 0, len(r.Workloads))
 	for name := range r.Workloads {

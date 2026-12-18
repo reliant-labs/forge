@@ -19,6 +19,7 @@ import (
 // Deploy → the deploy ensures the environment and succeeds.
 func TestHostedDeployGatesStaticSiteEdgeFields(t *testing.T) {
 	off := false
+	keepAssets := int32(4)
 	cases := []struct {
 		name       string
 		mutate     func(g *ServiceGroup)
@@ -29,6 +30,8 @@ func TestHostedDeployGatesStaticSiteEdgeFields(t *testing.T) {
 			release.CapabilityServesMarkdownNegotiation, `declares markdown_negotiation, and this control plane does not negotiate Markdown twins (it does not advertise "serves-markdown-negotiation")`},
 		{"edge logs off", func(g *ServiceGroup) { g.Services[0].Hosted.Static.EdgeLogs = &off },
 			release.CapabilityHonorsEdgeLogOptOut, `opts out of edge logs (ObservabilitySignals.edge = False, or observability disabled), and this control plane does not honour that opt-out (it does not advertise "honors-edge-log-opt-out")`},
+		{"keep asset releases", func(g *ServiceGroup) { g.Services[0].Hosted.Static.KeepAssetReleases = &keepAssets },
+			release.CapabilityHonorsKeepAssetReleases, `declares keep_asset_releases (forge.OnHosted), and this control plane does not honour a declared asset retention depth (it does not advertise "honors-keep-asset-releases")`},
 	}
 	for _, c := range cases {
 		t.Run(c.name+"/refused", func(t *testing.T) {

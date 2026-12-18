@@ -10,6 +10,8 @@
 // drift. Every language here was run against a local OTLP receiver and the
 // records it sent inspected, except Android's, which was compiled into an app
 // but not run on a device (no emulator where it was written).
+//
+//forge:exclude-contract: embedded per-language snippet files and pure renderers over them; the exported methods are on the Lang record, and nothing substitutes it
 package obssnippet
 
 import (

@@ -1,5 +1,5 @@
 // Copyright (c) 2025 Reliant Labs
-//
+
 // Package native embeds the React Native component primitives that ship
 // in `@<scope>/ui-native`. Distinct from the sibling `components`
 // package which embeds the web (Tailwind/DOM) library — RN primitives

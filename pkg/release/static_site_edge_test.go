@@ -20,6 +20,8 @@ func TestBundleReader_CheckStaticSiteEdgeFields(t *testing.T) {
 			`static site web, docs declares markdown_negotiation, and this control plane does not negotiate Markdown twins (it does not advertise "serves-markdown-negotiation")`},
 		{CapabilityHonorsEdgeLogOptOut, (*BundleReader).CheckEdgeLogOptOut,
 			`static site web, docs opts out of edge logs (ObservabilitySignals.edge = False, or observability disabled), and this control plane does not honour that opt-out (it does not advertise "honors-edge-log-opt-out")`},
+		{CapabilityHonorsKeepAssetReleases, (*BundleReader).CheckKeepAssetReleases,
+			`static site web, docs declares keep_asset_releases (forge.OnHosted), and this control plane does not honour a declared asset retention depth (it does not advertise "honors-keep-asset-releases")`},
 	}
 	for _, c := range cases {
 		for name, r := range map[string]*BundleReader{
@@ -48,7 +50,8 @@ func TestBundleReader_CheckStaticSiteEdgeFields(t *testing.T) {
 		}
 	}
 	// The wire strings are frozen.
-	if CapabilityServesMarkdownNegotiation != "serves-markdown-negotiation" || CapabilityHonorsEdgeLogOptOut != "honors-edge-log-opt-out" {
+	if CapabilityServesMarkdownNegotiation != "serves-markdown-negotiation" || CapabilityHonorsEdgeLogOptOut != "honors-edge-log-opt-out" ||
+		CapabilityHonorsKeepAssetReleases != "honors-keep-asset-releases" {
 		t.Error("a static-site edge capability's wire string changed")
 	}
 }

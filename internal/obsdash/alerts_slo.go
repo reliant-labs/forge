@@ -236,8 +236,8 @@ func sloBurnSQL(env string, s release.ShapeSlo, long, short time.Duration, facto
 	// 1 - 0.999 is 0.0010000000000000009 in floating point.
 	budget := num(math.Round(s.Budget()*1e9) / 1e9)
 	return fmt.Sprintf(`WITH %s, totals AS (
-    SELECT sum(arraySum(tot)) AS total_long,
-           sum(arraySum(bad)) AS bad_long,
+    SELECT sum(arraySum(arrayFilter((x, t) -> t >= now() - INTERVAL %[6]d SECOND, tot, ts))) AS total_long,
+           sum(arraySum(arrayFilter((x, t) -> t >= now() - INTERVAL %[6]d SECOND, bad, ts))) AS bad_long,
            sum(arraySum(arrayFilter((x, t) -> t >= now() - INTERVAL %[2]d SECOND, tot, ts))) AS total_short,
            sum(arraySum(arrayFilter((x, t) -> t >= now() - INTERVAL %[2]d SECOND, bad, ts))) AS bad_short
     FROM counted
@@ -246,5 +246,5 @@ SELECT (bad_long / total_long) / %[3]s AS value
 FROM totals
 WHERE total_long >= %[4]d AND total_short > 0
   AND value > %[5]s
-  AND (bad_short / total_short) / %[3]s > %[5]s`, counted, shortSec, budget, s.MinRequests, num(factor))
+  AND (bad_short / total_short) / %[3]s > %[5]s`, counted, shortSec, budget, s.MinRequests, num(factor), int64(long/time.Second))
 }

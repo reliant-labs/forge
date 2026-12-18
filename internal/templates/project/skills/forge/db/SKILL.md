@@ -246,6 +246,7 @@ The deploy migrate job is declared per database: `db/deploy-migrations`.
 | destructive changes, `//forge:no-orm`, ORM field types | `db/orm-and-safety` |
 | what a migration measurably locks, rewrites and scans on a real postgres (`forge db analyze`), and which captured queries no index serves (`forge db analyze queries`) | `db/analyze` |
 | dashboard panels over this database | `db/dashboards` |
+| which columns hold personal data (`forge:pii=<kind>`, `forge:public — <reason>`), and building a masked copy of a database into a new one (`forge/pkg/dbmask`) | `db/masking` |
 
 ## Forge-specific rules
 

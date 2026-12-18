@@ -86,9 +86,9 @@ func keys(m map[string]string) []string {
 
 func swapHook(t *testing.T, f func(context.Context, string, string, io.Writer) (forgepinhook.Result, bool, error)) {
 	t.Helper()
-	prev := forgepinhook.Resolve
-	t.Cleanup(func() { forgepinhook.Resolve = prev })
-	forgepinhook.Resolve = f
+	prev := forgepinhook.Resolver()
+	t.Cleanup(func() { forgepinhook.SetResolve(prev) })
+	forgepinhook.SetResolve(f)
 }
 
 // Without the forge CLI linked there is no embedded forge to decide, and

@@ -260,6 +260,18 @@ Managed timestamps follow the same rule. `Create` and `Upsert` stamp
 `created_at` and `updated_at` with now only when the field is unset (zero
 time, `nil`, `""`) and keep a value you set, so an imported or replayed row
 keeps its own times; `Upsert` writes that one `updated_at` on either branch.
-`Update` and `UpdateMasked` always re-stamp `updated_at`: an entity read back
-and written again still carries its old value, which is not a decision. Keep
-a client off a wire `created_at`/`updated_at` with `forge:read-only`.
+`Update` and `UpdateMasked` re-stamp `updated_at`: an entity read back and
+written again still carries its old value, which is not a decision. Keep a
+client off a wire `created_at`/`updated_at` with `forge:read-only`.
+
+A write that is not an edit — hiding a published entry of a ledger whose
+trigger refuses any `updated_at` change, flipping a moderation flag — passes
+`crud.KeepUpdatedAt()`: `db.UpdateEntryMasked(ctx, tx, e,
+[]string{"hidden_at"}, crud.KeepUpdatedAt())` writes exactly the mask and reads
+the stored `updated_at` back. Do not bypass the generated store with a
+hand-built `UPDATE` for this; that also drops the soft-delete guard, the
+version check and the NotFound answer. (`crud.Preserve("updated_at")` does not
+do it: the generated CRUD op preserves a read-only `updated_at` on every client
+Update, which must still be stamped.) Only a table with BOTH stampable
+`created_at` and `updated_at` has a managed stamp; a lone `updated_at` is a
+plain column, written only when a mask names it.

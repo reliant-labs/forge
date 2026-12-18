@@ -22,9 +22,24 @@ var (
 	// short to carry a lookup prefix, so no key validator is consulted.
 	ErrMalformedAPIKey = errors.New("malformed API key")
 
-	// ErrInvalidAPIKey: the key validator rejected the key, or failed. Its
-	// own error is kept server-side (see [Authenticator.Authenticate]).
+	// ErrInvalidAPIKey: the key validator rejected the key — no such key,
+	// revoked, expired, or a hash that does not match — or failed with an
+	// error that is not a failure to check it (see [ErrAPIKeyUnavailable]).
+	// Its own error is kept server-side (see [Authenticator.Authenticate]).
+	// A key validator may wrap it to state a verdict explicitly.
 	ErrInvalidAPIKey = errors.New("invalid API key")
+
+	// ErrAPIKeyUnavailable: the key validator could not check the key — its
+	// store timed out or is unreachable, or the request ended first. The key
+	// may be valid; the caller should retry. It classifies as svcerr's
+	// Unavailable (DeadlineExceeded or Canceled when the request's context
+	// ended), so the auth interceptor sends that code, never
+	// CodeUnauthenticated. A key validator wraps it
+	// (fmt.Errorf("%w: %w", auth.ErrAPIKeyUnavailable, err)) to report a
+	// transient failure the Authenticator cannot recognise on its own;
+	// context, network and database/sql connection errors are recognised
+	// without it.
+	ErrAPIKeyUnavailable = svcerr.WithMessage(svcerr.ErrUnavailable, "the API key could not be checked; try again")
 
 	// ErrBearerTokensDisabled: a non-key credential was presented to an
 	// Authenticator built with no token validator (a key-only service).
@@ -37,8 +52,11 @@ var (
 
 	// ErrSessionUnavailable: a session id was presented and the session
 	// could not be read (its store or the issuer is unreachable). The
-	// session may be valid; the resolver's own error stays server-side.
-	ErrSessionUnavailable = errors.New("the session could not be checked; try again")
+	// session may be valid; the resolver's own error stays server-side. Like
+	// [ErrAPIKeyUnavailable] it classifies as svcerr's Unavailable
+	// (DeadlineExceeded or Canceled when the request's context ended), so
+	// the caller is told to retry, not to sign in again.
+	ErrSessionUnavailable = svcerr.WithMessage(svcerr.ErrUnavailable, "the session could not be checked; try again")
 )
 
 // SessionResolver turns a server-side session id into the access token it
@@ -105,17 +123,24 @@ func (f KeyValidatorFunc) ValidateKey(ctx context.Context, key string) (*Claims,
 //   - an API key with no key validator installed: [ErrAPIKeysDisabled];
 //   - an API key too short to carry a lookup prefix: [ErrMalformedAPIKey],
 //     before the key validator, and so the store behind it, is consulted;
-//   - an API key the key validator rejects, or fails to check:
-//     [ErrInvalidAPIKey];
+//   - an API key the key validator rejects: [ErrInvalidAPIKey];
+//   - an API key the key validator could not check — a context deadline or
+//     cancellation, a network or database/sql connection error, or an
+//     error wrapping [ErrAPIKeyUnavailable]: [ErrAPIKeyUnavailable], which
+//     the auth interceptor sends as a retryable code (Unavailable, or
+//     DeadlineExceeded / Canceled when the request's context ended) instead
+//     of CodeUnauthenticated, because the key may be valid. Every other
+//     validator error is a rejection;
 //   - a non-key credential on an Authenticator with no token validator:
 //     [ErrBearerTokensDisabled];
 //   - a validator that returns neither claims nor an error.
 //
 // A key validator's own error never reaches the caller: the text of a store
 // error (a host, a DSN, a table name) is a diagnostic, not a message for an
-// unauthenticated caller. The caller reads "invalid API key"; the error
-// stays attached as the server-only cause ([svcerr.Cause]), which is what
-// forge's logging interceptor writes beside the failure.
+// unauthenticated caller. The caller reads "invalid API key" (or "the API
+// key could not be checked; try again"); the error stays attached as the
+// server-only cause ([svcerr.Cause]), which is what forge's logging
+// interceptor writes beside the failure.
 //
 // The zero value is not usable; construct with [NewAuthenticator].
 type Authenticator struct {
@@ -218,7 +243,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, credential string) (*C
 			return nil, svcerr.WithCause(ErrInvalidSession, err)
 		}
 		if err != nil {
-			return nil, svcerr.WithCause(ErrSessionUnavailable, err)
+			return nil, couldNotCheck(ctx, ErrSessionUnavailable, err)
 		}
 		credential, cred = token, SessionCredential()
 	}
@@ -250,6 +275,9 @@ func (a *Authenticator) authenticateKey(ctx context.Context, format apikey.Forma
 	}
 	claims, err := slot.kv.ValidateKey(ctx, key)
 	if err != nil {
+		if uncheckable(err) {
+			return nil, couldNotCheck(ctx, ErrAPIKeyUnavailable, err)
+		}
 		return nil, svcerr.WithCause(ErrInvalidAPIKey, err)
 	}
 	if claims == nil {

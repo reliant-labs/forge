@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
@@ -75,7 +77,7 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 			return nil, err
 		}
 		var roots []codegen.GraphRoot
-		if err := codegen.GenerateGraph(codegen.GraphGenInput{
+		if err := composeGraphTyped(in.ProjectDir, codegen.GraphGenInput{
 			GenContext:      in.GenContext,
 			Services:        in.Services,
 			Packages:        in.Packages,
@@ -179,6 +181,41 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 		fmt.Printf("  ✅ Generated the adopted roots' composition graph beside the legacy composition (%s + graph_gen.go + routes_gen.go)\n", codegen.MixedComposeFile)
 	}
 	return nil, nil
+}
+
+// composeGraphTyped is codegen.GenerateGraph, composed a second time when
+// the first composition of a project was typed against a go.mod or go.sum
+// that did not yet record what its packages import.
+//
+// stepGoModTidyPreComposition brings the module up to date before every
+// composition but the first: with no compose.go yet, cmd imports an
+// internal/app that does not exist, so a tidy there would only fail. A
+// fresh `forge project new` on a published forge is that first composition,
+// and its go.mod (the template's direct requires, no go.sum) left
+// internal/app unable to import github.com/jackc/pgx/v5/stdlib and each
+// handler unable to import connect: the graph matched those nodes by name,
+// and said so. Once composed, internal/app exists and the tidy succeeds, so
+// the graph is composed again, typed — the first run's output is then a
+// function of the tree, not of whether a tidy had run yet — and only what
+// still does not import after the tidy is warned of.
+func composeGraphTyped(projectDir string, gin codegen.GraphGenInput) error {
+	_, statErr := os.Stat(filepath.Join(projectDir, "internal", "app", "compose.go"))
+	first := os.IsNotExist(statErr)
+	var warn bytes.Buffer
+	var untyped []string
+	gin.Warnings, gin.UntypedImports = &warn, &untyped
+	err := codegen.GenerateGraph(gin)
+	if err == nil && first && len(untyped) > 0 {
+		fmt.Printf("  ↻ go.mod does not yet record what the composition graph's packages import (%s): tidying, then composing the graph again\n", strings.Join(untyped, "; "))
+		if tidyErr := runGoModTidyRoot(projectDir); tidyErr != nil {
+			fmt.Fprintf(&warn, "  ⚠️  go mod tidy before composing the graph again failed: %v\n", tidyErr)
+		} else {
+			warn.Reset()
+			err = codegen.GenerateGraph(gin)
+		}
+	}
+	_, _ = os.Stderr.Write(warn.Bytes())
+	return err
 }
 
 // generateCmdGroups anchors the dir-nested per-component command-group

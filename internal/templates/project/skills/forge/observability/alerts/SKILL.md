@@ -1,6 +1,13 @@
 ---
 name: observability/alerts
 description: Alert rules declared in KCL per env — `forge.AlertRule` (Prometheus rule shape, the condition inside a native ClickHouse SQL `expr`), `forge.AlertRoute` (labels to a receiver NAME), `forge.AlertDefault` (tune or disable forge's generated defaults, including the customer-metadata and platform ones), the local loop (`forge env up` evaluates rules continuously and delivers them through a local Alertmanager rendered by the control plane's own renderer; `forge.AlertReceiver`; `.forge/logs/<env>/alerts.log`), what render refuses, and what lands in the release shape for the control plane.
+keywords:
+  - alerting
+  - pagerduty
+  - slack alerts
+  - notify me when errors spike
+  - on-call alerts
+  - opsgenie
 ---
 
 # Alerts
@@ -204,3 +211,7 @@ Counters are cumulative, so a rule that sums `Value` over a window is wrong; dif
 ```
 
 The rule fields are `pkg/alerting`'s `RuleSpec` JSON, so the same document feeds an evaluator directly. Disabled rules and defaults are not recorded. Routes keep their order. Shapes with no alerts encode as before.
+
+## Platform events and automations
+
+Which alerts (and other platform events) may reach Reliant automations is `forge.AgentEvents`, on the env, a workload, frontend, database, `AlertRule` or `AlertDefault`. It only narrows, never turns an automation on: `reliant forge skill load observability/agent-events`.

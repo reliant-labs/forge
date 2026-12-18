@@ -33,6 +33,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/generator/contract"
+	"github.com/reliant-labs/forge/pkg/adminaction"
 )
 
 // tier1OwnerGate returns the predicate function that decides whether
@@ -118,6 +119,10 @@ var tier1OwnerRegistry = []tier1OwnerEntry{
 	// beside them is scaffold-once, not a drift-guarded generated file.
 	{glob: "internal/middleware/mcp_tools_*_gen.go", gate: gateCodegenHasServices},
 	{glob: "pkg/middleware/mcp_tools_*_gen.go", gate: gateCodegenHasServices},
+
+	// The admin actions manifest, one file per service declaring an action,
+	// emitted by stepAdminActions.
+	{prefix: adminaction.ManifestDir + "/", gate: gateCodegenHasServices},
 
 	// pkg/app/app_gen.go (the minimal *App carrier) is emitted by
 	// stepAppSubstrate, gated on the project having at least one entrypoint

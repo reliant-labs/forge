@@ -156,6 +156,8 @@ func runDeployEverything(ctx context.Context, envName string, f deployCmdFlags) 
 		AllowPassedMigrations: p.allowPassedMigrations,
 		RaiseFloorReason:      p.floorReason,
 		OverrideVulnGate:      p.overrideVulnGate,
+		OverrideFreeze:        p.overrideFreeze,
+		OverrideHealthGate:    p.overrideHealthGate,
 		Gates:                 p.gates,
 		Run:                   p.run,
 		Claim:                 f.claim,

@@ -1,6 +1,24 @@
 ---
 name: deploy/static-site/seo
 description: SEO and accessibility defaults of a new static site — head tags in the served HTML, SITE_URL as a build-time forge.FrontendURL (canonical, og:url, og:image, JSON-LD), Next.js per-page canonicals and generated robots.txt/sitemap.xml, the placeholder favicon and og.png, the shared jsx-a11y lint base, and why the Vite starter has no 404.html.
+keywords:
+  - seo
+  - google ranking
+  - search ranking
+  - search engine optimization
+  - meta tags
+  - open graph tags
+  - sitemap
+  - robots.txt
+  - site audit
+  - seo audit
+  - accessibility
+  - accessibility audit
+  - a11y
+  - wcag
+  - screen reader
+  - alt text
+  - axe-core
 ---
 
 # SEO and accessibility for a static site
@@ -62,3 +80,24 @@ forge never rewrites a site's files. An adopted site (`--in-place`) gets the
 `SITE_URL` declaration in its envs and keeps its own head, robots.txt and
 lint config: read `process.env.SITE_URL` in its build to use it. The audit
 names each gap with its fix.
+
+## Audit it: `forge site audit`
+
+**Asked for an SEO or accessibility audit? Run `forge site audit`; do not add an
+SEO checker or an axe action.** It judges a build directory, the project's own
+build, or a live URL the way search engines, link previews and assistive
+technology see it, with the rules Reliant's site insights run after every
+promotion of a hosted site:
+
+```bash
+npm run build && forge site audit          # the project's build (the env's public_dir)
+forge site audit https://example.com       # a live site (public addresses only)
+forge site audit --browser                 # also render with your Chrome; axe-core accessibility rules when installed
+forge site audit --json                    # the report document
+```
+
+Every finding names its fix (a missing title, description or Open Graph tag, a
+canonical to another host, robots.txt and sitemap problems, broken internal
+links, images without alt text). It exits 1 on an error finding and 2 when the
+audit could not run. It does not score speed: that is `forge obs vitals`
+(`observability/site-speed`).

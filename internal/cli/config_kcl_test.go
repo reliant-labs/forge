@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,9 +30,6 @@ import (
 // behind it is a dev loop that cannot boot.
 func TestLoadProjectConfigEnvMap_SensitiveRoutesToSecret(t *testing.T) {
 	testkit.Slow(t, "execs go")
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping config projection render test")
-	}
 	tmp := t.TempDir()
 	g := generator.NewProjectGenerator("cfgproj", tmp, "example.com/cfgproj")
 	g.Kind = config.ProjectKindService

@@ -845,7 +845,9 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //     promotion an enforcing customer-key or keyless signing control refuses;
 //   - a backend that does not judge a freeze, a promotion soak, an
 //     approvals rule or an error budget would admit every promotion it
-//     refuses.
+//     refuses;
+//   - a backend that does not serve admin actions, or deliver their keys,
+//     would record an env's admin actions as on while nobody could run one.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
@@ -860,6 +862,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckErrorBudget(shape); err != nil {
+		return err
+	}
+	if err := r.CheckAdminActions(shape); err != nil {
 		return err
 	}
 	if err := r.CheckReleaseURLs(shape); err != nil {
@@ -878,6 +883,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckMarkdownNegotiation(staticSitesWhere(docs, specMarkdownNegotiation)); err != nil {
+		return err
+	}
+	if err := r.CheckKeepAssetReleases(staticSitesWhere(docs, specKeepAssetReleases)); err != nil {
 		return err
 	}
 	return r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff))

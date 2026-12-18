@@ -706,6 +706,7 @@ _Enforced · Reliant Cloud_
 - source [`kcl/tiers/tiers_gen.k`](../kcl/tiers/tiers_gen.k)
 - command `forge db backups`
 - command `forge db restore`
+- skill `db/backups` (`forge skill load db/backups`)
 
 <a id="schema-behavior-from-columns"></a>
 
@@ -954,6 +955,9 @@ _Recorded · Forge, on any infrastructure_
 - source [`internal/templates/ci/github/ci.yml.tmpl`](../internal/templates/ci/github/ci.yml.tmpl)
 - skill `testing` (`forge skill load testing`)
 - skill `ci` (`forge skill load ci`)
+- skill `testing/code-coverage` (`forge skill load testing/code-coverage`)
+- skill `testing/flakes` (`forge skill load testing/flakes`)
+- skill `ci/test-report` (`forge skill load ci/test-report`)
 
 <a id="slow-test-enforcement"></a>
 
@@ -1395,7 +1399,7 @@ _Enforced · Forge, on any infrastructure_
 
 **Works in any repo** (no forge.yaml). **Start:** Run `forge lint --quiet` at the repo root; lanes that need a Go module or a forge project skip and say why. **Agent time:** ~10 min.
 
-**Use:** `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a slice of a shared checkout, `--json` and `--gate-json` are for machines, `--skip-frontends` is a backend-only gate, `--install` installs a frontend's missing dependencies first (lint never installs on its own: a frontend with no `node_modules` is a lane that could not run), and `lint.frontend.typecheck` dials the frontend typecheck.
+**Use:** `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a slice of a shared checkout, `--json` and `--gate-json` are for machines, `--skip-frontends` is a backend-only gate, `--skip-golangci` runs every other lane without the whole-module golangci-lint, `--lane <name>` runs any lane of the full run alone, `--install` installs a frontend's missing dependencies first (lint never installs on its own: a frontend with no `node_modules` is a lane that could not run), and `lint.frontend.typecheck` dials the frontend typecheck.
 
 **Why:** `lint.rules` in `forge.yaml` grades every forge rule `error`, `warn` or `off` identically in every output mode. Never pipe `forge lint` through `head`: the verdict is the last line.
 
@@ -1939,6 +1943,10 @@ _Enforced · Forge, on any infrastructure_
 | `forgeconv-mcp-described`            | An MCP tool rpc with no comment, a terse one or one that restates its name, or uncommented request fields, leaves a model choosing and filling the tool from names alone                                                                  | `--conventions`     |
 | `forgeconv-mcp-mutating`             | An rpc opted in to MCP that mutates without `mcp_mutating: true` is silently not served; `mcp_mutating` on a read declares nothing                                                                                                        | `--conventions`     |
 | `forgeconv-mcp-shape`                | `mcp` on a streaming rpc, two rpcs projecting to one tool name, or more than 40 tools on one listener                                                                                                                                     | `--conventions`     |
+| `forgeconv-admin-described`          | An admin action rpc, or a field of its request, with no comment, leaves an operator running a change to a live env from names alone                                                                                                       | `--conventions`     |
+| `forgeconv-admin-roles`              | An admin action naming no operator role, or a role no env can declare holders for, that only org owners can ever run                                                                                                                      | `--conventions`     |
+| `forgeconv-admin-shape`              | An admin action on a streaming rpc, a form field prefilled from no row or hidden beyond reach, an optional reason on a mutation, or a dangerous action runnable in bulk                                                                   | `--conventions`     |
+| `forgeconv-admin-subject`            | An admin action offered on rows of a table no migration creates, or prefilled from a column that table lacks                                                                                                                              | `--conventions`     |
 | `forge-proto-markers`                | A misspelled `// forge:` marker in a `.proto` comment is inert and warns nowhere                                                                                                                                                          | `--proto-markers`   |
 | `forge-proto-options`                | A `(forge.v1.*)` annotation naming a field this binary does not define compiles under buf and is read by nothing                                                                                                                          | `--proto-options`   |
 | `forge-proto-format`                 | A `.proto` that `buf format` would rewrite, which the scaffolded pre-commit hook refuses at commit time after `forge lint` passed                                                                                                         | `--proto-format`    |
@@ -2582,6 +2590,7 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/middleware/webhook.go`](../pkg/middleware/webhook.go)
 - source [`pkg/middleware/redact.go`](../pkg/middleware/redact.go)
 - source [`pkg/middleware/audit.go`](../pkg/middleware/audit.go)
+- skill `api/rate-limit` (`forge skill load api/rate-limit`)
 
 <a id="ssrf-guard"></a>
 
@@ -4239,6 +4248,23 @@ _Enforced · Reliant Cloud_
 - `internal/uptimeprobe` in the control-plane repo
 - `docs/observability/uptime-prober.md` in the control-plane repo
 - source [`internal/obsdash/alerts.go`](../internal/obsdash/alerts.go)
+- skill `observability/uptime` (`forge skill load observability/uptime`)
+
+<a id="uptime-results"></a>
+
+### Uptime check results from the CLI
+
+`forge obs uptime` prints each uptime check's availability, failed probes, p50 and p95 probe time, newest probe, state and incidents over a range, with every check the env declares listed even before its first probe.
+
+_Enforced · Reliant Cloud_
+
+**Why:** The Uptime dashboard and this command run the same statements over the prober's gauges, so an agent triaging an UptimeCheckFailing alert reads the outage the console shows without writing SQL.
+
+**Evidence:**
+
+- command `forge obs uptime`
+- source [`pkg/obsquery/uptime_read.go`](../pkg/obsquery/uptime_read.go)
+- source [`internal/obsbackend/uptime_clickhouse_test.go`](../internal/obsbackend/uptime_clickhouse_test.go)
 - skill `observability/uptime` (`forge skill load observability/uptime`)
 
 <a id="generated-dashboards"></a>

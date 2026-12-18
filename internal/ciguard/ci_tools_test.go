@@ -118,7 +118,7 @@ func newCIToolsFixture(t *testing.T) ciToolsFixture {
 		writeExec(t, filepath.Join(fake, name), body)
 	}
 	f.path = fake + ":/usr/bin:/bin"
-	f.kclKey = "kcl@" + strings.TrimPrefix(templates.KCLVersion, "v") + "-linux-amd64"
+	f.kclKey = "kcl@" + strings.TrimPrefix(templates.KCLCLIVersion, "v") + "-linux-amd64"
 	f.golangciKey = "golangci-lint@" + templates.GolangciLintVersion + "-linux-amd64"
 	f.ws = filepath.Join(tmp, "workspace")
 	f.preCommitVersion = preCommitPin(t)
@@ -281,8 +281,8 @@ func TestCIToolsRefusesAnUnverifiedKCL(t *testing.T) {
 	if !strings.Contains(out, "NOT installed: kcl\n") {
 		t.Errorf("the failure does not name kcl:\n%s", out)
 	}
-	if !strings.Contains(logOf(f.curlLog), "/releases/download/"+templates.KCLVersion+"/") {
-		t.Errorf("no download of the pinned kcl %s was attempted:\n%s", templates.KCLVersion, logOf(f.curlLog))
+	if !strings.Contains(logOf(f.curlLog), "/releases/download/"+templates.KCLCLIVersion+"/") {
+		t.Errorf("no download of the pinned kcl %s was attempted:\n%s", templates.KCLCLIVersion, logOf(f.curlLog))
 	}
 	if _, err := os.Stat(filepath.Join(f.cache, f.kclKey)); !os.IsNotExist(err) {
 		t.Errorf("a failed install left %s in the cache (%v)", f.kclKey, err)

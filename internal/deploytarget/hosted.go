@@ -705,6 +705,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckErrorBudget(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Admin actions enabled on a control plane that does not serve them
+	// would be recorded (or stripped) and nobody could run one, while the
+	// env believes they are on: refused, never stripped.
+	if err := reader.CheckAdminActions(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// A release-URL opt-out sent to a control plane that serves them but
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {
@@ -727,16 +733,16 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 // plane only when a site declares one of them, so every other deploy costs
 // no call.
 func applyStaticSiteCapabilities(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
-	markdown, edgeOff := staticSitesNeedingCapabilities(plan)
+	markdown, edgeOff, keepAssets := staticSitesNeedingCapabilities(plan)
 	implicit := slices.ContainsFunc(plan, func(i hostedPlanItem) bool { return i.EdgeLogsOffIfHonoured })
-	if len(markdown) == 0 && len(edgeOff) == 0 && !implicit {
+	if len(markdown) == 0 && len(edgeOff) == 0 && len(keepAssets) == 0 && !implicit {
 		return nil
 	}
 	reader, err := HostedBundleReader(ctx, c)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckEdgeLogOptOut(edgeOff)); err != nil {
+	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckEdgeLogOptOut(edgeOff), reader.CheckKeepAssetReleases(keepAssets)); err != nil {
 		return err
 	}
 	applyImplicitEdgeLogOptOut(plan, reader.Supports(release.CapabilityHonorsEdgeLogOptOut))
@@ -761,9 +767,9 @@ func applyImplicitEdgeLogOptOut(plan []hostedPlanItem, honoured bool) {
 }
 
 // staticSitesNeedingCapabilities names the plan's static sites that ask for
-// Markdown negotiation, and those that explicitly opt out of edge logs, in
-// plan order.
-func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff []string) {
+// Markdown negotiation, those that explicitly opt out of edge logs, and those
+// that declare their asset retention depth, in plan order.
+func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff, keepAssets []string) {
 	for _, item := range plan {
 		spec, ok := item.Spec.(v1alpha1.StaticSiteSpec)
 		if !ok {
@@ -775,8 +781,11 @@ func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff []
 		if spec.EdgeLogs != nil && !*spec.EdgeLogs {
 			edgeOff = append(edgeOff, item.Name)
 		}
+		if spec.KeepAssetReleases != nil {
+			keepAssets = append(keepAssets, item.Name)
+		}
 	}
-	return markdown, edgeOff
+	return markdown, edgeOff, keepAssets
 }
 
 // checkAutoscaleApplied refuses the plan's autoscaled workloads unless the
@@ -799,6 +808,27 @@ func checkAutoscaleApplied(ctx context.Context, c HostedCaller, plan []hostedPla
 		return err
 	}
 	return reader.CheckAutoscaledWorkloads(scaled)
+}
+
+// checkScratchVolumesAdmitted refuses the plan's workloads that mount an
+// emptyDir unless the control plane admits one (an older one refuses the
+// field at admission, after the release is recorded). It asks only when a
+// workload mounts one.
+func checkScratchVolumesAdmitted(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var mounting []string
+	for _, item := range plan {
+		if spec, ok := item.Spec.(v1alpha1.WorkloadSpec); ok && slices.ContainsFunc(spec.Volumes, func(v v1alpha1.Volume) bool { return v.Source.EmptyDir != nil }) {
+			mounting = append(mounting, item.Name)
+		}
+	}
+	if len(mounting) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckScratchVolumes(mounting)
 }
 
 // checkManagedEmailsDelivered refuses the plan's hosted mail senders unless
@@ -1949,6 +1979,11 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) (err err
 	// Before the environment is ensured or the bundle recorded: a control
 	// plane that predates autoscale would run the workload at one replica.
 	if err := checkAutoscaleApplied(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a workload's scratch volume: an older control plane
+	// refuses it at admission, after the release is recorded.
+	if err := checkScratchVolumesAdmitted(ctx, c, plan); err != nil {
 		return err
 	}
 	// Likewise for a hosted Email: a control plane that does not deliver

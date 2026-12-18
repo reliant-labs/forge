@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestE2ENightlyScaffoldKCLRendersDevManifest runs `kcl run` against the
-// generated project's dev environment with a distinctive image_tag
+// TestE2ENightlyScaffoldKCLRendersDevManifest renders the generated
+// project's dev environment through forge with a distinctive image_tag
 // value and checks the render succeeds against the vendored module.
 //
 // This guards two things:
@@ -25,12 +25,9 @@ import (
 //     tag-containment check is conditional on a workload image being
 //     rendered at all.
 //
-// kcl is required via requireTool: a maintainer without the binary gets a
-// named skip, and CI — which installs kcl in e2e-suite.yml — gets a hard
-// failure if that install ever stops working.
+// No kcl CLI is needed: forge renders through the KCL runtime it links.
 func TestE2ENightlyScaffoldKCLRendersDevManifest(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
-	requireTool(t, "kcl")
 
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

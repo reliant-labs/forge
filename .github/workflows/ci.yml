@@ -1584,19 +1584,9 @@ jobs:
         run: forge ci verify-generated
       # Validate KCL used to be a job of its own; it shares this job's forge
       # install and cache scope, and a second runner bought only a second
-      # minute of setup.
-      # KCL is pinned, never "latest" (which install-cli.sh resolved through
-      # api.github.com's unauthenticated 60/hour budget): the pin is
-      # .github/actions/install-release-tool's, templates.KCLVersion, which
-      # TestKCLVersionIsPinnedEverywhere holds equal to go.mod's kcl-lang.io
-      # modules, so the `kcl` the tests shell out to is the KCL forge embeds.
-      # The action caches the binary alone (never ~/.kcl: a cached EMPTY
-      # ~/.kcl once skipped the install and left jobs with no kcl) and
-      # reinstalls whenever the binary is missing, whatever the cache said.
-      - name: Install KCL
-        uses: ./.github/actions/install-release-tool
-        with:
-          tool: kcl
+      # minute of setup. It needs no kcl CLI: forge renders through the KCL
+      # runtime it links (templates.KCLRuntimeVersion), and nothing in forge
+      # renders with the CLI (TestNothingRendersWithTheKCLCLI).
       - name: Validate KCL manifests
         if: ${{ !cancelled() }}
         run: forge ci validate-kcl

@@ -859,6 +859,11 @@ type hostedStore struct {
 	// floorsCap is GetCapabilities.rollback_floors, asked once per process
 	// (floor.go); nil until asked.
 	floorsCap *bool
+	// claimableRead is set when this ledger is read with the claimable deploy
+	// token stored on this machine, not a login: status says so, and reads it
+	// cannot make (identity, secrets) degrade instead of failing. Only a
+	// read-only status verb builds a store that has it.
+	claimableRead *cloud.Credential
 	// source is the checkout this ledger records from (code_source.go):
 	// sent with every cut and deploy attempt. Nil when the ledger was opened
 	// with no checkout behind it, which sends none.

@@ -37,7 +37,7 @@ live URL and a claim link for a human, who signs up by opening it. The
 control plane says so (`claimable = True` below), so every check judges the
 env under the claimable plan — one service with its migration job, one
 database, one static site — and `_hosted` sizes each service and job to the
-plan's cap (`_claimable_resources`: 125m / 128 MiB, request and limit,
+plan's cap (`_claimable_resources`: 125m / 256 MiB, request and limit,
 no burst) instead of the billed plan's 4 GiB-per-vCPU shape band, and the
 database to 1 GiB. The control plane publishes the caps
 (GetClaimableAvailability) and every check reads them from it.
@@ -93,8 +93,8 @@ _db = forge.ManagedDatabase {
 _claimable_resources = fw.Resources {
     cpuRequestMillicores = 125
     cpuLimitMillicores = 125
-    memoryRequestBytes = forge.mib(128)
-    memoryLimitBytes = forge.mib(128)
+    memoryRequestBytes = forge.mib(256)
+    memoryLimitBytes = forge.mib(256)
 }
 
 # HOSTED, on the forge control plane, reading `_db` (envbase.hosted).

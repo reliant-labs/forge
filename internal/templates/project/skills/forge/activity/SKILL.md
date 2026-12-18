@@ -260,6 +260,9 @@ page, err := s.deps.Activity.List(ctx, activity.Filter{
 `Filter.IncludeAncestors` then reads a project's feed together with its org's
 events, and `Filter.IncludeDescendants` reads an org's feed together with every
 project's. `Filter.Envs` matches any of several environments.
+`Filter.ExcludeTargetKinds` hides target kinds a reader may not see, in the
+query, so pages stay full and paging stays correct: never drop rows after
+`List` returns.
 
 `List` returns the newest events first and pages by keyset, so a page never
 repeats or skips a row while new events arrive. `Filter.Scope` is matched

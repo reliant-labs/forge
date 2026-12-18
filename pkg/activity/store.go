@@ -156,6 +156,11 @@ type Filter struct {
 	ActorKind          ActorKind
 	Verb               string
 	TargetKind         string
+	// ExcludeTargetKinds drops events whose target kind is any of these, in
+	// the query itself, so a page is never short and paging stays keyset: a
+	// read handler hides the kinds a caller may not read here, never by
+	// discarding rows after List returns. Empty does not filter.
+	ExcludeTargetKinds []string
 	TargetID           string
 	Env                string
 	// Envs matches any of the listed environments (AND-combined with Env).
@@ -209,6 +214,9 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 	}
 	if len(f.Envs) > 0 {
 		add("env = ANY($%d)", f.Envs)
+	}
+	if len(f.ExcludeTargetKinds) > 0 {
+		add("target_kind <> ALL($%d)", f.ExcludeTargetKinds)
 	}
 	for _, c := range []struct{ col, v string }{
 		{"actor_id", f.ActorID}, {"actor_kind", string(f.ActorKind)}, {"verb", f.Verb},

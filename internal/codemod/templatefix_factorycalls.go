@@ -42,6 +42,18 @@ func rewriteCRUDFactoryCalls(dir, rel string, src []byte) ([]byte, string, strin
 	if err != nil {
 		return nil, "", manual
 	}
+	services, err := codegen.ParseServicesFromProtos("", dir)
+	if err != nil {
+		return nil, "", manual
+	}
+	factories := map[string]bool{}
+	for _, svc := range services {
+		for _, method := range svc.Methods {
+			if strings.HasPrefix(method.Name, "Create") {
+				factories["New"+method.InputType] = true
+			}
+		}
+	}
 	pkg := strings.TrimSuffix(f.Name.Name, "_test")
 	handlerDir := filepath.Dir(filepath.Join(dir, rel))
 	importPath := module + "/" + filepath.ToSlash(filepath.Dir(rel))
@@ -81,9 +93,10 @@ func rewriteCRUDFactoryCalls(dir, rel string, src []byte) ([]byte, string, strin
 				return true
 			}
 			base := sel.Sel.Name
-			// Factories are New<InputGoName>; create inputs need not contain
-			// "Request" (for example, WidgetInput).
-			if !strings.HasPrefix(base, "New") {
+			// Only create-input factories from the service inventory qualify.
+			// Setup helpers also start with New and have package declarations,
+			// but must not be mistaken for colliding request factories.
+			if !factories[base] {
 				return true
 			}
 			name := codegen.RequestFactoryName(handlerDir, pkg, base)

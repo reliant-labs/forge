@@ -1,25 +1,48 @@
 package codemod
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/codegen"
 )
+
+func writeFactoryServiceInventory(t *testing.T, dir string, inputs ...string) {
+	t.Helper()
+	svc := codegen.ServiceDef{Name: "WidgetService"}
+	for i, input := range inputs {
+		svc.Methods = append(svc.Methods, codegen.Method{Name: "CreateWidget" + strconv.Itoa(i), InputType: input})
+	}
+	src, err := json.Marshal(codegen.ForgeDescriptor{Services: []codegen.ServiceDef{svc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tfWrite(t, dir, codegen.DescriptorFileFor("widget.proto"), string(src))
+}
 
 func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
 	for _, file := range []string{"handlers_crud_test.go", "handlers_crud_widget_test.go"} {
 		t.Run(file, func(t *testing.T) {
 			dir := t.TempDir()
 			tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
+			writeFactoryServiceInventory(t, dir, "CreateWidgetRequest", "CreateWidgetRequest2")
 			tfWrite(t, dir, "internal/handlers/widget/handlers.go", `package widget
  type NewCreateWidgetRequest struct{}
  var ForgeNewCreateWidgetRequest = 1
  var NewCreateWidgetRequest2 = 1
+ func NewTestWidget(t, options any) {}
+ func NewMigratedTestDB(t any) {}
+ func NewCustomSetup(t any) {}
  `)
 			rel := "internal/handlers/widget/" + file
 			src := `package widget_test
  import w "example.com/app/internal/handlers/widget"
  func TestCRUD_Widget_Lifecycle(t *testing.T) {
+  db := w.NewMigratedTestDB(t)
+  svc := w.NewTestWidget(t, w.WithDB(db))
+  w.NewCustomSetup(t)
   first := w.NewCreateWidgetRequest(t, db, 0)
   second := w.NewCreateWidgetRequest(t, db, 1, w.FactoryOwner("user"))
   other := w.NewCreateWidgetRequest2(t, db, 0)
@@ -40,6 +63,11 @@ func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
 			if strings.Count(got, "w.Forge2_NewCreateWidgetRequest(") != 2 || !strings.Contains(got, "w.ForgeNewCreateWidgetRequest2(t, db, 0)") {
 				t.Fatal(got)
 			}
+			for _, setup := range []string{"w.NewMigratedTestDB(t)", "w.NewTestWidget(t, w.WithDB(db))", "w.NewCustomSetup(t)"} {
+				if !strings.Contains(got, setup) {
+					t.Fatal("rewrote setup helper", got)
+				}
+			}
 			if !strings.Contains(got, "func TestCustom(t *testing.T) { w.NewCreateWidgetRequest(t, db, 0) }") {
 				t.Fatal("rewrote unrelated test")
 			}
@@ -56,6 +84,7 @@ func TestCRUDInputFactoriesUpgrade(t *testing.T) {
 			t.Run(file+"/edited="+strconv.FormatBool(edited), func(t *testing.T) {
 				dir := t.TempDir()
 				tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
+				writeFactoryServiceInventory(t, dir, "WidgetInput")
 				tfWrite(t, dir, "internal/handlers/widget/handlers.go", "package widget\nfunc NewWidgetInput() {}\n")
 				rel := "internal/handlers/widget/" + file
 				call := "w.NewWidgetInput(t, db, 0)"
@@ -91,6 +120,7 @@ func TestCRUD_Widget_Lifecycle(t *testing.T) {
 func TestCRUDRequestFactoriesManualEdits(t *testing.T) {
 	dir := t.TempDir()
 	tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
+	writeFactoryServiceInventory(t, dir, "CreateWidgetRequest")
 	tfWrite(t, dir, "internal/handlers/widget/handlers.go", "package widget\ntype NewCreateWidgetRequest struct{}\n")
 	rel := "internal/handlers/widget/handlers_crud_test.go"
 	src := `package widget_test

@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/health-gate
-description: Configure delivery_policy.health_gate — require a release to prove good in upstream envs before promotion, interpret release-health refusals, record an incident override, and declare a soak (min_soak) or a ran-only proof (require). Use when staging must pass before prod deploys.
+description: Configure delivery_policy.health_gate — require a release to prove good in upstream envs before promotion, interpret release-health refusals, record an incident override, and declare a soak (min_soak) or a ran-only proof (require), enforced by forge on a self-hosted env and by a control plane that advertises enforces-promotion-soak. Use when staging must pass before prod deploys.
 ---
 
 # The promotion health gate
@@ -36,7 +36,7 @@ skip it or supply it. The check runs inside the promotion's transaction.
 - `after` may name several envs; each must have proved R. An env not in this
   project's control plane, or a local one, never proves anything.
 
-## Soak and "ran there" (declared only for now)
+## Soak and "ran there"
 
 ```kcl
 health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}    # R live in staging for 1h, and proved good
@@ -46,15 +46,23 @@ health_gate = forge.HealthGate {after = ["qa"], require = "ran"}          # R ap
 - `min_soak` (a duration, `30m` to `720h`): R must also have been live in
   EVERY env in `after` for at least this long, counted from its promotion
   there being applied. Unset, the verdict window is the only soak. A refusal
-  while it soaks is `promotion_soak_pending` (exit 4): waiting fixes it.
+  while it soaks is `promotion_soak_pending` (exit 4, `refusal.eligible_at`
+  says when): waiting fixes it. R replaced there before it soaked is
+  `health_gate_unproven`; judged FAIL there, `health_gate_regressed`.
 - `require`: `"healthy"` (the default, the PASS verdict above) or `"ran"` (R
   was applied there and not judged FAIL), for a low-traffic hop whose verdict
   comes out INCONCLUSIVE.
-- Both need `after`.
+- Both need `after`. `--override-health-gate "<why>"` overrides them too.
 
-**They are declared only, and enforced by nothing yet.** A control plane
-judges them once it advertises `enforces-promotion-soak`. Until then
-`forge env deploy` refuses a gate in `enforce` that declares either (use
-`audit`, or leave them out), and an `audit` gate records them without effect.
-On an env with no control plane they are recorded only, as the gate itself
-is.
+**Where they are enforced.** On an env with **no control plane**, forge judges
+them before its write, from this machine's ledger: when each promotion of R in
+the `after` env was applied (its apply record), when that env moved on, and any
+release-health FAIL filed there (`forge gate record`). So the `after` envs must
+be promoted from this machine's ledger too; one whose ledger is a control
+plane never shows R as run here. The judgement is recorded as a
+`@forge/promotion_soak` gate. The PASS verdict itself (`require = "healthy"`)
+stays recorded only there, as the gate is. On an env **with a control plane**,
+the control plane judges them once it advertises `enforces-promotion-soak`;
+until then `forge env deploy` refuses a gate in `enforce` that declares
+either (use `audit`, or leave them out), and an `audit` gate records them
+without effect.

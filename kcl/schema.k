@@ -8217,7 +8217,8 @@ schema HealthGate:
     refuse. An incident override is `forge env deploy <env> <v>
     --override-health-gate "<why>"`, recorded on the promotion with who and
     why. Enforced by the control plane at promote, inside the promotion's
-    transaction; a self-hosted env with no control plane records it only.
+    transaction; a self-hosted env with no control plane records the PASS
+    verdict rule only (its `min_soak` and `require = "ran"` forge judges).
 
         health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}
         health_gate = forge.HealthGate {after = ["qa"], require = "ran"}
@@ -8230,7 +8231,9 @@ schema HealthGate:
     counted from its promotion there being applied; unset, the verdict
     window is the only soak. Both are judged by a control plane that
     advertises `enforces-promotion-soak`; forge refuses to declare either
-    in `enforce` to one that does not.
+    in `enforce` to one that does not. For an env with no control plane,
+    forge judges both itself before it writes, from this machine's ledger
+    (the `after` envs must be promoted from it too) and on its clock.
     """
     mode: ControlMode = "enforce"
     after: [str] = []
@@ -8316,14 +8319,16 @@ schema Freeze:
     through a freeze: "reason" (the default: a PERSON, with a recorded
     reason; a machine token never overrides), "approval" (the override
     also needs this env's approvals quorum, so `approvals` must enforce a
-    quorum beyond the requester), or "none". Ad-hoc freezes set on the
-    control plane obey the same rules.
+    quorum beyond the requester), or "none". Ad-hoc freezes (`forge env
+    freeze set`) obey the same rules.
 
     Declaring windows is the opt-in, so the default mode is `enforce`;
     `audit` admits and records what enforce would refuse. Judged by a
     control plane that advertises `enforces-deploy-freeze`; forge refuses
-    to declare an enforcing freeze to one that does not, and to an env with
-    no control plane.
+    to declare an enforcing freeze to one that does not. For an env with no
+    control plane, forge judges it itself before it writes, on this
+    machine's clock (a guard rail, not a boundary), and admits as a
+    rollback a release the env ran and was not judged FAIL.
     """
     mode: ControlMode = "enforce"
     windows: [FreezeWindow] = []
@@ -8432,7 +8437,9 @@ schema DeliveryPolicy:
     `min_soak` / `require` and the approvals rules once it advertises
     `enforces-deploy-freeze`, `enforces-promotion-soak` and
     `enforces-approvals`; every other control is recorded and blocks
-    nothing yet. Load `deploy/delivery-policy`.
+    nothing yet. For an env with no control plane forge judges
+    `required_gates`, `approval_hook`, `freeze` and the health gate's
+    `min_soak` / `require` itself. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -12038,8 +12045,6 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or control_plane or not delivery_policy.freeze or delivery_policy.freeze.mode != "enforce", \
-            "Bundle.delivery_policy.freeze is \"enforce\", but this env has no control_plane: nothing judges a deploy freeze for an env forge promotes itself yet, so the freeze would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
             "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \

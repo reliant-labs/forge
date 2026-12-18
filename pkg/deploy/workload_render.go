@@ -1499,7 +1499,10 @@ func policyRules(in []v1alpha1.PolicyRule) []rbacv1.PolicyRule {
 //     podSelector peer with no namespaceSelector);
 //   - its exposed port (Port.Expose) from anywhere, since a gateway in
 //     another namespace, or the platform's router, delivers the public
-//     traffic.
+//     traffic;
+//   - its internal admin port (v1alpha1.AdminPortName) from
+//     Context.AdminSourceCIDRs ONLY, the control plane's executor range:
+//     never from the namespace, and from no one when that is empty.
 //
 // Everything else is denied ingress. A batch pod or a worker with no ports
 // gets the policy with no rules at all: ingress default-deny. Egress is
@@ -1535,14 +1538,17 @@ func (set *workloadSet) ingressPolicy(w *workload, ctx Context) runtime.Object {
 		},
 	}
 	// Batch kinds declare no ports (Validate), so they get no rules.
-	var private, public []networkingv1.NetworkPolicyPort
+	var private, public, admin []networkingv1.NetworkPolicyPort
 	for _, p := range w.spec.Ports {
 		proto := k8sProtocol(p.Protocol)
 		port := intstr.FromInt32(p.Port)
 		npp := networkingv1.NetworkPolicyPort{Protocol: &proto, Port: &port}
-		if p.Expose {
+		switch {
+		case p.Name == v1alpha1.AdminPortName:
+			admin = append(admin, npp)
+		case p.Expose:
 			public = append(public, npp)
-		} else {
+		default:
 			private = append(private, npp)
 		}
 	}
@@ -1554,6 +1560,13 @@ func (set *workloadSet) ingressPolicy(w *workload, ctx Context) runtime.Object {
 	}
 	if len(public) > 0 {
 		np.Spec.Ingress = append(np.Spec.Ingress, networkingv1.NetworkPolicyIngressRule{Ports: public})
+	}
+	if len(admin) > 0 && len(ctx.AdminSourceCIDRs) > 0 {
+		rule := networkingv1.NetworkPolicyIngressRule{Ports: admin}
+		for _, cidr := range ctx.AdminSourceCIDRs {
+			rule.From = append(rule.From, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: cidr}})
+		}
+		np.Spec.Ingress = append(np.Spec.Ingress, rule)
 	}
 	np.Spec.Ingress = append(np.Spec.Ingress, telemetryIngressRules(w.name, ctx.Telemetry)...)
 	return np

@@ -42,6 +42,16 @@ const (
 	// AdminJWKSManagedSecret is the managed secret a hosted workload reads
 	// the operator keys from.
 	AdminJWKSManagedSecret = "RELIANT_ADMIN_JWKS"
+	// AdminIssuerKey and AdminAudienceKey are the [ControlPlaneSecretAdminJWKS]
+	// Secret's other data keys: the issuer (iss) and the env's audience (aud,
+	// adminaction.AudienceFor(<env id>)) the control plane's operator tokens
+	// carry, which the admin listener checks them against.
+	AdminIssuerKey   = "issuer"
+	AdminAudienceKey = "audience"
+	// AdminIssuerManagedSecret and AdminAudienceManagedSecret are the managed
+	// secrets a hosted workload reads them from.
+	AdminIssuerManagedSecret   = "RELIANT_ADMIN_ISSUER"
+	AdminAudienceManagedSecret = "RELIANT_ADMIN_AUDIENCE"
 )
 
 // Bounds of forge.AdminActions, the same in kcl/schema.k.

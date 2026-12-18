@@ -42,10 +42,17 @@ import (
 // returned — the same values the completeness gate records. A path form
 // ("/pkg.v1.Service/") is accepted too.
 func RESTHandler(mux *http.ServeMux, connectPaths []string, logger *slog.Logger) http.Handler {
+	return restHandlerVia(mux, mux, connectPaths, logger)
+}
+
+// restHandlerVia is RESTHandler serving every request mux routes — directly,
+// and the REST requests transcoded onto its procedures — through served,
+// which wraps mux (a listener's withholdAdminOnly).
+func restHandlerVia(mux *http.ServeMux, served http.Handler, connectPaths []string, logger *slog.Logger) http.Handler {
 	if len(connectPaths) == 0 {
 		return nil
 	}
-	rest, err := newRESTHandler(mux, connectPaths)
+	rest, err := newRESTHandler(mux, served, connectPaths)
 	if err != nil {
 		if logger == nil {
 			logger = slog.Default()
@@ -56,9 +63,9 @@ func RESTHandler(mux *http.ServeMux, connectPaths []string, logger *slog.Logger)
 	return rest
 }
 
-func newRESTHandler(mux *http.ServeMux, connectPaths []string) (http.Handler, error) {
+func newRESTHandler(mux *http.ServeMux, served http.Handler, connectPaths []string) (http.Handler, error) {
 	upstream := connectv2.NewClient(connecthttp.NewTransport(
-		&http.Client{Transport: inprocess.Transport{Handler: mux}}, inprocess.BaseURL))
+		&http.Client{Transport: inprocess.Transport{Handler: served}}, inprocess.BaseURL))
 	server := connectv2.NewServer()
 	for _, p := range connectPaths {
 		name := strings.Trim(p, "/")
@@ -78,7 +85,7 @@ func newRESTHandler(mux *http.ServeMux, connectPaths []string) (http.Handler, er
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := mux.Handler(r); pattern != "" {
-			mux.ServeHTTP(w, r)
+			served.ServeHTTP(w, r)
 			return
 		}
 		routes.ServeHTTP(w, r.WithContext(inprocess.WithOrigin(r.Context(), r)))

@@ -170,7 +170,7 @@ CONTROL_PLANE_SECRET_KINDS: {str: [str]} = {
     "identity_machine_key" = ["key.json"]
     "identity_jwks" = ["jwks.json"]
     "ml_remediate_key" = ["token"]
-    "admin_jwks" = ["jwks.json"]
+    "admin_jwks" = ["audience", "issuer", "jwks.json"]
 }
 
 # The kind an ML remediation executor's delivered key has. Declaring one in
@@ -183,14 +183,24 @@ ML_REMEDIATE_KEY_KIND: str = "ml_remediate_key"
 IDENTITY_SECRET_KINDS: [str] = ["identity", "identity_machine_key", "identity_jwks"]
 
 # The kind of the JWKS snapshot of an env's operator-token signing keys, which
-# an app's admin listener verifies operator tokens against (key jwks.json;
-# pkg/release ControlPlaneSecretAdminJWKS). DERIVED from Bundle.admin_actions:
-# declaring one in Bundle.control_plane_secrets is refused. A cluster workload
-# reads Secret ADMIN_JWKS_SECRET_NAME; a hosted one the managed secret
-# ADMIN_JWKS_MANAGED_SECRET.
+# an app's admin listener verifies operator tokens against, with the issuer
+# and audience the tokens carry (keys jwks.json, issuer, audience; pkg/release
+# ControlPlaneSecretAdminJWKS). DERIVED from Bundle.admin_actions: declaring
+# one in Bundle.control_plane_secrets is refused. A cluster workload reads
+# Secret ADMIN_JWKS_SECRET_NAME as files under ADMIN_DIR; a hosted one the
+# managed secrets ADMIN_JWKS_MANAGED_SECRET, ADMIN_ISSUER_MANAGED_SECRET and
+# ADMIN_AUDIENCE_MANAGED_SECRET.
 ADMIN_JWKS_SECRET_KIND: str = "admin_jwks"
 ADMIN_JWKS_SECRET_NAME: str = "forge-admin-jwks"
 ADMIN_JWKS_MANAGED_SECRET: str = "RELIANT_ADMIN_JWKS"
+ADMIN_ISSUER_MANAGED_SECRET: str = "RELIANT_ADMIN_ISSUER"
+ADMIN_AUDIENCE_MANAGED_SECRET: str = "RELIANT_ADMIN_AUDIENCE"
+# The internal admin listener's Service port (pkg/release AdminPortName): never
+# routed, exposed or given a domain. ADMIN_DIR is where a cluster workload
+# mounts the admin_jwks Secret (a whole-directory volume, so a re-delivery
+# reaches the pod without a restart).
+ADMIN_PORT_NAME: str = "forge-admin"
+ADMIN_DIR: str = "/var/run/secrets/forge/admin"
 
 # ---------------------------------------------------------------------------
 # forge.ManagedIdentity: the names forge and the control plane agree on.

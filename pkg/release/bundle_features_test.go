@@ -85,6 +85,7 @@ var bundleFeatureKeys = map[string][]string{
 		"shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.requester_counts",
 		"shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback",
 	},
+	BundleFeatureAdminActions:      {"shape.admin_actions"},
 	BundleFeatureDoraPolicy:        {"shape.delivery_policy.dora"},
 	BundleFeatureWorkloadTestLanes: {"shape.workloads[].test_lanes"},
 	// A layer feature: it adds BundleServiceCatalogPath to the manifests
@@ -234,6 +235,7 @@ func fullBundleDoc() BundleDoc {
 			Changes:                  map[string]ShapeChange{"new-checkout": checkoutChange()},
 			StatusPage:               statusPage(),
 			HostedFrontends:          []ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+			AdminActions:             &ShapeAdminActions{Enabled: true, Port: DefaultAdminPort, RatePerMinute: DefaultAdminRatePerMinute, BulkMaxRows: DefaultAdminBulkMaxRows, KeyGeneration: 1, Actions: []ShapeAdminAction{}},
 			AgentEvents:              &ShapeAgentEvents{Env: &ShapeAgentEventsRule{Enabled: true, Events: []string{"issue.*"}}},
 			Telemetry:                ShapeTelemetryOf([]telemetry.Target{hostedTarget("api")}),
 			TelemetryExports:         []ShapeTelemetryExport{{Name: "honeycomb", Kind: TelemetryExportOTLP, Signals: []string{"logs", "traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
@@ -287,6 +289,9 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	if !strayRoots["shape.hosted_frontends"] {
 		t.Fatalf("the full document does not stray at shape.hosted_frontends (strays %v): the fixture no longer exercises it", strays)
 	}
+	if !strayRoots["shape.admin_actions"] {
+		t.Fatalf("the full document does not stray at shape.admin_actions (strays %v): the fixture no longer exercises it", strays)
+	}
 	if !strayRoots["shape.agent_events"] {
 		t.Fatalf("the full document does not stray at shape.agent_events (strays %v): the fixture no longer exercises it", strays)
 	}
@@ -338,6 +343,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.Changes = nil
 	wantShape.StatusPage = nil
 	wantShape.HostedFrontends = nil
+	wantShape.AdminActions = nil
 	wantShape.AgentEvents = nil
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil

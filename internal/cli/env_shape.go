@@ -461,6 +461,13 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	if telErr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, telErr)
 	}
+	// The env's admin actions: its policy, joined with the release's
+	// admin-action manifest once forge generates one (until then the policy
+	// alone is recorded, with no actions).
+	adminActions, adminErr := shapeAdminActionsOf(entities, nil)
+	if adminErr != nil {
+		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, adminErr)
+	}
 	shape, err := bundle.ProjectShape(bundle.ShapeInput{
 		Kind:              shapeEnvKindOf(entities),
 		Workloads:         withShapeWorkloadUnits(shapeWorkloadsOf(entities), entities, split),
@@ -496,6 +503,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Changes:             changes,
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
+		AdminActions:        adminActions,
 		Protection:          entities.Protection,
 		Store:               store,
 	})

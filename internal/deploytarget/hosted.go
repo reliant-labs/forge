@@ -701,6 +701,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckDeliveryControls(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Admin actions enabled on a control plane that does not serve them
+	// would be recorded (or stripped) and nobody could run one, while the
+	// env believes they are on: refused, never stripped.
+	if err := reader.CheckAdminActions(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// A release-URL opt-out sent to a control plane that serves them but
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {

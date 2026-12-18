@@ -65,4 +65,9 @@ func TestEveryTelemetryProcedureDeclaresItsScope(t *testing.T) {
 			t.Errorf("%s declares %q, want obs:triage (obs:read does not imply it)", triage, declared[triage])
 		}
 	}
+	for _, draft := range []string{procCreateStatusIncident, procDraftStatusUpdate} {
+		if declared[draft] != "status:write" {
+			t.Errorf("%s declares %q, want status:write (drafting a status incident)", draft, declared[draft])
+		}
+	}
 }

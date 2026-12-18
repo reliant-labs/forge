@@ -24,6 +24,17 @@
 //	forgeconv-mcp-shape                 mcp on a streaming rpc, a tool name
 //	                                    collision, too many tools on one
 //	                                    listener (see mcp_rules.go)
+//	forgeconv-admin-described           an admin action rpc, or a field of
+//	                                    its request, without a comment
+//	forgeconv-admin-roles               an admin action naming no role, or a
+//	                                    role that is not lower_snake
+//	forgeconv-admin-shape               admin on a streaming rpc, from_row
+//	                                    without a subject, an unreachable
+//	                                    hidden field, an optional reason on a
+//	                                    mutation, a dangerous bulk action
+//	forgeconv-admin-subject             a subject naming no migrated table,
+//	                                    or a from_row naming no column of it
+//	                                    (see admin_rules.go)
 //	forgeconv-allocate-port-spacing     two allocate_port() base literals
 //	                                    congruent mod BlockSize collide at
 //	                                    a block reachable within MaxStacks
@@ -217,6 +228,9 @@ func LintProtoTreeOpts(rootDir string, opts LintOptions) (Result, error) {
 		treeFindings[rel] = append(treeFindings[rel], fs...)
 	}
 	for rel, fs := range checkMCP(rootDir, protoFiles) {
+		treeFindings[rel] = append(treeFindings[rel], fs...)
+	}
+	for rel, fs := range checkAdmin(rootDir, protoFiles) {
 		treeFindings[rel] = append(treeFindings[rel], fs...)
 	}
 

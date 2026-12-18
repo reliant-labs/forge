@@ -22,7 +22,7 @@ func TestFormattersRemainAvailableAfterEarlierCheckFailure(t *testing.T) {
 		case "Install buf", "Install codegen tools", "pre-commit":
 			found[step.Name] = true
 			if step.If != "${{ !cancelled() }}" {
-				t.Errorf("%s skipped on an earlier API gate refusal: %q", step.Name, step.If)
+				t.Errorf("%s skipped after an earlier check failed: %q", step.Name, step.If)
 			}
 		}
 	}

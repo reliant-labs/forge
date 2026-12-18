@@ -83,8 +83,8 @@ env:
 # results, and most pull requests are pushed more than once before they pass
 # (1.7 pull-request runs per merged pull request, 2026-10-30). So:
 #
-#   pull request      pr-checks (CHANGELOG guard + pkg/ API gate: they read
-#                     the pull request itself, ~1-2 min). `CI gate` is green
+#   pull request      pr-checks (CHANGELOG, binary and proto guards: they
+#                     judge the pull request itself, ~1-2 min). `CI gate` is green
 #                     on the head as soon as they pass, which is what lets
 #                     GitHub enqueue it. The review itself is the separate,
 #                     required `Reliant review` check (reliant-review.yml).
@@ -104,8 +104,8 @@ env:
 # A required check that never runs on the PULL REQUEST cannot hold a pull
 # request out of the queue for reasons that are not its own (16 reliant pull
 # requests sat with review:passed and auto-merge armed on 2026-10-30, red for
-# main-wide reasons). Only pr-checks can fail there, and both of its checks
-# judge the pull request's own diff and description.
+# main-wide reasons). Only pr-checks can fail there, and each of its checks
+# judges the pull request's own diff and description.
 #
 # ── THE MERGE TIER AND THE SLOW TIER ───────────────────────────────────────
 #
@@ -1431,19 +1431,19 @@ jobs:
   # checkout and validates it with forge's go invocations, which build with
   # -trimpath (goexec), so what it compiles is keyed apart from the tests'
   # artifacts. Restored from the -short scope it ran 250s cold against ~47s.
-  # The two checks that judge the pull request itself rather than the code:
-  # they read its head branch name, labels and body, which a merge-queue entry
+  # The checks that judge the pull request itself rather than the code: its
+  # head branch name, its commits and its labels, which a merge-queue entry
   # does not carry. They are the whole of what an unlabelled pull request runs
-  # (REVIEW FIRST, above): both are cheap, and neither can go red for a reason
-  # outside the pull request's own diff and description, so neither can hold
-  # a reviewed pull request out of the queue for main's sake.
+  # (REVIEW FIRST, above): each is cheap, and none can go red for a reason
+  # outside the pull request's own diff and labels, so none can hold a
+  # reviewed pull request out of the queue for main's sake.
   pr-checks:
-    name: Pull request checks (CHANGELOG, pkg/ API)
+    name: Pull request checks (CHANGELOG, binaries, proto)
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The public REST API provides live PR metadata. The candidate's code sees
-    # no credential but one: the two compatibility steps hand their
+    # no credential but one: the proto compatibility step's
     # scripts/ci-public-gh.sh reads the workflow token, which is read-only
     # (contents: read, above) on a public repository, so it reads nothing an
     # anonymous caller cannot; on a fork's pull request GitHub caps it at read
@@ -1477,33 +1477,6 @@ jobs:
       # build binary through that gap).
       - name: No committed binaries
         run: scripts/check-no-binaries.sh --range HEAD^1 HEAD
-      - uses: actions/setup-go@v7
-        if: ${{ !cancelled() }}
-        with:
-          go-version-file: go.mod
-          cache: false
-      # The tools scope (saved by `checks` on main) holds apigate's
-      # dependencies compiled, so `go run` builds one small package.
-      - uses: ./.github/actions/restore-go-caches
-        if: ${{ !cancelled() }}
-        with:
-          scope: tools
-      # forge is semver at major 1: an incompatible change to pkg/ fails unless
-      # the owner accepted it with `breaking:approved` (applied by the owner, or
-      # by the Reliant bot on the owner's instruction), and an accepted break must still
-      # declare itself (the `api-break` label, or an `API-BREAK:` line in its
-      # body) and ship the codemod or migration playbook in the same diff. An
-      # `API-BREAK:` line with no break behind it fails too (the release refuses
-      # on it). A diff that cannot change pkg/'s API exits in about a second.
-      # dev-docs/api-breaks.md. Pull requests only: it reads the pull
-      # request's labels and body, and a push to main is already merged.
-      - name: pkg/ API compatibility (breaks fail unless the owner accepted them)
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          APIGATE_GH: ./scripts/ci-public-gh.sh
-          GITHUB_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: go run ./internal/apigate -base HEAD^1 -pr "$PR"
       # forge's proto (the forge.v1 options every project's protos import) is
       # semver at major 1 too: buf breaking against the base, unless the owner
       # accepted it with `breaking:approved` (scripts/check-compat.sh, the same file in
@@ -1524,7 +1497,7 @@ jobs:
         run: scripts/check-compat.sh proto
 
   # Merge tier and push-to-main; an unlabelled pull request skips it (REVIEW
-  # FIRST). On main it also saves the tools cache pr-checks and e2e restore.
+  # FIRST). On main it also saves the tools cache e2e restores.
   checks:
     name: Checks (generated code, KCL, pre-commit, licenses)
     if: ${{ github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:run') }}

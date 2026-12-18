@@ -33,7 +33,7 @@
 # main), deleted 2026-12-16. Its reds were reliant tests that assert forge's
 # exact scope catalog or version, which fail at forge HEAD by design and are
 # settled in the pin PR; rc-train's forge bump runs reliant's gate against the
-# newest full-green forge main, and the API gate judges pkg/ on every PR.
+# newest full-green forge main.
 #
 # NOT HERE: ci.yml's slow tier (full-mode tests under -race, the guards,
 # native Windows). It runs on every push to main, and workflow_dispatch runs

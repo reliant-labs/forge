@@ -3217,6 +3217,50 @@ _render_agent_events = lambda b: Bundle -> any {
 }
 
 # ---------------------------------------------------------------------------
+# Access protection (workload.k Protection): the gate in front of each hosted
+# workload's and frontend's platform URL, resolved to the release shape's
+# `protection`. Only a protected binding has an entry: absence is public.
+# ---------------------------------------------------------------------------
+
+# The bindings with a platform URL to gate: every hosted frontend, and every
+# hosted workload that exposes a port (the set _uptime_derived probes).
+_protection_bindings = lambda b: Bundle -> [any] {
+    [{"name": f.name, "runtime": f.runtime} for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
+        + [{"name": w.name, "runtime": w.runtime} for w in b.workloads if _uptime_exposes(w)]
+}
+
+# One binding's gate, written out in full so the shape is the whole truth.
+# None for an explicit `modes = []`, which is public.
+_protection_entry = lambda target: str, p: Protection, source: str -> any {
+    {k = v for k, v in {
+        "target": target
+        "modes": sorted(p.modes)
+        "password_secret": p.password.name if p.password else None
+        "exempt_paths": sorted(p.exempt_paths) if p.exempt_paths else None
+        "session_hours": p.session_hours
+        "source": source
+    } if v != None} if p.modes else None
+}
+
+# A binding's resolved gate: what it declares, else, in a preview instance
+# (Bundle.preview, bound by `forge env preview create`), the preview default
+# forge.Protection {} (org members and bypass tokens). Every other env's
+# undeclared binding is public, as before protection existed.
+_protection_resolved = lambda x: any, b: Bundle -> any {
+    _protection_entry(x.name, x.runtime.protection, "declared") if x.runtime.protection \
+        else (_protection_entry(x.name, Protection {}, "preview_default") if b.preview else None)
+}
+
+# The env's protected bindings, sorted by target.
+_render_protection = lambda b: Bundle -> [any] {
+    _portless = [w.name for w in b.workloads if _declares_protection(w.runtime) and not _uptime_exposes(w)]
+    assert not _portless, \
+        "workload ${_portless} declares forge.OnHosted.protection but exposes no port, so it has no URL to gate: expose a port (ports = [fw.Port {..., expose = True}]) or drop `protection`"
+    _by = {x.name = _protection_resolved(x, b) for x in _protection_bindings(b)}
+    [_by[n] for n in sorted([n for n in _by]) if _by[n]]
+}
+
+# ---------------------------------------------------------------------------
 # Status page (schema.k StatusPage), resolved to the release shape's
 # `status_page`. Every check a component names must be in the env's final
 # check list, the way Uptime.skip refuses a name forge derives no check for.
@@ -4532,6 +4576,12 @@ render = lambda bundle: Bundle -> any {
         # derives for a hosted env. Go records them in the release shape.
         if _render_uptime_checks(bundle):
             "uptime_checks": _render_uptime_checks(bundle)
+        # The access gate of each protected hosted workload and frontend,
+        # resolved: the declared forge.Protection, else the preview default.
+        # Go records it in the release shape. Absent when every binding is
+        # public, so an env that declares none renders as before.
+        if _render_protection(bundle):
+            "protection": _render_protection(bundle)
         # The env's status page, resolved against those checks. Go records it
         # in the release shape. Whether it is public is control-plane state.
         if bundle.status_page:

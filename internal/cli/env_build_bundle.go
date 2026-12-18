@@ -568,6 +568,7 @@ func bundleShapeInputOf(doc envShapeDoc) bundle.ShapeInput {
 		Evaluators:          doc.Shape.Evaluators,
 		HostedFrontends:     doc.Shape.HostedFrontends,
 		AgentEvents:         doc.Shape.AgentEvents,
+		Protection:          doc.Shape.Protection,
 		Store: release.StoreProjection{
 			StoreSecrets: doc.Shape.StoreSecrets, GeneratedSecrets: doc.Shape.GeneratedSecrets,
 			OpenBao: doc.Shape.OpenBao, ExternalSecretsOperators: doc.Shape.ExternalSecretsOperators,

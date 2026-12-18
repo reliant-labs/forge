@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"text/tabwriter"
 
@@ -12,6 +11,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cliutil"
+	pkgskills "github.com/reliant-labs/forge/pkg/skills"
 )
 
 // entryPointSkillPath is the skill that orients a reader before they pick
@@ -251,56 +251,39 @@ func writeSkillSearchText(out io.Writer, query string, results []skillSearchResu
 	return w.Flush()
 }
 
-// searchSkillsIn scores skills against query (searchSkills over a given set).
+// searchSkillsIn scores skills against query (searchSkills over a given set)
+// with skills.Search, forge's public scorer, so a host that ranks skills with
+// it (reliant's skill tool) ranks them exactly as this command does. Its doc
+// holds the rules: path/name 3, description 1, body 1, stop words dropped,
+// migration notes ranked last unless the query asks about an upgrade.
 func searchSkillsIn(skills []skillMeta, query string) []skillSearchResult {
-	queryLower := strings.ToLower(query)
-	queryWords := strings.Fields(queryLower)
-	if len(queryWords) == 0 {
-		return nil
-	}
-
-	var results []skillSearchResult
+	var live []skillMeta
+	var entries []pkgskills.SearchEntry
 	for _, s := range skills {
 		if s.AliasOf != "" {
 			continue // a former name: the skill it names is scored under its own path
 		}
-		score := 0
-		pathLower := strings.ToLower(s.Path)
-		nameLower := strings.ToLower(s.Name)
-		descLower := strings.ToLower(s.Description)
-
-		for _, word := range queryWords {
-			if strings.Contains(pathLower, word) {
-				score += 3
-			} else if strings.Contains(nameLower, word) {
-				score += 3
-			}
-			if strings.Contains(descLower, word) {
-				score++
-			}
+		var body string
+		if b, err := s.Body(); err == nil { // skip the body on a read error
+			body = string(b)
 		}
-
-		// Body match — load lazily; skip on read error.
-		if body, err := s.Body(); err == nil && len(body) > 0 {
-			bodyLower := strings.ToLower(string(body))
-			for _, word := range queryWords {
-				if strings.Contains(bodyLower, word) {
-					score++
-				}
-			}
-		}
-
-		if score > 0 {
-			results = append(results, skillSearchResult{Skill: s, Score: score})
-		}
+		live = append(live, s)
+		entries = append(entries, pkgskills.SearchEntry{
+			Path:        s.Path,
+			Name:        s.Name,
+			Description: s.Description,
+			Body:        body,
+			Relevance:   string(s.Relevance),
+		})
 	}
-
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Score != results[j].Score {
-			return results[i].Score > results[j].Score
-		}
-		return results[i].Skill.Path < results[j].Skill.Path
-	})
+	hits := pkgskills.Search(entries, query)
+	if len(hits) == 0 {
+		return nil
+	}
+	results := make([]skillSearchResult, 0, len(hits))
+	for _, h := range hits {
+		results = append(results, skillSearchResult{Skill: live[h.Index], Score: h.Score})
+	}
 	return results
 }
 

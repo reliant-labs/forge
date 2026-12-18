@@ -68,16 +68,24 @@ const PnpmVersion = "12.15.0"
 // (internal/templates/ci_gate_test.go) fails when the workflow names another.
 const BufVersion = "1.50.0"
 
-// KCLVersion is the one KCL release forge renders with and installs: the
-// kcl-lang.io/kcl-go and lib modules in go.mod (the runtime forge embeds),
-// the KCL CLI forge's own CI and scripts/bootstrap.sh install for the tests
-// that shell out to `kcl` (and that forge fetches to resolve a kcl.mod's
-// git/OCI/registry dependencies, internal/kclmod), and the version `forge
-// doctor`'s install hint names. KCL releases all five repositories in
-// lockstep, so one tag covers them. Scaffolded projects install no KCL at
-// all: forge renders through the embedded runtime. TestKCLVersionIsPinnedEverywhere
-// (internal/generator/kcl_pin_test.go) fails when any of those sites differs.
-const KCLVersion = "v0.13.3"
+// KCLRuntimeVersion is the one KCL release forge renders with: the
+// kcl-lang.io/kcl-go and lib modules in go.mod and the native library they
+// load (toolfetch.LibKCL). Every render, forge's own tests included, goes
+// through that runtime (internal/kclrender); nothing in forge renders with
+// the `kcl` CLI. Scaffolded projects install no KCL at all.
+// TestKCLVersionIsPinnedEverywhere (internal/generator/kcl_pin_test.go) holds
+// go.mod and pkg/toolpins.KCLRuntimeVersion to it.
+const KCLRuntimeVersion = "v0.13.4"
+
+// KCLCLIVersion is the KCL CLI release (kcl-lang/cli) forge pins: the one it
+// fetches to resolve a kcl.mod's git/OCI/registry dependencies
+// (internal/kclmod, `kcl mod metadata`), that `forge tools install kcl`,
+// scripts/bootstrap.sh and .github/actions/install-release-tool install, and
+// that `forge doctor`'s install hint names. It is not KCLRuntimeVersion when
+// KCL ships a runtime patch with no CLI release to match (v0.13.4 has no CLI
+// or kpm release); it never renders, so the two may differ by a patch.
+// TestKCLVersionIsPinnedEverywhere fails when any of those sites differs.
+const KCLCLIVersion = "v0.13.3"
 
 // GovulncheckVersion is the govulncheck release `forge ci gate` installs
 // (into forge's tools cache) when the one on PATH is not it.

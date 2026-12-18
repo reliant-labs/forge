@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.37.0] - 2026-12-17
+
+### Added
+
+- **kcl:** render.GitService deploys the release's commit, Render/Fly presets read back what runs, googleplay staged rollouts; agent skills fetch before acting ([#3688](https://github.com/reliant-labs/forge/pull/3688))
+- **lint:** --skip <lane> leaves named lanes out of a run, refusing an unknown lane and naming the skip in the verdict ([#3674](https://github.com/reliant-labs/forge/pull/3674))
+- **env,vuln:** env validate covers forge.yaml envs:, and an SBOM's Deno coverage note is stored on the release and shown by vuln list ([#3670](https://github.com/reliant-labs/forge/pull/3670))
+- **obs:** obs check answers a quiet release at once and verifies the env serves it; a static-only deploy ends when its sites serve ([#3664](https://github.com/reliant-labs/forge/pull/3664))
+- **deploy:** image signing on control-plane envs (verified by a control plane that advertises enforces-image-signing) and signed self-hosted Flux bundles with flux_verify=enforce ([#3608](https://github.com/reliant-labs/forge/pull/3608))
+- **test:** forge test capture records each lane's CPU time and records lanes without test results (--format none) ([#3675](https://github.com/reliant-labs/forge/pull/3675))
+- **obs:** forge obs check judges self-hosted envs from your own Prometheus (Observability.read) ([#3628](https://github.com/reliant-labs/forge/pull/3628))
+- **obs:** forge obs vitals prints real-user Core Web Vitals p75 per route or release, graded ([#3667](https://github.com/reliant-labs/forge/pull/3667))
+- **testkit:** export a retrying image puller for projects' tests, route every forge test pull through it, and heal a pgtest 57P03 at a scratch database's first ping ([#3718](https://github.com/reliant-labs/forge/pull/3718))
+- **dbanalyze:** advise on unindexed foreign keys, duplicate and invalid indexes ([#3706](https://github.com/reliant-labs/forge/pull/3706))
+
+### Changed
+
+- **gate:** main gate drops the scaffold lane and TestE2ENightly\*, which run nightly on Actions ([#3672](https://github.com/reliant-labs/forge/pull/3672))
+- **ml:** pin k3s for the e2e clusters that apply JobSet; v0.13.0's CRD is invalid on k3d's default k3s v1.31 ([#3681](https://github.com/reliant-labs/forge/pull/3681))
+- **e2e:** 86 e2e tests that caught no real defect in 30 days run nightly; deadcodeguard loads dependencies from export data ([#3686](https://github.com/reliant-labs/forge/pull/3686))
+- delete the consumer canary; reliant's forge bump and the API gate cover it ([#3684](https://github.com/reliant-labs/forge/pull/3684))
+- **gate:** record the gate's lint, vet and build lanes as forge test lanes ([#3673](https://github.com/reliant-labs/forge/pull/3673))
+- **deploy:** push an OCI artifact's blobs concurrently, the manifest still last ([#3696](https://github.com/reliant-labs/forge/pull/3696))
+- **e2e:** the ML k3d e2es that start their own cluster run nightly, off main's gate (forge main red, control-plane#5301) ([#3744](https://github.com/reliant-labs/forge/pull/3744))
+- **e2e:** TestE2EMLRemediationExecutorActChaos runs nightly too; its cluster cannot start on the loaded gate host (forge main red at 466dac64a, control-plane#5301) ([#3749](https://github.com/reliant-labs/forge/pull/3749))
+- **deploy:** delete the flaky TestExportConfigsValidateInThePinnedCollector (otelcol validate killed on the loaded gate host; body in #3750) ([#3751](https://github.com/reliant-labs/forge/pull/3751))
+- **pgtest:** prove New heals a shared server that stops at a scratch databases first ping ([#3736](https://github.com/reliant-labs/forge/pull/3736))
+- quarantine flaky TestWithMaintenanceYieldsToAWaitingWriter (internal/storage) ([#3727](https://github.com/reliant-labs/forge/pull/3727))
+- **reliant.md:** open PRs with control-plane's pr-open.sh, which runs the preflight first ([#3724](https://github.com/reliant-labs/forge/pull/3724))
+
+### Fixed
+
+- **test:** retry the MinIO image pull a concurrent pull of the same digest can lose ([#3694](https://github.com/reliant-labs/forge/pull/3694))
+- **obsbuiltin:** count a browser once across its address changes and across an org's apps ([#3666](https://github.com/reliant-labs/forge/pull/3666))
+- **release:** a credential-free env build --plan rehearses a composition's hosted sites under its placeholder org, so it reaches the bundle ([#3690](https://github.com/reliant-labs/forge/pull/3690))
+- forge main red at db95fdc29a73 (main-red-fix) ([#3709](https://github.com/reliant-labs/forge/pull/3709))
+- **lint:** split obs check's two longest functions so forge main passes funlen again ([#3712](https://github.com/reliant-labs/forge/pull/3712))
+- **test:** retry an image pull whose blob the daemon's own content store lost, the k3d-proxy red at 4dd6fd9cf09c ([#3717](https://github.com/reliant-labs/forge/pull/3717))
+- **test:** retry the escrow smokes image pull on a store race; widen the gates e2e budget to 120m ([#3730](https://github.com/reliant-labs/forge/pull/3730))
+- **test:** give the Ray skill e2es k3d cluster create 300s, the 180s budget a loaded gate hosts create overran ([#3742](https://github.com/reliant-labs/forge/pull/3742))
+- **test:** make the MinIO, GC temp-sweep and timezone-image integration tests hold on a loaded gate host ([#3760](https://github.com/reliant-labs/forge/pull/3760))
+- **githooks:** lint with the forge the project pins in the pre-push hook ([#3757](https://github.com/reliant-labs/forge/pull/3757))
+- **storage:** registry GC skips an image removed between the container listing and its inspect ([#3761](https://github.com/reliant-labs/forge/pull/3761))
+
 ## [v1.36.0] - 2026-12-16
 
 ### Added
@@ -10672,7 +10716,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.36.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.37.0...HEAD
+[v1.37.0]: https://github.com/reliant-labs/forge/compare/v1.36.0...v1.37.0
 [v1.36.0]: https://github.com/reliant-labs/forge/compare/v1.35.0...v1.36.0
 [v1.35.0]: https://github.com/reliant-labs/forge/compare/v1.34.0...v1.35.0
 [v1.34.0]: https://github.com/reliant-labs/forge/compare/v1.33.0...v1.34.0

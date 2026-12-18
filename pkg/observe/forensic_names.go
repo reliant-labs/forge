@@ -6,6 +6,7 @@
 // (web-runtime/src/rpc-forensics.ts, isIdShaped / isSecretNamed). Both sides
 // test against one table, testdata/forensic_secret_names.json, so they cannot
 // drift apart.
+
 package observe
 
 import (

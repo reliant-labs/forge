@@ -75,6 +75,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureStatusPage:                  {"shape.status_page"},
 	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
 	BundleFeatureAgentEvents:                 {"shape.agent_events"},
+	BundleFeatureProtection:                  {"shape.protection"},
 	BundleFeatureTelemetry:                   {"shape.telemetry"},
 	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
 	BundleFeatureVulnScopedExemptions:        {"shape.delivery_policy.vuln_gate.scoped_exemptions"},

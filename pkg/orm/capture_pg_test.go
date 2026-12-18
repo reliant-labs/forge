@@ -7,9 +7,9 @@ import (
 
 	"github.com/uptrace/bun"
 
+	"github.com/reliant-labs/forge/internal/querycapture"
 	"github.com/reliant-labs/forge/pkg/orm"
 	"github.com/reliant-labs/forge/pkg/pgtest"
-	"github.com/reliant-labs/forge/pkg/querycapture"
 )
 
 type captureNote struct {

@@ -487,7 +487,7 @@ benefits:
       - command: scaffold operator
       - library: pkg/controller
       - library: pkg/appkit/operatorkit
-      - library: pkg/stsresize
+      - path: internal/stsresize
       - library: pkg/cmdkit
       - command: scaffold crd
       - skill: binaries
@@ -721,7 +721,7 @@ benefits:
     estimate: "~5 min"
     evidence:
       - command: db analyze
-      - path: pkg/dbanalyze
+      - path: internal/dbanalyze
       - path: internal/cli/db_analyze.go
       - skill: db/analyze
     rules:
@@ -773,8 +773,8 @@ benefits:
       it depends on the schema at head, which only the planner knows.
     evidence:
       - command: db analyze queries
-      - path: pkg/dbanalyze/queries.go
-      - path: pkg/querycapture
+      - path: internal/dbanalyze/queries.go
+      - path: internal/querycapture
       - path: internal/cli/db_analyze_queries.go
       - skill: db/analyze
     rules:

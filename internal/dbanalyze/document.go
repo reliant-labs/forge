@@ -1,6 +1,6 @@
 package dbanalyze
 
-import "github.com/reliant-labs/forge/pkg/querycapture"
+import "github.com/reliant-labs/forge/internal/querycapture"
 
 // SchemaVersion names the document's shape. A consumer checks it before
 // reading anything else; fields are only ever added under it.
@@ -176,7 +176,7 @@ const (
 	RowsUnknown       = "unknown"
 )
 
-// Query is one captured query shape (forge/pkg/querycapture) and what the
+// Query is one captured query shape (forge/internal/querycapture) and what the
 // planner makes of it on the head schema. The migration pass leaves the
 // array empty.
 //

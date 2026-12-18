@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
+	"github.com/reliant-labs/forge/internal/querycapture"
 )
 
 // querySchema is what the query tests plan against. orders.org_id is

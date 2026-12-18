@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 

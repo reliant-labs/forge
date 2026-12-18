@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
 )
 
 const hypotheticalSchema = `CREATE TABLE events (id bigint PRIMARY KEY, account_id bigint NOT NULL, kind text, at timestamptz);

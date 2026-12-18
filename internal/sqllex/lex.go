@@ -1,7 +1,7 @@
 // Package sqllex splits SQL text into the statements postgres would run, the
 // way postgres's lexer and psql's statement splitter read it. It is shared by
 // the migration-safety lint (internal/linter/migrationlint), which reads a
-// statement's words, and `forge db analyze` (pkg/dbanalyze), which executes
+// statement's words, and `forge db analyze` (internal/dbanalyze), which executes
 // each statement on its own and so needs its exact text.
 //
 // It imports nothing but the standard library.

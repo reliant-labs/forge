@@ -435,7 +435,7 @@ _Enforced · Forge, on any infrastructure_
 - command `forge scaffold operator`
 - library [`pkg/controller`](../pkg/controller)
 - library [`pkg/appkit/operatorkit`](../pkg/appkit/operatorkit)
-- library [`pkg/stsresize`](../pkg/stsresize)
+- source [`internal/stsresize`](../internal/stsresize)
 - library [`pkg/cmdkit`](../pkg/cmdkit)
 - command `forge scaffold crd`
 - skill `binaries` (`forge skill load binaries`)
@@ -603,7 +603,7 @@ _Enforced · Forge, on any infrastructure_
 **Evidence:**
 
 - command `forge db analyze`
-- source [`pkg/dbanalyze`](../pkg/dbanalyze)
+- source [`internal/dbanalyze`](../internal/dbanalyze)
 - source [`internal/cli/db_analyze.go`](../internal/cli/db_analyze.go)
 - skill `db/analyze` (`forge skill load db/analyze`)
 
@@ -630,8 +630,8 @@ _Enforced · Forge, on any infrastructure_
 **Evidence:**
 
 - command `forge db analyze queries`
-- source [`pkg/dbanalyze/queries.go`](../pkg/dbanalyze/queries.go)
-- source [`pkg/querycapture`](../pkg/querycapture)
+- source [`internal/dbanalyze/queries.go`](../internal/dbanalyze/queries.go)
+- source [`internal/querycapture`](../internal/querycapture)
 - source [`internal/cli/db_analyze_queries.go`](../internal/cli/db_analyze_queries.go)
 - skill `db/analyze` (`forge skill load db/analyze`)
 

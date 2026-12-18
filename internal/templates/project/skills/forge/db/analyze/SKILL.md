@@ -260,7 +260,7 @@ A reviewer (`pr-review`) reads the document: deterministic findings are
 reported as such; judgement about a specific table ("this one is hot") is a
 comment, not a gate.
 
-The mechanism is a library, `forge/pkg/dbanalyze` (`forge project libraries
-dbanalyze`): the read-only source and the disposable clone, a session applying
-files as the migrator does, the measured executor, the rules and the document
-types.
+The mechanism lives in forge itself (`internal/dbanalyze`, not a library a
+project imports): the read-only source and the disposable clone, a session
+applying files as the migrator does, the measured executor, the rules and the
+document types.

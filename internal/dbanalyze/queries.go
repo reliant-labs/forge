@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/querycapture"
 	"github.com/reliant-labs/forge/internal/sqllex"
-	"github.com/reliant-labs/forge/pkg/querycapture"
 )
 
 // MinQueryServerVersionNum is the oldest postgres the query pass plans on:

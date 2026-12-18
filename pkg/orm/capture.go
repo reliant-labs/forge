@@ -5,13 +5,13 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/querycapture"
 )
 
 // ─── query capture (FORGE_QUERY_CAPTURE_DIR) ──────────────────────────────
 //
 // A Client constructed while FORGE_QUERY_CAPTURE_DIR is set records the shape
-// of every statement it runs (forge/pkg/querycapture), for
+// of every statement it runs (forge/internal/querycapture), for
 // `forge db analyze queries`. Unset, the Client's recorder is nil, no hook is
 // installed, and each seam below costs one nil check.
 //

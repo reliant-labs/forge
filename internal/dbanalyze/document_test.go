@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/dbanalyze"
-	"github.com/reliant-labs/forge/pkg/querycapture"
+	"github.com/reliant-labs/forge/internal/dbanalyze"
+	"github.com/reliant-labs/forge/internal/querycapture"
 )
 
 // Query and Finding were comparable in v1.7.0 and are public v1 API: a

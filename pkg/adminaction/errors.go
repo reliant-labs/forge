@@ -45,7 +45,8 @@ const (
 	RefusalBodyHash = "req_hash_mismatch"
 	// RefusalReleaseSkew: the token was minted from another release's manifest.
 	RefusalReleaseSkew = "release_skew"
-	// RefusalInstance: the token was minted for another pod.
+	// RefusalInstance: the token targets another pod, or the default replay
+	// store cannot enforce its instance binding.
 	RefusalInstance = "inst_mismatch"
 	// RefusalReplay: the token's jti was already used.
 	RefusalReplay = "jti_reused"

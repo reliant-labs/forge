@@ -376,6 +376,11 @@ func assembleGraph(in GraphGenInput) (*graphModel, error) {
 			"Without types forge cannot tell what each root reaches, and the graph it would write is wrong, not degraded — a server root that reaches no listener and no database — so nothing in internal/app was written. "+
 			"Fix: check the network or GOPROXY (`go mod download` shows the failure on its own), then run `forge generate` again", m.u.fetchErr, graphLoadAttempts)
 	}
+	if m.u.exportErr != nil {
+		return nil, fmt.Errorf("the composition graph cannot be typed, because the export data of a package it imports could not be read (%v, after %d attempts). "+
+			"Without that package's types forge cannot tell what the nodes built from it are or which lifecycle methods they have, and the graph it would write is wrong, not degraded — a worker that no longer runs a relay — so nothing in internal/app was written. "+
+			"Fix: the build cache lost or garbled the file (a cache trim or `go clean -cache` while generate ran, or a full disk); run `forge generate` again, and if it persists, `go clean -cache` first", m.u.exportErr, graphLoadAttempts)
+	}
 	m.u.typeNodes(m.nodes)
 	if err := m.checkOptionalNilable(); err != nil {
 		return nil, err

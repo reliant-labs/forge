@@ -35,11 +35,15 @@ type VerifierConfig struct {
 	// token's rel are both set they must match (FailedPrecondition
 	// release_skew). Empty skips the check.
 	Release string
-	// Instance is this pod's name (HOSTNAME). When it and the token's inst
-	// are both set they must match. Empty skips the check.
+	// Instance is this pod's unique name (HOSTNAME). With the default JTI
+	// store, both Instance and the token's inst must be set and match.
+	// With an explicit JTI store, they must match when both are set.
 	Instance string
 	// JTI records spent token ids. Nil means a [MemoryJTIStore] of
-	// DefaultJTICapacity, right for tokens pinned to one pod.
+	// DefaultJTICapacity, accepting only tokens pinned to this instance.
+	// Unbound tokens require an explicit store shared by all accepting
+	// processes. A single-process listener can explicitly use MemoryJTIStore.
+	// Custom stores must retain ids using the same clock as Now.
 	JTI JTIStore
 	// Leeway is the clock skew allowed on exp, nbf and iat. Zero means
 	// DefaultLeeway; it may not exceed MaxLeeway.
@@ -56,6 +60,7 @@ type Verifier struct {
 	release  string
 	instance string
 	jti      JTIStore
+	localJTI bool
 	leeway   time.Duration
 	now      func() time.Time
 }
@@ -94,14 +99,17 @@ func NewVerifier(cfg VerifierConfig) (*Verifier, error) {
 		leeway:   cfg.Leeway,
 		now:      cfg.Now,
 	}
+	if v.now == nil {
+		v.now = time.Now
+	}
 	if v.jti == nil {
-		v.jti = NewMemoryJTIStore(0)
+		store := NewMemoryJTIStore(0)
+		store.now = v.now
+		v.jti = store
+		v.localJTI = true
 	}
 	if v.leeway == 0 {
 		v.leeway = DefaultLeeway
-	}
-	if v.now == nil {
-		v.now = time.Now
 	}
 	return v, nil
 }
@@ -176,6 +184,9 @@ func (v *Verifier) Verify(ctx context.Context, token string, req Request) (*Oper
 	}
 	if v.release != "" && c.Release != "" && c.Release != v.release {
 		return nil, failedPrecondition(RefusalReleaseSkew, "operator token was minted for release %s; this pod runs %s", c.Release, v.release)
+	}
+	if v.localJTI && (v.instance == "" || c.Instance == "") {
+		return nil, permissionDenied(RefusalInstance, "the default replay store requires a token bound to this instance")
 	}
 	if v.instance != "" && c.Instance != "" && c.Instance != v.instance {
 		return nil, permissionDenied(RefusalInstance, "operator token was minted for pod %s, not %s", c.Instance, v.instance)

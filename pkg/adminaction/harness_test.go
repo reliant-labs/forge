@@ -137,6 +137,9 @@ func newApp(t *testing.T, key envKey, o appOpts) *app {
 	if o.clock == nil {
 		o.clock = newClock()
 	}
+	if o.instance == "" {
+		o.instance = testPod
+	}
 	if o.keys == "" {
 		o.keys = keySet(t, time.Now(), key)
 	}

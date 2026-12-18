@@ -12,8 +12,9 @@ import (
 //
 // A token pinned to one pod (the inst claim) needs only the in-process
 // [MemoryJTIStore]. A runtime whose tokens carry no inst and whose app runs
-// several processes (compose, a host) plugs in a shared store, such as a
-// table with a unique key on jti.
+// several processes (compose, a host) must explicitly configure a shared
+// store, such as a table with a unique key on jti. A single-process runtime
+// can explicitly configure MemoryJTIStore to accept tokens without inst.
 type JTIStore interface {
 	// Use spends jti until the given time, after which the token is expired
 	// anyway and the record may be dropped. It returns false when jti was

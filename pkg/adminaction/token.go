@@ -25,7 +25,7 @@ package adminaction
 //	proc   "/pkg.Service/Method"                           == the request path
 //	req    base64url(sha256(raw HTTP body)) (BodyHash)     == the bytes received
 //	rel    release id                                     == VerifierConfig.Release when both set
-//	inst   target pod                                     == VerifierConfig.Instance when both set
+//	inst   target pod                                     required + matching with default JTI store; otherwise match when both set
 //	rsn, apr, idk   reason, approval id, idempotency key   exposed to the handler
 //	dry    a dry run                                      == the Forge-Admin-Dry-Run header
 //	jti, iat, nbf, exp   exp − iat ≤ 60s, 30s skew        jti single use (JTIStore)
@@ -138,7 +138,8 @@ type Claims struct {
 	// Release is the release the action's manifest came from (rel).
 	Release string
 	// Instance is the pod the token is for (inst); empty when the caller
-	// cannot know it (the CLI's port-forward path).
+	// cannot know it (the CLI's port-forward path). Empty requires the
+	// verifier to have an explicitly configured JTI store.
 	Instance string
 	// Reason, ApprovalID and IdempotencyKey are exposed to the handler
 	// (rsn, apr, idk).

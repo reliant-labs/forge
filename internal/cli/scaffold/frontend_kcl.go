@@ -159,12 +159,11 @@ func frontendKCLDeclaration(frontendName, kclType string, binding frontendBindin
 	switch {
 	case binding == frontendOnHost && pinnedPort > 0:
 		fmt.Fprintf(&b, "        port = %d\n", pinnedPort)
-	case binding == frontendOnHost && kclType != "rn":
+	case binding == frontendOnHost && kclType == "rn":
+		b.WriteString("        port = 0\n") // Opt into automatic Metro selection.
+	case binding == frontendOnHost:
 		fmt.Fprintf(&b, "        port = %s\n", frontendPortIdent(frontendName))
 	}
-	// A native frontend declares no port unless pinned: a declared port wins,
-	// and Metro prefers Expo's 8081 (where a Debug build looks for it) only
-	// when none is (see pickNativeMetroPort).
 	// The route allowlist is a property of the frontend, not of an env, so
 	// every env's declaration carries it: an env that omitted it would
 	// regenerate the full CRUD set the allowlist exists to prevent.

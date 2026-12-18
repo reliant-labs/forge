@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/reliant-labs/forge/pkg/session"
 	"github.com/reliant-labs/forge/pkg/svcerr"
 )
@@ -96,6 +98,11 @@ func TestAuthenticatorSessionOutageIsNotASignOut(t *testing.T) {
 	}
 	if got := err.Error(); got != ErrSessionUnavailable.Error() {
 		t.Errorf("the caller reads %q; the store's error must stay server-side", got)
+	}
+	// On the wire it is a retryable code: a client told Unauthenticated
+	// signs its user out.
+	if code := svcerr.Code(err); code != connect.CodeUnavailable {
+		t.Errorf("an outage classifies as %v, want Unavailable", code)
 	}
 }
 

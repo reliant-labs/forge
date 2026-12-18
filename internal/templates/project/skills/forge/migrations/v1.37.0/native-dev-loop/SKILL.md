@@ -116,7 +116,7 @@ stale global export does not fail web-only runs. Web frontends are unaffected.
 
 ### Metro prefers port 8081
 
-`forge env up` now gives a native frontend with no declared `port` Expo's
+`forge env up` gives a native frontend with `port = 0` Expo's
 conventional 8081 when it is free, so a Debug build (`expo run:ios` or prebuild)
 finds Metro without extra flags. If 8081 is busy, forge keeps an ephemeral port,
 never touches the holder, and prints how to point a build at it: iOS simulator
@@ -133,14 +133,12 @@ its `deploy/kcl/dev/main.k` has `port = _<name>_frontend_port` on the native
 frontend and a `_<name>_frontend_port = plugin.resolve_port("<project>-dev-<name>",
 3000)` block above it (with its `# The <name> frontend's dev-server port…`
 comment). That port wins over 8081, so Metro runs on 3000 or 3001 and a Debug build
-cannot find it. Delete the `port = …` line **and** the `_<name>_frontend_port`
-block (no other line of the frontend declaration changes; the `rn` frontend's
-`port` is optional) unless you want Metro pinned. New scaffolds declare no port for
-an `rn` frontend, and `forge scaffold frontend` stops adding one. Only the first
-targeted native frontend claims 8081. An `rn` frontend without a declared `port` now
-has no port at all (Undefined in KCL, `null` in the rendered JSON), so KCL that
-interpolates or adds to `f.port` on such a frontend must handle it; `port = <n>`
-keeps the old behaviour.
+cannot find it. To opt in, replace the `port = …` line with `port = 0` and delete
+its unused `_<name>_frontend_port` block, unless you want Metro pinned. New native
+scaffolds explicitly set `port = 0`. Only the first targeted native frontend
+claims 8081. Existing declarations with an omitted `port` keep integer 3000 in
+both KCL and rendered JSON; interpolation and arithmetic on `f.port` keep working.
+A positive `port = <n>` still pins Metro.
 If another process takes 8081 between selection and launch, `forge env up` moves
 Metro to an ephemeral port and says so, instead of failing or touching the holder.
 

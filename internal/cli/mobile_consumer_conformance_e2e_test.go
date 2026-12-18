@@ -400,8 +400,8 @@ func (r mobileConsumerRunner) assertDevServerBundles(t *testing.T, dir string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start pnpm run dev: %v", err)
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	exit := watchMobileProcess(cmd.Wait)
+	exited := exit.done
 	defer func() {
 		_ = killProcessTree(cmd.Process.Pid, syscall.SIGKILL)
 		<-exited
@@ -429,8 +429,8 @@ func (r mobileConsumerRunner) assertDevServerBundles(t *testing.T, dir string) {
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		select {
-		case err := <-exited:
-			t.Fatalf("pnpm run dev exited before Metro was ready: %v\n%s", err, devLog())
+		case <-exited:
+			t.Fatalf("pnpm run dev exited before Metro was ready: %v\n%s", exit.err, devLog())
 		default:
 		}
 		if code, body, err := get(base+"/status", nil); err == nil && code == 200 && strings.Contains(string(body), "packager-status:running") {

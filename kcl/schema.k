@@ -5957,11 +5957,10 @@ schema Frontend:
     # Meaningful only with `source`.
     changes_from_source?: bool
     dev_runner: str = "npm"
-    # The dev server's port. A browser frontend that declares none gets 3000. A
-    # native ('rn') frontend that declares none gets NO port, so `forge env up`
-    # prefers Expo's 8081, which is where a native Debug build looks for Metro,
-    # and falls back to a free one; declare a port only to pin Metro elsewhere.
-    port?: int = 3000 if type != "rn" else Undefined
+    # The dev server's port. Omitted ports keep the numeric default of 3000.
+    # A native ('rn') frontend can opt into automatic Metro selection with
+    # port = 0: prefer Expo's 8081 when free, else allocate a free port.
+    port?: int = 3000
     env_file?: str
     # KCL-declared per-env vars, layered on top of env_file at dev launch
     # (same EnvVar shape services use). Values may be composed
@@ -6183,7 +6182,7 @@ schema Frontend:
             "Frontend.type must be 'nextjs' | 'vite' | 'rn'"
         dev_runner in ["npm", "pnpm", "yarn"], \
             "Frontend.dev_runner must be 'npm' | 'pnpm' | 'yarn'"
-        port == Undefined or (port > 0 and port < 65536), "Frontend.port must be 1..65535"
+        port == Undefined or (type == "rn" and port == 0) or (port > 0 and port < 65536), "Frontend.port must be 1..65535 (or 0 for automatic rn Metro selection)"
         telemetry == Undefined or type != "rn", \
             "Frontend '${name}'.telemetry is for a browser frontend; a 'rn' frontend runs no browser SDK"
         telemetry == Undefined or not telemetry.service_name or source, \

@@ -37,12 +37,12 @@ func (p Procedures) Policy(procedure string) (Policy, bool) {
 	return pol, ok
 }
 
-// ProcedureSet is a [Table] from a set of procedures (a generated
-// map[string]bool), each with the zero, strictest Policy. A false entry is
-// not an admin action.
-type ProcedureSet map[string]bool
+// ProcedureSet is a [Table] from the generated set of admin procedures
+// (map[string]struct{}), each with the zero, strictest Policy.
+type ProcedureSet map[string]struct{}
 
 // Policy implements [Table].
 func (s ProcedureSet) Policy(procedure string) (Policy, bool) {
-	return Policy{}, s[procedure]
+	_, ok := s[procedure]
+	return Policy{}, ok
 }

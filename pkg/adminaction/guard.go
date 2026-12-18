@@ -72,11 +72,11 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, g.cfg.MaxBodyBytes+1))
 	if err != nil {
-		g.refuse(w, r, invalidArgument(ReasonRequest, "read the request body: %v", err))
+		g.refuse(w, r, invalidArgument(RefusalRequest, "read the request body: %v", err))
 		return
 	}
 	if int64(len(body)) > g.cfg.MaxBodyBytes {
-		g.refuse(w, r, invalidArgument(ReasonRequest, "request body exceeds %d bytes", g.cfg.MaxBodyBytes))
+		g.refuse(w, r, invalidArgument(RefusalRequest, "request body exceeds %d bytes", g.cfg.MaxBodyBytes))
 		return
 	}
 	dryRun, err := dryRunHeader(r.Header)
@@ -86,7 +86,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	token, ok := bearer(r.Header)
 	if !ok {
-		g.refuse(w, r, unauthenticated(ReasonMissingToken, "admin calls need an Authorization: Bearer operator token"))
+		g.refuse(w, r, unauthenticated(RefusalMissingToken, "admin calls need an Authorization: Bearer operator token"))
 		return
 	}
 	op, err := g.cfg.Verifier.Verify(r.Context(), token, Request{Procedure: r.URL.Path, Body: body, DryRun: dryRun})
@@ -104,18 +104,18 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // uncompressed Connect unary JSON POST.
 func checkTransport(r *http.Request) error {
 	if r.Method != http.MethodPost {
-		return invalidArgument(ReasonRequest, "admin calls are POST, not %s", r.Method)
+		return invalidArgument(RefusalRequest, "admin calls are POST, not %s", r.Method)
 	}
 	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mt != "application/json" {
-		return invalidArgument(ReasonRequest, "admin calls are Content-Type application/json, not %q", r.Header.Get("Content-Type"))
+		return invalidArgument(RefusalRequest, "admin calls are Content-Type application/json, not %q", r.Header.Get("Content-Type"))
 	}
 	if cs, ok := params["charset"]; ok && !strings.EqualFold(cs, "utf-8") {
-		return invalidArgument(ReasonRequest, "admin calls are UTF-8 JSON, not charset %q", cs)
+		return invalidArgument(RefusalRequest, "admin calls are UTF-8 JSON, not charset %q", cs)
 	}
 	for _, h := range []string{"Content-Encoding", "Connect-Content-Encoding"} {
 		if v := r.Header.Values(h); len(v) > 0 && !(len(v) == 1 && strings.EqualFold(strings.TrimSpace(v[0]), "identity")) {
-			return invalidArgument(ReasonRequest, "admin calls are uncompressed: %s %q is refused", h, strings.Join(v, ","))
+			return invalidArgument(RefusalRequest, "admin calls are uncompressed: %s %q is refused", h, strings.Join(v, ","))
 		}
 	}
 	return nil
@@ -128,7 +128,7 @@ func dryRunHeader(h http.Header) (bool, error) {
 	case len(v) == 1 && v[0] == "1":
 		return true, nil
 	default:
-		return false, invalidArgument(ReasonDryRun, "%s must be \"1\" when present", DryRunHeader)
+		return false, invalidArgument(RefusalDryRun, "%s must be \"1\" when present", DryRunHeader)
 	}
 }
 

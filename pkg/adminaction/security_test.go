@@ -43,7 +43,7 @@ func TestSecurity_ReplaySamePodRefusedJTIReused(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{instance: testPod})
 	tok := a.mint(a.claimsFor(procRefund, refundBody))
 	a.wantOK(a.post(procRefund, refundBody, tok, nil))
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonReplay, 1)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalReplay, 1)
 }
 
 func TestSecurity_ReplayOtherPodRefusedInstMismatch(t *testing.T) {
@@ -53,14 +53,14 @@ func TestSecurity_ReplayOtherPodRefusedInstMismatch(t *testing.T) {
 	podB := newApp(t, key, appOpts{instance: "api-7f9c-b", clock: clock})
 	tok := podA.mint(podA.claimsFor(procRefund, refundBody))
 	podA.wantOK(podA.post(procRefund, refundBody, tok, nil))
-	podB.wantRefused(podB.post(procRefund, refundBody, tok, nil), http.StatusForbidden, ReasonInstance, 0)
+	podB.wantRefused(podB.post(procRefund, refundBody, tok, nil), http.StatusForbidden, RefusalInstance, 0)
 }
 
 // §8.2: wrong procedure, and a path to a non-admin rpc.
 func TestSecurity_WrongProcedureRefusedProcMismatch(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 	tok := a.mint(a.claimsFor(procRefund, refundBody))
-	a.wantRefused(a.post(procDelete, refundBody, tok, nil), http.StatusForbidden, ReasonProcedure, 0)
+	a.wantRefused(a.post(procDelete, refundBody, tok, nil), http.StatusForbidden, RefusalProcedure, 0)
 }
 
 func TestSecurity_NonAdminPathIs404BeforeDecode(t *testing.T) {
@@ -89,7 +89,7 @@ func TestSecurity_BodyTamperRefusedReqHashMismatch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 			tok := a.mint(a.claimsFor(procRefund, refundBody))
-			a.wantRefused(a.post(procRefund, []byte(tampered), tok, nil), http.StatusForbidden, ReasonBodyHash, 0)
+			a.wantRefused(a.post(procRefund, []byte(tampered), tok, nil), http.StatusForbidden, RefusalBodyHash, 0)
 		})
 	}
 }
@@ -107,8 +107,8 @@ func TestSecurity_CompressedOrNonJSONBodyRefusedBeforeHashing(t *testing.T) {
 			a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 			tok := a.mint(a.claimsFor(procRefund, refundBody))
 			res := a.post(procRefund, refundBody, tok, headers)
-			if res.reason != ReasonRequest || a.handlerCalls() != 0 {
-				t.Fatalf("got HTTP %d reason %q (%s); want reason %q and no handler call", res.status, res.reason, res.body, ReasonRequest)
+			if res.reason != RefusalRequest || a.handlerCalls() != 0 {
+				t.Fatalf("got HTTP %d reason %q (%s); want reason %q and no handler call", res.status, res.reason, res.body, RefusalRequest)
 			}
 		})
 	}
@@ -119,7 +119,7 @@ func TestSecurity_CompressedOrNonJSONBodyRefusedBeforeHashing(t *testing.T) {
 			t.Fatal(err)
 		}
 		res.Body.Close()
-		if res.Header.Get(svcerr.ReasonHeader) != ReasonRequest || a.handlerCalls() != 0 {
+		if res.Header.Get(svcerr.ReasonHeader) != RefusalRequest || a.handlerCalls() != 0 {
 			t.Fatalf("GET: HTTP %d reason %q", res.StatusCode, res.Header.Get(svcerr.ReasonHeader))
 		}
 	})
@@ -127,7 +127,7 @@ func TestSecurity_CompressedOrNonJSONBodyRefusedBeforeHashing(t *testing.T) {
 		a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 		big := []byte(`{"order_id":"` + strings.Repeat("x", DefaultMaxBodyBytes) + `"}`)
 		tok := a.mint(a.claimsFor(procRefund, big))
-		a.wantRefused(a.post(procRefund, big, tok, nil), http.StatusBadRequest, ReasonRequest, 0)
+		a.wantRefused(a.post(procRefund, big, tok, nil), http.StatusBadRequest, RefusalRequest, 0)
 	})
 }
 
@@ -136,7 +136,7 @@ func TestSecurity_ExpiredRefused(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 	tok := a.mint(a.claimsFor(procRefund, refundBody))
 	a.clock.Advance(MaxTTL + DefaultLeeway + time.Second)
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonExpired, 0)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalExpired, 0)
 }
 
 func TestSecurity_LifetimeOver60sRefused(t *testing.T) {
@@ -149,7 +149,7 @@ func TestSecurity_LifetimeOver60sRefused(t *testing.T) {
 		t.Fatal("Mint minted a token living longer than MaxTTL")
 	}
 	tok := signRaw(t, a.key, map[string]any{"alg": "ES256", "typ": TokenType, "kid": a.key.kid}, c.wire())
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonLifetime, 0)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalLifetime, 0)
 }
 
 func TestSecurity_ClockSkewBound(t *testing.T) {
@@ -159,11 +159,11 @@ func TestSecurity_ClockSkewBound(t *testing.T) {
 		reason string // "" = accepted
 	}{
 		{"iat 20s ahead (within skew)", func(c *Claims, now time.Time) { c.IssuedAt = now.Add(20 * time.Second) }, ""},
-		{"iat 45s ahead (beyond skew)", func(c *Claims, now time.Time) { c.IssuedAt = now.Add(45 * time.Second) }, ReasonNotYetValid},
+		{"iat 45s ahead (beyond skew)", func(c *Claims, now time.Time) { c.IssuedAt = now.Add(45 * time.Second) }, RefusalNotYetValid},
 		{"nbf 20s ahead (within skew)", func(c *Claims, now time.Time) { c.NotBefore = now.Add(20 * time.Second) }, ""},
-		{"nbf 45s ahead (beyond skew)", func(c *Claims, now time.Time) { c.NotBefore = now.Add(45 * time.Second) }, ReasonNotYetValid},
+		{"nbf 45s ahead (beyond skew)", func(c *Claims, now time.Time) { c.NotBefore = now.Add(45 * time.Second) }, RefusalNotYetValid},
 		{"exp 20s ago (within skew)", func(c *Claims, now time.Time) { c.IssuedAt = now.Add(-80 * time.Second) }, ""},
-		{"exp 40s ago (beyond skew)", func(c *Claims, now time.Time) { c.IssuedAt = now.Add(-100 * time.Second) }, ReasonExpired},
+		{"exp 40s ago (beyond skew)", func(c *Claims, now time.Time) { c.IssuedAt = now.Add(-100 * time.Second) }, RefusalExpired},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -187,7 +187,7 @@ func TestSecurity_OtherEnvKeyRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonUnknownKey, 0)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalUnknownKey, 0)
 
 	// The other env's key published under THIS env's kid: the signature fails.
 	forged, err := NewKeySigner(a.key.kid, other.key)
@@ -198,14 +198,14 @@ func TestSecurity_OtherEnvKeyRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonSignature, 0)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalSignature, 0)
 }
 
 func TestSecurity_OtherEnvAudienceRefused(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 	c := a.claimsFor(procRefund, refundBody)
 	c.Audience = AudienceFor("env-2")
-	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusUnauthorized, ReasonAudience, 0)
+	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusUnauthorized, RefusalAudience, 0)
 
 	// Two audiences (this env among them) are refused too: aud is one string.
 	w := a.claimsFor(procRefund, refundBody)
@@ -216,14 +216,14 @@ func TestSecurity_OtherEnvAudienceRefused(t *testing.T) {
 	_ = json.Unmarshal(raw, &payload)
 	payload["aud"] = []string{AudienceFor(testEnv), AudienceFor("env-2")}
 	tok := signRaw(t, a.key, map[string]any{"alg": "ES256", "typ": TokenType, "kid": a.key.kid}, payload)
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonMalformed, 0)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalMalformed, 0)
 }
 
 func TestSecurity_OtherIssuerRefused(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 	c := a.claimsFor(procRefund, refundBody)
 	c.Issuer = "https://evil.test/admin-actions"
-	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusUnauthorized, ReasonIssuer, 0)
+	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusUnauthorized, RefusalIssuer, 0)
 }
 
 func TestSecurity_TypMissingOrJWTRefused(t *testing.T) {
@@ -236,7 +236,7 @@ func TestSecurity_TypMissingOrJWTRefused(t *testing.T) {
 			if typ != nil {
 				h["typ"] = typ
 			}
-			a.wantRefused(a.post(procRefund, refundBody, signRaw(t, a.key, h, c.wire()), nil), http.StatusUnauthorized, ReasonType, 0)
+			a.wantRefused(a.post(procRefund, refundBody, signRaw(t, a.key, h, c.wire()), nil), http.StatusUnauthorized, RefusalType, 0)
 		})
 	}
 }
@@ -248,7 +248,7 @@ func TestSecurity_AlgNoneRefused(t *testing.T) {
 	h, _ := json.Marshal(map[string]any{"alg": "none", "typ": TokenType, "kid": a.key.kid})
 	p, _ := json.Marshal(c.wire())
 	tok := b64(h) + "." + b64(p) + "."
-	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, ReasonAlgorithm, 0)
+	a.wantRefused(a.post(procRefund, refundBody, tok, nil), http.StatusUnauthorized, RefusalAlgorithm, 0)
 }
 
 func TestSecurity_HS256KeyedWithPublicKeyRefused(t *testing.T) {
@@ -269,7 +269,7 @@ func TestSecurity_HS256KeyedWithPublicKeyRefused(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a.wantRefused(a.post(procRefund, refundBody, s, nil), http.StatusUnauthorized, ReasonAlgorithm, 0)
+			a.wantRefused(a.post(procRefund, refundBody, s, nil), http.StatusUnauthorized, RefusalAlgorithm, 0)
 		})
 	}
 }
@@ -289,9 +289,9 @@ func TestSecurity_UserIDTokenOnAdminListenerRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.wantRefused(a.post(procRefund, refundBody, s, nil), http.StatusUnauthorized, ReasonType, 0)
+	a.wantRefused(a.post(procRefund, refundBody, s, nil), http.StatusUnauthorized, RefusalType, 0)
 	// No token at all.
-	a.wantRefused(a.post(procRefund, refundBody, "", nil), http.StatusUnauthorized, ReasonMissingToken, 0)
+	a.wantRefused(a.post(procRefund, refundBody, "", nil), http.StatusUnauthorized, RefusalMissingToken, 0)
 }
 
 // §8.6: impersonation needs both opt-ins; GetUser on an operator call.
@@ -299,14 +299,14 @@ func TestSecurity_ImpersonationWithoutRpcOptInRefused(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{impersonation: true})
 	c := a.claimsFor(procDelete, refundBody)
 	c.Actor, c.Subject = c.Subject, "app-user-42"
-	a.wantRefused(a.post(procDelete, refundBody, a.mint(c), nil), http.StatusForbidden, ReasonImpersonation, 0)
+	a.wantRefused(a.post(procDelete, refundBody, a.mint(c), nil), http.StatusForbidden, RefusalImpersonation, 0)
 }
 
 func TestSecurity_ImpersonationWithoutEnvOptInRefused(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{impersonation: false})
 	c := a.claimsFor(procRefund, refundBody)
 	c.Actor, c.Subject = c.Subject, "app-user-42"
-	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusForbidden, ReasonImpersonation, 0)
+	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusForbidden, RefusalImpersonation, 0)
 }
 
 func TestSecurity_ImpersonationWithBothOptInsRunsAsTheUser(t *testing.T) {
@@ -341,7 +341,7 @@ func TestSecurity_StaleKeysUnavailable(t *testing.T) {
 	key := newEnvKey(t, "env-1.1.1")
 	a := newApp(t, key, appOpts{keys: keySet(t, time.Now().Add(-auth.DefaultJWKSSnapshotMaxAge-time.Hour), key)})
 	a.wantRefused(a.post(procRefund, refundBody, a.mint(a.claimsFor(procRefund, refundBody)), nil),
-		http.StatusServiceUnavailable, ReasonKeysUnavailable, 0)
+		http.StatusServiceUnavailable, RefusalKeysUnavailable, 0)
 }
 
 func TestSecurity_AbsentKeysUnavailableAndBootSucceeds(t *testing.T) {
@@ -363,15 +363,15 @@ func TestSecurity_AbsentKeysUnavailableAndBootSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = v.Verify(context.Background(), tok, Request{Procedure: procRefund, Body: refundBody})
-	if r, _ := svcerr.ReasonOf(err); r != ReasonKeysUnavailable || !svcerr.IsUnavailable(err) {
-		t.Fatalf("Verify with no keys = %v (reason %q); want Unavailable %s", err, r, ReasonKeysUnavailable)
+	if r, _ := svcerr.ReasonOf(err); r != RefusalKeysUnavailable || !svcerr.IsUnavailable(err) {
+		t.Fatalf("Verify with no keys = %v (reason %q); want Unavailable %s", err, r, RefusalKeysUnavailable)
 	}
 }
 
 func TestSecurity_ReleaseSkewFailedPrecondition(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{release: "rel-2"})
 	a.wantRefused(a.post(procRefund, refundBody, a.mint(a.claimsFor(procRefund, refundBody)), nil),
-		http.StatusBadRequest, ReasonReleaseSkew, 0)
+		http.StatusBadRequest, RefusalReleaseSkew, 0)
 }
 
 // Dry runs are bound to the token: the header alone cannot turn a real run
@@ -380,15 +380,15 @@ func TestSecurity_DryRunBoundToToken(t *testing.T) {
 	a := newApp(t, newEnvKey(t, "env-1.1.1"), appOpts{})
 	dry := map[string]string{DryRunHeader: "1"}
 
-	a.wantRefused(a.post(procRefund, refundBody, a.mint(a.claimsFor(procRefund, refundBody)), dry), http.StatusForbidden, ReasonDryRun, 0)
+	a.wantRefused(a.post(procRefund, refundBody, a.mint(a.claimsFor(procRefund, refundBody)), dry), http.StatusForbidden, RefusalDryRun, 0)
 
 	c := a.claimsFor(procRefund, refundBody)
 	c.DryRun = true
-	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusForbidden, ReasonDryRun, 0)
+	a.wantRefused(a.post(procRefund, refundBody, a.mint(c), nil), http.StatusForbidden, RefusalDryRun, 0)
 
 	d := a.claimsFor(procDelete, refundBody)
 	d.DryRun = true
-	a.wantRefused(a.post(procDelete, refundBody, a.mint(d), dry), http.StatusBadRequest, ReasonDryRun, 0)
+	a.wantRefused(a.post(procDelete, refundBody, a.mint(d), dry), http.StatusBadRequest, RefusalDryRun, 0)
 
 	ok := a.claimsFor(procRefund, refundBody)
 	ok.DryRun = true
@@ -402,8 +402,8 @@ func TestSecurity_RoleOutsideProcedureRolesRefused(t *testing.T) {
 	op := &Operator{Subject: "reliant:user:1", Roles: []string{"support"}, Procedure: procRefund}
 	cfg := InterceptorConfig{Actions: Procedures{procRefund: {Roles: []string{"billing"}}}}
 	_, err := admit(authn.ContextWithOperator(context.Background(), op), cfg, procRefund)
-	if r, _ := svcerr.ReasonOf(err); r != ReasonRole {
-		t.Fatalf("admit = %v; want %s", err, ReasonRole)
+	if r, _ := svcerr.ReasonOf(err); r != RefusalRole {
+		t.Fatalf("admit = %v; want %s", err, RefusalRole)
 	}
 	op.Roles = append(op.Roles, "billing")
 	if _, err := admit(authn.ContextWithOperator(context.Background(), op), cfg, procRefund); err != nil {
@@ -420,12 +420,12 @@ func TestSecurity_InterceptorRefusesUnguardedAndMixedCalls(t *testing.T) {
 	}
 	ctx := authn.ContextWithOperator(context.Background(), &Operator{Subject: "reliant:user:1", Procedure: procRefund})
 	ctx = authn.ContextWithClaims(ctx, &auth.Claims{UserID: "user-1"})
-	if _, err := admit(ctx, cfg, procRefund); func() string { r, _ := svcerr.ReasonOf(err); return r }() != ReasonUserCredential {
-		t.Fatalf("admit with a user credential too = %v; want %s", err, ReasonUserCredential)
+	if _, err := admit(ctx, cfg, procRefund); func() string { r, _ := svcerr.ReasonOf(err); return r }() != RefusalUserCredential {
+		t.Fatalf("admit with a user credential too = %v; want %s", err, RefusalUserCredential)
 	}
 	ctx = authn.ContextWithOperator(context.Background(), &Operator{Subject: "reliant:user:1", Procedure: procGet})
-	if _, err := admit(ctx, cfg, procGet); func() string { r, _ := svcerr.ReasonOf(err); return r }() != ReasonNotAdmin {
-		t.Fatalf("admit of a non-admin procedure = %v; want %s", err, ReasonNotAdmin)
+	if _, err := admit(ctx, cfg, procGet); func() string { r, _ := svcerr.ReasonOf(err); return r }() != RefusalNotAdmin {
+		t.Fatalf("admit of a non-admin procedure = %v; want %s", err, RefusalNotAdmin)
 	}
 }
 

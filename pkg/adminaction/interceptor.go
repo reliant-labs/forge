@@ -28,8 +28,9 @@ type InterceptorConfig struct {
 	// Either way the interceptor sets Claims.ImpersonatedBy.
 	ImpersonatedUser func(ctx context.Context, op *Operator) (*auth.Claims, error)
 	// Redact marks response fields to clear for operators besides those
-	// marked debug_redact, which are always cleared (forge's admin_field
-	// redact marker). Nil clears debug_redact fields only.
+	// marked debug_redact, which are always cleared: the fields declaring
+	// (forge.v1.admin_field).redact, which the manifest marks with the
+	// x-forge-redact schema keyword. Nil clears debug_redact fields only.
 	Redact RedactFunc
 }
 
@@ -48,7 +49,7 @@ type InterceptorConfig struct {
 //   - clears debug_redact (and Redact-marked) fields from every response
 //     message, on a copy.
 //
-// Every refusal carries one of the Reason* constants and the handler never
+// Every refusal carries one of the Refusal* constants and the handler never
 // runs.
 func NewInterceptor(cfg InterceptorConfig) (connectv2.ServerInterceptor, error) {
 	if cfg.Actions == nil {
@@ -69,29 +70,29 @@ func NewInterceptor(cfg InterceptorConfig) (connectv2.ServerInterceptor, error) 
 func admit(ctx context.Context, cfg InterceptorConfig, procedure string) (context.Context, error) {
 	op, ok := authn.OperatorFromContext(ctx)
 	if !ok {
-		return ctx, unauthenticated(ReasonMissingToken, "admin calls need an operator token verified by adminaction.NewGuard")
+		return ctx, unauthenticated(RefusalMissingToken, "admin calls need an operator token verified by adminaction.NewGuard")
 	}
 	if _, user := authn.ClaimsFromContext(ctx); user {
-		return ctx, unauthenticated(ReasonUserCredential, "an admin call carries an operator token only, never a user's credential")
+		return ctx, unauthenticated(RefusalUserCredential, "an admin call carries an operator token only, never a user's credential")
 	}
 	if op.Procedure != procedure {
-		return ctx, permissionDenied(ReasonProcedure, "operator token is for %s, not %s", op.Procedure, procedure)
+		return ctx, permissionDenied(RefusalProcedure, "operator token is for %s, not %s", op.Procedure, procedure)
 	}
 	policy, ok := cfg.Actions.Policy(procedure)
 	if !ok {
-		return ctx, permissionDenied(ReasonNotAdmin, "%s is not an admin action", procedure)
+		return ctx, permissionDenied(RefusalNotAdmin, "%s is not an admin action", procedure)
 	}
 	if len(policy.Roles) > 0 && !slices.ContainsFunc(op.Roles, func(r string) bool { return slices.Contains(policy.Roles, r) }) {
-		return ctx, permissionDenied(ReasonRole, "%s needs one of the roles %v", procedure, policy.Roles)
+		return ctx, permissionDenied(RefusalRole, "%s needs one of the roles %v", procedure, policy.Roles)
 	}
 	if op.DryRun && !policy.DryRun {
-		return ctx, failedPrecondition(ReasonDryRun, "%s does not support dry runs", procedure)
+		return ctx, failedPrecondition(RefusalDryRun, "%s does not support dry runs", procedure)
 	}
 	if !op.Impersonating() {
 		return ctx, nil
 	}
 	if !policy.Impersonate || !cfg.Impersonation {
-		return ctx, permissionDenied(ReasonImpersonation,
+		return ctx, permissionDenied(RefusalImpersonation,
 			"%s may not run as a user: impersonation needs the rpc's admin.impersonate and the env's AdminActions.impersonation", procedure)
 	}
 	claims := &auth.Claims{UserID: op.ImpersonatedUserID}
@@ -101,7 +102,7 @@ func admit(ctx context.Context, cfg InterceptorConfig, procedure string) (contex
 			return ctx, err
 		}
 		if resolved == nil {
-			return ctx, permissionDenied(ReasonImpersonation, "user %s cannot be impersonated", op.ImpersonatedUserID)
+			return ctx, permissionDenied(RefusalImpersonation, "user %s cannot be impersonated", op.ImpersonatedUserID)
 		}
 		if resolved.UserID != op.ImpersonatedUserID {
 			return ctx, svcerr.Internal(fmt.Sprintf("ImpersonatedUser returned user %q for %q", resolved.UserID, op.ImpersonatedUserID))

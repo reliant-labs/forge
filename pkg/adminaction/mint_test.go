@@ -253,3 +253,13 @@ func hexLen(s string) (int, error) {
 	}
 	return len(s) / 2, nil
 }
+
+func TestProcedureSetIsTheStrictestPolicy(t *testing.T) {
+	s := ProcedureSet{procRefund: {}}
+	if p, ok := s.Policy(procRefund); !ok || p.Impersonate || p.DryRun || len(p.Roles) != 0 {
+		t.Fatalf("Policy(%s) = %+v, %v", procRefund, p, ok)
+	}
+	if _, ok := s.Policy(procGet); ok {
+		t.Fatal("a procedure outside the set is an admin action")
+	}
+}

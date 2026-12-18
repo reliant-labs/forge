@@ -6,65 +6,65 @@ import (
 	"github.com/reliant-labs/forge/pkg/svcerr"
 )
 
-// Reasons a call is refused. Each is the svcerr reason (svcerr.ReasonOf, and
+// Refusals: why a call is refused. Each is the svcerr reason (svcerr.ReasonOf, and
 // the x-forge-error-reason header on the wire) of the refusal, so the control
 // plane and tests route on it rather than on message text.
 const (
-	// ReasonMissingToken: no "Authorization: Bearer" operator token.
-	ReasonMissingToken = "operator_token_missing"
-	// ReasonMalformed: not a well-formed JWS, or claims of the wrong shape.
-	ReasonMalformed = "token_malformed"
-	// ReasonType: the typ header is not forge-operator+jwt.
-	ReasonType = "typ_invalid"
-	// ReasonAlgorithm: alg is not ES256 (none, HS256 and RS256 included).
-	ReasonAlgorithm = "alg_invalid"
-	// ReasonUnknownKey: no delivered key has the token's kid (another env's
+	// RefusalMissingToken: no "Authorization: Bearer" operator token.
+	RefusalMissingToken = "operator_token_missing"
+	// RefusalMalformed: not a well-formed JWS, or claims of the wrong shape.
+	RefusalMalformed = "token_malformed"
+	// RefusalType: the typ header is not forge-operator+jwt.
+	RefusalType = "typ_invalid"
+	// RefusalAlgorithm: alg is not ES256 (none, HS256 and RS256 included).
+	RefusalAlgorithm = "alg_invalid"
+	// RefusalUnknownKey: no delivered key has the token's kid (another env's
 	// key, a retired one, or none named).
-	ReasonUnknownKey = "kid_unknown"
-	// ReasonSignature: the signature does not verify.
-	ReasonSignature = "signature_invalid"
-	// ReasonKeysUnavailable: no fresh JWKS snapshot (absent, stale,
+	RefusalUnknownKey = "kid_unknown"
+	// RefusalSignature: the signature does not verify.
+	RefusalSignature = "signature_invalid"
+	// RefusalKeysUnavailable: no fresh JWKS snapshot (absent, stale,
 	// malformed): admin access is off until keys are delivered.
-	ReasonKeysUnavailable = "admin_keys_stale"
-	// ReasonIssuer: iss is not this env's admin-actions issuer.
-	ReasonIssuer = "iss_mismatch"
-	// ReasonAudience: aud is not this env.
-	ReasonAudience = "aud_mismatch"
-	// ReasonExpired: exp has passed (beyond the leeway).
-	ReasonExpired = "token_expired"
-	// ReasonNotYetValid: nbf or iat lies in the future beyond the leeway.
-	ReasonNotYetValid = "token_not_yet_valid"
-	// ReasonLifetime: exp − iat is more than MaxTTL, or a required time
+	RefusalKeysUnavailable = "admin_keys_stale"
+	// RefusalIssuer: iss is not this env's admin-actions issuer.
+	RefusalIssuer = "iss_mismatch"
+	// RefusalAudience: aud is not this env.
+	RefusalAudience = "aud_mismatch"
+	// RefusalExpired: exp has passed (beyond the leeway).
+	RefusalExpired = "token_expired"
+	// RefusalNotYetValid: nbf or iat lies in the future beyond the leeway.
+	RefusalNotYetValid = "token_not_yet_valid"
+	// RefusalLifetime: exp − iat is more than MaxTTL, or a required time
 	// claim is missing.
-	ReasonLifetime = "token_lifetime_invalid"
-	// ReasonProcedure: the token is for another procedure than the one called.
-	ReasonProcedure = "proc_mismatch"
-	// ReasonNotAdmin: the procedure is not an admin action.
-	ReasonNotAdmin = "proc_not_admin"
-	// ReasonBodyHash: the request body is not the one the token was minted for.
-	ReasonBodyHash = "req_hash_mismatch"
-	// ReasonReleaseSkew: the token was minted from another release's manifest.
-	ReasonReleaseSkew = "release_skew"
-	// ReasonInstance: the token was minted for another pod.
-	ReasonInstance = "inst_mismatch"
-	// ReasonReplay: the token's jti was already used.
-	ReasonReplay = "jti_reused"
-	// ReasonReplayCacheFull: the single-use cache is full; refused rather
+	RefusalLifetime = "token_lifetime_invalid"
+	// RefusalProcedure: the token is for another procedure than the one called.
+	RefusalProcedure = "proc_mismatch"
+	// RefusalNotAdmin: the procedure is not an admin action.
+	RefusalNotAdmin = "proc_not_admin"
+	// RefusalBodyHash: the request body is not the one the token was minted for.
+	RefusalBodyHash = "req_hash_mismatch"
+	// RefusalReleaseSkew: the token was minted from another release's manifest.
+	RefusalReleaseSkew = "release_skew"
+	// RefusalInstance: the token was minted for another pod.
+	RefusalInstance = "inst_mismatch"
+	// RefusalReplay: the token's jti was already used.
+	RefusalReplay = "jti_reused"
+	// RefusalReplayCacheFull: the single-use cache is full; refused rather
 	// than evicting a live jti.
-	ReasonReplayCacheFull = "jti_cache_full"
-	// ReasonImpersonation: the token impersonates a user and the procedure
+	RefusalReplayCacheFull = "jti_cache_full"
+	// RefusalImpersonation: the token impersonates a user and the procedure
 	// or the env does not allow it.
-	ReasonImpersonation = "impersonation_not_allowed"
-	// ReasonRole: none of the operator's roles may run the procedure.
-	ReasonRole = "role_not_allowed"
-	// ReasonDryRun: the dry-run header and the token's dry claim disagree,
+	RefusalImpersonation = "impersonation_not_allowed"
+	// RefusalRole: none of the operator's roles may run the procedure.
+	RefusalRole = "role_not_allowed"
+	// RefusalDryRun: the dry-run header and the token's dry claim disagree,
 	// or the procedure does not support dry runs.
-	ReasonDryRun = "dry_run_invalid"
-	// ReasonRequest: the request is not a POST of uncompressed
+	RefusalDryRun = "dry_run_invalid"
+	// RefusalRequest: the request is not a POST of uncompressed
 	// application/json within the size limit.
-	ReasonRequest = "admin_request_invalid"
-	// ReasonUserCredential: the call also carries a user's credential.
-	ReasonUserCredential = "user_credential_on_admin_call"
+	RefusalRequest = "admin_request_invalid"
+	// RefusalUserCredential: the call also carries a user's credential.
+	RefusalUserCredential = "user_credential_on_admin_call"
 )
 
 func unauthenticated(reason, format string, args ...any) error {

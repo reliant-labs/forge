@@ -44,10 +44,10 @@ ic, err := adminaction.NewInterceptor(adminaction.InterceptorConfig{Actions: act
 
 - **Keys never fail boot.** The verifier reads only the delivered snapshot (`auth.SnapshotKeys`): absent keys, or keys older than 7 days, make every call fail `Unavailable` (`admin_keys_stale`) while the app, and its public listener, run normally. A control plane that stops re-delivering disables admin access on its own.
 - **`NewGuard`** runs before Connect decodes: a path not in the admin table is 404; anything but an uncompressed `application/json` POST within the size limit is `InvalidArgument`; then the bearer token is verified against the path and the body's hash, and the operator is put on the context.
-- **`NewInterceptor`** is the admin chain's auth slot: it refuses a call that did not come through the guard or that also carries a user credential, re-checks the procedure against the table, enforces each procedure's `adminaction.Policy` (impersonation, dry run, roles) and clears `debug_redact` fields (plus any `Redact` marks) from responses, on a copy.
-- `actions` is an `adminaction.Table`: `adminaction.Procedures` (procedure → `Policy`) or `adminaction.ProcedureSet` (a generated `map[string]bool`, every entry with the strictest policy).
+- **`NewInterceptor`** is the admin chain's auth slot: it refuses a call that did not come through the guard or that also carries a user credential, re-checks the procedure against the table, enforces each procedure's `adminaction.Policy` (impersonation, dry run, roles) and clears `debug_redact` fields (plus any `Redact` marks, such as the fields the admin manifest marks `x-forge-redact`) from responses, on a copy.
+- `actions` is an `adminaction.Table`: `adminaction.Procedures` (procedure → `Policy`) or `adminaction.ProcedureSet` (the generated admin-procedure set, a `map[string]struct{}`, every entry with the strictest policy).
 
-Every refusal carries a stable reason in `x-forge-error-reason` (`jti_reused`, `inst_mismatch`, `proc_mismatch`, `req_hash_mismatch`, `release_skew`, `impersonation_not_allowed`, …; the `Reason*` constants), and the handler never runs.
+Every refusal carries a stable reason in `x-forge-error-reason` (`jti_reused`, `inst_mismatch`, `proc_mismatch`, `req_hash_mismatch`, `release_skew`, `impersonation_not_allowed`, …; the `Refusal*` constants), and the handler never runs.
 
 ## In a handler
 

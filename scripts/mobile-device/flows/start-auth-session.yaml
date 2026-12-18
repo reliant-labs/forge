@@ -13,6 +13,13 @@ appId: ${APP_ID}
           visible: ".*Wants to Use.*"
           timeout: 30000
       - tapOn: "Continue"
+# A fresh Android image's Chrome may open its first-run screen over the tab.
+- tapOn:
+    text: "Use without an account"
+    optional: true
+- tapOn:
+    text: "No thanks|Got it"
+    optional: true
 # The broker's sign-in form, or straight to consent when the browser session
 # is still live (check 3 asserts which one it is).
 - extendedWaitUntil:

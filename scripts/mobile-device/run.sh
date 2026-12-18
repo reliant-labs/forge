@@ -195,6 +195,10 @@ android)
   # The dev client reads its Metro host from this preference. Setting it here
   # keeps the launch deterministic when Metro is not on 8081, and stops Expo's
   # own auto-open from pointing the app at someone else's Metro.
+  # A fresh emulator's Chrome opens a first-run welcome screen over the
+  # Custom Tab. Its command-line file is honoured by a debuggable image
+  # (google_apis) and skips that screen and the sign-in/data-sharing prompts.
+  adb -s "$device" shell "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line && chmod 755 /data/local/tmp/chrome-command-line" || true
   # A slow runner can still hit an ANR; its dialog would hide the app.
   adb -s "$device" shell settings put global hide_error_dialogs 1
   adb -s "$device" shell am force-stop "$app_id"

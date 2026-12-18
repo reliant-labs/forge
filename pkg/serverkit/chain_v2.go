@@ -162,7 +162,7 @@ type ChainDepsV2 struct {
 	LogOptions []observe.LogOption
 	ServerSpan []observe.ServerSpanOption
 
-	// Release is the release handshake, after RateLimit and before Extras
+	// Release is the release handshake, after observability and before Deadline
 	// (ChainDeps.Release). nil is
 	// ReleaseInterceptorV2(ReleaseConfigFromEnv()) on Meter and Logger.
 	Release connectv2.ServerInterceptor
@@ -209,8 +209,8 @@ type ChainV2 struct {
 }
 
 // NewChainV2 builds the chain, outermost first: Outer → trace → recovery →
-// request-id → logging → tracing → metrics → deadline → auth → audit →
-// rate-limit → release → extras → activity → stream-drain → protovalidate → svcerr —
+// request-id → logging → tracing → metrics → release → deadline → auth → audit →
+// rate-limit → extras → activity → stream-drain → protovalidate → svcerr —
 // NewChain's order. It fails as NewChain does (no Auth, no audience, a
 // default that cannot be built, an invalid Deadline, a nil Outer or Extras
 // entry), and when a slot is both set and dropped.
@@ -261,10 +261,7 @@ func NewChainV2(deps ChainDepsV2) (*ChainV2, error) {
 		return nil, err
 	}
 
-	extras := make([]connectv2.ServerInterceptor, 0, len(deps.Extras)+4)
-	if release != nil {
-		extras = append(extras, release)
-	}
+	extras := make([]connectv2.ServerInterceptor, 0, len(deps.Extras)+3)
 	extras = append(extras, deps.Extras...)
 	for _, ic := range []connectv2.ServerInterceptor{activityIC, streamDrain, validator} {
 		if ic != nil {
@@ -273,6 +270,7 @@ func NewChainV2(deps ChainDepsV2) (*ChainV2, error) {
 	}
 	// observe.ChainV2 appends svcerr.InterceptorV2 after these, innermost.
 	interceptors := observe.ChainV2(observe.DepsV2{
+		Release:          release,
 		Logger:           logger,
 		Trace:            trace,
 		Meter:            deps.Meter,

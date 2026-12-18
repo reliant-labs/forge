@@ -137,6 +137,41 @@
       "since": "v0.1.45"
     },
     {
+      "name": "forge.observe.relay.rejected_payloads",
+      "type": "counter",
+      "unit": "{payload}",
+      "description": "Relayed span payloads observe.TraceForwarder refused whole, undecoded: too_large (over the policy's size limit) or malformed (not an OTLP ExportTraceServiceRequest).",
+      "attributes": [
+        {
+          "key": "reason",
+          "values": [
+            "too_large",
+            "malformed"
+          ]
+        }
+      ],
+      "stability": "experimental",
+      "since": "v1.38.0"
+    },
+    {
+      "name": "forge.observe.relay.spans",
+      "type": "counter",
+      "unit": "{span}",
+      "description": "Spans an edge relayed to this server (observe.TraceForwarder), by outcome: accepted (forwarded to the collector, or valid with export off), dropped (refused by the relay policy: an invalid id, a trace it does not allow, past the span limit) or failed (the collector send failed).",
+      "attributes": [
+        {
+          "key": "outcome",
+          "values": [
+            "accepted",
+            "dropped",
+            "failed"
+          ]
+        }
+      ],
+      "stability": "experimental",
+      "since": "v1.38.0"
+    },
+    {
       "name": "forge.process.file_descriptor.limit",
       "type": "gauge",
       "unit": "{fd}",

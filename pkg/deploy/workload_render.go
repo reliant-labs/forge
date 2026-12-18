@@ -858,6 +858,11 @@ func mainContainer(w *workload, extraEnv []corev1.EnvVar) corev1.Container {
 		Resources:       resourceRequirements(s.Resources),
 		SecurityContext: containerSecurityContext(s.SecurityContext),
 		VolumeMounts:    []corev1.VolumeMount{{Name: v1alpha1.TmpVolumeName, MountPath: v1alpha1.TmpMountPath}},
+		// A container that exits without writing a termination message
+		// (nearly every app) leaves its last log lines there instead, so
+		// the pod's status says why it died: what a hosted workload's
+		// not-ready message carries to an author who cannot read its logs.
+		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 	if len(c.Env) == 0 {
 		c.Env = nil
@@ -956,6 +961,8 @@ func initContainer(j *workload, podSec *v1alpha1.PodSecurity) corev1.Container {
 		Resources:       resourceRequirements(j.spec.Resources),
 		SecurityContext: containerSecurityContext(podSec),
 		VolumeMounts:    []corev1.VolumeMount{{Name: v1alpha1.TmpVolumeName, MountPath: v1alpha1.TmpMountPath}},
+		// A failed migration's last log lines, in its status (mainContainer).
+		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 }
 

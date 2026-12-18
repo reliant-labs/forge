@@ -1,6 +1,15 @@
 ---
 name: vuln/security-scan
 description: `forge security scan [dir]` — every supply-chain check forge pins, over any repository in any language with no forge project: syft's SBOM (Go, npm, Deno, PyPI, SwiftPM, CocoaPods, Gradle, Cargo, GitHub Actions, …), grype's vulnerabilities judged by the default vuln_gate, gitleaks secrets (files or --history), licenses against forge.yaml ci.license or go-licenses' categories, and GitHub Actions uses: not pinned to a commit; one forge.dev/security-report/v1 report with suggested[] fixes per finding (`forge vuln patch` where the patcher routes it), --skip, and exit codes 0/1/2; `--upload` records the SBOM on Reliant Cloud's vulnerability portfolio as the project's source scan (rescanned daily, no release or env). Use to scan a repo forge does not build, or as a security step in any CI.
+keywords:
+  - security scan
+  - security audit
+  - secret scanning
+  - leaked secrets
+  - committed secrets
+  - gitleaks
+  - supply chain security
+  - license scan
 ---
 
 # Any repository, every check: `forge security scan`

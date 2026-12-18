@@ -29,7 +29,9 @@ _out = forge.render(forge.Bundle {
         fw.Workload {name = "unresolved", build = _go, args = ["server"], skew = forge.WorkloadSkew {min_client_release = "r05"}, runtime = forge.OnHost {}}
         fw.Workload {name = "plain", build = _go, args = ["server"], runtime = forge.OnHost {}}
         fw.Workload {name = "worker", kind = "worker", build = _go, args = ["work"], runtime = forge.OnHost {}}
-        fw.Workload {name = "own", build = _go, args = ["server"], env = {FORGE_RELEASE = "mine"}, runtime = forge.OnHost {}}
+        fw.Workload {name = "own", build = _go, args = ["server"], skew = forge.WorkloadSkew {min_client_release = "r20"}, env = {FORGE_RELEASE = "mine", FORGE_MIN_CLIENT_RELEASE = "my-floor"}, runtime = forge.OnHost {}}
+        fw.Workload {name = "own-pair", build = _go, args = ["server"], skew = forge.WorkloadSkew {min_client_release = "r20"}, env = {FORGE_RELEASE = "mine", FORGE_RELEASE_SEQ = "900", FORGE_MIN_CLIENT_RELEASE = "my-floor", FORGE_MIN_CLIENT_RELEASE_SEQ = "800"}, runtime = forge.OnHost {}}
+        fw.Workload {name = "own-seq", build = _go, args = ["server"], skew = forge.WorkloadSkew {min_client_release = "r20"}, env = {FORGE_RELEASE_SEQ = "301", FORGE_MIN_CLIENT_RELEASE_SEQ = "201"}, runtime = forge.OnHost {}}
         fw.Workload {name = "a-tool", kind = "tool", build = _go, args = ["x"], runtime = forge.OnHost {}}
     ]
 })
@@ -50,7 +52,10 @@ assert_unresolved_no_seq = "FORGE_MIN_CLIENT_RELEASE_SEQ" not in _env(_out, "unr
 
 assert_plain_no_floor = "FORGE_MIN_CLIENT_RELEASE" not in _env(_out, "plain") and _env(_out, "plain").FORGE_RELEASE == "r30"
 assert_worker_release = _env(_out, "worker").FORGE_RELEASE == "r30" and _env(_out, "worker").FORGE_RELEASE_SEQ == "300"
-assert_author_wins = _env(_out, "own").FORGE_RELEASE == "mine"
+assert_author_wins = _env(_out, "own").FORGE_RELEASE == "mine" and _env(_out, "own").FORGE_MIN_CLIENT_RELEASE == "my-floor"
+assert_author_ids_no_seq = "FORGE_RELEASE_SEQ" not in _env(_out, "own") and "FORGE_MIN_CLIENT_RELEASE_SEQ" not in _env(_out, "own")
+assert_author_pairs = _env(_out, "own-pair").FORGE_RELEASE == "mine" and _env(_out, "own-pair").FORGE_RELEASE_SEQ == "900" and _env(_out, "own-pair").FORGE_MIN_CLIENT_RELEASE == "my-floor" and _env(_out, "own-pair").FORGE_MIN_CLIENT_RELEASE_SEQ == "800"
+assert_author_sequences = _env(_out, "own-seq").FORGE_RELEASE == "r30" and _env(_out, "own-seq").FORGE_RELEASE_SEQ == "301" and _env(_out, "own-seq").FORGE_MIN_CLIENT_RELEASE == "r20" and _env(_out, "own-seq").FORGE_MIN_CLIENT_RELEASE_SEQ == "201"
 assert_tool_none = "FORGE_RELEASE" not in _env(_out, "a-tool")
 
 # No release: nothing to report, and a floor alone is still named.

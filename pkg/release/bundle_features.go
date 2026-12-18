@@ -265,6 +265,35 @@ const (
 	// reader that does not decode them, and, enforcing, to one that does not
 	// advertise [CapabilityEnforcesApprovals].
 	BundleFeatureApprovalRules = "shape-approval-rules"
+	// BundleFeatureSlos is Shape.Slos: the env's service level objectives
+	// (forge.Slo). A reader that does not decode them is sent the shape
+	// without them; their burn-rate alerts are ordinary Shape.Alerts, so a
+	// control plane that predates them still evaluates those.
+	BundleFeatureSlos = "shape-slos"
+	// BundleFeatureErrorBudget is ShapeDeliveryPolicy.ErrorBudget
+	// (forge.ErrorBudget). A reader that does not decode it (or Shape.Slos,
+	// which it is judged from) is sent the policy without it; an ENFORCING
+	// one is refused, never stripped, to a reader that does not decode both
+	// and advertise [CapabilityEnforcesErrorBudget]
+	// ([BundleReader.CheckErrorBudget]).
+	BundleFeatureErrorBudget = "shape-error-budget"
+	// BundleFeatureAdminActions is Shape.AdminActions: the admin actions an
+	// env enables (forge.AdminActions), and the admin_jwks control-plane
+	// secret kind that carries their keys. A reader that does not decode it
+	// is sent the shape without them; an ENABLED declaration is refused,
+	// never stripped, to a reader that does not also advertise
+	// [CapabilityServesAdminActions] and [CapabilityDeliversAdminKeys]
+	// ([BundleReader.CheckAdminActions]).
+	BundleFeatureAdminActions = "shape-admin-actions"
+	// BundleFeatureDoraPolicy is ShapeDeliveryPolicy.Dora: what counts as a
+	// failed change in the env's delivery figures (forge.DoraPolicy). It
+	// blocks nothing, so a reader that does not decode it is sent the policy
+	// without it, and counts by the default (a rollback within 24h).
+	BundleFeatureDoraPolicy = "shape-dora-policy"
+	// BundleFeatureWorkloadTestLanes is ShapeWorkload.TestLanes: the test
+	// lanes whose runs cover each workload (forge.Workload.test_lanes). A
+	// reader that does not decode them is sent the workloads without them.
+	BundleFeatureWorkloadTestLanes = "shape-workload-test-lanes"
 	// BundleFeatureAnalyticsPrivacy is ShapeObservabilityPolicy.Analytics: the
 	// product-analytics ceiling ("aggregate" or "off") the env holds every
 	// source to. A control plane that predates it refuses the key. It is
@@ -416,7 +445,39 @@ const (
 	// entries. The name they would fill is still read, so a consumer that
 	// requires it waits for a value exactly as for any unwritten secret.
 	BundleFeatureAccessTokenSecrets = "shape-access-token-secrets"
+
+	// BundleFeatureAgentEvents is Shape.AgentEvents: which platform events
+	// about the env may reach Reliant automations (forge.AgentEvents). A
+	// control plane that predates it strict-decodes the shape and would
+	// refuse it whole, so it is sent the shape without the key. Stripping
+	// it is the safe downgrade: the declaration only narrows, and such a
+	// control plane records no platform event to narrow. Decoding is not
+	// converging ([CapabilityConvergesAgentEvents]); a deploy to a control
+	// plane that does not converge it is warned
+	// ([BundleReader.AgentEventsWarning]). An env that declares none
+	// carries no key, so it needs nothing of the reader.
+	BundleFeatureAgentEvents = "shape-agent-events"
+
+	// BundleFeatureProtection is Shape.Protection: the access gate in front
+	// of each protected hosted workload and frontend (forge.Protection, and
+	// the default of a preview instance's). A control plane that predates it
+	// strict-decodes the shape and would refuse it whole, so it is sent the
+	// shape without the key, and serves every URL public, as it always did.
+	// Decoding the gates is not enforcing them: a control plane that does
+	// advertises [CapabilityEnforcesProtection] beside this. A shape whose
+	// bindings are all public carries no key, so it needs nothing of the
+	// reader.
+	BundleFeatureProtection = "shape-protection"
 )
+
+// CapabilityEnforcesProtection is advertised beside the bundle features by a
+// control plane that ENFORCES Shape.Protection: its proxy gates each listed
+// hosted workload's and frontend's URL by the recorded modes. Like
+// [CapabilityEnforcesPromotionChecks] it is deliberately not in
+// [BundleDocFeatures]: that list means "decodes" and is advertised verbatim on
+// every pin bump, which would claim a gate the proxy does not run. A control
+// plane adds it by hand, in the change that enforces protection.
+const CapabilityEnforcesProtection = "enforces-protection"
 
 // CapabilityServesReleaseURLs is advertised beside the bundle features by a
 // control plane that SERVES per-release URLs for hosted static frontends: each
@@ -548,6 +609,17 @@ const CapabilityHonorsKeepAssetReleases = "honors-keep-asset-releases"
 // applies HPAs. Until it does, forge refuses to deploy an autoscaled hosted
 // workload there ([BundleReader.CheckAutoscaledWorkloads]).
 const CapabilityAutoscalesWorkloads = "autoscales-workloads"
+
+// CapabilityMountsScratchVolumes is advertised beside the bundle features by a
+// control plane that ADMITS a hosted workload's size-limited emptyDir volume
+// (WorkloadSpec.Volumes with an emptyDir source): its workload operator
+// validates with a forge whose ProfileRestricted allows one (owner decision
+// 2026-12-17). An older one refuses the workload at admission as a Full-only
+// field, after the release is recorded. Like [CapabilityAutoscalesWorkloads]
+// it is not in [BundleDocFeatures]: a control plane adds it by hand, once its
+// forge pin carries the Restricted emptyDir. Until it does, forge refuses to
+// deploy such a workload there ([BundleReader.CheckScratchVolumes]).
+const CapabilityMountsScratchVolumes = "mounts-scratch-volumes"
 
 // CapabilityManagesKeyValueStores is advertised beside the bundle features by
 // a control plane that RUNS hosted key-value stores: its operator converges
@@ -688,12 +760,43 @@ const CapabilityEnforcesPromotionSoak = "enforces-promotion-soak"
 // exempt_rollback there.
 const CapabilityEnforcesApprovals = "enforces-approvals"
 
+// CapabilityEnforcesErrorBudget is advertised beside the bundle features by a
+// control plane that COMPUTES the error budget of every SLO in Shape.Slos
+// (from the rpc.server.* metrics, over each one's rolling window) and whose
+// promote JUDGES an env's delivery_policy.error_budget inside the promotion
+// transaction: refused [RefusalSloBudgetExhausted] or [RefusalSloBurning]
+// under enforce (rollbacks, and with freeze = "features" a declared fix,
+// admitted), recorded as one [SloGateName] gate per selected SLO plus an
+// [ErrorBudgetGateName] verdict either way. Hand-advertised, as
+// [CapabilityEnforcesDeployFreeze] is; until a control plane names it, forge
+// refuses to declare an ENFORCING error budget there, and an SLO is a
+// declaration whose only live effect is its burn-rate alerts.
+const CapabilityEnforcesErrorBudget = "enforces-error-budget"
+
+// CapabilityServesAdminActions is advertised beside the bundle features by a
+// control plane that SERVES an env's Shape.AdminActions: it lists the
+// actions of the env's running release, authorizes a caller (the env-bound
+// admin:invoke grant and the env's roles), applies the approvals, rate and
+// bulk limits, audits, mints a short-lived operator token and calls the
+// app's admin listener. Hand-advertised, as [CapabilityEnforcesDeployFreeze]
+// is; until a control plane names it, forge refuses to enable admin actions
+// there ([BundleReader.CheckAdminActions]).
+const CapabilityServesAdminActions = "serves-admin-actions"
+
+// CapabilityDeliversAdminKeys is advertised beside the bundle features by a
+// control plane that converges an env's operator-token signing key (one per
+// AdminActions.key_generation) and delivers its JWKS snapshot as the
+// [ControlPlaneSecretAdminJWKS] secret, re-delivering it daily and
+// withdrawing it when the env disables admin actions. Hand-advertised; until
+// a control plane names it, forge refuses to enable admin actions there.
+const CapabilityDeliversAdminKeys = "delivers-admin-keys"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget}
 
 }
 
@@ -967,6 +1070,16 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if !r.Supports(BundleFeatureReleaseURLs) {
 		s.HostedFrontends = nil
 	}
+	if !r.Supports(BundleFeatureSlos) {
+		s.Slos = nil
+	}
+	s = r.limitAdminActions(s)
+	if !r.Supports(BundleFeatureAgentEvents) {
+		s.AgentEvents = nil
+	}
+	if !r.Supports(BundleFeatureProtection) {
+		s.Protection = nil
+	}
 	if !r.Supports(BundleFeaturePromotionChecks) && s.DeliveryPolicy != nil &&
 		(s.DeliveryPolicy.RequiredGates != nil || s.DeliveryPolicy.ApprovalHook != nil) {
 		pol := *s.DeliveryPolicy
@@ -994,6 +1107,7 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if s.DeliveryPolicy != nil {
 		s.DeliveryPolicy = r.limitDeliveryControls(s.DeliveryPolicy)
 	}
+	s = r.limitDora(s)
 	if !r.Supports(BundleFeatureStorage) {
 		s.Buckets = nil
 		if s.DataAccess != nil && s.DataAccess.Storage != "" {
@@ -1250,6 +1364,24 @@ func (r *BundleReader) CheckAutoscaledWorkloads(workloads []string) error {
 	for _, name := range workloads {
 		errs = append(errs, fmt.Errorf("workload %q declares autoscale, but this control plane does not apply HorizontalPodAutoscalers yet "+
 			"(it does not advertise %q); set replicas instead until it is upgraded", name, CapabilityAutoscalesWorkloads))
+	}
+	return errors.Join(errs...)
+}
+
+// CheckScratchVolumes refuses hosted workloads that mount an emptyDir
+// (workloads names them) to a reader that does not admit one: one that does
+// not advertise [CapabilityMountsScratchVolumes] would refuse each at
+// admission after the release is recorded. One error per workload, joined.
+// No such workload, and the nil reader (this forge's own machine ledger),
+// always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckScratchVolumes(workloads []string) error {
+	if len(workloads) == 0 || r.Supports(CapabilityMountsScratchVolumes) {
+		return nil
+	}
+	errs := make([]error, 0, len(workloads))
+	for _, name := range workloads {
+		errs = append(errs, fmt.Errorf("workload %q mounts an emptyDir volume, but this control plane does not admit hosted scratch volumes yet "+
+			"(it does not advertise %q); remove the volume (the app then has no writable path but /tmp) until it is upgraded", name, CapabilityMountsScratchVolumes))
 	}
 	return errors.Join(errs...)
 }

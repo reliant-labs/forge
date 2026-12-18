@@ -1,6 +1,12 @@
 ---
 name: ci/test-report
 description: The Report test results step in the scaffolded ci.yml — uploading each test lane and its coverage to the project's control plane, GitHub OIDC (id-token: write, no secret, the Reliant GitHub App linked to the org), the FORGE_CONTROL_PLANE_TOKEN secret that overrides it, fork pull requests, and why the step never fails the job; uploading from a gate outside Actions (`forge test report --upload --event main|release|pr`), ranking slow and flaky tests (`forge test report --slow --since 30d`), and where CI time goes, the costly lanes and tests that caught nothing (`forge test report --cost`).
+keywords:
+  - test results
+  - test analytics
+  - test history
+  - slowest tests
+  - test trends
 ---
 
 # Report test results
@@ -21,6 +27,11 @@ test:
       if: ${{ !cancelled() }}
       run: task test:report -- --upload || echo "forge test report exited $? (the test step above is the verdict)"
 ```
+
+Tie a lane to the workload whose code it tests with `Workload.test_lanes`
+(`forge.TestLane {name = "unit", required = True}`): recorded in the release
+shape so its runs read against that workload; it refuses no promotion
+(`deploy/delivery-policy/dora`).
 
 ## No secret: GitHub OIDC
 

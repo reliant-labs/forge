@@ -395,6 +395,14 @@ schema OnHosted:
     (an arm64 Mac would otherwise push an arm64 image the nodes cannot exec).
     Override only for a control plane whose pools are arm64.
 
+    `protection` puts an access gate in front of the binding's platform
+    URL (forge.Protection): who may load it before the app sees a request.
+    Only a workload or a frontend has a URL to gate, so every other schema
+    that binds OnHosted (a database, bucket, store, LLM, email, identity)
+    refuses it. Unset, a binding in a preview instance (Bundle.preview) is
+    protected by default and every other binding is public; load
+    `deploy/protection`.
+
     `keep_asset_releases` is the one field a FRONTEND binding reads and a
     workload binding refuses: how many releases' content-hashed assets
     (the frontend's `asset_dir`) the hosted site serves, the release going
@@ -409,12 +417,72 @@ schema OnHosted:
     naming it, rather than silently serving its own default."""
     type: "hosted" = "hosted"
     platform: str = "amd64"
+    protection?: Protection
     keep_asset_releases?: int
 
     check:
         platform in ["amd64", "arm64"], "OnHosted.platform must be 'amd64' or 'arm64' (the GOARCH of the control plane's platform's nodes)"
         keep_asset_releases == Undefined or keep_asset_releases == None or (keep_asset_releases >= 2 and keep_asset_releases <= 16), \
             "OnHosted.keep_asset_releases must be between 2 and 16 — at least the release going live plus the one open tabs are still running (fewer deletes the chunks those tabs lazy-load next), at most the 16 releases the platform's origin looks back through"
+
+schema Protection:
+    """Who may load a hosted URL before the app sees the request: the
+    platform's access gate in front of a workload or frontend on
+    `forge.OnHosted`, declared per env on its runtime binding.
+
+        web | {runtime = forge.OnHosted {protection = forge.Protection {}}}   # team only
+        web | {runtime = forge.OnHosted {protection = forge.Protection {modes = []}}}  # public
+        web | {runtime = forge.OnHosted {protection = forge.Protection {
+            modes = ["org_members", "password"]
+            password = forge.ManagedSecret {name = "PREVIEW_PASSWORD"}
+        }}}
+
+    `modes` are alternatives; any one admits a visitor:
+
+      * "org_members"  — signed in to the platform as a member of the org
+                         that owns the env.
+      * "bypass_token" — a token minted for this env, for CI, end-to-end
+                         tests, webhooks and probes.
+      * "password"     — a shared password, read from the env's secret
+                         store (`password`, a forge.ManagedSecret), never
+                         from KCL. A paid-plan feature on Reliant Cloud.
+
+    An empty `modes` is an explicit "public". `exempt_paths` are path
+    prefixes served without the gate (a webhook receiver, /.well-known);
+    `session_hours` is how long a visitor stays admitted after passing it.
+
+    The gate is the PLATFORM's, in front of the app: it never reads,
+    consumes or replaces the app's own sign-in (the request's
+    Authorization header reaches the app untouched).
+
+    Unset on a binding, a preview instance (Bundle.preview, which `forge
+    env preview create` binds) resolves to `forge.Protection {}` (org
+    members and bypass tokens) and every other env to public. The resolved
+    gate of each binding is recorded in the release shape (`protection`).
+    The control plane enforces it once it advertises `enforces-protection`;
+    load `deploy/protection`.
+    """
+    modes: ["org_members" | "bypass_token" | "password"] = ["org_members", "bypass_token"]
+    password?: ManagedSecret
+    exempt_paths: [str] = []
+    session_hours: int = 168
+
+    check:
+        len(modes) == len({m = None for m in modes}), "Protection.modes ${modes} lists a mode twice"
+        ("password" in modes) == bool(password), \
+            "Protection.password is required exactly when modes includes \"password\": name the env's secret-store value, password = forge.ManagedSecret {name = \"PREVIEW_PASSWORD\"}"
+        not password or not password.optional, "Protection.password cannot be optional: a gate with no password would admit nobody, or everybody"
+        all p in exempt_paths { p.startswith("/") and p != "/" }, \
+            "Protection.exempt_paths ${exempt_paths}: each entry is a path prefix starting with / and never / itself (a public binding is modes = [])"
+        len(exempt_paths) == len({p = None for p in exempt_paths}), "Protection.exempt_paths ${exempt_paths} lists a path twice"
+        1 <= session_hours <= 720, "Protection.session_hours ${session_hours} must be 1..720 (30 days)"
+
+# Whether a runtime binding declares a forge.Protection: only a hosted
+# workload or frontend may. Every other schema that binds OnHosted refuses it
+# with this, in its own check block.
+_declares_protection = lambda rt: any -> bool {
+    bool(rt and rt.type == "hosted" and rt.protection)
+}
 
 # Match hostlaunch.ExeName for a declared target. Do not append a second
 # extension when the output name already ends in .exe (in any casing).
@@ -615,6 +683,36 @@ schema FlowCheck:
     check:
         path.startswith("/"), "FlowCheck.path must start with '/' (e.g. '/flow-health') — got '${path}'"
 
+# ---------------------------------------------------------------------------
+# A test lane that tests the workload's code.
+# ---------------------------------------------------------------------------
+
+schema TestLane:
+    """A test lane whose runs cover this workload's code, by the name its
+    runs are captured under (`forge test capture --lane <name>`):
+
+        test_lanes = [forge.TestLane {name = "unit", required = True}, forge.TestLane {name = "e2e"}]
+
+    It ties the lane's runs, flakes and coverage to the workload they test,
+    which a lane name alone cannot. `required = True` says a release of the
+    workload is expected to carry a passing run of the lane: recorded in the
+    release shape for the control plane to flag a release without one. It
+    refuses no promotion; gate one on a lane with `required_gates`.
+    """
+    name: str
+    required: bool = False
+
+    check:
+        # pkg/testreport.ValidateLaneName's rule: a lane is one path segment.
+        regex.match(name, r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"), \
+            "TestLane.name '${name}' is not a lane name: letters, digits, '-' and '_', starting with a letter or digit, at most 64 (e.g. unit or integration)"
+
+# The lane names a workload's test_lanes declare more than once.
+_dup_lane_names = lambda lanes: [TestLane] -> [str] {
+    _names = [l.name for l in lanes]
+    sorted({n: 0 for i, n in _names if n in _names[:i]})
+}
+
 # The values of FORGE_OBSERVE_RESOURCE_METRICS (forge/pkg/observe): which of
 # the process and host resource metrics a Go workload reports. Workload's and
 # ObservabilitySignals' `resource_metrics`.
@@ -792,6 +890,11 @@ schema Workload:
     # App-flow health checks `forge env smoke` runs against this workload.
     # See FlowCheck.
     flow_checks: [FlowCheck] = []
+    # The test lanes that test this workload's code (`forge test capture
+    # --lane <name>`), so a lane's runs read against the workload they
+    # cover. Recorded in the release shape; nothing renders from it.
+    # See TestLane.
+    test_lanes: [TestLane] = []
     # The components this workload's process runs besides the one it is
     # named for, by component name. A subcommand that mounts several
     # components (control-plane's `admin-api` serves six admin services) is
@@ -863,6 +966,18 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Service level objectives for the rpcs this workload serves (see
+    # forge.Slo): each generates burn-rate alerts, and a control plane
+    # computes its error budget. An env patches one by name with
+    # forge.patch_slos (a target, or enabled = False). Authoring-only: it
+    # renders into output.slos, never into the spec.
+    slos: [Slo] = []
+    # Which platform events about this workload (its alerts, issues,
+    # crash loops ...) may reach Reliant automations; it only narrows (see
+    # forge.AgentEvents). Authoring-only: it renders into the env's
+    # output.agent_events, never into the spec. UNSET = every event about it
+    # is eligible.
+    agent_events?: AgentEvents
     # Which frontend releases this service still answers (see
     # WorkloadSkew). Service kind only. Authoring-only: it renders as the
     # workload's `skew`, never into the spec.
@@ -978,6 +1093,10 @@ schema Workload:
         replicas > 0, "Workload '${name}': replicas must be positive"
         not telemetry or _tel_targets_self(telemetry), \
             "Workload '${name}': telemetry targets this workload itself, so selector, namespaces, cluster and address are refused (they come from its runtime)"
+        isunique([s.name for s in slos]), \
+            "Workload '${name}': an SLO name is unique within the workload; ${[s.name for s in slos]} repeats one"
+        not slos or kind == "service", \
+            "Workload '${name}': slos count the rpcs a service serves (rpc.server.* metrics), and a '${kind}' serves none. Declare them on the service workload"
         not telemetry or kind != "tool", \
             "Workload '${name}': telemetry is not supported for kind='tool' — a tool is never scheduled, so there is nothing to observe"
         go_memory_limit_percent == Undefined or go_memory_limit_percent == None or (go_memory_limit_percent >= 0 and go_memory_limit_percent <= 95), \
@@ -991,6 +1110,10 @@ schema Workload:
         kind != "cron" or schedule, "Workload '${name}': kind='cron' requires a schedule"
         not schedule or schedule in ["@hourly", "@daily", "@weekly", "@monthly", "@yearly"] or len(schedule.split(" ")) == 5, \
             "Workload.schedule must be a named expression (@hourly, @daily, ...) or a 5-field cron expression — got '${schedule}'"
+
+        # --- test lanes ---
+        len(_dup_lane_names(test_lanes)) == 0, \
+            "Workload '${name}': test_lanes names ${_dup_lane_names(test_lanes)} twice"
 
         # --- root ---
         not root or build, \

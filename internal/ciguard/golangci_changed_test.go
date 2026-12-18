@@ -93,7 +93,8 @@ func TestGolangciJobGatesTheMergeTier(t *testing.T) {
 // pkg/.golangci.yml; a deleted directory, testdata, a nested module, a
 // directory the go tool ignores and a build-tag-only directory are not; the
 // lint (a fake golangci-lint) gets the base and --whole-files, fails on a
-// finding in either pass and runs both; a failing go list fails the gate; and
+// finding in either pass and runs both; --quick narrows each pass to the
+// cheap linters the config enables; a failing go list fails the gate; and
 // a diff with no Go package is a no-op that never looks for golangci-lint.
 func TestGolangciChangedPlan(t *testing.T) {
 	if testing.Short() {
@@ -186,6 +187,9 @@ func TestGolangciChangedPlan(t *testing.T) {
 	calls := filepath.Join(bin, "calls")
 	fake := "#!/bin/sh\n" +
 		"[ \"$1\" = version ] && { echo 'golangci-lint has version " + strings.TrimPrefix(templates.GolangciLintVersion, "v") + " built with go1.27.0'; exit 0; }\n" +
+		"[ \"$1\" = linters ] && { printf '%s\\n' 'Enabled by your configuration linters:' 'funlen: Checks for long functions. [fast]' " +
+		"'revive: Fast, configurable linter for Go. [auto-fix]' 'staticcheck: The set of rules from staticcheck. [auto-fix]' '' " +
+		"'Disabled by your configuration linters:' 'gofmt: Checks formatting. [fast, auto-fix]'; exit 0; }\n" +
 		"pass=root; case \"$(pwd -P)\" in */pkg) pass=pkg ;; esac\n" +
 		"echo \"$pass $*\" >>" + calls + "\n" +
 		"[ \"$FAKE_FAIL\" = \"$pass\" ] && exit 1\n" +
@@ -206,6 +210,18 @@ func TestGolangciChangedPlan(t *testing.T) {
 		if string(got) != wantCalls {
 			t.Errorf("lint with the %q pass failing ran\n%s\nwant\n%s", fail, got, wantCalls)
 		}
+	}
+
+	// --quick: the same passes, each narrowed to the enabled linters that
+	// need no whole-program analysis ([fast] ones and revive; not
+	// staticcheck, and not gofmt, which the config disables).
+	_ = os.Remove(calls)
+	out, err = run([]string{"PATH=" + bin + ":" + os.Getenv("PATH")}, "bash", "ci-golangci-changed.sh", "--quick", base)
+	if err != nil {
+		t.Errorf("--quick: %v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(calls); string(got) != strings.ReplaceAll(wantCalls, " run ", " run --enable-only funlen,revive ") {
+		t.Errorf("--quick ran\n%s\nwant each pass with --enable-only funlen,revive", got)
 	}
 
 	// A go list that fails (a toolchain it cannot load) fails the gate; it

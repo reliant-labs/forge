@@ -1,6 +1,16 @@
 ---
 name: observability/query
 description: The feedback loop from the CLI — forge obs status for what is wrong now, forge obs check after a deploy, then issues, traces, logs, endpoints, ops, blast radius and metrics; forge env releases for what was live when; forge db query for the rows. Backends (local ClickStack, the control plane), the JSON contract, suggested next commands, and the exit codes a CI gate branches on.
+keywords:
+  - logs
+  - search logs
+  - tail logs
+  - production logs
+  - traces
+  - distributed tracing
+  - slow endpoints
+  - slow requests
+  - apm
 ---
 
 # Querying the running system: `forge obs`

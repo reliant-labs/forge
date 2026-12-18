@@ -252,7 +252,7 @@ type ChainDeps struct {
 	// service's release on every response, records the caller's on the
 	// server span and the forge.rpc.release_skew counter, and refuses a
 	// caller older than the declared floor client_outdated. It runs after
-	// RateLimit and before Extras. nil is
+	// observability and before Deadline and Auth, so refusals carry headers. nil is
 	// ReleaseInterceptor(ReleaseConfigFromEnv()) on Meter and Logger — the
 	// FORGE_RELEASE* variables the workload render injects; a process with
 	// none of them set stamps nothing and enforces nothing. NoRelease drops
@@ -306,7 +306,7 @@ type Chain struct {
 }
 
 // NewChain builds the chain, outermost first: optional Outer → trace → recovery → request-id →
-// logging → tracing → metrics → deadline → auth → audit → rate-limit → release
+// logging → tracing → metrics → release → deadline → auth → audit → rate-limit
 // → extras → activity → stream-drain → protovalidate → svcerr (the handler's errors
 // become their Connect codes). Every slot but Auth is defaulted;
 // see ChainDeps for each default and how to drop it. It fails when Auth is
@@ -364,10 +364,7 @@ func NewChain(deps ChainDeps) (*Chain, error) {
 		return nil, err
 	}
 
-	extras := make([]connect.Interceptor, 0, len(deps.Extras)+4)
-	if release != nil {
-		extras = append(extras, release)
-	}
+	extras := make([]connect.Interceptor, 0, len(deps.Extras)+3)
 	extras = append(extras, deps.Extras...)
 	if activityIC != nil {
 		extras = append(extras, activityIC)
@@ -380,9 +377,10 @@ func NewChain(deps ChainDeps) (*Chain, error) {
 	}
 	// observe.Chain appends svcerr.Interceptor after these, innermost.
 	interceptors := observe.Chain(observe.Deps{
-		Logger: logger,
-		Trace:  trace,
-		Meter:  deps.Meter,
+		Release: release,
+		Logger:  logger,
+		Trace:   trace,
+		Meter:   deps.Meter,
 		// As given: observe.Chain applies the slot's one rule (nil is
 		// Deadline{} on the chain's logger, NoDeadline drops it).
 		Deadline:     deps.Deadline,

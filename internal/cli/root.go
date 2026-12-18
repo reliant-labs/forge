@@ -308,6 +308,9 @@ path from an empty directory to authored protos, in one call.`,
 	// in `forge generate` converts forked entries to disowned
 	// automatically.)
 	rootCmd.AddCommand(newDBCmd())
+	// `admin` lists, runs and approves an env's admin actions through its
+	// control plane (admin.go; skill api-admin).
+	rootCmd.AddCommand(newAdminCmd())
 	rootCmd.AddCommand(newBuildCmd())
 	rootCmd.AddCommand(newRegistryCmd())
 	rootCmd.AddCommand(newStorageCmd())

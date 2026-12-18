@@ -2,6 +2,7 @@
 name: observability/dora
 description: DORA metrics — deployment frequency, lead time for changes, change failure rate and time to restore (MTTR) — of a deployed env, read from the CLI with `forge obs dora` (per day, week or month with --by) and drawn by the Releases dashboard's Delivery panel; both are the control plane's GetDoraMetrics over its release ledger (promotions and rollbacks) and alert history, each figure with its definition. Also how often and how safely a team ships, delivery performance, rollback rate.
 keywords:
+  - dora
   - dora metrics
   - deployment frequency
   - change failure rate

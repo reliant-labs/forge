@@ -214,6 +214,10 @@ type wireCommitRange struct {
 	Commits     []wireCommit `json:"commits,omitempty"`
 	Total       int          `json:"total,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// PullRequests is DeployCommitRange.pull_requests: the PR numbers the
+	// commits' subjects name (release.CommitRange.PullRequests). A control
+	// plane that predates the field drops it on write and never returns it.
+	PullRequests []int `json:"pullRequests,omitempty"`
 }
 
 // wireCommit is controlplane.v1.DeployCommit.
@@ -225,7 +229,7 @@ type wireCommit struct {
 }
 
 func commitRangeToWire(r release.CommitRange) wireCommitRange {
-	w := wireCommitRange{BaseRelease: r.BaseRelease, BaseCommit: r.BaseCommit, Total: r.Total, Truncated: r.Truncated}
+	w := wireCommitRange{BaseRelease: r.BaseRelease, BaseCommit: r.BaseCommit, Total: r.Total, Truncated: r.Truncated, PullRequests: r.PullRequests}
 	for _, c := range r.Commits {
 		w.Commits = append(w.Commits, wireCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, Time: c.Time.UTC()})
 	}
@@ -238,7 +242,7 @@ func commitRangeFromWire(w *wireCommitRange) *release.CommitRange {
 	}
 	r := &release.CommitRange{
 		BaseRelease: w.BaseRelease, BaseCommit: w.BaseCommit,
-		Commits: []release.Commit{}, Total: w.Total, Truncated: w.Truncated,
+		Commits: []release.Commit{}, Total: w.Total, Truncated: w.Truncated, PullRequests: w.PullRequests,
 	}
 	for _, c := range w.Commits {
 		r.Commits = append(r.Commits, release.Commit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, Time: c.Time.UTC()})

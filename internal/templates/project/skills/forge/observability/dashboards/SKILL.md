@@ -154,6 +154,8 @@ not narrow them. A control plane pinned to a forge older than the one that
 added them cannot save a copy of a dashboard that uses them; it still shows the
 release's dashboard.
 
+What counts as a failed change in `delivery` is per env: `deploy/delivery-policy/dora`.
+
 `limit` (1 to 200) also keeps the top rows of a `table`. A `sql` statement runs
 under the alert-rule guard and limits (one SELECT; no writes, DDL, `SETTINGS`,
 `FORMAT`, `system.*` or outside table functions; a timeout and a row cap) as the

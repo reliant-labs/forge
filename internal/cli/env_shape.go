@@ -588,7 +588,7 @@ func shapeWorkloadsOf(e *KCLEntities) []release.ShapeWorkload {
 	out := make([]release.ShapeWorkload, 0, len(e.Workloads)+len(e.Frontends)+len(e.Databases))
 	for i := range e.Workloads {
 		w := &e.Workloads[i]
-		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image}
+		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image, TestLanes: w.TestLanes}
 		if c := w.Runtime.Cluster; c != nil {
 			item.Cluster = c.Cluster
 		}

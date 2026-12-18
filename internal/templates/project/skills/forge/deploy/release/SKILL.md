@@ -87,6 +87,11 @@ is deployed: the release names its bytes, and a cut whose declared output
 matched no file is refused. `forge env releases show <env> <v>` lists a
 release's files; publishing them is your build's or CI's job.
 
+It also records the commits it adds over the release it was cut after, and
+the pull requests those commits' subjects name as GitHub writes them (a
+squash title's `(#123)`, `Merge pull request #123 from …`), read from git with
+no network call (`deploy/delivery-policy/dora`).
+
 A release that ships a separately versioned product records that product's
 version as evidence: `forge env build <env> --release v1.59.1-rc.1
 --component-version reliant=v1.60.0` (repeatable; also on `forge release

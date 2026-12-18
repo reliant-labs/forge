@@ -683,6 +683,36 @@ schema FlowCheck:
     check:
         path.startswith("/"), "FlowCheck.path must start with '/' (e.g. '/flow-health') — got '${path}'"
 
+# ---------------------------------------------------------------------------
+# A test lane that tests the workload's code.
+# ---------------------------------------------------------------------------
+
+schema TestLane:
+    """A test lane whose runs cover this workload's code, by the name its
+    runs are captured under (`forge test capture --lane <name>`):
+
+        test_lanes = [forge.TestLane {name = "unit", required = True}, forge.TestLane {name = "e2e"}]
+
+    It ties the lane's runs, flakes and coverage to the workload they test,
+    which a lane name alone cannot. `required = True` says a release of the
+    workload is expected to carry a passing run of the lane: recorded in the
+    release shape for the control plane to flag a release without one. It
+    refuses no promotion; gate one on a lane with `required_gates`.
+    """
+    name: str
+    required: bool = False
+
+    check:
+        # pkg/testreport.ValidateLaneName's rule: a lane is one path segment.
+        regex.match(name, r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"), \
+            "TestLane.name '${name}' is not a lane name: letters, digits, '-' and '_', starting with a letter or digit, at most 64 (e.g. unit or integration)"
+
+# The lane names a workload's test_lanes declare more than once.
+_dup_lane_names = lambda lanes: [TestLane] -> [str] {
+    _names = [l.name for l in lanes]
+    sorted({n: 0 for i, n in _names if n in _names[:i]})
+}
+
 # The values of FORGE_OBSERVE_RESOURCE_METRICS (forge/pkg/observe): which of
 # the process and host resource metrics a Go workload reports. Workload's and
 # ObservabilitySignals' `resource_metrics`.
@@ -850,6 +880,11 @@ schema Workload:
     # App-flow health checks `forge env smoke` runs against this workload.
     # See FlowCheck.
     flow_checks: [FlowCheck] = []
+    # The test lanes that test this workload's code (`forge test capture
+    # --lane <name>`), so a lane's runs read against the workload they
+    # cover. Recorded in the release shape; nothing renders from it.
+    # See TestLane.
+    test_lanes: [TestLane] = []
     # The components this workload's process runs besides the one it is
     # named for, by component name. A subcommand that mounts several
     # components (control-plane's `admin-api` serves six admin services) is
@@ -1055,6 +1090,10 @@ schema Workload:
         kind != "cron" or schedule, "Workload '${name}': kind='cron' requires a schedule"
         not schedule or schedule in ["@hourly", "@daily", "@weekly", "@monthly", "@yearly"] or len(schedule.split(" ")) == 5, \
             "Workload.schedule must be a named expression (@hourly, @daily, ...) or a 5-field cron expression — got '${schedule}'"
+
+        # --- test lanes ---
+        len(_dup_lane_names(test_lanes)) == 0, \
+            "Workload '${name}': test_lanes names ${_dup_lane_names(test_lanes)} twice"
 
         # --- root ---
         not root or build, \

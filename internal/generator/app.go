@@ -499,6 +499,17 @@ func appDevHostMainK(spec AppSpec) string {
 // staging / prod
 // ---------------------------------------------------------------------------
 
+// prodDoraPolicyKCL is the delivery_policy a NEW prod env is scaffolded with,
+// as the cloud env template writes it: a failed change is a rollback or a
+// release `forge obs check` judges FAIL. An env that declares none counts a
+// rollback only.
+const prodDoraPolicyKCL = "    # What counts as a failed change in this env's delivery (DORA) figures:\n" +
+	"    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It\n" +
+	"    # blocks nothing (forge skill load deploy/delivery-policy/dora).\n" +
+	"    delivery_policy = forge.DeliveryPolicy {\n" +
+	"        dora = forge.DoraPolicy {count_as_failure = [\"rollback\", \"obs_check_regressed\"]}\n" +
+	"    }\n"
+
 func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\"\"\"%s: on Reliant Cloud", env)
@@ -588,6 +599,9 @@ func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 	b.WriteString("    ]\n")
 	if spec.Database != nil {
 		b.WriteString("    databases = [_db]\n")
+	}
+	if env == "prod" {
+		b.WriteString(prodDoraPolicyKCL)
 	}
 	b.WriteString("    secret_provider = forge.HostedSecrets {}\n}\noutput = forge.render(_bundle)\n")
 	return b.String()

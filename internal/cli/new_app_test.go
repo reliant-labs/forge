@@ -851,3 +851,112 @@ func TestDetectApp_CredentialDevCommandsAreRefused(t *testing.T) {
 		})
 	}
 }
+
+// adoptRender adopts files with --claimable and returns the scaffold's files.
+func adoptRender(t *testing.T, files map[string]string) (*appDetection, map[string]string) {
+	t.Helper()
+	det, err := detectApp(writeAppTree(t, files), "app", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := generator.RenderAppScaffold(det.spec, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range rendered {
+		got[f.Path] = string(f.Content)
+	}
+	return det, got
+}
+
+// The hosted pod runs as uid 65532 on a read-only root filesystem: a
+// Dockerfile VOLUME (usememos/memos's /var/opt/memos) becomes a size-limited
+// emptyDir on every hosted env, and nowhere else (dev runs the image as is).
+func TestNewApp_VolumeBecomesHostedScratch(t *testing.T) {
+	_, got := adoptRender(t, map[string]string{
+		"Dockerfile": "FROM alpine:3.21\nVOLUME /var/opt/memos\nVOLUME [\"/tmp\", \"/srv/uploads\"]\nEXPOSE 5230\nCMD [\"/memos\"]\n",
+	})
+	for _, env := range []string{"prod", "staging"} {
+		main := got["deploy/kcl/"+env+"/main.k"]
+		for _, want := range []string{
+			`fw.Volume {name = "scratch-1", mountPath = "/var/opt/memos", source = fw.VolumeSource {emptyDir = fw.EmptyDirVolumeSource {sizeLimitBytes = forge.mib(256)}}}`,
+			`mountPath = "/srv/uploads"`,
+		} {
+			if !strings.Contains(main, want) {
+				t.Errorf("%s main.k lacks %s:\n%s", env, want, main)
+			}
+		}
+		if strings.Contains(main, `mountPath = "/tmp"`) {
+			t.Errorf("%s main.k mounts /tmp, which forge already mounts:\n%s", env, main)
+		}
+	}
+	if strings.Contains(got["deploy/kcl/workloads.k"], "volumes") || strings.Contains(got["deploy/kcl/dev/main.k"], "volumes") {
+		t.Error("the volumes belong to the hosted envs only")
+	}
+}
+
+// A non-root process cannot bind a port below 1024: gotify/server's EXPOSE 80
+// moves to 8080 through the ENV that holds it; with no such ENV the port
+// stays, with a check note.
+func TestNewApp_PrivilegedPortMovesThroughItsEnv(t *testing.T) {
+	det, got := adoptRender(t, map[string]string{
+		"Dockerfile": "FROM debian:bookworm-slim\nENV GOTIFY_SERVER_PORT=80\nEXPOSE 80\nCMD [\"/app/gotify-app\"]\n",
+	})
+	w := det.spec.Workloads[0]
+	if w.Port != 8080 || w.Env["GOTIFY_SERVER_PORT"] != "8080" {
+		t.Fatalf("port %d, env %v; want 8080 through GOTIFY_SERVER_PORT", w.Port, w.Env)
+	}
+	wk := got["deploy/kcl/workloads.k"]
+	if !strings.Contains(wk, "port = 8080") || !strings.Contains(wk, `GOTIFY_SERVER_PORT = "8080"`) {
+		t.Errorf("workloads.k:\n%s", wk)
+	}
+
+	det, _ = adoptRender(t, map[string]string{"Dockerfile": "FROM nginx:stable\nEXPOSE 80\n"})
+	if w := det.spec.Workloads[0]; w.Port != 80 || len(w.Notes) == 0 || !strings.Contains(w.Notes[0], "below 1024") {
+		t.Errorf("workload %+v: want port 80 kept with a check note", w)
+	}
+}
+
+// A multi-worker app server is held to one worker on the claimable plan: the
+// FastAPI template's `fastapi run --workers 4` and healthchecks' gunicorn each
+// ran out of 128 MiB. Only the claimable env says so.
+func TestNewApp_ClaimableRunsOneWorker(t *testing.T) {
+	_, got := adoptRender(t, map[string]string{
+		"requirements.txt": "fastapi[standard]\n",
+		"Dockerfile":       "FROM python:3.12-slim\nEXPOSE 8000\nCMD [\"fastapi\", \"run\", \"--workers\", \"4\"]\n",
+	})
+	prod := got["deploy/kcl/prod/main.k"]
+	for _, want := range []string{`env.WEB_CONCURRENCY = "1"`, `env.GUNICORN_WORKERS = "1"`, `args = ["fastapi", "run", "--workers", "1"]`} {
+		if !strings.Contains(prod, want) {
+			t.Errorf("claimable prod main.k lacks %s:\n%s", want, prod)
+		}
+	}
+	if strings.Contains(got["deploy/kcl/staging/main.k"], "WEB_CONCURRENCY") {
+		t.Error("staging is not claimable: it runs the image's own worker count")
+	}
+
+	_, got = adoptRender(t, map[string]string{"Dockerfile": "FROM node:22-slim\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"})
+	if strings.Contains(got["deploy/kcl/prod/main.k"], "WEB_CONCURRENCY") {
+		t.Error("an app with no multi-worker server got worker settings")
+	}
+}
+
+func TestFullBaseHint(t *testing.T) {
+	for base, want := range map[string]string{
+		"node:22":                    "node:22-slim",
+		"node:22-bookworm":           "node:22-bookworm-slim",
+		"python":                     "python:slim",
+		"docker.io/library/ruby:3.4": "ruby:3.4-slim",
+		"golang:1.27":                "building in that stage",
+		"node:22-slim":               "",
+		"python:3.12-alpine":         "",
+		"gcr.io/distroless/base":     "",
+		"alpine:3.21":                "",
+		"${BASE}":                    "",
+	} {
+		if got := fullBaseHint(base); (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("fullBaseHint(%q) = %q, want %q", base, got, want)
+		}
+	}
+}

@@ -59,6 +59,9 @@ block appended to `.gitignore`. It refuses in a directory that already has a
 | compose env: literals, and credentials (`*_SECRET`, `*_TOKEN`, `*PASSWORD*`, `*_KEY`, `${…}`) | literals in workloads.k; each credential a `forge.ManagedSecret` on staging and prod, set with `forge secret set` |
 | a compose file with a built service | dev runs that compose file (`forge.OnCompose`), exactly as `docker compose up` did |
 | no compose file | dev runs each workload's dev command (`package.json` `dev`/`start`, the Procfile's `web`, else the Dockerfile's `CMD`) on the host, beside a forge host-native Postgres |
+| a Dockerfile `VOLUME` | on staging and prod, an `emptyDir` mounted there (`sizeLimitBytes` 256 MiB): a hosted pod runs as uid 65532 on a read-only root filesystem, and this is the path the image writes to. It is emptied on every restart; data that must last belongs in the managed Postgres |
+| an `EXPOSE` below 1024 (`80`) with an `ENV` holding it (`GOTIFY_SERVER_PORT=80`) | port 8080, set through that env var: a non-root process cannot bind a privileged port. With no such variable the port stays, with a `# check:` line |
+| gunicorn, uvicorn, `fastapi run`, puma (in the `CMD` or the dependencies) | with `--claimable`, prod sets `WEB_CONCURRENCY=1` and `GUNICORN_WORKERS=1`, and a `--workers N` in the `CMD` becomes `--workers 1`: one worker fits the claimable plan's memory |
 | Redis / Valkey / Memcached in compose | a hosted workload of that image, with no volume (a restart empties it); dev tools (adminer, mailpit) and other services stay dev-only. A Redis or Valkey that holds a queue or sessions is better as a `forge.KeyValueStore` (below) |
 
 It prints what it **detected**, what it **assumed**, what it **left out**,

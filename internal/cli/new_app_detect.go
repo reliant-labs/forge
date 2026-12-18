@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	posixpath "path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -599,6 +601,11 @@ type dockerfileFacts struct {
 	cmd     []string // the final stage's CMD (exec form, or sh -c)
 	cmdRaw  string
 	base    string // the final stage's FROM image
+	// volumes are the final stage's VOLUME paths, and env its ENV values
+	// (expanded): what the hosted runtime's read-only root filesystem and
+	// non-root identity need to know (hostedRuntimeFacts).
+	volumes []string
+	env     map[string]string
 }
 
 var dockerVarRef = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}?`)
@@ -650,10 +657,26 @@ func parseDockerfile(path, target string) (dockerfileFacts, error) {
 		case "ARG", "ENV":
 			for k, v := range dockerKV(rest) {
 				vars[k] = v
+				if strings.EqualFold(instr, "ENV") {
+					if facts.env == nil {
+						facts.env = map[string]string{}
+					}
+					facts.env[k] = expandDockerVars(v, vars)
+				}
 				if strings.EqualFold(instr, "ENV") && k == "PORT" {
 					if p, err := strconv.Atoi(expandDockerVars(v, vars)); err == nil {
 						facts.envPort = p
 					}
+				}
+			}
+		case "VOLUME":
+			paths := strings.Fields(rest)
+			if strings.HasPrefix(rest, "[") {
+				_ = json.Unmarshal([]byte(rest), &paths)
+			}
+			for _, p := range paths {
+				if p = strings.Trim(expandDockerVars(p, vars), `"'`); strings.HasPrefix(p, "/") {
+					facts.volumes = append(facts.volumes, posixpath.Clean(p))
 				}
 			}
 		case "EXPOSE":
@@ -674,6 +697,99 @@ func parseDockerfile(path, target string) (dockerfileFacts, error) {
 		return chosen, nil
 	}
 	return facts, nil
+}
+
+// unprivilegedPort is where a service whose image listens below 1024 is
+// moved: a hosted pod runs as uid 65532 with every capability dropped, so it
+// cannot bind a privileged port.
+const unprivilegedPort = 8080
+
+// portEnvName matches an env var that names a listening port.
+var portEnvName = regexp.MustCompile(`(?i)(^|_)(HTTP_)?PORT$`)
+
+// multiWorkerServer matches the app servers that fork one worker per core
+// (or four) unless told otherwise.
+var multiWorkerServer = regexp.MustCompile(`(?i)\b(gunicorn|uvicorn|hypercorn|fastapi|daphne|puma|unicorn|passenger)\b`)
+
+// workersFlag is a server's worker count on its command line.
+var workersFlag = regexp.MustCompile(`(?:^|\s)(?:--workers[= ]|-w ?)\d+`)
+
+// hostedRuntimeFacts fits w to the pod the hosted platform runs: uid 65532,
+// a read-only root filesystem, no capabilities, and (unclaimed) 256 MiB.
+// Each adjustment is the image's own fact carried over, never a guess about
+// the app (owner decision 2026-12-17, research/claimable-deploy-failures.md):
+//
+//   - every Dockerfile VOLUME becomes a size-limited emptyDir on the hosted
+//     envs (generator.AppWorkload.Volumes): the path the image says it
+//     writes to stays writable under the read-only root;
+//   - a port below 1024 moves to 8080 through the final stage's ENV that
+//     holds it (GOTIFY_SERVER_PORT=80): a non-root process cannot bind it.
+//     With no such ENV the port stays, with a check note;
+//   - an app server that runs several workers (gunicorn, uvicorn, puma) is
+//     held to one on the claimable plan: WEB_CONCURRENCY and
+//     GUNICORN_WORKERS, and a --workers N in the image's CMD.
+func (d *appDetection) hostedRuntimeFacts(w *generator.AppWorkload, facts dockerfileFacts, src appSource) {
+	for _, v := range facts.volumes {
+		if v != "/" && v != "/tmp" && !slices.Contains(w.Volumes, v) {
+			w.Volumes = append(w.Volumes, v)
+		}
+	}
+	if len(w.Volumes) > 0 {
+		d.assumed = append(d.assumed, fmt.Sprintf("%s writes to %s (the Dockerfile's VOLUME): hosted envs mount pod-lifetime scratch there, emptied on every restart; use a managed database for data that must last",
+			w.Name, strings.Join(w.Volumes, ", ")))
+	}
+	if w.Kind == "service" && w.Port > 0 && w.Port < 1024 {
+		var names []string
+		for k, v := range facts.env {
+			if portEnvName.MatchString(k) && v == strconv.Itoa(w.Port) {
+				names = append(names, k)
+			}
+		}
+		sort.Strings(names)
+		if len(names) > 0 {
+			old := w.Port
+			if w.Env == nil {
+				w.Env = map[string]string{}
+			}
+			for _, k := range names {
+				w.Env[k] = strconv.Itoa(unprivilegedPort)
+			}
+			w.Port = unprivilegedPort
+			w.PortSource = fmt.Sprintf("%s %d, moved to %d through %s: a hosted pod runs as non-root and cannot bind a port below 1024",
+				w.PortSource, old, unprivilegedPort, strings.Join(names, ", "))
+			d.assumed = append(d.assumed, fmt.Sprintf("%s listens on %d instead of %d (%s=%d): a non-root process cannot bind a port below 1024",
+				w.Name, unprivilegedPort, old, names[0], unprivilegedPort))
+		} else {
+			w.Notes = append(w.Notes, fmt.Sprintf("port %d is below 1024, which a hosted pod (non-root) cannot bind: make the app listen on %d and set that port here", w.Port, unprivilegedPort))
+			d.assumed = append(d.assumed, fmt.Sprintf("%s listens on %d, below 1024: a hosted pod cannot bind it until the app listens on %d", w.Name, w.Port, unprivilegedPort))
+		}
+	}
+	if w.Kind != "service" {
+		return
+	}
+	cmd := strings.Join(facts.cmd, " ")
+	if !multiWorkerServer.MatchString(cmd) && !multiWorkerServer.MatchString(src.text) {
+		return
+	}
+	w.ClaimableEnv = map[string]string{"WEB_CONCURRENCY": "1", "GUNICORN_WORKERS": "1"}
+	if len(w.Command) == 0 && workersFlag.MatchString(cmd) && len(facts.cmd) > 0 {
+		args := slices.Clone(facts.cmd)
+		for i, a := range args {
+			switch {
+			case (a == "--workers" || a == "-w") && i+1 < len(args):
+				if _, err := strconv.Atoi(args[i+1]); err == nil {
+					args[i+1] = "1"
+				}
+			case strings.HasPrefix(a, "--workers="):
+				args[i] = "--workers=1"
+			case strings.Contains(a, " "):
+				args[i] = workersFlag.ReplaceAllStringFunc(a, func(m string) string {
+					return strings.TrimRight(m, "0123456789") + "1"
+				})
+			}
+		}
+		w.ClaimableArgs = args
+	}
 }
 
 // dockerKV reads `K=V K2="V 2"` or the legacy `K V`.
@@ -1189,6 +1305,7 @@ func (d *appDetection) composeWorkload(root string, s composeService, pg *compos
 			d.assumed = append(d.assumed, fmt.Sprintf("%s listens on %d (%s): nothing declared a port", name, w.Port, strings.TrimPrefix(w.PortSource, "check: ")))
 		}
 	}
+	d.hostedRuntimeFacts(&w, facts, src)
 	w.Expose = w.Kind == "service"
 	for _, k := range s.envOrder {
 		v := s.environment[k]
@@ -1310,6 +1427,7 @@ func (d *appDetection) fromDockerfiles(root string, compose *composeFile) error 
 				d.assumed = append(d.assumed, fmt.Sprintf("%s listens on %d (%s): its Dockerfile declares no port (EXPOSE)", name, p, why))
 			}
 		}
+		d.hostedRuntimeFacts(&w, facts, src)
 		w.Expose = w.Kind == "service"
 		w.DevCommand, w.DevCommandSource = src.devCommand(facts.cmd, facts.cmdRaw, w.Port)
 		// A dev command copied from the Dockerfile's CMD or the Procfile

@@ -4,6 +4,14 @@ go 1.27.0
 
 toolchain go1.27.4
 
+// goimports at the x/tools version forge itself requires, so go.sum covers
+// everything it imports (x/telemetry included) and `go tool goimports` or
+// `go build golang.org/x/tools/cmd/goimports` resolves from this module. The
+// PR check (control-plane scripts/pr/check.sh, fmt) builds it that way; without
+// the directive the build failed on "missing go.sum entry for
+// golang.org/x/telemetry/counter" and fell back to a proxy install.
+tool golang.org/x/tools/cmd/goimports
+
 // npm's trees hold no Go package of forge's, and an install rewrites them while
 // a package pattern walks the module: the main gate's guards lane failed
 // `go list ./...` on `open web-runtime/node_modules/fsevents: no such file or
@@ -315,6 +323,7 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	gomodules.xyz/jsonpatch/v2 v2.5.0 // indirect
 	google.golang.org/genproto v0.0.0-20261116203732-fd2c7689a808 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f // indirect

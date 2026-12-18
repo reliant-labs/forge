@@ -50,10 +50,13 @@ import (
 // first release with the command. Such an invocation must still exist in
 // this binary (check 1); check 2 is replaced by guardedInvocationProblem.
 //
-// Not checked: flags (the trees record commands only); commands named in
-// prose — comments, docs, skills — which nothing executes; and a `forge
-// <word>` whose first word is no forge command at all, which in a run file is
-// prose too (a YAML desc, a step name).
+// Not checked here: flags (the trees record commands only); comments, which
+// nothing executes; a `forge <word>` whose first word is no forge command at
+// all, which in a run file is prose too (a YAML desc, a step name); and
+// Markdown. The scaffolded Markdown's code is
+// TestScaffoldMarkdownNamesOnlyReleasedForgeCommands', and a skill's is
+// TestSkillsForgeCommandReferencesExist's (internal/templates), against the
+// binary that serves it.
 func TestScaffoldTemplatesRunOnlyReleasedForgeCommands(t *testing.T) {
 	tree := forgeCommandTree(newTestRootCmd(t))
 	releasedVersion, released := readReleasedCommands(t)
@@ -85,6 +88,66 @@ func TestScaffoldTemplatesRunOnlyReleasedForgeCommands(t *testing.T) {
 	}
 	if len(problems) > 0 {
 		t.Errorf("scaffold templates run forge commands the pinned forge does not have:\n  %s", strings.Join(problems, "\n  "))
+	}
+}
+
+// TestScaffoldMarkdownNamesOnlyReleasedForgeCommands is the same two checks
+// for the forge commands the Markdown a scaffold writes names as code
+// (scaffoldMarkdownForgeInvocations): reliant.md, the framework guide an agent
+// reads every turn, tells it to run `reliant forge project shapes --grep`, and
+// the agent runs that under the forge the project pins — the release a
+// checkout build pins, which must have the command.
+//
+// Unlike a run file's, a code span's first word is checked too: `forge
+// frobnicate` in code is a command that does not exist, not prose.
+func TestScaffoldMarkdownNamesOnlyReleasedForgeCommands(t *testing.T) {
+	tree := forgeCommandTree(newTestRootCmd(t))
+	releasedVersion, released := readReleasedCommands(t)
+
+	invocations := scaffoldMarkdownForgeInvocations(t)
+	if len(invocations) < 20 {
+		t.Fatalf("found only %d forge commands in the scaffold Markdown; the scan has stopped seeing them", len(invocations))
+	}
+	var problems []string
+	for _, inv := range invocations {
+		problem := releasedInvocationProblem(inv.words, tree, released, releasedVersion)
+		if inv.guard != "" {
+			problem = guardedInvocationProblem(inv.words, tree, released, releasedVersion, buildinfo.PublishedFloor(), inv.guard)
+		}
+		if problem != "" {
+			problems = append(problems, fmt.Sprintf("%s:%d: %s\n      %s", inv.file, inv.line, problem, strings.TrimSpace(inv.text)))
+		}
+	}
+	if len(problems) > 0 {
+		t.Errorf("scaffold Markdown names forge commands the pinned forge does not have:\n  %s", strings.Join(problems, "\n  "))
+	}
+}
+
+// The Markdown scan reads code spans and shell-fenced blocks, and nothing
+// else.
+func TestMarkdownCodeRegions(t *testing.T) {
+	lines := []string{
+		"Run `reliant forge lint --scope x` first; forge generate in prose is not read.",
+		"```bash",
+		"# forge frobnicate: a comment",
+		"forge env up dev",
+		"```",
+		"after the fence, forge nothing",
+		"```",
+		"forge.yaml   ← forge never rewrites it",
+		"```",
+		"```yaml",
+		"run: forge generate",
+		"```",
+	}
+	var got []string
+	extract := markdownLineCode()
+	for _, l := range lines {
+		got = append(got, extract(l)...)
+	}
+	want := []string{"reliant forge lint --scope x", "forge env up dev"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("code regions = %q; want %q", got, want)
 	}
 }
 
@@ -442,9 +505,77 @@ var templateRawAction = regexp.MustCompile("\\{\\{-?\\s*`([^`]*)`\\s*-?\\}\\}")
 // scaffoldTemplateForgeInvocations scans the templates whose content is RUN
 // — Taskfiles, CI workflows and actions, compose and air configs, shell
 // scripts, Dockerfiles — for forge invocations, skipping comment lines.
-// Templates whose forge mentions are prose (Go, KCL, TypeScript, Markdown,
-// skills) are not scanned.
+// Templates whose forge mentions are prose (Go, KCL, TypeScript, skills) are
+// not scanned; Markdown's commands are scaffoldMarkdownForgeInvocations'.
 func scaffoldTemplateForgeInvocations(t *testing.T) []forgeInvocation {
+	t.Helper()
+	return scanScaffoldTemplates(t, templateIsRun, func() func(string) []string {
+		return func(line string) []string {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				return nil
+			}
+			return []string{line}
+		}
+	})
+}
+
+// scaffoldMarkdownForgeInvocations scans the Markdown a scaffold writes into a
+// project — reliant.md (the framework guide agents read every turn), the
+// README, CONTRIBUTING, runbooks, agent pointers — for the forge commands it
+// names as code: inline code spans and the lines of shell-fenced blocks
+// (```bash, sh, shell, console, zsh), never the prose around them, which
+// nothing runs and which a parser would misread. A fence of another language,
+// or none, is a diagram or a file's contents (reliant.md's layout tree says
+// "forge never rewrites it"), and a line that starts with # in a shell fence
+// is a comment: neither is read.
+// Skills are not scanned: the binary serves them (`forge skill load`), so
+// they describe that binary's commands, which TestSkillsForgeCommandReferencesExist
+// (internal/templates) checks; the project's Markdown is rendered once and
+// read under whatever forge the project pins.
+func scaffoldMarkdownForgeInvocations(t *testing.T) []forgeInvocation {
+	t.Helper()
+	return scanScaffoldTemplates(t, templateIsMarkdown, markdownLineCode)
+}
+
+// markdownLineCode returns the code-region reader of one Markdown document:
+// called on each line in order, it returns the line's code spans, or the
+// line itself inside a shell-fenced block (a comment line there: nothing).
+func markdownLineCode() func(line string) []string {
+	inFence, shell := false, false
+	return func(line string) []string {
+		trimmed := strings.TrimSpace(line)
+		if info, ok := strings.CutPrefix(trimmed, "```"); ok {
+			inFence = !inFence
+			lang, _, _ := strings.Cut(strings.TrimSpace(info), " ")
+			shell = inFence && markdownShellFences[lang]
+			return nil
+		}
+		if inFence {
+			if !shell || strings.HasPrefix(trimmed, "#") {
+				return nil
+			}
+			return []string{line}
+		}
+		var spans []string
+		for _, m := range markdownCodeSpanRE.FindAllStringSubmatch(line, -1) {
+			spans = append(spans, m[1])
+		}
+		return spans
+	}
+}
+
+// markdownShellFences are the fence languages whose lines are commands.
+var markdownShellFences = map[string]bool{"bash": true, "sh": true, "shell": true, "console": true, "zsh": true}
+
+// markdownCodeSpanRE is an inline code span on one line.
+var markdownCodeSpanRE = regexp.MustCompile("`([^`\\n]+)`")
+
+// scanScaffoldTemplates finds the forge invocations in every scaffold template
+// include accepts (by name, .tmpl and all), in the parts of each line that
+// code returns: the text a template runs, or the code a document shows. Each
+// file gets a fresh code() and calls it on every line in order, so it may
+// carry state across lines (a fenced block).
+func scanScaffoldTemplates(t *testing.T, include func(name string) bool, newCode func() func(line string) []string) []forgeInvocation {
 	t.Helper()
 	categories := map[string]templates.TemplateCategory{
 		"project": templates.ProjectTemplates(), "frontend": templates.FrontendTemplates(),
@@ -468,7 +599,7 @@ func scaffoldTemplateForgeInvocations(t *testing.T) []forgeInvocation {
 			t.Fatalf("list %s templates: %v", category, err)
 		}
 		for _, name := range files {
-			if !templateIsRun(name) {
+			if !include(name) {
 				continue
 			}
 			body, err := cat.Get(name)
@@ -480,15 +611,15 @@ func scaffoldTemplateForgeInvocations(t *testing.T) []forgeInvocation {
 				t.Fatalf("%s/%s: unescaping changed its line count, so guarded lines cannot be mapped", category, name)
 			}
 			guards := forgeGuardedLines(t, category+"/"+name, string(body))
+			code := newCode()
 			for i, line := range strings.Split(text, "\n") {
-				if strings.HasPrefix(strings.TrimSpace(line), "#") {
-					continue
-				}
-				for _, m := range forgeInvocationRE.FindAllStringSubmatch(line, -1) {
-					out = append(out, forgeInvocation{
-						file: path.Join("internal/templates", category, name), line: i + 1, text: line,
-						words: strings.Fields(m[1]), guard: guards[i+1],
-					})
+				for _, part := range code(line) {
+					for _, m := range forgeInvocationRE.FindAllStringSubmatch(part, -1) {
+						out = append(out, forgeInvocation{
+							file: path.Join("internal/templates", category, name), line: i + 1, text: line,
+							words: strings.Fields(m[1]), guard: guards[i+1],
+						})
+					}
 				}
 			}
 		}
@@ -504,6 +635,19 @@ func templateIsRun(name string) bool {
 	case ext == ".yml" || ext == ".yaml" || ext == ".toml" || ext == ".sh":
 		return true
 	case strings.HasPrefix(base, "Dockerfile") || base == "Makefile":
+		return true
+	}
+	return false
+}
+
+// templateIsMarkdown reports whether a template is a Markdown document a
+// scaffold writes into a project, skills aside (scaffoldMarkdownForgeInvocations).
+func templateIsMarkdown(name string) bool {
+	if strings.HasPrefix(name, "skills/") {
+		return false
+	}
+	switch path.Ext(strings.TrimSuffix(name, ".tmpl")) {
+	case ".md", ".mdc":
 		return true
 	}
 	return false

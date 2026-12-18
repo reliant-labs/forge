@@ -719,6 +719,15 @@ type Shape struct {
 	// exactly as it did; a control plane that predates it refuses the whole
 	// shape, so it is a bundle-document feature ([BundleFeatureReleaseURLs]).
 	HostedFrontends []ShapeHostedFrontend `json:"hosted_frontends,omitempty"`
+	// AgentEvents is which platform events about the env may reach Reliant
+	// automations (forge.AgentEvents on the env, its workloads, frontends,
+	// databases and alert rules). It only narrows: nil, and omitted, when
+	// nothing declares one, and then every event is eligible
+	// ([Shape.AgentEventEligible]). Omitted when undeclared, so every shape
+	// recorded before the field encodes and hashes exactly as it did; a
+	// control plane that predates it refuses the whole shape, so it is a
+	// bundle-document feature ([BundleFeatureAgentEvents]).
+	AgentEvents *ShapeAgentEvents `json:"agent_events,omitempty"`
 	// Protection is the access gate in front of each PROTECTED hosted
 	// workload and frontend (forge.Protection on its forge.OnHosted binding,
 	// or a preview instance's default), sorted by target. A binding with no
@@ -1534,6 +1543,9 @@ func (s Shape) Validate() error {
 	if err := validateHostedFrontends(s.HostedFrontends); err != nil {
 		return err
 	}
+	if err := s.AgentEvents.validate(); err != nil {
+		return err
+	}
 	if err := validateProtection(s.Protection); err != nil {
 		return err
 	}
@@ -1745,6 +1757,7 @@ func (s Shape) Canonical() Shape {
 	out.UptimeChecks = canonicalUptimeChecks(s.UptimeChecks)
 	out.StatusPage = canonicalStatusPage(s.StatusPage)
 	out.HostedFrontends = canonicalHostedFrontends(s.HostedFrontends)
+	out.AgentEvents = canonicalAgentEvents(s.AgentEvents)
 	out.Protection = canonicalProtection(s.Protection)
 	out.ReleaseProbes = canonicalReleaseProbes(s.ReleaseProbes)
 	out.Databases = canonicalShapeDatabases(s.Databases)

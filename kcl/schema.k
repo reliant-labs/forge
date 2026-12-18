@@ -1189,6 +1189,10 @@ schema Database:
     migrations?: DatabaseMigrations
     orm?: DatabaseORM
     migration_safety?: DatabaseMigrationSafety
+    # Which platform events about this database (advisor findings, backups,
+    # restores) may reach Reliant automations in this env; it only narrows
+    # (see AgentEvents). UNSET = every event about it is eligible.
+    agent_events?: AgentEvents
 
     check:
         dialect in _DATABASE_DIALECTS_KNOWN, \
@@ -6146,6 +6150,11 @@ schema Frontend:
     # URL and cannot vary on a header.
     markdown_negotiation: bool = False
 
+    # Which platform events about this frontend may reach Reliant
+    # automations; it only narrows (see AgentEvents). UNSET = every event
+    # about it is eligible.
+    agent_events?: AgentEvents
+
     # Version-skew handling: the release handshake with the backend and
     # what a tab does when the two disagree (see FrontendSkew). Unset: the
     # handshake on, reload = "prompt". Web frontends (nextjs, vite) only.
@@ -9896,6 +9905,9 @@ schema AlertRule:
     labels: {str:str} = {}
     annotations: {str:str} = {}
     enabled: bool = True
+    # Which of this rule's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the rule is eligible.
+    agent_events?: AgentEvents
 
     check:
         regex.match(alert, _ALERT_NAME_RE), \
@@ -9963,6 +9975,10 @@ schema AlertDefault:
     labels: {str:str} = {}
     $for?: str
     params: {str:float} = {}
+    # Which of this default's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the default is
+    # eligible.
+    agent_events?: AgentEvents
 
     check:
         not $for or regex.match($for, _ALERT_DURATION_RE), "AlertDefault: for '${$for}' is not a duration"
@@ -10160,6 +10176,64 @@ schema Alerts:
             "Alerts.routes has no default route: add forge.AlertRoute {match = {}, receiver = \"<name>\"} so no alert is left unrouted"
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
+
+# A platform event type pattern: "<domain>.<event>" ("issue.new",
+# "release.health_verdict") or "<domain>.*" ("release.*").
+_AGENT_EVENT_TYPE_RE: str = r"^[a-z][a-z_]*\.([a-z][a-z_]*|\*)$"
+
+schema AgentEvents:
+    """Which platform events about this scope may reach Reliant automations.
+    It only NARROWS: it never turns an automation on (a person does that in
+    Reliant, and the automation's own trigger filters further), and with no
+    declaration anywhere every event is eligible.
+
+        forge.Bundle {
+            agent_events = forge.AgentEvents {enabled = False}   # e.g. dev: no automation runs on it
+        }
+        forge.AlertRule {
+            alert = "QueueDepthHigh"
+            expr = "SELECT ..."
+            agent_events = forge.AgentEvents {min_severity = "critical"}
+        }
+
+    It attaches to the env (`Bundle.agent_events`), a workload
+    (`Workload.agent_events`), a frontend (`Frontend.agent_events`), a
+    database (`Database.agent_events`, managed, external or schema-only) and
+    an alert rule (`AlertRule.agent_events`, or `AlertDefault.agent_events`
+    for one of forge's default rules). An event must pass EVERY declaration
+    on its path: the env's, the declaration of the workload, frontend or
+    database it is about, and, for an alert, its rule's. A narrower scope
+    can narrow further but never re-admit what a wider one excluded, so
+    `enabled = False` on an env holds whatever its workloads declare.
+
+    Ineligible events are still recorded (the event explorer and `forge
+    events` show them); they are marked ineligible and no automation is
+    started from them. The release shape records the declarations as
+    `agent_events`; they take effect once the env's control plane converges
+    them (the `observability/agent-events` skill).
+
+    Fields:
+      * `enabled`      — False lets no event of this scope through.
+      * `events`       — the event types this scope lets through, each
+        "<domain>.<event>" or "<domain>.*" ("issue.new", "release.*").
+        Empty = every type.
+      * `min_severity` — alerts below this severity never reach an agent:
+        critical, warning or info. Events that are not alerts are
+        unaffected.
+    """
+    enabled: bool = True
+    events: [str] = []
+    min_severity?: str
+
+    check:
+        all e in events {regex.match(e, _AGENT_EVENT_TYPE_RE)}, \
+            "AgentEvents.events ${[e for e in events if not regex.match(e, _AGENT_EVENT_TYPE_RE)]}: each must be '<domain>.<event>' or '<domain>.*' (\"issue.new\", \"release.*\")"
+        len({e: 1 for e in events}) == len(events), \
+            "AgentEvents.events names an event type twice"
+        not min_severity or min_severity in _ALERT_SEVERITIES, \
+            "AgentEvents.min_severity '${min_severity}' must be one of critical, warning, info"
+        enabled or (len(events) == 0 and not min_severity), \
+            "AgentEvents with enabled = False lets nothing through: drop events and min_severity, or set enabled = True"
 
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
@@ -11756,6 +11830,12 @@ schema Bundle:
     # no default. Going public is a separate, audited act by a person in the
     # control plane, never declared. See StatusPage.
     status_page?: StatusPage
+    # Which platform events about this env (releases, promotions, gates,
+    # verdicts, alerts, issues, tests ...) may reach Reliant automations. It
+    # only NARROWS, never turns an automation on; a workload, frontend,
+    # database or alert rule may narrow further. UNSET = every event is
+    # eligible. See AgentEvents.
+    agent_events?: AgentEvents
     # The env's users (forge.ManagedIdentity): roles, the applications that
     # sign users in, the workloads that read tokens, and where the instance
     # runs. UNSET = no managed identity (bring your own issuer in config.k).

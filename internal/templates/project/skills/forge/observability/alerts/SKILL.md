@@ -201,3 +201,7 @@ Counters are cumulative, so a rule that sums `Value` over a window is wrong; dif
 ```
 
 The rule fields are `pkg/alerting`'s `RuleSpec` JSON, so the same document feeds an evaluator directly. Disabled rules and defaults are not recorded. Routes keep their order. Shapes with no alerts encode as before.
+
+## Platform events and automations
+
+Which alerts (and other platform events) may reach Reliant automations is `forge.AgentEvents`, on the env, a workload, frontend, database, `AlertRule` or `AlertDefault`. It only narrows, never turns an automation on: `reliant forge skill load observability/agent-events`.

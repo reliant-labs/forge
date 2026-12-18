@@ -124,6 +124,10 @@ func fullyDeclaredShape() release.Shape {
 		},
 		Preview:         &release.ShapePreview{Of: "preview", ExpiresAt: "2026-11-15T12:00:00Z", Source: "pr-12"},
 		HostedFrontends: []release.ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+		AgentEvents: &release.ShapeAgentEvents{
+			Env:    &release.ShapeAgentEventsRule{Enabled: true, Events: []string{"release.*", "issue.new"}},
+			Alerts: map[string]release.ShapeAgentEventsRule{"HighErrorRate": {Enabled: true, MinSeverity: "critical"}},
+		},
 		Protection: []release.ShapeProtection{{
 			Target: "web", Modes: []string{release.ProtectionBypassToken, release.ProtectionOrgMembers},
 			SessionHours: 168, Source: release.ProtectionSourcePreviewDefault,

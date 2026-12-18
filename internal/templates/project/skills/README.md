@@ -75,7 +75,7 @@ See `forge/debug/SKILL.md` and `forge/diagrams/SKILL.md` for worked examples.
 
 Project-specific skills go in `<project>/.forge/skills/<name>/SKILL.md` (or `~/.forge/skills/` to carry one across projects) — never in this tree, which forge owns. Use the existing forge skills as a template:
 
-1. **YAML frontmatter** with `name` (must match directory name) and `description` — the file must OPEN with it, at byte 0
+1. **YAML frontmatter** with `name` (must match directory name) and `description` — the file must OPEN with it, at byte 0. Optional `keywords:` is a list of the phrases a reader types for the skill that its path and description do not say: a synonym, a question, the third-party product it replaces. `forge skill search` scores a word in one like a word of the path (`docs/skills/discoverability.md`)
 2. **Action-oriented structure** — organize by what the developer wants to do, not by CLI subcommand
 3. **Rules** — invariants and things you must not do
 4. **When this skill is not enough** — pointers to other skills or approaches

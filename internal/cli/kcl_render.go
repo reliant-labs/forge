@@ -260,6 +260,11 @@ type KCLEntities struct {
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Protection is the access gate of each protected hosted workload and
+	// frontend (forge.OnHosted.protection, else a preview instance's
+	// default), resolved and sorted by target. Empty when every binding is
+	// public.
+	Protection []release.ShapeProtection `json:"protection,omitempty"`
 	// StatusPage is Bundle.status_page, resolved against UptimeChecks (every
 	// check a component names is one of them). Nil when the env declares
 	// none.
@@ -2075,6 +2080,7 @@ type kclRenderRaw struct {
 	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
@@ -2574,6 +2580,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,

@@ -1,6 +1,12 @@
 ---
 name: ci/test-report
 description: The Report test results step in the scaffolded ci.yml — uploading each test lane and its coverage to the project's control plane, GitHub OIDC (id-token: write, no secret, the Reliant GitHub App linked to the org), the FORGE_CONTROL_PLANE_TOKEN secret that overrides it, fork pull requests, and why the step never fails the job; uploading from a gate outside Actions (`forge test report --upload --event main|release|pr`), ranking slow and flaky tests (`forge test report --slow --since 30d`), and where CI time goes, the costly lanes and tests that caught nothing (`forge test report --cost`).
+keywords:
+  - test results
+  - test analytics
+  - test history
+  - slowest tests
+  - test trends
 ---
 
 # Report test results

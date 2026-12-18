@@ -130,6 +130,10 @@ func fullyDeclaredShape() release.Shape {
 			Actions:        []release.ShapeAdminAction{{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}}},
 			ManifestDigest: "sha256:" + rep64('e'),
 		},
+		Protection: []release.ShapeProtection{{
+			Target: "web", Modes: []string{release.ProtectionBypassToken, release.ProtectionOrgMembers},
+			SessionHours: 168, Source: release.ProtectionSourcePreviewDefault,
+		}},
 		Telemetry:        release.ShapeTelemetryOf([]telemetry.Target{hostedTelemetryTarget("api")}),
 		TelemetryExports: []release.ShapeTelemetryExport{{Name: "honeycomb", Kind: release.TelemetryExportOTLP, Signals: []string{"traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
 		Changes: map[string]release.ShapeChange{"new-checkout": {

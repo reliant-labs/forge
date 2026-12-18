@@ -503,6 +503,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
 		AdminActions:        adminActions,
+		Protection:          entities.Protection,
 		Store:               store,
 	})
 	if err != nil {
@@ -643,7 +644,7 @@ func withShapeWorkloadUnits(ws []release.ShapeWorkload, e *KCLEntities, split un
 }
 
 // shapeSecretsOf projects the env's declared secrets: NAMES, their provider,
-// and which workloads read each one.
+// and which workloads or protection targets read each one.
 //
 // This is what #353's set-secret form reads, which is why declared_by matters
 // — "DATABASE_URL, needed by platform-api and the workers" is the sentence a
@@ -673,6 +674,18 @@ func shapeSecretsOf(e *KCLEntities) []release.ShapeSecret {
 			}
 			readers[ref.SecretName][w.Name] = true
 		}
+	}
+	// A protection password is required even when its target is a frontend
+	// with no workload secret references of its own.
+	for _, protection := range e.Protection {
+		name := protection.PasswordSecret
+		if name == "" {
+			continue
+		}
+		if readers[name] == nil {
+			readers[name] = map[string]bool{}
+		}
+		readers[name][protection.Target] = true
 	}
 	// A declared external prerequisite is part of the env's secret surface
 	// even when no workload in this render reads it: forge does not create

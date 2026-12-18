@@ -80,7 +80,7 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 	// running this test exports to its lanes, influence the fixture.
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
-		if key != "PATH" && key != "GOFLAGS" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") && !strings.HasPrefix(key, "CI_QUARANTINE_") {
+		if key != "PATH" && key != "GOFLAGS" && key != "GO_TEST_VET" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") && !strings.HasPrefix(key, "CI_QUARANTINE_") {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}

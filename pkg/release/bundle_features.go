@@ -424,7 +424,27 @@ const (
 	// entries. The name they would fill is still read, so a consumer that
 	// requires it waits for a value exactly as for any unwritten secret.
 	BundleFeatureAccessTokenSecrets = "shape-access-token-secrets"
+
+	// BundleFeatureProtection is Shape.Protection: the access gate in front
+	// of each protected hosted workload and frontend (forge.Protection, and
+	// the default of a preview instance's). A control plane that predates it
+	// strict-decodes the shape and would refuse it whole, so it is sent the
+	// shape without the key, and serves every URL public, as it always did.
+	// Decoding the gates is not enforcing them: a control plane that does
+	// advertises [CapabilityEnforcesProtection] beside this. A shape whose
+	// bindings are all public carries no key, so it needs nothing of the
+	// reader.
+	BundleFeatureProtection = "shape-protection"
 )
+
+// CapabilityEnforcesProtection is advertised beside the bundle features by a
+// control plane that ENFORCES Shape.Protection: its proxy gates each listed
+// hosted workload's and frontend's URL by the recorded modes. Like
+// [CapabilityEnforcesPromotionChecks] it is deliberately not in
+// [BundleDocFeatures]: that list means "decodes" and is advertised verbatim on
+// every pin bump, which would claim a gate the proxy does not run. A control
+// plane adds it by hand, in the change that enforces protection.
+const CapabilityEnforcesProtection = "enforces-protection"
 
 // CapabilityServesReleaseURLs is advertised beside the bundle features by a
 // control plane that SERVES per-release URLs for hosted static frontends: each
@@ -556,6 +576,17 @@ const CapabilityHonorsKeepAssetReleases = "honors-keep-asset-releases"
 // applies HPAs. Until it does, forge refuses to deploy an autoscaled hosted
 // workload there ([BundleReader.CheckAutoscaledWorkloads]).
 const CapabilityAutoscalesWorkloads = "autoscales-workloads"
+
+// CapabilityMountsScratchVolumes is advertised beside the bundle features by a
+// control plane that ADMITS a hosted workload's size-limited emptyDir volume
+// (WorkloadSpec.Volumes with an emptyDir source): its workload operator
+// validates with a forge whose ProfileRestricted allows one (owner decision
+// 2026-12-17). An older one refuses the workload at admission as a Full-only
+// field, after the release is recorded. Like [CapabilityAutoscalesWorkloads]
+// it is not in [BundleDocFeatures]: a control plane adds it by hand, once its
+// forge pin carries the Restricted emptyDir. Until it does, forge refuses to
+// deploy such a workload there ([BundleReader.CheckScratchVolumes]).
+const CapabilityMountsScratchVolumes = "mounts-scratch-volumes"
 
 // CapabilityManagesKeyValueStores is advertised beside the bundle features by
 // a control plane that RUNS hosted key-value stores: its operator converges
@@ -719,7 +750,7 @@ const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureAdminActions}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureAdminActions}
 
 }
 
@@ -994,6 +1025,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		s.HostedFrontends = nil
 	}
 	s = r.limitAdminActions(s)
+	if !r.Supports(BundleFeatureProtection) {
+		s.Protection = nil
+	}
 	if !r.Supports(BundleFeaturePromotionChecks) && s.DeliveryPolicy != nil &&
 		(s.DeliveryPolicy.RequiredGates != nil || s.DeliveryPolicy.ApprovalHook != nil) {
 		pol := *s.DeliveryPolicy
@@ -1277,6 +1311,24 @@ func (r *BundleReader) CheckAutoscaledWorkloads(workloads []string) error {
 	for _, name := range workloads {
 		errs = append(errs, fmt.Errorf("workload %q declares autoscale, but this control plane does not apply HorizontalPodAutoscalers yet "+
 			"(it does not advertise %q); set replicas instead until it is upgraded", name, CapabilityAutoscalesWorkloads))
+	}
+	return errors.Join(errs...)
+}
+
+// CheckScratchVolumes refuses hosted workloads that mount an emptyDir
+// (workloads names them) to a reader that does not admit one: one that does
+// not advertise [CapabilityMountsScratchVolumes] would refuse each at
+// admission after the release is recorded. One error per workload, joined.
+// No such workload, and the nil reader (this forge's own machine ledger),
+// always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckScratchVolumes(workloads []string) error {
+	if len(workloads) == 0 || r.Supports(CapabilityMountsScratchVolumes) {
+		return nil
+	}
+	errs := make([]error, 0, len(workloads))
+	for _, name := range workloads {
+		errs = append(errs, fmt.Errorf("workload %q mounts an emptyDir volume, but this control plane does not admit hosted scratch volumes yet "+
+			"(it does not advertise %q); remove the volume (the app then has no writable path but /tmp) until it is upgraded", name, CapabilityMountsScratchVolumes))
 	}
 	return errors.Join(errs...)
 }

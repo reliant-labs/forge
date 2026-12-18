@@ -1,6 +1,10 @@
 ---
 name: deploy/hosting
 description: Reliant Cloud for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant Cloud — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
+keywords:
+  - managed postgres
+  - database hosting
+  - hosted database
 ---
 
 # Hosted by default
@@ -171,7 +175,7 @@ Each hosted pod's `resources` (sidecars summed) sit on the shape band: CPU in
 default 250m / 1 GiB; an off-band shape (125m / 128 MiB) is refused at render
 and deploy, naming the fix. Unclaimed deploys run 125m / 128 MiB instead.
 
-A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
+A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`. Who may load a URL: `deploy/protection`.
 
 **Sidecars** run hosted; load `deploy/hosting/sidecars` for their pod contract,
 resource accounting, native job/cron lifecycle and claimable-plan restriction.

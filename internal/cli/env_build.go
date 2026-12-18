@@ -161,6 +161,10 @@ Examples:
 			// stderr when the build ends (build_timings.go).
 			ctx, finishTimings := withEnvBuildTimings(cmd.Context(), opts.plan, cmd.ErrOrStderr())
 			defer func() { finishTimings(err) }()
+			// The build, the cut and the bundle evaluate the env's
+			// declaration from many call sites; each identical read-only
+			// evaluation runs once (kcl_eval_cache.go).
+			ctx = withKCLEvalCache(ctx)
 
 			if err := timedStep(ctx, "declaration", func(ctx context.Context) error {
 				return recordDeclarationBeforeBuild(ctx, opts, noBuild, composing)

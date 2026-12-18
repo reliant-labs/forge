@@ -24,11 +24,13 @@ type ScopeDeclarer interface {
 // Where the control plane checks each scope for a machine credential
 // (control-plane, verified 2026-11-10): the reads go through
 // authutil.Service.RequireObsRead (observability, activity, telemetry status,
-// alerting's gate for obsRead) or obsread's admitMachine without Triage
+// alerting's gate for obsRead, delivery insights) or obsread's admitMachine without Triage
 // (issues, rum), both obs:read; dashboard reads need obs:read
 // (dashboard.authorizeMachine); UpdateIssueStatus, AddIssueComment,
 // UpdateIssueComment, DeleteIssueComment and AssignIssue admit with Triage
-// (issues admitWrite), which is obs:triage.
+// (issues admitWrite), which is obs:triage. StatusService (forge
+// docs/proposals/status-page.md §8): ListStatusIncidents needs obs:read,
+// CreateStatusIncident and DraftStatusUpdate need status:write.
 func DeclareCloudScopes(c ScopeDeclarer) {
 	c.DeclareScope("obs:read",
 		procSearchLogs, procListTraces, procGetTrace, procListMetrics, procQueryPanel,
@@ -39,10 +41,15 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procListSessions, procGetSession, procGetSessionTimeline,
 		procListDashboards, procGetDashboard,
 		procExportPGOProfile, procGetFlamegraph,
+		procGetDoraMetrics,
 		// ChangesService admits obs:read for its reads, and GetChangeReadout
 		// requires it (control-plane changes.proto, WHO MAY DO WHAT).
 		procListChanges, procGetChangeReadout,
+		procListStatusIncidents,
 	)
+	// Drafting a status incident or update needs status:write; publishing
+	// one is a person's, in a browser session, and forge never calls it.
+	c.DeclareScope("status:write", procCreateStatusIncident, procDraftStatusUpdate)
 	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue)
 	// Captured GenAI content is its own scope, never obs:read's: an exchange
 	// yields it only while the person behind the credential holds the env's

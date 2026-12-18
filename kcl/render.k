@@ -2308,7 +2308,32 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "spec": _spec_json(w, _rt, bundle)
     } | ({"flow_checks": [{"path": c.path, "description": c.description or None, "name": c.name or None} for c in w.flow_checks]} if w.flow_checks else {}) \
       | ({"delivery_unit": w.delivery_unit} if w.delivery_unit else {}) \
-      | ({"requires": w.requires} if w.requires else {})
+      | ({"requires": w.requires} if w.requires else {}) \
+      | ({"test_lanes": _render_test_lanes(w.test_lanes)} if w.test_lanes else {}) \
+      | ({"skew": _render_workload_skew(w)} if w.skew else {})
+}
+
+# Workload.test_lanes by name (unique: Workload's check), so the shape does
+# not depend on the order they were declared in.
+_render_test_lanes = lambda lanes: [TestLane] -> [any] {
+    _by = {l.name: {"name": l.name, "required": l.required} for l in lanes}
+    [_by[n] for n in sorted(_by)]
+}
+
+# A workload's WorkloadSkew, checked and rendered. Rendered only when
+# declared, so every other workload renders byte-identically. Pinning is
+# declared in the schema but not built: the render refuses it, naming the
+# workload, rather than accept a setting nothing would honour.
+_render_workload_skew = lambda w: any -> any {
+    _s = w.skew
+    _env = option("env") or ""
+    _where = " in env '${_env}'" if _env else ""
+    _pin = [f for f in ["pin_window", "pin_max_replicas"] if f in _s and _s[f] != None and _s[f] != Undefined]
+    assert not _pin, \
+        "workload '${w.name}'${_where}: skew.${', skew.'.join(_pin)}: pinning a session to the release it loaded is not available yet — nothing would keep the previous release serving it. Remove ${' and '.join(_pin)}; the release handshake (skew.min_client_release here, forge.FrontendSkew on the frontend) works without it"
+    assert w.kind == "service", \
+        "workload '${w.name}'${_where}: skew is for a service — the workload browsers call. A ${w.kind} answers no client requests, so it has no client release to check. Drop skew from it"
+    {"min_client_release": _s.min_client_release or None}
 }
 
 # `before` names a workload the env declares, on the same runtime set that
@@ -2486,13 +2511,27 @@ _hosted_sidecar_violations = lambda w: any -> [str] {
         for s in (w.sidecars or []) if w.kind in ["job", "cron"] and not s.native]
 }
 
+# A hosted workload may mount an emptyDir of its own, size-limited
+# (v1alpha1 restrictedVolumeErrors); every other source reads a namespace
+# object and is refused with the reason admission gives.
+_hosted_volume_violations = lambda w: any -> [str] {
+    ["volumes[${v.name}] (secret): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.secret']}" for v in (w.volumes or []) if v.source and v.source.secret] \
+    + ["volumes[${v.name}] (configMap): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.configMap']}" for v in (w.volumes or []) if v.source and v.source.configMap] \
+    + ["volumes[${v.name}] (pvc): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.pvc']}" for v in (w.volumes or []) if v.source and v.source.pvc] \
+    + ["volumes[${v.name}]: an emptyDir needs sizeLimitBytes on the hosted runtime: hosted scratch space is bounded" \
+        for v in (w.volumes or []) if v.source and v.source.emptyDir != None and v.source.emptyDir != Undefined and not v.source.emptyDir.sizeLimitBytes]
+}
+
 _mask_violations = lambda w: any, rt: any -> [str] {
     _hosted = ["${f}: ${tiers.RESTRICTED_FIELD_REASONS[f]}" for f in tiers.RESTRICTED_FIELD_REASONS if tiers.RESTRICTED_FIELD_REASONS[f] and f in w and _set(w, f)] \
         + ["env ${k} (${_channel(v)}): ${tiers.RESTRICTED_FIELD_REASONS['env.' + _channel(v)]}" for k, v in w.env if "env." + _channel(v) in tiers.RESTRICTED_FIELD_REASONS and not (_channel(v) == "secretRef" and v.store_key)] \
         + _hosted_sidecar_violations(w) \
+        + _hosted_volume_violations(w) \
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \
+        + (["keep_asset_releases: it is a hosted FRONTEND's asset retention (how many releases' hashed assets the site serves); a workload serves no static assets. Drop it from this binding"] \
+            if rt.keep_asset_releases != None and rt.keep_asset_releases != Undefined else []) \
         if rt.type == "hosted" else []
     _host = ["${f}: ${_LOCAL_REFUSED[f]}" for f in _LOCAL_REFUSED if _set(w, f)] \
         + (["replicas: a host workload is one local process; forge env up launches it once"] if w.replicas != 1 else []) \
@@ -2925,6 +2964,20 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "locations": sorted(e.locations)
     } for e in p.vuln_gate.exemptions if e.packages or e.artifacts or e.locations}
     _lic = {e.package: {"package": e.package, "reason": e.reason, "expires": e.expires} for e in p.license_gate.exemptions} if p.license_gate else {}
+    # Freeze windows by name (unique: Freeze's check), rendered sorted.
+    _fw = {w.name: {
+        "name": w.name
+        "reason": w.reason
+        "timezone": w.timezone
+        if w.start:
+            "start": w.start
+        if w.end:
+            "end": w.end
+        if w.weekly_start:
+            "weekly_start": w.weekly_start
+        if w.weekly_end:
+            "weekly_end": w.weekly_end
+    } for w in p.freeze.windows} if p.freeze else {}
     {
         "trusted_builder": {"mode": p.trusted_builder.mode, "builders": sorted(p.trusted_builder.builders)}
         # Unset signing / flux_verify resolve for where the env delivers:
@@ -2953,9 +3006,38 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                 "scoped_exemptions": [_scoped[i] for i in sorted(_scoped)]
         }
         "bundle_kinds": {"mode": p.bundle_kinds.mode, "allow": sorted(p.bundle_kinds.allow), "deny": sorted(p.bundle_kinds.deny)}
-        "approvals": {"mode": p.approvals.mode, "required": p.approvals.required, "approvers": sorted(p.approvals.approvers)}
+        # The approvals rules beyond required / approvers are rendered only
+        # when they differ from the default, so a policy that declares none
+        # renders (and hashes) as it did before them.
+        "approvals": _render_approvals(p.approvals)
         if p.health_gate:
-            "health_gate": {"mode": p.health_gate.mode, "after": sorted(p.health_gate.after)}
+            "health_gate": {
+                "mode": p.health_gate.mode
+                "after": sorted(p.health_gate.after)
+                if p.health_gate.min_soak:
+                    "min_soak": p.health_gate.min_soak
+                if p.health_gate.require != "healthy":
+                    "require": p.health_gate.require
+            }
+        # Every field spelled out: the control is a key of its own
+        # (release.BundleFeatureErrorBudget), so nothing older reads it.
+        if p.error_budget:
+            "error_budget": {
+                "mode": p.error_budget.mode
+                "slos": sorted(p.error_budget.slos)
+                "min_remaining": p.error_budget.min_remaining
+                "block_on": sorted(p.error_budget.block_on)
+                "freeze": p.error_budget.freeze
+                "floor": p.error_budget.floor
+                "on_thin": p.error_budget.on_thin
+            }
+        if p.freeze:
+            "freeze": {
+                "mode": p.freeze.mode
+                "windows": [_fw[n] for n in sorted(_fw)]
+                "allow_rollback": p.freeze.allow_rollback
+                "override": p.freeze.override
+            }
         if p.required_gates:
             "required_gates": {"mode": p.required_gates.mode, "names": sorted(p.required_gates.names)}
         if p.approval_hook:
@@ -2971,6 +3053,16 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                 "allow": sorted(p.license_gate.allow)
                 "deny": sorted(p.license_gate.deny)
                 "exemptions": [_lic[k] for k in sorted(_lic)]
+            }
+        # DORA's definitions (kcl/dora.k), sets rendered sorted. A policy at
+        # its defaults is dropped by the shape's canonical form, so it hashes
+        # as one that declares none.
+        if p.dora:
+            "dora": {
+                "count_as_failure": sorted(p.dora.count_as_failure)
+                "failure_window": p.dora.failure_window
+                "restore_sources": sorted(p.dora.restore_sources)
+                "exclude_from_dora": p.dora.exclude_from_dora
             }
     }
 }
@@ -3117,6 +3209,85 @@ _render_uptime_checks = lambda b: Bundle -> [any] {
     _declared = {c.name = _uptime_declared(c, b) for c in (_u.checks if _u else [])}
     _all = {k = v for k, v in _derived if k not in _skip and k not in _declared} | _declared
     [{k = v for k, v in _all[n] if v != None} for n in sorted([n for n in _all])]
+}
+
+# ---------------------------------------------------------------------------
+# Agent events (schema.k AgentEvents), resolved to the release shape's
+# `agent_events` (release.ShapeAgentEvents): every declaration, keyed by the
+# scope it attaches to. Only declared scopes appear, and the whole key is
+# absent when the env declares none, so an env without renders as before.
+# ---------------------------------------------------------------------------
+
+_render_agent_events_rule = lambda a: AgentEvents -> any {
+    {
+        "enabled": a.enabled
+        if a.events:
+            "events": sorted(a.events)
+        if a.min_severity:
+            "min_severity": a.min_severity
+    }
+}
+
+_render_agent_events = lambda b: Bundle -> any {
+    _alerts = b.observability.alerts if b.observability else None
+    # A Telemetry's alerts are env rules too (_tel_alert_rules). A disabled
+    # rule or default never fires, so what it declares is left out.
+    _rules = [r for r in (_alerts.rules if _alerts else []) + [x.rule for x in _tel_alert_rules(b)] if r.enabled and r.agent_events]
+    # A database name is unique across the three lists (the Bundle checks it).
+    _dbs = [d for d in b.databases + b.external_databases + b.schema_only_databases if d.agent_events]
+    _out = {
+        "env": _render_agent_events_rule(b.agent_events) if b.agent_events else None
+        "workloads": {w.name: _render_agent_events_rule(w.agent_events) for w in b.workloads if w.agent_events}
+        "frontends": {f.name: _render_agent_events_rule(f.agent_events) for f in b.frontends if f.agent_events}
+        "databases": {d.name: _render_agent_events_rule(d.agent_events) for d in _dbs}
+        "alerts": {r.alert: _render_agent_events_rule(r.agent_events) for r in _rules}
+        "alert_defaults": {id: _render_agent_events_rule(d.agent_events) for id, d in (_alerts.defaults if _alerts else {}) if d.enabled and d.agent_events}
+    }
+    {k = v for k, v in _out if v}
+}
+
+# ---------------------------------------------------------------------------
+# Access protection (workload.k Protection): the gate in front of each hosted
+# workload's and frontend's platform URL, resolved to the release shape's
+# `protection`. Only a protected binding has an entry: absence is public.
+# ---------------------------------------------------------------------------
+
+# The bindings with a platform URL to gate: every hosted frontend, and every
+# hosted workload that exposes a port (the set _uptime_derived probes).
+_protection_bindings = lambda b: Bundle -> [any] {
+    [{"name": f.name, "runtime": f.runtime} for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
+        + [{"name": w.name, "runtime": w.runtime} for w in b.workloads if _uptime_exposes(w)]
+}
+
+# One binding's gate, written out in full so the shape is the whole truth.
+# None for an explicit `modes = []`, which is public.
+_protection_entry = lambda target: str, p: Protection, source: str -> any {
+    {k = v for k, v in {
+        "target": target
+        "modes": sorted(p.modes)
+        "password_secret": p.password.name if p.password else None
+        "exempt_paths": sorted(p.exempt_paths) if p.exempt_paths else None
+        "session_hours": p.session_hours
+        "source": source
+    } if v != None} if p.modes else None
+}
+
+# A binding's resolved gate: what it declares, else, in a preview instance
+# (Bundle.preview, bound by `forge env preview create`), the preview default
+# forge.Protection {} (org members and bypass tokens). Every other env's
+# undeclared binding is public, as before protection existed.
+_protection_resolved = lambda x: any, b: Bundle -> any {
+    _protection_entry(x.name, x.runtime.protection, "declared") if x.runtime.protection \
+        else (_protection_entry(x.name, Protection {}, "preview_default") if b.preview else None)
+}
+
+# The env's protected bindings, sorted by target.
+_render_protection = lambda b: Bundle -> [any] {
+    _portless = [w.name for w in b.workloads if _declares_protection(w.runtime) and not _uptime_exposes(w)]
+    assert not _portless, \
+        "workload ${_portless} declares forge.OnHosted.protection but exposes no port, so it has no URL to gate: expose a port (ports = [fw.Port {..., expose = True}]) or drop `protection`"
+    _by = {x.name = _protection_resolved(x, b) for x in _protection_bindings(b)}
+    [_by[n] for n in sorted([n for n in _by]) if _by[n]]
 }
 
 # ---------------------------------------------------------------------------
@@ -3643,6 +3814,51 @@ _render_telemetry = lambda b: Bundle -> [any] {
         + [_tel_managed_database(d.db, d.t, b) for d in _db_telemetries(b)] \
         + [_tel_key_value_store(d.s, d.t, b) for d in _kvs_telemetries(b)] \
         + _tel_cnpg_operators(b)
+}
+
+# ---------------------------------------------------------------------------
+# SLOs (forge.Slo on Workload.slos): every ENABLED one, the env's patches
+# applied, as the `output.slos` list the release shape records
+# (release.ShapeSlo) plus what its burn-rate alerts are derived from
+# (`alerts`, `labels`; internal/obsdash SloBurnRules). `service` is the
+# service.name the workload's metrics carry.
+# ---------------------------------------------------------------------------
+_render_slos = lambda b: Bundle -> [any] {
+    [{
+        "workload": w.name
+        "name": s.name
+        "service": _tel_service_name(w)
+        "kind": "availability" if _slo_set(s.availability) else "latency"
+        "target": s.target
+        "window_days": int(s.window[:-1])
+        if s.selector.procedures:
+            "procedures": sorted(s.selector.procedures)
+        if s.selector.exclude_procedures:
+            "exclude_procedures": sorted(s.selector.exclude_procedures)
+        if _slo_set(s.latency):
+            "latency_threshold": s.latency.threshold
+        "min_requests": s.min_requests
+        if s.description:
+            "description": s.description
+        "alerts": [{"long": x.long, "short": x.short, "factor": x.factor, "severity": x.severity} for x in s.alerts.windows] if s.alerts.enabled else []
+        if s.labels:
+            "labels": s.labels
+    } for w in b.workloads for s in w.slos if s.enabled]
+}
+
+# The env-wide rules on SLOs: an objective is computed from the env's
+# metrics, so it needs observability on; and an error budget may select
+# only SLOs the env declares (a typo would judge nothing).
+_check_slos = lambda b: Bundle -> bool {
+    _keys = ["${w.name}/${s.name}" for w in b.workloads for s in w.slos if s.enabled]
+    _workloads = [w.name for w in b.workloads for s in w.slos if s.enabled]
+    _eb = b.delivery_policy.error_budget if b.delivery_policy and b.delivery_policy.error_budget else Undefined
+    _unmatched = [sel for sel in _eb.slos if sel != "*" and sel not in _keys and not (sel.endswith("/*") and sel[:-2] in _workloads)] if _eb else []
+    assert not _keys or _obs_on(b), \
+        "This env declares SLOs ${_keys}, but its observability is unset or enabled = False: an SLO is computed from the env's rpc metrics. Set Bundle.observability, or disable them here (forge.patch_slos(..., {\"<slo>\": {enabled = False}}))"
+    assert not _unmatched, \
+        "Bundle.delivery_policy.error_budget selects ${_unmatched}, which name no enabled SLO of this env (it declares ${_keys or 'none'}). Name \"<workload>/<slo>\", \"<workload>/*\" or \"*\""
+    True
 }
 
 # A Telemetry's alerts, as _render_alerts' extra rules: each labelled
@@ -4286,6 +4502,7 @@ render = lambda bundle: Bundle -> any {
     _built_images_ok = _check_built_images(bundle.workloads)
     _config_secrets_ok = _check_config_secrets(bundle.workloads)
     _telemetry_ok = _check_telemetry(bundle)
+    _slos_ok = _check_slos(bundle)
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
@@ -4422,6 +4639,11 @@ render = lambda bundle: Bundle -> any {
         # The resolved delivery policy, every control spelled out, only when the
         # env declares one. Go records it in the release shape unless it is all
         # defaults.
+        # The env's enabled SLOs (_render_slos): Go records them in the
+        # release shape and derives their burn-rate alerts. Absent when none,
+        # so an env without renders as before.
+        if _render_slos(bundle):
+            "slos": _render_slos(bundle)
         if bundle.delivery_policy:
             "delivery_policy": _render_delivery_policy(bundle.delivery_policy, bool(bundle.control_plane))
         # How the env's data may be read (forge db query, the storage
@@ -4431,14 +4653,31 @@ render = lambda bundle: Bundle -> any {
         # open, so a real env's render is unchanged.
         if _render_data_access(bundle.data_access, bundle.lifecycle or ""):
             "data_access": _render_data_access(bundle.data_access, bundle.lifecycle or "")
+        # The env's admin actions policy and per-action overrides, only when it
+        # enables them: absence is the off switch, so an env that never opts
+        # in renders as before. Go joins it with the release's admin-action
+        # manifest and records it in the release shape.
+        if _render_admin_actions(bundle.admin_actions):
+            "admin_actions": _render_admin_actions(bundle.admin_actions)
         # The env's uptime checks, resolved: declared ones plus the ones forge
         # derives for a hosted env. Go records them in the release shape.
         if _render_uptime_checks(bundle):
             "uptime_checks": _render_uptime_checks(bundle)
+        # The access gate of each protected hosted workload and frontend,
+        # resolved: the declared forge.Protection, else the preview default.
+        # Go records it in the release shape. Absent when every binding is
+        # public, so an env that declares none renders as before.
+        if _render_protection(bundle):
+            "protection": _render_protection(bundle)
         # The env's status page, resolved against those checks. Go records it
         # in the release shape. Whether it is public is control-plane state.
         if bundle.status_page:
             "status_page": _render_status_page(bundle)
+        # Which platform events may reach Reliant automations, per scope
+        # (forge.AgentEvents). Go records it in the release shape. Absent
+        # when nothing declares one: every event is eligible.
+        if _render_agent_events(bundle):
+            "agent_events": _render_agent_events(bundle)
         # The release-health policy, resolved, only when the env declares one.
         # Go records it in the release shape unless it is all defaults.
         if bundle.release_health:
@@ -5002,6 +5241,7 @@ _render_frontend_runtime = lambda rt: any -> any {
         # would read the absent key as the default 10 and start pruning a
         # bucket the author asked it to leave alone.
         "keep_releases": rt.keep_releases
+        "keep_asset_releases": rt.keep_asset_releases
     } if rt.type == "bucket" else ({
         "type": "firebase"
         "project": rt.project
@@ -5010,7 +5250,23 @@ _render_frontend_runtime = lambda rt: any -> any {
         "spa_fallback": rt.spa_fallback if rt.spa_fallback else None
         "rewrites": rt.rewrites if rt.rewrites else []
         "keep_asset_releases": rt.keep_asset_releases
-    } if rt.type == "firebase" else {"type": rt.type})
+    } if rt.type == "firebase" else ({
+        # Hosted asset retention, rendered only when declared: every
+        # hosted frontend that does not say renders exactly as before, and
+        # the platform applies its default (10).
+        "type": "hosted"
+        "keep_asset_releases": rt.keep_asset_releases
+    } if rt.type == "hosted" and rt.keep_asset_releases != None and rt.keep_asset_releases != Undefined else {"type": rt.type}))
+}
+
+# A frontend's FrontendSkew, rendered with `reload` resolved (unset: "prompt"
+# with the handshake on, "off" without it). Rendered only when declared.
+_render_frontend_skew = lambda s: FrontendSkew -> any {
+    {
+        "handshake": s.handshake
+        "reload": s.reload if s.reload else ("prompt" if s.handshake else "off")
+        "reload_on_chunk_error": s.reload_on_chunk_error
+    }
 }
 
 _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
@@ -5062,6 +5318,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
       | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
       | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"skew": _render_frontend_skew(f.skew)} if f.skew else {}) \
       | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
 

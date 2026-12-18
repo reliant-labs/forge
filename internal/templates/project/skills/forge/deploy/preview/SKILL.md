@@ -1,5 +1,7 @@
 ---
 name: deploy/preview
+keywords:
+  - pr previews
 description: Per-PR and per-branch preview environments — `forge env preview create|delete|name` and `forge env gc`. The committed template env they copy, how an instance is named, its TTL and who deletes it when it expires (the control plane for a hosted preview, `forge env gc` for a cluster you operate), the namespace-per-preview convention, and the GitHub Actions recipe that creates, deploys, comments the URL and deletes on close.
 ---
 
@@ -66,6 +68,13 @@ and the job that deletes it agree with no shared state.
     `forge.dev/preview-of=<template>`, the label
     `forge.dev/preview=<instance>`, and the annotation
     `forge.dev/expires-at=<RFC 3339>`.
+- Because the instance is a preview, every hosted frontend and exposed hosted
+  port it does not declare `protection` for resolves to `forge.Protection {}`
+  (org members and bypass tokens), recorded in its shape; the template env
+  stays public. A control plane enforces the gate once it advertises
+  `enforces-protection`; until then previews are served public. Declare
+  `protection = forge.Protection {modes = []}` in the template to keep a
+  binding public: `deploy/protection`.
 - Re-running `create` for the same key refreshes the copy and the expiry.
 - `create` refuses to overwrite an existing directory that is not a preview of
   the same template.
@@ -168,6 +177,8 @@ The instance directory (`deploy/kcl/preview-pr-<N>/`) writes its own `.gitignore
 
 ## Not yet
 
+- A preview's default access gate is recorded but not enforced until the
+  control plane advertises `enforces-protection` (`deploy/protection`).
 - An instance's secrets are not copied from the template.
 - A hosted instance is deleted on expiry only by a control plane that
   advertises `shape-preview`. On an older one, schedule `forge env gc` from a

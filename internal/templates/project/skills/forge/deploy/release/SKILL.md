@@ -1,6 +1,11 @@
 ---
 name: deploy/release
 description: What `forge env deploy <env>` does end to end — the two forms (ship this checkout vs deploy a named release), the confirm gate and exit 5, what the plan diffs against, scoped deploys, where releases are recorded (control plane vs machine ledger, FORGE_LEDGER=machine), the live preflight, pre-rollout migrations, and verify + recover by rolling forward (no rollback).
+keywords:
+  - rollback
+  - roll back a deploy
+  - revert a deploy
+  - deploy an older release
 ---
 
 # Deploying a release
@@ -81,6 +86,19 @@ platform, keyed `<workload>/<path>`; `deploy/build`). A files-only
 is deployed: the release names its bytes, and a cut whose declared output
 matched no file is refused. `forge env releases show <env> <v>` lists a
 release's files; publishing them is your build's or CI's job.
+
+It also records the commits it adds over the release it was cut after, and
+the pull requests those commits' subjects name as GitHub writes them (a
+squash title's `(#123)`, `Merge pull request #123 from …`), read from git with
+no network call (`deploy/delivery-policy/dora`).
+
+A release that ships a separately versioned product records that product's
+version as evidence: `forge env build <env> --release v1.59.1-rc.1
+--component-version reliant=v1.60.0` (repeatable; also on `forge release
+record`). `forge env releases list|at|show` show the pair, `v1.59.1-rc.1
+(reliant v1.60.0)`, and `--json` carries `component_versions`. It is not the
+release's identity: a re-cut differing only in it is a retry, and a recorded
+value is never replaced.
 
 ### Models
 

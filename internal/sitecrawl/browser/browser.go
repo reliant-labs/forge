@@ -101,6 +101,8 @@ type Options struct {
 }
 
 // Renderer renders pages in one headless browser, one fresh tab per page.
+//
+//forge:contract
 type Renderer struct {
 	o       Options
 	browser context.Context

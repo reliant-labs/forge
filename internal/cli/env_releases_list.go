@@ -11,6 +11,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/internal/releasetimeline"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // releasesListDoc is the `list --json` document.
@@ -42,6 +43,7 @@ var entryFields = []string{
 	"rollout", "rollout.status", "rollout.duration_s", "rollout.finished_at", "rollout.reason", "rollout.cluster",
 	"gates", "gates.name", "gates.status", "gates.phase", "gates.summary", "gates.url",
 	"gate_verdict", "health", "health.verdict", "health.detail",
+	"component_versions", "component_versions.*",
 }
 
 func prefixed(prefix string, fields []string) []string {
@@ -220,11 +222,18 @@ func renderReleasesList(w io.Writer, doc releasesListDoc) {
 	}
 }
 
+// releaseLabel is the RELEASE column: the version with the component
+// versions it ships, "v1.59.1-rc.1 (reliant v1.60.0)", and "(live)" on the
+// env's current binding.
 func releaseLabel(e releasetimeline.Entry) string {
-	if e.Live {
-		return e.Version + " (live)"
+	if e.Version == "" {
+		return "-"
 	}
-	return emptyDash(e.Version)
+	label := release.VersionLabel(e.Version, e.ComponentVersions)
+	if e.Live {
+		return label + " (live)"
+	}
+	return label
 }
 
 // entryWhat names the row: a rollback is said in capitals, because it is the

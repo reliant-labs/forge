@@ -876,6 +876,7 @@ benefits:
       - path: kcl/tiers/tiers_gen.k
       - command: db backups
       - command: db restore
+      - skill: db/backups
 
   - id: schema-behavior-from-columns
     category: data
@@ -1116,6 +1117,9 @@ benefits:
       - path: internal/templates/ci/github/ci.yml.tmpl
       - skill: testing
       - skill: ci
+      - skill: testing/code-coverage
+      - skill: testing/flakes
+      - skill: ci/test-report
 
   - id: slow-test-enforcement
     category: test
@@ -1529,7 +1533,9 @@ benefits:
     use: >-
       `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a
       slice of a shared checkout, `--json` and `--gate-json` are for machines,
-      `--skip-frontends` is a backend-only gate, `--install` installs a
+      `--skip-frontends` is a backend-only gate, `--skip-golangci` runs every
+      other lane without the whole-module golangci-lint, `--lane <name>` runs
+      any lane of the full run alone, `--install` installs a
       frontend's missing dependencies first (lint never installs on its own: a
       frontend with no `node_modules` is a lane that could not run), and
       `lint.frontend.typecheck` dials the frontend typecheck.
@@ -2289,6 +2295,27 @@ benefits:
         bug_class: >-
           `mcp` on a streaming rpc, two rpcs projecting to one tool name, or
           more than 40 tools on one listener
+      - id: forgeconv-admin-described
+        lane: --conventions
+        bug_class: >-
+          An admin action rpc, or a field of its request, with no comment,
+          leaves an operator running a change to a live env from names alone
+      - id: forgeconv-admin-roles
+        lane: --conventions
+        bug_class: >-
+          An admin action naming no operator role, or a role no env can
+          declare holders for, that only org owners can ever run
+      - id: forgeconv-admin-shape
+        lane: --conventions
+        bug_class: >-
+          An admin action on a streaming rpc, a form field prefilled from no
+          row or hidden beyond reach, an optional reason on a mutation, or a
+          dangerous action runnable in bulk
+      - id: forgeconv-admin-subject
+        lane: --conventions
+        bug_class: >-
+          An admin action offered on rows of a table no migration creates, or
+          prefilled from a column that table lacks
       - id: forge-proto-markers
         lane: --proto-markers
         bug_class: >-
@@ -3098,7 +3125,9 @@ benefits:
       Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut
       inside `forge env deploy`) does it, fetching the vulnerability database
       once per machine when it has none (`--no-vuln-db-pull` or
-      `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list
+      `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans
+      the uploaded SBOMs downloads nothing, and its deploy prints the control
+      plane's verdict after the rollout. Read it back with `forge vuln list
       <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or
       npm/pnpm/yarn dependency to its fix and runs your gate over the result.
     why: >-
@@ -3390,6 +3419,7 @@ benefits:
       - path: pkg/middleware/webhook.go
       - path: pkg/middleware/redact.go
       - path: pkg/middleware/audit.go
+      - skill: api/rate-limit
 
   - id: ssrf-guard
     category: security
@@ -5188,6 +5218,25 @@ benefits:
       - path: internal/obsdash/alerts.go
       - skill: observability/uptime
 
+  - id: uptime-results
+    category: run
+    title: Uptime check results from the CLI
+    claim: >-
+      `forge obs uptime` prints each uptime check's availability, failed
+      probes, p50 and p95 probe time, newest probe, state and incidents over
+      a range, with every check the env declares listed even before its first
+      probe.
+    availability: hosted
+    why: >-
+      The Uptime dashboard and this command run the same statements over the
+      prober's gauges, so an agent triaging an UptimeCheckFailing alert reads
+      the outage the console shows without writing SQL.
+    evidence:
+      - command: obs uptime
+      - path: pkg/obsquery/uptime_read.go
+      - path: internal/obsbackend/uptime_clickhouse_test.go
+      - skill: observability/uptime
+
   - id: generated-dashboards
     category: run
     title: Dashboards derived from code
@@ -5570,9 +5619,19 @@ benefits:
       ledger and alert history, not hand-reported.
     status: recorded
     availability: hosted
+    use: >-
+      `forge obs dora prod` prints deployment frequency, lead time, change
+      failure rate and time to restore, each with its definition; `--by week`
+      adds the trend.
+    why: >-
+      The CLI and the Releases dashboard's Delivery panel make the same
+      control-plane read, so the two never disagree.
     evidence:
       - external: control-plane:internal/dora
       - external: control-plane:internal/handlers/delivery_insights
+      - command: obs dora
+      - path: internal/obsbackend/dora.go
+      - skill: observability/dora
 
   - id: skills-in-the-binary
     category: agents
@@ -5996,19 +6055,26 @@ limits:
       - skill: observability/profiles
       - path: pkg/observe/PROFILES.md
   - id: no-deployment-protection
-    title: No sign-in gate on deployments
+    title: Deployment protection is not enforced yet
     claim: >-
-      Hosted URLs, previews included, are public; there is no team sign-in or
-      password in front of a whole deployment. Managed identity signs in your
-      app's own users, and each RPC requires a signed-in caller unless its
-      proto opts out, but a static site or page is served to anyone.
+      Hosted URLs, previews included, are served public today. A binding can
+      declare a team sign-in, bypass-token or password gate
+      (`forge.Protection`, and previews get one by default), and the release
+      records it, but no control plane enforces it until it advertises
+      `enforces-protection`; Reliant Cloud's live sign-in gate guards workspace
+      ports, not deployments. Managed identity signs in your app's own users,
+      and each RPC requires a signed-in caller unless its proto opts out, but a
+      static site or page is served to anyone.
     instead: >-
-      put the pages behind your app's own sign-in (the frontend route guard and
-      `auth_required`), or keep a private preview on a cluster you run behind
-      your own access proxy.
+      declare the gate now so it holds the day the control plane enforces it,
+      and meanwhile put the pages behind your app's own sign-in (the frontend
+      route guard and `auth_required`), or keep a private preview on a cluster
+      you run behind your own access proxy.
     evidence:
+      - skill: deploy/protection
       - skill: auth
       - skill: deploy/preview
+      - external: control-plane:internal/proxyauthz/proxyauthz.go
   - id: unclaimed-deploys-expire
     title: Unclaimed deploys are temporary
     claim: >-

@@ -1,6 +1,13 @@
 ---
 name: observability/heartbeats
 description: Check-in monitors for scheduled jobs forge does not run or cannot see run (pg_cron, GitHub Actions schedules, Supabase cron, a nightly script) — forge.Heartbeat on Alerts.heartbeats, the HeartbeatMissed default it arms, forge obs checkin (or the raw OTLP record for curl and pg_cron), and how to tune and route it.
+keywords:
+  - cron monitoring
+  - cron job monitoring
+  - dead man's switch
+  - missed scheduled job
+  - cronitor
+  - healthchecks.io
 ---
 
 # Heartbeats: is the nightly job still running?

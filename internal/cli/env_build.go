@@ -161,6 +161,10 @@ Examples:
 			// stderr when the build ends (build_timings.go).
 			ctx, finishTimings := withEnvBuildTimings(cmd.Context(), opts.plan, cmd.ErrOrStderr())
 			defer func() { finishTimings(err) }()
+			// The build, the cut and the bundle evaluate the env's
+			// declaration from many call sites; each identical read-only
+			// evaluation runs once (kcl_eval_cache.go).
+			ctx = withKCLEvalCache(ctx)
 
 			if err := timedStep(ctx, "declaration", func(ctx context.Context) error {
 				return recordDeclarationBeforeBuild(ctx, opts, noBuild, composing)
@@ -199,7 +203,7 @@ Examples:
 	cmd.Flags().BoolVar(&noBuild, "no-build", false, "With --release: record the release over the digests an earlier --push already captured in .forge/state, without rebuilding. This is the cut-only half of a pipeline whose build and release are separate jobs.")
 	cmd.Flags().StringVar(&opts.bundleEnvs, "bundle-envs", "", "Write a bundle for each of these envs (comma-separated) from this one build, instead of only for the env argument. A release is env-agnostic and a bundle is not, so this is how one cut produces the manifests for every env it will ship to — each pinned to the same release and the same source. Each env is rendered; each bundle is pushed beside its images for a control-plane env, or written to this machine's ledger otherwise.")
 	registerRunFlags(cmd.Flags(), &opts.run)
-	registerDeclareAtBuildFlag(cmd.Flags(), &opts.declareAtBuild)
+	registerBuildDeclarationFlags(cmd, &opts)
 
 	endReleaseCutWithResult(cmd, &opts, &noBuild)
 
@@ -429,7 +433,8 @@ func registerReleaseCutFlags(flags *pflag.FlagSet, opts *buildOptions) {
 	flags.BoolVar(&opts.allowPassedMigrations, allowPassedMigrationsFlag, false, "With --release: cut it even though it carries a migration the env's schema has already passed (exit 4 without it). Only for SQL already applied to the env's database by hand and recorded in schema_migrations_applied — otherwise the env's migrator refuses it at boot")
 	flags.BoolVar(&opts.allowUnmergedMigrations, allowUnmergedMigrationsFlag, false, "With --release, for an env on a control plane: cut it even though it carries one of the project's migrations that is not on the default branch (exit 4 without it). For a hotfix that cannot land on main first")
 	flags.BoolVar(&opts.noSBOM, "no-sbom", false, "With --release: cut it without generating an SBOM for each artifact (forge generates one with its pinned syft by default, and records it as evidence on the release). Warns, and each artifact records why it has none. To turn SBOMs off for an env, declare provenance_sbom = forge.Control {mode = \"off\"} in its KCL instead")
-	flags.BoolVar(&opts.noVulnDBPull, "no-vuln-db-pull", false, "With --release: scan the release's SBOMs only with a vulnerability database this machine already has; never download one (the cut fetches it when missing or more than a day old by default, ~200 MB once per machine). Without one the release records \"not scanned\", which an enforced vuln_gate refuses at promote. FORGE_VULN_DB_PULL=never sets this for every cut on the machine")
+	registerComponentVersionFlag(flags, &opts.componentVersions, "With --release: record the version of a separately versioned product the release ships, as NAME=VERSION (repeatable; e.g. reliant=v1.60.0). Evidence on the release, never its identity: 'forge env releases' shows it beside the release version, a re-cut that differs only in it is still a retry, and a version already recorded is never replaced")
+	flags.BoolVar(&opts.noVulnDBPull, "no-vuln-db-pull", false, "With --release: scan the release's SBOMs only with a vulnerability database this machine already has; never download one (the cut fetches it when missing or more than a day old by default, ~200 MB once per machine). Without one the release records \"not scanned\", which an enforced vuln_gate refuses at promote. FORGE_VULN_DB_PULL=never sets this for every cut on the machine. An env whose control plane scans the release downloads nothing unless FORGE_VULN_DB_PULL=always")
 }
 
 // refuseBuildPublishFlag is top-level `forge env build`'s refusal for --push and

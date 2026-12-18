@@ -212,8 +212,8 @@ func eventFamily(typ string) string {
 }
 
 // eventFamilyScopes is the scope a machine credential needs to read each
-// family (control-plane internal/handlers/platform_events authz.go). A
-// person reads alert and issue as a member, test families with deploy:read,
+// family in the hosted events API. A person reads alert and issue as a member,
+// test families with deploy:read,
 // and the rest with the same scope as a token. A family a caller cannot read
 // is left out of every answer, never refused.
 var eventFamilyScopes = []struct {

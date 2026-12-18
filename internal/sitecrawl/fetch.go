@@ -47,12 +47,6 @@ type Response struct {
 	Truncated bool
 }
 
-// Fetcher fetches a URL with method (GET or HEAD), reading at most maxBody
-// bytes of the body. It never follows a redirect.
-type Fetcher interface {
-	Fetch(ctx context.Context, method, rawURL string, maxBody int64) Response
-}
-
 // ErrNotServed is the Err of a [HandlerFetcher] fetch of a URL off the site
 // it serves.
 var ErrNotServed = errors.New("not served by the local build")

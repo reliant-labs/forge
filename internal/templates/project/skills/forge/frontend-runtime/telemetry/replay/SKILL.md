@@ -1,6 +1,11 @@
 ---
 name: frontend-runtime/telemetry/replay
 description: Session replay in forge frontends — the per-env `_session_replay` / `telemetry = forge.BrowserTelemetry {replay = ...}` switch and its hosted ingestion opt-in, the `full`-tier and GPC/DNT gates, hosted dev's replay grant, forced masking, sampling, the runtime's own rrweb recorder (lazy chunk, OTLP/JSON gzipped in a Worker, flush on hide/pagehide with keepalive, replayStart "interaction", replayFlushIntervalMs), and upgrading an app that declared @hyperdx/browser.
+keywords:
+  - session replay
+  - screen recording
+  - rrweb
+  - hotjar
 ---
 
 # Session replay: defaults on for new projects, always masked

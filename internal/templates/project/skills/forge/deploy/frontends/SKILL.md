@@ -57,6 +57,22 @@ against workloads in the same environment.
 
 A site with no backend is a whole project: `deploy/static-site`.
 
+### Stale tabs: version skew
+
+A tab opened before a deploy keeps running its release. Two declarations
+cover it, each on the thing that owns it:
+
+- **Assets** — `keep_asset_releases` on the static runtime: how many
+  releases' hashed `asset_dir` files stay serveable, the new one included.
+  `OnHosted` (unset 10, 2..16; needs a control plane advertising
+  `honors-keep-asset-releases`), `OnFirebase` (10, at least 2), `OnBucket`
+  (2; declared now, honoured once the bucket carry-forward ships).
+- **API** — `skew = forge.FrontendSkew {reload = "prompt"}` on the frontend
+  (`prompt` | `navigation` | `off`; web frontends only) and
+  `skew = forge.WorkloadSkew {min_client_release = "<build id>"}` on the
+  service browsers call. Pinning sessions to the old backend
+  (`pin_window`) is declared but refused until it ships.
+
 ### Custom domains
 
 Every hosted site and exposed hosted port already answers on a hostname the

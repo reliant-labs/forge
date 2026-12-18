@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -51,6 +53,138 @@ Taskfile), or whose test:short command was edited, is listed, not rewritten.`,
 		tier2:      true,
 		rewrite:    rewriteTaskfileShortSkipSummary,
 	})
+	registerTemplateFix(templateFix{
+		name:    "golangci-govet-findcall",
+		version: "v1.36.0",
+		short:   "Stop govet's enable-all running findcall, a demo analyzer that never reports but computes facts over every dependency on a cold lint",
+		long: `Add findcall to an edited .golangci.yml's govet disable list.
+
+govet's enable-all turns on findcall, golang.org/x/tools' demo analyzer: it
+reports calls to the function its -name flag names, and that flag is empty
+by default, so by default it cannot report anything. It declares facts,
+though, so a cold-cache lint runs it over every dependency package. Since
+v1.36.0 the scaffolded config disables it.
+
+This appends findcall to settings.govet.disable when govet has enable-all:
+true. A config that already names findcall (including explicit analyzer
+settings), or whose govet does not enable all, is left alone; one with no
+block-style disable list is listed with the item to add.`,
+		candidates: globCandidates(".golangci.yml"),
+		ready:      templateContains(templates.ProjectTemplates(), "golangci.yml.tmpl", "- findcall\n"),
+		tier2:      true,
+		rewrite:    rewriteGolangciGovetFindcall,
+	})
+}
+
+// golangciFindcallItem is the govet disable item golangci.yml.tmpl writes,
+// at eight spaces of indent.
+const golangciFindcallItem = "        # `findcall` is a demo analyzer: it reports calls to the function its\n" +
+	"        # -name flag names, and that flag is empty, so it can never report.\n" +
+	"        # It still computes facts over every dependency package on a cold cache.\n" +
+	"        - findcall\n"
+
+var (
+	golangciGovetKey    = regexp.MustCompile(`(?m)^( *)govet:[ \t]*(#.*)?$`)
+	golangciEnableAll   = regexp.MustCompile(`(?m)^ *enable-all:[ \t]*true[ \t]*(#.*)?$`)
+	golangciFindcallRef = regexp.MustCompile(`(?m)^[ \t]*-[ \t]*["']?findcall\b|\bfindcall[ \t]*[,\]]`)
+	golangciDisableKey  = regexp.MustCompile(`(?m)^( *)disable:[ \t]*(\S.*)?$`)
+)
+
+func rewriteGolangciGovetFindcall(_ string, src []byte) (out []byte, note, next string) {
+	// Read settings as YAML so quoted keys, flow mappings and aliases also
+	// preserve an explicitly configured analyzer. Only the default is inert.
+	var config map[string]any
+	if err := yaml.Unmarshal(src, &config); err != nil {
+		return nil, "", "could not parse .golangci.yml; review govet's findcall settings before disabling it"
+	}
+	settings := config
+	for _, key := range []string{"linters", "settings", "govet", "settings"} {
+		settings, _ = settings[key].(map[string]any)
+	}
+	if _, configured := settings["findcall"]; configured {
+		return nil, "", ""
+	}
+	s := string(src)
+	loc := golangciGovetKey.FindStringSubmatchIndex(s)
+	if loc == nil {
+		return nil, "", ""
+	}
+	// govet's block runs to the next line indented no deeper than its key.
+	start := min(loc[1]+1, len(s))
+	end := yamlBlockEnd(s, start, loc[3]-loc[2])
+	block := s[start:end]
+	if !golangciEnableAll.MatchString(block) || golangciFindcallRef.MatchString(block) {
+		return nil, "", ""
+	}
+	const hint = "add `findcall` to settings.govet.disable (govet's enable-all runs it; it never reports but computes facts over every dependency package)"
+	d := golangciDisableKey.FindStringSubmatchIndex(block)
+	if d == nil {
+		return nil, "", hint
+	}
+	if value := d[4]; value >= 0 && block[value] != '#' {
+		// A flow-style list: there is no item line to add one after.
+		return nil, "", hint
+	}
+	// The list runs to the next line indented no deeper than disable:,
+	// bar the "- " items YAML allows at the key's own indent.
+	keyIndent := d[3] - d[2]
+	listStart := min(start+d[1]+1, len(s))
+	at, itemIndent := listStart, ""
+	for cur := listStart; cur < end; {
+		nl := strings.IndexByte(s[cur:end], '\n')
+		lineEnd := end
+		if nl >= 0 {
+			lineEnd = cur + nl + 1
+		}
+		line := strings.TrimRight(s[cur:lineEnd], "\n")
+		trimmed := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trimmed)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			isItem := strings.HasPrefix(trimmed, "- ")
+			if indent < keyIndent || indent == keyIndent && !isItem {
+				break
+			}
+			if isItem && itemIndent == "" {
+				itemIndent = line[:indent]
+			}
+			at = lineEnd
+		}
+		cur = lineEnd
+	}
+	if itemIndent == "" {
+		return nil, "", hint
+	}
+	item := golangciFindcallItem
+	if itemIndent != "        " {
+		item = reindent(item, "        ", itemIndent)
+	}
+	if at == len(s) && !strings.HasSuffix(s, "\n") {
+		s += "\n"
+		at = len(s)
+	}
+	return []byte(s[:at] + item + s[at:]), "disabled govet's findcall, which never reports but analyzes every dependency package", ""
+}
+
+// yamlBlockEnd returns the offset of the first line at or after from, other
+// than a blank or comment line, indented no deeper than indent: the end of
+// the block a key at that indent opened.
+func yamlBlockEnd(s string, from, indent int) int {
+	for cur := from; cur < len(s); {
+		nl := strings.IndexByte(s[cur:], '\n')
+		line := s[cur:]
+		if nl >= 0 {
+			line = s[cur : cur+nl]
+		}
+		trimmed := strings.TrimLeft(line, " ")
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && len(line)-len(trimmed) <= indent {
+			return cur
+		}
+		if nl < 0 {
+			return len(s)
+		}
+		cur += nl + 1
+	}
+	return len(s)
 }
 
 // golangciAppendAssignRule is the exclusion rule golangci.yml.tmpl writes

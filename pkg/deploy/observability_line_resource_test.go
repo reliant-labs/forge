@@ -14,6 +14,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/observe"
 )
@@ -198,9 +199,10 @@ func runCollectorFile(t *testing.T, cfg collectorDoc, processors map[string]any,
 	}
 	name := fmt.Sprintf("forge-line-resource-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	if o, err := exec.CommandContext(context.Background(), "docker", "run", "-d", "--name", name, "--user", "10001:10001",
+	args := append([]string{"run", "-d", "--name", name, "--user", "10001:10001"}, testdocker.Labels("deploy-line-resource")...)
+	if o, err := exec.CommandContext(context.Background(), "docker", append(args,
 		"-v", cfgPath+":/etc/otelcol/config.yaml:ro", "-v", hostLogs+":"+mountAt+":ro", "-v", out+":/out",
-		contribImage, "--config=/etc/otelcol/config.yaml").CombinedOutput(); err != nil {
+		contribImage, "--config=/etc/otelcol/config.yaml")...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, o)
 	}
 	path := filepath.Join(out, "logs.json")

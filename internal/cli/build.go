@@ -108,6 +108,10 @@ type buildOptions struct {
 	buildTarget string
 	composition *compositionRun
 	planJSON    bool
+	// policyChangeReason is `forge env build --policy-change-reason`: the
+	// person's reason for a declaration that loosens the env's delivery
+	// policy (deploy_policy_change.go).
+	policyChangeReason string
 	// declareAtBuild is the deprecated --declare-at-build (or
 	// FORGE_DECLARE_AT_BUILD=1): a release cut records the env's declaration
 	// from this checkout even when the control plane already holds one, as
@@ -155,6 +159,11 @@ type buildOptions struct {
 	// (release_migrations.go).
 	allowPassedMigrations   bool
 	allowUnmergedMigrations bool
+	// componentVersions is --component-version NAME=VERSION (repeatable):
+	// the versions of the separately versioned products the release ships,
+	// recorded on it as evidence (component_versions_flag.go). Only with
+	// --release.
+	componentVersions componentVersionsFlag
 	// bundleEnvs is --bundle-envs: write a bundle for each env named,
 	// comma-separated, from this one build and this one cut. Empty means
 	// the env being built.
@@ -411,6 +420,9 @@ func releaseImageTag(opts buildOptions) string {
 // --release is unset.
 func validateReleaseFlags(opts buildOptions) error {
 	if opts.release == "" {
+		if len(opts.componentVersions) > 0 {
+			return fmt.Errorf("--component-version records a version on the release this build cuts: pass --release <version> with it")
+		}
 		return nil
 	}
 	// --release owns the tag: it is the release version, by construction
@@ -1986,6 +1998,9 @@ func printReleaseCut(out io.Writer, cut releaseCutOutcome) {
 	}
 	fmt.Fprintf(out, "\n[build] %s release %s (%d image(s), %d package(s), %d file(s)): %s\n",
 		verb, cut.Release.Version, cut.Images, cut.Packages, cut.Files, strings.Join(releaseImageNames(cut.Release), ", "))
+	if label := release.ComponentVersionsLabel(cut.Release.ComponentVersions); label != "" {
+		fmt.Fprintf(out, "[build]   Ships:  %s\n", label)
+	}
 	if !cloud.ClaimableActive() {
 		fmt.Fprintf(out, "[build]   Ledger: %s\n", cut.Ledger)
 		fmt.Fprintf(out, "[build]   Deploy:  forge env deploy <env> %s\n", cut.Release.Version)
@@ -2103,6 +2118,8 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		CreatedAt: time.Now().UTC().Truncate(time.Second),
 		Artifacts: artifacts,
 		Run:       run,
+
+		ComponentVersions: opts.componentVersions.versions(),
 	}
 	rel.SetProvenance(prov)
 	ledger, err := ledgerFor(ctx, projectDir, env)
@@ -2145,6 +2162,15 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	if err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: record the release in %s: %w", version, ledger.Releases.Location(), err)
 	}
+	stored, err := ledger.Releases.Get(ctx, version)
+	if err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: read recorded release: %w", version, err)
+	}
+	if stored == nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: release not found after cut", version)
+	}
+	// Output must describe the accepted versions, not a retry's request.
+	rel.ComponentVersions = stored.ComponentVersions
 	// Only accepted releases may contribute mappings: a rejected rebuild
 	// must not replace the SBOMs of the version already in the ledger.
 	writeReleaseSBOMIndex(projectDir, rel, os.Stderr)
@@ -2173,12 +2199,15 @@ func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, l
 		return nil
 	})
 	// The advisory verdict on those SBOMs, printed under the release line
-	// (vuln_gate.go).
+	// (vuln_gate.go). An env whose control plane scans the SBOMs this cut
+	// uploads is left to it, unless FORGE_VULN_DB_PULL=always.
 	var vulns *cutVulnVerdict
 	_ = timedStep(ctx, "vuln-scan", func(ctx context.Context) error {
 		vulns = scanReleaseAtCut(ctx, cutVulnInput{
 			ProjectDir: cut.ProjectDir, Env: cut.Env, Entities: cut.Entities, Release: rel, Hosted: ledger.Hosted, Log: os.Stderr,
-			NoDBPull: cutDBPullDisabled(noVulnDBPull, os.Getenv),
+			NoDBPull:      cutDBPullDisabled(noVulnDBPull, os.Getenv),
+			ServerScanner: cutServerScanner(ctx, ledger),
+			LocalScan:     cutLocalScanForced(os.Getenv),
 		})
 		return nil
 	})

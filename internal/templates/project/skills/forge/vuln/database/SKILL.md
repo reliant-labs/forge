@@ -15,6 +15,7 @@ One grype database per machine, shared by every project, never one per project.
 | Size | ~205 MB download, **3.3 GiB** unpacked, ~2 minutes of CPU to import |
 | Refresh | the cut and `forge vuln scan` download it when this machine has none and refresh it when it is more than a day old; `forge vuln db pull` refreshes now; `list` and `show` never download it |
 | Opt out at the cut | `--no-vuln-db-pull` on `forge env build --release` / `forge env deploy`, or `FORGE_VULN_DB_PULL=never` (also `off`, `false`, `0`, `no`) for every cut on the machine: the cut then scans only with a database already here, and otherwise records "not scanned". A download that fails is the same, never a failed cut |
+| Control-plane envs | a cut for an env whose ledger is a control plane advertising `vuln-sbom-upload` neither downloads nor reads it: the control plane scans the uploaded SBOMs (`vuln/control-plane`). `FORGE_VULN_DB_PULL=always` (also `on`, `true`, `1`, `yes`) downloads it and scans here too |
 | Fresh enough | built within **5 days** (grype's own limit; grype refuses an older one). Below, the freshness rule says what that means for a verdict |
 | Mirror | `FORGE_VULN_DB_URL`: a mirror of `https://grype.anchore.io/databases` with the same layout (`<url>/v6/latest.json` and the archives it names); grype verifies each archive against the listing's sha256 |
 | Offline | `forge vuln db import <vulnerability-db_v6.*.tar.zst>` loads an archive downloaded elsewhere |
@@ -40,7 +41,7 @@ data found. A blocking finding from a current scan outranks an unscanned artifac
 `forge vuln db pull` then `forge vuln scan --release <v>` replaces a stale scan.
 
 **An air-gapped or pre-provisioned runner.** The cut's download (205 MB, once per
-machine) needs the network. Where there is none, set `FORGE_VULN_DB_PULL=never` and
+machine, for an env with no control plane that scans it) needs the network. Where there is none, set `FORGE_VULN_DB_PULL=never` and
 load the database with `forge vuln db import`, or point `FORGE_VULN_DB_URL` at a
 mirror. A cut with neither a database nor a download records "not scanned", which
 an enforced `vuln_gate` refuses at promote as `vuln_gate_unscanned`.

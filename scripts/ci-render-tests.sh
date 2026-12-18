@@ -58,6 +58,11 @@ triggers=(
   ':(glob)internal/codegen/config_projection*'
   'internal/codegen/config_native_emit.go'
   'internal/codegen/config_gen.go'
+  # The other KCL codegen emits, and the codegen render tests listed below.
+  ':(glob)internal/codegen/config_*'
+  ':(glob)internal/codegen/tier_kcl*'
+  ':(glob)internal/codegen/frontend_config*'
+  ':(glob)internal/codegen/workloads_kcl*'
   ':(glob)internal/generator/*.go'
   ':(glob)internal/templates/project/*.tmpl'
   'internal/templates/scaffold_render_smoke_test.go'
@@ -94,12 +99,33 @@ tests=(
   internal/templates.TestScaffoldDeclaresManagedIdentityForEveryEnv
   internal/templates.TestScaffoldWithoutFrontendDeclaresNoIdentity
   internal/templates.TestScaffoldAuthNoneDeclaresNoIdentity
-  # config_gen.k's roots, rendered through the native runtime (internal/codegen).
-  # The kcl-CLI tests beside them skip without the CLI, so they are not here.
+  # config_gen.k's roots, the config projection and the tier schemas, rendered
+  # through the native runtime against the embedded forge module
+  # (internal/codegen). They rendered with a `kcl` CLI until it stopped being
+  # one (TestNothingRendersWithTheKCLCLI), and skipped wherever it was missing.
   internal/codegen.TestPerBinaryRoots_AppConfigBesideACommandConfigRenders
   internal/codegen.TestPerBinaryRoots_UnavailableFailsTheRenderNamingTheFix
   internal/codegen.TestPerBinaryKCL_UnsetOptionalConfigRendersAsItsDefault
   internal/codegen.TestRootsKCL_WorkloadEnvOverridesAProjectedString
+  internal/codegen.TestRootsKCL_TwoRootsRenderDisjointEnv
+  internal/codegen.TestRootsKCL_RefusesAnUnknownRootAndAnUnreachedSecret
+  internal/codegen.TestRootsKCLFor_ProcessSelectorRendersDisjointEnv
+  internal/codegen.TestPerBinaryKCL_EndToEndDisjointEnvMaps
+  internal/codegen.TestPerBinaryKCL_CrossBinaryFieldIsATypeError
+  internal/codegen.TestPerBinaryKCL_ProcessSelectorRoutesEnvByArgv
+  internal/codegen.TestPerBinaryKCL_ProcessSelectorRefusals
+  internal/codegen.TestPerBinaryKCL_ProcessSelectorAddsSubtreeConfigs
+  internal/codegen.TestNestedConfigBlocks_ProjectAsNestedSchemas
+  internal/codegen.TestEnvFamilyKCL_Expands
+  internal/codegen.TestEmptyEnvCheck_RefusesAnEmptyValueTheProcessWouldIgnore
+  internal/codegen.TestGenerateConfigProjectionKCL_OptionalInlineOmittedAtDefault
+  internal/codegen.TestGenerateConfigProjectionKCL_EndToEndEnvMap
+  internal/codegen.TestGenerateFrontendConfigKCL_Compiles
+  internal/codegen.TestGenerateFrontendConfigKCL_RequiredFieldEnforced
+  internal/codegen.TestTierKCLRoundTripsIntoGo
+  internal/codegen.TestTierKCLRejects
+  internal/codegen.TestKeyValueStoreKCLAgreesWithGo
+  internal/codegen.TestAppendWorkloadStanza_ResultEvaluates
   # Real KCL through the CLI's render seams (internal/cli): the ones #3151
   # moved off the -short tier.
   internal/cli.TestApplier_RealKCLToLedgerDecision

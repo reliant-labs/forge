@@ -30,6 +30,7 @@
 // Middlewares learn the Op through the context (OpFromContext), so the
 // ComponentMiddleware interface — and every implementation a user wrote — is
 // untouched.
+
 package observe
 
 import (

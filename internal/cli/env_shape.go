@@ -340,7 +340,7 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 // records) — about 25 of the 32 seconds a projection of control-plane's prod
 // took, and every `forge env build --release` projects twice: its
 // declaration, and its bundle.
-func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+func envShapeRenderDefaults(envName string) (kclDir, fallbackNamespace string) {
 	// The project config supplies two facts, and BOTH have a fallback, so a
 	// config that does not load is not fatal here. That is deliberate:
 	// `forge env build` has always worked against an incomplete forge.yaml,
@@ -348,13 +348,18 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	// break a working command for a reason unrelated to what the user
 	// asked for. The project NAME is resolved separately, through
 	// hostedProjectName, which tolerates the same failure.
-	kclDir, fallbackNamespace := "deploy/kcl", envName
+	kclDir, fallbackNamespace = "deploy/kcl", envName
 	if store, err := loadProjectStore(); err == nil {
 		if declared := store.K8s().KCLDir; declared != "" {
 			kclDir = declared
 		}
 		fallbackNamespace = store.Meta().Name + "-" + envName
 	}
+	return kclDir, fallbackNamespace
+}
+
+func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+	kclDir, fallbackNamespace := envShapeRenderDefaults(envName)
 	shown, mainK := envEntrypoint(projectDir, kclDir, envName)
 	if !envHasDeclaration(projectDir, envName, mainK) {
 		envs, _ := ListEnvs(projectDir)
@@ -461,6 +466,13 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	if telErr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, telErr)
 	}
+	// The env's admin actions: its policy, joined with the release's
+	// admin-action manifest once forge generates one (until then the policy
+	// alone is recorded, with no actions).
+	adminActions, adminErr := shapeAdminActionsOf(entities, nil)
+	if adminErr != nil {
+		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, adminErr)
+	}
 	shape, err := bundle.ProjectShape(bundle.ShapeInput{
 		Kind:              shapeEnvKindOf(entities),
 		Workloads:         withShapeWorkloadUnits(shapeWorkloadsOf(entities), entities, split),
@@ -481,6 +493,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		ReleaseHealth:       shapeReleaseHealthOf(entities),
 		UptimeChecks:        shapeUptimeChecksOf(entities),
 		StatusPage:          shapeStatusPageOf(entities),
+		AgentEvents:         shapeAgentEventsOf(entities),
 		Identity:            shapeIdentityOf(entities),
 		Identities:          shapeIdentitiesOf(entities),
 		Databases:           shapeDatabasesOf(entities),
@@ -495,6 +508,9 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Changes:             changes,
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
+		Slos:                shapeSlosOf(entities),
+		AdminActions:        adminActions,
+		Protection:          entities.Protection,
 		Store:               store,
 	})
 	if err != nil {
@@ -586,7 +602,7 @@ func shapeWorkloadsOf(e *KCLEntities) []release.ShapeWorkload {
 	out := make([]release.ShapeWorkload, 0, len(e.Workloads)+len(e.Frontends)+len(e.Databases))
 	for i := range e.Workloads {
 		w := &e.Workloads[i]
-		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image}
+		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image, TestLanes: w.TestLanes}
 		if c := w.Runtime.Cluster; c != nil {
 			item.Cluster = c.Cluster
 		}
@@ -635,7 +651,7 @@ func withShapeWorkloadUnits(ws []release.ShapeWorkload, e *KCLEntities, split un
 }
 
 // shapeSecretsOf projects the env's declared secrets: NAMES, their provider,
-// and which workloads read each one.
+// and which workloads or protection targets read each one.
 //
 // This is what #353's set-secret form reads, which is why declared_by matters
 // — "DATABASE_URL, needed by platform-api and the workers" is the sentence a
@@ -665,6 +681,18 @@ func shapeSecretsOf(e *KCLEntities) []release.ShapeSecret {
 			}
 			readers[ref.SecretName][w.Name] = true
 		}
+	}
+	// A protection password is required even when its target is a frontend
+	// with no workload secret references of its own.
+	for _, protection := range e.Protection {
+		name := protection.PasswordSecret
+		if name == "" {
+			continue
+		}
+		if readers[name] == nil {
+			readers[name] = map[string]bool{}
+		}
+		readers[name][protection.Target] = true
 	}
 	// A declared external prerequisite is part of the env's secret surface
 	// even when no workload in this render reads it: forge does not create
@@ -1109,6 +1137,16 @@ func shapeStatusPageOf(e *KCLEntities) *release.ShapeStatusPage {
 		return nil
 	}
 	return e.StatusPage
+}
+
+// shapeAgentEventsOf projects the env's forge.AgentEvents declarations,
+// resolved by the render. Nil when nothing declares one, so the shape encodes
+// as it did before the field.
+func shapeAgentEventsOf(e *KCLEntities) *release.ShapeAgentEvents {
+	if e == nil {
+		return nil
+	}
+	return e.AgentEvents
 }
 
 // shapeIdentityOf projects the env's managed identity. The render already

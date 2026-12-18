@@ -63,8 +63,10 @@ type testReportOptions struct {
 	// event marks the uploaded runs (test_event.go).
 	event string
 	// slow, with its window, lane, size and source, is --slow
-	// (test_report_slow.go).
+	// (test_report_slow.go); cost, with the same, is --cost
+	// (test_report_cost.go).
 	slow   bool
+	cost   bool
 	since  string
 	lane   string
 	top    int
@@ -124,6 +126,9 @@ predates the field ignores it and keeps the source and branch).
 --slow ranks the slowest top-level tests over a window instead of reporting
 runs: ` + slowHelp + `
 
+--cost ranks where CI time goes over a window instead of reporting runs:
+` + costHelp + `
+
 --gate-json writes the same gate document ` + "`forge ci verify-test-run --gate-json`" + `
 writes, with its zero-evidence and mass-skip checks, so a deploy's tests gate
 keeps its meaning.`,
@@ -135,10 +140,15 @@ keeps its meaning.`,
   forge test report --upload --event main
   forge test report --slow --since 30d
   forge test report --slow --lane unit --top 10 --json
-  forge test report --slow --event release`,
+  forge test report --slow --event release
+  forge test report --cost --since 7d
+  forge test report --cost --event main --json`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.sel.refs = args
+			if o.cost {
+				return runTestCost(cmd, o)
+			}
 			if o.slow {
 				return runTestSlow(cmd, o)
 			}
@@ -152,12 +162,13 @@ keeps its meaning.`,
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "Same as --format json")
 	cmd.Flags().Var(uploadFlag{&o.upload}, "upload", "Record the report's clean-tree lane runs on the control plane (default: in CI, or with tests.upload: always; --upload=required: exit 4 when they cannot be recorded; --upload=false: never)")
 	cmd.Flags().Lookup("upload").NoOptDefVal = "true"
-	cmd.Flags().StringVar(&o.event, "event", "", "Mark the uploaded runs: main, release, pr or local (main, release and pr record them as CI runs; main also on the default branch when they name none). With --slow: only the runs uploaded with this mark (read from a control plane that records it)")
+	cmd.Flags().StringVar(&o.event, "event", "", "Mark the uploaded runs: main, release, pr or local (main, release and pr record them as CI runs; main also on the default branch when they name none). With --slow or --cost: only the runs uploaded with this mark (read from a control plane that records it)")
 	cmd.Flags().BoolVar(&o.slow, "slow", false, "Rank the slowest top-level tests over --since instead: runs seen, median and p90 time, failures and flake state")
-	cmd.Flags().StringVar(&o.since, "since", "30d", "With --slow: the window, back from now (30d, 72h)")
-	cmd.Flags().StringVar(&o.lane, "lane", "", "With --slow: only this lane's runs (unit, integration, e2e, ...)")
-	cmd.Flags().IntVar(&o.top, "top", 20, "With --slow: how many tests to list")
-	cmd.Flags().StringVar(&o.source, "source", slowSourceAuto, "With --slow: where the runs are read: auto (the control plane when signed in and it records test runs, else the local record), control-plane or local")
+	cmd.Flags().BoolVar(&o.cost, "cost", false, "Rank where CI time goes over --since instead: lanes by CPU or wall time a day, tests by time a day, and the costly ones that caught nothing")
+	cmd.Flags().StringVar(&o.since, "since", "30d", "With --slow or --cost: the window, back from now (30d, 72h)")
+	cmd.Flags().StringVar(&o.lane, "lane", "", "With --slow or --cost: only this lane's runs (unit, integration, e2e, ...)")
+	cmd.Flags().IntVar(&o.top, "top", 20, "With --slow or --cost: how many tests (and lanes) to list")
+	cmd.Flags().StringVar(&o.source, "source", slowSourceAuto, "With --slow or --cost: where the runs are read: auto (the control plane when signed in and it records test runs, else the local record), control-plane or local")
 	return cmd
 }
 
@@ -181,7 +192,7 @@ func runTestReport(cmd *cobra.Command, o testReportOptions) error {
 	}
 	for _, f := range []string{"since", "lane", "top", "source"} {
 		if cmd.Flags().Changed(f) {
-			return fmt.Errorf("--%s is a --slow flag; add --slow", f)
+			return fmt.Errorf("--%s is a --slow and --cost flag; add one", f)
 		}
 	}
 	event, err := parseTestEvent("--event", o.event)

@@ -13,6 +13,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -41,11 +42,13 @@ Every verb reads, except these, which change state:
   obs issue resolve|ignore|unresolve|assign|comment   an issue's triage state
   obs dashboards add-panel                    writes a dashboard file in this checkout
   obs checkin                                 sends a heartbeat's check-in on the env's telemetry
+  obs statuspage incident open|update|resolve drafts status page incidents (a person publishes)
 
 What a control-plane credential needs (a person's ` + "`forge login`" + ` is elevated as
 needed; a CI or agent token must carry the scope):
   reads                    obs:read
   issue triage             obs:triage (obs:read does not imply it)
+  status page drafts       status:write
   init, tokens, receivers  a person who is a member of the org holding the
                            obs:write permission; never a machine credential
                            for init and tokens`,
@@ -55,12 +58,15 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsLogsCmd(), newObsTracesCmd(), newObsTraceCmd(), newObsEndpointsCmd(), newObsOpsCmd(), newObsBlastRadiusCmd(), newObsQueryCmd())
 	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd())
 	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd(), newObsVitalsCmd(), newObsExperimentsCmd())
+	cmd.AddCommand(newObsDoraCmd())
 	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd())
 	cmd.AddCommand(newObsStatusCmd(), newObsDigestCmd(), newObsWorkloadsCmd(), newObsTelemetryCmd(), newObsDoctorCmd())
+	cmd.AddCommand(newObsUptimeCmd())
 	cmd.AddCommand(newObsMetricsGroupCmd())
 	cmd.AddCommand(newObsDashboardsCmd())
 	cmd.AddCommand(newObsInitCmd(), newObsTokensCmd(), newObsReceiversCmd())
 	cmd.AddCommand(newObsCheckinCmd())
+	cmd.AddCommand(newObsStatusPageCmd())
 	cmd.AddCommand(newObsClientKeyCmd(), newObsBuildsCmd())
 	cmd.PersistentFlags().StringVar(&obsProjectFlag, "project", "",
 		"the forge project name, for a repo with no forge.yaml (default: forge.yaml `name`)")
@@ -77,6 +83,13 @@ type obsProfileOpts struct {
 	format, output           string
 	printSQL, listServices   bool
 
+	// pod reads one instance's samples (service.instance.id); before reads
+	// the profile as it was at that time (RFC 3339); snapshots lists a
+	// gauge's snapshots instead of reading a profile. typeSet is whether
+	// --type was given (--snapshots defaults it to inuse_space).
+	pod, before        string
+	snapshots, typeSet bool
+
 	// queryEnv is the [env] the command was given ("" with none): it reads
 	// that env, and --sql prints the statement for `forge obs query <env>`.
 	queryEnv string
@@ -90,9 +103,13 @@ func newObsProfileCmd() *cobra.Command {
 		Long: `Export the continuous profile an env collected, for a service over a time
 range or for one trace.
 
-Apps push a 5s CPU profile every 5 minutes and a live-heap snapshot every 2
-hours (pkg/observe, on by default whenever an OTLP endpoint is set). They land
-in ClickHouse; HyperDX cannot draw flamegraphs, so this exports them:
+Apps push a 5s CPU profile every 5 minutes, a live-heap and goroutine
+snapshot every 2 hours, and both again when the process nears its memory
+limit (a memory-pressure snapshot; pkg/observe, on by default whenever an
+OTLP endpoint is set). A workload's forge.Profiling {goroutine_interval =
+"5m"} captures goroutines more often; goroutine = False turns them off. They
+land in ClickHouse;
+HyperDX cannot draw flamegraphs, so this exports them:
 
   forge obs profile --service api --since 30m -o api.pb.gz
   go tool pprof -http=: api.pb.gz                  # flamegraph, top, source
@@ -113,16 +130,44 @@ its telemetry goes, as every other obs verb does: a local env's ClickStack
 
 A hosted profile is the control plane's flamegraph (the console's): the
 heaviest 5000 stacks (a note says when there were more), no --span, and a
-credential that is not bound to one environment.
+credential that is not bound to one environment. With --pod, --snapshots, or
+--before on a gauge it is read through ` + "`forge obs query`" + `'s path instead
+(the flamegraph has no instance), up to 10000 stacks or snapshots.
 
-Sample types: cpu (nanoseconds) and inuse_space / inuse_objects (live heap) by
-default; alloc_space / alloc_objects and goroutine only from a workload whose
-profiling block turns them on (see forge skill load observability/profiles).
+Sample types: cpu (nanoseconds), inuse_space / inuse_objects (live heap) and
+goroutine by default, the goroutines at the heap cadence (an app on an older
+pkg/observe sends goroutine only when its profiling block turns it on); alloc_space / alloc_objects only from
+a workload whose profiling block turns them on (see forge skill load
+observability/profiles).
 CPU and the other accumulated types are summed over the range. The live heap
 and the goroutines are gauges: each instance's newest snapshot in the range,
 or, when the range holds none, the newest before it, so a range shorter than
-the heap interval still shows the heap as last measured. Raw samples (so --trace and the heap) are kept 24h; the
-per-minute aggregate behind --since is kept 30 days.
+the heap interval still shows the heap as last measured. Raw samples (so
+--trace, --pod and the heap) are kept 24h; the per-minute aggregate behind
+--since is kept 30 days.
+
+One pod, one moment. --pod NAME reads one instance's samples alone (its
+service.instance.id: the pod name on Kubernetes). --before T reads the profile
+as it was at T, to the second: for a gauge (the live heap, the goroutines)
+each instance's newest snapshot at or before T in the --since range ending at
+T (the newest before it when the range holds none), so with --pod exactly
+one, the nearest before T; for an accumulated type (cpu, ...) the --since range ending
+at T. A gauge read with --pod or --before names on stderr the snapshots it
+read: time, pod, how long before T, profile id. --snapshots lists a gauge's
+snapshots in the range instead of reading a profile, one JSON object per line,
+oldest first:
+
+  {"time":"...","pod":"...","env":"...","type":"inuse_space","total":305522094,
+   "unit":"bytes","stacks":136,"profile_id":"...","trigger":"interval"}
+
+trigger is "memory_pressure" for a snapshot taken because the process neared
+its memory limit, "interval" for a periodic one; --snapshots lists inuse_space
+unless --type names another gauge. After an OOM kill, find the last heap the
+killed pod sent, then read it:
+
+  forge obs profile prod --service worker --type inuse_space --snapshots --since 6h
+  forge obs profile prod --service worker --type inuse_space --pod worker-6bd9f45bb4-cvfw5 \
+    --before 2026-12-17T03:32:51Z --format folded | head
 
 --sql prints the query instead of running it. With no [env], with its
 parameters, for clickhouse-client against the ClickStack. With an [env], in
@@ -142,6 +187,7 @@ the trace, so most traces have none. To find the traces that do:
 With no [env], needs the local ClickStack running (` + "`forge env up`" + `).`,
 		Args: cobra.RangeArgs(0, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.typeSet = cmd.Flags().Changed("type")
 			if len(args) == 0 {
 				return runObsProfile(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), o, defaultProfileRunner)
 			}
@@ -163,6 +209,9 @@ With no [env], needs the local ClickStack running (` + "`forge env up`" + `).`,
 	f.StringVarP(&o.output, "output", "o", "", "write to this file instead of stdout")
 	f.BoolVar(&o.printSQL, "sql", false, "print the query and its parameters instead of running it (with [env]: for forge obs query <env> --sql-file)")
 	f.BoolVar(&o.listServices, "list", false, "list the services that sent profiles in the range")
+	f.StringVar(&o.pod, "pod", "", "only this instance's samples: its service.instance.id, the pod name on Kubernetes (raw tier, last 24h)")
+	f.StringVar(&o.before, "before", "", "the profile as it was at this time, RFC 3339: a gauge's newest snapshot at or before it, else the range ending at it (not with --to)")
+	f.BoolVar(&o.snapshots, "snapshots", false, "list a gauge type's snapshots in the range (default type inuse_space), one JSON object per line, oldest first")
 	return cmd
 }
 
@@ -202,14 +251,15 @@ func defaultProfileRunner(ctx context.Context, sql string, params map[string]str
 }
 
 func runObsProfile(ctx context.Context, stdout, stderr io.Writer, o obsProfileOpts, run profileRunner) error {
+	o = profileOptsDefaults(o)
+	if err := checkProfileOpts(o); err != nil {
+		return err
+	}
 	from, to, err := profileRange(o, time.Now())
 	if err != nil {
 		return err
 	}
-	q := profilequery.Query{Service: o.service, SampleType: o.sampleType, Env: o.env, From: from, To: to, TraceID: o.trace, SpanID: o.span}
-	if err := checkProfileOpts(o); err != nil {
-		return err
-	}
+	q := profilequery.Query{Service: o.service, SampleType: o.sampleType, Env: o.env, From: from, To: to, TraceID: o.trace, SpanID: o.span, Instance: o.pod}
 
 	if o.listServices {
 		out, err := run(ctx, profilequery.ServicesSQL, map[string]string{"from": fmt.Sprint(from.Unix()), "to": fmt.Sprint(to.Unix())})
@@ -230,7 +280,7 @@ func runObsProfile(ctx context.Context, stdout, stderr io.Writer, o obsProfileOp
 	if o.printSQL && o.queryEnv != "" {
 		return printObsQueryProfileSQL(stdout, stderr, o, q)
 	}
-	sql, params := q.SQL()
+	sql, params := profileStatement(o, q)
 	if o.printSQL {
 		fmt.Fprintln(stdout, sql)
 		keys := make([]string, 0, len(params))
@@ -243,25 +293,51 @@ func runObsProfile(ctx context.Context, stdout, stderr io.Writer, o obsProfileOp
 		}
 		return nil
 	}
+	return readProfile(ctx, stdout, stderr, o, q, func(ctx context.Context, _ profilequery.Query, sql string, params map[string]string) ([]byte, error) {
+		return run(ctx, sql, params)
+	})
+}
 
-	raw, err := run(ctx, sql, params)
-	if err != nil {
-		return err
+// profileOptsDefaults fills what depends on other flags: --snapshots lists
+// inuse_space unless --type was given.
+func profileOptsDefaults(o obsProfileOpts) obsProfileOpts {
+	if o.snapshots && (!o.typeSet || o.sampleType == "") {
+		o.sampleType = "inuse_space"
 	}
-	prof, err := profilequery.Parse(bytes.NewReader(raw), q)
-	if err != nil {
-		return err
-	}
-	if len(prof.Stacks) == 0 {
-		return noProfileSamples(o, q)
-	}
-	return writeProfile(stdout, stderr, o, prof)
+	return o
 }
 
 // checkProfileOpts refuses flag combinations that cannot be read.
 func checkProfileOpts(o obsProfileOpts) error {
 	if o.span != "" && o.trace == "" {
 		return fmt.Errorf("--span needs --trace")
+	}
+	if o.pod != "" {
+		if !profileInstanceRe.MatchString(o.pod) {
+			return fmt.Errorf("--pod %q is not an instance id (a pod name: letters, digits, '.', '_', ':', '-')", o.pod)
+		}
+		if o.trace != "" {
+			return fmt.Errorf("--pod and --trace: a trace's samples are read wherever it ran; drop --pod")
+		}
+	}
+	if o.before != "" {
+		if _, err := time.Parse(time.RFC3339, o.before); err != nil {
+			return fmt.Errorf("--before: %w", err)
+		}
+		if o.to != "" {
+			return fmt.Errorf("--before and --to both end the range; give one (--before T reads a gauge's snapshot at or before T, and the range ending at T otherwise)")
+		}
+		if o.trace != "" {
+			return fmt.Errorf("--before and --trace: a trace's samples are read whenever they were taken; drop --before")
+		}
+	}
+	if o.snapshots {
+		if o.trace != "" || o.listServices {
+			return fmt.Errorf("--snapshots lists one service's snapshots; it does not take --trace or --list")
+		}
+		if !profilequery.IsSnapshot(o.sampleType) {
+			return fmt.Errorf("--snapshots lists the snapshots of a gauge type (inuse_space, inuse_objects, goroutine); --type %s is accumulated over time, so it has none", o.sampleType)
+		}
 	}
 	switch o.format {
 	case "pprof", "speedscope", "folded":
@@ -326,6 +402,18 @@ func writeProfile(stdout, stderr io.Writer, o obsProfileOpts, prof profilequery.
 
 func profileRange(o obsProfileOpts, now time.Time) (time.Time, time.Time, error) {
 	to := now
+	if o.before != "" {
+		t, err := time.Parse(time.RFC3339, o.before)
+		if err != nil {
+			return time.Time{}, time.Time{}, fmt.Errorf("--before: %w", err)
+		}
+		// To the second; a gauge's snapshot AT T (within its second) is
+		// read, so the range ends one second later.
+		to = t.Truncate(time.Second)
+		if profilequery.IsSnapshot(o.sampleType) {
+			to = to.Add(time.Second)
+		}
+	}
 	if o.to != "" {
 		t, err := time.Parse(time.RFC3339, o.to)
 		if err != nil {
@@ -377,4 +465,169 @@ func soleService(names []string, from time.Time) (string, error) {
 		return names[0], nil
 	}
 	return "", fmt.Errorf("several services sent profiles; pick one with --service: %s", strings.Join(names, ", "))
+}
+
+// profileReader runs one of pkg/profilequery's statements, built for q, and
+// returns its rows as JSONEachRow: the local ClickStack binds params; a
+// hosted env runs it through `forge obs query`'s path (obsQueryProfileReader).
+type profileReader func(ctx context.Context, q profilequery.Query, sql string, params map[string]string) ([]byte, error)
+
+// profileStatement is the statement o reads for q: the snapshots listing
+// with --snapshots, the profile otherwise.
+func profileStatement(o obsProfileOpts, q profilequery.Query) (string, map[string]string) {
+	if o.snapshots {
+		return q.SnapshotsSQL()
+	}
+	return q.SQL()
+}
+
+// readsSnapshots reports whether o reads a gauge snapshot by snapshot: with
+// --pod or --before, the snapshots read are picked first and named on stderr.
+func readsSnapshots(o obsProfileOpts) bool {
+	return profilequery.IsSnapshot(o.sampleType) && o.trace == "" && (o.pod != "" || o.before != "")
+}
+
+// readProfile reads q's profile (or, with --snapshots, its snapshots) and
+// writes it.
+func readProfile(ctx context.Context, stdout, stderr io.Writer, o obsProfileOpts, q profilequery.Query, read profileReader) error {
+	if o.snapshots {
+		return listProfileSnapshots(ctx, stdout, stderr, o, q, read)
+	}
+	if readsSnapshots(o) {
+		return readProfileSnapshots(ctx, stdout, stderr, o, q, read)
+	}
+	sql, params := q.SQL()
+	raw, err := read(ctx, q, sql, params)
+	if err != nil {
+		return err
+	}
+	prof, err := profilequery.Parse(bytes.NewReader(raw), q)
+	if err != nil {
+		return err
+	}
+	if len(prof.Stacks) == 0 {
+		return noProfileSamples(o, q)
+	}
+	return writeProfile(stdout, stderr, o, prof)
+}
+
+// readProfileSnapshots reads a gauge as the snapshots q's range shows (each
+// instance's newest, profilequery.NewestSnapshots), names them on stderr, and
+// writes their stacks: the snapshots are listed over the lookback first, so
+// what is named is exactly what is read.
+func readProfileSnapshots(ctx context.Context, stdout, stderr io.Writer, o obsProfileOpts, q profilequery.Query, read profileReader) error {
+	list := q
+	list.From = q.To.Add(-profilequery.SnapshotLookback)
+	sql, params := list.SnapshotsSQL()
+	raw, err := read(ctx, list, sql, params)
+	if err != nil {
+		return err
+	}
+	all, err := profilequery.ParseSnapshots(bytes.NewReader(raw), q.SampleType)
+	if err != nil {
+		return err
+	}
+	picked := profilequery.NewestSnapshots(all, q.From, q.To)
+	if len(picked) == 0 {
+		return noProfileSnapshots(o, q)
+	}
+	ref, refName := time.Now(), "ago"
+	if o.before != "" {
+		ref, _ = time.Parse(time.RFC3339, o.before)
+		refName = "before " + ref.UTC().Format(time.RFC3339)
+	}
+	stacks := q
+	stacks.From = picked[0].Time.Truncate(time.Second)
+	stacks.To = picked[len(picked)-1].Time.Truncate(time.Second).Add(time.Second)
+	for _, s := range picked {
+		stacks.ProfileIDs = append(stacks.ProfileIDs, s.ProfileID)
+		fmt.Fprintf(stderr, "snapshot %s  pod %s  %s %s  profile %s  (%d %s, %s)\n",
+			s.Time.Format(time.RFC3339Nano), s.Instance, ref.Sub(s.Time).Round(time.Second), refName, s.ProfileID, s.Total, s.Unit, s.Trigger)
+	}
+	sql, params = stacks.SQL()
+	if raw, err = read(ctx, stacks, sql, params); err != nil {
+		return err
+	}
+	prof, err := profilequery.Parse(bytes.NewReader(raw), stacks)
+	if err != nil {
+		return err
+	}
+	if len(prof.Stacks) == 0 {
+		return noProfileSamples(o, q)
+	}
+	return writeProfile(stdout, stderr, o, prof)
+}
+
+// profileSnapshotLine is one line of --snapshots: a public --json shape.
+type profileSnapshotLine struct {
+	Time      string `json:"time"`
+	Pod       string `json:"pod"`
+	Env       string `json:"env"`
+	Type      string `json:"type"`
+	Total     int64  `json:"total"`
+	Unit      string `json:"unit"`
+	Stacks    int64  `json:"stacks"`
+	ProfileID string `json:"profile_id"`
+	Trigger   string `json:"trigger"`
+}
+
+// listProfileSnapshots writes --snapshots: q's snapshots in the range, one
+// JSON object per line, oldest first.
+func listProfileSnapshots(ctx context.Context, stdout, stderr io.Writer, o obsProfileOpts, q profilequery.Query, read profileReader) (retErr error) {
+	sql, params := q.SnapshotsSQL()
+	raw, err := read(ctx, q, sql, params)
+	if err != nil {
+		return err
+	}
+	snaps, err := profilequery.ParseSnapshots(bytes.NewReader(raw), q.SampleType)
+	if err != nil {
+		return err
+	}
+	w := stdout
+	if o.output != "" {
+		f, err := os.Create(o.output)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := f.Close(); cerr != nil && retErr == nil {
+				retErr = cerr
+			}
+		}()
+		w = f
+	}
+	enc := json.NewEncoder(w)
+	for _, s := range snaps {
+		if err := enc.Encode(profileSnapshotLine{
+			Time: s.Time.Format(time.RFC3339Nano), Pod: s.Instance, Env: s.Env, Type: s.SampleType,
+			Total: s.Total, Unit: s.Unit, Stacks: s.Stacks, ProfileID: s.ProfileID, Trigger: s.Trigger,
+		}); err != nil {
+			return err
+		}
+	}
+	if len(snaps) == 0 {
+		fmt.Fprintf(stderr, "no %s snapshots of service %q%s from %s to %s\n", q.SampleType, q.Service, podClause(q), q.From.Format(time.RFC3339), q.To.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// noProfileSnapshots is the error of a snapshot read that found none.
+func noProfileSnapshots(o obsProfileOpts, q profilequery.Query) error {
+	env := ""
+	if o.queryEnv != "" {
+		env = " " + o.queryEnv
+	}
+	at := q.To.Format(time.RFC3339)
+	if o.before != "" {
+		at = "or at " + o.before
+	}
+	return fmt.Errorf("no %s snapshot of service %q%s before %s within %s (the raw tier's retention); list them: forge obs profile%s --service %s --type %s --snapshots --since 24h",
+		q.SampleType, q.Service, podClause(q), at, strings.TrimSuffix(profilequery.SnapshotLookback.String(), "0m0s"), env, q.Service, q.SampleType)
+}
+
+func podClause(q profilequery.Query) string {
+	if q.Instance == "" {
+		return ""
+	}
+	return fmt.Sprintf(", pod %q,", q.Instance)
 }

@@ -47,7 +47,8 @@ type SearchResult struct {
 
 // Search scores entries against query the way `forge skill search` does
 // and returns the entries that match, best first. `forge skill search` calls
-// it, so a host that ranks skills with it ranks them exactly as forge does.
+// it, so a host (reliant's skill tool) ranks skills exactly as forge does
+// instead of porting its scorer.
 //
 // Each query word scores 3 when it appears in the skill's path, name or
 // keywords (its identity), 1 more when it appears in the description and 1

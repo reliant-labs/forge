@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// events:read parses, mints and is appended last, so a store's CHECK, which
-// lists the set in AllScopes order, moves no existing member.
+// events:read parses, mints and follows status:publish, so a store's CHECK,
+// which lists the set in AllScopes order, moves no existing member.
 func TestEventsReadScope_ParseAndIsInTheClosedSet(t *testing.T) {
 	got, ok := ParseScope("events:read")
 	if !ok || got != ScopeEventsRead {
@@ -16,8 +16,8 @@ func TestEventsReadScope_ParseAndIsInTheClosedSet(t *testing.T) {
 	if _, err := NewSet([]string{"events:read"}); err != nil {
 		t.Errorf("NewSet(events:read): %v", err)
 	}
-	if AllScopes[len(AllScopes)-1] != ScopeEventsRead {
-		t.Errorf("events:read is not appended last: %v", AllScopes)
+	if !slices.Equal(AllScopes[len(AllScopes)-3:], []Scope{ScopeEventsRead, ScopeAdminRead, ScopeAdminInvoke}) {
+		t.Errorf("events:read and admin scopes are not appended in order: %v", AllScopes)
 	}
 	if i := slices.Index(AllScopes, ScopeEventsRead); i < 1 || AllScopes[i-1] != ScopeStatusPublish {
 		t.Errorf("events:read must follow status:publish, the member before it: %v", AllScopes)

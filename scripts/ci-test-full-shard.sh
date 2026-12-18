@@ -53,24 +53,11 @@ if ! [[ "$i" =~ ^[0-9]+$ && "$n" =~ ^[1-9][0-9]*$ ]] || ((i >= n)); then
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 
-# The run to record into, begun first (building forge is setup), so the
-# shard's work before its tests' clock is recorded too: as lane compile, with
-# --format none (wall time and CPU), the unit shard's package listing and
-# internal/cli's -list build, which took 1.5 and 7.5-8 minutes of the main
-# gate's shards and was recorded nowhere. A forge whose capture has no
-# --format none runs them unrecorded.
-run=$("$here/ci-forge.sh" test begin)
-compile=()
-help=$("$here/ci-forge.sh" test capture --help 2>&1) || true
-if grep -q -- '--format.*none' <<<"$help"; then
-  compile=("$here/ci-forge.sh" test capture --format none --run "$run" --lane compile --)
-fi
-
 args=()
 case "$lane" in
   unit)
     pkgs=()
-    while IFS= read -r p; do pkgs+=("$p"); done < <(${compile[@]+"${compile[@]}"} "$here/ci-test-packages.sh" unit-shard "$i" "$n")
+    while IFS= read -r p; do pkgs+=("$p"); done < <("$here/ci-test-packages.sh" unit-shard "$i" "$n")
     if [[ ${#pkgs[@]} -eq 0 ]]; then
       echo "::error::unit shard $i of $n is empty; lower the shard count"
       exit 1
@@ -85,7 +72,7 @@ case "$lane" in
     pkg=$("$here/ci-test-packages.sh" cli)
     # -cover -covermode=atomic: the run below is a cover build, and listing
     # with the same build flags is what lets it reuse this binary.
-    listed=$(${compile[@]+"${compile[@]}"} "$here/ci-go-test.sh" -race -cover -covermode=atomic -list '.*' "$pkg") || {
+    listed=$("$here/ci-go-test.sh" -race -cover -covermode=atomic -list '.*' "$pkg") || {
       printf '%s\n' "$listed"
       echo "::error::cannot list $pkg's tests (does it compile?)"
       exit 1
@@ -117,9 +104,11 @@ case "$lane" in
     ;;
 esac
 
-# The lane directory, which -coverprofile writes into: made here, so a run
-# recorded nowhere (FORGE_TESTS=off) still has a place for the profile.
+# The run to record into, and its lane directory, which -coverprofile writes
+# into: made here, so a run recorded nowhere (FORGE_TESTS=off) still has a
+# place for the profile. Before the clock: building forge is setup.
 rec="$lane-race"
+run=$("$here/ci-forge.sh" test begin)
 mkdir -p "$run/$rec"
 # QUARANTINE, as in scripts/ci-test-shard.sh: skip what ci/quarantine/ names.
 skip=()

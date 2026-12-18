@@ -549,6 +549,17 @@ const CapabilityHonorsKeepAssetReleases = "honors-keep-asset-releases"
 // workload there ([BundleReader.CheckAutoscaledWorkloads]).
 const CapabilityAutoscalesWorkloads = "autoscales-workloads"
 
+// CapabilityMountsScratchVolumes is advertised beside the bundle features by a
+// control plane that ADMITS a hosted workload's size-limited emptyDir volume
+// (WorkloadSpec.Volumes with an emptyDir source): its workload operator
+// validates with a forge whose ProfileRestricted allows one (owner decision
+// 2026-12-17). An older one refuses the workload at admission as a Full-only
+// field, after the release is recorded. Like [CapabilityAutoscalesWorkloads]
+// it is not in [BundleDocFeatures]: a control plane adds it by hand, once its
+// forge pin carries the Restricted emptyDir. Until it does, forge refuses to
+// deploy such a workload there ([BundleReader.CheckScratchVolumes]).
+const CapabilityMountsScratchVolumes = "mounts-scratch-volumes"
+
 // CapabilityManagesKeyValueStores is advertised beside the bundle features by
 // a control plane that RUNS hosted key-value stores: its operator converges
 // each hosted ManagedKeyValueStore (pkg/deploy/v1alpha1) into a Valkey with
@@ -1250,6 +1261,24 @@ func (r *BundleReader) CheckAutoscaledWorkloads(workloads []string) error {
 	for _, name := range workloads {
 		errs = append(errs, fmt.Errorf("workload %q declares autoscale, but this control plane does not apply HorizontalPodAutoscalers yet "+
 			"(it does not advertise %q); set replicas instead until it is upgraded", name, CapabilityAutoscalesWorkloads))
+	}
+	return errors.Join(errs...)
+}
+
+// CheckScratchVolumes refuses hosted workloads that mount an emptyDir
+// (workloads names them) to a reader that does not admit one: one that does
+// not advertise [CapabilityMountsScratchVolumes] would refuse each at
+// admission after the release is recorded. One error per workload, joined.
+// No such workload, and the nil reader (this forge's own machine ledger),
+// always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckScratchVolumes(workloads []string) error {
+	if len(workloads) == 0 || r.Supports(CapabilityMountsScratchVolumes) {
+		return nil
+	}
+	errs := make([]error, 0, len(workloads))
+	for _, name := range workloads {
+		errs = append(errs, fmt.Errorf("workload %q mounts an emptyDir volume, but this control plane does not admit hosted scratch volumes yet "+
+			"(it does not advertise %q); remove the volume (the app then has no writable path but /tmp) until it is upgraded", name, CapabilityMountsScratchVolumes))
 	}
 	return errors.Join(errs...)
 }

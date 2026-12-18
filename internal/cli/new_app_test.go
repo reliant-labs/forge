@@ -960,3 +960,79 @@ func TestFullBaseHint(t *testing.T) {
 		}
 	}
 }
+
+// Compose's environment is what the container runs with: a GOTIFY_SERVER_PORT
+// it sets to 80 moves to 8080 with the declared port, or the service would
+// probe 8080 while the app binds 80 (review B1/B4 on forge#3797).
+func TestNewApp_PrivilegedPortMovesThroughComposeEnv(t *testing.T) {
+	det, got := adoptRender(t, map[string]string{
+		"Dockerfile": "FROM debian:bookworm-slim\nENV GOTIFY_SERVER_PORT=80\nEXPOSE 80\nCMD [\"/app/gotify-app\"]\n",
+		"compose.yaml": `services:
+  server:
+    build: .
+    environment:
+      GOTIFY_SERVER_PORT: "80"
+`,
+	})
+	w := det.spec.Workloads[0]
+	if w.Port != 8080 || w.Env["GOTIFY_SERVER_PORT"] != "8080" {
+		t.Fatalf("port %d, env %v; want 8080 on both", w.Port, w.Env)
+	}
+	if wk := got["deploy/kcl/workloads.k"]; strings.Contains(wk, `GOTIFY_SERVER_PORT = "80"`) {
+		t.Errorf("workloads.k still binds 80:\n%s", wk)
+	}
+}
+
+// A worker count on the effective command, compose's included and in any
+// spelling, becomes 1 on claimable prod; staging keeps it (review B2/B3).
+func TestNewApp_ClaimableRunsOneWorkerWhateverTheSpelling(t *testing.T) {
+	_, got := adoptRender(t, map[string]string{
+		"requirements.txt": "gunicorn\n",
+		"Dockerfile":       "FROM python:3.12-slim\nEXPOSE 8000\nCMD [\"gunicorn\", \"-w4\", \"app:app\"]\n",
+	})
+	if prod := got["deploy/kcl/prod/main.k"]; !strings.Contains(prod, `args = ["gunicorn", "-w1", "app:app"]`) {
+		t.Errorf("-w4 not rewritten on claimable prod:\n%s", prod)
+	}
+	if strings.Contains(got["deploy/kcl/staging/main.k"], "-w1") {
+		t.Error("staging must keep the image's -w4")
+	}
+
+	_, got = adoptRender(t, map[string]string{
+		"requirements.txt": "gunicorn\n",
+		"Dockerfile":       "FROM python:3.12-slim\nEXPOSE 8000\nCMD [\"python\", \"app.py\"]\n",
+		"compose.yaml": `services:
+  web:
+    build: .
+    ports: ["8000:8000"]
+    command: gunicorn --workers 4 app:app
+`,
+	})
+	prod := got["deploy/kcl/prod/main.k"]
+	if !strings.Contains(prod, `"--workers", "1"`) && !strings.Contains(prod, "--workers 1") {
+		t.Errorf("compose's --workers 4 not rewritten on claimable prod:\n%s", prod)
+	}
+	if !strings.Contains(got["deploy/kcl/workloads.k"], "4") {
+		t.Errorf("workloads.k lost compose's own command:\n%s", got["deploy/kcl/workloads.k"])
+	}
+}
+
+func TestOneWorker(t *testing.T) {
+	for in, want := range map[string]string{
+		"gunicorn --workers 4 app:app": "gunicorn --workers 1 app:app",
+		"gunicorn --workers=8 app:app": "gunicorn --workers=1 app:app",
+		"gunicorn -w 3 app:app":        "gunicorn -w 1 app:app",
+		"gunicorn -w4 app:app":         "gunicorn -w1 app:app",
+		"sh|-c|gunicorn -w 4 app:app":  "sh|-c|gunicorn -w 1 app:app",
+		"uvicorn app:app --workers 1":  "uvicorn app:app --workers 1",
+		"node server.js --www-dir 4":   "node server.js --www-dir 4",
+	} {
+		sep := " "
+		if strings.Contains(in, "|") {
+			sep = "|"
+		}
+		got, _ := oneWorker(strings.Split(in, sep))
+		if strings.Join(got, sep) != want {
+			t.Errorf("oneWorker(%q) = %q, want %q", in, strings.Join(got, sep), want)
+		}
+	}
+}

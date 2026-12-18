@@ -715,19 +715,25 @@ var multiWorkerServer = regexp.MustCompile(`(?i)\b(gunicorn|uvicorn|hypercorn|fa
 var workersFlag = regexp.MustCompile(`(?:^|\s)(?:--workers[= ]|-w ?)\d+`)
 
 // hostedRuntimeFacts fits w to the pod the hosted platform runs: uid 65532,
-// a read-only root filesystem, no capabilities, and (unclaimed) 256 MiB.
-// Each adjustment is the image's own fact carried over, never a guess about
-// the app (owner decision 2026-12-17, research/claimable-deploy-failures.md):
+// a read-only root filesystem, no capabilities, and (unclaimed) a small
+// memory limit. Each adjustment is the image's own fact carried over, never a
+// guess about the app (owner decision 2026-12-17,
+// research/claimable-deploy-failures.md):
 //
 //   - every Dockerfile VOLUME becomes a size-limited emptyDir on the hosted
 //     envs (generator.AppWorkload.Volumes): the path the image says it
 //     writes to stays writable under the read-only root;
-//   - a port below 1024 moves to 8080 through the final stage's ENV that
-//     holds it (GOTIFY_SERVER_PORT=80): a non-root process cannot bind it.
-//     With no such ENV the port stays, with a check note;
+//   - a port below 1024 moves to 8080 through the env var that holds it
+//     (GOTIFY_SERVER_PORT=80), read from the EFFECTIVE env (the Dockerfile's
+//     ENV under compose's environment), so the value the process binds and
+//     the port the service declares agree. With no such variable the port
+//     stays, with a check note;
 //   - an app server that runs several workers (gunicorn, uvicorn, puma) is
 //     held to one on the claimable plan: WEB_CONCURRENCY and
-//     GUNICORN_WORKERS, and a --workers N in the image's CMD.
+//     GUNICORN_WORKERS, and a worker count in the EFFECTIVE command (compose's
+//     command, else the image's CMD) is rewritten to 1.
+//
+// It runs after w.Env holds compose's environment and w.Command its command.
 func (d *appDetection) hostedRuntimeFacts(w *generator.AppWorkload, facts dockerfileFacts, src appSource) {
 	for _, v := range facts.volumes {
 		if v != "/" && v != "/tmp" && !slices.Contains(w.Volumes, v) {
@@ -739,8 +745,15 @@ func (d *appDetection) hostedRuntimeFacts(w *generator.AppWorkload, facts docker
 			w.Name, strings.Join(w.Volumes, ", ")))
 	}
 	if w.Kind == "service" && w.Port > 0 && w.Port < 1024 {
-		var names []string
+		effective := map[string]string{}
 		for k, v := range facts.env {
+			effective[k] = v
+		}
+		for k, v := range w.Env {
+			effective[k] = v
+		}
+		var names []string
+		for k, v := range effective {
 			if portEnvName.MatchString(k) && v == strconv.Itoa(w.Port) {
 				names = append(names, k)
 			}
@@ -767,29 +780,42 @@ func (d *appDetection) hostedRuntimeFacts(w *generator.AppWorkload, facts docker
 	if w.Kind != "service" {
 		return
 	}
-	cmd := strings.Join(facts.cmd, " ")
-	if !multiWorkerServer.MatchString(cmd) && !multiWorkerServer.MatchString(src.text) {
+	cmd := facts.cmd
+	if len(w.Command) > 0 {
+		cmd = w.Command
+	}
+	joined := strings.Join(cmd, " ")
+	if !multiWorkerServer.MatchString(joined) && !multiWorkerServer.MatchString(src.text) {
 		return
 	}
 	w.ClaimableEnv = map[string]string{"WEB_CONCURRENCY": "1", "GUNICORN_WORKERS": "1"}
-	if len(w.Command) == 0 && workersFlag.MatchString(cmd) && len(facts.cmd) > 0 {
-		args := slices.Clone(facts.cmd)
-		for i, a := range args {
-			switch {
-			case (a == "--workers" || a == "-w") && i+1 < len(args):
-				if _, err := strconv.Atoi(args[i+1]); err == nil {
-					args[i+1] = "1"
-				}
-			case strings.HasPrefix(a, "--workers="):
-				args[i] = "--workers=1"
-			case strings.Contains(a, " "):
-				args[i] = workersFlag.ReplaceAllStringFunc(a, func(m string) string {
-					return strings.TrimRight(m, "0123456789") + "1"
-				})
-			}
-		}
+	if args, changed := oneWorker(cmd); changed {
 		w.ClaimableArgs = args
 	}
+}
+
+// oneWorker rewrites every worker count in a command to 1: `--workers 4`,
+// `--workers=4`, `-w 4`, `-w4`, and the same inside a `sh -c` string. It
+// reports whether anything changed.
+func oneWorker(cmd []string) ([]string, bool) {
+	args := slices.Clone(cmd)
+	changed := false
+	for i, a := range args {
+		switch {
+		case (a == "--workers" || a == "-w") && i+1 < len(args):
+			if n, err := strconv.Atoi(args[i+1]); err == nil && n != 1 {
+				args[i+1], changed = "1", true
+			}
+		case workersFlag.MatchString(a):
+			r := workersFlag.ReplaceAllStringFunc(a, func(m string) string {
+				return strings.TrimRight(m, "0123456789") + "1"
+			})
+			if r != a {
+				args[i], changed = r, true
+			}
+		}
+	}
+	return args, changed
 }
 
 // dockerKV reads `K=V K2="V 2"` or the legacy `K V`.
@@ -1305,7 +1331,6 @@ func (d *appDetection) composeWorkload(root string, s composeService, pg *compos
 			d.assumed = append(d.assumed, fmt.Sprintf("%s listens on %d (%s): nothing declared a port", name, w.Port, strings.TrimPrefix(w.PortSource, "check: ")))
 		}
 	}
-	d.hostedRuntimeFacts(&w, facts, src)
 	w.Expose = w.Kind == "service"
 	for _, k := range s.envOrder {
 		v := s.environment[k]
@@ -1329,6 +1354,9 @@ func (d *appDetection) composeWorkload(root string, s composeService, pg *compos
 			w.Env[k] = v
 		}
 	}
+	// After compose's env: it is what the container runs with, so the port
+	// remap reads and rewrites the value compose sets (hostedRuntimeFacts).
+	d.hostedRuntimeFacts(&w, facts, src)
 	if pg != nil {
 		for _, dep := range s.dependsOn {
 			if dep == pg.name {

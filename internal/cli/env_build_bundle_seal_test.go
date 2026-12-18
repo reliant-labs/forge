@@ -122,7 +122,7 @@ func fullyDeclaredShape() release.Shape {
 			{Name: "media", RuntimeKind: release.BucketRuntimeS3, Bucket: "acme-prod-media", Endpoint: "https://acct.r2.cloudflarestorage.com"},
 			{Name: "uploads", RuntimeKind: release.BucketRuntimeHosted, PublicRead: true},
 		},
-		Slos:             []release.ShapeSlo{{Workload: "api", Name: "availability", Service: "api", Kind: release.SloKindAvailability, Target: 0.999, WindowDays: 28, MinRequests: 100}},
+		Slos:            []release.ShapeSlo{{Workload: "api", Name: "availability", Service: "api", Kind: release.SloKindAvailability, Target: 0.999, WindowDays: 28, MinRequests: 100}},
 		Preview:         &release.ShapePreview{Of: "preview", ExpiresAt: "2026-11-15T12:00:00Z", Source: "pr-12"},
 		HostedFrontends: []release.ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
 		AdminActions: &release.ShapeAdminActions{

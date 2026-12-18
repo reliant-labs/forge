@@ -956,14 +956,12 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
-<<<<<<< HEAD
     # Service level objectives for the rpcs this workload serves (see
     # forge.Slo): each generates burn-rate alerts, and a control plane
     # computes its error budget. An env patches one by name with
     # forge.patch_slos (a target, or enabled = False). Authoring-only: it
     # renders into output.slos, never into the spec.
     slos: [Slo] = []
-=======
     # Which platform events about this workload (its alerts, issues,
     # crash loops ...) may reach Reliant automations; it only narrows (see
     # forge.AgentEvents). Authoring-only: it renders into the env's
@@ -974,7 +972,6 @@ schema Workload:
     # WorkloadSkew). Service kind only. Authoring-only: it renders as the
     # workload's `skew`, never into the spec.
     skew?: WorkloadSkew
->>>>>>> refs/remotes/origin/main
 
     # --- v1alpha1.WorkloadSpec ---
     kind: str = "service"

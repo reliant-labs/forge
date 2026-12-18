@@ -8494,16 +8494,11 @@ schema DeliveryPolicy:
     once it advertises `enforces-image-signing`; `freeze`, the health gate's
     `min_soak` / `require` and the approvals rules once it advertises
     `enforces-deploy-freeze`, `enforces-promotion-soak` and
-<<<<<<< HEAD
     `enforces-approvals`; `error_budget` once it advertises
     `enforces-error-budget`; every other control is recorded and blocks
-    nothing yet. Load `deploy/delivery-policy`.
-=======
-    `enforces-approvals`; every other control is recorded and blocks
     nothing yet. For an env with no control plane forge judges
     `required_gates`, `approval_hook`, `freeze` and the health gate's
     `min_soak` / `require` itself. Load `deploy/delivery-policy`.
->>>>>>> refs/remotes/origin/main
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -8539,15 +8534,12 @@ schema DeliveryPolicy:
     license_gate?: LicensePolicy
     # When promotions into this env are refused. UNSET = never. See Freeze.
     freeze?: Freeze
-<<<<<<< HEAD
     # What a spent error budget of the env's SLOs blocks. UNSET = nothing.
     # See ErrorBudget.
     error_budget?: ErrorBudget
-=======
     # What counts as a failed change in this env's DORA figures (kcl/dora.k).
     # Blocks nothing. UNSET = a rollback within 24h. See DoraPolicy.
     dora?: DoraPolicy
->>>>>>> refs/remotes/origin/main
 
     check:
         not freeze or freeze.override != "approval" or _delivery_quorum_beyond_requester(approvals), \
@@ -10418,7 +10410,6 @@ schema Alerts:
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
 
-<<<<<<< HEAD
 # ---------------------------------------------------------------------------
 # Service level objectives: forge.Slo on Workload.slos. The burn-rate alerts
 # each one generates are ordinary alert rules (internal/obsdash
@@ -10617,7 +10608,7 @@ patch_slos = lambda slos: [Slo], patches: {str:} -> [Slo] {
     assert not _unknown, "forge.patch_slos: ${_unknown} name no SLO of this workload (it declares ${_names})"
     [s | patches[s.name] if s.name in patches else s for s in slos]
 }
-=======
+
 # A platform event type pattern: "<domain>.<event>" ("issue.new",
 # "release.health_verdict") or "<domain>.*" ("release.*").
 _AGENT_EVENT_TYPE_RE: str = r"^[a-z][a-z_]*\.([a-z][a-z_]*|\*)$"
@@ -10675,7 +10666,6 @@ schema AgentEvents:
             "AgentEvents.min_severity '${min_severity}' must be one of critical, warning, info"
         enabled or (len(events) == 0 and not min_severity), \
             "AgentEvents with enabled = False lets nothing through: drop events and min_severity, or set enabled = True"
->>>>>>> refs/remotes/origin/main
 
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
@@ -12572,13 +12562,8 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-<<<<<<< HEAD
-        not delivery_policy or control_plane or not delivery_policy.freeze or delivery_policy.freeze.mode != "enforce", \
-            "Bundle.delivery_policy.freeze is \"enforce\", but this env has no control_plane: nothing judges a deploy freeze for an env forge promotes itself yet, so the freeze would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.error_budget or delivery_policy.error_budget.mode != "enforce", \
             "Bundle.delivery_policy.error_budget is \"enforce\", but this env has no control_plane: nothing computes an error budget for an env forge promotes itself yet, so the control would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
-=======
->>>>>>> refs/remotes/origin/main
         not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
             "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \

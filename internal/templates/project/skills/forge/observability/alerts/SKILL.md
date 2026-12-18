@@ -84,13 +84,8 @@ script on a build machine) is declared as a `forge.Heartbeat` on
 
 ## SLO burn-rate alerts
 
-A `forge.Slo` on a workload (an availability or latency objective over a
-rolling window) generates its own multi-window burn-rate rules,
-`SloBurn_<workload>_<slo>_<long>` (14.4x over 1h and 6x over 6h page, 1x
-over 72h tickets), recorded beside your rules with labels `slo`,
-`slo_window` and `release_health = "exclude"`. Tune them on the SLO, never
-here; a rule of yours that takes one's name is refused:
-`observability/slo`.
+A workload's `forge.Slo` generates burn-rate rules. Configuration, names,
+labels and tuning: `observability/slo`.
 
 ## Routing
 

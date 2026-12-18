@@ -513,6 +513,11 @@ func (p ShapeDeliveryPolicy) validateDeliveryControls() error {
 			return errors.New("freeze override \"approval\" needs approvals that enforce a quorum beyond the requester: otherwise it asks nobody but the person overriding")
 		}
 	}
+	if b := p.ErrorBudget; b != nil {
+		if err := b.validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -534,11 +539,6 @@ func (a ShapeApprovals) validateRules() error {
 	if a.Expires != "" {
 		if err := boundedDuration(a.Expires, MaxApprovalExpiry); err != nil {
 			return fmt.Errorf("approvals expires %v", err)
-		}
-	}
-	if b := p.ErrorBudget; b != nil {
-		if err := b.validate(); err != nil {
-			return err
 		}
 	}
 	return nil

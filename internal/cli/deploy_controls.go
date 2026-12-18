@@ -151,7 +151,9 @@ func selectFreezesToLift(env string, all []release.DeployFreeze, req freezeLiftR
 // starts when the first succeeded apply of one of them finished (a promotion
 // with no apply record — written by a forge that recorded none — stands in
 // with its promoted_at; one whose applies all failed shipped nothing) and
-// ends at the next promotion of another release. A release-health FAIL gate
+// ends when another release successfully applies (or its legacy promotion
+// has no apply records). Failed and unfinished replacements do not interrupt
+// a running stint. A release-health FAIL gate
 // recorded on any of its promotions marks it Failed.
 func (s machineBindingStore) ReleaseStints(env, version string) ([]release.Stint, error) {
 	history, err := s.store.Promotions(env)
@@ -162,6 +164,12 @@ func (s machineBindingStore) ReleaseStints(env, version string) ([]release.Stint
 	if err != nil {
 		return nil, err
 	}
+	// A binding that never shipped cannot replace the running release or
+	// split two promotions of it into separate stints.
+	history = slices.DeleteFunc(history, func(p release.Promotion) bool {
+		_, live := promotionLiveAt(p, applies)
+		return p.Release != version && !live
+	})
 	var out []release.Stint
 	for i := 0; i < len(history); i++ {
 		if history[i].Release != version {
@@ -188,7 +196,7 @@ func (s machineBindingStore) ReleaseStints(env, version string) ([]release.Stint
 			}
 		}
 		if j+1 < len(history) {
-			st.End = history[j+1].PromotedAt
+			st.End, _ = promotionLiveAt(history[j+1], applies)
 		}
 		if shipped || st.Failed {
 			out = append(out, st)
@@ -359,8 +367,11 @@ func judgeFreeze(ctx context.Context, out io.Writer, pol *release.ShapeDeliveryP
 	if ev != nil {
 		// A redeploy of what the env runs is a no-op, never frozen: CI
 		// retries and a re-apply must not fail inside a window.
-		if cur, bound, err := ev.Current(ctx, in.Env); err == nil && bound && cur.Release == in.Version {
-			return nil, nil
+		if cur, bound, err := ev.Current(ctx, in.Env); err == nil && bound {
+			existing, _ := release.Decide([]release.Promotion{cur}, release.Promotion{Release: in.Version, Targets: release.NormalizeTargets(in.Targets)})
+			if existing != nil {
+				return nil, nil
+			}
 		}
 	}
 	clears := release.FreezeClearsAt(declared, adhoc, now)
@@ -404,6 +415,55 @@ func judgeFreeze(ctx context.Context, out io.Writer, pol *release.ShapeDeliveryP
 	gate.Details["outcome"], gate.Details["override_reason"], gate.Details["overridden_by"] = "overridden", reason, in.Promoter
 	fmt.Fprintf(out, "[deploy] %s is frozen by %s; overridden (recorded on the promotion): %s\n", in.Env, what, reason)
 	return &gate, nil
+}
+
+// lockedFreezeEvidence uses the append's locked history and freezes. Stints
+// are read before taking that lock, avoiding a recursive ledger lock.
+type lockedFreezeEvidence struct {
+	deliveryControlEvidence
+	history []release.Promotion
+	freezes []release.DeployFreeze
+	stints  []release.Stint
+}
+
+func (e lockedFreezeEvidence) Current(context.Context, string) (release.Promotion, bool, error) {
+	if len(e.history) == 0 {
+		return release.Promotion{}, false, nil
+	}
+	return e.history[len(e.history)-1], true, nil
+}
+
+func (e lockedFreezeEvidence) DeployFreezes(context.Context, string, bool) ([]release.DeployFreeze, error) {
+	return e.freezes, nil
+}
+
+func (e lockedFreezeEvidence) ReleaseStints(string, string) ([]release.Stint, error) {
+	return e.stints, nil
+}
+
+// promotionFreezeCheck rechecks the clock and ad-hoc freezes at the write,
+// replacing (not appending to) the earlier freeze verdict.
+func promotionFreezeCheck(ctx context.Context, out io.Writer, pol *release.ShapeDeliveryPolicy, ev deliveryControlEvidence, in promotionCheckInput, now func() time.Time) (func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error, error) {
+	var stints []release.Stint
+	if ev != nil {
+		var err error
+		stints, err = ev.ReleaseStints(in.Env, in.Version)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return func(history []release.Promotion, freezes []release.DeployFreeze, p *release.Promotion) error {
+		evidence := lockedFreezeEvidence{history: history, freezes: freezes, stints: stints}
+		gate, err := judgeFreeze(ctx, out, pol, evidence, in, now())
+		if err != nil {
+			return err
+		}
+		p.Gates = slices.DeleteFunc(p.Gates, func(g release.Gate) bool { return g.Name == release.DeployFreezeGateName })
+		if gate != nil {
+			p.Gates = append(p.Gates, *gate)
+		}
+		return nil
+	}, nil
 }
 
 // describeFreezes names the freezes in force: each window, each ad-hoc

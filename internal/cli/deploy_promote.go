@@ -105,6 +105,7 @@ type promoteOptions struct {
 	// policyGates are the verdicts the env's promotion checks recorded
 	// (promote_policy_checks.go), frozen onto the promotion beside Gates.
 	policyGates []release.Gate
+	freezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
 	From        promoteFromOptions
 	// resolvedFrom is From already resolved by the caller (resolveDeployFrom),
 	// so the source is read once; nil means runPromote resolves it.
@@ -263,6 +264,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	checkIn := promotionCheckInput{
 		Env: env, Version: version, FromEnv: source.FromEnv, Note: opts.Note, Gates: gates, Dir: projectDir,
 		Promoter: promoterName(promoteActor(opts.Actor)),
+		Targets:  opts.Targets,
 		Ask:      !opts.DryRun && (opts.Confirm == nil || !opts.Confirm.PlanOnly),
 
 		OverrideVulnGate:   opts.OverrideVulnGate,
@@ -283,6 +285,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	}
 	gates = append(gates, policy.Gates...)
 	opts.policyGates = policy.Gates
+	opts.freezeCheck = policy.FreezeCheck
 	if handled, err := dispatchSnapshotPromotion(ctx, env, version, ledger, opts); handled || err != nil {
 		return err
 	}
@@ -321,6 +324,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.Evals = policy.Evals
 	guard := guardFor(plan, opts.ExpectCurrent, opts.Supersede)
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
+	guard.FreezeCheck = policy.FreezeCheck
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
 	if guard.ExpectUnbound {
 		plan.Expected = expectUnboundLiteral

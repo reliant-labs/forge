@@ -88,9 +88,13 @@ func MarkerTokens(comment string) []string {
 func CommentMarkerProblems(site MarkerSite, column, comment string) []MarkerProblem {
 	var out []MarkerProblem
 	allowed := SiteMarkers(site)
-	identityChecked := false
+	identityChecked, piiChecked := false, false
 	for _, tok := range MarkerTokens(comment) {
 		if slices.Contains(allowed, tok) {
+			if (tok == ColumnMarkerPII || tok == ColumnMarkerPublic) && site == SiteColumn && !piiChecked {
+				piiChecked = true
+				out = append(out, piiColumnProblems(column, comment)...)
+			}
 			if tok == ColumnMarkerIdentitySubject && site == SiteColumn && !identityChecked {
 				identityChecked = true
 				if _, _, problem := identitySubject(comment); problem != "" {

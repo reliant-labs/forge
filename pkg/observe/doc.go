@@ -135,6 +135,19 @@
 // Subscribe instead of starting a second one; it is nil when the switch is
 // off.
 //
+// # Relayed spans
+//
+// A process outside the trust boundary (a daemon in a user's workspace, a
+// mobile relay) can record spans without holding a collector credential.
+// NewRelayTracerProvider gives it a provider that only continues traces an
+// upstream sampled and hands each batch, an OTLP ExportTraceServiceRequest, to
+// a RelaySink; the edge ships the bytes over a channel it already has to a
+// trusted server. That server calls TraceForwarder.Forward, which bounds the
+// payload, keeps only the traces its RelayPolicy allows, overwrites the
+// resource attributes that name the edge, and sends the spans to its own
+// collector with the configuration of Setup's trace exporter (relay.go,
+// relay_forward.go).
+//
 // # Logs
 //
 // serverkit's logger writes JSON lines to stdout. NewLogHandler adds trace_id

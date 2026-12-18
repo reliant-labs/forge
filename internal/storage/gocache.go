@@ -808,8 +808,8 @@ type GoCacheTrim struct {
 	// any lease too, down to the pressure floor.
 	Pressure bool `json:"pressure,omitempty"`
 	// HardPressure is true when the free space was under the hard line
-	// (go_cache_pressure_free_gib, or twice host_reserve_gib) and the trim
-	// reached past any live-build lease.
+	// (go_cache_pressure_free_gib, or host_reserve_gib) and the trim reached
+	// past any live-build lease.
 	HardPressure bool `json:"hard_pressure,omitempty"`
 }
 
@@ -822,15 +822,25 @@ var goCachePressureDisk func(string) (Disk, error)
 const defaultGoCacheSoftPressureFreePercent = gocache.DefaultSoftPressureFreePercent
 
 // goCachePressureLines are the two pressure lines, in bytes, on a volume of
-// capacity bytes. hard is go_cache_pressure_free_gib, or twice
-// host_reserve_gib: the disk nearly full. soft is
-// go_cache_soft_pressure_free_percent of the volume (default 35%), never
-// under hard. A capacity of zero (unknown) puts soft at hard.
+// capacity bytes. hard is go_cache_pressure_free_gib, or host_reserve_gib:
+// the disk nearly full, the free space under which a heavy build is no
+// longer admitted (CheckSpace). soft is go_cache_soft_pressure_free_percent
+// of the volume (default 35%), never under hard. A capacity of zero
+// (unknown) puts soft at hard.
+//
+// Why not twice host_reserve_gib (the default until 2026-12-18): a line above
+// the admission reserve is one a busy box lives under, not one it passes on
+// the way to full. An 878 GiB build box with a 60 GiB reserve sat 84-87% used,
+// under its 120 GiB line, for 12 hours; each pass under it removed 12-35 GiB
+// of entries the builds it was still admitting had resolved, failing them
+// ("could not load export data … no such file or directory"), and the disk
+// stayed where it was. Above the reserve the soft line trims, and never past a
+// running build.
 func (r Runner) goCachePressureLines(capacity uint64) (soft, hard uint64) {
 	if r.Policy.GoCachePressureFreeGiB > 0 {
 		hard = saturatingMul(r.Policy.GoCachePressureFreeGiB, GiB)
 	} else {
-		hard = saturatingMul(saturatingMul(2, r.Policy.HostReserveGiB), GiB)
+		hard = saturatingMul(r.Policy.HostReserveGiB, GiB)
 	}
 	pct := r.Policy.GoCacheSoftPressureFreePercent
 	if pct <= 0 || pct >= 100 {
@@ -850,7 +860,8 @@ func (r Runner) goCachePressureLines(capacity uint64) (soft, hard uint64) {
 //     minimum floor (the size rule's own limit), and NEVER past lease: the
 //     disk is filling but not full, so no running build may lose an entry.
 //   - Under the hard line it reaches past lease too, down to
-//     gocache.PressureFloor (hard is true).
+//     gocache.PressureFloor, the minimum floor (hard is true): never an entry
+//     used in the last few minutes, which every running build may be reading.
 //
 // ok is false when there is no pressure: the volume cannot be read, is above
 // both lines, or the cache is under its low-water mark (then something else
@@ -914,7 +925,7 @@ func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards
 		cutoff = floorCut
 	}
 	if hard {
-		why = fmt.Sprintf("; DISK PRESSURE (hard line): %.1f GiB free under the %.1f GiB hard line (go_cache_pressure_free_gib, or twice host_reserve_gib), so entries used since %s are taken too, past any running Go build (pressure floor %s, ~%.1f GiB)",
+		why = fmt.Sprintf("; DISK PRESSURE (hard line): %.1f GiB free under the %.1f GiB hard line (go_cache_pressure_free_gib, or host_reserve_gib), so entries used since %s are taken too, past any running Go build (pressure floor %s, ~%.1f GiB)",
 			float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), floor, float64(need)/float64(GiB))
 		return cutoff, why, true, true
 	}

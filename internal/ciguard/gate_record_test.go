@@ -180,6 +180,8 @@ func TestGateRecordsTheLintStagesLanesInOneRun(t *testing.T) {
 // --format none lane; the shards record themselves, so they are never wrapped
 // twice. Either way each lane fails as its go test does.
 func TestGateRecordsTheTestStagesUnrecordedLanes(t *testing.T) {
+	// The outer gate disables vet; its setting must not change fixture arguments.
+	t.Setenv("GO_TEST_VET", "-vet=off")
 	for _, tc := range []struct {
 		name, quarantined string
 		env               []string

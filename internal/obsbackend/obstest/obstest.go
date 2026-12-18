@@ -29,8 +29,9 @@ var exporterSchema string
 // TraceID is the seeded trace that fails in the database.
 const TraceID = "0af7651916cd43dd8448eb211c80319c"
 
-// clickHouseImage is the server the local ClickStack embeds, alpine build.
-const clickHouseImage = "clickhouse/clickhouse-server:26.8.24-alpine"
+// clickHouseImage is the 26.8 LTS server line the local ClickStack embeds,
+// alpine build.
+const clickHouseImage = "clickhouse/clickhouse-server:26.8.68.13-alpine"
 
 // Writer writes setup statements. The DockerRunner under test is always
 // readonly=2 (that is the point), so seeding goes around it.

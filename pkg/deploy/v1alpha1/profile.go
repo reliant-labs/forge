@@ -229,11 +229,27 @@ var FieldProfiles = map[string]Profile{
 	"sidecars.probes.failureThreshold":    ProfileRestricted,
 
 	// Pod-level escape hatches (pod_types.go).
-	"volumes":        ProfileFull,
-	"serviceAccount": ProfileFull,
-	"nodeSelector":   ProfileFull,
-	"tolerations":    ProfileFull,
-	"podAnnotations": ProfileFull,
+	//
+	// volumes: an emptyDir is the author's OWN pod-lifetime scratch space and
+	// reads nothing it did not write, so a hosted user may mount one
+	// (restrictedVolumeErrors requires its size limit). It is how an app that
+	// writes beside its code (a Dockerfile VOLUME, SQLite next to the binary)
+	// runs under forge's read-only root filesystem. Every other source reads
+	// a namespace object, and stays Full (owner decision 2026-12-17).
+	"volumes":                                ProfileRestricted,
+	"volumes.name":                           ProfileRestricted,
+	"volumes.mountPath":                      ProfileRestricted,
+	"volumes.readOnly":                       ProfileRestricted,
+	"volumes.source":                         ProfileRestricted,
+	"volumes.source.emptyDir":                ProfileRestricted,
+	"volumes.source.emptyDir.sizeLimitBytes": ProfileRestricted,
+	"volumes.source.secret":                  ProfileFull,
+	"volumes.source.configMap":               ProfileFull,
+	"volumes.source.pvc":                     ProfileFull,
+	"serviceAccount":                         ProfileFull,
+	"nodeSelector":                           ProfileFull,
+	"tolerations":                            ProfileFull,
+	"podAnnotations":                         ProfileFull,
 	// Pod priority ranks this pod against every other pod on the node,
 	// including other hosted users' pods.
 	"priorityClassName": ProfileFull,
@@ -284,7 +300,9 @@ var fullOnlyReasons = map[string]string{
 	"version":                       "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"leaderElection":                "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"serviceAccountAnnotations":     "hosted workloads run under a platform-owned ServiceAccount; cloud workload identity is bound by the platform, never by the workload's author",
-	"volumes":                       "a Secret, ConfigMap or PVC volume reads namespace objects you did not write; use storageGiB for a persistent disk, and env for configuration",
+	"volumes.source.secret":         "a Secret volume reads a namespace object you did not write; use managedSecret in env for a credential",
+	"volumes.source.configMap":      "a ConfigMap volume reads a namespace object you did not write; use env for configuration",
+	"volumes.source.pvc":            "a PVC volume reads a namespace object you did not write; use storageGiB for a persistent disk, or an emptyDir for scratch space",
 	"serviceAccount":                "hosted workloads run under a platform-owned ServiceAccount; naming another one would borrow its identity",
 	"nodeSelector":                  "hosted placement (the isolation pool) is decided by the platform, never by the workload's author",
 	"tolerations":                   "hosted placement (the isolation pool) is decided by the platform, never by the workload's author; a toleration would let a pod onto nodes reserved for something else",

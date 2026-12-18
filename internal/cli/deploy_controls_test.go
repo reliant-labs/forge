@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -52,6 +53,106 @@ func promoted(t *testing.T, store *ledgerfile.Store, env, id, version string, pr
 	}
 	if err := store.FinishApply(env, release.ApplyOutcome{ApplyID: a.ID, Status: status, FinishedAt: promotedAt.Add(applied)}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeliveryControls_ScopedNoOp(t *testing.T) {
+	ev, store := controlsLedger(t)
+	if err := store.ImportPromotion(release.Promotion{ID: "scoped", Env: "prod", Release: "v2", Kind: release.KindPromote, Targets: []string{"api"}, PromotedAt: at("2026-03-06T10:00:00Z")}); err != nil {
+		t.Fatal(err)
+	}
+	pol := freezePolicy(func(f *release.ShapeFreeze) { f.AllowRollback = false; f.Override = release.FreezeOverrideNone })
+	for _, targets := range [][]string{nil, {"worker"}, {"api", "worker"}, {"api"}} {
+		_, err := judgeDeliveryControls(context.Background(), io.Discard, pol, ev, promotionCheckInput{Env: "prod", Version: "v2", Targets: targets}, at("2026-03-07T12:00:00Z"))
+		wantNoOp := len(targets) == 1 && targets[0] == "api"
+		if wantNoOp {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			var refused *promoteRefusedError
+			if !errors.As(err, &refused) || refused.Reason != reasonDeployFrozen {
+				t.Fatalf("targets %v: %v", targets, err)
+			}
+		}
+	}
+}
+
+func TestDeliveryControls_FreezeAtWrite(t *testing.T) {
+	for _, adhoc := range []bool{false, true} {
+		t.Run(fmt.Sprint("adhoc=", adhoc), func(t *testing.T) {
+			ev, store := controlsLedger(t)
+			ctx := context.Background()
+			now := at("2026-03-06T19:59:00Z") // Friday, before the weekly window
+			pol := freezePolicy(func(f *release.ShapeFreeze) { f.AllowRollback = false })
+			if adhoc {
+				pol.Freeze.Windows = nil
+			}
+			in := promotionCheckInput{Env: "prod", Version: "v2", getenv: noEnv}
+			if _, err := judgeDeliveryControls(ctx, io.Discard, pol, ev, in, now); err != nil {
+				t.Fatal(err)
+			}
+			check, err := promotionFreezeCheck(ctx, io.Discard, pol, ev, in, func() time.Time { return now })
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Confirmation and pre-record work finish after the freeze starts.
+			now = now.Add(2 * time.Minute)
+			if adhoc {
+				if _, err := ev.SetDeployFreeze(ctx, release.DeployFreeze{Env: "prod", StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), Reason: "incident"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := release.Promotion{Env: "prod", Release: "v2", Kind: release.KindPromote}
+			_, err = ev.Append(ctx, p, appendGuard{FreezeCheck: check})
+			var refused *promoteRefusedError
+			if !errors.As(err, &refused) || refused.Reason != reasonDeployFrozen {
+				t.Fatalf("write: %v", err)
+			}
+			if history, err := store.Promotions("prod"); err != nil || len(history) != 0 {
+				t.Fatalf("history %v: %v", history, err)
+			}
+			// A person's override records the final, not preflight, verdict.
+			in.OverrideFreeze = "hotfix"
+			check, err = promotionFreezeCheck(ctx, io.Discard, pol, ev, in, func() time.Time { return now })
+			if err != nil {
+				t.Fatal(err)
+			}
+			written, err := ev.Append(ctx, p, appendGuard{FreezeCheck: check})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(written.Gates) != 1 || written.Gates[0].Details["outcome"] != "overridden" {
+				t.Fatalf("gates: %+v", written.Gates)
+			}
+		})
+	}
+}
+
+func TestReleaseStints_ReplacementMustShip(t *testing.T) {
+	ev, store := controlsLedger(t)
+	t0 := at("2026-03-02T10:00:00Z")
+	promoted(t, store, "staging", "p1", "v1", t0, 0, false)
+	promoted(t, store, "staging", "p2", "v2", t0.Add(20*time.Minute), time.Minute, true)
+	promoted(t, store, "staging", "p3", "v3", t0.Add(30*time.Minute), -1, false)
+	// Unlike a legacy binding, an unfinished apply is not running.
+	if _, err := store.BeginApply(release.Apply{ID: "pending", Env: "staging", BundleID: "b3", PromotionID: "p3", CreatedAt: t0.Add(30 * time.Minute), DeadlineAt: t0.Add(3 * time.Hour)}, true); err != nil {
+		t.Fatal(err)
+	}
+	stints, err := ev.ReleaseStints("staging", "v1")
+	if err != nil || len(stints) != 1 || !stints[0].End.IsZero() {
+		t.Fatalf("stints %+v: %v", stints, err)
+	}
+	g := release.ShapeHealthGate{MinSoak: "1h"}
+	if v := g.JudgeSoak("staging", stints, t0.Add(80*time.Minute)); v.Outcome != release.SoakMet {
+		t.Fatalf("soak: %+v", v)
+	}
+	// Reapplying v1 after failed replacements keeps the original start.
+	promoted(t, store, "staging", "p4", "v1", t0.Add(90*time.Minute), time.Minute, false)
+	promoted(t, store, "staging", "p5", "v4", t0.Add(100*time.Minute), 5*time.Minute, false)
+	stints, err = ev.ReleaseStints("staging", "v1")
+	if err != nil || len(stints) != 1 || !stints[0].Start.Equal(t0) || !stints[0].End.Equal(t0.Add(105*time.Minute)) {
+		t.Fatalf("stints %+v: %v", stints, err)
 	}
 }
 

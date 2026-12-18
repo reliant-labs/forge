@@ -48,6 +48,8 @@ type promotionCheckInput struct {
 	Project, Env, Version, FromEnv, Commit, Promoter, Note string
 	// Gates are the gates the promotion carries (--gate).
 	Gates []release.Gate
+	// Targets is the requested component scope; nil moves the whole env.
+	Targets []string
 	// Ask is false for a run that writes nothing (--plan, --plan-only): the
 	// hook is not asked, because asking can open an approval request.
 	Ask bool
@@ -164,8 +166,9 @@ func lastLine(s, fallback string) string {
 // approval: the gates they record, the plan's eval section, and the judgement
 // still waiting for the deploy's own gates.
 type promotionPolicy struct {
-	Gates []release.Gate
-	Evals []promotePlanEval
+	FreezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
+	Gates       []release.Gate
+	Evals       []promotePlanEval
 	// Pending is required_gates and the approval hook, deferred until the
 	// gates the deploy records itself (promotionCheckInput.DeployGates)
 	// exist; nil when nothing waits.
@@ -220,6 +223,10 @@ func judgeRenderedPromotionPolicy(ctx context.Context, out io.Writer, projectDir
 	if err != nil {
 		return promotionPolicy{}, err
 	}
+	finalFreeze, err := promotionFreezeCheck(ctx, out, entities.DeliveryPolicy, ev, in, time.Now)
+	if err != nil {
+		return promotionPolicy{}, err
+	}
 	// The image signatures next, then the vulnerability checks: a release
 	// they refuse is refused before the approval hook asks anyone about it,
 	// and the hook sees their verdicts among the gates it is sent.
@@ -250,13 +257,13 @@ func judgeRenderedPromotionPolicy(ctx context.Context, out io.Writer, projectDir
 	}
 	if len(in.DeployGates) > 0 {
 		pending, err := deferPromotionPolicy(ctx, entities.DeliveryPolicy, withEvidence)
-		return promotionPolicy{Gates: evidence, Evals: evals, Pending: pending}, err
+		return promotionPolicy{Gates: evidence, Evals: evals, Pending: pending, FreezeCheck: finalFreeze}, err
 	}
 	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withEvidence, askApprovalHook)
 	if err != nil {
 		return promotionPolicy{}, err
 	}
-	return promotionPolicy{Gates: append(evidence, gates...), Evals: evals}, nil
+	return promotionPolicy{Gates: append(evidence, gates...), Evals: evals, FreezeCheck: finalFreeze}, nil
 }
 
 // pendingPolicyJudgement is the env's required_gates and approval hook,

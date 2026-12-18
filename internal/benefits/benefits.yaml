@@ -876,6 +876,7 @@ benefits:
       - path: kcl/tiers/tiers_gen.k
       - command: db backups
       - command: db restore
+      - skill: db/backups
 
   - id: schema-behavior-from-columns
     category: data
@@ -1116,6 +1117,9 @@ benefits:
       - path: internal/templates/ci/github/ci.yml.tmpl
       - skill: testing
       - skill: ci
+      - skill: testing/code-coverage
+      - skill: testing/flakes
+      - skill: ci/test-report
 
   - id: slow-test-enforcement
     category: test
@@ -3394,6 +3398,7 @@ benefits:
       - path: pkg/middleware/webhook.go
       - path: pkg/middleware/redact.go
       - path: pkg/middleware/audit.go
+      - skill: api/rate-limit
 
   - id: ssrf-guard
     category: security
@@ -6010,19 +6015,26 @@ limits:
       - skill: observability/profiles
       - path: pkg/observe/PROFILES.md
   - id: no-deployment-protection
-    title: No sign-in gate on deployments
+    title: Deployment protection is not enforced yet
     claim: >-
-      Hosted URLs, previews included, are public; there is no team sign-in or
-      password in front of a whole deployment. Managed identity signs in your
-      app's own users, and each RPC requires a signed-in caller unless its
-      proto opts out, but a static site or page is served to anyone.
+      Hosted URLs, previews included, are served public today. A binding can
+      declare a team sign-in, bypass-token or password gate
+      (`forge.Protection`, and previews get one by default), and the release
+      records it, but no control plane enforces it until it advertises
+      `enforces-protection`; Reliant Cloud's live sign-in gate guards workspace
+      ports, not deployments. Managed identity signs in your app's own users,
+      and each RPC requires a signed-in caller unless its proto opts out, but a
+      static site or page is served to anyone.
     instead: >-
-      put the pages behind your app's own sign-in (the frontend route guard and
-      `auth_required`), or keep a private preview on a cluster you run behind
-      your own access proxy.
+      declare the gate now so it holds the day the control plane enforces it,
+      and meanwhile put the pages behind your app's own sign-in (the frontend
+      route guard and `auth_required`), or keep a private preview on a cluster
+      you run behind your own access proxy.
     evidence:
+      - skill: deploy/protection
       - skill: auth
       - skill: deploy/preview
+      - external: control-plane:internal/proxyauthz/proxyauthz.go
   - id: unclaimed-deploys-expire
     title: Unclaimed deploys are temporary
     claim: >-

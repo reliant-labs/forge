@@ -88,6 +88,8 @@ type appendGuard struct {
 	// server ignores it: forge judged and recorded the override before the
 	// write (vuln_gate_promote.go).
 	VulnGateOverrideReason string
+	// FreezeCheck rejudges time-sensitive admission under the machine ledger lock.
+	FreezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
 }
 
 // expects reports whether the guard asserts anything about the current

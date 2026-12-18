@@ -118,10 +118,13 @@ type ShapeFreezeWindow struct {
 // FreezePeriod is one occurrence of a freeze window: promotions are refused
 // from Start until (not including) End. The times are in the window's zone.
 type FreezePeriod struct {
-	Window string
-	Reason string
-	Start  time.Time
-	End    time.Time
+	Window string    `json:"window,omitempty"`
+	Reason string    `json:"reason"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+	// FreezeID names the ad-hoc freeze ([DeployFreeze]) the period is, with
+	// Window empty; empty for a declared window's occurrence.
+	FreezeID string `json:"freeze_id,omitempty"`
 }
 
 // Contains reports whether t falls inside the period.

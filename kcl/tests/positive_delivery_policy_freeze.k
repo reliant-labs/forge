@@ -2,7 +2,8 @@
 Positive test — a deploy freeze renders its windows sorted by name, each in
 the form it was declared (weekly or dated), with the defaults: enforce,
 rollbacks allowed, overridable by a person with a reason. An env with no
-control plane may declare one in audit (recorded, refusing nothing).
+control plane may declare one in audit (recorded, refusing nothing) or enforce
+(forge judges it before it writes).
 """
 
 import forge
@@ -32,6 +33,14 @@ _self_hosted_audit = forge.render(forge.Bundle {
     workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}]
 })
 
+_self_hosted_enforce = forge.render(forge.Bundle {
+    project = "demo"
+    delivery_policy = forge.DeliveryPolicy {
+        freeze = forge.Freeze {windows = [forge.FreezeWindow {name = "weekend", reason = "r", weekly_start = "Fri 15:00", weekly_end = "Mon 09:00"}]}
+    }
+    workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}]
+})
+
 _unfrozen = forge.render(forge.Bundle {
     project = "demo"
     control_plane = forge.ControlPlane {}
@@ -47,3 +56,4 @@ assert_weekly = _f.windows[1].weekly_start == "Fri 15:00" and _f.windows[1].week
 assert_reason = _f.windows[1].reason == "no weekend deploys"
 assert_self_hosted_audit = _self_hosted_audit.delivery_policy.freeze.mode == "audit" and _self_hosted_audit.delivery_policy.freeze.override == "none" and _self_hosted_audit.delivery_policy.freeze.allow_rollback == False
 assert_absent_when_undeclared = "freeze" not in _unfrozen.delivery_policy
+assert_self_hosted_enforce = _self_hosted_enforce.delivery_policy.freeze.mode == "enforce"

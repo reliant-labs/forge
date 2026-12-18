@@ -520,6 +520,7 @@ func generateSteps() []GenStep {
 		{Name: "open-procedure set (middleware package)", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepAuthProcedures, Tag: "codegen"},
 		// providers.go always references the registry, including in zero-service projects.
 		{Name: "MCP tool table (middleware package)", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasGoModule), GateReason: "features.codegen=false, or " + noGoModuleReason, Run: stepMCPTools, Tag: "codegen"},
+		{Name: "admin actions manifest (gen/forge_admin_actions/)", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepAdminActions, Tag: "codegen"},
 		{Name: "webhook routes", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasForgeYAML), GateReason: "no forge.yaml or features.codegen=false", Run: stepWebhookRoutes, Tag: "codegen"},
 		{Name: "go mod tidy (pre-composition)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepGoModTidyPreComposition, Tag: "tools", Writes: writesBothTidies},
 		{Name: "internal/app composition (hybrid DI)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepInternalAppComposition, Tag: "codegen", Writes: writesRootTidy},

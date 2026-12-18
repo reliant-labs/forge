@@ -130,6 +130,10 @@ func fullyDeclaredShape() release.Shape {
 			Actions:        []release.ShapeAdminAction{{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}}},
 			ManifestDigest: "sha256:" + rep64('e'),
 		},
+		AgentEvents: &release.ShapeAgentEvents{
+			Env:    &release.ShapeAgentEventsRule{Enabled: true, Events: []string{"release.*", "issue.new"}},
+			Alerts: map[string]release.ShapeAgentEventsRule{"HighErrorRate": {Enabled: true, MinSeverity: "critical"}},
+		},
 		Protection: []release.ShapeProtection{{
 			Target: "web", Modes: []string{release.ProtectionBypassToken, release.ProtectionOrgMembers},
 			SessionHours: 168, Source: release.ProtectionSourcePreviewDefault,

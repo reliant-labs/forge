@@ -74,6 +74,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureAccessTokenSecrets:          {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
 	BundleFeatureStatusPage:                  {"shape.status_page"},
 	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
+	BundleFeatureAgentEvents:                 {"shape.agent_events"},
 	BundleFeatureProtection:                  {"shape.protection"},
 	BundleFeatureTelemetry:                   {"shape.telemetry"},
 	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
@@ -84,7 +85,9 @@ var bundleFeatureKeys = map[string][]string{
 		"shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.requester_counts",
 		"shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback",
 	},
-	BundleFeatureAdminActions: {"shape.admin_actions"},
+	BundleFeatureAdminActions:      {"shape.admin_actions"},
+	BundleFeatureDoraPolicy:        {"shape.delivery_policy.dora"},
+	BundleFeatureWorkloadTestLanes: {"shape.workloads[].test_lanes"},
 	// A layer feature: it adds BundleServiceCatalogPath to the manifests
 	// layer and no document key.
 	BundleFeatureServiceCatalog: {},
@@ -205,7 +208,7 @@ func fullBundleDoc() BundleDoc {
 		},
 		Shape: Shape{
 			Kind: EnvSelfManaged, Objects: []ShapeObject{api},
-			Workloads: []ShapeWorkload{{Name: "api", Runtime: "cluster", Cluster: "ctx", Unit: "base"}},
+			Workloads: []ShapeWorkload{{Name: "api", Runtime: "cluster", Cluster: "ctx", Unit: "base", TestLanes: []ShapeTestLane{{Name: "unit", Required: true}}}},
 			Units:     []ShapeUnit{{Name: "base", Applier: UnitApplierHub}},
 			HostInfra: true,
 			ObservabilityPolicy: &ShapeObservabilityPolicy{Enabled: true, Retention: &ShapeRetention{ReplayDays: 7, ErrorsDays: 30, ProductEventsDays: 90},
@@ -233,6 +236,7 @@ func fullBundleDoc() BundleDoc {
 			StatusPage:               statusPage(),
 			HostedFrontends:          []ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
 			AdminActions:             &ShapeAdminActions{Enabled: true, Port: DefaultAdminPort, RatePerMinute: DefaultAdminRatePerMinute, BulkMaxRows: DefaultAdminBulkMaxRows, KeyGeneration: 1, Actions: []ShapeAdminAction{}},
+			AgentEvents:              &ShapeAgentEvents{Env: &ShapeAgentEventsRule{Enabled: true, Events: []string{"issue.*"}}},
 			Telemetry:                ShapeTelemetryOf([]telemetry.Target{hostedTarget("api")}),
 			TelemetryExports:         []ShapeTelemetryExport{{Name: "honeycomb", Kind: TelemetryExportOTLP, Signals: []string{"logs", "traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
 		},
@@ -271,7 +275,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture or the doc helper no longer exercises it", want, strays)
 		}
 	}
-	for _, want := range []string{"shape.delivery_policy.freeze", "shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback"} {
+	for _, want := range []string{"shape.delivery_policy.dora", "shape.workloads[].test_lanes", "shape.delivery_policy.freeze", "shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback"} {
 		if !strayRoots[want] {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture no longer exercises it", want, strays)
 		}
@@ -287,6 +291,9 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	}
 	if !strayRoots["shape.admin_actions"] {
 		t.Fatalf("the full document does not stray at shape.admin_actions (strays %v): the fixture no longer exercises it", strays)
+	}
+	if !strayRoots["shape.agent_events"] {
+		t.Fatalf("the full document does not stray at shape.agent_events (strays %v): the fixture no longer exercises it", strays)
 	}
 	if !strayRoots["shape.buckets"] {
 		t.Fatalf("the full document does not stray at shape.buckets (strays %v): the fixture no longer exercises it", strays)
@@ -330,16 +337,18 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.HostInfra = false
 	wantShape.Workloads = []ShapeWorkload{full.Shape.Workloads[0]}
 	wantShape.Workloads[0].Unit = ""
+	wantShape.Workloads[0].TestLanes = nil
 	wantShape.Buckets = nil
 	wantShape.Preview = nil
 	wantShape.Changes = nil
 	wantShape.StatusPage = nil
 	wantShape.HostedFrontends = nil
 	wantShape.AdminActions = nil
+	wantShape.AgentEvents = nil
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil
 	gateless := *full.Shape.DeliveryPolicy
-	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook, gateless.Freeze = nil, nil, nil, nil
+	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook, gateless.Freeze, gateless.Dora = nil, nil, nil, nil, nil
 	gateless.Approvals = gateless.Approvals.withoutRules()
 	wantShape.DeliveryPolicy = &gateless
 	wantShape.Identity = &ShapeIdentity{Name: full.Shape.Identity.Name, Runtime: full.Shape.Identity.Runtime, Login: full.Shape.Identity.Login, Roles: full.Shape.Identity.Roles}
@@ -463,6 +472,9 @@ func healthGatedPolicy() *ShapeDeliveryPolicy {
 	p.Freeze = &ShapeFreeze{Mode: DeliveryEnforce, AllowRollback: true, Override: FreezeOverrideReason, Windows: []ShapeFreezeWindow{
 		{Name: "weekend", Reason: "no weekend deploys", Timezone: "America/New_York", WeeklyStart: "Fri 15:00", WeeklyEnd: "Mon 09:00"},
 	}}
+	// DORA's definitions: never refused, stripped for a reader that does not
+	// decode them.
+	p.Dora = &ShapeDoraPolicy{CountAsFailure: []string{DoraFailureObsCheckRegressed, DoraFailureRollback}, FailureWindow: "48h", RestoreSources: []string{DoraRestoreReleaseLedger}}
 	p.Approvals = ShapeApprovals{Mode: DeliveryEnforce, Required: 2, Approvers: []string{"ana@acme.test", "bo@acme.test"}, ApproverRoles: []string{ApprovalRoleAdmin}, Expires: "72h", ExemptRollback: true}
 	return &p
 }

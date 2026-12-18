@@ -131,6 +131,9 @@ type ShapeInput struct {
 	// AdminActions is the env's admin actions (forge.AdminActions) joined
 	// with the release's manifest, or nil when the env does not enable them.
 	AdminActions *release.ShapeAdminActions
+	// AgentEvents is which platform events about the env may reach Reliant
+	// automations (forge.AgentEvents), or nil when nothing declares one.
+	AgentEvents *release.ShapeAgentEvents
 	// Protection is the access gate of each protected hosted workload and
 	// frontend, resolved by the render, or nil when every one is public.
 	Protection []release.ShapeProtection
@@ -202,6 +205,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		Evaluators:          in.Evaluators,
 		HostedFrontends:     in.HostedFrontends,
 		AdminActions:        in.AdminActions,
+		AgentEvents:         in.AgentEvents,
 		Protection:          in.Protection,
 	}.WithStoreSecrets(in.Store).Canonical()
 }

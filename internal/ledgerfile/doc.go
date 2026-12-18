@@ -26,6 +26,8 @@
 //	  releases.jsonl
 //	  promotions/<env>.jsonl
 //	  gates/<env>.jsonl     the post-promote evidence the old file ledger could not hold
+//	  floors/<env>.jsonl, floor_lifts/<env>.jsonl    rollback floors (floors.go)
+//	  freezes/<env>.jsonl, freeze_lifts/<env>.jsonl  ad-hoc deploy freezes (freezes.go)
 //	  bundles.jsonl         BundleRecord (the blob is in ./oci/)
 //	  hosted-cache/<env>.jsonl  last-known state of a HOSTED env's ledger (--offline-ledger)
 //	  hosted-queue/<env>.jsonl  promotions made offline, awaiting replay

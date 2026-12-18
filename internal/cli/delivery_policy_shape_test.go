@@ -37,6 +37,20 @@ func renderDeliveryPolicyIn(t *testing.T, policy string, controlPlane bool) *KCL
 // or the decode's refusal instead of failing the test.
 func renderDeliveryPolicyResult(t *testing.T, policy string, controlPlane bool) (*KCLEntities, error) {
 	t.Helper()
+	return renderBundleForTest(t, policy, controlPlane, `fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}`)
+}
+
+// renderKCLWorkloadsForTest renders a self-hosted env of the one workload
+// declared by workload (a KCL expression that may use _k3d).
+func renderKCLWorkloadsForTest(t *testing.T, workload string) (*KCLEntities, error) {
+	t.Helper()
+	return renderBundleForTest(t, "", false, workload)
+}
+
+// renderBundleForTest renders a bundle of the one workload, with the policy
+// and a control plane when given.
+func renderBundleForTest(t *testing.T, policy string, controlPlane bool, workload string) (*KCLEntities, error) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("-short: renders KCL; runs in task test")
 	}
@@ -58,7 +72,7 @@ _k3d = forge.ClusterTarget {cluster = "k3d-demo", namespace = "demo-dev"}
 output = forge.render(forge.Bundle {
     project = "demo"
     ` + decl + `
-    workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}]
+    workloads = [` + workload + `]
 })
 `,
 	}

@@ -4,6 +4,14 @@ go 1.27.0
 
 toolchain go1.27.5
 
+// goimports at the x/tools version forge itself requires, so go.sum covers
+// everything it imports (x/telemetry included) and `go tool goimports` or
+// `go build golang.org/x/tools/cmd/goimports` resolves from this module. The
+// PR check (control-plane scripts/pr/check.sh, fmt) builds it that way; without
+// the directive the build failed on "missing go.sum entry for
+// golang.org/x/telemetry/counter" and fell back to a proxy install.
+tool golang.org/x/tools/cmd/goimports
+
 // npm's trees hold no Go package of forge's, and an install rewrites them while
 // a package pattern walks the module: the main gate's guards lane failed
 // `go list ./...` on `open web-runtime/node_modules/fsevents: no such file or
@@ -75,6 +83,7 @@ require (
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp v0.24.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.48.0
+	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/exporters/prometheus v0.70.0
@@ -309,7 +318,6 @@ require (
 	go.opentelemetry.io/contrib/detectors/gcp v1.47.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace v0.72.0 // indirect
-	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric/x v0.70.0 // indirect
 	go.opentelemetry.io/proto/slim/otlp v1.11.1 // indirect
 	go.temporal.io/api v1.64.6 // indirect
@@ -319,6 +327,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	golang.org/x/exp v0.0.0-20261216152054-b7a3c825e62f // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/telemetry v0.0.0-20261209163622-71384a4e5764 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.5.0 // indirect
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect

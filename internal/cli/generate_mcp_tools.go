@@ -78,10 +78,22 @@ const mcpSchemaDocName = "mcp.jsonschema.json"
 // directory, and returns the merged document: every message, enum and
 // well-known type those files reach. Nothing is left in the project.
 func projectMCPSchemas(projectDir string, tools []codegen.MCPToolDef) (codegen.MCPSchemaDoc, error) {
+	services := make([]codegen.ServiceDef, 0, len(tools))
+	for _, tl := range tools {
+		services = append(services, tl.Service)
+	}
+	return projectServiceSchemas(projectDir, services)
+}
+
+// projectServiceSchemas runs protoc-gen-connect-openapi (format=jsonschema)
+// over the proto files declaring services, into a temporary directory, and
+// returns the merged document. The MCP tool table and the admin actions
+// manifest both read their request and response schemas from it.
+func projectServiceSchemas(projectDir string, services []codegen.ServiceDef) (codegen.MCPSchemaDoc, error) {
 	var doc codegen.MCPSchemaDoc
 	files := map[string]bool{}
-	for _, tl := range tools {
-		f := tl.Service.ProtoFile
+	for _, svc := range services {
+		f := svc.ProtoFile
 		if _, err := os.Stat(filepath.Join(projectDir, "proto", filepath.FromSlash(f))); err == nil {
 			f = "proto/" + f
 		}
@@ -95,7 +107,7 @@ func projectMCPSchemas(projectDir string, tools []codegen.MCPToolDef) (codegen.M
 
 	pluginDir, err := resolveOpenAPIPlugin(context.Background())
 	if err != nil {
-		return doc, fmt.Errorf("MCP tool schemas: %w", err)
+		return doc, fmt.Errorf("rpc JSON schemas: %w", err)
 	}
 	outDir, err := os.MkdirTemp("", "forge-tool-schemas-")
 	if err != nil {
@@ -125,11 +137,11 @@ func projectMCPSchemas(projectDir string, tools []codegen.MCPToolDef) (codegen.M
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return doc, fmt.Errorf("MCP tool schemas: buf generate: %w", err)
+		return doc, fmt.Errorf("rpc JSON schemas: buf generate: %w", err)
 	}
 	b, err := os.ReadFile(filepath.Join(outDir, mcpSchemaDocName))
 	if err != nil {
-		return doc, fmt.Errorf("MCP tool schemas: buf generate wrote no %s: %w", mcpSchemaDocName, err)
+		return doc, fmt.Errorf("rpc JSON schemas: buf generate wrote no %s: %w", mcpSchemaDocName, err)
 	}
 	return codegen.ParseMCPSchemaDoc(b)
 }
@@ -138,8 +150,8 @@ func projectMCPSchemas(projectDir string, tools []codegen.MCPToolDef) (codegen.M
 // files merged (`path=`) into one document under outDir.
 func mcpBufTemplate(outDir string) string {
 	return fmt.Sprintf(`version: v2
-# Synthesized by forge generate for the MCP tool schemas and removed after
-# the run; do not commit this file.
+# Synthesized by forge generate for the rpc JSON schemas (MCP tools, admin
+# actions) and removed after the run; do not commit this file.
 plugins:
   - local: %s
     out: %s

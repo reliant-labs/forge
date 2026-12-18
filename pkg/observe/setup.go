@@ -113,10 +113,7 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.H
 	if cfg.ServiceVersion != "" {
 		SetAppVersion(cfg.ServiceVersion)
 	}
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
+	installPropagator()
 
 	if cfg.Development {
 		metrics.Default().SetMode(metrics.ModeDevelopment)
@@ -226,6 +223,14 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.H
 		}
 		return errors.Join(errs...)
 	}, metricsHandler, nil
+}
+
+// installPropagator installs the W3C TraceContext+Baggage propagator globally.
+func installPropagator() {
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
 }
 
 // resourceFromConfig constructs the OpenTelemetry resource for Setup. It is

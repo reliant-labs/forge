@@ -913,7 +913,30 @@ func (b *loginBroker) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeAuthJSON(w, http.StatusOK, identity{Authenticated: false})
 		return
 	}
-	writeAuthJSON(w, http.StatusOK, b.sessionIdentity(r.Context(), token))
+	writeAuthJSON(w, http.StatusOK, b.sessionIdentity(r.Context(), token, b.sessionIDToken(r)))
+}
+
+// sessionIDToken is the ID token the request's server-side session holds, ""
+// when it holds none (a cookie that is itself a token, no session). It is read
+// as stored, never renewed: it is only mined for display claims.
+func (b *loginBroker) sessionIDToken(r *http.Request) string {
+	if b.sessions == nil {
+		return ""
+	}
+	value := ""
+	if c, err := r.Cookie(b.sessionCookie()); err == nil {
+		value = c.Value
+	} else if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		value = bearer
+	}
+	if !session.IsID(value) {
+		return ""
+	}
+	tokens, _, err := b.sessions.Open(r.Context(), value)
+	if err != nil {
+		return ""
+	}
+	return tokens.IDToken
 }
 
 // accessToken is the access token the request's session cookie stands for:
@@ -959,6 +982,12 @@ func (b *loginBroker) accessToken(r *http.Request) (string, error) {
 //
 // ── Why it is safe ─────────────────────────────────────────────────────
 //
+// The session's own ID token is read first: a sign-in stores it, and the
+// issuer puts the profile claims in it (the dev application sets
+// idTokenUserinfoAssertion), so the identity is known the moment the session
+// exists, with no request to a possibly cold issuer. Userinfo then only fills
+// what the ID token lacks.
+//
 // Userinfo is asked WITH the token, so the issuer validates it and answers
 // for the token's own holder; a forged or expired cookie gets an error and
 // keeps the decoded claims it brought, exactly what it got before. The answer
@@ -966,10 +995,13 @@ func (b *loginBroker) accessToken(r *http.Request) (string, error) {
 // forged token naming someone else's subject never reads their entry. A
 // failed lookup is remembered for identityRetry, so an unreachable issuer
 // costs one request per session per interval, not one per page load.
-func (b *loginBroker) sessionIdentity(ctx context.Context, token string) identity {
+func (b *loginBroker) sessionIdentity(ctx context.Context, token, idToken string) identity {
 	claims, ok := presentationClaimsFrom(token)
 	if !ok {
 		return identity{Authenticated: false}
+	}
+	if idClaims, ok := presentationClaimsFrom(idToken); ok && idClaims.Sub == claims.Sub {
+		claims = claims.withFallback(idClaims)
 	}
 	id := claims.identity()
 	if id.Email != "" && id.Name != "" {
@@ -1287,6 +1319,17 @@ func presentationClaimsFrom(token string) (presentationClaims, bool) {
 		return presentationClaims{}, false
 	}
 	return claims, true
+}
+
+// withFallback fills c's empty claims from other (the same subject's).
+func (c presentationClaims) withFallback(other presentationClaims) presentationClaims {
+	c.Email = firstNonEmpty(c.Email, other.Email)
+	c.Name = firstNonEmpty(c.Name, other.Name)
+	c.GivenName = firstNonEmpty(c.GivenName, other.GivenName)
+	c.FamilyName = firstNonEmpty(c.FamilyName, other.FamilyName)
+	c.PreferredUsername = firstNonEmpty(c.PreferredUsername, other.PreferredUsername)
+	c.Picture = firstNonEmpty(c.Picture, other.Picture)
+	return c
 }
 
 func (c presentationClaims) identity() identity {

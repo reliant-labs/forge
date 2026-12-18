@@ -42,6 +42,16 @@ func lifecycleTestData(site lifecycleTestSite, fix *crudTestFixtures) CRUDTestTe
 	data.ConnectV2 = connectV2For(site.svc, site.projectDir)
 	// The same gate the test harness uses to declare NewMigratedTestDB.
 	data.HasMigrationsFS = ProjectHasSQLMigrations(site.projectDir)
+	// The create-request factory each lifecycle test calls, named the way
+	// GenerateEntityFactories names it: from what the package declares by
+	// hand, so the caller and the factory agree.
+	taken := handWrittenDecls(site.targetDir, site.pkg)
+	for i := range data.Entities {
+		e := &data.Entities[i]
+		if e.HasCreate {
+			e.CreateFactoryName = resolveRequestFactoryName("New"+e.CreateMethod.InputType, taken)
+		}
+	}
 	return data
 }
 

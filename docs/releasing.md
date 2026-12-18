@@ -128,11 +128,13 @@ the push itself was refused (a ruleset, a permission, the network).
 the newest final `vX.Y.Z` tag: any `feat` makes the release a minor (`vX.Y+1.0`),
 anything else a patch (`vX.Y.Z+1`), and a breaking change (`feat!:`, `fix!:`, a
 `BREAKING CHANGE:` footer) **refuses the release**, naming the PR. Within v1 a
-public surface (`pkg/` API, CLI command or flag, `forge.yaml`/KCL schema, proto
-annotation, generated-code contract) is never removed or changed incompatibly:
+public surface (CLI command or flag, `forge.yaml`/KCL schema, proto annotation,
+generated-code contract) is never removed or changed incompatibly:
 deprecate it, keep the old path working, and remove it only in a future major,
-which only the owner cuts (`--owner-override vX.Y.Z`). The same script, and the
-same rules, cut reliant and control-plane.
+which only the owner cuts (`--owner-override vX.Y.Z`). The Go API of `pkg/` is
+not a public surface: a change to it is a `feat` or a `fix` like any other
+(`docs/versioning.md`). The same script, and the same rules, cut reliant and
+control-plane.
 
 **`NEXT_VERSION` names the next feature release (the next minor).** Lint rollout
 rows (`IntroducedIn`), codemods (`Version`) and migration playbooks

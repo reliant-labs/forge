@@ -32,14 +32,17 @@
 #   --explain       print each commit's bump on stderr
 #
 # Classifies each commit subject `type(scope)!: title`:
-#   `!`, or a body line `BREAKING CHANGE:` / `BREAKING-CHANGE:`, or forge's
-#   apigate declaration `API-BREAK:`                             -> breaking
+#   `!`, or a body line `BREAKING CHANGE:` / `BREAKING-CHANGE:`  -> breaking
 #   type `feat`                                                  -> minor
 #   anything else (fix, perf, chore, docs, refactor, ...)        -> patch
 #
-# A breaking marker that turned out false (a squash body keeping the API-BREAK: line
-# of a commit the same PR later undid) is retracted by a reviewed commit, never by a
-# flag: a body line
+# An `API-BREAK:` body line, the declaration of forge's retired pkg/ API gate, counts
+# for nothing: the Go API of a `pkg/` package is no compatibility surface (owner,
+# 2026-12-17), so a change to it is a feat or a fix like any other.
+#
+# A breaking marker that turned out false (a squash body keeping the BREAKING CHANGE:
+# footer of a commit the same PR later undid) is retracted by a reviewed commit, never
+# by a flag: a body line
 #   API-BREAK-RETRACTED: <sha, 12+ hex chars> <reason>
 # in a commit of the range that DESCENDS from the breaking commit stops that one
 # commit refusing (a note names the retraction and the retracting commit). It still
@@ -139,7 +142,7 @@ while IFS= read -r -d '' rec; do
     [ "${BASH_REMATCH[1]}" = feat ] && kind=minor
     [ -n "${BASH_REMATCH[3]}" ] && kind=breaking
   fi
-  grep -qE '^(BREAKING[ -]CHANGE|API-BREAK):' <<<"$body" && kind=breaking
+  grep -qE '^BREAKING[ -]CHANGE:' <<<"$body" && kind=breaking
   [ "$EXPLAIN" = 1 ] && printf '%-8s %s %s\n' "$kind" "${sha:0:12}" "$subject" >&2
   case "$kind" in
     breaking)

@@ -316,9 +316,11 @@ func APIKeyFormat() apikey.Format {
 //		})
 //	}
 //
-// Return errors freely: the caller only ever reads "invalid API key", and
-// your error is logged server-side as its cause. The table, issuing keys
-// and revoking them: `forge skill load auth/api-keys`.
+// Return errors freely: the caller reads "invalid API key", or for a store
+// that could not answer (a timeout, a dropped connection) a retryable
+// "could not be checked", and your error is logged server-side as its
+// cause. The table, issuing keys and revoking them: `forge skill load
+// auth/api-keys`.
 {{- if not .Graph}}
 func APIKeyValidator(_ *Infra) auth.KeyValidator {
 {{- else if .HasDatabase}}

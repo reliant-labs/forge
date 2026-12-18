@@ -2503,10 +2503,22 @@ _hosted_sidecar_violations = lambda w: any -> [str] {
         for s in (w.sidecars or []) if w.kind in ["job", "cron"] and not s.native]
 }
 
+# A hosted workload may mount an emptyDir of its own, size-limited
+# (v1alpha1 restrictedVolumeErrors); every other source reads a namespace
+# object and is refused with the reason admission gives.
+_hosted_volume_violations = lambda w: any -> [str] {
+    ["volumes[${v.name}] (secret): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.secret']}" for v in (w.volumes or []) if v.source and v.source.secret] \
+    + ["volumes[${v.name}] (configMap): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.configMap']}" for v in (w.volumes or []) if v.source and v.source.configMap] \
+    + ["volumes[${v.name}] (pvc): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.pvc']}" for v in (w.volumes or []) if v.source and v.source.pvc] \
+    + ["volumes[${v.name}]: an emptyDir needs sizeLimitBytes on the hosted runtime: hosted scratch space is bounded" \
+        for v in (w.volumes or []) if v.source and v.source.emptyDir != None and v.source.emptyDir != Undefined and not v.source.emptyDir.sizeLimitBytes]
+}
+
 _mask_violations = lambda w: any, rt: any -> [str] {
     _hosted = ["${f}: ${tiers.RESTRICTED_FIELD_REASONS[f]}" for f in tiers.RESTRICTED_FIELD_REASONS if tiers.RESTRICTED_FIELD_REASONS[f] and f in w and _set(w, f)] \
         + ["env ${k} (${_channel(v)}): ${tiers.RESTRICTED_FIELD_REASONS['env.' + _channel(v)]}" for k, v in w.env if "env." + _channel(v) in tiers.RESTRICTED_FIELD_REASONS and not (_channel(v) == "secretRef" and v.store_key)] \
         + _hosted_sidecar_violations(w) \
+        + _hosted_volume_violations(w) \
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \
@@ -3179,6 +3191,50 @@ _render_uptime_checks = lambda b: Bundle -> [any] {
     _declared = {c.name = _uptime_declared(c, b) for c in (_u.checks if _u else [])}
     _all = {k = v for k, v in _derived if k not in _skip and k not in _declared} | _declared
     [{k = v for k, v in _all[n] if v != None} for n in sorted([n for n in _all])]
+}
+
+# ---------------------------------------------------------------------------
+# Access protection (workload.k Protection): the gate in front of each hosted
+# workload's and frontend's platform URL, resolved to the release shape's
+# `protection`. Only a protected binding has an entry: absence is public.
+# ---------------------------------------------------------------------------
+
+# The bindings with a platform URL to gate: every hosted frontend, and every
+# hosted workload that exposes a port (the set _uptime_derived probes).
+_protection_bindings = lambda b: Bundle -> [any] {
+    [{"name": f.name, "runtime": f.runtime} for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
+        + [{"name": w.name, "runtime": w.runtime} for w in b.workloads if _uptime_exposes(w)]
+}
+
+# One binding's gate, written out in full so the shape is the whole truth.
+# None for an explicit `modes = []`, which is public.
+_protection_entry = lambda target: str, p: Protection, source: str -> any {
+    {k = v for k, v in {
+        "target": target
+        "modes": sorted(p.modes)
+        "password_secret": p.password.name if p.password else None
+        "exempt_paths": sorted(p.exempt_paths) if p.exempt_paths else None
+        "session_hours": p.session_hours
+        "source": source
+    } if v != None} if p.modes else None
+}
+
+# A binding's resolved gate: what it declares, else, in a preview instance
+# (Bundle.preview, bound by `forge env preview create`), the preview default
+# forge.Protection {} (org members and bypass tokens). Every other env's
+# undeclared binding is public, as before protection existed.
+_protection_resolved = lambda x: any, b: Bundle -> any {
+    _protection_entry(x.name, x.runtime.protection, "declared") if x.runtime.protection \
+        else (_protection_entry(x.name, Protection {}, "preview_default") if b.preview else None)
+}
+
+# The env's protected bindings, sorted by target.
+_render_protection = lambda b: Bundle -> [any] {
+    _portless = [w.name for w in b.workloads if _declares_protection(w.runtime) and not _uptime_exposes(w)]
+    assert not _portless, \
+        "workload ${_portless} declares forge.OnHosted.protection but exposes no port, so it has no URL to gate: expose a port (ports = [fw.Port {..., expose = True}]) or drop `protection`"
+    _by = {x.name = _protection_resolved(x, b) for x in _protection_bindings(b)}
+    [_by[n] for n in sorted([n for n in _by]) if _by[n]]
 }
 
 # ---------------------------------------------------------------------------
@@ -4497,6 +4553,12 @@ render = lambda bundle: Bundle -> any {
         # derives for a hosted env. Go records them in the release shape.
         if _render_uptime_checks(bundle):
             "uptime_checks": _render_uptime_checks(bundle)
+        # The access gate of each protected hosted workload and frontend,
+        # resolved: the declared forge.Protection, else the preview default.
+        # Go records it in the release shape. Absent when every binding is
+        # public, so an env that declares none renders as before.
+        if _render_protection(bundle):
+            "protection": _render_protection(bundle)
         # The env's status page, resolved against those checks. Go records it
         # in the release shape. Whether it is public is control-plane state.
         if bundle.status_page:

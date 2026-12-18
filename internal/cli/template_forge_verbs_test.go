@@ -151,6 +151,61 @@ func TestMarkdownCodeRegions(t *testing.T) {
 	}
 }
 
+func TestMarkdownTemplateInvocations(t *testing.T) {
+	leaf := forgeCommand{runs: true, takesArgs: true}
+	tree := map[string]forgeCommand{
+		"forge project": {}, "forge project new": leaf, "forge project frontends": leaf,
+	}
+	released := map[string]bool{"forge project": true, "forge project new": true}
+	for _, cli := range []string{"{{.CLI}}", "{{ .CLI }}", "forge", "{{.FORGE}}"} {
+		for _, fence := range []bool{false, true} {
+			for _, c := range []struct {
+				words, guard, want string
+			}{
+				{"frobnicate", "", "is not a forge command"},
+				{"project nope", "", "has no subcommand"},
+				{"project frontends", "", "is not in forge v1.0.15"},
+				{"project new demo", "", ""},
+				{"project frontends", "v1.10.0", ""},
+				{"frobnicate", "v1.10.0", "is not a forge command"},
+			} {
+				t.Run(fmt.Sprintf("%s/fence=%v/%s/guard=%s", cli, fence, c.words, c.guard), func(t *testing.T) {
+					command := cli + " " + c.words
+					body := "intro\n"
+					if c.guard != "" {
+						body += "{{if .ForgeAtLeast " + fmt.Sprintf("%q", c.guard) + "}}\n"
+					}
+					line := strings.Count(body, "\n") + 1
+					if fence {
+						body += "```sh\n" + command + "\n```\n"
+						line++
+					} else {
+						body += "Run `" + command + "` now.\n"
+					}
+					if c.guard != "" {
+						body += "{{end}}\n"
+					}
+					got := scanTemplateForgeInvocations(t, "fixture.md.tmpl", body, markdownLineCode())
+					if len(got) != 1 {
+						t.Fatalf("invocations = %v; want one", got)
+					}
+					inv := got[0]
+					if inv.file != "fixture.md.tmpl" || inv.line != line || inv.guard != c.guard || !strings.Contains(inv.text, command) || strings.Join(inv.words, " ") != c.words {
+						t.Fatalf("invocation = %+v; want line %d, guard %q, command %q", inv, line, c.guard, command)
+					}
+					problem := releasedInvocationProblem(inv.words, tree, released, "v1.0.15")
+					if inv.guard != "" {
+						problem = guardedInvocationProblem(inv.words, tree, released, "v1.0.15", "v1.8.0", inv.guard)
+					}
+					if (problem == "") != (c.want == "") || !strings.Contains(problem, c.want) {
+						t.Errorf("problem = %q; want a problem containing %q", problem, c.want)
+					}
+				})
+			}
+		}
+	}
+}
+
 // The resolver itself, on the case that motivated the test and its kin.
 func TestResolveForgeInvocation(t *testing.T) {
 	leaf, group := forgeCommand{runs: true, takesArgs: true}, forgeCommand{}
@@ -492,10 +547,10 @@ type forgeInvocation struct {
 	guard string
 }
 
-// forgeInvocationRE finds `forge <words>` (or the Taskfile's `{{.FORGE}}
-// <words>`) as a command, not as part of a path or a longer name
-// (cmd/forge@…, forge.yaml, forge-deploy).
-var forgeInvocationRE = regexp.MustCompile("(?:^|[\\s;|&(`\"'=])(?:forge|\\{\\{\\s*\\.FORGE\\s*\\}\\})((?:[ \\t]+[a-z][a-z0-9-]*)+)")
+// forgeInvocationRE finds `forge <words>` (or the Taskfile's {{.FORGE}} or
+// framework guide's {{.CLI}}) as a command, not as part of a path or a longer
+// name (cmd/forge@…, forge.yaml, forge-deploy).
+var forgeInvocationRE = regexp.MustCompile("(?:^|[\\s;|&(`\"'=])(?:forge|\\{\\{\\s*\\.(?:FORGE|CLI)\\s*\\}\\})((?:[ \\t]+[a-z][a-z0-9-]*)+)")
 
 // templateRawAction is a Go-template action that prints a raw string — how a
 // template whose output is itself templated (a Taskfile) writes a literal
@@ -585,7 +640,6 @@ func scanScaffoldTemplates(t *testing.T, include func(name string) bool, newCode
 		"worker": templates.WorkerTemplates(), "worker-cron": templates.WorkerCronTemplates(),
 		"operator": templates.OperatorTemplates(), "ci/github": templates.CITemplates("github"),
 	}
-	unescape := strings.NewReplacer(`{{"{{"}}`, "{{", `{{"}}"}}`, "}}", `{{ "{{" }}`, "{{", `{{ "}}" }}`, "}}")
 	var out []forgeInvocation
 	names := make([]string, 0, len(categories))
 	for n := range categories {
@@ -606,21 +660,30 @@ func scanScaffoldTemplates(t *testing.T, include func(name string) bool, newCode
 			if err != nil {
 				t.Fatalf("read %s/%s: %v", category, name, err)
 			}
-			text := templateRawAction.ReplaceAllString(unescape.Replace(string(body)), "$1")
-			if strings.Count(text, "\n") != strings.Count(string(body), "\n") {
-				t.Fatalf("%s/%s: unescaping changed its line count, so guarded lines cannot be mapped", category, name)
-			}
-			guards := forgeGuardedLines(t, category+"/"+name, string(body))
-			code := newCode()
-			for i, line := range strings.Split(text, "\n") {
-				for _, part := range code(line) {
-					for _, m := range forgeInvocationRE.FindAllStringSubmatch(part, -1) {
-						out = append(out, forgeInvocation{
-							file: path.Join("internal/templates", category, name), line: i + 1, text: line,
-							words: strings.Fields(m[1]), guard: guards[i+1],
-						})
-					}
-				}
+			out = append(out, scanTemplateForgeInvocations(t, path.Join("internal/templates", category, name), string(body), newCode())...)
+		}
+	}
+	return out
+}
+
+// scanTemplateForgeInvocations scans one template, retaining its source lines
+// and guards for diagnostics and release checks.
+func scanTemplateForgeInvocations(t *testing.T, name, body string, code func(string) []string) []forgeInvocation {
+	t.Helper()
+	unescape := strings.NewReplacer(`{{"{{"}}`, "{{", `{{"}}"}}`, "}}", `{{ "{{" }}`, "{{", `{{ "}}" }}`, "}}")
+	text := templateRawAction.ReplaceAllString(unescape.Replace(body), "$1")
+	if strings.Count(text, "\n") != strings.Count(body, "\n") {
+		t.Fatalf("%s: unescaping changed its line count, so guarded lines cannot be mapped", name)
+	}
+	guards := forgeGuardedLines(t, name, body)
+	var out []forgeInvocation
+	for i, line := range strings.Split(text, "\n") {
+		for _, part := range code(line) {
+			for _, m := range forgeInvocationRE.FindAllStringSubmatch(part, -1) {
+				out = append(out, forgeInvocation{
+					file: name, line: i + 1, text: line,
+					words: strings.Fields(m[1]), guard: guards[i+1],
+				})
 			}
 		}
 	}

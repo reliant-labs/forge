@@ -106,6 +106,7 @@ import (
 	connectv2 "connectrpc.com/connect/v2"
 
 	"github.com/reliant-labs/forge/pkg/auth"
+	"github.com/reliant-labs/forge/pkg/svcerr"
 )
 
 // Policy carries the project-owned authentication decisions into the
@@ -284,8 +285,10 @@ type Policy struct {
 	// MapError, when non-nil, maps a token-validation failure into the
 	// connect error returned to the caller. It receives the raw error
 	// from Validate and the connect.Error the library would return by
-	// default (always CodeUnauthenticated, wrapping the validation
-	// error). Projects use it to distinguish, say, an expired token
+	// default (CodeUnauthenticated, wrapping the validation error — or,
+	// when the validator could not check the credential at all and says
+	// so with an svcerr Unavailable, DeadlineExceeded or Canceled error,
+	// that retryable code; see [auth.ErrAPIKeyUnavailable]). Projects use it to distinguish, say, an expired token
 	// (CodeUnauthenticated) from a revoked account (CodePermissionDenied)
 	// without forking the interceptor. Returning nil falls back to the
 	// library default. nil (the default) keeps the standard
@@ -504,6 +507,26 @@ func (p Policy) validate(ctx context.Context, token string) (*auth.Claims, error
 // neither claims nor an error. See authenticate.
 var errNoClaims = errors.New("validator returned no claims")
 
+// validationFailure is the error a failed validation puts on the wire
+// (before Policy.MapError). A validator that could not CHECK the
+// credential — its error classifies, by svcerr's client view, as
+// Unavailable, DeadlineExceeded or Canceled: a key store that timed out
+// ([auth.ErrAPIKeyUnavailable]), a session store that is down
+// ([auth.ErrSessionUnavailable]), the request's context ending — has said
+// nothing about the credential, so the caller gets that retryable code and
+// the error's client-safe text ([svcerr.ToConnect]), never
+// CodeUnauthenticated: a client told Unauthenticated discards its
+// credential or signs its user out, which a slow database must not cause.
+// Every other failure is a verdict on the credential: CodeUnauthenticated,
+// "invalid token: <err>".
+func validationFailure(err error) *connect.Error {
+	switch svcerr.Code(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeCanceled:
+		return svcerr.ToConnect(err)
+	}
+	return connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("invalid token: %w", err))
+}
+
 // errEnrichNoClaims is the enrichment failure for an Enrich hook that
 // returned neither claims nor an error. See authenticate.
 var errEnrichNoClaims = errors.New("enrich returned no claims")
@@ -528,7 +551,8 @@ func (a *interceptor) allowUnauthenticated(procedure string) bool {
 // principal enforces it via authn.GetUser). A PRESENT token is always
 // validated; a present-but-invalid token is CodeUnauthenticated regardless
 // of AnonymousOK (a bad credential is a real error, never a silent
-// anonymous pass). When AnonymousOK is false the strict posture holds: the
+// anonymous pass), and one that could not be checked is a retryable code
+// (see validationFailure). When AnonymousOK is false the strict posture holds: the
 // only unauthenticated path is the explicit allow-list, checked by the
 // callers BEFORE invoking this function.
 //
@@ -561,8 +585,7 @@ func (a *interceptor) authenticate(ctx context.Context, authorization string, ch
 		err = errNoClaims
 	}
 	if err != nil {
-		fallback := connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("invalid token: %w", err))
-		return ctx, a.mapValidationError(err, fallback)
+		return ctx, a.mapValidationError(err, validationFailure(err))
 	}
 
 	if a.policy.Enrich != nil {

@@ -706,6 +706,7 @@ _Enforced · Reliant Cloud_
 - source [`kcl/tiers/tiers_gen.k`](../kcl/tiers/tiers_gen.k)
 - command `forge db backups`
 - command `forge db restore`
+- skill `db/backups` (`forge skill load db/backups`)
 
 <a id="schema-behavior-from-columns"></a>
 
@@ -954,6 +955,9 @@ _Recorded · Forge, on any infrastructure_
 - source [`internal/templates/ci/github/ci.yml.tmpl`](../internal/templates/ci/github/ci.yml.tmpl)
 - skill `testing` (`forge skill load testing`)
 - skill `ci` (`forge skill load ci`)
+- skill `testing/code-coverage` (`forge skill load testing/code-coverage`)
+- skill `testing/flakes` (`forge skill load testing/flakes`)
+- skill `ci/test-report` (`forge skill load ci/test-report`)
 
 <a id="slow-test-enforcement"></a>
 
@@ -2582,6 +2586,7 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/middleware/webhook.go`](../pkg/middleware/webhook.go)
 - source [`pkg/middleware/redact.go`](../pkg/middleware/redact.go)
 - source [`pkg/middleware/audit.go`](../pkg/middleware/audit.go)
+- skill `api/rate-limit` (`forge skill load api/rate-limit`)
 
 <a id="ssrf-guard"></a>
 

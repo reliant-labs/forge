@@ -26,6 +26,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/reliant-labs/forge/pkg/apikey"
+	"github.com/reliant-labs/forge/pkg/svcerr"
 )
 
 // Provider names recognized by [Config].
@@ -58,6 +59,12 @@ const (
 // Email filled from userinfo (which fills verified addresses only). Code that
 // binds anything to a user BY EMAIL — an invitation, a tenant membership —
 // must require it: an unverified address is one the person typed.
+//
+// ImpersonatedBy is non-nil only on an admin action an operator runs "as"
+// this user (forge/pkg/adminaction, RFC 8693 act): the claims are the
+// user's, so row scoping keeps working, and the operator acting stays
+// visible. No token's contents can set it; only the admin-action
+// interceptor does.
 type Claims struct {
 	UserID        string         `json:"user_id"`
 	Email         string         `json:"email"`
@@ -68,6 +75,8 @@ type Claims struct {
 	Raw           map[string]any `json:"raw,omitempty"`
 
 	Credential Credential `json:"-"`
+
+	ImpersonatedBy *Operator `json:"-"`
 }
 
 // UserResolver is an optional hook that translates a raw decoded JWT payload
@@ -391,6 +400,13 @@ func (v *Validator) AuthenticateHeaders(ctx context.Context, headers http.Header
 		if kerr == nil {
 			return c2, nil
 		}
+		// A credential that could not be CHECKED may still be good: say
+		// so (a retryable code) rather than that neither is.
+		for _, e := range []error{kerr, err} {
+			if retryable(e) {
+				return nil, e
+			}
+		}
 		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("authentication failed: provide a valid Bearer token or API key"))
 	}
 	return nil, nil
@@ -496,6 +512,9 @@ func (v *Validator) authenticateJWT(headers http.Header) (*Claims, error) {
 	}
 	claims, err := v.validateJWT(token)
 	if err != nil {
+		if retryable(err) {
+			return nil, svcerr.ToConnect(err) // the keys could not be loaded: not a verdict on the token
+		}
 		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("invalid token: %w", err))
 	}
 	return claims, nil
@@ -512,6 +531,9 @@ func (v *Validator) authenticateAPIKey(ctx context.Context, headers http.Header)
 	}
 	claims, err := v.keyValidator.ValidateKey(ctx, apiKey)
 	if err != nil {
+		if uncheckable(err) {
+			return nil, svcerr.ToConnect(couldNotCheck(ctx, ErrAPIKeyUnavailable, err))
+		}
 		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("invalid API key: %w", err))
 	}
 	if claims == nil {

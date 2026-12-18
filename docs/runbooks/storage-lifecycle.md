@@ -161,9 +161,12 @@ to its low-water mark. There are two lines:
   (`gocache.MinFloor`, the size rule's own limit) and **never past the
   live-build lease**, so no running build loses an entry. The pass prints
   `DISK PRESSURE (soft line)` and records `pressure: true`.
-- **Hard line**: `go_cache_pressure_free_gib`, or twice `host_reserve_gib` when
-  unset: the disk nearly full. Under it the trim also reaches past the
-  live-build lease, down to 15 minutes (`gocache.PressureFloor`). It prints
+- **Hard line**: `go_cache_pressure_free_gib`, or `host_reserve_gib` when
+  unset: the disk nearly full, where a heavy build is no longer admitted.
+  Under it the trim also reaches past the live-build lease, down to 1h05
+  (`gocache.PressureFloor`, the same as `gocache.MinFloor`: cmd/go restamps
+  an entry only once it is an hour stale, so anything younger may be in use
+  this minute by every running build). It prints
   `DISK PRESSURE (hard line)` and records `pressure: true, hard_pressure: true`.
   A build that loses an entry it resolved then fails with
   `could not import … no such file or directory` (or
@@ -184,6 +187,15 @@ reading, failing them (2026-12-01). The soft line acts early, before full, and
 is safe under running builds; only the hard line, near full, pays in failed
 builds. Do not set `go_cache_pressure_free_gib` high: it is the hard line. Use
 `go_cache_soft_pressure_free_percent` to move the early line.
+
+The hard line's default fell from twice `host_reserve_gib` to `host_reserve_gib`,
+and its floor from 15 minutes to 1h05, on 2026-12-18. The same 878 GiB box
+(reserve 60 GiB) then sat 84-87% used, under the 120 GiB line, for 12 hours:
+each pass removed 12-35 GiB, past every running build and inside the hour in
+which cmd/go does not restamp, so whole-repo `go test`/`go vet` runs and PR
+preflights failed with `can't import facts for package "fmt": open …-d: no
+such file or directory` and `link: cannot open file …-d`, while the disk stayed
+where it was.
 
 A cache that still takes in more than its budget inside the floor cannot be
 trimmed to it. The pass then removes everything older, prints

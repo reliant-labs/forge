@@ -445,6 +445,20 @@ func markerSpecs() []MarkerSpec {
 			Placement: "COMMENT ON COLUMN <table>.<col> IS 'forge:identity-subject'; or 'forge:identity-subject=email'; in a migration",
 			Example:   "COMMENT ON COLUMN users.external_id IS 'forge:identity-subject — the Zitadel user id';",
 		},
+		{
+			Name:      schemadef.ColumnMarkerPII,
+			AppliesTo: "column",
+			Effect:    "Classifies the column as personal data of one kind — `=email`, `=name`, `=phone`, `=address`, `=text`, `=json` or `=ip`; the bare marker means `text` — so a masked copy of the database (forge/pkg/dbmask, the masked form of a database branch) replaces each value with a deterministic fake of the same shape: an email stays an email at example.com, a phone number keeps its punctuation, a json document keeps its keys. Deterministic per copy, so the same email masks the same way in every table and joins still hold. An argument naming no kind fails `forge generate` and `forge lint`. It changes no generated code and no grant. A text-like column (text, varchar, citext, json, bytea, inet) with no marker is masked anyway; the marker picks the right fake. A KCL masking override on the database beats it. Load `db/masking`.",
+			Placement: "COMMENT ON COLUMN <table>.<col> IS 'forge:pii=<kind>'; in a migration — beside other markers and prose in the same comment",
+			Example:   "COMMENT ON COLUMN users.email IS 'forge:pii=email';\nCOMMENT ON COLUMN tickets.body IS 'forge:pii — customers paste anything here';",
+		},
+		{
+			Name:      schemadef.ColumnMarkerPublic,
+			AppliesTo: "column",
+			Effect:    "Declares a text-like column holds no personal data, so a masked copy of the database (forge/pkg/dbmask) keeps its values verbatim instead of masking them, which it does by default to every unclassified text-like column. The reason after the marker is mandatory — it is the review record of copying the column unmasked — and a bare one fails `forge generate` and `forge lint`, as does declaring it beside forge:pii or forge:secret. On a TABLE the same spelling declares rows every caller may read; a masked copy also keeps that table's unclassified columns verbatim. Load `db/masking`.",
+			Placement: "COMMENT ON COLUMN <table>.<col> IS 'forge:public — <why it holds no personal data>'; in a migration",
+			Example:   "COMMENT ON COLUMN products.title IS 'forge:public — catalogue text, shown on the storefront';",
+		},
 		// ── Table-comment markers ──
 		//
 		// The same catalog-comment mechanism as the column markers above,

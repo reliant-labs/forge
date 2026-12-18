@@ -96,7 +96,7 @@ type EnvTemplateData struct {
 	// fw.Resources block (deploy.ClaimableLimitsFallback), filled by withDefaults
 	// so the template states no number of its own.
 	ClaimableResources string
-	// ClaimableShape is that shape for prose ("125m / 128 MiB"), and
+	// ClaimableShape is that shape for prose ("125m / 256 MiB"), and
 	// ClaimableDatabaseStorageGiB the database storage it declares.
 	ClaimableShape              string
 	ClaimableDatabaseStorageGiB int32

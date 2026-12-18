@@ -45,7 +45,7 @@ So the smallest hosted cron is **125m / 512 MiB**. A shape off the band, such as
 125m / 128 MiB, is refused by `forge env render` and `forge env deploy` before
 anything is applied, and the refusal names the conformant `resources` block.
 With sidecars the band judges the pod's total (`deploy/hosting/sidecars`).
-125m / 128 MiB is the unclaimed (`--claimable`) plan's fixed shape, which runs
+125m / 256 MiB is the unclaimed (`--claimable`) plan's fixed shape, which runs
 no cron.
 
 A run bills per second it holds its requests, so a run that takes 5 seconds at

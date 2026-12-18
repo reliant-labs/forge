@@ -448,6 +448,59 @@ func (s *snapshotSource) parse(raw []byte, fallbackTime time.Time, source string
 	return &loadedSnapshot{deliveredAt: delivered, keys: kf, source: source}, nil
 }
 
+// ErrJWKSSnapshotUnusable is wrapped by every error [SnapshotKeys] returns
+// because it has no usable snapshot (absent, unreadable, malformed, for
+// another issuer, dated in the future, or older than MaxAge), as opposed to a
+// token whose key it does not hold.
+var ErrJWKSSnapshotUnusable = errors.New("auth: no usable JWKS snapshot")
+
+// SnapshotKeys is a key source answered ONLY by a [JWKSSnapshot]: there is no
+// live issuer to fetch from. It suits keys a publisher delivers out of band
+// and refreshes on a schedule, such as the per-env keys the control plane
+// signs operator tokens with (forge/pkg/adminaction).
+//
+// Unlike a live validator it never refuses to start: an absent or stale
+// snapshot makes every lookup fail with [ErrJWKSSnapshotUnusable], and the
+// next lookup after a fresh delivery succeeds (a File is re-read when its
+// content changes). A publisher that stops refreshing for MaxAge therefore
+// disables the tokens it signs on its own.
+type SnapshotKeys struct {
+	src *snapshotSource
+}
+
+// NewSnapshotKeys builds a snapshot-only key source. snap.Issuer, when set,
+// must match the document's issuer member.
+func NewSnapshotKeys(snap JWKSSnapshot) *SnapshotKeys {
+	return &SnapshotKeys{src: newSnapshotSource(snap, slog.Default().With("component", "auth-jwks-snapshot"), snapshotFileRecheck)}
+}
+
+// Keyfunc is a [jwt.Keyfunc] resolving a token's kid against the snapshot.
+func (k *SnapshotKeys) Keyfunc(tok *jwt.Token) (any, error) {
+	snap, err := k.usable()
+	if err != nil {
+		return nil, err
+	}
+	return snap.keys.Keyfunc(tok)
+}
+
+// Check reports whether a usable snapshot is present, and when it was
+// delivered. The error wraps [ErrJWKSSnapshotUnusable] and says why not.
+func (k *SnapshotKeys) Check() (deliveredAt time.Time, err error) {
+	snap, err := k.usable()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return snap.deliveredAt, nil
+}
+
+func (k *SnapshotKeys) usable() (*loadedSnapshot, error) {
+	snap, err := k.src.get()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrJWKSSnapshotUnusable, err)
+	}
+	return snap, nil
+}
+
 // JWKSKeyfuncWithSnapshot is [JWKSKeyfunc] for one URL with a [JWKSSnapshot]
 // fallback, for callers composing their own validators (for example through
 // [Config.TokenValidators]). The returned func stops the background retry and

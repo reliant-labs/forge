@@ -58,6 +58,12 @@ const (
 // Email filled from userinfo (which fills verified addresses only). Code that
 // binds anything to a user BY EMAIL — an invitation, a tenant membership —
 // must require it: an unverified address is one the person typed.
+//
+// ImpersonatedBy is non-nil only on an admin action an operator runs "as"
+// this user (forge/pkg/adminaction, RFC 8693 act): the claims are the
+// user's, so row scoping keeps working, and the operator acting stays
+// visible. No token's contents can set it; only the admin-action
+// interceptor does.
 type Claims struct {
 	UserID        string         `json:"user_id"`
 	Email         string         `json:"email"`
@@ -68,6 +74,8 @@ type Claims struct {
 	Raw           map[string]any `json:"raw,omitempty"`
 
 	Credential Credential `json:"-"`
+
+	ImpersonatedBy *Operator `json:"-"`
 }
 
 // UserResolver is an optional hook that translates a raw decoded JWT payload

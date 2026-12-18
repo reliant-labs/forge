@@ -81,7 +81,9 @@ func rewriteCRUDFactoryCalls(dir, rel string, src []byte) ([]byte, string, strin
 				return true
 			}
 			base := sel.Sel.Name
-			if !strings.HasPrefix(base, "New") || !strings.Contains(base, "Request") {
+			// Factories are New<InputGoName>; create inputs need not contain
+			// "Request" (for example, WidgetInput).
+			if !strings.HasPrefix(base, "New") {
 				return true
 			}
 			name := codegen.RequestFactoryName(handlerDir, pkg, base)

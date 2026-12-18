@@ -1,6 +1,7 @@
 package codemod
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,44 @@ func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
 				t.Fatal("not idempotent", again)
 			}
 		})
+	}
+}
+
+func TestCRUDInputFactoriesUpgrade(t *testing.T) {
+	for _, file := range []string{"handlers_crud_test.go", "handlers_crud_widget_test.go"} {
+		for _, edited := range []bool{false, true} {
+			t.Run(file+"/edited="+strconv.FormatBool(edited), func(t *testing.T) {
+				dir := t.TempDir()
+				tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
+				tfWrite(t, dir, "internal/handlers/widget/handlers.go", "package widget\nfunc NewWidgetInput() {}\n")
+				rel := "internal/handlers/widget/" + file
+				call := "w.NewWidgetInput(t, db, 0)"
+				if edited {
+					call = "w.NewWidgetInput(t, customDB, 0)"
+				}
+				src := `package widget_test
+import w "example.com/app/internal/handlers/widget"
+func TestCRUD_Widget_Lifecycle(t *testing.T) {
+ _ = ` + call + `
+}
+`
+				tfWrite(t, dir, rel, src)
+				rep := runFix(t, dir, "crud-request-factories", true)
+				got := tfRead(t, dir, rel)
+				if edited {
+					if len(rep.Next) != 1 || len(rep.Rewrites) != 0 || got != src {
+						t.Fatal("edited call must be reported without rewriting", rep, got)
+					}
+					return
+				}
+				if len(rep.Next) != 0 || len(rep.Rewrites) != 1 || !strings.Contains(got, "w.ForgeNewWidgetInput(t, db, 0)") {
+					t.Fatal(rep, got)
+				}
+				if again := runFix(t, dir, "crud-request-factories", true); len(again.Rewrites) != 0 || len(again.Next) != 0 {
+					t.Fatal("not idempotent", again)
+				}
+			})
+		}
 	}
 }
 

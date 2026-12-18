@@ -1,6 +1,12 @@
 ---
 name: observability/destination
 description: Where an environment's telemetry goes — the typed `forge.Observability` declaration on a Bundle (destination endpoint + headers secret, signals, sampling, retention), what forge renders for it on host/compose, on a cluster (the node-agent DaemonSet) and on forge.OnHosted, and how to send telemetry to your own OTLP backend.
+keywords:
+  - datadog
+  - export telemetry
+  - honeycomb
+  - new relic
+  - send telemetry elsewhere
 ---
 
 # Observability destination

@@ -70,9 +70,10 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 
 **Pull request push** (`ci.yml`, no path filter; ~2 runner-minutes):
 
-- **Pull request checks** (`pr-checks`) — the CHANGELOG.md guard and the pkg/ API gate
-  (`internal/apigate`), the two checks that read the pull request itself (its branch name,
-  labels and body). Neither can go red for anything but the pull request's own diff.
+- **Pull request checks** (`pr-checks`) — the CHANGELOG.md guard, the committed-binary guard
+  and the proto compatibility check (`scripts/check-compat.sh proto`), the checks that read the
+  pull request itself (its branch name, commits and labels). None can go red for anything but
+  the pull request's own diff.
 - **Review marker** — a notice. The enforcement is the required `Reliant review` check.
 - `CI gate` is green as soon as those pass. It is no longer a required check (nothing queues). The reviewer reads the diff, not CI results.
 - **`ci:run`** runs the whole fast tier on the pull request too, read on the next push
@@ -130,8 +131,7 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   (`scripts/ci-gate-checkout.sh`, under `~/.cache/forge/gate`) so unchanged packages replay
   from any worktree, and in two waves when its CPU budget is under 8 (a Reliant heavy
   command has 4); `CI_GATE_IN_PLACE=1` runs it in your checkout instead.
-  `PR=<n> task ci` also reads the pull request's labels for the pkg/ API gate. It is not a
-  pre-merge ritual for contributors (the `pr` workflow's check gates every PR): verify your
+  It is not a pre-merge ritual for contributors (the `pr` workflow's check gates every PR): verify your
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.
 - **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
   `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
@@ -152,8 +152,10 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   defaults ran the main gate's 4096-thread command cgroup out and failed every fork with EAGAIN (control-plane#4765).
   `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model. Every lane is recorded as a lane of a `forge test`
   run under the invocation's log directory, `runs/<lane>` in the test stage and one `runs/lint` in the lint stage,
-  for the main gate to upload; a lane whose script records no test results is `forge test capture --format none`
-  (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
+  for the main gate to upload. The e2e and guards lanes are recorded with their test results (each test's elapsed
+  time), as the shards are; each shard records its work before its tests' clock (the package listing, internal/cli's
+  `-list` build) as lane `compile`; a lane with no test results (coverage, the lint stage's) is
+  `forge test capture --format none` (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge

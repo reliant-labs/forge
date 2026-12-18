@@ -298,6 +298,62 @@ func methodMCP(md protoreflect.MethodDescriptor, mutating bool, svcMCP *bool) *c
 	return m
 }
 
+// methodAdmin reads md's `(forge.v1.method).admin`: nil when unset, so a
+// project that offers no admin actions records nothing new in its
+// descriptor. Enum values are recorded lower-cased without their prefix
+// and "" when unspecified (see codegen.MethodAdmin).
+func methodAdmin(md protoreflect.MethodDescriptor) *codegen.MethodAdmin {
+	opts := md.Options()
+	if opts == nil {
+		return nil
+	}
+	mo, _ := proto.GetExtension(opts, forgev1.E_Method).(*forgev1.MethodOptions)
+	a := mo.GetAdmin()
+	if a == nil {
+		return nil
+	}
+	return &codegen.MethodAdmin{
+		Label:        a.GetLabel(),
+		Roles:        append([]string(nil), a.GetRoles()...),
+		Subject:      a.GetSubject(),
+		Confirm:      adminEnumValue(a.GetConfirm().String(), "ADMIN_CONFIRM_"),
+		Reason:       adminEnumValue(a.GetReason().String(), "ADMIN_REASON_"),
+		Idempotent:   a.GetIdempotent(),
+		Impersonate:  a.GetImpersonate(),
+		Dangerous:    a.GetDangerous(),
+		UserCallable: a.GetUserCallable(),
+		DryRun:       a.GetDryRun(),
+		BulkMaxRows:  a.GetBulkMaxRows(),
+	}
+}
+
+// adminEnumValue is an AdminConfirm/AdminReason value name as
+// codegen.MethodAdmin records it: "ADMIN_CONFIRM_TYPED" → "typed", and ""
+// for the UNSPECIFIED value.
+func adminEnumValue(name, prefix string) string {
+	v := strings.ToLower(strings.TrimPrefix(name, prefix))
+	if v == "unspecified" {
+		return ""
+	}
+	return v
+}
+
+// fieldAdmin reads f's `(forge.v1.admin_field)`: nil when unset.
+func fieldAdmin(f *protogen.Field) *codegen.AdminFieldDef {
+	opts, ok := f.Desc.Options().(*descriptorpb.FieldOptions)
+	if !ok || opts == nil || !proto.HasExtension(opts, forgev1.E_AdminField) {
+		return nil
+	}
+	fo, _ := proto.GetExtension(opts, forgev1.E_AdminField).(*forgev1.AdminFieldOptions)
+	return &codegen.AdminFieldDef{
+		JSONName: f.Desc.JSONName(),
+		FromRow:  fo.GetFromRow(),
+		Hidden:   fo.GetHidden(),
+		Label:    fo.GetLabel(),
+		Redact:   fo.GetRedact(),
+	}
+}
+
 // rpcDescription is m's leading comment with each line's leading space and
 // any `forge:` marker line removed.
 func rpcDescription(m *protogen.Method) string {
@@ -416,6 +472,7 @@ func extractService(file *protogen.File, svc *protogen.Service) codegen.ServiceD
 		method.Activity = methodActivity(m.Desc)
 		method.Description = rpcDescription(m)
 		method.MCP = methodMCP(m.Desc, method.Activity.Mutating, svcMCP)
+		method.Admin = methodAdmin(m.Desc)
 
 		sd.Methods = append(sd.Methods, method)
 
@@ -529,6 +586,7 @@ func extractMessageSchema(sd *codegen.ServiceDef, msg *protogen.Message) {
 		if opts, ok := f.Desc.Options().(*descriptorpb.FieldOptions); ok {
 			fd.Redacted = opts.GetDebugRedact()
 		}
+		fd.Admin = fieldAdmin(f)
 		fields = append(fields, fd)
 	}
 	sd.Schemas[fq] = fields

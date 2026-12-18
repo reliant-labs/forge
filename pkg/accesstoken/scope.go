@@ -516,6 +516,34 @@ const (
 	// token's binding would claim a confinement no token use enforces).
 	ScopeSecretUse Scope = "secret:use"
 
+	// ScopeEventsRead reads the org's platform event feed: the ordered log
+	// of what happened to its releases, promotions, gates, health
+	// verdicts, alerts, issues, tests and the rest, one typed event per
+	// state change (control-plane PlatformEventService). It is what a
+	// Reliant automation's connection holds to follow the feed, and what
+	// `forge events` reads with.
+	//
+	// AN UMBRELLA FOR READING THE FEED, NOT FOR WHAT AN EVENT IS ABOUT. An
+	// event summarises a change; it never carries what the family's own
+	// read returns (a test's failure output, a trace, a config value). A
+	// control plane admits it on the feed's rpcs and decides, per event
+	// family, which events its holder sees: a family whose own reads are
+	// sensitive (vulnerabilities, billing) may require that family's own
+	// scope beside this one. So it implies nothing and nothing implies it:
+	//
+	//   - not deploy:read, obs:read or tests:read, either way. Following
+	//     the feed is not reading a release, a trace or a run, and a holder
+	//     of those families' scopes reads the feed only once a store grants
+	//     it this one, explicitly, rather than through an implication every
+	//     future token would inherit (the vuln:read rule).
+	//   - not vuln:read or billing:read. Their events stay behind their own
+	//     scopes, server-side.
+	//
+	// Like obs:read it may be bound to one environment, confining the token
+	// to that env's events. It acts as no person, so an org automation token
+	// may carry it.
+	ScopeEventsRead Scope = "events:read"
+
 	// The two scopes below are a status page's posted incidents: the words
 	// an organization publishes to its own users about an outage
 	// (control-plane StatusService; docs/proposals/status-page.md, section
@@ -625,6 +653,7 @@ var AllScopes = []Scope{
 	ScopeMLRemediate,
 	ScopeStatusWrite,
 	ScopeStatusPublish,
+	ScopeEventsRead,
 	ScopeAdminRead,
 	ScopeAdminInvoke,
 }

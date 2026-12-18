@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/testkit"
 	"github.com/reliant-labs/forge/pkg/toolpins"
 )
@@ -169,11 +170,11 @@ func TestEnsureInstallsANamedLibrary(t *testing.T) {
 }
 
 // The real libkcl pin resolves to kcl-lang/kcl's kcl-lib archives, for every
-// platform kcl-lang.io/lib embeds a shared library for, at the KCL version
-// forge's other KCL pins name.
+// platform kcl-lang.io/lib embeds a shared library for, at the KCL runtime
+// release forge renders with (which the CLI, KCL.Version, may trail).
 func TestLibKCLPinResolves(t *testing.T) {
 	t.Parallel()
-	if LibKCL.Version != KCL.Version || LibKCL.Repo != "kcl-lang/kcl" || LibKCL.GoPackage != "" {
+	if LibKCL.Version != templates.KCLRuntimeVersion || LibKCL.Repo != "kcl-lang/kcl" || LibKCL.GoPackage != "" {
 		t.Fatalf("LibKCL = %+v", LibKCL)
 	}
 	files := map[string]string{"linux": "libkcl.so", "darwin": "libkcl.dylib", "windows": "kcl.dll"}

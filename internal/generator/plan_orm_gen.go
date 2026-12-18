@@ -881,7 +881,8 @@ func writeORMRepoAndDelegates(b *strings.Builder, msgName, pkGoType string, soft
 	b.WriteString("// unknown/immutable paths return *orm.UnknownFieldError). It writes a\n")
 	b.WriteString("// forge:read-only column named here: this is how the code that owns one\n")
 	b.WriteString("// sets it, since no client Update can. opts are Update's: crud.NoReadBack()\n")
-	b.WriteString("// skips the read-back.\n")
+	b.WriteString("// skips the read-back; crud.KeepUpdatedAt() leaves a managed updated_at\n")
+	b.WriteString("// as stored, for a write that is not an edit.\n")
 	fmt.Fprintf(b, "func Update%sMasked(ctx context.Context, db orm.Context, msg *%s, fields []string, opts ...crud.UpdateOption) error {\n", msgName, msgName)
 	fmt.Fprintf(b, "\treturn %s.UpdateMasked(ctx, db, msg, fields, opts...)\n", repoVar)
 	b.WriteString("}\n\n")
@@ -1014,7 +1015,8 @@ func writeCompositeKeyDelegates(b *strings.Builder, msgName string, keys []keyPa
 
 	fmt.Fprintf(b, "// Update%sMasked writes ONLY the named columns of the row msg's key\n", msgName)
 	b.WriteString("// addresses (unknown/immutable paths return *orm.UnknownFieldError);\n")
-	b.WriteString("// opts are Update's (crud.NoReadBack() skips the read-back).\n")
+	b.WriteString("// opts are Update's (crud.NoReadBack() skips the read-back;\n")
+	b.WriteString("// crud.KeepUpdatedAt() leaves a managed updated_at as stored).\n")
 	fmt.Fprintf(b, "func Update%sMasked(ctx context.Context, db orm.Context, msg *%s, fields []string, opts ...crud.UpdateOption) error {\n", msgName, msgName)
 	fmt.Fprintf(b, "\treturn %s.UpdateMasked(ctx, db, msg, fields, opts...)\n}\n\n", repoVar)
 

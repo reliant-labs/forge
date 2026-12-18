@@ -54,11 +54,24 @@ type ProcedureDeadlineEntry struct {
 	Declared string // as the proto said it: "2m0s"
 }
 
+// AdminProcedureEntry is one RPC declaring an admin action,
+// `(forge.v1.method).admin`.
+type AdminProcedureEntry struct {
+	Const        string // "demov1connect.OrderServiceRefundOrderProcedure"
+	Service      string // "demo.v1.OrderService"
+	Method       string // "RefundOrder"
+	UserCallable bool   // admin.user_callable: also served to end users
+}
+
 // OpenProceduresTemplateData drives middleware-procedures.go.tmpl.
 type OpenProceduresTemplateData struct {
 	Imports   []OpenProcedureImport
 	Open      []OpenProcedureEntry
 	Deadlines []ProcedureDeadlineEntry
+	// Admin are the rpcs declaring an admin action; AdminOnly those of
+	// them not declaring user_callable.
+	Admin     []AdminProcedureEntry
+	AdminOnly []AdminProcedureEntry
 }
 
 // BuildOpenProcedures projects the services' auth_required declarations onto
@@ -74,12 +87,26 @@ type OpenProceduresTemplateData struct {
 // The same pass projects `(forge.v1.method).timeout` onto ProcedureDeadlines,
 // the per-procedure budgets of the chain's Deadline slot. An rpc that declares
 // none is absent, and gets the slot's default.
+//
+// And `(forge.v1.method).admin` onto AdminProcedures (every unary rpc
+// declaring an admin action) and AdminOnlyProcedures (those not declaring
+// user_callable). A streaming rpc declaring admin is left out here:
+// AdminActions refuses it, failing the run.
 func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProceduresTemplateData {
 	var data OpenProceduresTemplateData
 	seenImport := map[string]string{} // path -> alias
+	usedAlias := map[string]bool{"time": true}
 
+	// Allocate aliases in import-path order so collisions resolve identically
+	// regardless of the order in which services were discovered.
+	services = append([]ServiceDef(nil), services...)
+	sort.Slice(services, func(i, j int) bool {
+		_, a := connectPackageFor(services[i], modulePath)
+		_, b := connectPackageFor(services[j], modulePath)
+		return a < b
+	})
 	for _, svc := range services {
-		var open, timed []Method
+		var open, timed, admin []Method
 		for _, m := range svc.Methods {
 			if !m.AuthRequired {
 				open = append(open, m)
@@ -87,8 +114,11 @@ func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProcedure
 			if m.Timeout != 0 {
 				timed = append(timed, m)
 			}
+			if m.Admin != nil && !m.ClientStreaming && !m.ServerStreaming {
+				admin = append(admin, m)
+			}
 		}
-		if len(open) == 0 && len(timed) == 0 {
+		if len(open) == 0 && len(timed) == 0 && len(admin) == 0 {
 			continue
 		}
 		alias, path := connectPackageFor(svc, modulePath)
@@ -96,6 +126,11 @@ func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProcedure
 			continue
 		}
 		if _, ok := seenImport[path]; !ok {
+			base := alias
+			for n := 2; usedAlias[alias]; n++ {
+				alias = fmt.Sprintf("%s%d", base, n)
+			}
+			usedAlias[alias] = true
 			seenImport[path] = alias
 			data.Imports = append(data.Imports, OpenProcedureImport{Alias: alias, Path: path})
 		}
@@ -116,6 +151,18 @@ func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProcedure
 				Declared: m.Timeout.String(),
 			})
 		}
+		for _, m := range admin {
+			e := AdminProcedureEntry{
+				Const:        alias + "." + naming.ConnectProcedureConst(svc.Name, m.Name),
+				Service:      svc.Package + "." + svc.Name,
+				Method:       m.Name,
+				UserCallable: m.Admin.UserCallable,
+			}
+			data.Admin = append(data.Admin, e)
+			if !e.UserCallable {
+				data.AdminOnly = append(data.AdminOnly, e)
+			}
+		}
 	}
 
 	// Deterministic output: the same project renders the same bytes, so a
@@ -123,6 +170,8 @@ func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProcedure
 	sort.Slice(data.Imports, func(i, j int) bool { return data.Imports[i].Path < data.Imports[j].Path })
 	sort.Slice(data.Open, func(i, j int) bool { return data.Open[i].Const < data.Open[j].Const })
 	sort.Slice(data.Deadlines, func(i, j int) bool { return data.Deadlines[i].Const < data.Deadlines[j].Const })
+	sort.Slice(data.Admin, func(i, j int) bool { return data.Admin[i].Const < data.Admin[j].Const })
+	sort.Slice(data.AdminOnly, func(i, j int) bool { return data.AdminOnly[i].Const < data.AdminOnly[j].Const })
 	return data
 }
 

@@ -38,6 +38,9 @@
 // That a forge.yaml is shared across forge versions no longer argues for
 // tolerance: `forge lint` runs under the project's pinned forge (a skewed
 // binary hands over to it), so the key set is exactly the pinned forge's.
+// The two runs that escape the hand-off — forge's own repository, and
+// --allow-version-skew under an older forge — report an unknown key as a
+// warning that names both forges instead (lint_rules_skew.go).
 
 package lint
 
@@ -85,7 +88,8 @@ func gradableRules() []string {
 		migrationlint.RuleVersionBelowMergedHead, migrationlint.RuleBlockingIndexBuild, migrationlint.RuleBlockingPrimaryKeyBuild,
 		"destructive-change", "set-not-null-without-backfill", "unsafe-add-not-null-column", "volatile-default",
 		// forge conventions (proto, Go tree, frontend env)
-		"forgeconv-activity-declared", "forgeconv-allocate-port-spacing",
+		"forgeconv-activity-declared", "forgeconv-admin-described", "forgeconv-admin-roles",
+		"forgeconv-admin-shape", "forgeconv-admin-subject", "forgeconv-allocate-port-spacing",
 		"forgeconv-bun-dollar-placeholder", "forgeconv-bun-literal-question-mark",
 		"forgeconv-config-service-name", "forgeconv-crud-owner-resolver",
 		"forgeconv-deps-no-downcast", "forgeconv-deps-root-config", "forgeconv-deps-surface",
@@ -315,6 +319,9 @@ func lintRulesOutcome(cfg *config.ProjectConfig) lintStepOutcome {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	skewOnce := false
+	var skew ruleSkew
+	var skewed bool
 	for _, key := range keys {
 		rule := strings.ToLower(strings.TrimSpace(key))
 		if rule == suppress.Wildcard || gradable[rule] {
@@ -337,10 +344,20 @@ func lintRulesOutcome(cfg *config.ProjectConfig) lintStepOutcome {
 			f.Message = fmt.Sprintf("forge.yaml lint.rules[%q]: a lane's could-not-run headline is not a rule lint.rules grades, so the entry does nothing", key)
 			f.FixHint = "accept a lane that may not run with lint.allow_skip (or --allow-skip); delete the entry"
 		default:
-			f.Message = fmt.Sprintf("forge.yaml lint.rules[%q]: no forge lint rule has this ID, so the entry does nothing", key)
+			near := codegen.ClosestFrom(rule, vocabulary)
+			if !skewOnce {
+				skew, skewed = unknownRuleSkew(cfg)
+				skewOnce = true
+			}
+			if skewed {
+				f = skewedUnknownRule(key, near, skew)
+				break
+			}
+			running, _ := runningForge()
+			f.Message = fmt.Sprintf("forge.yaml lint.rules[%q]: no forge lint rule has this ID in this forge (%s), so the entry does nothing", key, running)
 			f.FixHint = "lint.rules grades forge's own rules — the [rule] each finding prints. Another tool's linters " +
 				"are configured in that tool's config (.golangci.yml, buf.yaml, eslint)"
-			if near := codegen.ClosestFrom(rule, vocabulary); near != "" {
+			if near != "" {
 				f.FixHint = fmt.Sprintf("did you mean %q? ", near) + f.FixHint
 			}
 		}

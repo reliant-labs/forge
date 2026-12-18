@@ -170,6 +170,7 @@ CONTROL_PLANE_SECRET_KINDS: {str: [str]} = {
     "identity_machine_key" = ["key.json"]
     "identity_jwks" = ["jwks.json"]
     "ml_remediate_key" = ["token"]
+    "admin_jwks" = ["jwks.json"]
 }
 
 # The kind an ML remediation executor's delivered key has. Declaring one in
@@ -180,6 +181,16 @@ ML_REMEDIATE_KEY_KIND: str = "ml_remediate_key"
 # The kinds forge.ManagedIdentity derives. Declaring one in
 # Bundle.control_plane_secrets is refused: the declaration is the identity.
 IDENTITY_SECRET_KINDS: [str] = ["identity", "identity_machine_key", "identity_jwks"]
+
+# The kind of the JWKS snapshot of an env's operator-token signing keys, which
+# an app's admin listener verifies operator tokens against (key jwks.json;
+# pkg/release ControlPlaneSecretAdminJWKS). DERIVED from Bundle.admin_actions:
+# declaring one in Bundle.control_plane_secrets is refused. A cluster workload
+# reads Secret ADMIN_JWKS_SECRET_NAME; a hosted one the managed secret
+# ADMIN_JWKS_MANAGED_SECRET.
+ADMIN_JWKS_SECRET_KIND: str = "admin_jwks"
+ADMIN_JWKS_SECRET_NAME: str = "forge-admin-jwks"
+ADMIN_JWKS_MANAGED_SECRET: str = "RELIANT_ADMIN_JWKS"
 
 # ---------------------------------------------------------------------------
 # forge.ManagedIdentity: the names forge and the control plane agree on.

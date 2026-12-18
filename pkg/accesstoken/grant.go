@@ -114,6 +114,9 @@ var scopeResourceRules = map[Scope]struct {
 	// obs:content:read reads one env's captured GenAI content when bound:
 	// a grant for prod's prompts reads no other env's.
 	ScopeObsContentRead: {kind: ResourceEnvironment, required: false},
+	// events:read reads one env's platform events when bound: an
+	// automation that follows prod's feed sees no other env's.
+	ScopeEventsRead: {kind: ResourceEnvironment, required: false},
 	// A status page belongs to one environment, so both status scopes may
 	// be confined to one: an agent's token that drafts prod's incidents
 	// only, or a publish grant for one product's page and no other's.

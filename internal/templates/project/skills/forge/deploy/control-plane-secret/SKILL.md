@@ -47,7 +47,7 @@ The connect grant that lets the control plane write exactly these Secrets is ins
 
 ## Kinds
 
-`kind = "telemetry_token"` (the default) is the per-environment OTLP ingest token; `kind = "ml_ledger_token"` is a training workload's ledger credential ([below](#ml_ledger_token-a-training-workloads-ledger-credential)). Those two are the kinds you declare. The `identity`, `identity_machine_key` and `identity_jwks` kinds are **derived** from `Bundle.identity` and refused if declared by hand (`deploy/managed-identity`); an `identity` Secret is `required`, so pods wait for its first delivery, where a telemetry token is always optional. For `telemetry_token` the control plane writes two keys of the one Secret:
+`kind = "telemetry_token"` (the default) is the per-environment OTLP ingest token; `kind = "ml_ledger_token"` is a training workload's ledger credential ([below](#ml_ledger_token-a-training-workloads-ledger-credential)). Those two are the kinds you declare. The `identity`, `identity_machine_key` and `identity_jwks` kinds are **derived** from `Bundle.identity` and refused if declared by hand (`deploy/managed-identity`), as is `admin_jwks`, the operator-key snapshot derived from `Bundle.admin_actions` (`deploy/admin-actions`); an `identity` Secret is `required`, so pods wait for its first delivery, where a telemetry token is always optional. For `telemetry_token` the control plane writes two keys of the one Secret:
 
 | key | holds | read by |
 |---|---|---|

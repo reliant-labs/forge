@@ -101,9 +101,12 @@ go run ./cmd/forge version
 ```
 
 On first render forge extracts KCL's native library (`libkcl.so`/`.dylib`, or
-`kcl.dll` on Windows) into your user cache dir — `%TEMP%\kcl` on Windows — and
-loads it from there. Set `KCL_LIB_HOME` to use another directory, which is the
-fix when antivirus quarantines the DLL or `%TEMP%` is locked down.
+`kcl.dll` on Windows) under your user cache dir — `%TEMP%\kcl` on Windows — into
+an entry of its own, `libkcl@<version>-<os>-<arch>-<sha256 prefix>`, and loads it
+from there once its sha256 checks out. Forges pinned to different KCL releases
+on one machine never share that file. Set `KCL_LIB_HOME` to put the entries
+under another directory, which is the fix when antivirus quarantines the DLL or
+`%TEMP%` is locked down.
 
 A source build like these embeds that library. The release archives (install.sh,
 install.ps1, npm, Homebrew) do not, which keeps them about 7 MB smaller: forge

@@ -121,6 +121,13 @@ func runExportedVars(pass *analysis.Pass) (interface{}, error) {
 					continue
 				}
 
+				// Exception: a deprecated compatibility variable initialized by
+				// its documented replacement getter. Removing the old name
+				// would break callers while they migrate to that getter.
+				if isDeprecatedGetterCompatibility(pass, genDecl, valueSpec, i) {
+					continue
+				}
+
 				// Exception: const-shaped immutable data — a lookup table,
 				// a fixed vocabulary, or a compiled regexp. See
 				// isConstShapedData for why a getter buys nothing here.
@@ -136,6 +143,43 @@ func runExportedVars(pass *analysis.Pass) (interface{}, error) {
 	})
 
 	return nil, nil
+}
+
+// isDeprecatedGetterCompatibility permits only the transitional API shape
+// `var X = GetX()` with a Go deprecation paragraph directing callers to GetX.
+// Deprecation alone is not an escape hatch for mutable globals: the initializer
+// must call that exported, package-local, zero-argument replacement function.
+// Check each name separately so a grouped declaration cannot exempt siblings.
+func isDeprecatedGetterCompatibility(pass *analysis.Pass, decl *ast.GenDecl, spec *ast.ValueSpec, idx int) bool {
+	if len(spec.Values) != len(spec.Names) || idx >= len(spec.Values) {
+		return false
+	}
+	call, ok := spec.Values[idx].(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	getter, ok := call.Fun.(*ast.Ident)
+	if !ok || getter.Name != "Get"+spec.Names[idx].Name {
+		return false
+	}
+	fn, ok := pass.TypesInfo.Uses[getter].(*types.Func)
+	if !ok || fn.Pkg() != pass.Pkg {
+		return false
+	}
+	doc := spec.Doc
+	if doc == nil && !decl.Lparen.IsValid() {
+		doc = decl.Doc
+	}
+	if doc == nil {
+		return false
+	}
+	for _, paragraph := range strings.Split(doc.Text(), "\n\n") {
+		prefix := "Deprecated: Use " + getter.Name
+		if strings.HasPrefix(paragraph, prefix+" ") || strings.HasPrefix(paragraph, prefix+".") || paragraph == prefix+"\n" {
+			return true
+		}
+	}
+	return false
 }
 
 // hasEmbedDirective reports whether the given var GenDecl is preceded by a
@@ -299,10 +343,10 @@ func isKubebuilderAPIVar(name string, spec *ast.ValueSpec, idx int) bool {
 //     be spelled `const`, and a getter would only wrap the same value.
 //
 // Deliberately narrow: only LITERAL composites qualify, of basic elements
-// or (for a slice or array) of structs whose fields are all basic — such a
-// struct is a value just like a string element, no more mutable through
-// the slice than a string is. A slice of structs holding pointers,
-// interfaces or funcs, or a map whose values are, is still reported. A
+// or (for a slice or array) of structs whose fields are all basic or lists
+// of basic values — such a struct is a row of data, no more mutable through
+// the slice than a string element is. A slice of structs holding pointers,
+// maps, interfaces or funcs, or a map whose values are, is still reported. A
 // built basic value qualifies only when every input is this package's
 // own (see isPureExpr): one read from the environment, from another
 // package's function, or from an exported var is reported. And one that
@@ -405,18 +449,33 @@ func isBasicElemComposite(pass *analysis.Pass, lit *ast.CompositeLit) bool {
 }
 
 // isBasicStruct reports whether t is a struct (looking through named
-// types) whose every field is basic: a value, copied whole like a string.
+// types) whose every field is basic, or a slice or array of basic values
+// (a row's list of aliases). Such a row is data like the vocabulary it
+// sits in: a []string field is reachable through the table exactly as a
+// []string table's own elements are, and a getter would hand back the same
+// backing arrays.
 func isBasicStruct(t types.Type) bool {
 	st, ok := t.Underlying().(*types.Struct)
 	if !ok || st.NumFields() == 0 {
 		return false
 	}
 	for i := 0; i < st.NumFields(); i++ {
-		if !isBasicType(st.Field(i).Type()) {
+		if !isBasicType(st.Field(i).Type()) && !isBasicList(st.Field(i).Type()) {
 			return false
 		}
 	}
 	return true
+}
+
+// isBasicList reports whether t is a slice or array of basic values.
+func isBasicList(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return isBasicType(u.Elem())
+	case *types.Array:
+		return isBasicType(u.Elem())
+	}
+	return false
 }
 
 // isBasicType reports whether t is a basic (string/numeric/bool) type,

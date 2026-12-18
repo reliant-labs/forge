@@ -713,10 +713,10 @@ type PinnedForge = forgepin.Forge
 // is linked: pkg/forgepin cannot import this package, whose closure is the
 // whole CLI.
 func init() {
-	forgepinhook.Resolve = func(ctx context.Context, projectRoot, command string, log io.Writer) (forgepinhook.Result, bool, error) {
+	forgepinhook.SetResolve(func(ctx context.Context, projectRoot, command string, log io.Writer) (forgepinhook.Result, bool, error) {
 		pf, ok, err := ResolvePinnedForge(ctx, projectRoot, command, log)
 		return forgepinhook.Result(pf), ok, err
-	}
+	})
 }
 
 // ResolvePinnedForge is the hand-off's decision and resolution without the

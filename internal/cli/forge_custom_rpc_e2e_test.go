@@ -112,7 +112,7 @@ func auditE2E(t *testing.T, projectDir, forgeBin string) map[string]struct {
 	return report.Categories
 }
 
-// TestE2EForgeCustomRPC drives `// forge:custom` through the real pipeline.
+// TestE2ENightlyForgeCustomRPC drives `// forge:custom` through the real pipeline.
 //
 //  1. A table whose five CRUD-named rpcs are all marked is no CRUD entity:
 //     five stubs and test rows, no CRUD wiring — and the project builds. It
@@ -124,7 +124,7 @@ func auditE2E(t *testing.T, projectDir, forgeBin string) map[string]struct {
 //     calls the op forge stops generating, naming file and line; once the
 //     shim and the lifecycle test that used its factory are gone, the rpc
 //     gets a stub and the op is gone.
-func TestE2EForgeCustomRPC(t *testing.T) {
+func TestE2ENightlyForgeCustomRPC(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -209,12 +209,12 @@ func TestE2EForgeCustomRPC(t *testing.T) {
 	runCmd(t, projectDir, "go", "vet", "./internal/handlers/...")
 }
 
-// TestE2ENoORMStubsCRUDNamedRPCs pins the silent gap `//forge:no-orm` left:
+// TestE2ENightlyNoORMStubsCRUDNamedRPCs pins the silent gap `//forge:no-orm` left:
 // a CRUD-named rpc over a real table got no stub (the stub step skipped it as
 // CRUD) and no shim (the CRUD step is off with the ORM), so it served
 // Unimplemented with nothing in the tree or the audit saying so. With no ORM
 // there is no generic CRUD, so every rpc is stubbed.
-func TestE2ENoORMStubsCRUDNamedRPCs(t *testing.T) {
+func TestE2ENightlyNoORMStubsCRUDNamedRPCs(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

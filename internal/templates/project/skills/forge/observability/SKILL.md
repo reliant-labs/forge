@@ -79,7 +79,7 @@ TraceId:abc123
 
 Logs are structured JSON with consistent attribute keys (`procedure`, `request_id`, `trace_id`, `duration_ms`, `user_id`, `status`, `code`, `error_class`). Emit the same attribute keys from your own log sites so dashboards stay queryable. A line that is not JSON (air's rebuild output, a panic) is kept as plain text under the same service.
 
-Or ask from the shell, one JSON document per command (`forge obs status`, `issues`, `logs`, `trace`, `endpoints`, `query --sql`; local ClickStack or, hosted, the control plane). Depth: `observability/query`.
+Or ask from the shell, one JSON document per command (`forge obs status`, `issues`, `logs`, `trace`, `endpoints`, `query --sql`; local ClickStack or, hosted, the control plane). Depth: `observability/query`. How often and how safely an env ships (DORA: deployment frequency, lead time, change failure rate, time to restore): `forge obs dora prod` (`observability/dora`).
 
 ```bash
 forge obs logs dev --service api --severity error --json
@@ -231,42 +231,7 @@ without its decorator. `forge lint --tracing` runs them alone, and with
 
 ## Opting out (hosted observability is opt-out)
 
-Observability is ON by default for every deployed env, and you can switch off
-all of it or any category. **Disabled data is never collected or stored, so it is
-never billed.** (Daemons are not metered for observability; deployments are.)
-
-```kcl
-observability = forge.Observability {enabled = False}        # everything
-
-observability = forge.Observability {                        # per category
-    signals = forge.ObservabilitySignals {logs = False, metadata = False}
-}
-```
-
-| Category (`signals.<x>`) | What stops |
-|---|---|
-| `traces`, `metrics`, `logs`, `profiles` | the app's SDK exporter: `OTEL_<SIGNAL>_EXPORTER=none` |
-| `metadata` | **customer metadata**, collected by the platform's node agent without the app's help: pod CPU/memory against limits, restarts and last exit reason, Kubernetes events, image and version |
-| `browser` | the frontend SDK: `OTEL_ENDPOINT=off` in every frontend's runtime config (and its build variable), over anything you set |
-| `edge` | hosted sites' CDN log; `retention.edge_days` |
-
-**Session replay is the one opt-IN category**, per frontend:
-`telemetry = forge.BrowserTelemetry {replay = True}` renders its
-`OTEL_REPLAY = "true"` and opts the env in, so the platform keeps the events
-(browser logs of scope `rum.rr-web`); the shape records
-`observability_policy.opt_in = ["replay"]` (and the rendered
-`signals.replay`). There is no env-wide replay switch to declare.
-
-`enabled = False` renders `OTEL_SDK_DISABLED=true` on every workload plus the
-browser and edge switches. Author-set `OTEL_*` values still win.
-
-The resolved opt-out is recorded in the release shape as
-`observability_policy: {enabled, disabled: [...]}` (omitted when you opt out of
-nothing). The platform enforces it **at the source**: it labels the env's
-namespace `reliant.dev/obs-disabled: "logs,metadata"`, the node agent drops
-those namespaces' logs and customer metadata before export, the operator injects
-no OTLP endpoint or token when everything is off, and `/_otel` answers 204
-without forwarding. Re-enabling takes effect on the next deploy.
+Observability is ON by default in every deployed env; `forge.Observability {enabled = False}` switches off all of it, `signals = forge.ObservabilitySignals {...}` one category (`traces`, `metrics`, `logs`, `profiles`, `metadata`, `browser`, `edge`). Disabled data is never collected, stored or billed; session replay is the one opt-in. What each switch stops and how the platform enforces it: `observability/opt-out`.
 
 ## Rules
 

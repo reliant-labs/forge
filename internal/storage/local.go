@@ -129,11 +129,16 @@ func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
+// defaultCommand runs a command for a Runner with no Command. This package's
+// tests replace it with one that refuses docker, so none reads the real
+// daemon by accident.
+var defaultCommand = Exec
+
 func (r Runner) command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if r.Command != nil {
 		return r.Command(ctx, name, args...)
 	}
-	return Exec(ctx, name, args...)
+	return defaultCommand(ctx, name, args...)
 }
 func (r Runner) docker(ctx context.Context, args ...string) ([]byte, error) {
 	if r.Policy.DockerContext != "" {

@@ -1189,6 +1189,10 @@ schema Database:
     migrations?: DatabaseMigrations
     orm?: DatabaseORM
     migration_safety?: DatabaseMigrationSafety
+    # Which platform events about this database (advisor findings, backups,
+    # restores) may reach Reliant automations in this env; it only narrows
+    # (see AgentEvents). UNSET = every event about it is eligible.
+    agent_events?: AgentEvents
 
     check:
         dialect in _DATABASE_DIALECTS_KNOWN, \
@@ -1412,6 +1416,8 @@ schema ManagedDatabase(Database):
     default_telemetry: bool = True
 
     check:
+        not _declares_protection(runtime), \
+            "ManagedDatabase '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a database has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
         not (dashboards and spec.dashboards), \
@@ -1610,6 +1616,8 @@ schema Bucket:
             "Bucket '${name}'.cors_origins ${cors_origins} must each be an origin (scheme://host[:port], no path) or \"*\""
         runtime.type != "hosted" or len(name) <= 40, \
             "Bucket.name '${name}' is ${len(name)} characters; on forge.OnHosted it must be at most 40: the platform prefixes it to make the cloud bucket's name, which is at most 63"
+        not _declares_protection(runtime), \
+            "Bucket '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a bucket has none (`public_read` is its access setting): drop `protection` from its runtime"
         len(cors_origins) <= 32, "Bucket '${name}'.cors_origins declares ${len(cors_origins)} origins; at most 32"
         len(_duplicates(cors_origins)) == 0, "Bucket '${name}'.cors_origins lists ${_duplicates(cors_origins)} more than once"
 
@@ -1881,6 +1889,8 @@ schema KeyValueStore:
     default_telemetry: bool = True
 
     check:
+        not _declares_protection(runtime), \
+            "KeyValueStore '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a key-value store has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "KeyValueStore '${name}': telemetry targets this store's pod itself, so selector, namespaces, cluster and address are refused"
         regex.match(name, r"^[a-z]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
@@ -2087,6 +2097,10 @@ schema LLM:
     """
     runtime: OnHosted | LLMEndpoint
 
+    check:
+        not _declares_protection(runtime), \
+            "LLM: forge.OnHosted.protection gates a hosted workload's or frontend's URL, and the LLM gateway has none: drop `protection` from its runtime"
+
 schema LLMEndpoint:
     """An OpenAI/Anthropic-compatible endpoint forge does not run.
 
@@ -2239,6 +2253,8 @@ schema Email:
     runtime?: OnHosted | EmailOnSMTP | EmailOnMailpit
 
     check:
+        not _declares_protection(runtime), \
+            "Email '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and an email sender has none: drop `protection` from its runtime"
         len(name) <= 40 and regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), \
             "Email.name '${name}' must be an RFC-1123 label of at most 40 characters: it is how a forge.EmailRef names the sender"
         not domain or regex.match(domain, _IDN_DNS_RE), \
@@ -4836,6 +4852,9 @@ schema OnBucket:
                           per-deploy invalidation policy (see
                           StaticSiteCDN). Omit for a bare bucket.
       * `keep_releases` — how many archived releases to retain.
+      * `keep_asset_releases` — how many releases' hashed assets `live/`
+                          serves (default 2; honoured from the forge
+                          release that ships the carry-forward).
 
     DELIBERATELY ABSENT, and this is a design decision rather than an
     omission: there is no field here for bucket creation, IAM, public-ACL
@@ -4867,12 +4886,31 @@ schema OnBucket:
     # a bucket with its own lifecycle policy that forge should not fight.
     keep_releases: int = 10
 
+    # How many releases' content-hashed assets (the frontend's `asset_dir`)
+    # `live/` serves, the release going live included: the same field, and
+    # the same count, as OnFirebase.keep_asset_releases and
+    # OnHosted.keep_asset_releases. A tab opened before a deploy keeps
+    # lazy-loading the chunks its release built, so they must outlive it.
+    # The carried files come from the archived `releases/<digest>/`
+    # prefixes, so it can be at most `keep_releases` (unless that is 0,
+    # retain everything). 1 serves the new release only.
+    #
+    # NOT YET HONOURED: this forge declares and renders it, and `live/` is
+    # still synced from the new release alone (exactly keep_asset_releases =
+    # 1) until the carry-forward ships in a following forge release. Declare
+    # it now; nothing changes until then.
+    keep_asset_releases: int = 2
+
     check:
         bucket, "OnBucket.bucket is required: the bucket this frontend publishes to (gs://name or a bare name). For platform static hosting, bind forge.OnHosted {} instead"
         not bucket.startswith("gs://") or len(bucket) > 5, \
             "OnBucket.bucket 'gs://' has no bucket name after the scheme"
         keep_releases == 0 or keep_releases >= 2, \
             "OnBucket.keep_releases must be 0 (retain everything) or at least 2 — retaining fewer than the live release plus its predecessor would delete assets pages loaded moments ago still fetch"
+        keep_asset_releases >= 1, \
+            "OnBucket.keep_asset_releases must be at least 1 — the release going live; 2 (the default) also keeps the chunks tabs opened before the deploy lazy-load next"
+        keep_releases == 0 or keep_asset_releases <= keep_releases, \
+            "OnBucket.keep_asset_releases (${keep_asset_releases}) must be at most keep_releases (${keep_releases}): the carried assets are read from the archived releases, and retention would have deleted the older ones"
 
 schema OnFirebase:
     """A frontend's static build published to Firebase Hosting.
@@ -5789,6 +5827,69 @@ schema Fixtures:
         regex.match(scenario, "^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and len(scenario) <= 64, \
             "Fixtures.scenario '${scenario}' must be a scenario name: lowercase kebab-case starting with a letter (e.g. \"shop\", \"empty-account\"), at most 64 characters, the name `forge scaffold scenario <name>` gives src/mocks/scenarios/<name>.ts"
 
+# The values FrontendSkew.reload accepts.
+FRONTEND_SKEW_RELOAD: [str] = ["prompt", "navigation", "off"]
+
+schema FrontendSkew:
+    """What a browser tab does when the backend it calls runs a DIFFERENT
+    release from the one the tab loaded: version-skew handling, declared per
+    frontend.
+
+        skew = forge.FrontendSkew {reload = "navigation"}
+
+    THE PROBLEM. A deploy replaces the backend under every open tab. A tab
+    loaded from release N keeps running N's JavaScript for as long as it
+    stays open, while its calls reach N+1 (or, during a rollout, a newer
+    frontend reaches pods still on N). Wire-breaking proto changes are
+    already refused by `buf breaking`; what remains is semantic skew: an
+    rpc or field the other side does not have yet, a field now required, a
+    changed enum. The handshake below detects it; the tab recovers by
+    reloading onto the release the backend runs.
+
+    THE HANDSHAKE. With `handshake` on, the frontend's transport sends its
+    build id (the bundle's service.version) as `x-forge-release` on every
+    Connect call, and the backend answers with its own. A mismatch is
+    recorded on the rpc's span and handled by `reload`:
+
+      * "prompt"     — the runtime emits `forge:update-available` and the
+                       scaffolded toast offers "Update available — Reload".
+                       The default: nothing the user typed is lost.
+      * "navigation" — reload silently on the next client-side route
+                       change. Never mid-form, but unsaved state on the page
+                       being left is lost.
+      * "off"        — only record it (telemetry and the skew dashboard).
+
+    Unset `reload` is "prompt" with the handshake on, "off" without it. A
+    backend that refuses this tab's release as too old (Workload
+    `skew.min_client_release`) is always followed by a reload.
+
+    `reload_on_chunk_error`: a dynamic import or preload that fails (a
+    code-split chunk the deploy removed and retention no longer serves)
+    reloads the page once per release, guarded against reload loops.
+
+    Omitted entirely, a frontend renders exactly as before this schema
+    existed and the runtime applies these defaults. Only for a web frontend
+    (nextjs, vite): a `rn` app has no page to reload.
+
+    Asset retention, the other half of skew protection, is the RUNTIME's:
+    `keep_asset_releases` on forge.OnHosted, forge.OnFirebase and
+    forge.OnBucket. The backend's compatibility floor is the WORKLOAD's
+    (forge.WorkloadSkew).
+    """
+    # Send x-forge-release on every Connect call and read the backend's.
+    handshake: bool = True
+    # One of FRONTEND_SKEW_RELOAD. Unset: "prompt" with the handshake on,
+    # "off" without it.
+    reload?: str
+    # A failed dynamic import / preload reloads once per release.
+    reload_on_chunk_error: bool = True
+
+    check:
+        reload == Undefined or reload == None or reload in FRONTEND_SKEW_RELOAD, \
+            "FrontendSkew.reload must be one of ${FRONTEND_SKEW_RELOAD}, got '${reload}'"
+        handshake or reload == Undefined or reload == None or reload == "off", \
+            "FrontendSkew.reload = \"${reload}\" needs handshake = True: without the handshake the tab never learns the backend's release, so nothing would trigger the reload. Drop reload, or set it to \"off\""
+
 schema Frontend:
     """A web or mobile frontend: a dev server, or a static build forge
     publishes. WHERE it runs is its `runtime`, chosen per frontend exactly
@@ -6049,8 +6150,20 @@ schema Frontend:
     # URL and cannot vary on a header.
     markdown_negotiation: bool = False
 
+    # Which platform events about this frontend may reach Reliant
+    # automations; it only narrows (see AgentEvents). UNSET = every event
+    # about it is eligible.
+    agent_events?: AgentEvents
+
+    # Version-skew handling: the release handshake with the backend and
+    # what a tab does when the two disagree (see FrontendSkew). Unset: the
+    # handshake on, reload = "prompt". Web frontends (nextjs, vite) only.
+    skew?: FrontendSkew
+
     check:
         name, "Frontend.name is required"
+        skew == Undefined or skew == None or type in ["nextjs", "vite"], \
+            "Frontend '${name}'.skew is for a web frontend (nextjs, vite): a ${type} app has no page to reload onto the backend's release"
         all k, _v in apis { regex.match(k, "^[a-z][a-z0-9-]{0,30}$") }, \
             "Frontend '${name}'.apis names must match ^[a-z][a-z0-9-]{0,30}$: each is the path segment after /_api/@"
         all _k, v in apis { typeof(v) != "str" or regex.match(str(v), "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, \
@@ -7694,7 +7807,7 @@ schema ControlPlaneSecret:
     # `ml_ledger_token` are the kinds an author declares. The `identity*` kinds
     # are DERIVED from Bundle.identity (forge.ManagedIdentity) and refused here:
     # the identity declaration is the declaration.
-    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" | "ml_remediate_key" = "telemetry_token"
+    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" | "ml_remediate_key" | "admin_jwks" = "telemetry_token"
     # The data keys the control plane writes, when the kind does not fix them
     # (`identity`: they depend on the applications). Empty = the kind's own.
     keys: [str] = []
@@ -7783,12 +7896,19 @@ schema Signing:
 
         signing = forge.Signing {}                                    # the org's KMS key (default)
         signing = forge.Signing {key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k"}
+        signing = forge.Signing {key = "customer", key_ref = "gcpkms://…", public_key = "-----BEGIN PUBLIC KEY-----\nMFkw…\n-----END PUBLIC KEY-----"}
         signing = forge.Signing {key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com", oidc_subject = "https://github.com/acme/api/.*"}
+        signing = forge.Signing {mode = "enforce", key = "keyless", oidc_issuer = "…", oidc_subject = "…", control_plane_verifies = True}
 
     `key` is the key model. `org_kms` (default): a per-org KMS key the control
     plane holds, usable only by builder identities. `customer`: a key you hold;
     `key_ref` is its PUBLIC reference (a KMS URI), never key material, and we
-    verify only. `keyless`: public Sigstore. Rekor is PUBLIC, so it records
+    verify only. `public_key` is its public half, PEM (`cosign public-key
+    --key <key_ref>` prints it): what signatures are verified with, so a
+    verifier needs no access to the KMS. A control plane holds no KMS
+    credentials, so an env whose control plane verifies a customer key
+    (`control_plane_verifies`) must declare it. `keyless`: public Sigstore.
+    Rekor is PUBLIC, so it records
     image digests, repo names and signer identities; `oidc_issuer` and
     `oidc_subject` (a regexp) say which identity is trusted.
 
@@ -7797,27 +7917,49 @@ schema Signing:
     it server-side, recording the verdict without blocking. `enforce` also
     refuses a promotion of an unsigned bundle.
 
-    An env with no control plane: `signing` unset is `off` there. With
-    `customer` or `keyless`, forge itself signs each image its cut pushed
-    (cosign, with a SLSA provenance attestation) and verifies them at
-    promote: `audit` records an image it could not sign or verify and
-    admits, `enforce` refuses the cut that cannot sign and the promotion
-    whose images do not verify. Its bundles are not signed, and `org_kms`
-    (a key only a control plane holds) cannot be enforced there.
+    With `customer` or `keyless` on an env with no control plane, forge
+    signs each image its cut pushed (cosign, with a SLSA provenance
+    attestation) and judges the promotion itself. `audit` records an image
+    it could not sign or verify and admits, `enforce` refuses the cut that
+    cannot sign and the promotion whose images do not verify.
+
+    On an env with a control plane, `control_plane_verifies = True` opts in
+    to the same check there: forge signs and attests at the cut, and the
+    control plane judges the promotion (from the registry, so no client can
+    skip it). forge declares an `enforce` opt-in only to a control plane that
+    advertises `enforces-image-signing`, and a customer key must declare
+    `public_key`. Without the opt-in a customer or keyless control on a
+    control-plane env is recorded and nothing signs or verifies it, as before
+    the opt-in existed: that form is deprecated, and forge warns at render
+    and at the cut.
+
+    An env with no control plane: `signing` unset is `off` there. Its bundles
+    are not signed, and `org_kms` (a key only a control plane holds) cannot
+    be enforced there.
     """
     mode: ControlMode = "audit"
     key: "org_kms" | "customer" | "keyless" = "org_kms"
     key_ref?: str
+    public_key?: str
     oidc_issuer?: str
     oidc_subject?: str
+    control_plane_verifies: bool = False
 
     check:
+        not control_plane_verifies or key in ["customer", "keyless"], \
+            "Signing.control_plane_verifies is set, but key = \"${key}\": the control plane verifies a key you control (key = \"customer\" or \"keyless\"); its own org_kms key needs no opt-in"
+        not control_plane_verifies or key != "customer" or public_key, \
+            "Signing.control_plane_verifies with key = \"customer\" needs public_key: the control plane verifies with the key's public half and holds no credentials for ${key_ref or 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
         key != "customer" or key_ref, \
             "Signing.key = \"customer\" needs key_ref: the public reference of the key you hold, e.g. 'gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k'"
         key == "customer" or not key_ref, \
             "Signing.key_ref is set, but key = \"${key}\" does not use it: set key = \"customer\" or drop key_ref"
         not key_ref or regex.match(key_ref, _DELIVERY_KEY_REF_RE), \
             "Signing.key_ref must be a key REFERENCE of the form <scheme>://<path>, never key material"
+        key == "customer" or not public_key, \
+            "Signing.public_key is set, but key = \"${key}\" does not use it: set key = \"customer\" or drop public_key"
+        not public_key or (public_key.strip().startswith("-----BEGIN PUBLIC KEY-----") and public_key.strip().endswith("-----END PUBLIC KEY-----")), \
+            "Signing.public_key must be a PEM public key (-----BEGIN PUBLIC KEY----- … -----END PUBLIC KEY-----), as `cosign public-key --key <key_ref>` prints it; never a private key"
         key != "keyless" or (oidc_issuer and oidc_subject), \
             "Signing.key = \"keyless\" needs oidc_issuer and oidc_subject: which identity's signatures are trusted"
         key == "keyless" or not (oidc_issuer or oidc_subject), \
@@ -8017,18 +8159,44 @@ schema Approvals:
     members (by email) who may approve; the control plane resolves them.
     A rule needing more than one person must name at least that many.
     Default mode `audit`, required 1.
+
+        approvals = forge.Approvals {mode = "enforce", required = 1, requester_counts = False, approver_roles = ["admin"]}
+
+    `approver_roles` lets every org member with one of those roles ("owner",
+    "admin") approve, beside `approvers`. `requester_counts = False` is the
+    four-eyes rule: the requester's own authorization never counts, so
+    required = 1 means one OTHER person. `expires` (a duration, default
+    "24h", at most 720h) is how long a pending request and its approvals
+    stay open. `exempt_rollback = True` lets a promotion to a release this
+    env already ran with a PASS verdict ship without the quorum (default:
+    the rule applies to rollbacks too). These four are judged by a control
+    plane that advertises `enforces-approvals`; forge refuses to declare
+    them in `enforce` to one that does not, and to an env with no control
+    plane, where no server could collect an approval (use `approval_hook`
+    with an argv).
     """
     mode: ControlMode = "audit"
     required: int = 1
     approvers: [str] = []
+    approver_roles: [str] = []
+    requester_counts: bool = True
+    expires: str = "24h"
+    exempt_rollback: bool = False
 
     check:
         required >= 1 and required <= 5, \
             "Approvals.required ${required} is out of range: 1 (one person) to 5"
-        required == 1 or len(approvers) > 0, \
-            "Approvals.required = ${required} but no approvers are declared: name the org members who may approve, at least ${required}"
-        required == 1 or len(approvers) >= required, \
+        required == 1 or len(approvers) > 0 or len(approver_roles) > 0, \
+            "Approvals.required = ${required} but no approvers are declared: name the org members who may approve, at least ${required}, or the approver_roles whose members may"
+        required == 1 or len(approver_roles) > 0 or len(approvers) >= required, \
             "Approvals.required = ${required} but only ${len(approvers)} approver(s) are declared: name at least ${required}"
+        requester_counts or len(approvers) > 0 or len(approver_roles) > 0, \
+            "Approvals.requester_counts = False but no approvers are declared: name the org members (approvers) or roles (approver_roles) who may approve instead of the requester"
+        all r in approver_roles { r in ["owner", "admin"] }, \
+            "Approvals.approver_roles ${[r for r in approver_roles if r not in ['owner', 'admin']]} are not org roles: name \"owner\" or \"admin\""
+        isunique(approver_roles), "Approvals.approver_roles names a role twice"
+        regex.match(expires, _DURATION_RE), \
+            "Approvals.expires '${expires}' is not a duration: write it as 30m, 24h or 72h"
         required == 1 or mode != "off", \
             "Approvals.required = ${required} with mode = \"off\": off asks nobody, so the rule would never apply. Set mode, or required = 1"
         len([a for a in approvers if a.strip() == "" or " " in a]) == 0, \
@@ -8058,18 +8226,127 @@ schema HealthGate:
     refuse. An incident override is `forge env deploy <env> <v>
     --override-health-gate "<why>"`, recorded on the promotion with who and
     why. Enforced by the control plane at promote, inside the promotion's
-    transaction; a self-hosted env with no control plane records it only.
+    transaction; a self-hosted env with no control plane records the PASS
+    verdict rule only (its `min_soak` and `require = "ran"` forge judges).
+
+        health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}
+        health_gate = forge.HealthGate {after = ["qa"], require = "ran"}
+
+    `require` is what "proved" means in each `after` env: "healthy" (the
+    default, the PASS verdict above) or "ran" (R was applied there and not
+    judged FAIL), for a low-traffic hop whose verdict comes out
+    INCONCLUSIVE. `min_soak` (a duration: "30m", "24h"; at most 720h) also
+    asks that R has been live in EVERY env in `after` for at least that long,
+    counted from its promotion there being applied; unset, the verdict
+    window is the only soak. Both are judged by a control plane that
+    advertises `enforces-promotion-soak`; forge refuses to declare either
+    in `enforce` to one that does not. For an env with no control plane,
+    forge judges both itself before it writes, from this machine's ledger
+    (the `after` envs must be promoted from it too) and on its clock.
     """
     mode: ControlMode = "enforce"
     after: [str] = []
+    min_soak?: str
+    require: "healthy" | "ran" = "healthy"
 
     check:
         len([e for e in after if not regex.match(e, _HEALTH_GATE_ENV_RE)]) == 0, \
             "HealthGate.after ${[e for e in after if not regex.match(e, _HEALTH_GATE_ENV_RE)]} are not env names: name the envs under deploy/kcl/ this one follows, e.g. [\"staging\"]"
         isunique(after), "HealthGate.after names an env twice"
+        not min_soak or regex.match(min_soak, _DURATION_RE), \
+            "HealthGate.min_soak '${min_soak}' is not a duration: write it as 30m, 1h or 24h"
+        not min_soak or len(after) > 0, \
+            "HealthGate.min_soak needs `after`: the soak is measured in the envs this one follows, e.g. after = [\"staging\"]"
+        require == "healthy" or len(after) > 0, \
+            "HealthGate.require = \"${require}\" needs `after`: name the envs a release must have run in first, e.g. after = [\"staging\"]"
 
 _REQUIRED_GATE_RE = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"
+# The gate names the enforcing ledger records its own verdicts under
+# (release.ValidateRequiredGateName): a caller that could write one could
+# forge the ledger's verdict.
 _RESERVED_GATE_NAMES = ["health_gate", "required_gates", "approval_hook"]
+
+# FreezeWindow times: a date or a date and a wall-clock time
+# (YYYY-MM-DD[THH:MM]), and a weekday and a time ("Fri 15:00").
+_FREEZE_TS_RE = r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(T([01][0-9]|2[0-3]):[0-5][0-9])?$"
+_FREEZE_WEEKLY_RE = r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([01][0-9]|2[0-3]):[0-5][0-9]$"
+# A FreezeWindow time as a number that orders like the time: YYYYMMDDHHMM,
+# a bare date meaning 00:00. Only for a value _FREEZE_TS_RE matched.
+_freeze_ts_key = lambda v: str -> int {
+    int(v[:4] + v[5:7] + v[8:10] + (v[11:13] + v[14:16] if len(v) > 10 else "0000"))
+}
+# An IANA zone name's shape; whether the zone exists is checked in Go, which
+# carries the zone database (release.ShapeFreezeWindow).
+_FREEZE_ZONE_RE = r"^(UTC|[A-Za-z_]+(/[A-Za-z0-9_+-]+)+)$"
+
+schema FreezeWindow:
+    """One period in which promotions into the env are refused.
+
+        forge.FreezeWindow {name = "weekend", weekly_start = "Fri 15:00", weekly_end = "Mon 09:00", timezone = "America/New_York", reason = "no weekend deploys"}
+        forge.FreezeWindow {name = "holidays", start = "2026-12-20", end = "2027-01-03", reason = "year-end freeze"}
+
+    Declare either `weekly_start` + `weekly_end` (recurring every week; the
+    end may wrap into the next week) or `start` + `end` (once, at most 31
+    days: a freeze with no end is `PINNED`). Times are wall-clock in
+    `timezone`, an IANA zone (DST follows the zone); a dated window is
+    [start, end), a bare date meaning 00:00. The control plane judges a
+    window with its own clock, never the caller's. `reason` is shown to
+    whoever is refused.
+    """
+    name: str
+    reason: str
+    timezone: str = "UTC"
+    start?: str
+    end?: str
+    weekly_start?: str
+    weekly_end?: str
+
+    check:
+        regex.match(name, _HEALTH_GATE_ENV_RE), \
+            "FreezeWindow.name '${name}' must be lowercase letters, digits and -, e.g. \"weekend\""
+        reason.strip() != "", "FreezeWindow '${name}' needs a reason: it is shown to whoever is refused"
+        (start and end and not weekly_start and not weekly_end) or (weekly_start and weekly_end and not start and not end), \
+            "FreezeWindow '${name}': declare either start + end (once) or weekly_start + weekly_end (every week)"
+        not start or not end or (regex.match(start, _FREEZE_TS_RE) and regex.match(end, _FREEZE_TS_RE) and _freeze_ts_key(start) < _freeze_ts_key(end)), \
+            "FreezeWindow '${name}': start '${start}' and end '${end}' must be YYYY-MM-DD or YYYY-MM-DDTHH:MM, with start before end"
+        not weekly_start or not weekly_end or (regex.match(weekly_start, _FREEZE_WEEKLY_RE) and regex.match(weekly_end, _FREEZE_WEEKLY_RE) and weekly_start != weekly_end), \
+            "FreezeWindow '${name}': weekly_start '${weekly_start}' and weekly_end '${weekly_end}' must be a weekday and a time, like \"Fri 15:00\" and \"Mon 09:00\", and differ"
+        regex.match(timezone, _FREEZE_ZONE_RE), \
+            "FreezeWindow '${name}'.timezone '${timezone}' must be an IANA time zone, like \"America/New_York\" or \"UTC\""
+
+schema Freeze:
+    """When promotions into this env are refused: a deploy freeze.
+
+        freeze = forge.Freeze {windows = [
+            forge.FreezeWindow {name = "weekend", weekly_start = "Fri 15:00", weekly_end = "Mon 09:00", timezone = "America/New_York", reason = "no weekend deploys"}
+        ]}
+
+    Inside a window a promotion is refused `deploy_frozen` (exit 4).
+    Admitted anyway: a redeploy of what the env already runs, and, with
+    `allow_rollback` (the default), a release this env already ran with a
+    PASS verdict: recovery is never frozen. `override` says who may promote
+    through a freeze: "reason" (the default: a PERSON, with a recorded
+    reason; a machine token never overrides), "approval" (the override
+    also needs this env's approvals quorum, so `approvals` must enforce a
+    quorum beyond the requester), or "none". Ad-hoc freezes (`forge env
+    freeze set`) obey the same rules.
+
+    Declaring windows is the opt-in, so the default mode is `enforce`;
+    `audit` admits and records what enforce would refuse. Judged by a
+    control plane that advertises `enforces-deploy-freeze`; forge refuses
+    to declare an enforcing freeze to one that does not. For an env with no
+    control plane, forge judges it itself before it writes, on this
+    machine's clock (a guard rail, not a boundary), and admits as a
+    rollback a release the env ran and was not judged FAIL.
+    """
+    mode: ControlMode = "enforce"
+    windows: [FreezeWindow] = []
+    allow_rollback: bool = True
+    override: "reason" | "approval" | "none" = "reason"
+
+    check:
+        isunique([w.name for w in windows]), \
+            "Freeze.windows names a window twice: ${[w.name for w in windows if len([x for x in windows if x.name == w.name]) > 1]}"
 
 schema RequiredGates:
     """The checks a promotion to this env must carry, each passed.
@@ -8164,8 +8441,14 @@ schema DeliveryPolicy:
     when any value differs from the default, so the control plane enforces
     what the env declared. A control plane enforces `signing` and
     `flux_verify` (bundles), `health_gate`, `required_gates` and
-    `approval_hook`; every other control is
-    recorded and blocks nothing yet. Load `deploy/delivery-policy`.
+    `approval_hook`, and `signing` with a `customer` or `keyless` key (images)
+    once it advertises `enforces-image-signing`; `freeze`, the health gate's
+    `min_soak` / `require` and the approvals rules once it advertises
+    `enforces-deploy-freeze`, `enforces-promotion-soak` and
+    `enforces-approvals`; every other control is recorded and blocks
+    nothing yet. For an env with no control plane forge judges
+    `required_gates`, `approval_hook`, `freeze` and the health gate's
+    `min_soak` / `require` itself. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -8178,7 +8461,9 @@ schema DeliveryPolicy:
     # (`sbom_missing`). Warn first: the rollout row `sbom-required`.
     provenance_sbom: Control = Control {mode = "enforce"}
     # Unset follows `signing`'s rule: `audit` with a control plane, `off`
-    # without one. `enforce` writes OCIRepository spec.verify on the hub.
+    # without one. `enforce` writes OCIRepository spec.verify on the hub, and
+    # on an `applier = "flux"` env signing with a `customer` or `keyless` key
+    # (forge signs each bundle it publishes there with that key).
     flux_verify?: Control
     admission_verify: Control = Control {mode = "audit"}
     signed_promotions: Control = Control {mode = "audit"}
@@ -8197,8 +8482,15 @@ schema DeliveryPolicy:
     # The licenses what a release ships may carry. UNSET = no gate. See
     # LicensePolicy.
     license_gate?: LicensePolicy
+    # When promotions into this env are refused. UNSET = never. See Freeze.
+    freeze?: Freeze
+    # What counts as a failed change in this env's DORA figures (kcl/dora.k).
+    # Blocks nothing. UNSET = a rollback within 24h. See DoraPolicy.
+    dora?: DoraPolicy
 
     check:
+        not freeze or freeze.override != "approval" or _delivery_quorum_beyond_requester(approvals), \
+            "DeliveryPolicy.freeze.override = \"approval\" needs approvals that enforce a quorum beyond the requester (approvals = forge.Approvals {mode = \"enforce\", required = 2, ...} or requester_counts = False): otherwise the override asks nobody but the person overriding. Use override = \"reason\", or declare the approvals"
         # An ENFORCING control cannot be satisfied when what it checks is never
         # produced. Audit over a missing prerequisite only records "unverifiable",
         # so it is allowed: it is noise, not a deploy that can never pass.
@@ -8210,6 +8502,24 @@ schema DeliveryPolicy:
             "DeliveryPolicy: vuln_gate is \"enforce\" but provenance_sbom is \"off\": the gate scans the SBOM, which would not exist, so no release could pass. Set vuln_gate to \"audit\" or \"off\", or turn provenance_sbom on"
         provenance_sbom.mode != "off" or not license_gate or license_gate.mode != "enforce", \
             "DeliveryPolicy: license_gate is \"enforce\" but provenance_sbom is \"off\": the gate reads the SBOM, which would not exist, so no release could pass. Set license_gate to \"audit\" or \"off\", or turn provenance_sbom on"
+
+# Whether approvals ENFORCE a quorum someone other than the requester must
+# meet: more than one person, or the requester not counting.
+_delivery_quorum_beyond_requester = lambda a: Approvals -> bool {
+    a.mode == "enforce" and (a.required > 1 or not a.requester_counts)
+}
+
+# The approvals fields only a control plane that collects approvals can
+# judge, declared in enforce (release.ShapeApprovals.UsesRules). An env with
+# no control plane has no server to hold a pending request. (A check message
+# is evaluated even when its condition holds, so this takes an unset policy
+# too and answers [].)
+_delivery_approval_rules = lambda p -> [str] {
+    [] if not p or p.approvals.mode != "enforce" else (["approver_roles"] if p.approvals.approver_roles else []) \
+        + (["requester_counts = False"] if not p.approvals.requester_counts else []) \
+        + (["expires"] if p.approvals.expires != "24h" else []) \
+        + (["exempt_rollback"] if p.approvals.exempt_rollback else [])
+}
 
 # signing / flux_verify resolved for where the env delivers: the declaration,
 # else `audit` with a control plane and `off` without one.
@@ -8231,13 +8541,22 @@ _delivery_vuln_gate_mode = lambda p -> str {
 # The signing controls an env with no control plane declares as enforce:
 # nothing there signs its bundles, so none of them could ever pass. `signing`
 # with a `customer` or `keyless` key is the exception: forge signs the env's
-# images with it at the cut and verifies them at promote.
+# images with it at the cut and verifies them at promote. So is `flux_verify`
+# on an `applier = "flux"` env signing with such a key: forge signs each
+# bundle it publishes for the env's Flux with it, and that Flux verifies it.
 # (A check message is evaluated even when its condition holds, so this takes
 # an unset policy too and answers [].)
-_delivery_self_hosted_enforced = lambda p -> [str] {
+_delivery_self_hosted_enforced = lambda p, flux: bool -> [str] {
     [] if not p else (["signing"] if p.signing and p.signing.mode == "enforce" and p.signing.key == "org_kms" else []) \
-        + (["flux_verify"] if p.flux_verify and p.flux_verify.mode == "enforce" else []) \
+        + (["flux_verify"] if p.flux_verify and p.flux_verify.mode == "enforce" and not (flux and _delivery_signs_with_own_key(p)) else []) \
         + ([v for v in _delivery_enforced_verifiers(p.flux_verify, p.admission_verify, p.signed_promotions) if v != "flux_verify"] if not p.signing else [])
+}
+
+# Whether the env signs with a key the user controls (a `customer` key or
+# keyless Sigstore), which forge signs with itself, with or without a control
+# plane.
+_delivery_signs_with_own_key = lambda p -> bool {
+    bool(p and p.signing and p.signing.mode != "off" and p.signing.key in ["customer", "keyless"])
 }
 
 # The signature-verifying controls set to enforce, in declaration order.
@@ -8311,6 +8630,183 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
     _q = _data_access_db_query(data_access, lifecycle)
     _s = _data_access_storage(data_access, lifecycle)
     ({"db_query": _q} | ({"storage": _s} if _s != _q else {})) if _q != "audited" or _s != _q else {}
+}
+
+# ---------------------------------------------------------------------------
+# AdminActions — the rpcs operators may run against a deployed env.
+# ---------------------------------------------------------------------------
+
+# An app role an admin action names: lower_snake (pkg/release adminRoleRE).
+_ADMIN_ROLE_RE = r"^[a-z][a-z0-9_]*$"
+# An AdminActions.actions key: "Service.Method", or "pkg.Service/Method" when
+# the short form names more than one rpc.
+_ADMIN_ACTION_KEY_RE = r"^([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+/[A-Za-z_][A-Za-z0-9_]*)$"
+# The org roles an AdminRole may name (pkg/release AdminOrgRoles).
+_ADMIN_ORG_ROLES = ["owner", "admin", "member"]
+
+schema AdminActions:
+    """The admin actions this env lets operators run: the rpcs that declare
+    `(forge.v1.method).admin`, run from the Forge console, `forge admin call`
+    and workflows by the control plane, which authorizes and audits each run
+    and calls the app's internal admin listener with a short-lived operator
+    token. Set on `Bundle.admin_actions`.
+
+        admin_actions = forge.AdminActions {
+            enabled = True
+            roles = {
+                support = forge.AdminRole {members = ["ana@acme.test"]}
+                billing = forge.AdminRole {org_roles = ["admin"]}
+            }
+            approvals = forge.Approvals {mode = "enforce", required = 1, requester_counts = False, approvers = ["bo@acme.test"]}
+            actions = {"OrderService.RefundOrder" = forge.AdminActionPolicy {roles = ["billing"]}}
+        }
+
+    OFF BY DEFAULT. UNSET or `enabled = False` offers no action: the control
+    plane mints no operator token for the env and delivers no keys, and the
+    app starts no admin listener. Each env opts in on its own, so turning
+    actions on in staging never turns them on in prod.
+
+    WHO MAY RUN AN ACTION is two layers. The control plane's env-bound
+    `admin:invoke` grant decides who may operate this env at all; `roles`
+    maps each app role an action names (its proto `roles`) to the org
+    members, by email, and the org roles ("owner", "admin", "member") that
+    hold it HERE. An org owner holds every role. A role nobody holds in this
+    env is shown in the console as unheld, not refused.
+
+    `approvals` is the rule every mutating action needs before it runs
+    (forge.Approvals, always `mode = "enforce"`); an action's own policy
+    replaces it. `impersonation` lets an action that declares `impersonate`
+    run "as user X" (off unless both say so). `rate_per_minute` (default 30,
+    at most 600) limits one operator in this env; `bulk_max_rows` (default
+    100, at most 1000) caps one bulk run over the proto's own cap.
+    `key_generation` is the env's operator-key generation: bump it to rotate
+    the signing key. `port` is the admin listener's port (9444), which no
+    route, ingress or domain may ever name.
+
+    `actions` overrides one action in this env, keyed "Service.Method" (or
+    "pkg.Service/Method" when two packages share the short name): hide it
+    (`enabled = False`), replace its roles, its approvals or lower its bulk
+    cap. An override naming an rpc the release does not offer is refused.
+
+    Needs a control plane: the control plane holds the keys, the roles and
+    the audit trail. Loosening this block (enabling it, adding members or
+    roles, dropping approvals, turning impersonation on) is a delivery-policy
+    change the control plane may hold for review. See the
+    `deploy/admin-actions` skill.
+    """
+    enabled: bool = False
+    roles: {str:AdminRole} = {}
+    approvals?: Approvals
+    impersonation: bool = False
+    rate_per_minute: int = 30
+    bulk_max_rows: int = 100
+    key_generation: int = 1
+    port: int = 9444
+    actions: {str:AdminActionPolicy} = {}
+
+    check:
+        all r, _ in roles { regex.match(r, _ADMIN_ROLE_RE) }, \
+            "AdminActions.roles keys ${[r for r, _ in roles if not regex.match(r, _ADMIN_ROLE_RE)]} are not lower_snake: name each role as an action's proto roles do (support, billing_admin)"
+        rate_per_minute >= 1 and rate_per_minute <= 600, \
+            "AdminActions.rate_per_minute ${rate_per_minute} is out of range: 1 to 600 actions per operator per minute"
+        bulk_max_rows >= 0 and bulk_max_rows <= 1000, \
+            "AdminActions.bulk_max_rows ${bulk_max_rows} is out of range: 0 (no bulk runs) to 1000"
+        key_generation >= 1, \
+            "AdminActions.key_generation ${key_generation} must be at least 1: bump it to rotate the env's operator key, never lower it"
+        port > 1024 and port < 65536, \
+            "AdminActions.port ${port} is out of range: 1025 to 65535"
+        not approvals or approvals.mode == "enforce", \
+            "AdminActions.approvals must be mode = \"enforce\": an audited rule would ask nobody before an action ran. Drop approvals to need none"
+        all k, _ in actions { regex.match(k, _ADMIN_ACTION_KEY_RE) }, \
+            "AdminActions.actions keys ${[k for k, _ in actions if not regex.match(k, _ADMIN_ACTION_KEY_RE)]} do not name an rpc: write \"Service.Method\", or \"pkg.Service/Method\""
+
+schema AdminRole:
+    """Who holds one app role in an env (AdminActions.roles): org members by
+    email, and org roles whose every member holds it.
+
+        support = forge.AdminRole {members = ["ana@acme.test"], org_roles = ["admin"]}
+    """
+    members: [str] = []
+    org_roles: [str] = []
+
+    check:
+        all r in org_roles { r in _ADMIN_ORG_ROLES }, \
+            "AdminRole.org_roles ${[r for r in org_roles if r not in _ADMIN_ORG_ROLES]} are not org roles: name \"owner\", \"admin\" or \"member\""
+        isunique(org_roles), "AdminRole.org_roles names a role twice"
+        len([m for m in members if m.strip() == "" or " " in m]) == 0, \
+            "AdminRole.members must be org members' emails, non-empty with no spaces"
+        isunique(members), "AdminRole.members names a member twice"
+
+schema AdminActionPolicy:
+    """One admin action's policy in an env (AdminActions.actions), replacing
+    what the proto and the env declare for it.
+
+        actions = {"OrderService.RefundOrder" = forge.AdminActionPolicy {enabled = False}}
+    """
+    # False hides the action in this env.
+    enabled: bool = True
+    # Replaces the proto's roles here. Unset keeps them.
+    roles?: [str]
+    # Replaces the env's approvals rule for this action (mode "enforce").
+    approvals?: Approvals
+    # Lowers the action's bulk cap here (0 = no bulk runs). Unset keeps it.
+    bulk_max_rows?: int
+
+    check:
+        roles in [Undefined, None] or len(roles) > 0, \
+            "AdminActionPolicy.roles is empty: nobody but an org owner could run the action. Hide it with enabled = False instead"
+        roles in [Undefined, None] or all r in roles { regex.match(r, _ADMIN_ROLE_RE) }, \
+            "AdminActionPolicy.roles ${[r for r in roles if not regex.match(r, _ADMIN_ROLE_RE)] if roles else []} are not lower_snake"
+        roles in [Undefined, None] or isunique(roles), "AdminActionPolicy.roles names a role twice"
+        not approvals or approvals.mode == "enforce", \
+            "AdminActionPolicy.approvals must be mode = \"enforce\": an audited rule would ask nobody before the action ran"
+        bulk_max_rows in [Undefined, None] or (bulk_max_rows >= 0 and bulk_max_rows <= 1000), \
+            "AdminActionPolicy.bulk_max_rows ${bulk_max_rows} is out of range: 0 (no bulk runs) to 1000"
+
+# One forge.Approvals rule as the render records it: the rules beyond required
+# and approvers only when they differ from the default, so a rule that
+# declares none renders (and hashes) as it did before them.
+_render_approvals = lambda a: Approvals -> {str:} {
+    {
+        "mode": a.mode
+        "required": a.required
+        "approvers": sorted(a.approvers)
+        if a.approver_roles:
+            "approver_roles": sorted(a.approver_roles)
+        if not a.requester_counts:
+            "requester_counts": False
+        if a.expires != "24h":
+            "expires": a.expires
+        if a.exempt_rollback:
+            "exempt_rollback": True
+    }
+}
+
+# Bundle.admin_actions as the render records it: empty unless enabled (the
+# absence of a declaration is the off switch), else the policy and the
+# per-action overrides, which Go joins with the release's admin-action
+# manifest (pkg/release ResolveAdminActions).
+_render_admin_actions = lambda a: AdminActions -> {str:} {
+    {
+        "enabled": True
+        "port": a.port
+        "roles": {r: {"members": sorted(v.members), "org_roles": sorted(v.org_roles)} for r, v in a.roles}
+        if a.approvals:
+            "approvals": _render_approvals(a.approvals)
+        "impersonation": a.impersonation
+        "rate_per_minute": a.rate_per_minute
+        "bulk_max_rows": a.bulk_max_rows
+        "key_generation": a.key_generation
+        "actions": {k: {
+            "enabled": v.enabled
+            if v.roles not in [Undefined, None]:
+                "roles": sorted(v.roles)
+            if v.approvals:
+                "approvals": _render_approvals(v.approvals)
+            if v.bulk_max_rows not in [Undefined, None]:
+                "bulk_max_rows": v.bulk_max_rows
+        } for k, v in a.actions}
+    } if a and a.enabled else {}
 }
 
 # The release-health finding codes (pkg/release Health*).
@@ -8779,6 +9275,144 @@ schema ObservabilityDestination:
             "ObservabilityDestination.token_from_control_plane = True supplies the credential itself (a ControlPlaneSecret the control plane renews), so it cannot also name headers_secret or token_secret. Drop one"
         not (headers_secret and token_secret), \
             "ObservabilityDestination sets both headers_secret and token_secret; both write the Authorization header. Use token_secret for a bearer token that is renewed in place (no restart), headers_secret for headers that never change"
+
+schema ObservabilityRead:
+    """Where `forge obs check` reads this env's telemetry when no Reliant
+    control plane stores it: a backend the env's own operators run, queried
+    directly from the machine or CI job that runs the check, with the
+    operator's own credential. Set on `Observability.read`.
+
+        observability = forge.Observability {
+            read = forge.ObservabilityRead {
+                prometheus = forge.PrometheusRead {
+                    url = "https://prometheus.internal.example.com"
+                    credential = forge.ReadCredential {token_env = "FORGE_PROMETHEUS_TOKEN"}
+                }
+            }
+        }
+
+    One source per kind. `prometheus` is any server of the PromQL HTTP API
+    (Prometheus, Thanos, Mimir, VictoriaMetrics): it answers the metric
+    checks (request rate, error rate and latency from request metrics,
+    every inference SLI, firing alerts, workload restarts). What it cannot
+    answer (issues, changed ops, browser and AI checks need logs or spans)
+    is reported not evaluated, per check.
+
+    A check the source cannot answer holds the verdict (inconclusive) only
+    when the env names it in `release_health.fail_on` itself. A
+    `release_health.fail_on` that differs from the default is read as named.
+    One equal to the default cannot be told from the default here, so a
+    Bundle declaring `release_health` with the default `fail_on` beside a
+    `read` is refused until `fail_on_explicit` says which codes it named (the
+    whole list, or `[]` when `fail_on` was left at the default; codes
+    `release_health.fail_on` does not name hold nothing):
+
+        read = forge.ObservabilityRead {
+            prometheus = forge.PrometheusRead {url = "https://prometheus.internal.example.com"}
+            fail_on_explicit = ["new_issue", "error_rate"]
+        }
+
+    Refused on an env whose telemetry the control plane stores (anything on
+    forge.OnHosted, or `destination.token_from_control_plane`): two read
+    paths for one env would give two answers. Beside a `control_plane` that
+    only keeps the env's ledger (a self-managed env), `read` serves the
+    telemetry and the ledger stays on the control plane.
+    """
+    prometheus?: PrometheusRead
+    fail_on_explicit?: [str]
+
+    check:
+        prometheus, "ObservabilityRead declares no source: set prometheus = forge.PrometheusRead {url = \"https://...\"}"
+        all c in fail_on_explicit { c in _RELEASE_HEALTH_FINDINGS } if fail_on_explicit, \
+            "ObservabilityRead.fail_on_explicit names ${[c for c in fail_on_explicit if c not in _RELEASE_HEALTH_FINDINGS]}: the findings are ${_RELEASE_HEALTH_FINDINGS}"
+        isunique(fail_on_explicit) if fail_on_explicit, "ObservabilityRead.fail_on_explicit names a finding twice"
+
+# The hosts a read source may be reached on over plain http: this machine (an
+# operator's own `kubectl port-forward`).
+_READ_LOOPBACK_HOSTS: [str] = ["localhost", "127.0.0.1", "[::1]"]
+
+# A Prometheus label name (data model): never a raw PromQL fragment.
+_PROM_LABEL_NAME_RE = r"^[a-zA-Z_][a-zA-Z0-9_]*$"
+
+# An environment variable name a credential is read from.
+_READ_ENV_VAR_RE = r"^[A-Za-z_][A-Za-z0-9_]*$"
+
+schema PrometheusRead:
+    """A PromQL HTTP API `forge obs check` queries for this env's metrics:
+    only its read endpoints (`/api/v1/query`, `/api/v1/series`, label
+    values, build info), never the admin, write or rules APIs.
+
+        prometheus = forge.PrometheusRead {
+            url = "https://prometheus.internal.example.com"
+            credential = forge.ReadCredential {token_env = "FORGE_PROMETHEUS_TOKEN"}
+            tenant = "team-a"                          # Mimir/Cortex X-Scope-OrgID; not a secret
+            selector = {cluster = "prod-eu"}           # extra label matchers on every query
+            labels = forge.PrometheusLabels {service = "service_name", version = "service_version"}
+        }
+
+    `url` is reachable from wherever the check runs (a CI runner inside the
+    network, a VPN, a public endpoint behind auth). It is https:// unless
+    its host is loopback (localhost, 127.0.0.1, [::1]), and carries no user
+    info, query or trailing slash: a credential never sits in KCL.
+
+    `selector` narrows every query to this env's series, as label = value
+    pairs (validated label names, values quoted by forge, never PromQL). It
+    must not name the version label: the version is what a check compares.
+
+    `labels` names the labels that carry each series' service and release
+    version. The defaults are the names an OTel collector's Prometheus
+    exporter writes from `service.name` and `service.version`; a plain
+    scrape needs one relabel rule (the pod label
+    `app.kubernetes.io/version` -> `service_version`).
+
+    `judge_by` says what a series without the version label is judged by.
+    "version" (the default): a version-scoped check is not evaluated for it,
+    naming the relabel rule. "time": it is judged by the time window alone,
+    and the report says "time-only, not version-scoped" (an old version
+    still serving after a failed rollout would be judged as the release).
+    """
+    url: str
+    credential?: ReadCredential
+    tenant?: str
+    selector: {str:str} = {}
+    labels: PrometheusLabels = PrometheusLabels {}
+    judge_by: "version" | "time" = "version"
+
+    check:
+        regex.match(url, _LLM_URL_PATTERN), \
+            "PrometheusRead.url '${url}' must be a URL like https://host[:port][/path], with no user info, query or trailing slash"
+        url.startswith("https://") or _llm_url_host(url) in _READ_LOOPBACK_HOSTS, \
+            "PrometheusRead.url '${url}' is plain http: the query and its credential would cross the network in clear. Use https://, or reach the server on this machine (http://localhost:9090 through `kubectl port-forward`)"
+        not tenant or regex.match(tenant, r"^[A-Za-z0-9!._*'()-]{1,150}$"), \
+            "PrometheusRead.tenant '${tenant}' must be 1..150 of letters, digits and !._*'()- (a Mimir/Cortex tenant id)"
+        all k in selector { regex.match(k, _PROM_LABEL_NAME_RE) and not k.startswith("__") }, \
+            "PrometheusRead.selector names ${[k for k in selector if not regex.match(k, _PROM_LABEL_NAME_RE) or k.startswith('__')]}: a key is a Prometheus label name (^[a-zA-Z_][a-zA-Z0-9_]*$, not starting with __)"
+        all k, v in selector { v != "" }, \
+            "PrometheusRead.selector gives ${[k for k, v in selector if v == '']} an empty value, which matches series WITHOUT the label: name a value"
+        labels.version not in selector, \
+            "PrometheusRead.selector names the version label '${labels.version}': a check compares versions, so the selector must leave every version in scope"
+
+schema PrometheusLabels:
+    """The Prometheus labels that carry a series' service and release
+    version (PrometheusRead.labels)."""
+    service: str = "service_name"
+    version: str = "service_version"
+
+    check:
+        regex.match(service, _PROM_LABEL_NAME_RE) and regex.match(version, _PROM_LABEL_NAME_RE), \
+            "PrometheusLabels: service '${service}' and version '${version}' must be Prometheus label names (^[a-zA-Z_][a-zA-Z0-9_]*$)"
+        service != version, "PrometheusLabels: service and version name the same label '${service}'"
+
+schema ReadCredential:
+    """Where the operator's read credential for a read source comes from:
+    never its value. `token_env` names the environment variable that holds
+    a bearer token, read where `forge obs check` runs (the operator's shell,
+    a CI secret); it is never rendered, cached or printed."""
+    token_env: str
+
+    check:
+        regex.match(token_env, _READ_ENV_VAR_RE), \
+            "ReadCredential.token_env '${token_env}' must be an environment variable name (^[A-Za-z_][A-Za-z0-9_]*$)"
 
 # The signals an export of each kind can carry: Sentry's exporter takes traces
 # and logs only; OTLP and Datadog take all three. Profiles are not exported.
@@ -9451,6 +10085,9 @@ schema AlertRule:
     labels: {str:str} = {}
     annotations: {str:str} = {}
     enabled: bool = True
+    # Which of this rule's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the rule is eligible.
+    agent_events?: AgentEvents
 
     check:
         regex.match(alert, _ALERT_NAME_RE), \
@@ -9518,6 +10155,10 @@ schema AlertDefault:
     labels: {str:str} = {}
     $for?: str
     params: {str:float} = {}
+    # Which of this default's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the default is
+    # eligible.
+    agent_events?: AgentEvents
 
     check:
         not $for or regex.match($for, _ALERT_DURATION_RE), "AlertDefault: for '${$for}' is not a duration"
@@ -9716,6 +10357,64 @@ schema Alerts:
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
 
+# A platform event type pattern: "<domain>.<event>" ("issue.new",
+# "release.health_verdict") or "<domain>.*" ("release.*").
+_AGENT_EVENT_TYPE_RE: str = r"^[a-z][a-z_]*\.([a-z][a-z_]*|\*)$"
+
+schema AgentEvents:
+    """Which platform events about this scope may reach Reliant automations.
+    It only NARROWS: it never turns an automation on (a person does that in
+    Reliant, and the automation's own trigger filters further), and with no
+    declaration anywhere every event is eligible.
+
+        forge.Bundle {
+            agent_events = forge.AgentEvents {enabled = False}   # e.g. dev: no automation runs on it
+        }
+        forge.AlertRule {
+            alert = "QueueDepthHigh"
+            expr = "SELECT ..."
+            agent_events = forge.AgentEvents {min_severity = "critical"}
+        }
+
+    It attaches to the env (`Bundle.agent_events`), a workload
+    (`Workload.agent_events`), a frontend (`Frontend.agent_events`), a
+    database (`Database.agent_events`, managed, external or schema-only) and
+    an alert rule (`AlertRule.agent_events`, or `AlertDefault.agent_events`
+    for one of forge's default rules). An event must pass EVERY declaration
+    on its path: the env's, the declaration of the workload, frontend or
+    database it is about, and, for an alert, its rule's. A narrower scope
+    can narrow further but never re-admit what a wider one excluded, so
+    `enabled = False` on an env holds whatever its workloads declare.
+
+    Ineligible events are still recorded (the event explorer and `forge
+    events` show them); they are marked ineligible and no automation is
+    started from them. The release shape records the declarations as
+    `agent_events`; they take effect once the env's control plane converges
+    them (the `observability/agent-events` skill).
+
+    Fields:
+      * `enabled`      — False lets no event of this scope through.
+      * `events`       — the event types this scope lets through, each
+        "<domain>.<event>" or "<domain>.*" ("issue.new", "release.*").
+        Empty = every type.
+      * `min_severity` — alerts below this severity never reach an agent:
+        critical, warning or info. Events that are not alerts are
+        unaffected.
+    """
+    enabled: bool = True
+    events: [str] = []
+    min_severity?: str
+
+    check:
+        all e in events {regex.match(e, _AGENT_EVENT_TYPE_RE)}, \
+            "AgentEvents.events ${[e for e in events if not regex.match(e, _AGENT_EVENT_TYPE_RE)]}: each must be '<domain>.<event>' or '<domain>.*' (\"issue.new\", \"release.*\")"
+        len({e: 1 for e in events}) == len(events), \
+            "AgentEvents.events names an event type twice"
+        not min_severity or min_severity in _ALERT_SEVERITIES, \
+            "AgentEvents.min_severity '${min_severity}' must be one of critical, warning, info"
+        enabled or (len(events) == 0 and not min_severity), \
+            "AgentEvents with enabled = False lets nothing through: drop events and min_severity, or set enabled = True"
+
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
 
@@ -9855,9 +10554,23 @@ schema Observability:
     `forge env up` renders the Alertmanager configuration from `alerts` with
     the control plane's own renderer. Unset, alerts are only checked
     (`forge obs alerts check`).
+
+    `read` names a store the env's operators run that `forge obs check`
+    queries directly, for an env no Reliant control plane stores telemetry
+    for (see ObservabilityRead):
+
+        observability = forge.Observability {
+            read = forge.ObservabilityRead {
+                prometheus = forge.PrometheusRead {url = "https://prometheus.internal.example.com"}
+            }
+        }
     """
     enabled: bool = True
     destination?: ObservabilityDestination
+    # A store `forge obs check` reads this env's telemetry from directly
+    # (see ObservabilityRead). Unset: the local ClickStack or the control
+    # plane, as before.
+    read?: ObservabilityRead
     # Extra places the telemetry is sent besides `destination`, which stays the
     # one `forge obs` reads. See TelemetryExport.
     exports: [TelemetryExport] = []
@@ -9907,6 +10620,10 @@ schema Observability:
             "Observability.node_agents declares two forge.NodeAgents on cluster ${', '.join(_duplicates([a.target.cluster for a in node_agents]))}: a cluster runs one node agent, configured by one NodeAgent. Merge them"
         enabled or len(telemetry) == 0, \
             "Observability.telemetry is declared with enabled = False: there is no pipeline to collect it into. Drop it or set enabled = True"
+        enabled or not read, \
+            "Observability.read is declared with enabled = False: the env's telemetry is off, so there is nothing of it to read. Drop read or set enabled = True"
+        not (read and destination and destination.token_from_control_plane), \
+            "Observability.read is declared beside destination.token_from_control_plane: this env's telemetry is stored by the control plane, which is its read path, and a second read path would give a second answer. Drop read, or send the telemetry to your own store"
         all t in telemetry { t.service_name }, \
             "Observability.telemetry: each entry needs a service_name — there is no workload to default it from"
         all t in telemetry { t.selector or t.address }, \
@@ -10685,6 +11402,8 @@ schema ManagedIdentity:
     code_lifetime: str = ""
 
     check:
+        not _declares_protection(runtime), \
+            "ManagedIdentity '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL; the identity's sign-in pages are never gated (a gate in front of sign-in would lock everyone out): drop `protection` from its runtime"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
             "ManagedIdentity.name '${name}' must be an RFC-1123 label of at most 40 characters: it names the delivered Secret forge-identity-<name>"
         len({r.key: 0 for r in roles}) == len(roles), \
@@ -11278,6 +11997,11 @@ schema Bundle:
     # query`). UNSET follows `lifecycle`: open for local/ephemeral, audited
     # otherwise. See DataAccess.
     data_access?: DataAccess
+    # The admin actions operators may run against this env (rpcs declaring
+    # `(forge.v1.method).admin`), who holds each role, and the approvals and
+    # limits they run under. UNSET or enabled = False: none, and no admin
+    # listener. Needs a control plane. See AdminActions.
+    admin_actions?: AdminActions
     # How this env's promotions are judged by `forge obs check` and release
     # health: the window, the thresholds, and which findings fail. UNSET =
     # the defaults. See ReleaseHealth.
@@ -11291,6 +12015,12 @@ schema Bundle:
     # no default. Going public is a separate, audited act by a person in the
     # control plane, never declared. See StatusPage.
     status_page?: StatusPage
+    # Which platform events about this env (releases, promotions, gates,
+    # verdicts, alerts, issues, tests ...) may reach Reliant automations. It
+    # only NARROWS, never turns an automation on; a workload, frontend,
+    # database or alert rule may narrow further. UNSET = every event is
+    # eligible. See AgentEvents.
+    agent_events?: AgentEvents
     # The env's users (forge.ManagedIdentity): roles, the applications that
     # sign users in, the workloads that read tokens, and where the instance
     # runs. UNSET = no managed identity (bring your own issuer in config.k).
@@ -11389,6 +12119,18 @@ schema Bundle:
         # publish to.
         control_plane or not _hosted_names(workloads, databases + buckets + key_value_stores, frontends), \
             "${_hosted_names(workloads, databases + buckets + key_value_stores, frontends)} run on the hosted runtime (forge.OnHosted), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published"
+        # A HOSTED ENV IS READ THROUGH ITS CONTROL PLANE. Its telemetry is the
+        # platform's to store, so a declared read source would be a second
+        # answer for the same env (selfhosted-metrics decision 6).
+        not (observability and observability.read) or not _hosted_names(workloads, databases + buckets + key_value_stores + emails, frontends), \
+            "Observability.read is declared, but ${_hosted_names(workloads, databases + buckets + key_value_stores + emails, frontends)} run on forge.OnHosted, whose telemetry the control plane stores and reads: `forge obs check` reads a hosted env through its control plane. Drop read"
+        # FAIL_ON'S PROVENANCE. A check the read source cannot answer holds the
+        # verdict only when the env named it in release_health.fail_on, and KCL
+        # cannot tell a fail_on written out as the default list from one left
+        # at the default. With a read source that case is refused until the
+        # env says which it meant (selfhosted-metrics decision 4).
+        not (observability and observability.read and release_health and observability.read.fail_on_explicit in [None, Undefined] and sorted(release_health.fail_on) == sorted(ReleaseHealth {}.fail_on)), \
+            "release_health.fail_on is the default list and Observability.read is declared: KCL cannot tell a list you wrote out from the default, and a check the read source cannot answer (new_issue, regressed_issue) holds the verdict only when you named it. Set read.fail_on_explicit to the codes you named (the list you wrote, or [] when you did not set fail_on)"
         # A database binds a runtime, or lands on the env's cluster_target.
         all db in databases { _db_runtime(db) or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ManagedDatabase ${[db.name for db in databases if not _db_runtime(db)]} binds no runtime: set `runtime = forge.OnCluster {target = ...}` or `forge.OnHosted {}` on it (a database runs on a cluster or on the control plane, never on a host)"
@@ -11568,8 +12310,16 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
-            "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
+        not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
+            "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
+        not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \
+            "Bundle.delivery_policy.signing sets control_plane_verifies, but this env has no control_plane: forge itself signs and verifies its images (drop control_plane_verifies), or deliver through a control plane"
+        not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy, applier == "flux")) == 0, \
+            "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy, applier == 'flux'))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}${', deliver through the env\'s own Flux (applier = \"flux\") and sign with your own key (signing.key = \"customer\" or \"keyless\"): forge signs each bundle it publishes and that Flux verifies it' if 'flux_verify' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}, or deliver through a control plane"
+        not admin_actions or not admin_actions.enabled or control_plane, \
+            "Bundle.admin_actions is enabled, but this env has no control_plane: the control plane authorizes, audits and signs every admin action, and holds the env's operator keys. Deliver through a control plane, or set enabled = False"
+        all s in control_plane_secrets { s.kind != ADMIN_JWKS_SECRET_KIND }, \
+            "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind == ADMIN_JWKS_SECRET_KIND]} have kind admin_jwks. That kind is DERIVED from Bundle.admin_actions and never declared by hand: enable admin actions and forge lists the Secret"
         not hub_converges or control_plane, \
             "Bundle.hub_converges = ${hub_converges} needs control_plane = forge.ControlPlane {}: the control plane's hub is what converges the units it lists"
         not (hub_converges and lifecycle), \

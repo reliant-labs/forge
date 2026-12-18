@@ -507,11 +507,14 @@ func TestToolsArePkgToolpins(t *testing.T) {
 	if Syft.Version != templates.SyftVersion || Grype.Version != templates.GrypeVersion {
 		t.Errorf("tool versions %s/%s are not templates' pins", Syft.Version, Grype.Version)
 	}
-	// The KCL CLI is the release of the KCL runtime forge embeds and renders
-	// with; TestKCLVersionIsPinnedEverywhere holds that one to go.mod and to
-	// install-release-tool's kcl line.
-	if KCL.Version != templates.KCLVersion {
-		t.Errorf("kcl %s is not templates.KCLVersion %s, the KCL forge embeds", KCL.Version, templates.KCLVersion)
+	// The KCL CLI is templates.KCLCLIVersion, and the library every render
+	// loads is templates.KCLRuntimeVersion; TestKCLVersionIsPinnedEverywhere
+	// holds those to go.mod and to install-release-tool's kcl line.
+	if KCL.Version != templates.KCLCLIVersion {
+		t.Errorf("kcl %s is not templates.KCLCLIVersion %s", KCL.Version, templates.KCLCLIVersion)
+	}
+	if LibKCL.Version != templates.KCLRuntimeVersion {
+		t.Errorf("libkcl %s is not templates.KCLRuntimeVersion %s, the KCL forge renders with", LibKCL.Version, templates.KCLRuntimeVersion)
 	}
 }
 
@@ -616,7 +619,7 @@ func TestKCLPinResolves(t *testing.T) {
 		if p[0] == "windows" {
 			ext = ".zip"
 		}
-		want := "https://github.com/kcl-lang/cli/releases/download/" + templates.KCLVersion + "/kcl-" + templates.KCLVersion + "-" + p[0] + "-" + p[1] + ext
+		want := "https://github.com/kcl-lang/cli/releases/download/" + templates.KCLCLIVersion + "/kcl-" + templates.KCLCLIVersion + "-" + p[0] + "-" + p[1] + ext
 		if got := f.URL(KCL); got != want {
 			t.Errorf("%s/%s: URL = %s, want %s", p[0], p[1], got, want)
 		}

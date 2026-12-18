@@ -1,8 +1,10 @@
 """
-Negative test — the HOSTED runtime refuses `volumes` (ADR 0002 §3, Restricted
-profile).
+Negative test — the HOSTED runtime refuses an emptyDir with no size limit
+(ADR 0002 §3, Restricted profile; owner decision 2026-12-17).
 
-Volumes are Full-only pod plumbing; hosted storage is `storageGiB`, which the platform provisions, classes and floors itself.
+A hosted workload may mount its own pod-lifetime scratch space (an emptyDir),
+bounded by sizeLimitBytes; every other volume source reads a namespace object
+and stays Full-only (negative_runtime_mask_hosted_secret_volume.k).
 
 The refusal is per WORKLOAD: its effective runtime is OnHosted (its own
 `runtime`), so the check lives where that is known —

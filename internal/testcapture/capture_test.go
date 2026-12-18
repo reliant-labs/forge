@@ -3,6 +3,7 @@ package testcapture
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -81,6 +82,14 @@ func helperMain(mode string) int {
 	case "junit":
 		_ = os.WriteFile(arg, []byte("<testsuites>\n<testsuite name=\"x\"><testcase name=\"t\"><failure>token=abcdefgh</failure></testcase></testsuite>\n</testsuites>\n"), 0o644)
 		return 0
+	case "burn":
+		// Some CPU for the record to count: a fixed amount of work.
+		sum := sha256.Sum256(nil)
+		for range 200_000 {
+			sum = sha256.Sum256(sum[:])
+		}
+		fmt.Println(helperStream[0])
+		return 2
 	case "wait-term":
 		sigs := make(chan os.Signal, 1)
 		signal.Notify(sigs, syscall.SIGTERM)
@@ -543,7 +552,7 @@ func TestExecuteForwardsSignals(t *testing.T) {
 	// sent on seeing that line, so nothing here waits on a clock.
 	sigs := make(chan os.Signal, 1)
 	onReady := &readyWriter{fire: func() { sigs <- syscall.SIGTERM }}
-	code, err := executeForwarding(context.Background(), []string{os.Args[0], "-test.run=^$"},
+	code, _, err := executeForwarding(context.Background(), []string{os.Args[0], "-test.run=^$"},
 		append(os.Environ(), helperEnv+"=wait-term"), strings.NewReader(""), onReady, io.Discard, sigs)
 	if err != nil || code != 42 {
 		t.Fatalf("executeForwarding = %d, %v; want the command's own 42 after the forwarded SIGTERM", code, err)
@@ -552,7 +561,7 @@ func TestExecuteForwardsSignals(t *testing.T) {
 	// A command the forwarded signal kills exits 128+n.
 	killed := make(chan os.Signal, 1)
 	killed <- syscall.SIGKILL
-	code, _ = executeForwarding(context.Background(), []string{os.Args[0], "-test.run=^$"},
+	code, _, _ = executeForwarding(context.Background(), []string{os.Args[0], "-test.run=^$"},
 		append(os.Environ(), helperEnv+"=wait-term"), strings.NewReader(""), io.Discard, io.Discard, killed)
 	if code != 128+int(syscall.SIGKILL) {
 		t.Fatalf("killed: exit %d, want %d", code, 128+int(syscall.SIGKILL))
@@ -619,4 +628,64 @@ func (w *readyWriter) Write(p []byte) (int, error) {
 		w.fire()
 	}
 	return len(p), nil
+}
+
+// A --format none lane (a lint, a build) records no results: its output is
+// the command's own, untouched, and its verdict its exit code. Every
+// recorded lane records what its command cost.
+func TestCaptureFormatNoneRecordsTheCommandAndItsCost(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	o := h.opts("lint", "burn", nil)
+	o.Format = string(testreport.LaneFormatNone)
+	o.Quarantine = NewQuarantine([]QuarantinedTest{{Package: "example.com/p", Test: "TestA"}})
+	res := Capture(context.Background(), o)
+	if res.ExitCode != 2 || res.CommandExitCode != 2 || res.StartErr != nil {
+		t.Fatalf("Capture = %+v, want the command's own exit 2", res)
+	}
+	// A go test -json line is printed as the command printed it, not rendered.
+	if got := h.stdout.String(); got != helperStream[0]+"\n" {
+		t.Fatalf("stdout = %q, want the command's output verbatim", got)
+	}
+	m, err := testreport.ReadLaneManifest(h.run, "lint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Format != testreport.LaneFormatNone || m.Results != testreport.LaneResultsNone || m.ResultsFile != "" || m.Stream != nil || m.ExitCode != 2 || len(m.Warnings) != 0 {
+		t.Fatalf("capture.json = %+v", m)
+	}
+	if _, err := os.Stat(filepath.Join(h.run, "lint", testreport.LaneResultsFile)); !os.IsNotExist(err) {
+		t.Fatalf("a none lane stored a results file: %v", err)
+	}
+	r := m.Resources
+	if r == nil || r.CPUMS() <= 0 || r.CPUUserMS < 0 || r.CPUSystemMS < 0 {
+		t.Fatalf("resources = %+v, want the command's CPU time", r)
+	}
+	if runtime.GOOS == "linux" && r.MaxRSSKB <= 0 {
+		t.Fatalf("resources = %+v, want the peak RSS on linux", r)
+	}
+	raw, err := os.ReadFile(filepath.Join(h.run, "lint", testreport.LaneManifestFile))
+	if err != nil || !bytes.Contains(raw, []byte(`"format": "none"`)) || !bytes.Contains(raw, []byte(`"results": "none"`)) || !bytes.Contains(raw, []byte(`"cpu_user_ms":`)) {
+		t.Fatalf("capture.json:\n%s", raw)
+	}
+}
+
+func TestAddUsage(t *testing.T) {
+	t.Parallel()
+	a := &testreport.LaneResources{CPUUserMS: 100, CPUSystemMS: 10, MaxRSSKB: 2048}
+	b := &testreport.LaneResources{CPUUserMS: 50, CPUSystemMS: 5, MaxRSSKB: 4096}
+	for name, tc := range map[string]struct {
+		a, b *testreport.LaneResources
+		want *testreport.LaneResources
+	}{
+		"neither":    {nil, nil, nil},
+		"first only": {a, nil, a},
+		"second":     {nil, b, b},
+		"both":       {a, b, &testreport.LaneResources{CPUUserMS: 150, CPUSystemMS: 15, MaxRSSKB: 4096}},
+	} {
+		got := addUsage(tc.a, tc.b)
+		if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+			t.Errorf("%s: addUsage = %+v, want %+v", name, got, tc.want)
+		}
+	}
 }

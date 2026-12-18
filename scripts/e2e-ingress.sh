@@ -11,7 +11,9 @@
 #                                          pod path actually wires up
 #                                          end to end)
 #
-# Requires: k3d, kubectl, curl, go, kcl, docker on PATH. Bash 4+.
+# Requires: k3d, kubectl, curl, go, docker on PATH. Bash 4+. No kcl: the
+#           manifests render through forge (`forge env render`), which links
+#           the KCL runtime and supplies `import forge` and kcl_plugin.forge.
 # Usage:    bash scripts/e2e-ingress.sh
 #           HOST_PORT=38080 HOST_PORT_GRPC=39190 bash scripts/e2e-ingress.sh
 # Cost:     ~2 minutes for a clean run (first run downloads CRDs +
@@ -109,7 +111,7 @@ trap cleanup EXIT INT TERM
 
 step "Preflight"
 missing=()
-for t in k3d kubectl curl go kcl docker; do
+for t in k3d kubectl curl go docker; do
     if ! command -v "$t" >/dev/null 2>&1; then
         missing+=("$t")
     fi
@@ -347,14 +349,15 @@ info "traefik GatewayClass present"
 
 step "Render KCL manifests and apply Gateway/HTTPRoute"
 MANIFESTS_FILE="${WORK_DIR}/manifests.yaml"
+# Through forge, never a bare `kcl run`: the project's KCL imports forge's
+# module and kcl_plugin.forge, which only the forge process supplies.
 (
     cd "${PROJECT_DIR}"
-    kcl run "deploy/kcl/dev/main.k" \
-        -S manifests \
-        -D image_tag=e2e \
-        -D namespace="${NAMESPACE}" \
+    "${FORGE_BIN}" env render dev --no-charts \
+        --tag e2e \
+        --namespace "${NAMESPACE}" \
         > "${MANIFESTS_FILE}"
-) || fail "kcl run failed"
+) || fail "forge env render failed"
 [ -s "${MANIFESTS_FILE}" ] || fail "no manifests produced"
 
 info "rendered $(grep -c '^---' "${MANIFESTS_FILE}" || true) documents"

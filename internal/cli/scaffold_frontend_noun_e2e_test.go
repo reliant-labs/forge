@@ -10,7 +10,7 @@ import (
 	"github.com/reliant-labs/forge/internal/frontenddeps"
 )
 
-// TestE2EAddFrontendKindsProduceABuildableTree is the `forge scaffold
+// TestE2ENightlyAddFrontendKindsProduceABuildableTree is the `forge scaffold
 // frontend` counterpart to TestE2EAddVerbsProduceABuildableTree: it adds one
 // frontend of EVERY kind to an existing project and then drives each through
 // the toolchain that actually resolves modules.
@@ -41,7 +41,7 @@ import (
 // TestFrontendScaffoldImportsResolve (internal/generator), which resolves
 // every import in every scaffolded kind in milliseconds — it catches bug 1 but
 // structurally cannot catch bug 2.
-func TestE2EAddFrontendKindsProduceABuildableTree(t *testing.T) {
+func TestE2ENightlyAddFrontendKindsProduceABuildableTree(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "node", "npm")
 

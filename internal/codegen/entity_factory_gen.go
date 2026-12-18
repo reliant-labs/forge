@@ -713,12 +713,18 @@ func requestFactoryNames(s createRequestSpec) []string {
 	return []string{s.funcName, stem + "ParentSQL", stem + "ParentOwners"}
 }
 
+// RequestFactoryName resolves a lifecycle caller against the same handwritten
+// declarations as the factory generator. Upgrade codemods use it before generation.
+func RequestFactoryName(dir, pkg, base string) string {
+	return resolveRequestFactoryName(base, handWrittenDecls(dir, pkg))
+}
+
 // resolveRequestFactoryName is the Go name of a create-request factory whose
 // default name is base ("NewCreateTicketRequest"): base while the package
 // declares none of the names that factory would declare, else a
 // deterministic ForgeNew-prefixed name (ForgeNewCreateTicketRequest, then
-// …2, …3). The prefix is never "New", so the fallback cannot take another
-// generated factory's default name.
+// Forge2_New…, Forge3_New…). Each attempt has a distinct prefix before
+// the base's initial New, so fallbacks for different bases cannot coincide.
 //
 // It reads only what the package declares by hand, never forge's own
 // previous output or the order factories are emitted in, so the emitter and
@@ -738,7 +744,7 @@ func resolveRequestFactoryName(base string, taken map[string]bool) string {
 	}
 	candidate := "Forge" + base
 	for n := 2; !free(candidate); n++ {
-		candidate = fmt.Sprintf("Forge%s%d", base, n)
+		candidate = fmt.Sprintf("Forge%d_%s", n, base)
 	}
 	return candidate
 }

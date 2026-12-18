@@ -355,7 +355,8 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 	if err != nil {
 		return err
 	}
-	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest}}
+	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest},
+		ComponentVersions: opts.componentVersions.versions()}
 	if len(models) > 0 {
 		rel.Artifacts = models
 	}
@@ -418,6 +419,30 @@ type composedSeal struct {
 // bundle built from it. It reads no ledger beyond the bundle reader the run's
 // ledger offers (none for a machine ledger), and writes nothing, so the cut
 // (sealComposition) and `env build --plan`'s rehearsal run the same checks.
+// renderSealShape is the render a composition seals: the env's own, fresh.
+//
+// A credential-free --plan rehearsal (scopePlanPlaceholderOrg) is the one
+// exception. Its build composed every bare hosted address under a placeholder
+// org, and a fresh render learns no org without a credential, so its hosted
+// records named bare artifact keys that matched none of the rehearsed sites:
+// the rehearsal refused itself ("names no registry host") before it built the
+// bundle, and so could never show a refusal the real cut would hit there
+// (control-plane#5145's "unbound broadcast prerequisite"). The rehearsal's
+// render takes the build's placeholder-scoped control-plane declaration
+// instead, so both sides compose the same addresses. A real cut has no
+// placeholder and always renders fresh.
+func renderSealShape(ctx context.Context, entities *KCLEntities, opts buildOptions) (envShapeDoc, error) {
+	if opts.composition == nil || !opts.composition.Rehearsal || entities == nil || entities.ControlPlane == nil || !entities.ControlPlane.placeholderOrg {
+		return renderEnvShape(ctx, os.Stderr, projectDirForKCL(), opts.env)
+	}
+	probed, err := RenderKCL(ctx, projectDirForKCL(), opts.env)
+	if err != nil {
+		return envShapeDoc{}, fmt.Errorf("render deploy/kcl/%s/: %w", opts.env, err)
+	}
+	probed.ControlPlane = entities.ControlPlane
+	return renderEnvShapeFrom(ctx, os.Stderr, projectDirForKCL(), opts.env, probed)
+}
+
 func composeSeal(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot, now time.Time) (composedSeal, error) {
 	run := opts.composition
 	pinned, err := withCompositionSnapshot(ctx, candidate)
@@ -426,7 +451,7 @@ func composeSeal(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEn
 	}
 	// The hosted records are rendered from the snapshot's bindings under
 	// THIS release; nothing is read from the ledger in snapshot mode.
-	doc, err := renderEnvShape(withHostedPinRelease(pinned, opts.release), os.Stderr, projectDirForKCL(), opts.env)
+	doc, err := renderSealShape(withHostedPinRelease(pinned, opts.release), entities, opts)
 	if err != nil {
 		return composedSeal{}, err
 	}

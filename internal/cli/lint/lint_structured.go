@@ -375,9 +375,16 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 			outcomes.add(offOutcome(step.name, step.gates))
 			continue
 		}
+		if rc.skipLanes[step.name] {
+			outcomes.add(skippedOutcome(step.name, step.gates))
+			continue
+		}
 		o := lintStepOutcome{name: step.name, gates: step.gates}
 		run, skipMsg := step.shouldRun(rc)
 		if !run {
+			if skipMsg == "" && rc.namedLanes {
+				skipMsg = namedLaneDoesNotApply(step.name)
+			}
 			o.skipMsg = skipMsg
 			outcomes.add(o)
 			continue
@@ -527,10 +534,10 @@ type targetedOutcomeOutput struct {
 	emit     func(lintStepOutcome)
 }
 
-// collectTargetedOutcomes is collectLintOutcomes for the `--<linter>` flags:
-// one outcome per lane they name, in dispatch order, so the verdict rendered
-// from them covers every named lane. targeted=false means no such flag was
-// set.
+// collectTargetedOutcomes is collectLintOutcomes for the `--<linter>` flags
+// and --lane: one outcome per lane they name — the flags' lanes in dispatch
+// order, then --lane's in pipeline order — so the verdict rendered from them
+// covers every named lane. targeted=false means no such flag was set.
 func collectTargetedOutcomes(
 	ctx context.Context,
 	flags lintFlags,
@@ -543,7 +550,12 @@ func collectTargetedOutcomes(
 ) ([]lintStepOutcome, bool, error) {
 	progress, emit := output.progress, output.emit
 	lanes := selectedLanes(flags)
-	if len(lanes) == 0 {
+	// Refused before any lane runs: a typo'd --lane must not cost a run.
+	named, err := parseNamedLanes(flags.lanes)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(lanes) == 0 && len(named) == 0 {
 		return nil, false, nil
 	}
 	if emit == nil {
@@ -575,6 +587,13 @@ func collectTargetedOutcomes(
 		}
 		outcomes = append(outcomes, o)
 		emit(o)
+	}
+	if len(named) > 0 {
+		more, err := collectNamedLaneOutcomes(ctx, flags, named, paths, cwd, cfg, scope, targetedOutcomeOutput{progress: progress, emit: emit})
+		if err != nil {
+			return nil, true, err
+		}
+		outcomes = append(outcomes, more...)
 	}
 	return outcomes, true, nil
 }
@@ -663,6 +682,10 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 	if err != nil {
 		return err
 	}
+	skip, err := parseSkipLanes(flags.skip)
+	if err != nil {
+		return err
+	}
 
 	// A human run says where it is as each lane starts; --quiet promises
 	// one line for a clean run, so it does not, and a lane that refreshes
@@ -686,7 +709,7 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 		fix := resolveFixMode(flags)
 		// A frontend whose lint lane is off is not forge's to format either.
 		runSkip, skipFrontends := frontendSkips(flags.skipFrontends, off)
-		if fix && !off[formatLaneName] {
+		if fix && !off[formatLaneName] && !skip[formatLaneName] {
 			if fixed := structuredFixPrePass(ctx, cwd, cfg, scope, paths, skipFrontends); fixed > 0 {
 				fmt.Fprintf(realStdout, "🔧 auto-fixed %d file(s) before gating (formatting)\n", fixed)
 			}
@@ -696,6 +719,7 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 			fix:           fix,
 			strict:        flags.strict,
 			skipFrontends: runSkip,
+			skipGolangci:  flags.skipGolangci,
 			install:       flags.install,
 			installOut:    installOutput(flags.quiet),
 			paths:         paths,
@@ -704,6 +728,7 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 			scope:         scope,
 			allowSkip:     allow,
 			lanesOff:      off,
+			skipLanes:     skip,
 			progress:      progress,
 			emit:          render.add,
 			golangciMemo:  newGolangciMemo(productionGolangciToolchain()),
@@ -714,6 +739,8 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 		switch {
 		case off[formatLaneName]:
 			last = offOutcome(formatLaneName, true)
+		case skip[formatLaneName]:
+			last = skippedOutcome(formatLaneName, true)
 		case !fix:
 			last = formatOutcome(ctx, cwd, cfg, scope, paths, skipFrontends)
 		}
@@ -742,7 +769,8 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 // readers use the current cache with their ordinary output policy.
 func prepareQuietDescriptor(cwd string, flags lintFlags) error {
 	lanes := selectedLanes(flags)
-	needsDescriptor := len(lanes) == 0
+	// --lane runs the sweep's own lanes, several of which read it.
+	needsDescriptor := len(lanes) == 0 || len(flags.lanes) > 0
 	for _, lane := range lanes {
 		switch lane {
 		case "idempotency", "auth-no-sign-in", "crud-ownership", "db-grants", "config-reach":
@@ -1049,7 +1077,7 @@ func validateLintModeFlags(flags lintFlags, explicitPaths bool) error {
 		return cliutil.UserErr("forge lint --scope", "--scope cannot be combined with --gate-json", "",
 			"a gate document records evidence about the whole project, and a scoped run proves only a slice — run the gate unscoped")
 	case flags.showSuppressed && (flags.quiet || flags.gateJSON != "" || explicitPaths ||
-		flags.suggestExcludes || flags.suggestBufExcepts || len(selectedLanes(flags)) > 0):
+		flags.suggestExcludes || flags.suggestBufExcepts || len(selectedLanes(flags)) > 0 || len(flags.lanes) > 0):
 		return cliutil.UserErr("forge lint --show-suppressed", "--show-suppressed lists suppressions; it runs no linter", "",
 			"run it on its own (it takes --json and --scope); run the lanes separately")
 	case (flags.quiet || len(flags.scope) > 0) && (flags.suggestExcludes || flags.suggestBufExcepts):

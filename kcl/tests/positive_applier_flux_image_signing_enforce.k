@@ -1,8 +1,9 @@
 """
 Positive test — an `applier = "flux"` env that enforces signing with a key the
 user controls keeps `enforce`: forge signs and verifies the env's images
-itself, so nothing is capped. (`org_kms` enforce is refused there at render,
-and flux_verify, which checks bundles, stays capped.)
+itself, so nothing is capped. (`org_kms` enforce is refused there at render.
+flux_verify, which checks bundles, keeps its mode too: forge signs each bundle
+it publishes with the same key.)
 """
 
 import forge

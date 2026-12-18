@@ -1,0 +1,69 @@
+package codemod
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestCRUDRequestFactoriesUpgrade(t *testing.T) {
+	for _, file := range []string{"handlers_crud_test.go", "handlers_crud_widget_test.go"} {
+		t.Run(file, func(t *testing.T) {
+			dir := t.TempDir()
+			tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
+			tfWrite(t, dir, "internal/handlers/widget/handlers.go", `package widget
+ type NewCreateWidgetRequest struct{}
+ var ForgeNewCreateWidgetRequest = 1
+ var NewCreateWidgetRequest2 = 1
+ `)
+			rel := "internal/handlers/widget/" + file
+			src := `package widget_test
+ import w "example.com/app/internal/handlers/widget"
+ func TestCRUD_Widget_Lifecycle(t *testing.T) {
+  first := w.NewCreateWidgetRequest(t, db, 0)
+  second := w.NewCreateWidgetRequest(t, db, 1, w.FactoryOwner("user"))
+  other := w.NewCreateWidgetRequest2(t, db, 0)
+  _ = first; _ = second; _ = other
+ }
+ func TestCustom(t *testing.T) { w.NewCreateWidgetRequest(t, db, 0) }
+ `
+			tfWrite(t, dir, rel, src)
+			dry := runFix(t, dir, "crud-request-factories", false)
+			if len(dry.Rewrites) != 1 || tfRead(t, dir, rel) != src {
+				t.Fatal("dry run did not advise without writing", dry)
+			}
+			rep := runFix(t, dir, "crud-request-factories", true)
+			got := tfRead(t, dir, rel)
+			if len(rep.Rewrites) != 1 || len(rep.Next) != 0 {
+				t.Fatal(rep)
+			}
+			if strings.Count(got, "w.Forge2_NewCreateWidgetRequest(") != 2 || !strings.Contains(got, "w.ForgeNewCreateWidgetRequest2(t, db, 0)") {
+				t.Fatal(got)
+			}
+			if !strings.Contains(got, "func TestCustom(t *testing.T) { w.NewCreateWidgetRequest(t, db, 0) }") {
+				t.Fatal("rewrote unrelated test")
+			}
+			if again := runFix(t, dir, "crud-request-factories", true); len(again.Rewrites) != 0 || len(again.Next) != 0 {
+				t.Fatal("not idempotent", again)
+			}
+		})
+	}
+}
+
+func TestCRUDRequestFactoriesManualEdits(t *testing.T) {
+	dir := t.TempDir()
+	tfWrite(t, dir, "go.mod", "module example.com/app\n\ngo 1.26\n")
+	tfWrite(t, dir, "internal/handlers/widget/handlers.go", "package widget\ntype NewCreateWidgetRequest struct{}\n")
+	rel := "internal/handlers/widget/handlers_crud_test.go"
+	src := `package widget_test
+ import "example.com/app/internal/handlers/widget"
+ func TestCRUD_Widget_Lifecycle(t *testing.T) {
+  factory := widget.NewCreateWidgetRequest
+  factory(t, customDB, 0)
+ }
+ `
+	tfWrite(t, dir, rel, src)
+	rep := runFix(t, dir, "crud-request-factories", true)
+	if len(rep.Next) != 1 || len(rep.Rewrites) != 0 || tfRead(t, dir, rel) != src {
+		t.Fatal(rep)
+	}
+}

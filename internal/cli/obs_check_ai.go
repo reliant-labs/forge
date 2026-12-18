@@ -30,6 +30,12 @@ import (
 // the not_evaluated entry that says why there are none.
 func readAIHealth(ctx context.Context, b obsbackend.Backend, r releasehealth.Report) (out []releasehealth.AIHealth, note string) {
 	reader, ok := b.(obsbackend.AIReader)
+	if !ok && b.Info().Source != "" {
+		// A declared read source (a Prometheus) names the AI findings it
+		// cannot judge itself, and they hold the verdict only when fail_on
+		// names them explicitly (releasehealth.WithSourceCapabilities).
+		return []releasehealth.AIHealth{}, ""
+	}
 	if !ok {
 		return nil, fmt.Sprintf("%s the %s backend cannot read AI calls", releasehealth.NotEvaluatedAI, b.Info().Backend)
 	}
@@ -54,6 +60,9 @@ func readAIHealth(ctx context.Context, b obsbackend.Backend, r releasehealth.Rep
 // why there are none to judge.
 func readAIScores(ctx context.Context, b obsbackend.Backend, r releasehealth.Report) (out []releasehealth.AIScore, note string) {
 	reader, ok := b.(obsbackend.AIScoresReader)
+	if !ok && b.Info().Source != "" {
+		return []releasehealth.AIScore{}, "" // named by the source's capabilities, as above
+	}
 	if !ok {
 		return nil, fmt.Sprintf("the %s backend keeps no scores", b.Info().Backend)
 	}

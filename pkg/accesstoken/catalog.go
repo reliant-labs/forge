@@ -257,6 +257,19 @@ var catalog = []scopeEntry{
 	// cluster). In no bundle, never elevated to on demand, never on a
 	// daemon, and the only scope a cluster identity may be minted.
 	{scope: ScopeMLRemediate, class: ClassStandard, notElevatable: true, neverOnDaemon: true, clusterFederatable: true},
+	// Status page incidents: a developer or an admin drafts, and so does
+	// the agent on their daemon (a draft is never public). Publishing is an
+	// admin's grant that never rides a daemon nor an exchange an agent
+	// could trade up for: public words speak for the company, so a person
+	// publishes every one (proposal decision 4).
+	{scope: ScopeStatusWrite, class: ClassStandard, bundles: inDeveloperAndUp},
+	{scope: ScopeStatusPublish, class: ClassStandard, bundles: inAdminOnly, neverOnDaemon: true, notElevatable: true},
+	// The platform event feed: a developer or an admin follows it (their
+	// Reliant automations' connections are minted with it), as they read
+	// the org's tests. Not in ci: a deploying CI gates on obs:read and
+	// vuln:read, and following every event of the org is not its job.
+	// Elevatable and allowed on a daemon like any standard read.
+	{scope: ScopeEventsRead, class: ClassStandard, bundles: inDeveloperAndUp},
 }
 
 // entryOf returns scope's catalog row.
@@ -401,8 +414,8 @@ func ResolveStored(raw []string) (resolved Set, skipped []string) {
 // NeverOnDaemon reports whether scope must never ride a daemon's credential,
 // even when its person holds it: org credential administration (token:read,
 // token:write), deciding an approval (approvals:decide), vouching for a
-// runbook revision (runbooks:review) and approved use of a stored secret
-// (secret:use). A daemon's
+// runbook revision (runbooks:review), approved use of a stored secret
+// (secret:use) and publishing status page words (status:publish). A daemon's
 // credential is what an agent on that daemon holds, and these are acts the
 // person performs themselves. A consumer removes them after resolving a
 // daemon's wildcard (Grant.Admissible), which already leaves out the
@@ -419,7 +432,8 @@ func NeverOnDaemon(scope Scope) bool {
 // does not exclude: deploy:write (it authorizes the exchange itself),
 // token:read and token:write, sourcemaps:write (a registry-only credential),
 // changes:launch (minted directly, never on demand), runbooks:review,
-// ml:ledger and secret:use (checked on an approving person, never a token).
+// ml:ledger, secret:use (checked on an approving person, never a token),
+// ml:remediate and status:publish (a person publishes, never on demand).
 //
 // ELEVATION IS A SEPARATE, EXPLICIT PATH. A true here says nothing about
 // bundles: a sensitive scope is elevatable (identity:manage, db:query) and is

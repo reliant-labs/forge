@@ -9,21 +9,31 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 
 	"github.com/reliant-labs/forge/internal/templates"
+	"github.com/reliant-labs/forge/pkg/toolpins"
 )
 
-// TestKCLVersionIsPinnedEverywhere holds forge to ONE KCL release,
-// templates.KCLVersion, in every place that names one: the kcl-lang.io
-// modules in go.mod (the runtime every render goes through), every workflow
-// step that runs KCL's install-cli.sh or installs kcl through
+// TestKCLVersionIsPinnedEverywhere holds forge to its two KCL pins in every
+// place that names one.
+//
+// templates.KCLRuntimeVersion is the KCL every render runs: the kcl-lang.io
+// modules in go.mod (whose release assets toolfetch.LibKCL pins, held by
+// internal/toolfetch and internal/libkcl) and pkg/toolpins.KCLRuntimeVersion.
+//
+// templates.KCLCLIVersion is the KCL CLI, which renders nothing (see
+// internal/ciguard's TestNothingRendersWithTheKCLCLI) and only resolves a
+// kcl.mod's remote dependencies: pkg/toolpins.KCLVersion, every workflow step
+// that runs KCL's install-cli.sh or installs kcl through
 // .github/actions/install-release-tool (whose pin TestReleaseToolPinsMatchForge
-// holds), and scripts/bootstrap.sh.
+// holds), and scripts/bootstrap.sh. KCL can ship a runtime patch with no CLI
+// release to match (v0.13.4 did), so the CLI may trail the runtime by
+// patches, never by a minor: kcl.mod's format moves with the minor.
 //
 // The drift it prevents had already happened: go.mod embedded the v0.13.0
-// runtime while CI installed a v0.11.2 CLI, so the tests that shell out to
-// `kcl` (internal/kcltest) judged a different KCL than the one forge renders
-// with.
+// runtime while CI installed a v0.11.2 CLI, so the tests that shelled out to
+// `kcl` judged a different KCL than the one forge renders with.
 //
 // It also refuses an install with no pin. Left unset, install-cli.sh resolves
 // "latest" through an unauthenticated api.github.com call, rate-limited to 60
@@ -31,9 +41,20 @@ import (
 // job for a reason unrelated to the commit, and a new KCL release changes
 // the build with no commit at all.
 func TestKCLVersionIsPinnedEverywhere(t *testing.T) {
-	want := templates.KCLVersion
-	if !regexp.MustCompile(`^v\d+\.\d+\.\d+$`).MatchString(want) {
-		t.Fatalf("templates.KCLVersion = %q, want an explicit vX.Y.Z release", want)
+	runtime, cli := templates.KCLRuntimeVersion, templates.KCLCLIVersion
+	release := regexp.MustCompile(`^v(\d+\.\d+)\.\d+$`)
+	rm, cm := release.FindStringSubmatch(runtime), release.FindStringSubmatch(cli)
+	if rm == nil || cm == nil {
+		t.Fatalf("templates.KCLRuntimeVersion = %q, KCLCLIVersion = %q: want explicit vX.Y.Z releases", runtime, cli)
+	}
+	if rm[1] != cm[1] || semver.Compare(cli, runtime) > 0 {
+		t.Errorf("KCL CLI %s and runtime %s: the CLI must be the runtime's minor, at or behind its patch", cli, runtime)
+	}
+	if toolpins.KCLRuntimeVersion != runtime {
+		t.Errorf("pkg/toolpins.KCLRuntimeVersion = %s, want templates.KCLRuntimeVersion %s", toolpins.KCLRuntimeVersion, runtime)
+	}
+	if toolpins.KCLVersion != cli || toolpins.KCL().Version != cli {
+		t.Errorf("pkg/toolpins.KCLVersion = %s, want templates.KCLCLIVersion %s", toolpins.KCLVersion, cli)
 	}
 	root := forgeRepoRoot(t)
 
@@ -52,26 +73,24 @@ func TestKCLVersionIsPinnedEverywhere(t *testing.T) {
 		}
 	}
 	for path, got := range modules {
-		if got != want {
-			t.Errorf("go.mod: %s %q, want %s", path, got, want)
+		if got != runtime {
+			t.Errorf("go.mod: %s %q, want templates.KCLRuntimeVersion %s", path, got, runtime)
 		}
 	}
 
+	// Workflows install no kcl today (nothing in CI renders with it); one
+	// that does must pin the CLI.
 	workflows, err := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	installs := 0
 	for _, path := range workflows {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		rel, _ := filepath.Rel(root, path)
-		installs += checkWorkflowKCLPin(t, "forge repo: "+rel, raw, want)
-	}
-	if installs == 0 {
-		t.Error(".github/workflows: no KCL install found — the pin guard inspected nothing")
+		checkWorkflowKCLPin(t, "forge repo: "+rel, raw, cli)
 	}
 
 	raw, err := os.ReadFile(filepath.Join(root, "scripts", "bootstrap.sh"))
@@ -82,8 +101,8 @@ func TestKCLVersionIsPinnedEverywhere(t *testing.T) {
 	m := regexp.MustCompile(`(?m)^KCL_VERSION=(\S+)$`).FindStringSubmatch(bootstrap)
 	if m == nil {
 		t.Errorf("scripts/bootstrap.sh: no top-level KCL_VERSION=<release> pin")
-	} else if m[1] != want {
-		t.Errorf("scripts/bootstrap.sh: KCL_VERSION=%s, want %s", m[1], want)
+	} else if m[1] != cli {
+		t.Errorf("scripts/bootstrap.sh: KCL_VERSION=%s, want templates.KCLCLIVersion %s", m[1], cli)
 	}
 	if n := checkScriptKCLInstalls(t, "forge repo: scripts/bootstrap.sh", bootstrap); n == 0 {
 		t.Error("scripts/bootstrap.sh: no KCL install found — the pin guard inspected nothing")
@@ -154,15 +173,16 @@ const kclInstaller = "kcl-lang.io/script/install-cli.sh"
 const releaseToolAction = "./.github/actions/install-release-tool"
 
 // TestReleaseToolPinsMatchForge holds install-release-tool's buf and KCL pins
-// to the releases forge itself pins (templates.BufVersion, templates.KCLVersion),
-// so CI runs the buf and kcl forge generates and renders with.
+// to the releases forge itself pins (templates.BufVersion,
+// templates.KCLCLIVersion), so CI runs the buf forge generates with and the
+// kcl CLI forge resolves kcl.mod dependencies with.
 func TestReleaseToolPinsMatchForge(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(forgeRepoRoot(t), ".github", "actions", "install-release-tool", "action.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := string(raw)
-	for tool, want := range map[string]string{"buf": "v" + templates.BufVersion, "kcl": templates.KCLVersion, "golangci-lint": templates.GolangciLintVersion} {
+	for tool, want := range map[string]string{"buf": "v" + templates.BufVersion, "kcl": templates.KCLCLIVersion, "golangci-lint": templates.GolangciLintVersion} {
 		m := regexp.MustCompile(`(?m)^\s*` + tool + `\)\s+set -- \S+ (\S+) `).FindStringSubmatch(body)
 		if m == nil {
 			t.Errorf("install-release-tool: no %s pin", tool)

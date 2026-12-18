@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
 // Backend is what a `forge obs` verb reads telemetry through. The local
@@ -42,6 +43,17 @@ type IssueReader interface {
 	UpdateIssueComment(ctx context.Context, req UpdateIssueCommentRequest) (UpdateIssueCommentResult, error)
 	DeleteIssueComment(ctx context.Context, req DeleteIssueCommentRequest) error
 	AssignIssue(ctx context.Context, req AssignIssueRequest) (AssignIssueResult, error)
+}
+
+// IssueCommentIDDeleter deletes an issue comment, as
+// IssueReader.DeleteIssueComment does, and returns the issue id the delete
+// succeeded under: a short id resolves to the full one, and the control
+// plane's delete response carries no issue document to read it from. Only
+// the cloud backend implements it.
+//
+//forge:contract
+type IssueCommentIDDeleter interface {
+	DeleteIssueCommentWithID(ctx context.Context, req DeleteIssueCommentRequest) (string, error)
 }
 
 // SessionReader reads browser sessions: the list, and one session's summary
@@ -134,6 +146,36 @@ type AIReader interface {
 	AI(ctx context.Context, req AIRequest) (AIResult, error)
 }
 
+// AIScoresReader reads the env's scores: what release health's ai_score and
+// ai_feedback compare. Only a backend with the tenant's scores table (the
+// control plane's) has them.
+//
+//forge:contract
+type AIScoresReader interface {
+	AIScores(ctx context.Context, req AIScoresRequest) (AIScoresResult, error)
+}
+
+// GenAIContentReader reads a trace's captured GenAI message content
+// (`forge obs trace --transcript`). Both backends implement it; the local one
+// stores no content. A refusal or an older server is a State, never an
+// error: content is extra to the metadata a command already has.
+//
+//forge:contract
+type GenAIContentReader interface {
+	GenAIContent(ctx context.Context, req GenAIContentRequest) (GenAIContentResult, error)
+}
+
+// InferenceReader reads the inference servers' figures over a judged report's
+// two windows, per service: what `forge obs check` judges the inference
+// findings by. A backend that implements it is read through it rather than
+// through pkg/obsquery's ClickHouse panels; only the prometheus backend does.
+// note, when set, says why there are none.
+//
+//forge:contract
+type InferenceReader interface {
+	InferenceHealth(ctx context.Context, r releasehealth.Report) (hs []releasehealth.InferenceHealth, note string)
+}
+
 // AlertReader lists the env's active alerts, firing or pending. Only the
 // cloud backend implements it: locally the alert state is the `alerts`
 // workload's own (`forge obs alerts check` evaluates the rules once).
@@ -163,6 +205,16 @@ type DeliveryReader interface {
 	TelemetryDeliveries(ctx context.Context) (DeliveriesResult, error)
 }
 
+// DoraReader reads an env's DORA metrics over each window of a request: its
+// promotions, rollbacks and alerts as the control plane's release ledger
+// holds them (`forge obs dora`, `forge obs query --panel`). Only the cloud
+// backend implements it: a local env has no release ledger.
+//
+//forge:contract
+type DoraReader interface {
+	Dora(ctx context.Context, req DoraRequest) (DoraResult, error)
+}
+
 // PromotionGateReader reads every gate recorded on a promotion, the
 // pre-promote ones and those appended after it: what says when an attempt of
 // it shipped (`forge obs check`, releasehealth.LiveAt). Only the cloud backend
@@ -181,6 +233,16 @@ type PromotionGateReader interface {
 //forge:contract
 type WorkloadReader interface {
 	Workloads(ctx context.Context, n Narrow) (WorkloadsResult, error)
+}
+
+// ExperimentReader reads an env's Forge Changes experiment readouts
+// (`forge obs experiments`). Only the cloud backend implements it: runs,
+// their frozen metrics and splits are the control plane's, and its
+// GetChangeReadout decides with pkg/experimentstats.
+//
+//forge:contract
+type ExperimentReader interface {
+	Experiments(ctx context.Context, req ExperimentsRequest) (ExperimentsResult, error)
 }
 
 // TraceExtentReader reads when one trace ran, from its spans: the range

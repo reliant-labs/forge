@@ -24,9 +24,12 @@ package cli
 //     a grant preflight (flux_delivery_grants.go). A direct apply is refused
 //     (runDeploy): the declaration must never quietly fall back to forge
 //     applying the objects its Flux owns;
-//   - signing is at most `audit` (the render resolves it, and forge says so):
-//     nothing signs a self-hosted env's bundles yet, so `enforce` would admit
-//     no release at all.
+//   - signing with the org's key is at most `audit` (the render resolves it,
+//     and forge says so): only a control plane holds that key, so `enforce`
+//     would admit no release at all. With a key the user controls (a customer
+//     key or keyless) nothing is capped: forge signs the env's images at the
+//     cut and each bundle it publishes at the deploy, and with flux_verify =
+//     enforce the env's Flux verifies the bundle (flux_delivery_signing.go).
 
 import (
 	"context"
@@ -64,7 +67,8 @@ type FluxDeliveryEntity struct {
 	PullSecretFrom string `json:"pull_secret_from"`
 	PullSecret     string `json:"pull_secret"`
 	// Signing and FluxVerify are delivery_policy's controls as asked and as
-	// they take effect here (at most audit).
+	// they take effect here (at most audit, unless signing names a key the
+	// user controls).
 	Signing    FluxDeliveryControl `json:"signing"`
 	FluxVerify FluxDeliveryControl `json:"flux_verify"`
 	// Registry is FluxDelivery.registry as declared: the registry subtree the
@@ -196,8 +200,10 @@ func fluxDeliverySigningNotice(env string, fd *FluxDeliveryEntity) string {
 	if len(capped) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Note: env %s has no control plane to sign its bundles, so its delivery_policy is capped at audit "+
-		"(%s): forge records what the policy asks and blocks nothing on a signature yet", env, strings.Join(capped, ", "))
+	return fmt.Sprintf("Note: env %s has no control plane to sign its bundles with the org's key, so its delivery_policy is capped at audit "+
+		"(%s): forge records what the policy asks and blocks nothing on a signature. "+
+		"Sign with your own key (signing.key = \"customer\" or \"keyless\") and forge signs the env's images and bundles, and enforces both",
+		env, strings.Join(capped, ", "))
 }
 
 func writeFluxDeliverySigningNotice(w io.Writer, env string, fd *FluxDeliveryEntity) {

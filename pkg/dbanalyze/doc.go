@@ -25,6 +25,25 @@
 //     (GENERIC_PLAN) — as is, and with enable_seqscan off — and reports, per
 //     table, whether an index serves the statement's filters, joins and
 //     ORDER BY … LIMIT.
+//   - [StatsSnapshot] is a database's catalog (tables, indexes with their
+//     keys, foreign keys) and pg_stat_* counters as a plain value, read with
+//     [Source.StatsSnapshot] (a read-only connection: production, through a
+//     pg_monitor role) or [Session.StatsSnapshot] (a clone, a scratch
+//     database), or decoded from the JSON a sampler stored. [Advise] judges
+//     one: foreign keys no index serves, indexes another makes redundant,
+//     invalid indexes — and, over a window (since a baseline snapshot in
+//     [AdviseOptions], else since the counters' reset), indexes nothing
+//     read, large tables read in full over and over, slow statements
+//     (pg_stat_statements, which a snapshot reads when the server loads
+//     it) and tables thick with dead rows. Each finding carries a
+//     [FindingAdvice] — table, index, columns, evidence, the SQL that
+//     resolves it, and a fingerprint that names it across snapshots — so the
+//     same rules serve a pre-merge check and a production sampler.
+//   - [Source.ExplainHypothetical] and [Session.ExplainHypothetical] plan a
+//     statement with and without indexes that do not exist: with hypopg
+//     when the database has it (safe on production), else — on a
+//     disposable database only — by building them in a transaction that is
+//     rolled back.
 //   - [Document] and its parts are the JSON document.
 //
 // Design: docs/proposals/db-analyze.md in the forge repository.

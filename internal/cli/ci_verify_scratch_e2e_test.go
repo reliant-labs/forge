@@ -14,7 +14,7 @@ import (
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
-// TestE2EVerifyGeneratedNeverWritesTheCheckout runs the real
+// TestE2ENightlyVerifyGeneratedNeverWritesTheCheckout runs the real
 // `forge ci verify-generated` on a scaffolded project. It used to regenerate
 // the checkout in place and read `git status`, so a concurrent gate had to
 // hold every reader of the tree back for it, and a run that found drift (or
@@ -24,7 +24,7 @@ import (
 //     cache, so the next run skips the regenerate's steps;
 //  3. a stale tree fails with the changed generated files listed, and the
 //     checkout is still byte-identical after.
-func TestE2EVerifyGeneratedNeverWritesTheCheckout(t *testing.T) {
+func TestE2ENightlyVerifyGeneratedNeverWritesTheCheckout(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

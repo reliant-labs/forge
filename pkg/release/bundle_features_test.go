@@ -56,25 +56,38 @@ var bundleFeatureKeys = map[string][]string{
 		"shape.identity.owners", "shape.identity.owner_role", "shape.identity.signup", "shape.identity.methods",
 		"shape.identity.passkey_rp_id", "shape.identity.social", "shape.identity.email", "shape.identity.dev_mail",
 	},
-	BundleFeatureIdentityCodeLifetime: {"shape.identity.code_lifetime"},
-	BundleFeatureIdentityEmailSender:  {"shape.identity.email.sender"},
-	BundleFeatureIdentities:           {"shape.identities"},
-	BundleFeatureStorage:              {"shape.buckets", "shape.data_access.storage"},
-	BundleFeaturePromotionChecks:      {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
-	BundleFeatureLicenseGate:          {"shape.delivery_policy.license_gate"},
-	BundleFeatureAnalyticsPrivacy:     {"shape.observability_policy.analytics"},
-	BundleFeaturePreview:              {"shape.preview"},
-	BundleFeatureGenAIContent:         {"shape.observability_policy.genai_content"},
-	BundleFeatureChanges:              {"shape.changes"},
-	BundleFeatureChangePreviewURL:     {"shape.changes{}.preview_url"},
-	BundleFeatureEvaluators:           {"shape.evaluators"},
-	BundleFeatureChangePrompts:        {"shape.changes{}.prompts"},
-	BundleFeatureAccessTokenSecrets:   {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
-	BundleFeatureStatusPage:           {"shape.status_page"},
-	BundleFeatureReleaseURLs:          {"shape.hosted_frontends"},
-	BundleFeatureTelemetry:            {"shape.telemetry"},
-	BundleFeatureTelemetryExports:     {"shape.telemetry_exports"},
-	BundleFeatureVulnScopedExemptions: {"shape.delivery_policy.vuln_gate.scoped_exemptions"},
+	BundleFeatureIdentityCodeLifetime:        {"shape.identity.code_lifetime"},
+	BundleFeatureIdentityEmailSender:         {"shape.identity.email.sender"},
+	BundleFeatureIdentities:                  {"shape.identities"},
+	BundleFeatureStorage:                     {"shape.buckets", "shape.data_access.storage"},
+	BundleFeaturePromotionChecks:             {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
+	BundleFeatureLicenseGate:                 {"shape.delivery_policy.license_gate"},
+	BundleFeatureSigningPublicKey:            {"shape.delivery_policy.signing.public_key"},
+	BundleFeatureSigningControlPlaneVerifies: {"shape.delivery_policy.signing.control_plane_verifies"},
+	BundleFeatureAnalyticsPrivacy:            {"shape.observability_policy.analytics"},
+	BundleFeaturePreview:                     {"shape.preview"},
+	BundleFeatureGenAIContent:                {"shape.observability_policy.genai_content"},
+	BundleFeatureChanges:                     {"shape.changes"},
+	BundleFeatureChangePreviewURL:            {"shape.changes{}.preview_url"},
+	BundleFeatureEvaluators:                  {"shape.evaluators"},
+	BundleFeatureChangePrompts:               {"shape.changes{}.prompts"},
+	BundleFeatureAccessTokenSecrets:          {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
+	BundleFeatureStatusPage:                  {"shape.status_page"},
+	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
+	BundleFeatureAgentEvents:                 {"shape.agent_events"},
+	BundleFeatureProtection:                  {"shape.protection"},
+	BundleFeatureTelemetry:                   {"shape.telemetry"},
+	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
+	BundleFeatureVulnScopedExemptions:        {"shape.delivery_policy.vuln_gate.scoped_exemptions"},
+	BundleFeatureDeployFreeze:                {"shape.delivery_policy.freeze"},
+	BundleFeaturePromotionSoak:               {"shape.delivery_policy.health_gate.min_soak", "shape.delivery_policy.health_gate.require"},
+	BundleFeatureApprovalRules: {
+		"shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.requester_counts",
+		"shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback",
+	},
+	BundleFeatureAdminActions:      {"shape.admin_actions"},
+	BundleFeatureDoraPolicy:        {"shape.delivery_policy.dora"},
+	BundleFeatureWorkloadTestLanes: {"shape.workloads[].test_lanes"},
 	// A layer feature: it adds BundleServiceCatalogPath to the manifests
 	// layer and no document key.
 	BundleFeatureServiceCatalog: {},
@@ -195,7 +208,7 @@ func fullBundleDoc() BundleDoc {
 		},
 		Shape: Shape{
 			Kind: EnvSelfManaged, Objects: []ShapeObject{api},
-			Workloads: []ShapeWorkload{{Name: "api", Runtime: "cluster", Cluster: "ctx", Unit: "base"}},
+			Workloads: []ShapeWorkload{{Name: "api", Runtime: "cluster", Cluster: "ctx", Unit: "base", TestLanes: []ShapeTestLane{{Name: "unit", Required: true}}}},
 			Units:     []ShapeUnit{{Name: "base", Applier: UnitApplierHub}},
 			HostInfra: true,
 			ObservabilityPolicy: &ShapeObservabilityPolicy{Enabled: true, Retention: &ShapeRetention{ReplayDays: 7, ErrorsDays: 30, ProductEventsDays: 90},
@@ -222,6 +235,8 @@ func fullBundleDoc() BundleDoc {
 			Changes:                  map[string]ShapeChange{"new-checkout": checkoutChange()},
 			StatusPage:               statusPage(),
 			HostedFrontends:          []ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+			AdminActions:             &ShapeAdminActions{Enabled: true, Port: DefaultAdminPort, RatePerMinute: DefaultAdminRatePerMinute, BulkMaxRows: DefaultAdminBulkMaxRows, KeyGeneration: 1, Actions: []ShapeAdminAction{}},
+			AgentEvents:              &ShapeAgentEvents{Env: &ShapeAgentEventsRule{Enabled: true, Events: []string{"issue.*"}}},
 			Telemetry:                ShapeTelemetryOf([]telemetry.Target{hostedTarget("api")}),
 			TelemetryExports:         []ShapeTelemetryExport{{Name: "honeycomb", Kind: TelemetryExportOTLP, Signals: []string{"logs", "traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
 		},
@@ -260,6 +275,11 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture or the doc helper no longer exercises it", want, strays)
 		}
 	}
+	for _, want := range []string{"shape.delivery_policy.dora", "shape.workloads[].test_lanes", "shape.delivery_policy.freeze", "shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback"} {
+		if !strayRoots[want] {
+			t.Fatalf("the full document does not stray at %q (strays %v): the fixture no longer exercises it", want, strays)
+		}
+	}
 	if !strayRoots["shape.changes"] {
 		t.Fatalf("the full document does not stray at shape.changes (strays %v): the fixture no longer exercises it", strays)
 	}
@@ -268,6 +288,12 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	}
 	if !strayRoots["shape.hosted_frontends"] {
 		t.Fatalf("the full document does not stray at shape.hosted_frontends (strays %v): the fixture no longer exercises it", strays)
+	}
+	if !strayRoots["shape.admin_actions"] {
+		t.Fatalf("the full document does not stray at shape.admin_actions (strays %v): the fixture no longer exercises it", strays)
+	}
+	if !strayRoots["shape.agent_events"] {
+		t.Fatalf("the full document does not stray at shape.agent_events (strays %v): the fixture no longer exercises it", strays)
 	}
 	if !strayRoots["shape.buckets"] {
 		t.Fatalf("the full document does not stray at shape.buckets (strays %v): the fixture no longer exercises it", strays)
@@ -311,15 +337,19 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.HostInfra = false
 	wantShape.Workloads = []ShapeWorkload{full.Shape.Workloads[0]}
 	wantShape.Workloads[0].Unit = ""
+	wantShape.Workloads[0].TestLanes = nil
 	wantShape.Buckets = nil
 	wantShape.Preview = nil
 	wantShape.Changes = nil
 	wantShape.StatusPage = nil
 	wantShape.HostedFrontends = nil
+	wantShape.AdminActions = nil
+	wantShape.AgentEvents = nil
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil
 	gateless := *full.Shape.DeliveryPolicy
-	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook = nil, nil, nil
+	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook, gateless.Freeze, gateless.Dora = nil, nil, nil, nil, nil
+	gateless.Approvals = gateless.Approvals.withoutRules()
 	wantShape.DeliveryPolicy = &gateless
 	wantShape.Identity = &ShapeIdentity{Name: full.Shape.Identity.Name, Runtime: full.Shape.Identity.Runtime, Login: full.Shape.Identity.Login, Roles: full.Shape.Identity.Roles}
 	wantShape.ControlPlaneSecrets = []ShapeControlPlaneSecret{full.Shape.ControlPlaneSecrets[0]}
@@ -435,6 +465,17 @@ func healthGatedPolicy() *ShapeDeliveryPolicy {
 	p.HealthGate = &ShapeHealthGate{Mode: DeliveryEnforce, After: []string{"staging"}}
 	p.RequiredGates = &ShapeRequiredGates{Mode: DeliveryEnforce, Names: []string{"e2e"}}
 	p.ApprovalHook = &ShapeApprovalHook{Mode: DeliveryEnforce, URL: "https://approvals.acme.test/forge", TimeoutSeconds: 10}
+	// The promotion controls (delivery_controls.go): a soak, a freeze and
+	// approvals rules, which stay valid with the rules stripped (two named
+	// approvers).
+	p.HealthGate.MinSoak, p.HealthGate.Require = "1h", HealthGateRequireRan
+	p.Freeze = &ShapeFreeze{Mode: DeliveryEnforce, AllowRollback: true, Override: FreezeOverrideReason, Windows: []ShapeFreezeWindow{
+		{Name: "weekend", Reason: "no weekend deploys", Timezone: "America/New_York", WeeklyStart: "Fri 15:00", WeeklyEnd: "Mon 09:00"},
+	}}
+	// DORA's definitions: never refused, stripped for a reader that does not
+	// decode them.
+	p.Dora = &ShapeDoraPolicy{CountAsFailure: []string{DoraFailureObsCheckRegressed, DoraFailureRollback}, FailureWindow: "48h", RestoreSources: []string{DoraRestoreReleaseLedger}}
+	p.Approvals = ShapeApprovals{Mode: DeliveryEnforce, Required: 2, Approvers: []string{"ana@acme.test", "bo@acme.test"}, ApproverRoles: []string{ApprovalRoleAdmin}, Expires: "72h", ExemptRollback: true}
 	return &p
 }
 

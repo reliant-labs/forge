@@ -24,7 +24,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
-// TestE2ETraceDepth is the acceptance gate for the tracing audit: a request
+// TestE2ENightlyTraceDepth is the acceptance gate for the tracing audit: a request
 // through a scaffolded app is ONE trace with real depth, and every log line it
 // writes can be joined to that trace.
 //
@@ -49,7 +49,7 @@ import (
 //     the default) → SQL span, and → rates.HealthCheck (the adapter's
 //     decorator) → the outbound HTTP client span, whose traceparent the
 //     downstream receives.
-func TestE2ETraceDepth(t *testing.T) {
+func TestE2ENightlyTraceDepth(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

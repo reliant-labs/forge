@@ -398,16 +398,18 @@ hand-copy it into `proto/services/` and scaffold a server: every method
 
 A service this project SERVES whose handlers live outside forge's
 `internal/handlers/<svc>/` model (in-place adoption, `migration/port-go`). Mark
-it with a full-line comment above the declaration, or from the file header:
+it above `service X {`, or name it on the line after `package`, then a blank line:
 
 ```proto
+package chat.v1;
 // forge:unmanaged ChatService — handlers still in internal/grpc/services.
-syntax = "proto3";   // (or above `package`; or `// forge:unmanaged` above `service X {`)
+
 ```
 
-Prefer the header form when a generator renders service comments (protoc's
-Python gRPC plugin copies them into servicer docstrings). It must name a
-service this file declares.
+That form reaches no generated file: protoc-gen-go and connect-go copy
+comments ABOVE `syntax`/`package` (still accepted) into every Go file, and
+the Python gRPC plugin renders service comments. It must name a service
+this file declares.
 
 buf still generates its code and its rpcs' `auth_required` still projects into
 the open-procedure set; forge generates nothing service-scoped for it. Delete

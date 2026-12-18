@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2ETestHarnessConfigIsProductionDefaults is the end-to-end regression
+// TestE2ENightlyTestHarnessConfigIsProductionDefaults is the end-to-end regression
 // test for #749: the generated test harness hands components the config
 // production loads with nothing set, not an empty message.
 //
@@ -23,7 +23,7 @@ import (
 // INSIDE the generated project that reads the harness's config: the block is
 // allocated, each leaf carries its default, the sensitive leaf is empty, the
 // root's own defaults hold, and an exported env var does not leak in.
-func TestE2ETestHarnessConfigIsProductionDefaults(t *testing.T) {
+func TestE2ENightlyTestHarnessConfigIsProductionDefaults(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

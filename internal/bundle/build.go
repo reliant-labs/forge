@@ -840,12 +840,27 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //   - a backend that does not negotiate Markdown, or does not honour an
 //     edge-log opt-out, would ignore the site's declaration;
 //   - a backend that does not judge a license gate would admit every
-//     promotion it refuses.
+//     promotion it refuses;
+//   - a backend that does not verify image signatures would admit every
+//     promotion an enforcing customer-key or keyless signing control refuses;
+//   - a backend that does not judge a freeze, a promotion soak or an
+//     approvals rule would admit every promotion it refuses;
+//   - a backend that does not serve admin actions, or deliver their keys,
+//     would record an env's admin actions as on while nobody could run one.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
 	}
 	if err := r.CheckLicenseGate(shape); err != nil {
+		return err
+	}
+	if err := r.CheckImageSigning(shape); err != nil {
+		return err
+	}
+	if err := r.CheckDeliveryControls(shape); err != nil {
+		return err
+	}
+	if err := r.CheckAdminActions(shape); err != nil {
 		return err
 	}
 	if err := r.CheckReleaseURLs(shape); err != nil {
@@ -864,6 +879,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckMarkdownNegotiation(staticSitesWhere(docs, specMarkdownNegotiation)); err != nil {
+		return err
+	}
+	if err := r.CheckKeepAssetReleases(staticSitesWhere(docs, specKeepAssetReleases)); err != nil {
 		return err
 	}
 	return r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff))

@@ -250,16 +250,30 @@ type KCLEntities struct {
 	// differs from db_query. Nil when both are audited, the default: absence
 	// means audited, never open.
 	DataAccess *release.ShapeDataAccess `json:"data_access,omitempty"`
+	// AdminActions is Bundle.admin_actions: the env's admin-actions policy
+	// and per-action overrides. Nil unless the env enables admin actions.
+	// See AdminActionsEntity.
+	AdminActions *AdminActionsEntity `json:"admin_actions,omitempty"`
 	// ReleaseHealth is Bundle.release_health, resolved. Nil when the env
 	// declares none (the defaults).
 	ReleaseHealth *release.ShapeReleaseHealth `json:"release_health,omitempty"`
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Protection is the access gate of each protected hosted workload and
+	// frontend (forge.OnHosted.protection, else a preview instance's
+	// default), resolved and sorted by target. Empty when every binding is
+	// public.
+	Protection []release.ShapeProtection `json:"protection,omitempty"`
 	// StatusPage is Bundle.status_page, resolved against UptimeChecks (every
 	// check a component names is one of them). Nil when the env declares
 	// none.
 	StatusPage *release.ShapeStatusPage `json:"status_page,omitempty"`
+	// AgentEvents is every forge.AgentEvents the env declares (on the
+	// Bundle, its workloads, frontends, databases and alert rules), keyed by
+	// scope: which platform events may reach Reliant automations. Nil when
+	// nothing declares one (every event is eligible).
+	AgentEvents *release.ShapeAgentEvents `json:"agent_events,omitempty"`
 
 	// Telemetry is every forge.Telemetry the env declares (output.telemetry),
 	// decoded and normalized: what a collector consumes. Nil when none is
@@ -963,6 +977,13 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// TestLanes are the test lanes whose runs cover this workload's code
+	// (Workload.test_lanes), sorted by name. Recorded in the release shape.
+	TestLanes []release.ShapeTestLane
+	// Skew is the frontend releases this service still answers
+	// (Workload.skew in kcl/workload.k); nil when it declares none.
+	// Authoring-only: it never reaches the wire spec.
+	Skew *WorkloadSkewEntity
 }
 
 // Runtime discriminators (RuntimeEntity.Type).
@@ -1592,6 +1613,10 @@ type FrontendEntity struct {
 	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
 	// when true, and only on forge.OnHosted).
 	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
+	// Skew is Frontend.skew, the frontend's version-skew handling (rendered
+	// only when declared). Read it through SkewPolicy, which applies the
+	// defaults of an undeclared one.
+	Skew *FrontendSkewEntity `json:"skew,omitempty"`
 	// EdgeLogs is false when the env EXPLICITLY opted out of hosted edge
 	// request logs (ObservabilitySignals.edge = False); nil, the rendered
 	// absence, means on unless observability is disabled (the implicit
@@ -1902,6 +1927,46 @@ type ObservabilityEntity struct {
 	// (forge.ClientApp); `forge obs client-key` mints each one's publishable
 	// ingest key.
 	ClientApps []ClientAppEntity `json:"client_apps,omitempty"`
+	// Read is Observability.read: a store the env's operators run that
+	// `forge obs check` queries directly (forge.ObservabilityRead); nil when
+	// none is declared.
+	Read *ObservabilityReadEntity `json:"read,omitempty"`
+}
+
+// ObservabilityReadEntity is forge.ObservabilityRead as rendered: one source
+// per kind, never a credential value.
+type ObservabilityReadEntity struct {
+	// Prometheus is a PromQL HTTP API (forge.PrometheusRead).
+	Prometheus *PrometheusReadEntity `json:"prometheus,omitempty"`
+	// FailOnExplicit are the finding codes the env's release_health.fail_on
+	// names itself rather than by default, sorted: a check the source cannot
+	// answer holds the verdict only when it is one of them. Empty when
+	// fail_on is the default.
+	FailOnExplicit []string `json:"fail_on_explicit,omitempty"`
+}
+
+// PrometheusReadEntity is forge.PrometheusRead as rendered.
+type PrometheusReadEntity struct {
+	// URL is the server's base URL: https://, or http:// on loopback.
+	URL string `json:"url"`
+	// TokenEnv names the environment variable holding the bearer token
+	// (forge.ReadCredential); "" sends none.
+	TokenEnv string `json:"token_env,omitempty"`
+	// Tenant is the Mimir/Cortex tenant (X-Scope-OrgID); "" sends none.
+	Tenant string `json:"tenant,omitempty"`
+	// Selector are extra label = value matchers every query carries.
+	Selector map[string]string `json:"selector,omitempty"`
+	// Labels name the labels carrying a series' service and version.
+	Labels PrometheusLabelsEntity `json:"labels"`
+	// JudgeBy is what a series without the version label is judged by:
+	// "version" (not judged) or "time" (by the window alone).
+	JudgeBy string `json:"judge_by,omitempty"`
+}
+
+// PrometheusLabelsEntity is forge.PrometheusLabels.
+type PrometheusLabelsEntity struct {
+	Service string `json:"service"`
+	Version string `json:"version"`
 }
 
 // ClientAppEntity is one forge.ClientApp: a mobile app forge does not ship
@@ -2020,9 +2085,12 @@ type kclRenderRaw struct {
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
 	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
+	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
+	AgentEvents              *release.ShapeAgentEvents                 `json:"agent_events,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
 	Telemetry                json.RawMessage                           `json:"telemetry,omitempty"`
@@ -2118,10 +2186,14 @@ type kclWorkloadRaw struct {
 	Runtime    json.RawMessage   `json:"runtime"`
 	Spec       json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
-	DeliveryUnit        string            `json:"delivery_unit,omitempty"`
-	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
-	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
-	Requires            []string          `json:"requires,omitempty"`
+	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
+	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
+	ReleaseInputs       map[string]string       `json:"release_inputs,omitempty"`
+	Requires            []string                `json:"requires,omitempty"`
+	TestLanes           []release.ShapeTestLane `json:"test_lanes,omitempty"`
+	// Skew is Workload.skew (kcl/workload.k WorkloadSkew), rendered only
+	// when declared.
+	Skew *WorkloadSkewEntity `json:"skew,omitempty"`
 }
 
 // rawManifest is a minimal view of one rendered k8s object — just enough
@@ -2473,6 +2545,11 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse kcl json: %w", err)
 	}
+	// What KCL cannot check of a freeze or a soak (that a zone exists, the
+	// length of a window), refused at render rather than at the first cut.
+	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,
@@ -2510,9 +2587,12 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		DeliveryPolicy:           raw.DeliveryPolicy,
 		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,
+		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
+		AgentEvents:              raw.AgentEvents,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,
 		RenderedSecrets:          raw.RenderedSecrets,
@@ -2605,7 +2685,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

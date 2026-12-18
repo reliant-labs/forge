@@ -5218,6 +5218,25 @@ benefits:
       - path: internal/obsdash/alerts.go
       - skill: observability/uptime
 
+  - id: uptime-results
+    category: run
+    title: Uptime check results from the CLI
+    claim: >-
+      `forge obs uptime` prints each uptime check's availability, failed
+      probes, p50 and p95 probe time, newest probe, state and incidents over
+      a range, with every check the env declares listed even before its first
+      probe.
+    availability: hosted
+    why: >-
+      The Uptime dashboard and this command run the same statements over the
+      prober's gauges, so an agent triaging an UptimeCheckFailing alert reads
+      the outage the console shows without writing SQL.
+    evidence:
+      - command: obs uptime
+      - path: pkg/obsquery/uptime_read.go
+      - path: internal/obsbackend/uptime_clickhouse_test.go
+      - skill: observability/uptime
+
   - id: generated-dashboards
     category: run
     title: Dashboards derived from code

@@ -69,6 +69,12 @@ type Facts struct {
 	// Namespaces are the namespaces the env's cluster workloads run in,
 	// sorted: where a read source's workload restarts are read.
 	Namespaces []string
+	// UptimeRead is true when the env's KCL declaration was read, so
+	// UptimeChecks is its whole list of uptime checks (the declared ones and
+	// the ones forge derives for a hosted env) and an empty one means none.
+	// `forge obs uptime` lists a declared check that has no probe yet.
+	UptimeRead   bool
+	UptimeChecks []release.ShapeUptimeCheck
 }
 
 // Destination is Observability.destination.

@@ -4250,6 +4250,23 @@ _Enforced · Reliant Cloud_
 - source [`internal/obsdash/alerts.go`](../internal/obsdash/alerts.go)
 - skill `observability/uptime` (`forge skill load observability/uptime`)
 
+<a id="uptime-results"></a>
+
+### Uptime check results from the CLI
+
+`forge obs uptime` prints each uptime check's availability, failed probes, p50 and p95 probe time, newest probe, state and incidents over a range, with every check the env declares listed even before its first probe.
+
+_Enforced · Reliant Cloud_
+
+**Why:** The Uptime dashboard and this command run the same statements over the prober's gauges, so an agent triaging an UptimeCheckFailing alert reads the outage the console shows without writing SQL.
+
+**Evidence:**
+
+- command `forge obs uptime`
+- source [`pkg/obsquery/uptime_read.go`](../pkg/obsquery/uptime_read.go)
+- source [`internal/obsbackend/uptime_clickhouse_test.go`](../internal/obsbackend/uptime_clickhouse_test.go)
+- skill `observability/uptime` (`forge skill load observability/uptime`)
+
 <a id="generated-dashboards"></a>
 
 ### Dashboards derived from code

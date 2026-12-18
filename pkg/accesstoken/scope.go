@@ -538,6 +538,33 @@ const (
 	// check, made with the credential's identity, and the scope alone never
 	// satisfies it.
 	ScopeStatusPublish Scope = "status:publish"
+
+	// The two scopes below are an app's admin actions: the support and
+	// operations procedures an app declares in its proto and KCL (refund an
+	// order, resend an invite) that a control plane's AdminActionService
+	// invokes on a person's behalf. See admin.go for the rpc mapping.
+
+	// ScopeAdminRead lists an environment's admin actions and reads their
+	// runs: who invoked what, when, and how it ended (never a request or
+	// response body; a control plane stores neither). It is also the read
+	// scope of the platform event family `admin`. It implies nothing and
+	// nothing but admin:invoke implies it: reading a run is not reading the
+	// app's data, nor a release, a trace or a database row.
+	ScopeAdminRead Scope = "admin:read"
+	// ScopeAdminInvoke invokes an environment's admin actions: one, a
+	// batch, or a dry run, and mints the operator token a CLI uses to
+	// reach a cluster the control plane cannot dial. Bound to one
+	// environment, it is the grant that decides who may operate that env
+	// at all. It is NOT the whole authorization: a control plane also
+	// requires the caller to hold one of the action's roles (declared per
+	// env in KCL), and applies the action's own confirm, reason, approval
+	// and rate policy, so the scope admits a caller to the gateway and the
+	// action decides the rest. Implies admin:read at the point of use (an
+	// invoker reads the list it invokes from and the runs it started).
+	// Held by grant (the admin bundle) and allowed on a daemon and through
+	// an exchange: an agent's tool or a workflow step invokes as its
+	// person, under the same role and approval checks.
+	ScopeAdminInvoke Scope = "admin:invoke"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -598,6 +625,8 @@ var AllScopes = []Scope{
 	ScopeMLRemediate,
 	ScopeStatusWrite,
 	ScopeStatusPublish,
+	ScopeAdminRead,
+	ScopeAdminInvoke,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an
@@ -708,6 +737,8 @@ func (s Set) Permits(want Scope) bool {
 		return s.Has(ScopeRunbooksWrite)
 	case ScopeStatusWrite:
 		return s.Has(ScopeStatusPublish)
+	case ScopeAdminRead:
+		return s.Has(ScopeAdminInvoke)
 	default:
 		return false
 	}

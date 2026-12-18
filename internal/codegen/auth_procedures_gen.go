@@ -95,7 +95,16 @@ type OpenProceduresTemplateData struct {
 func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProceduresTemplateData {
 	var data OpenProceduresTemplateData
 	seenImport := map[string]string{} // path -> alias
+	usedAlias := map[string]bool{"time": true}
 
+	// Allocate aliases in import-path order so collisions resolve identically
+	// regardless of the order in which services were discovered.
+	services = append([]ServiceDef(nil), services...)
+	sort.Slice(services, func(i, j int) bool {
+		_, a := connectPackageFor(services[i], modulePath)
+		_, b := connectPackageFor(services[j], modulePath)
+		return a < b
+	})
 	for _, svc := range services {
 		var open, timed, admin []Method
 		for _, m := range svc.Methods {
@@ -117,6 +126,11 @@ func BuildOpenProcedures(services []ServiceDef, modulePath string) OpenProcedure
 			continue
 		}
 		if _, ok := seenImport[path]; !ok {
+			base := alias
+			for n := 2; usedAlias[alias]; n++ {
+				alias = fmt.Sprintf("%s%d", base, n)
+			}
+			usedAlias[alias] = true
 			seenImport[path] = alias
 			data.Imports = append(data.Imports, OpenProcedureImport{Alias: alias, Path: path})
 		}

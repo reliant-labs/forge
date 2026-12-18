@@ -661,6 +661,9 @@ func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (e
 	// recorded on its env's control plane, best-effort, from here to exit.
 	// The deploy record (deploy_record.go) times every phase and mints the
 	// attempt id the control plane's attempt is opened under.
+	// One deploy evaluates the env's declaration from a dozen call sites;
+	// each identical read-only evaluation runs once (kcl_eval_cache.go).
+	ctx = withKCLEvalCache(ctx)
 	ctx, run := beginDeployRecord(ctx, envName, f)
 	ctx, attempt := beginDeployAttempt(ctx, envName, f)
 	attempt.adoptID(run.attemptID())

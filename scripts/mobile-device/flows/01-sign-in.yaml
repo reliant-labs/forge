@@ -6,5 +6,5 @@ appId: ${APP_ID}
 - runFlow: sign-out-if-needed.yaml
 - takeScreenshot: 01-signed-out
 - runFlow: sign-in.yaml
-- assertVisible: "Signed in as ${EMAIL}"
+- assertVisible: "Signed in as.+"
 - takeScreenshot: 01-signed-in

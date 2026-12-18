@@ -2555,7 +2555,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
 		return nil, err
 	}
-// The SLOs as the shape will hold them, and that an error budget
+	// The SLOs as the shape will hold them, and that an error budget
 	// selects only SLOs the env declares.
 	if err := validateSloEntities(raw.Slos, raw.DeliveryPolicy); err != nil {
 		return nil, err

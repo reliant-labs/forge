@@ -348,7 +348,7 @@ func rootForgeVersion(projectDir string) string {
 func goVersionFromProject(projectDir string) string {
 	data, err := os.ReadFile(filepath.Join(projectDir, "go.mod"))
 	if err != nil {
-		return "1.27.0"
+		return "1.27.3"
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -360,7 +360,7 @@ func goVersionFromProject(projectDir string) string {
 			return v
 		}
 	}
-	return "1.27.0"
+	return "1.27.3"
 }
 
 // runGoModTidyGen runs `go mod tidy` inside the gen/ directory to keep deps fresh.

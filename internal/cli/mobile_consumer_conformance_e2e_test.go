@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/generator"
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 // These are JS consumer checks, not native builds or device/store acceptance.
@@ -401,12 +402,16 @@ func (r mobileConsumerRunner) assertDevServerBundles(t *testing.T, dir string) {
 		t.Fatalf("start pnpm run dev: %v", err)
 	}
 	exit := watchMobileProcess(cmd.Wait)
-	exited := exit.done
 	defer func() {
 		_ = killProcessTree(cmd.Process.Pid, syscall.SIGKILL)
-		<-exited
+		<-exit.done
 	}()
 	devLog := func() string { b, _ := os.ReadFile(logPath); return string(b) }
+	defer func() {
+		if t.Failed() {
+			t.Logf("dev log:\n%s", devLog())
+		}
+	}()
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	client := &http.Client{Timeout: 6 * time.Minute}
@@ -426,21 +431,15 @@ func (r mobileConsumerRunner) assertDevServerBundles(t *testing.T, dir string) {
 		body, err := io.ReadAll(resp.Body)
 		return resp.StatusCode, body, err
 	}
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
+	testkit.Eventually(t, "Metro to report packager-status:running on "+base, func() bool {
 		select {
-		case <-exited:
-			t.Fatalf("pnpm run dev exited before Metro was ready: %v\n%s", exit.err, devLog())
+		case <-exit.done:
+			t.Fatalf("pnpm run dev exited before Metro was ready: %v", exit.err)
 		default:
 		}
-		if code, body, err := get(base+"/status", nil); err == nil && code == 200 && strings.Contains(string(body), "packager-status:running") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Metro did not become ready on %s\n%s", base, devLog())
-		}
-		time.Sleep(time.Second)
-	}
+		code, body, err := get(base+"/status", nil)
+		return err == nil && code == 200 && strings.Contains(string(body), "packager-status:running")
+	}, testkit.Within(3*time.Minute))
 	code, body, err := get(base+"/", map[string]string{"expo-platform": "ios", "Accept": "application/expo+json,application/json"})
 	if err != nil || code != 200 {
 		t.Fatalf("iOS manifest: status %d err %v\n%s\n%s", code, err, body, devLog())
@@ -493,13 +492,10 @@ func (r mobileConsumerRunner) assertDevServerBundles(t *testing.T, dir string) {
 	if got := resp.Header.Get("X-Forge-Devlog"); got != "2" {
 		t.Fatalf("X-Forge-Devlog = %q, want 2", got)
 	}
-	var lines []string
-	for end := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		lines = strings.Split(devLog(), "\n")
-		if strings.Contains(devLog(), "ansi-"+marker) || time.Now().After(end) {
-			break
-		}
-	}
+	testkit.Eventually(t, "the dev log to carry the sanitized probe line", func() bool {
+		return strings.Contains(devLog(), "ansi-"+marker)
+	}, testkit.Within(15*time.Second))
+	lines := strings.Split(devLog(), "\n")
 	var sawHello, sawForged bool
 	for _, line := range lines {
 		if !strings.Contains(line, marker) && !strings.HasPrefix(line, "[browser:error] forged") {

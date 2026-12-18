@@ -160,7 +160,10 @@ func frontendKCLDeclaration(frontendName, kclType string, binding frontendBindin
 	case binding == frontendOnHost && pinnedPort > 0:
 		fmt.Fprintf(&b, "        port = %d\n", pinnedPort)
 	case binding == frontendOnHost && kclType == "rn":
-		b.WriteString("        port = 0\n") // Opt into automatic Metro selection.
+		// A declared port wins over Metro's preference for Expo's 8081 (where
+		// a Debug build looks for it), so a native frontend opts into
+		// automatic selection instead of declaring one (see pickNativeMetroPort).
+		b.WriteString("        dev_port_auto = True\n")
 	case binding == frontendOnHost:
 		fmt.Fprintf(&b, "        port = %s\n", frontendPortIdent(frontendName))
 	}

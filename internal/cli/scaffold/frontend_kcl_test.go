@@ -247,10 +247,12 @@ func TestFrontendKCLDeclaration_PublicDirFollowsTheType(t *testing.T) {
 	}
 }
 
-// Native scaffolds explicitly opt into automatic Metro selection; existing
-// declarations with an omitted port keep 3000. Browser scaffolds keep their
-// resolve_port, and --port is written verbatim for either.
-func TestSpliceFrontendIntoEnvKCL_NativeFrontendAutomaticPort(t *testing.T) {
+// A native (rn) frontend scaffolds `dev_port_auto = True` and declares no dev
+// port: a declared port wins over forge's Metro preference (8081, where a
+// native Debug build looks for it), so a scaffolded `resolve_port(..., 3000)`
+// made Metro come up on 3001 with 8081 free. A browser frontend keeps its
+// resolve_port, and a pinned port (--port) is written verbatim for either.
+func TestSpliceFrontendIntoEnvKCL_NativeFrontendDeclaresNoPort(t *testing.T) {
 	in := renderNoFrontendEnv(t, "kcl/dev/main.k.tmpl", "dev")
 	out, status := spliceFrontendIntoEnvKCL(in, "acme", "dev", "mobile", "rn", frontendOnHost, 0, nil)
 	if status != frontendKCLApplied {
@@ -258,8 +260,11 @@ func TestSpliceFrontendIntoEnvKCL_NativeFrontendAutomaticPort(t *testing.T) {
 	}
 	decl := out[strings.Index(out, "_mobile_frontend = forge.Frontend {"):]
 	decl = decl[:strings.Index(decl, "\n}\n")]
-	if strings.Contains(out, "_mobile_frontend_port") || !strings.Contains(decl, "port = 0") {
-		t.Errorf("a native frontend must opt into automatic Metro selection:\n%s", decl)
+	if strings.Contains(out, "_mobile_frontend_port") || strings.Contains(decl, "port =") {
+		t.Errorf("a native frontend must declare no port (so Metro prefers 8081):\n%s", decl)
+	}
+	if !strings.Contains(decl, "dev_port_auto = True") {
+		t.Errorf("a native frontend opts into automatic Metro port selection:\n%s", decl)
 	}
 	if !strings.Contains(decl, `type = "rn"`) || !strings.Contains(out, "_on_host_frontend(_mobile_frontend)") {
 		t.Errorf("the native frontend is still declared and bound:\n%s", out)

@@ -207,8 +207,9 @@ func freeTCPPort() (int, error) {
 // dev server's own default, exactly as before.
 //
 // One exception: the first TARGETED native (Expo) frontend without a declared
-// port prefers Expo's conventional 8081 when metroFree says it is free, since a
-// native Debug build looks for Metro there (see expoMetroDefaultPort). A busy
+// port (one that set `dev_port_auto`; an omitted port is 3000) prefers Expo's
+// conventional 8081 when metroFree says it is free, since a native Debug build
+// looks for Metro there (see expoMetroDefaultPort). A busy
 // 8081 falls back to the ephemeral port, never displacing its holder. Web
 // frontends are unaffected.
 //

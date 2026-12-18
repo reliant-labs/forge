@@ -29,7 +29,8 @@ import (
 // Rejections reach the wire exactly as the v1 interceptor's do: the same
 // code and the same message ("missing Authorization header (…)", "invalid
 // authorization format", "invalid token: <err>", "identity enrichment
-// failed: <err>"), built as v2 *connect.Error values, because a v2 transport
+// failed: <err>", or a validator's failure to check the credential as a
+// retryable code), built as v2 *connect.Error values, because a v2 transport
 // sends any other error as a bare CodeUnknown. An Enrich or MapError hook
 // may return a *connect.Error of either major; it is passed through with
 // its code, message and details, and its error metadata — the

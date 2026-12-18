@@ -286,7 +286,9 @@ func (f *fallbackKeys) keyfunc(tok *jwt.Token) (any, error) {
 	if live == nil {
 		snap, err := f.snap.get()
 		if err != nil {
-			return nil, fmt.Errorf("auth: issuer JWKS unreachable and %w", err)
+			// No key can be checked until the issuer is back: a failure to
+			// check the token, not a verdict on it.
+			return nil, keysUnavailable(fmt.Errorf("auth: issuer JWKS unreachable and %w", err))
 		}
 		return snap.keys.Keyfunc(tok)
 	}

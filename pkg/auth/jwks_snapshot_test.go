@@ -15,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/reliant-labs/forge/pkg/svcerr"
 )
 
 // A controllable fake issuer: serves whatever key set it was last given, or a
@@ -328,8 +331,15 @@ func TestJWKSSnapshot_SnapshotAgesOutWhileIssuerStaysDown(t *testing.T) {
 	}
 	// forge:lint-disable-next-line forge-test-fixed-sleep: advances the wall clock past the snapshot's 400ms MaxAge; Sleep waits at least this long, so load cannot make it short
 	time.Sleep(600 * time.Millisecond)
-	if _, err := v.Validate(snapToken(t, key, "k1", nil)); err == nil || !strings.Contains(err.Error(), "stale") {
+	_, err = v.Validate(snapToken(t, key, "k1", nil))
+	if err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("an aged-out snapshot must fail closed with a clear reason, got: %v", err)
+	}
+	// No key can be checked until the issuer is back: that is a failure to
+	// check the token, told as Unavailable, not a verdict that signs the
+	// caller out.
+	if code := svcerr.Code(err); code != connect.CodeUnavailable {
+		t.Fatalf("an unreachable issuer with an aged-out snapshot: code %v, want Unavailable", code)
 	}
 }
 

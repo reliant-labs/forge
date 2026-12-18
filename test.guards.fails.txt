@@ -1,0 +1,2 @@
+--- FAIL: TestQuarantineIsTight
+FAIL github.com/reliant-labs/forge/internal/deadcodeguard

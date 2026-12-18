@@ -1,12 +1,12 @@
 ---
-name: v1.35.0
+name: v1.37.0
 description: Upgrade Expo apps and shared hooks workspaces to the mobile foundation (Expo SDK 58) and the native dev loop, and fix the web dev-log receiver that let a browser message forge log lines. Adapt owned files; preserve custom configuration.
-version: v1.35.0
+version: v1.37.0
 automation: fix:dev-log-forged-lines, fix:native-portable-runtime-imports, fix:workspace-hooks-lazy-transport, fix:native-input-ref, fix:native-metro-config
 detection: grep -qsE '"expo"[[:space:]]*:' frontends/*/package.json && exit 0; test -f packages/hooks/src/transport.ts && exit 0; grep -qsF 'return `[browser:${level}] ${line}`;' frontends/*/src/app/%5F_forge/log/route.ts frontends/*/src/lib/devlog-plugin.ts && exit 0; exit 1
 ---
 
-# Upgrading to v1.35.0
+# Upgrading to v1.37.0
 
 Mostly mobile changes, plus one security fix every web project gets.
 
@@ -141,7 +141,7 @@ client (`*_pb.ts` files import siblings as `./x_pb.js`, from buf's
 `import_extension=.js`) fails `expo export` with `Unable to resolve "…_pb.js"`
 because Metro does not map `.js` to `.ts`, and that happens on SDK 53 already.
 Add the `resolver.resolveRequest` block described in
-`forge skill load migrations/v1.35.0/native-dev-loop` (heading "Generated clients
+`forge skill load migrations/v1.37.0/native-dev-loop` (heading "Generated clients
 bundle in Metro") to `metro.config.js` first.
 
 ### Acceptance for existing apps
@@ -224,7 +224,7 @@ files. Upgrade one SDK at a time with `npx expo install expo@~N.0.0 --fix`, afte
 section 1 (the foundation, which must be in place first) and before 3.
 The per-SDK table, the SDK 56 `expo-doctor` regression, the pnpm `allowBuilds`
 entry SDK 58 needs first and the owned files to adapt are in
-`forge skill load migrations/v1.35.0/native-sdk`.
+`forge skill load migrations/v1.37.0/native-sdk`.
 
 ## 3. Native dev loop
 
@@ -236,4 +236,4 @@ required by section 1), device-reachable API and Metro origins, the Metro port
 (delete the mobile `port` line from `deploy/kcl/dev/main.k`), native dev-log
 forwarding, the web receivers' `no-control-regex` lint line, focus/connectivity
 adapters and the mutation `networkMode` default. Load
-`forge skill load migrations/v1.35.0/native-dev-loop`.
+`forge skill load migrations/v1.37.0/native-dev-loop`.

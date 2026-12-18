@@ -37,21 +37,21 @@ import (
 // the file. The native sign-in screens, the dev-log forwarder, the
 // query-lifecycle adapters, expo-dev.cjs, the config plugin, the Jest harness,
 // app/_layout and app.json are FEATURES, not fixes to an old template: adopting
-// them is the project's decision, so they stay in the migrations/v1.35.0
+// them is the project's decision, so they stay in the migrations/v1.37.0
 // playbook (`forge project rescaffold <path>` writes a missing one). The
 // tsconfig `.expo/types` includes churn is cosmetic.
 
 // mobileFoundationVersion is the release the mobile foundation ships in: the
 // NEXT_VERSION of the branch that carries these fixes. A fix keyed to a release
 // already cut never runs for a project past it (cli.upgradeCodemods).
-const mobileFoundationVersion = "v1.35.0"
+const mobileFoundationVersion = "v1.37.0"
 
 // playbook names the migration skill section a Next note points at.
 const (
-	playbookPortable = "forge skill load migrations/v1.35.0 (section 1, \"Portable runtime imports\")"
-	playbookDevLog   = "forge skill load migrations/v1.35.0/native-dev-loop (\"Dev-log receivers sanitize output\")"
-	playbookMetro    = "forge skill load migrations/v1.35.0/native-dev-loop (\"Generated clients bundle in Metro\")"
-	playbookSDK      = "forge skill load migrations/v1.35.0/native-sdk"
+	playbookPortable = "forge skill load migrations/v1.37.0 (section 1, \"Portable runtime imports\")"
+	playbookDevLog   = "forge skill load migrations/v1.37.0/native-dev-loop (\"Dev-log receivers sanitize output\")"
+	playbookMetro    = "forge skill load migrations/v1.37.0/native-dev-loop (\"Generated clients bundle in Metro\")"
+	playbookSDK      = "forge skill load migrations/v1.37.0/native-sdk"
 )
 
 func init() {
@@ -350,7 +350,7 @@ func rewriteWorkspaceHooks(rel string, src []byte) (out []byte, note, next strin
 	return nil, "", ""
 }
 
-const playbookForwarding = "forge skill load migrations/v1.35.0 (section 1, \"Shared workspace transport\")"
+const playbookForwarding = "forge skill load migrations/v1.37.0 (section 1, \"Shared workspace transport\")"
 
 // ---- native Input ------------------------------------------------------------
 
@@ -414,7 +414,7 @@ func rewriteMetroConfig(dir, rel string, src []byte) (out []byte, note, next str
 		if expoSDKMajor(dir, path.Dir(rel)) >= 58 {
 			return current, "use forge's SDK 58 metro config: the .js to .ts resolver for generated clients, the native dev-log receiver and the linked-runtime watch folders", ""
 		}
-		return nil, "", "is forge's pre-v1.35.0 metro.config.js and lacks the .js to .ts resolver, so a screen importing a generated client fails 'expo export' with 'Unable to resolve \"..._pb.js\"'. The SDK 58 file is not valid on this app's SDK: add the resolveRequest block by hand now (" + playbookMetro + "), then take the whole file after the SDK upgrade (" + playbookSDK + ")"
+		return nil, "", "is forge's pre-v1.37.0 metro.config.js and lacks the .js to .ts resolver, so a screen importing a generated client fails 'expo export' with 'Unable to resolve \"..._pb.js\"'. The SDK 58 file is not valid on this app's SDK: add the resolveRequest block by hand now (" + playbookMetro + "), then take the whole file after the SDK upgrade (" + playbookSDK + ")"
 	}
 	if !strings.Contains(string(src), "resolveRequest") {
 		return nil, "", "lacks the .js to .ts resolver for generated clients, so a screen importing one fails 'expo export' with 'Unable to resolve \"..._pb.js\"': add the resolveRequest block (" + playbookMetro + ")"
@@ -435,7 +435,7 @@ This rewrites nothing, by design. Dependency resolution belongs to Expo's own
 tools, and package.json is the file a project edits most, so a rewrite would
 almost never match and a wrong guess breaks installs. Upgrade one SDK at a time
 with 'npx expo install expo@~N.0.0 --fix' and 'npx expo-doctor', after the
-foundation repairs of the v1.35.0 playbook: ` + playbookSDK + `.
+foundation repairs of the v1.37.0 playbook: ` + playbookSDK + `.
 
 'forge project disown <path>' keeps an app on its SDK and silences the note.`,
 		candidates: frontendFileCandidates([]string{"react-native"}, "package.json"),

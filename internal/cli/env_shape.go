@@ -340,7 +340,7 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 // records) — about 25 of the 32 seconds a projection of control-plane's prod
 // took, and every `forge env build --release` projects twice: its
 // declaration, and its bundle.
-func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+func envShapeRenderDefaults(envName string) (kclDir, fallbackNamespace string) {
 	// The project config supplies two facts, and BOTH have a fallback, so a
 	// config that does not load is not fatal here. That is deliberate:
 	// `forge env build` has always worked against an incomplete forge.yaml,
@@ -348,13 +348,18 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	// break a working command for a reason unrelated to what the user
 	// asked for. The project NAME is resolved separately, through
 	// hostedProjectName, which tolerates the same failure.
-	kclDir, fallbackNamespace := "deploy/kcl", envName
+	kclDir, fallbackNamespace = "deploy/kcl", envName
 	if store, err := loadProjectStore(); err == nil {
 		if declared := store.K8s().KCLDir; declared != "" {
 			kclDir = declared
 		}
 		fallbackNamespace = store.Meta().Name + "-" + envName
 	}
+	return kclDir, fallbackNamespace
+}
+
+func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+	kclDir, fallbackNamespace := envShapeRenderDefaults(envName)
 	shown, mainK := envEntrypoint(projectDir, kclDir, envName)
 	if !envHasDeclaration(projectDir, envName, mainK) {
 		envs, _ := ListEnvs(projectDir)
@@ -503,6 +508,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Changes:             changes,
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
+		Slos:                shapeSlosOf(entities),
 		AdminActions:        adminActions,
 		Protection:          entities.Protection,
 		Store:               store,

@@ -265,6 +265,18 @@ const (
 	// reader that does not decode them, and, enforcing, to one that does not
 	// advertise [CapabilityEnforcesApprovals].
 	BundleFeatureApprovalRules = "shape-approval-rules"
+	// BundleFeatureSlos is Shape.Slos: the env's service level objectives
+	// (forge.Slo). A reader that does not decode them is sent the shape
+	// without them; their burn-rate alerts are ordinary Shape.Alerts, so a
+	// control plane that predates them still evaluates those.
+	BundleFeatureSlos = "shape-slos"
+	// BundleFeatureErrorBudget is ShapeDeliveryPolicy.ErrorBudget
+	// (forge.ErrorBudget). A reader that does not decode it (or Shape.Slos,
+	// which it is judged from) is sent the policy without it; an ENFORCING
+	// one is refused, never stripped, to a reader that does not decode both
+	// and advertise [CapabilityEnforcesErrorBudget]
+	// ([BundleReader.CheckErrorBudget]).
+	BundleFeatureErrorBudget = "shape-error-budget"
 	// BundleFeatureAdminActions is Shape.AdminActions: the admin actions an
 	// env enables (forge.AdminActions), and the admin_jwks control-plane
 	// secret kind that carries their keys. A reader that does not decode it
@@ -748,6 +760,19 @@ const CapabilityEnforcesPromotionSoak = "enforces-promotion-soak"
 // exempt_rollback there.
 const CapabilityEnforcesApprovals = "enforces-approvals"
 
+// CapabilityEnforcesErrorBudget is advertised beside the bundle features by a
+// control plane that COMPUTES the error budget of every SLO in Shape.Slos
+// (from the rpc.server.* metrics, over each one's rolling window) and whose
+// promote JUDGES an env's delivery_policy.error_budget inside the promotion
+// transaction: refused [RefusalSloBudgetExhausted] or [RefusalSloBurning]
+// under enforce (rollbacks, and with freeze = "features" a declared fix,
+// admitted), recorded as one [SloGateName] gate per selected SLO plus an
+// [ErrorBudgetGateName] verdict either way. Hand-advertised, as
+// [CapabilityEnforcesDeployFreeze] is; until a control plane names it, forge
+// refuses to declare an ENFORCING error budget there, and an SLO is a
+// declaration whose only live effect is its burn-rate alerts.
+const CapabilityEnforcesErrorBudget = "enforces-error-budget"
+
 // CapabilityServesAdminActions is advertised beside the bundle features by a
 // control plane that SERVES an env's Shape.AdminActions: it lists the
 // actions of the env's running release, authorizes a caller (the env-bound
@@ -771,7 +796,7 @@ const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget}
 
 }
 
@@ -1044,6 +1069,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	}
 	if !r.Supports(BundleFeatureReleaseURLs) {
 		s.HostedFrontends = nil
+	}
+	if !r.Supports(BundleFeatureSlos) {
+		s.Slos = nil
 	}
 	s = r.limitAdminActions(s)
 	if !r.Supports(BundleFeatureAgentEvents) {

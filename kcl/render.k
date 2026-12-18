@@ -3019,6 +3019,18 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                 if p.health_gate.require != "healthy":
                     "require": p.health_gate.require
             }
+        # Every field spelled out: the control is a key of its own
+        # (release.BundleFeatureErrorBudget), so nothing older reads it.
+        if p.error_budget:
+            "error_budget": {
+                "mode": p.error_budget.mode
+                "slos": sorted(p.error_budget.slos)
+                "min_remaining": p.error_budget.min_remaining
+                "block_on": sorted(p.error_budget.block_on)
+                "freeze": p.error_budget.freeze
+                "floor": p.error_budget.floor
+                "on_thin": p.error_budget.on_thin
+            }
         if p.freeze:
             "freeze": {
                 "mode": p.freeze.mode
@@ -3804,6 +3816,51 @@ _render_telemetry = lambda b: Bundle -> [any] {
         + _tel_cnpg_operators(b)
 }
 
+# ---------------------------------------------------------------------------
+# SLOs (forge.Slo on Workload.slos): every ENABLED one, the env's patches
+# applied, as the `output.slos` list the release shape records
+# (release.ShapeSlo) plus what its burn-rate alerts are derived from
+# (`alerts`, `labels`; internal/obsdash SloBurnRules). `service` is the
+# service.name the workload's metrics carry.
+# ---------------------------------------------------------------------------
+_render_slos = lambda b: Bundle -> [any] {
+    [{
+        "workload": w.name
+        "name": s.name
+        "service": _tel_service_name(w)
+        "kind": "availability" if _slo_set(s.availability) else "latency"
+        "target": s.target
+        "window_days": int(s.window[:-1])
+        if s.selector.procedures:
+            "procedures": sorted(s.selector.procedures)
+        if s.selector.exclude_procedures:
+            "exclude_procedures": sorted(s.selector.exclude_procedures)
+        if _slo_set(s.latency):
+            "latency_threshold": s.latency.threshold
+        "min_requests": s.min_requests
+        if s.description:
+            "description": s.description
+        "alerts": [{"long": x.long, "short": x.short, "factor": x.factor, "severity": x.severity} for x in s.alerts.windows] if s.alerts.enabled else []
+        if s.labels:
+            "labels": s.labels
+    } for w in b.workloads for s in w.slos if s.enabled]
+}
+
+# The env-wide rules on SLOs: an objective is computed from the env's
+# metrics, so it needs observability on; and an error budget may select
+# only SLOs the env declares (a typo would judge nothing).
+_check_slos = lambda b: Bundle -> bool {
+    _keys = ["${w.name}/${s.name}" for w in b.workloads for s in w.slos if s.enabled]
+    _workloads = [w.name for w in b.workloads for s in w.slos if s.enabled]
+    _eb = b.delivery_policy.error_budget if b.delivery_policy and b.delivery_policy.error_budget else Undefined
+    _unmatched = [sel for sel in _eb.slos if sel != "*" and sel not in _keys and not (sel.endswith("/*") and sel[:-2] in _workloads)] if _eb else []
+    assert not _keys or _obs_on(b), \
+        "This env declares SLOs ${_keys}, but its observability is unset or enabled = False: an SLO is computed from the env's rpc metrics. Set Bundle.observability, or disable them here (forge.patch_slos(..., {\"<slo>\": {enabled = False}}))"
+    assert not _unmatched, \
+        "Bundle.delivery_policy.error_budget selects ${_unmatched}, which name no enabled SLO of this env (it declares ${_keys or 'none'}). Name \"<workload>/<slo>\", \"<workload>/*\" or \"*\""
+    True
+}
+
 # A Telemetry's alerts, as _render_alerts' extra rules: each labelled
 # service = its service_name unless it sets one.
 _tel_alert_rules = lambda b: Bundle -> [any] {
@@ -4445,6 +4502,7 @@ render = lambda bundle: Bundle -> any {
     _built_images_ok = _check_built_images(bundle.workloads)
     _config_secrets_ok = _check_config_secrets(bundle.workloads)
     _telemetry_ok = _check_telemetry(bundle)
+    _slos_ok = _check_slos(bundle)
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
@@ -4581,6 +4639,11 @@ render = lambda bundle: Bundle -> any {
         # The resolved delivery policy, every control spelled out, only when the
         # env declares one. Go records it in the release shape unless it is all
         # defaults.
+        # The env's enabled SLOs (_render_slos): Go records them in the
+        # release shape and derives their burn-rate alerts. Absent when none,
+        # so an env without renders as before.
+        if _render_slos(bundle):
+            "slos": _render_slos(bundle)
         if bundle.delivery_policy:
             "delivery_policy": _render_delivery_policy(bundle.delivery_policy, bool(bundle.control_plane))
         # How the env's data may be read (forge db query, the storage

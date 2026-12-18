@@ -719,6 +719,16 @@ type Shape struct {
 	// exactly as it did; a control plane that predates it refuses the whole
 	// shape, so it is a bundle-document feature ([BundleFeatureReleaseURLs]).
 	HostedFrontends []ShapeHostedFrontend `json:"hosted_frontends,omitempty"`
+	// Slos are the env's service level objectives (forge.Slo on each
+	// workload, a per-env patch applied; a disabled one is not recorded),
+	// sorted by workload and name. A control plane that advertises
+	// [CapabilityEnforcesErrorBudget] computes each one's budget and judges
+	// the env's delivery_policy.error_budget from them; their burn-rate
+	// alerts are ordinary Alerts, evaluated everywhere. Omitted when the env
+	// declares none, so every shape recorded before the field encodes and
+	// hashes exactly as it did; a bundle-document feature
+	// ([BundleFeatureSlos]). See slo.go.
+	Slos []ShapeSlo `json:"slos,omitempty"`
 	// AdminActions is the env's admin actions (forge.AdminActions): the
 	// rpcs operators may run against it, who holds each role, and the
 	// approvals, rate and bulk limits they run under. Recorded only when the
@@ -1567,6 +1577,9 @@ func (s Shape) Validate() error {
 	if err := validateHostedFrontends(s.HostedFrontends); err != nil {
 		return err
 	}
+	if err := validateSlos(s.Slos, s.DeliveryPolicy); err != nil {
+		return err
+	}
 	if err := s.AdminActions.validate(); err != nil {
 		return err
 	}
@@ -1790,6 +1803,7 @@ func (s Shape) Canonical() Shape {
 	out.UptimeChecks = canonicalUptimeChecks(s.UptimeChecks)
 	out.StatusPage = canonicalStatusPage(s.StatusPage)
 	out.HostedFrontends = canonicalHostedFrontends(s.HostedFrontends)
+	out.Slos = canonicalSlos(s.Slos)
 	out.AdminActions = s.AdminActions.canonical()
 	out.AgentEvents = canonicalAgentEvents(s.AgentEvents)
 	out.Protection = canonicalProtection(s.Protection)

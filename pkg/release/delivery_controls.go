@@ -513,6 +513,11 @@ func (p ShapeDeliveryPolicy) validateDeliveryControls() error {
 			return errors.New("freeze override \"approval\" needs approvals that enforce a quorum beyond the requester: otherwise it asks nobody but the person overriding")
 		}
 	}
+	if b := p.ErrorBudget; b != nil {
+		if err := b.validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -571,6 +576,11 @@ func (r *BundleReader) limitDeliveryControls(p *ShapeDeliveryPolicy) *ShapeDeliv
 	}
 	if !r.Supports(BundleFeatureApprovalRules) && !reflect.DeepEqual(pol.Approvals, pol.Approvals.withoutRules()) {
 		pol.Approvals, changed = pol.Approvals.withoutRules(), true
+	}
+	// An error budget is judged from the shape's SLOs, so a reader sent one
+	// without the other would read a budget over nothing.
+	if (!r.Supports(BundleFeatureErrorBudget) || !r.Supports(BundleFeatureSlos)) && pol.ErrorBudget != nil {
+		pol.ErrorBudget, changed = nil, true
 	}
 	if !changed {
 		return p

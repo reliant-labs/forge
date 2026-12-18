@@ -82,6 +82,11 @@ script on a build machine) is declared as a `forge.Heartbeat` on
 `HeartbeatMissed` per heartbeat while it is late or its newest check-in failed:
 `observability/heartbeats`.
 
+## SLO burn-rate alerts
+
+A workload's `forge.Slo` generates burn-rate rules. Configuration, names,
+labels and tuning: `observability/slo`.
+
 ## Routing
 
 `forge.AlertRoute {match, receiver, continue}`: an alert goes to the first route whose `match` labels it carries; `continue = True` keeps matching so one alert can reach several receivers. A **receiver is a name**, resolved by the control plane to a Slack channel, PagerDuty service and so on. With **no routes declared** the shape records `reliant-inapp` then `slack`: in-app plus Slack, **never a pager**. Declaring routes replaces that, and you own paging.

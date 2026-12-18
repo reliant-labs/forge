@@ -2308,7 +2308,24 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "spec": _spec_json(w, _rt, bundle)
     } | ({"flow_checks": [{"path": c.path, "description": c.description or None, "name": c.name or None} for c in w.flow_checks]} if w.flow_checks else {}) \
       | ({"delivery_unit": w.delivery_unit} if w.delivery_unit else {}) \
-      | ({"requires": w.requires} if w.requires else {})
+      | ({"requires": w.requires} if w.requires else {}) \
+      | ({"skew": _render_workload_skew(w)} if w.skew else {})
+}
+
+# A workload's WorkloadSkew, checked and rendered. Rendered only when
+# declared, so every other workload renders byte-identically. Pinning is
+# declared in the schema but not built: the render refuses it, naming the
+# workload, rather than accept a setting nothing would honour.
+_render_workload_skew = lambda w: any -> any {
+    _s = w.skew
+    _env = option("env") or ""
+    _where = " in env '${_env}'" if _env else ""
+    _pin = [f for f in ["pin_window", "pin_max_replicas"] if f in _s and _s[f] != None and _s[f] != Undefined]
+    assert not _pin, \
+        "workload '${w.name}'${_where}: skew.${', skew.'.join(_pin)}: pinning a session to the release it loaded is not available yet — nothing would keep the previous release serving it. Remove ${' and '.join(_pin)}; the release handshake (skew.min_client_release here, forge.FrontendSkew on the frontend) works without it"
+    assert w.kind == "service", \
+        "workload '${w.name}'${_where}: skew is for a service — the workload browsers call. A ${w.kind} answers no client requests, so it has no client release to check. Drop skew from it"
+    {"min_client_release": _s.min_client_release or None}
 }
 
 # `before` names a workload the env declares, on the same runtime set that
@@ -2486,13 +2503,27 @@ _hosted_sidecar_violations = lambda w: any -> [str] {
         for s in (w.sidecars or []) if w.kind in ["job", "cron"] and not s.native]
 }
 
+# A hosted workload may mount an emptyDir of its own, size-limited
+# (v1alpha1 restrictedVolumeErrors); every other source reads a namespace
+# object and is refused with the reason admission gives.
+_hosted_volume_violations = lambda w: any -> [str] {
+    ["volumes[${v.name}] (secret): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.secret']}" for v in (w.volumes or []) if v.source and v.source.secret] \
+    + ["volumes[${v.name}] (configMap): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.configMap']}" for v in (w.volumes or []) if v.source and v.source.configMap] \
+    + ["volumes[${v.name}] (pvc): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.pvc']}" for v in (w.volumes or []) if v.source and v.source.pvc] \
+    + ["volumes[${v.name}]: an emptyDir needs sizeLimitBytes on the hosted runtime: hosted scratch space is bounded" \
+        for v in (w.volumes or []) if v.source and v.source.emptyDir != None and v.source.emptyDir != Undefined and not v.source.emptyDir.sizeLimitBytes]
+}
+
 _mask_violations = lambda w: any, rt: any -> [str] {
     _hosted = ["${f}: ${tiers.RESTRICTED_FIELD_REASONS[f]}" for f in tiers.RESTRICTED_FIELD_REASONS if tiers.RESTRICTED_FIELD_REASONS[f] and f in w and _set(w, f)] \
         + ["env ${k} (${_channel(v)}): ${tiers.RESTRICTED_FIELD_REASONS['env.' + _channel(v)]}" for k, v in w.env if "env." + _channel(v) in tiers.RESTRICTED_FIELD_REASONS and not (_channel(v) == "secretRef" and v.store_key)] \
         + _hosted_sidecar_violations(w) \
+        + _hosted_volume_violations(w) \
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \
+        + (["keep_asset_releases: it is a hosted FRONTEND's asset retention (how many releases' hashed assets the site serves); a workload serves no static assets. Drop it from this binding"] \
+            if rt.keep_asset_releases != None and rt.keep_asset_releases != Undefined else []) \
         if rt.type == "hosted" else []
     _host = ["${f}: ${_LOCAL_REFUSED[f]}" for f in _LOCAL_REFUSED if _set(w, f)] \
         + (["replicas: a host workload is one local process; forge env up launches it once"] if w.replicas != 1 else []) \
@@ -3160,6 +3191,50 @@ _render_uptime_checks = lambda b: Bundle -> [any] {
     _declared = {c.name = _uptime_declared(c, b) for c in (_u.checks if _u else [])}
     _all = {k = v for k, v in _derived if k not in _skip and k not in _declared} | _declared
     [{k = v for k, v in _all[n] if v != None} for n in sorted([n for n in _all])]
+}
+
+# ---------------------------------------------------------------------------
+# Access protection (workload.k Protection): the gate in front of each hosted
+# workload's and frontend's platform URL, resolved to the release shape's
+# `protection`. Only a protected binding has an entry: absence is public.
+# ---------------------------------------------------------------------------
+
+# The bindings with a platform URL to gate: every hosted frontend, and every
+# hosted workload that exposes a port (the set _uptime_derived probes).
+_protection_bindings = lambda b: Bundle -> [any] {
+    [{"name": f.name, "runtime": f.runtime} for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
+        + [{"name": w.name, "runtime": w.runtime} for w in b.workloads if _uptime_exposes(w)]
+}
+
+# One binding's gate, written out in full so the shape is the whole truth.
+# None for an explicit `modes = []`, which is public.
+_protection_entry = lambda target: str, p: Protection, source: str -> any {
+    {k = v for k, v in {
+        "target": target
+        "modes": sorted(p.modes)
+        "password_secret": p.password.name if p.password else None
+        "exempt_paths": sorted(p.exempt_paths) if p.exempt_paths else None
+        "session_hours": p.session_hours
+        "source": source
+    } if v != None} if p.modes else None
+}
+
+# A binding's resolved gate: what it declares, else, in a preview instance
+# (Bundle.preview, bound by `forge env preview create`), the preview default
+# forge.Protection {} (org members and bypass tokens). Every other env's
+# undeclared binding is public, as before protection existed.
+_protection_resolved = lambda x: any, b: Bundle -> any {
+    _protection_entry(x.name, x.runtime.protection, "declared") if x.runtime.protection \
+        else (_protection_entry(x.name, Protection {}, "preview_default") if b.preview else None)
+}
+
+# The env's protected bindings, sorted by target.
+_render_protection = lambda b: Bundle -> [any] {
+    _portless = [w.name for w in b.workloads if _declares_protection(w.runtime) and not _uptime_exposes(w)]
+    assert not _portless, \
+        "workload ${_portless} declares forge.OnHosted.protection but exposes no port, so it has no URL to gate: expose a port (ports = [fw.Port {..., expose = True}]) or drop `protection`"
+    _by = {x.name = _protection_resolved(x, b) for x in _protection_bindings(b)}
+    [_by[n] for n in sorted([n for n in _by]) if _by[n]]
 }
 
 # ---------------------------------------------------------------------------
@@ -4478,6 +4553,12 @@ render = lambda bundle: Bundle -> any {
         # derives for a hosted env. Go records them in the release shape.
         if _render_uptime_checks(bundle):
             "uptime_checks": _render_uptime_checks(bundle)
+        # The access gate of each protected hosted workload and frontend,
+        # resolved: the declared forge.Protection, else the preview default.
+        # Go records it in the release shape. Absent when every binding is
+        # public, so an env that declares none renders as before.
+        if _render_protection(bundle):
+            "protection": _render_protection(bundle)
         # The env's status page, resolved against those checks. Go records it
         # in the release shape. Whether it is public is control-plane state.
         if bundle.status_page:
@@ -5045,6 +5126,7 @@ _render_frontend_runtime = lambda rt: any -> any {
         # would read the absent key as the default 10 and start pruning a
         # bucket the author asked it to leave alone.
         "keep_releases": rt.keep_releases
+        "keep_asset_releases": rt.keep_asset_releases
     } if rt.type == "bucket" else ({
         "type": "firebase"
         "project": rt.project
@@ -5053,7 +5135,23 @@ _render_frontend_runtime = lambda rt: any -> any {
         "spa_fallback": rt.spa_fallback if rt.spa_fallback else None
         "rewrites": rt.rewrites if rt.rewrites else []
         "keep_asset_releases": rt.keep_asset_releases
-    } if rt.type == "firebase" else {"type": rt.type})
+    } if rt.type == "firebase" else ({
+        # Hosted asset retention, rendered only when declared: every
+        # hosted frontend that does not say renders exactly as before, and
+        # the platform applies its default (10).
+        "type": "hosted"
+        "keep_asset_releases": rt.keep_asset_releases
+    } if rt.type == "hosted" and rt.keep_asset_releases != None and rt.keep_asset_releases != Undefined else {"type": rt.type}))
+}
+
+# A frontend's FrontendSkew, rendered with `reload` resolved (unset: "prompt"
+# with the handshake on, "off" without it). Rendered only when declared.
+_render_frontend_skew = lambda s: FrontendSkew -> any {
+    {
+        "handshake": s.handshake
+        "reload": s.reload if s.reload else ("prompt" if s.handshake else "off")
+        "reload_on_chunk_error": s.reload_on_chunk_error
+    }
 }
 
 _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
@@ -5105,6 +5203,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
       | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
       | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"skew": _render_frontend_skew(f.skew)} if f.skew else {}) \
       | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
 

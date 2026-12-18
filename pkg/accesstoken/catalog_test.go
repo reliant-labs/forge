@@ -283,6 +283,7 @@ func TestBundleContents(t *testing.T) {
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
 			ScopeSBOMWrite, ScopeConnectionsManage,
 			ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview,
+			ScopeStatusWrite,
 		},
 		BundleAdmin: {
 			ScopeDeployRead, ScopeDeployWrite, ScopeBillingRead, ScopeClusterManage,
@@ -290,6 +291,7 @@ func TestBundleContents(t *testing.T) {
 			ScopeObsRead, ScopeObsTriage, ScopeObsWrite,
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
 			ScopeSBOMWrite, ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview,
+			ScopeStatusWrite, ScopeStatusPublish,
 		},
 	}
 	for b, scopes := range want {
@@ -354,10 +356,10 @@ func TestNeverOnDaemonAndElevatable(t *testing.T) {
 			never = append(never, scope)
 		}
 	}
-	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate}; !reflect.DeepEqual(never, want) {
+	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish}; !reflect.DeepEqual(never, want) {
 		t.Errorf("NeverOnDaemon = %v, want %v", never, want)
 	}
-	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger, ScopeSecretUse, ScopeMLRemediate)
+	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish)
 	for _, scope := range AllScopes {
 		want := ClassOf(scope) != ClassPersonal && !excluded.Has(scope)
 		if got := Elevatable(scope); got != want {

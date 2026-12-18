@@ -70,6 +70,7 @@ spec:
           runAsGroup: 65532
           runAsNonRoot: true
           runAsUser: 65532
+        terminationMessagePolicy: FallbackToLogsOnError
         volumeMounts:
         - mountPath: /tmp
           name: tmp
@@ -99,6 +100,7 @@ spec:
           runAsGroup: 65532
           runAsNonRoot: true
           runAsUser: 65532
+        terminationMessagePolicy: FallbackToLogsOnError
         volumeMounts:
         - mountPath: /tmp
           name: tmp
@@ -159,8 +161,8 @@ metadata:
     forge.dev/env: prod
     forge.dev/job-name: idp-provision
     forge.dev/kind: job
-    forge.dev/spec-hash: 22e747a95d
-  name: idp-provision-22e747a95d
+    forge.dev/spec-hash: 0e71dca938
+  name: idp-provision-0e71dca938
   namespace: demo-prod
 spec:
   backoffLimit: 6
@@ -198,6 +200,7 @@ spec:
           runAsGroup: 65532
           runAsNonRoot: true
           runAsUser: 65532
+        terminationMessagePolicy: FallbackToLogsOnError
         volumeMounts:
         - mountPath: /tmp
           name: tmp
@@ -227,6 +230,7 @@ spec:
           runAsGroup: 65532
           runAsNonRoot: true
           runAsUser: 65532
+        terminationMessagePolicy: FallbackToLogsOnError
         volumeMounts:
         - mountPath: /tmp
           name: tmp

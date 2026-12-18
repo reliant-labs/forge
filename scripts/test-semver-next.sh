@@ -35,8 +35,8 @@ grep -q '(#6)' "$T.err" || { echo "FAIL: footer refusal does not name #6"; fail=
 expect v1.6.0 0 --allow-breaking
 expect v1.6.0 0 --breaking-since HEAD
 expect "" 3 --breaking-since HEAD~1
-c "fix(pkg): x (#6b)" -m "API-BREAK: codemod=x"
-expect "" 3 --base-rev HEAD~1
+c "fix(pkg): x (#6b)" -m "API-BREAK: codemod=x"   # the retired pkg/ API gate's marker: no break
+expect v1.5.1 0 --base-rev HEAD~1
 c "feat: mentions BREAKING CHANGE: in prose only (#7)"
 expect v1.6.0 0 --base-rev HEAD~1
 expect "" 2 --base v9
@@ -72,10 +72,10 @@ R="$T/retract"; mkdir "$R"
 gr() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 gr init -q -b main; gr commit -q --allow-empty -m "chore: init"; gr tag v1.1.0
 gr commit -q --allow-empty -m "fix: before the break (#20)"; pre="$(gr rev-parse HEAD)"
-gr commit -q --allow-empty -m "revert(pkg): remove it (#21)" -m "API-BREAK: playbook=x"
+gr commit -q --allow-empty -m "revert(cli): remove it (#21)" -m "BREAKING CHANGE: the flag is gone"
 brk="$(gr rev-parse HEAD)"
 gr checkout -q -b ok "$brk"
-gr commit -q --allow-empty -m "docs(pkg): deprecate (#22)" -m "API-BREAK-RETRACTED: ${brk:0:12} restored in the same squash"
+gr commit -q --allow-empty -m "docs(cli): deprecate (#22)" -m "API-BREAK-RETRACTED: ${brk:0:12} restored in the same squash"
 expect v1.2.0 0 --repo "$R" --head ok
 grep -q "note: ${brk:0:12} .* but $(gr rev-parse --short=12 ok) retracts it (API-BREAK-RETRACTED): restored in the same squash" "$T.err" \
   || { echo "FAIL: retraction note does not name the retracted and retracting commits"; cat "$T.err"; fail=1; }

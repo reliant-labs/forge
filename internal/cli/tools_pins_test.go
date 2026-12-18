@@ -31,9 +31,9 @@ func TestToolPinsNameForgesGolangciLint(t *testing.T) {
 	if got := pins["cosign"]; got != toolpins.CosignVersion {
 		t.Errorf("pins[cosign] = %q, want %q", got, toolpins.CosignVersion)
 	}
-	// kcl prints the KCL CLI `forge tools install kcl` fetches, which
-	// internal/toolfetch's TestToolsArePkgToolpins holds to the KCL forge
-	// embeds (templates.KCLVersion).
+	// kcl prints the KCL CLI `forge tools install kcl` fetches
+	// (templates.KCLCLIVersion), not the KCL runtime forge renders with
+	// (toolpins.KCLRuntimeVersion), which can be a patch ahead of it.
 	if got := pins["kcl"]; got != toolpins.KCLVersion {
 		t.Errorf("pins[kcl] = %q, want toolpins.KCLVersion %q", got, toolpins.KCLVersion)
 	}

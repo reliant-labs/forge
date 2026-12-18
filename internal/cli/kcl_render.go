@@ -256,6 +256,11 @@ type KCLEntities struct {
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Protection is the access gate of each protected hosted workload and
+	// frontend (forge.OnHosted.protection, else a preview instance's
+	// default), resolved and sorted by target. Empty when every binding is
+	// public.
+	Protection []release.ShapeProtection `json:"protection,omitempty"`
 	// StatusPage is Bundle.status_page, resolved against UptimeChecks (every
 	// check a component names is one of them). Nil when the env declares
 	// none.
@@ -963,6 +968,10 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// Skew is the frontend releases this service still answers
+	// (Workload.skew in kcl/workload.k); nil when it declares none.
+	// Authoring-only: it never reaches the wire spec.
+	Skew *WorkloadSkewEntity
 }
 
 // Runtime discriminators (RuntimeEntity.Type).
@@ -1592,6 +1601,10 @@ type FrontendEntity struct {
 	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
 	// when true, and only on forge.OnHosted).
 	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
+	// Skew is Frontend.skew, the frontend's version-skew handling (rendered
+	// only when declared). Read it through SkewPolicy, which applies the
+	// defaults of an undeclared one.
+	Skew *FrontendSkewEntity `json:"skew,omitempty"`
 	// EdgeLogs is false when the env EXPLICITLY opted out of hosted edge
 	// request logs (ObservabilitySignals.edge = False); nil, the rendered
 	// absence, means on unless observability is disabled (the implicit
@@ -2062,6 +2075,7 @@ type kclRenderRaw struct {
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
@@ -2162,6 +2176,9 @@ type kclWorkloadRaw struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
 	Requires            []string          `json:"requires,omitempty"`
+	// Skew is Workload.skew (kcl/workload.k WorkloadSkew), rendered only
+	// when declared.
+	Skew *WorkloadSkewEntity `json:"skew,omitempty"`
 }
 
 // rawManifest is a minimal view of one rendered k8s object — just enough
@@ -2557,6 +2574,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		DataAccess:               raw.DataAccess,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,
@@ -2650,7 +2668,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

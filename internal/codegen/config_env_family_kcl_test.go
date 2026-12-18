@@ -3,13 +3,12 @@ package codegen
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 )
 
 // envFamilyKCLMessages is reliant's IntegrationsConfig shape: a composed
@@ -109,17 +108,14 @@ func TestEnvFamilyKCL_AbsentFamilyChangesNothing(t *testing.T) {
 	}
 }
 
-// Evaluating the golden module with real kcl: each KEY of a sensitive family
+// Evaluating the golden module through forge's KCL runtime: each KEY of a sensitive family
 // becomes its own SecretRef only when config_secrets names the family's
 // pattern, plain entries render inline for every caller, ROOTS passes the
 // expanded names through its reach filter, and a KEY that cannot be part of a
 // variable name fails the render.
 func TestEnvFamilyKCL_Expands(t *testing.T) {
 	if testing.Short() {
-		t.Skip("execs kcl twice; runs in task test")
-	}
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH")
+		t.Skip("evaluates KCL twice; runs in task test")
 	}
 	module := envFamilyKCLModule(t)
 	run := func(t *testing.T, main string) ([]byte, error) {
@@ -128,8 +124,6 @@ func TestEnvFamilyKCL_Expands(t *testing.T) {
 		for name, body := range map[string]string{
 			"kcl.mod":                 "[package]\nname = \"family_proof\"\n",
 			ConfigSchemaModule + ".k": module,
-			"forge/kcl.mod":           "[package]\nname = \"forge\"\n",
-			"forge/core.k":            "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n",
 			"main.k":                  main,
 		} {
 			p := filepath.Join(dir, name)
@@ -140,7 +134,7 @@ func TestEnvFamilyKCL_Expands(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+		return kclrender.Run(dir, dir, nil)
 	}
 
 	out, err := run(t, `import `+ConfigSchemaModule+` as config_gen

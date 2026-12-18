@@ -1412,6 +1412,8 @@ schema ManagedDatabase(Database):
     default_telemetry: bool = True
 
     check:
+        not _declares_protection(runtime), \
+            "ManagedDatabase '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a database has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
         not (dashboards and spec.dashboards), \
@@ -1610,6 +1612,8 @@ schema Bucket:
             "Bucket '${name}'.cors_origins ${cors_origins} must each be an origin (scheme://host[:port], no path) or \"*\""
         runtime.type != "hosted" or len(name) <= 40, \
             "Bucket.name '${name}' is ${len(name)} characters; on forge.OnHosted it must be at most 40: the platform prefixes it to make the cloud bucket's name, which is at most 63"
+        not _declares_protection(runtime), \
+            "Bucket '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a bucket has none (`public_read` is its access setting): drop `protection` from its runtime"
         len(cors_origins) <= 32, "Bucket '${name}'.cors_origins declares ${len(cors_origins)} origins; at most 32"
         len(_duplicates(cors_origins)) == 0, "Bucket '${name}'.cors_origins lists ${_duplicates(cors_origins)} more than once"
 
@@ -1881,6 +1885,8 @@ schema KeyValueStore:
     default_telemetry: bool = True
 
     check:
+        not _declares_protection(runtime), \
+            "KeyValueStore '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a key-value store has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "KeyValueStore '${name}': telemetry targets this store's pod itself, so selector, namespaces, cluster and address are refused"
         regex.match(name, r"^[a-z]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
@@ -2087,6 +2093,10 @@ schema LLM:
     """
     runtime: OnHosted | LLMEndpoint
 
+    check:
+        not _declares_protection(runtime), \
+            "LLM: forge.OnHosted.protection gates a hosted workload's or frontend's URL, and the LLM gateway has none: drop `protection` from its runtime"
+
 schema LLMEndpoint:
     """An OpenAI/Anthropic-compatible endpoint forge does not run.
 
@@ -2239,6 +2249,8 @@ schema Email:
     runtime?: OnHosted | EmailOnSMTP | EmailOnMailpit
 
     check:
+        not _declares_protection(runtime), \
+            "Email '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and an email sender has none: drop `protection` from its runtime"
         len(name) <= 40 and regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), \
             "Email.name '${name}' must be an RFC-1123 label of at most 40 characters: it is how a forge.EmailRef names the sender"
         not domain or regex.match(domain, _IDN_DNS_RE), \
@@ -11129,6 +11141,8 @@ schema ManagedIdentity:
     code_lifetime: str = ""
 
     check:
+        not _declares_protection(runtime), \
+            "ManagedIdentity '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL; the identity's sign-in pages are never gated (a gate in front of sign-in would lock everyone out): drop `protection` from its runtime"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
             "ManagedIdentity.name '${name}' must be an RFC-1123 label of at most 40 characters: it names the delivered Secret forge-identity-<name>"
         len({r.key: 0 for r in roles}) == len(roles), \

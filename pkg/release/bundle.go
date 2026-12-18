@@ -719,6 +719,15 @@ type Shape struct {
 	// exactly as it did; a control plane that predates it refuses the whole
 	// shape, so it is a bundle-document feature ([BundleFeatureReleaseURLs]).
 	HostedFrontends []ShapeHostedFrontend `json:"hosted_frontends,omitempty"`
+	// Protection is the access gate in front of each PROTECTED hosted
+	// workload and frontend (forge.Protection on its forge.OnHosted binding,
+	// or a preview instance's default), sorted by target. A binding with no
+	// entry is public. Omitted when every binding is public, so every shape
+	// recorded before the field encodes and hashes exactly as it did; a
+	// control plane that predates it refuses the whole shape, so it is a
+	// bundle-document feature ([BundleFeatureProtection]). Decoding it is not
+	// enforcing it ([CapabilityEnforcesProtection]).
+	Protection []ShapeProtection `json:"protection,omitempty"`
 }
 
 // ApplierForge is [Shape.Applier] for an env forge applies by declaration. It is
@@ -1525,6 +1534,9 @@ func (s Shape) Validate() error {
 	if err := validateHostedFrontends(s.HostedFrontends); err != nil {
 		return err
 	}
+	if err := validateProtection(s.Protection); err != nil {
+		return err
+	}
 	if err := validateReleaseProbes(s.ReleaseProbes); err != nil {
 		return err
 	}
@@ -1733,6 +1745,7 @@ func (s Shape) Canonical() Shape {
 	out.UptimeChecks = canonicalUptimeChecks(s.UptimeChecks)
 	out.StatusPage = canonicalStatusPage(s.StatusPage)
 	out.HostedFrontends = canonicalHostedFrontends(s.HostedFrontends)
+	out.Protection = canonicalProtection(s.Protection)
 	out.ReleaseProbes = canonicalReleaseProbes(s.ReleaseProbes)
 	out.Databases = canonicalShapeDatabases(s.Databases)
 	out.ExternalDatabases = canonicalExternalDatabases(s.ExternalDatabases)

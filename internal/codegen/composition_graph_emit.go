@@ -206,6 +206,9 @@ func GenerateGraph(in GraphGenInput) error {
 	for _, w := range unresolvedGraphHelperWarnings(in.composeRel(), m.compose, m.built()) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
 	}
+	for _, w := range probesWarnings(in.composeRel(), m.probes, m.rootViews) {
+		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
+	}
 	// Beside a legacy composition everything the adopted roots do not
 	// reach is left out by design, so it is not news.
 	if w := m.unbuiltWarning(); w != "" && !in.Mixed {
@@ -292,6 +295,9 @@ type graphModel struct {
 	opsView             *graphOperatorsView
 	opNodes             []*graphNode
 	constructorProblems []unconstructibleComponent
+	// probes traced each node's hand-offs of g.Probes; what it could not
+	// follow is a warning (probesWarnings).
+	probes *probesTracer
 }
 
 // assembleGraph discovers, types, reconciles and resolves the graph, writing
@@ -488,7 +494,8 @@ func (m *graphModel) wire(in GraphGenInput, resolver *graphResolver, roots []gra
 	if err := checkRootOnlyReach(m.rootViews, built, m.edges); err != nil {
 		return err
 	}
-	markRootReach(m.rootViews, graphComposeInputReads(m.compose, built), m.byName, m.u)
+	m.probes = newProbesTracer(m.u)
+	markRootReach(m.rootViews, graphComposeInputReads(m.compose, built, m.probes), m.byName, m.u)
 	return markProcessConfig(m.rootViews, m.configs, graphComposeInputConfigReads(m.compose, built, m.configs.inputNames()))
 }
 

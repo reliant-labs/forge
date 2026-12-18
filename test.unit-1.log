@@ -1,0 +1,643 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/bc9ac0269a64-4086124/lanes/forge-gate.F6Rrwq/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes/recorded (unit-1.json)
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes/recorded
+    gate_record_test.go:254: lane e2e ran go ["test" "-vet=off" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"], want ["test" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"]
+    gate_record_test.go:254: lane guards ran go ["test" "-vet=off" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"], want ["test" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"]
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes/recorded (2.17s)
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes/empty-quarantine (unit-1.json)
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes/empty-quarantine
+    gate_record_test.go:254: lane e2e ran go ["test" "-vet=off" "-json" "-skip" "^TestE2ENightly" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"], want ["test" "-json" "-skip" "^TestE2ENightly" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"]
+    gate_record_test.go:254: lane guards ran go ["test" "-vet=off" "-json" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"], want ["test" "-json" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"]
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes/empty-quarantine (2.27s)
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes/recorded-failure (unit-1.json)
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes/recorded-failure
+    gate_record_test.go:254: lane e2e ran go ["test" "-vet=off" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"], want ["test" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"]
+    gate_record_test.go:254: lane guards ran go ["test" "-vet=off" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"], want ["test" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"]
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes/recorded-failure (1.53s)
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes (unit-1.json)
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes (5.96s)
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard (unit-1.json)
+FAIL
+coverage: [no statements]
+FAIL	github.com/reliant-labs/forge/internal/ciguard	65.652s
+### /home/workspace/.cache/main-gate/forge/logs/bc9ac0269a64-4086124/lanes/forge-gate.F6Rrwq/unit-1.log: its last bytes
+::group::unit shard 1 of 2: 153 packages
+github.com/reliant-labs/forge/pkg/pgtest
+github.com/reliant-labs/forge/internal/cluster
+github.com/reliant-labs/forge/internal/cli/lint
+github.com/reliant-labs/forge/internal/devidentity
+github.com/reliant-labs/forge/internal/bundle
+github.com/reliant-labs/forge/internal/generator
+github.com/reliant-labs/forge/internal/cli/scaffold
+github.com/reliant-labs/forge/internal/linter/contract
+github.com/reliant-labs/forge/pkg/migratekit
+github.com/reliant-labs/forge/internal/vacuousguard
+github.com/reliant-labs/forge/internal/deploytarget
+github.com/reliant-labs/forge/pkg/deploy
+github.com/reliant-labs/forge/internal/cloud
+github.com/reliant-labs/forge/internal/generator/contract
+github.com/reliant-labs/forge/pkg/seedplan
+github.com/reliant-labs/forge/pkg/oauth2
+github.com/reliant-labs/forge/pkg/components
+github.com/reliant-labs/forge/internal/kcleval
+github.com/reliant-labs/forge/internal/e2eshard
+github.com/reliant-labs/forge/pkg/auth
+github.com/reliant-labs/forge/internal/checksums
+github.com/reliant-labs/forge/internal/linter/migrationlint
+github.com/reliant-labs/forge/pkg/crud
+github.com/reliant-labs/forge/internal/bugreport
+github.com/reliant-labs/forge/internal/forgedelegate
+github.com/reliant-labs/forge/internal/pkgguard
+github.com/reliant-labs/forge/pkg/dbquery
+github.com/reliant-labs/forge/pkg/release
+github.com/reliant-labs/forge/internal/ciguard
+github.com/reliant-labs/forge/internal/kclmigrate
+github.com/reliant-labs/forge/internal/naming
+github.com/reliant-labs/forge/internal/repowalk
+github.com/reliant-labs/forge/internal/shadowdb
+github.com/reliant-labs/forge/pkg/diagnostics
+github.com/reliant-labs/forge/internal/contractcheck
+github.com/reliant-labs/forge/internal/npmoverlay
+github.com/reliant-labs/forge/pkg/dbquery/kubedial
+github.com/reliant-labs/forge/pkg/lifecyclekit
+github.com/reliant-labs/forge/pkg/testkit
+github.com/reliant-labs/forge/cmd/contractlint
+github.com/reliant-labs/forge/cmd/forge-ml-remediator
+github.com/reliant-labs/forge/internal/apigate
+github.com/reliant-labs/forge/internal/atomicfile
+github.com/reliant-labs/forge/internal/buildinfo
+github.com/reliant-labs/forge/internal/buildtarget
+github.com/reliant-labs/forge/internal/claimablecaps
+github.com/reliant-labs/forge/internal/cli/audittype
+github.com/reliant-labs/forge/internal/cli/component
+github.com/reliant-labs/forge/internal/cli/factory
+github.com/reliant-labs/forge/internal/clickstack
+github.com/reliant-labs/forge/internal/closedset
+github.com/reliant-labs/forge/internal/config
+github.com/reliant-labs/forge/internal/connectmajor
+github.com/reliant-labs/forge/internal/contractsrc
+github.com/reliant-labs/forge/internal/database
+github.com/reliant-labs/forge/internal/debug/dlvapi
+github.com/reliant-labs/forge/internal/derivecontract
+github.com/reliant-labs/forge/internal/devtelemetry
+github.com/reliant-labs/forge/internal/envdoc
+github.com/reliant-labs/forge/internal/evaluatorsdecl
+github.com/reliant-labs/forge/internal/flux
+github.com/reliant-labs/forge/internal/forgepinhook
+github.com/reliant-labs/forge/internal/gitsource
+github.com/reliant-labs/forge/internal/hostedimage
+github.com/reliant-labs/forge/internal/k3dkmsg
+github.com/reliant-labs/forge/internal/kclprojects
+github.com/reliant-labs/forge/internal/kclvendor
+github.com/reliant-labs/forge/internal/ledgerfile
+github.com/reliant-labs/forge/internal/lint/secrets
+github.com/reliant-labs/forge/internal/linter/finding
+github.com/reliant-labs/forge/internal/linter/seo
+github.com/reliant-labs/forge/internal/linter/suppress
+github.com/reliant-labs/forge/internal/linter/tracinglint
+github.com/reliant-labs/forge/internal/migrationgit
+github.com/reliant-labs/forge/internal/migrationver
+github.com/reliant-labs/forge/internal/mldiscover
+github.com/reliant-labs/forge/internal/mlrecs
+github.com/reliant-labs/forge/internal/mockheaderguard
+github.com/reliant-labs/forge/internal/nodeengine
+github.com/reliant-labs/forge/internal/obsbackend/obstest
+github.com/reliant-labs/forge/internal/obsbackend/promtest
+github.com/reliant-labs/forge/internal/obssnippet
+github.com/reliant-labs/forge/internal/opindex
+github.com/reliant-labs/forge/internal/pathglob
+github.com/reliant-labs/forge/internal/phasehook
+github.com/reliant-labs/forge/internal/procguard
+github.com/reliant-labs/forge/internal/protofmt
+github.com/reliant-labs/forge/internal/releasetimeline
+github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest
+github.com/reliant-labs/forge/internal/sbom
+github.com/reliant-labs/forge/internal/sbomoci/ocitest
+github.com/reliant-labs/forge/internal/scratchmod
+github.com/reliant-labs/forge/internal/securityreport
+github.com/reliant-labs/forge/internal/shellrun
+github.com/reliant-labs/forge/internal/sitecrawl/browser
+github.com/reliant-labs/forge/internal/sqlident
+github.com/reliant-labs/forge/internal/statefile
+github.com/reliant-labs/forge/internal/testcapture
+github.com/reliant-labs/forge/internal/testdocker
+github.com/reliant-labs/forge/internal/testhost
+github.com/reliant-labs/forge/internal/testreport
+github.com/reliant-labs/forge/internal/tmplfields
+github.com/reliant-labs/forge/internal/toolfetch
+github.com/reliant-labs/forge/internal/tools/mockgen
+github.com/reliant-labs/forge/internal/vulnpatch
+github.com/reliant-labs/forge/internal/webruntimepeers
+github.com/reliant-labs/forge/pkg/activity
+github.com/reliant-labs/forge/pkg/alerting/amconfig
+github.com/reliant-labs/forge/pkg/alerting/pgstore
+github.com/reliant-labs/forge/pkg/appkit
+github.com/reliant-labs/forge/pkg/approval
+github.com/reliant-labs/forge/pkg/authn
+github.com/reliant-labs/forge/pkg/changes
+github.com/reliant-labs/forge/pkg/cmdkit
+github.com/reliant-labs/forge/pkg/config
+github.com/reliant-labs/forge/pkg/controller/controllertest
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/devidp
+github.com/reliant-labs/forge/pkg/flux
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/gentemplate
+github.com/reliant-labs/forge/pkg/forgepb
+github.com/reliant-labs/forge/pkg/gocache
+github.com/reliant-labs/forge/pkg/hostedbundle
+github.com/reliant-labs/forge/pkg/internal/inprocess
+github.com/reliant-labs/forge/pkg/licensegate
+github.com/reliant-labs/forge/pkg/llmprice/internal/refresh
+github.com/reliant-labs/forge/pkg/middleware
+github.com/reliant-labs/forge/pkg/mlremediate
+github.com/reliant-labs/forge/pkg/mountkit
+github.com/reliant-labs/forge/pkg/netguard
+github.com/reliant-labs/forge/pkg/observe/chtrace
+github.com/reliant-labs/forge/pkg/observe/dbtrace
+github.com/reliant-labs/forge/pkg/observe/genai/conventions
+github.com/reliant-labs/forge/pkg/observe/natsotel
+github.com/reliant-labs/forge/pkg/observe/temporalotel
+github.com/reliant-labs/forge/pkg/profilequery
+github.com/reliant-labs/forge/pkg/redact
+github.com/reliant-labs/forge/pkg/resmetrics
+github.com/reliant-labs/forge/pkg/retry/retrytest
+github.com/reliant-labs/forge/pkg/secretgen
+github.com/reliant-labs/forge/pkg/selfupdate
+github.com/reliant-labs/forge/pkg/selfupdate/sigstore
+github.com/reliant-labs/forge/pkg/servicecatalog
+github.com/reliant-labs/forge/pkg/siteaudit
+github.com/reliant-labs/forge/pkg/statuspage
+github.com/reliant-labs/forge/pkg/svcerr
+github.com/reliant-labs/forge/pkg/telemetry
+github.com/reliant-labs/forge/pkg/testreport
+github.com/reliant-labs/forge/pkg/topology
+github.com/reliant-labs/forge/schema
+::endgroup::
+skipping quarantined tests: ^(TestWithMaintenanceYieldsToAWaitingWriter)$
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/bc9ac0269a64-4086124/lanes/forge-gate.F6Rrwq/runs/unit-1/unit-race)
+unit shard 1/2: 1121s wall (compile, link and tests)
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/scaffold	59.493s	coverage: 85.1% of statements
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/lint	192.244s	coverage: 82.2% of statements
+PASS
+coverage: 88.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/contract	121.261s	coverage: 88.6% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	130.062s	coverage: 91.7% of statements
+PASS
+coverage: 82.9% of statements
+ok  	github.com/reliant-labs/forge/internal/deploytarget	28.048s	coverage: 82.9% of statements
+PASS
+coverage: 86.2% of statements
+ok  	github.com/reliant-labs/forge/internal/cloud	25.777s	coverage: 86.2% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/internal/vacuousguard	106.161s	coverage: 91.7% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/oauth2	7.749s	coverage: 90.0% of statements
+PASS
+coverage: 95.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/components	17.518s	coverage: 95.1% of statements
+PASS
+coverage: 86.5% of statements
+ok  	github.com/reliant-labs/forge/internal/generator/contract	57.762s	coverage: 86.5% of statements
+PASS
+coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/seedplan	68.458s	coverage: 91.3% of statements
+PASS
+coverage: 77.3% of statements
+PASS
+coverage: 87.9% of statements
+ok  	github.com/reliant-labs/forge/internal/generator	235.443s	coverage: 77.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/auth	8.090s	coverage: 87.9% of statements
+PASS
+coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cluster	315.912s	coverage: 85.4% of statements
+PASS
+coverage: 93.0% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy	120.708s	coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/internal/e2eshard	40.889s	coverage: 85.3% of statements
+PASS
+coverage: 94.7% of statements
+ok  	github.com/reliant-labs/forge/internal/kcleval	54.484s	coverage: 94.7% of statements
+PASS
+coverage: 91.4% of statements
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/migrationlint	12.171s	coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/checksums	13.035s	coverage: 82.2% of statements
+PASS
+coverage: 90.2% of statements
+ok  	github.com/reliant-labs/forge/internal/bugreport	11.306s	coverage: 90.2% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/release	20.095s	coverage: 85.6% of statements
+PASS
+coverage: 87.2% of statements
+PASS
+coverage: 96.3% of statements
+ok  	github.com/reliant-labs/forge/internal/pkgguard	30.213s	coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery	28.132s	coverage: 96.3% of statements
+PASS
+coverage: 86.8% of statements
+ok  	github.com/reliant-labs/forge/internal/devidentity	352.873s	coverage: 86.8% of statements
+PASS
+coverage: 94.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/crud	40.415s	coverage: 94.7% of statements
+PASS
+coverage: 94.5% of statements
+ok  	github.com/reliant-labs/forge/internal/naming	5.525s	coverage: 94.5% of statements
+PASS
+coverage: 98.5% of statements
+PASS
+coverage: 85.1% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/diagnostics	3.886s	coverage: 98.5% of statements
+ok  	github.com/reliant-labs/forge/internal/contractcheck	2.966s	coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmigrate	16.364s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/repowalk	8.726s	coverage: 84.0% of statements
+PASS
+coverage: 88.7% of statements
+PASS
+coverage: 89.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/lifecyclekit	2.983s	coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery/kubedial	3.914s	coverage: 89.2% of statements
+	github.com/reliant-labs/forge/cmd/forge-ml-remediator		coverage: 0.0% of statements
+PASS
+coverage: 94.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/npmoverlay	13.672s	coverage: 94.3% of statements
+PASS
+coverage: 81.5% of statements
+ok  	github.com/reliant-labs/forge/cmd/contractlint	10.409s	coverage: 100.0% of statements
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/atomicfile	1.224s	coverage: 81.5% of statements
+PASS
+coverage: 89.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	14.679s	coverage: 85.1% of statements
+	github.com/reliant-labs/forge/internal/claimablecaps		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/buildinfo	1.726s	coverage: 89.7% of statements
+?   	github.com/reliant-labs/forge/internal/cli/audittype	[no test files]
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/factory	1.332s	coverage: 100.0% of statements
+	github.com/reliant-labs/forge/internal/clickstack		coverage: 0.0% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/component	2.322s	coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/closedset	1.518s	coverage: 83.6% of statements
+PASS
+coverage: 83.3% of statements
+PASS
+coverage: 89.6% of statements
+PASS
+coverage: 81.6% of statements
+ok  	github.com/reliant-labs/forge/internal/connectmajor	1.060s	coverage: 83.3% of statements
+PASS
+coverage: 88.9% of statements
+PASS
+coverage: 93.1% of statements
+ok  	github.com/reliant-labs/forge/internal/buildtarget	5.998s	coverage: 89.6% of statements
+ok  	github.com/reliant-labs/forge/internal/config	2.561s	coverage: 81.6% of statements
+	github.com/reliant-labs/forge/internal/debug/dlvapi		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/apigate	16.547s	coverage: 88.9% of statements
+ok  	github.com/reliant-labs/forge/internal/contractsrc	1.056s	coverage: 93.1% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+coverage: 87.0% of statements
+ok  	github.com/reliant-labs/forge/internal/forgedelegate	65.555s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/internal/envdoc	2.721s	coverage: 86.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/devtelemetry	3.282s	coverage: 87.0% of statements
+	github.com/reliant-labs/forge/internal/forgepinhook		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/flux	1.028s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/evaluatorsdecl	1.128s	coverage: 88.7% of statements
+PASS
+coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/internal/hostedimage	1.083s	coverage: 85.4% of statements
+PASS
+coverage: 98.0% of statements
+PASS
+coverage: 81.3% of statements
+PASS
+coverage: 90.0% of statements
+PASS
+coverage: 78.4% of statements
+PASS
+coverage: 80.2% of statements
+ok  	github.com/reliant-labs/forge/internal/k3dkmsg	2.160s	coverage: 98.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shadowdb	33.945s	coverage: 81.3% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/database	7.665s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/gitsource	3.251s	coverage: 78.4% of statements
+PASS
+PASS
+coverage: 100.0% of statements
+coverage: 88.9% of statements
+PASS
+coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kclprojects	2.092s	coverage: 80.2% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/kclvendor	1.376s	coverage: 83.6% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/finding	1.037s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/ledgerfile	1.633s	coverage: 88.9% of statements
+ok  	github.com/reliant-labs/forge/internal/lint/secrets	1.109s	coverage: 91.8% of statements
+PASS
+coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/seo	1.068s	coverage: 86.0% of statements
+PASS
+coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/suppress	1.063s	coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationver	1.036s	coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/tracinglint	1.250s	coverage: 90.1% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 89.8% of statements
+PASS
+coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/nodeengine	1.060s	coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/mldiscover	2.148s	coverage: 86.6% of statements
+PASS
+coverage: [no statements]
+	github.com/reliant-labs/forge/internal/obsbackend/promtest		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationgit	2.958s	coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/mockheaderguard	2.263s	coverage: [no statements]
+PASS
+coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/internal/obssnippet	1.063s	coverage: 87.1% of statements
+PASS
+coverage: 94.0% of statements
+FAIL
+coverage: [no statements]
+FAIL	github.com/reliant-labs/forge/internal/ciguard	65.652s
+ok  	github.com/reliant-labs/forge/internal/mlrecs	5.250s	coverage: 94.0% of statements
+PASS
+coverage: 94.4% of statements
+PASS
+coverage: 95.7% of statements
+PASS
+coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/pathglob	1.040s	coverage: 94.4% of statements
+PASS
+coverage: 93.9% of statements
+ok  	github.com/reliant-labs/forge/internal/phasehook	1.034s	coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/internal/opindex	1.825s	coverage: 85.9% of statements
+PASS
+coverage: 91.3% of statements
+	github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/procguard	1.034s	coverage: 93.9% of statements
+PASS
+coverage: 98.9% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/releasetimeline	1.433s	coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci/ocitest	1.105s	coverage: 98.9% of statements
+ok  	github.com/reliant-labs/forge/internal/scratchmod	1.076s	coverage: 90.0% of statements
+PASS
+coverage: 86.3% of statements
+PASS
+coverage: 76.0% of statements
+PASS
+coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/internal/derivecontract	20.217s	coverage: 86.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/securityreport	1.094s	coverage: 76.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shellrun	1.038s	coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/internal/sqlident	1.026s	coverage: 100.0% of statements
+PASS
+coverage: 81.5% of statements
+ok  	github.com/reliant-labs/forge/internal/statefile	1.034s	coverage: 81.5% of statements
+PASS
+coverage: 65.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sitecrawl/browser	3.791s	coverage: 65.4% of statements
+PASS
+coverage: 78.8% of statements
+ok  	github.com/reliant-labs/forge/internal/sbom	7.870s	coverage: 78.8% of statements
+PASS
+coverage: 83.3% of statements
+PASS
+coverage: 74.0% of statements
+ok  	github.com/reliant-labs/forge/internal/testreport	1.431s	coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/testhost	1.982s	coverage: 74.0% of statements
+PASS
+coverage: 82.1% of statements
+ok  	github.com/reliant-labs/forge/internal/toolfetch	1.334s	coverage: 82.1% of statements
+PASS
+coverage: 97.5% of statements
+ok  	github.com/reliant-labs/forge/internal/protofmt	13.108s	coverage: 97.5% of statements
+PASS
+coverage: 85.4% of statements
+PASS
+coverage: 98.0% of statements
+ok  	github.com/reliant-labs/forge/internal/testcapture	7.468s	coverage: 85.4% of statements
+PASS
+coverage: 89.5% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend/obstest	22.518s	coverage: 98.0% of statements
+PASS
+coverage: 86.1% of statements
+ok  	github.com/reliant-labs/forge/internal/tools/mockgen	4.883s	coverage: 89.5% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/tmplfields	7.425s	coverage: 86.1% of statements
+ok  	github.com/reliant-labs/forge/internal/webruntimepeers	1.046s	coverage: 85.6% of statements
+PASS
+coverage: 87.5% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/activity	1.915s	coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/vulnpatch	2.530s	coverage: 89.3% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit	1.093s	coverage: 100.0% of statements
+PASS
+coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/amconfig	1.342s	coverage: 95.8% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 91.9% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/cmdkit	1.084s	coverage: 95.3% of statements
+PASS
+coverage: 92.1% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	2.509s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/approval	2.552s	coverage: 91.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/config	1.472s	coverage: 91.0% of statements
+PASS
+coverage: 95.5% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes	2.872s	coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller/controllertest	1.078s	coverage: 93.8% of statements
+PASS
+coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.046s	coverage: 95.5% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/authn	3.760s	coverage: 93.8% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	2.207s	coverage: 90.6% of statements
+	github.com/reliant-labs/forge/pkg/forgepb		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/flux	1.024s	coverage: 100.0% of statements
+PASS
+coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/internal/bundle	445.624s	coverage: 84.8% of statements
+PASS
+coverage: 83.0% of statements
+PASS
+coverage: 96.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/gocache	1.040s	coverage: 96.4% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/hostedbundle	1.303s	coverage: 83.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/internal/inprocess	1.097s	coverage: 96.8% of statements
+	github.com/reliant-labs/forge/pkg/llmprice/internal/refresh		coverage: 0.0% of statements
+PASS
+coverage: 91.4% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/licensegate	1.354s	coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/middleware	1.423s	coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/mlremediate	1.258s	coverage: 94.8% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 93.1% of statements
+PASS
+coverage: 93.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/chtrace	1.042s	coverage: 91.0% of statements
+PASS
+coverage: 92.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/netguard	1.200s	coverage: 93.1% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	6.456s	coverage: 93.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/dbtrace	1.096s	coverage: 92.9% of statements
+PASS
+ok  	github.com/reliant-labs/forge/pkg/observe/genai/conventions	1.282s	coverage: 97.8% of statements
+coverage: 81.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit	3.214s	coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/natsotel	1.030s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/devidp	7.970s	coverage: 81.0% of statements
+PASS
+coverage: 85.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/gentemplate	10.512s	coverage: 85.7% of statements
+PASS
+coverage: 90.5% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 80.0% of statements
+PASS
+coverage: 90.0% of statements
+PASS
+coverage: 96.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbanalyze	38.035s	coverage: 90.5% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry/retrytest	1.035s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/temporalotel	1.058s	coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/redact	1.158s	coverage: 96.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/resmetrics	1.164s	coverage: 90.0% of statements
+PASS
+coverage: 94.4% of statements
+PASS
+coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretgen	1.848s	coverage: 89.9% of statements
+PASS
+coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/siteaudit	1.294s	coverage: 94.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/statuspage	1.304s	coverage: 90.6% of statements
+PASS
+coverage: 82.0% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/sigstore	2.172s	coverage: 91.8% of statements
+coverage: 94.3% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/servicecatalog	2.635s	coverage: 82.0% of statements
+ok  	github.com/reliant-labs/forge/internal/testdocker	79.972s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/telemetry	1.236s	coverage: 86.0% of statements
+PASS
+coverage: 75.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/testreport	1.747s	coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/topology	1.059s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/schema	1.060s	coverage: 75.0% of statements
+PASS
+coverage: 90.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/svcerr	3.969s	coverage: 90.9% of statements
+PASS
+coverage: 80.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate	21.272s	coverage: 80.8% of statements
+PASS
+coverage: 91.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/profilequery	29.139s	coverage: 91.6% of statements
+PASS
+coverage: 82.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/pgtest	1054.706s	coverage: 82.9% of statements
+
+::group::output of failed tests
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes/recorded
+    gate_record_test.go:254: lane e2e ran go ["test" "-vet=off" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"], want ["test" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"]
+    gate_record_test.go:254: lane guards ran go ["test" "-vet=off" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"], want ["test" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"]
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes/recorded (2.17s)
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes/empty-quarantine
+    gate_record_test.go:254: lane e2e ran go ["test" "-vet=off" "-json" "-skip" "^TestE2ENightly" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"], want ["test" "-json" "-skip" "^TestE2ENightly" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"]
+    gate_record_test.go:254: lane guards ran go ["test" "-vet=off" "-json" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"], want ["test" "-json" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"]
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes/empty-quarantine (2.27s)
+=== RUN   TestGateRecordsTheTestStagesUnrecordedLanes/recorded-failure
+    gate_record_test.go:254: lane e2e ran go ["test" "-vet=off" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"], want ["test" "-json" "-skip" "^TestE2ENightly|^(TestFlaky)$" "-tags" "e2e" "-count=1" "-timeout" "120m" "-run" "^TestE2E" "./internal/cli/"]
+    gate_record_test.go:254: lane guards ran go ["test" "-vet=off" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"], want ["test" "-json" "-skip" "^(TestFlaky)$" "-p" "1" "-count=1" "-timeout" "30m" "./fixture/guards"]
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes/recorded-failure (1.53s)
+--- FAIL: TestGateRecordsTheTestStagesUnrecordedLanes (5.96s)
+::endgroup::
+::error::FAIL internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes
+::error::FAIL internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes/empty-quarantine
+::error::FAIL internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes/recorded
+::error::FAIL internal/ciguard TestGateRecordsTheTestStagesUnrecordedLanes/recorded-failure
+

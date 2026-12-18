@@ -66,6 +66,79 @@ func TestUpgradeCodemods_CoverageOffUnderRaceReachesV123Projects(t *testing.T) {
 	}
 }
 
+func TestUpgradeCodemods_MobileRepairsReachV137Projects(t *testing.T) {
+	for _, tc := range []struct {
+		from, to string
+		want     bool
+	}{
+		{"v1.37.0", "v1.38.0", true},
+		{"v1.37.0", "v1.37.0", false},
+		{"v1.38.0", "v1.38.0", false},
+	} {
+		selected := map[string]bool{}
+		for _, c := range upgradeCodemods(tc.from, tc.to) {
+			selected[c.Name] = true
+		}
+		for _, name := range []string{
+			"dev-log-forged-lines", "native-portable-runtime-imports", "workspace-hooks-lazy-transport",
+			"native-input-ref", "native-metro-config", "native-expo-sdk-58",
+		} {
+			if selected[name] != tc.want {
+				t.Errorf("upgrade %s → %s selects %s = %v, want %v", tc.from, tc.to, name, selected[name], tc.want)
+			}
+		}
+	}
+}
+
+func TestRunCodemodChain_V137DevLogReceivers(t *testing.T) {
+	for _, tc := range []struct {
+		marker, rel, fixture string
+	}{
+		{"next.config.ts", "src/app/%5F_forge/log/route.ts", "route.ts/fc60d6f9"},
+		{"vite.config.ts", "src/lib/devlog-plugin.ts", "devlog-plugin.ts/d2bc4acf"},
+	} {
+		t.Run(tc.marker, func(t *testing.T) {
+			dir := t.TempDir()
+			frontend := filepath.Join(dir, "frontends", "web")
+			path := filepath.Join(frontend, filepath.FromSlash(tc.rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			old, err := os.ReadFile(filepath.Join("..", "codemod", "testdata", "mobile", filepath.FromSlash(tc.fixture)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string][]byte{
+				filepath.Join(dir, "go.mod"):       []byte("module example.com/app\n\ngo 1.24\n"),
+				filepath.Join(frontend, tc.marker): []byte("{}\n"),
+				path:                               old,
+			} {
+				if err := os.WriteFile(name, body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report, err := runCodemodChain(dir, "v1.37.0", "v1.38.0", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Rewrites) != 1 || !strings.Contains(report.Rewrites[0], tc.rel) {
+				t.Fatalf("want receiver repair, got %+v", report)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) == string(old) || !strings.Contains(string(got), "function sanitize") || strings.Contains(string(got), "${prefix}${msg}\\n") {
+				t.Fatalf("receiver was not sanitized:\n%s", got)
+			}
+			again, err := runCodemodChain(dir, "v1.37.0", "v1.38.0", true)
+			if err != nil || again.Changed() {
+				t.Fatalf("second run = %+v, %v; want no changes", again, err)
+			}
+		})
+	}
+}
+
 // Codemods and migration playbooks are keyed to a release that shipped (at or
 // before VERSION), to the minor NEXT_VERSION names, or to a patch release
 // between them: the version is computed (scripts/semver-next.sh), so a

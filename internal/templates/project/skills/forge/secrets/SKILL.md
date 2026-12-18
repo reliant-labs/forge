@@ -1,6 +1,16 @@
 ---
 name: secrets
 description: The forge secret-provider model — declare a secret once as a reference, bind its value per-env via a provider (a gitignored YAML secret store for dev/local, external for prod/staging), and let forge resolve + inject it into the services that declare it. forge projects use no .env files. KCL stays pure — no secret values ever in rendered output.
+keywords:
+  - secrets
+  - secret management
+  - store a password
+  - store an api key
+  - vault
+  - hashicorp vault
+  - .env file
+  - dotenv
+  - doppler
 ---
 
 # Secrets

@@ -876,6 +876,7 @@ benefits:
       - path: kcl/tiers/tiers_gen.k
       - command: db backups
       - command: db restore
+      - skill: db/backups
 
   - id: schema-behavior-from-columns
     category: data
@@ -1116,6 +1117,9 @@ benefits:
       - path: internal/templates/ci/github/ci.yml.tmpl
       - skill: testing
       - skill: ci
+      - skill: testing/code-coverage
+      - skill: testing/flakes
+      - skill: ci/test-report
 
   - id: slow-test-enforcement
     category: test
@@ -2291,6 +2295,27 @@ benefits:
         bug_class: >-
           `mcp` on a streaming rpc, two rpcs projecting to one tool name, or
           more than 40 tools on one listener
+      - id: forgeconv-admin-described
+        lane: --conventions
+        bug_class: >-
+          An admin action rpc, or a field of its request, with no comment,
+          leaves an operator running a change to a live env from names alone
+      - id: forgeconv-admin-roles
+        lane: --conventions
+        bug_class: >-
+          An admin action naming no operator role, or a role no env can
+          declare holders for, that only org owners can ever run
+      - id: forgeconv-admin-shape
+        lane: --conventions
+        bug_class: >-
+          An admin action on a streaming rpc, a form field prefilled from no
+          row or hidden beyond reach, an optional reason on a mutation, or a
+          dangerous action runnable in bulk
+      - id: forgeconv-admin-subject
+        lane: --conventions
+        bug_class: >-
+          An admin action offered on rows of a table no migration creates, or
+          prefilled from a column that table lacks
       - id: forge-proto-markers
         lane: --proto-markers
         bug_class: >-
@@ -3394,6 +3419,7 @@ benefits:
       - path: pkg/middleware/webhook.go
       - path: pkg/middleware/redact.go
       - path: pkg/middleware/audit.go
+      - skill: api/rate-limit
 
   - id: ssrf-guard
     category: security

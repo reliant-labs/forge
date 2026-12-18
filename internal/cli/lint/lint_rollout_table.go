@@ -288,6 +288,16 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// The admin actions lane (forge skill load api-admin): the rpcs a project
+	// offers operators with (forge.v1.method).admin, judged for help text,
+	// roles, declaration shape and the subject table. Every rule warns for a
+	// release; `forge generate` itself refuses only what cannot be an action
+	// (a streaming rpc, a bulk bound past 1000).
+	{
+		IntroducedIn: "v1.39.0",
+		Grace:        &rolloutGrace{Until: "v1.40.0", Reason: "Admin action declarations are new; a project that declares actions needs a release to write help text, name roles and fix subjects before the admin rules gate"},
+		Rules:        []string{"forgeconv-admin-described", "forgeconv-admin-roles", "forgeconv-admin-shape", "forgeconv-admin-subject"},
+	},
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project
 	// opts in to serving as MCP tools, judged for description, the
 	// mutating acknowledgement and shape. Tool count stays a warning. The

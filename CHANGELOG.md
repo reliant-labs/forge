@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.39.0] - 2026-12-18
+
+### Added
+
+- **auth:** pkg/adminaction mints and verifies single-use operator tokens bound to one rpc call ([#3790](https://github.com/reliant-labs/forge/pull/3790))
+- **skill:** skill search finds forge features by the words users type (keywords, stop words, migration notes ranked last) ([#3710](https://github.com/reliant-labs/forge/pull/3710))
+
+### Changed
+
+- **deps:** Go 1.27.5 toolchain and newest Go deps (grpc 1.86, otel 1.48, connect-go 2.2, vanguard 0.6, x/\*), ClickHouse 26.8.68.13 test image ([#3779](https://github.com/reliant-labs/forge/pull/3779))
+- **deploy:** env deploy and env build evaluate each identical KCL render once ([#3695](https://github.com/reliant-labs/forge/pull/3695))
+- **generator:** ConnectV2 scaffold test expects connect-go v2.2.0 ([#3807](https://github.com/reliant-labs/forge/pull/3807))
+
+### Fixed
+
+- **auth:** report an API key or session that could not be checked as retryable, not Unauthenticated ([#3778](https://github.com/reliant-labs/forge/pull/3778))
+- **storage:** the Go cache's hard-pressure trim no longer deletes entries running builds are reading ([#3804](https://github.com/reliant-labs/forge/pull/3804))
+- **generate:** fail when the composition graph's packages do not load instead of writing an untyped graph ([#3806](https://github.com/reliant-labs/forge/pull/3806))
+
+## [v1.38.0] - 2026-12-18
+
+### Added
+
+- **dbanalyze:** advise on unused indexes, seq scans, slow queries and bloat ([#3733](https://github.com/reliant-labs/forge/pull/3733))
+- **obs:** forge obs experiments prints each A/B test's readout with a decision hint ([#3719](https://github.com/reliant-labs/forge/pull/3719))
+- **observe:** capture a heap and goroutine profile when a process nears its memory limit, and take goroutine profiles with the heap snapshot by default ([#3740](https://github.com/reliant-labs/forge/pull/3740))
+- **test:** forge test report --cost ranks lanes and tests by CI cost next to what they caught ([#3680](https://github.com/reliant-labs/forge/pull/3680))
+- **alerting:** pgstore runs a caller's hook inside Apply's transaction ([#3752](https://github.com/reliant-labs/forge/pull/3752))
+- **vuln:** control-plane envs skip the local grype scan; deploy prints the control plane's verdict ([#3707](https://github.com/reliant-labs/forge/pull/3707))
+- **kcl:** declare deploy freeze windows, approval roles and promotion soak per env ([#3713](https://github.com/reliant-labs/forge/pull/3713))
+- **obs:** forge obs dora prints DORA metrics from the control plane's release ledger, and obs query --panel runs a delivery panel ([#3714](https://github.com/reliant-labs/forge/pull/3714))
+- **lint:** --skip-golangci and a flag for every gating lane, so a merge gate can run all project lanes in minutes ([#3731](https://github.com/reliant-labs/forge/pull/3731))
+- **kcl:** declare version-skew handling and asset retention per frontend ([#3711](https://github.com/reliant-labs/forge/pull/3711))
+- **accesstoken:** status:write and status:publish scopes for status page incidents ([#3766](https://github.com/reliant-labs/forge/pull/3766))
+- **obs:** forge obs profile reads one pod's snapshot nearest before a time (--pod, --before) and lists snapshots (--snapshots) ([#3741](https://github.com/reliant-labs/forge/pull/3741))
+- **skills:** a throwaway deploy goes to a sandbox org, and --org's refusal says how to reach another org ([#3657](https://github.com/reliant-labs/forge/pull/3657))
+- **kcl:** declare access protection for hosted workloads, frontends and previews ([#3716](https://github.com/reliant-labs/forge/pull/3716))
+- **db:** mark PII columns in migrations and build masked database copies ([#3735](https://github.com/reliant-labs/forge/pull/3735))
+- **kcl:** render with KCL 0.13.4 (toolpins.KCLRuntimeVersion) and stop shelling out to the kcl CLI to render ([#3774](https://github.com/reliant-labs/forge/pull/3774))
+- **crud:** crud.KeepUpdatedAt() makes one Update or UpdateMasked leave the managed updated_at as stored ([#3788](https://github.com/reliant-labs/forge/pull/3788))
+- **hosted:** an adopted app runs on the hosted runtime: emptyDir scratch, unprivileged ports, one worker on the claimable plan, and a crashed container's last log lines in its status ([#3797](https://github.com/reliant-labs/forge/pull/3797))
+
+### Changed
+
+- **gate:** every lane of the main gate skips the tests ci/quarantine/ names, the guards, e2e and integration lanes included ([#3762](https://github.com/reliant-labs/forge/pull/3762))
+- **skill:** llm-migration lists what forge maps from Langfuse today ([#3755](https://github.com/reliant-labs/forge/pull/3755))
+- **lint:** skip govet's findcall and run golangci-lint's go subprocesses on the module toolchain ([#3705](https://github.com/reliant-labs/forge/pull/3705))
+- **deps:** pin golangci-lint v2.16.0 (cold lint 20% faster, 38% less memory) ([#3708](https://github.com/reliant-labs/forge/pull/3708))
+- **gate:** record the e2e and guards lanes' test results and each shard's compile time ([#3764](https://github.com/reliant-labs/forge/pull/3764))
+- ci(gate): record the e2e and guards lanes' test results and each shard's compile time (#3764) ([#3786](https://github.com/reliant-labs/forge/pull/3786))
+- ci(gate): record the e2e and guards lanes' test results and each shard's compile time (#3764) ([#3787](https://github.com/reliant-labs/forge/pull/3787))
+- **apigate:** pkg/ Go API changes no longer need an owner label or codemod ([#3772](https://github.com/reliant-labs/forge/pull/3772))
+
+### Fixed
+
+- **storage:** confine the storage integration tests to their own Docker objects on the shared gate daemon ([#3765](https://github.com/reliant-labs/forge/pull/3765))
+- **upgrade:** .gitattributes routes \*\_gen.md only where runbooks are on ([#3758](https://github.com/reliant-labs/forge/pull/3758))
+- **secrets:** forge env secret set prompts at a terminal, reads with no echo, and renders the env once ([#3721](https://github.com/reliant-labs/forge/pull/3721))
+- **testdocker:** label test containers with their owner process so a host reaper can remove a killed run's leftovers ([#3734](https://github.com/reliant-labs/forge/pull/3734))
+- **lint:** forge passes its own forge lint (contract, test-waits) and gate:lint runs it ([#3723](https://github.com/reliant-labs/forge/pull/3723))
+- **proto:** recommend the trailing-package forge:unmanaged header form, which no generator copies ([#3756](https://github.com/reliant-labs/forge/pull/3756))
+- **pkg:** give every pkg/ package one Go doc comment, and lint for it ([#3769](https://github.com/reliant-labs/forge/pull/3769))
+- **vuln:** pass the promote retrys scan timing as an argument, not a field only tests set ([#3776](https://github.com/reliant-labs/forge/pull/3776))
+- **obs:** declare Cloud.Dora in a DoraReader contract so forge passes its own contract lint ([#3780](https://github.com/reliant-labs/forge/pull/3780))
+- **generate:** the composition graph retries a dependency's export data it could not read, and refuses a graph typed without it ([#3784](https://github.com/reliant-labs/forge/pull/3784))
+- **skills:** export the skill-search scorer as pkg/skills.Search for reliants skill tool ([#3783](https://github.com/reliant-labs/forge/pull/3783))
+- **skills:** export pkg/skills.Search and SearchEntry on main so reliant builds against it ([#3794](https://github.com/reliant-labs/forge/pull/3794))
+- **lint:** a lint.rules key a newer forge defines warns, naming both forges, when the running forge predates the config ([#3789](https://github.com/reliant-labs/forge/pull/3789))
+
 ## [v1.37.0] - 2026-12-17
 
 ### Added
@@ -10716,7 +10785,9 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.37.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.39.0...HEAD
+[v1.39.0]: https://github.com/reliant-labs/forge/compare/v1.38.0...v1.39.0
+[v1.38.0]: https://github.com/reliant-labs/forge/compare/v1.37.0...v1.38.0
 [v1.37.0]: https://github.com/reliant-labs/forge/compare/v1.36.0...v1.37.0
 [v1.36.0]: https://github.com/reliant-labs/forge/compare/v1.35.0...v1.36.0
 [v1.35.0]: https://github.com/reliant-labs/forge/compare/v1.34.0...v1.35.0

@@ -91,6 +91,12 @@ type ShapeDeliveryPolicy struct {
 	// it once it advertises [CapabilityEnforcesDeployFreeze]; it is the
 	// bundle feature [BundleFeatureDeployFreeze].
 	Freeze *ShapeFreeze `json:"freeze,omitempty"`
+	// Dora is forge.DoraPolicy: what counts as a failed change in this env's
+	// delivery figures (dora_policy.go). It blocks nothing. Nil is
+	// [DefaultDoraPolicy], and how a policy that declares none (or only its
+	// defaults) encodes; read it with [ShapeDeliveryPolicy.DoraResolved]. It
+	// is the bundle feature [BundleFeatureDoraPolicy].
+	Dora *ShapeDoraPolicy `json:"dora,omitempty"`
 }
 
 // ShapeRequiredGates is the required-gates control: a promotion to this env is
@@ -476,6 +482,9 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 	if p.Freeze != nil {
 		out.Freeze = p.Freeze.canonical()
 	}
+	if p.Dora != nil {
+		out.Dora = p.Dora.canonical()
+	}
 	// Likewise the default requirement (enforce, naming nothing).
 	if p.RequiredGates != nil {
 		g := ShapeRequiredGates{Mode: p.RequiredGates.Mode, Names: sortedNonNil(p.RequiredGates.Names)}
@@ -767,6 +776,11 @@ func (p ShapeDeliveryPolicy) validate() error {
 	}
 	if err := p.validateDeliveryControls(); err != nil {
 		return bad("%v", err)
+	}
+	if p.Dora != nil {
+		if err := p.Dora.validate(); err != nil {
+			return bad("%v", err)
+		}
 	}
 	return nil
 }

@@ -1189,6 +1189,10 @@ schema Database:
     migrations?: DatabaseMigrations
     orm?: DatabaseORM
     migration_safety?: DatabaseMigrationSafety
+    # Which platform events about this database (advisor findings, backups,
+    # restores) may reach Reliant automations in this env; it only narrows
+    # (see AgentEvents). UNSET = every event about it is eligible.
+    agent_events?: AgentEvents
 
     check:
         dialect in _DATABASE_DIALECTS_KNOWN, \
@@ -6155,6 +6159,11 @@ schema Frontend:
     # URL and cannot vary on a header.
     markdown_negotiation: bool = False
 
+    # Which platform events about this frontend may reach Reliant
+    # automations; it only narrows (see AgentEvents). UNSET = every event
+    # about it is eligible.
+    agent_events?: AgentEvents
+
     # Version-skew handling: the release handshake with the backend and
     # what a tab does when the two disagree (see FrontendSkew). Unset: the
     # handshake on, reload = "prompt". Web frontends (nextjs, vite) only.
@@ -8228,7 +8237,8 @@ schema HealthGate:
     refuse. An incident override is `forge env deploy <env> <v>
     --override-health-gate "<why>"`, recorded on the promotion with who and
     why. Enforced by the control plane at promote, inside the promotion's
-    transaction; a self-hosted env with no control plane records it only.
+    transaction; a self-hosted env with no control plane records the PASS
+    verdict rule only (its `min_soak` and `require = "ran"` forge judges).
 
         health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}
         health_gate = forge.HealthGate {after = ["qa"], require = "ran"}
@@ -8241,7 +8251,9 @@ schema HealthGate:
     counted from its promotion there being applied; unset, the verdict
     window is the only soak. Both are judged by a control plane that
     advertises `enforces-promotion-soak`; forge refuses to declare either
-    in `enforce` to one that does not.
+    in `enforce` to one that does not. For an env with no control plane,
+    forge judges both itself before it writes, from this machine's ledger
+    (the `after` envs must be promoted from it too) and on its clock.
     """
     mode: ControlMode = "enforce"
     after: [str] = []
@@ -8327,14 +8339,16 @@ schema Freeze:
     through a freeze: "reason" (the default: a PERSON, with a recorded
     reason; a machine token never overrides), "approval" (the override
     also needs this env's approvals quorum, so `approvals` must enforce a
-    quorum beyond the requester), or "none". Ad-hoc freezes set on the
-    control plane obey the same rules.
+    quorum beyond the requester), or "none". Ad-hoc freezes (`forge env
+    freeze set`) obey the same rules.
 
     Declaring windows is the opt-in, so the default mode is `enforce`;
     `audit` admits and records what enforce would refuse. Judged by a
     control plane that advertises `enforces-deploy-freeze`; forge refuses
-    to declare an enforcing freeze to one that does not, and to an env with
-    no control plane.
+    to declare an enforcing freeze to one that does not. For an env with no
+    control plane, forge judges it itself before it writes, on this
+    machine's clock (a guard rail, not a boundary), and admits as a
+    rollback a release the env ran and was not judged FAIL.
     """
     mode: ControlMode = "enforce"
     windows: [FreezeWindow] = []
@@ -8443,7 +8457,9 @@ schema DeliveryPolicy:
     `min_soak` / `require` and the approvals rules once it advertises
     `enforces-deploy-freeze`, `enforces-promotion-soak` and
     `enforces-approvals`; every other control is recorded and blocks
-    nothing yet. Load `deploy/delivery-policy`.
+    nothing yet. For an env with no control plane forge judges
+    `required_gates`, `approval_hook`, `freeze` and the health gate's
+    `min_soak` / `require` itself. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -8479,6 +8495,9 @@ schema DeliveryPolicy:
     license_gate?: LicensePolicy
     # When promotions into this env are refused. UNSET = never. See Freeze.
     freeze?: Freeze
+    # What counts as a failed change in this env's DORA figures (kcl/dora.k).
+    # Blocks nothing. UNSET = a rollback within 24h. See DoraPolicy.
+    dora?: DoraPolicy
 
     check:
         not freeze or freeze.override != "approval" or _delivery_quorum_beyond_requester(approvals), \
@@ -9900,6 +9919,9 @@ schema AlertRule:
     labels: {str:str} = {}
     annotations: {str:str} = {}
     enabled: bool = True
+    # Which of this rule's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the rule is eligible.
+    agent_events?: AgentEvents
 
     check:
         regex.match(alert, _ALERT_NAME_RE), \
@@ -9967,6 +9989,10 @@ schema AlertDefault:
     labels: {str:str} = {}
     $for?: str
     params: {str:float} = {}
+    # Which of this default's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the default is
+    # eligible.
+    agent_events?: AgentEvents
 
     check:
         not $for or regex.match($for, _ALERT_DURATION_RE), "AlertDefault: for '${$for}' is not a duration"
@@ -10164,6 +10190,64 @@ schema Alerts:
             "Alerts.routes has no default route: add forge.AlertRoute {match = {}, receiver = \"<name>\"} so no alert is left unrouted"
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
+
+# A platform event type pattern: "<domain>.<event>" ("issue.new",
+# "release.health_verdict") or "<domain>.*" ("release.*").
+_AGENT_EVENT_TYPE_RE: str = r"^[a-z][a-z_]*\.([a-z][a-z_]*|\*)$"
+
+schema AgentEvents:
+    """Which platform events about this scope may reach Reliant automations.
+    It only NARROWS: it never turns an automation on (a person does that in
+    Reliant, and the automation's own trigger filters further), and with no
+    declaration anywhere every event is eligible.
+
+        forge.Bundle {
+            agent_events = forge.AgentEvents {enabled = False}   # e.g. dev: no automation runs on it
+        }
+        forge.AlertRule {
+            alert = "QueueDepthHigh"
+            expr = "SELECT ..."
+            agent_events = forge.AgentEvents {min_severity = "critical"}
+        }
+
+    It attaches to the env (`Bundle.agent_events`), a workload
+    (`Workload.agent_events`), a frontend (`Frontend.agent_events`), a
+    database (`Database.agent_events`, managed, external or schema-only) and
+    an alert rule (`AlertRule.agent_events`, or `AlertDefault.agent_events`
+    for one of forge's default rules). An event must pass EVERY declaration
+    on its path: the env's, the declaration of the workload, frontend or
+    database it is about, and, for an alert, its rule's. A narrower scope
+    can narrow further but never re-admit what a wider one excluded, so
+    `enabled = False` on an env holds whatever its workloads declare.
+
+    Ineligible events are still recorded (the event explorer and `forge
+    events` show them); they are marked ineligible and no automation is
+    started from them. The release shape records the declarations as
+    `agent_events`; they take effect once the env's control plane converges
+    them (the `observability/agent-events` skill).
+
+    Fields:
+      * `enabled`      — False lets no event of this scope through.
+      * `events`       — the event types this scope lets through, each
+        "<domain>.<event>" or "<domain>.*" ("issue.new", "release.*").
+        Empty = every type.
+      * `min_severity` — alerts below this severity never reach an agent:
+        critical, warning or info. Events that are not alerts are
+        unaffected.
+    """
+    enabled: bool = True
+    events: [str] = []
+    min_severity?: str
+
+    check:
+        all e in events {regex.match(e, _AGENT_EVENT_TYPE_RE)}, \
+            "AgentEvents.events ${[e for e in events if not regex.match(e, _AGENT_EVENT_TYPE_RE)]}: each must be '<domain>.<event>' or '<domain>.*' (\"issue.new\", \"release.*\")"
+        len({e: 1 for e in events}) == len(events), \
+            "AgentEvents.events names an event type twice"
+        not min_severity or min_severity in _ALERT_SEVERITIES, \
+            "AgentEvents.min_severity '${min_severity}' must be one of critical, warning, info"
+        enabled or (len(events) == 0 and not min_severity), \
+            "AgentEvents with enabled = False lets nothing through: drop events and min_severity, or set enabled = True"
 
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
@@ -11760,6 +11844,12 @@ schema Bundle:
     # no default. Going public is a separate, audited act by a person in the
     # control plane, never declared. See StatusPage.
     status_page?: StatusPage
+    # Which platform events about this env (releases, promotions, gates,
+    # verdicts, alerts, issues, tests ...) may reach Reliant automations. It
+    # only NARROWS, never turns an automation on; a workload, frontend,
+    # database or alert rule may narrow further. UNSET = every event is
+    # eligible. See AgentEvents.
+    agent_events?: AgentEvents
     # The env's users (forge.ManagedIdentity): roles, the applications that
     # sign users in, the workloads that read tokens, and where the instance
     # runs. UNSET = no managed identity (bring your own issuer in config.k).
@@ -12049,8 +12139,6 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or control_plane or not delivery_policy.freeze or delivery_policy.freeze.mode != "enforce", \
-            "Bundle.delivery_policy.freeze is \"enforce\", but this env has no control_plane: nothing judges a deploy freeze for an env forge promotes itself yet, so the freeze would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
             "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \

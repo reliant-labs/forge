@@ -264,6 +264,12 @@ var catalog = []scopeEntry{
 	// publishes every one (proposal decision 4).
 	{scope: ScopeStatusWrite, class: ClassStandard, bundles: inDeveloperAndUp},
 	{scope: ScopeStatusPublish, class: ClassStandard, bundles: inAdminOnly, neverOnDaemon: true, notElevatable: true},
+	// The platform event feed: a developer or an admin follows it (their
+	// Reliant automations' connections are minted with it), as they read
+	// the org's tests. Not in ci: a deploying CI gates on obs:read and
+	// vuln:read, and following every event of the org is not its job.
+	// Elevatable and allowed on a daemon like any standard read.
+	{scope: ScopeEventsRead, class: ClassStandard, bundles: inDeveloperAndUp},
 }
 
 // entryOf returns scope's catalog row.

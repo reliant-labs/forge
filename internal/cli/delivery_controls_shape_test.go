@@ -61,3 +61,39 @@ func TestDeliveryControlsRefusedAtRender(t *testing.T) {
 		})
 	}
 }
+
+// DORA's definition and a workload's test lanes, end to end: KCL -> render
+// contract -> shape, sorted, and the defaults left out of the encoding.
+func TestDoraPolicyAndTestLanesReachTheShape(t *testing.T) {
+	e := renderDeliveryPolicy(t, `forge.DeliveryPolicy {dora = forge.DoraPolicy {
+        count_as_failure = ["rollback", "obs_check_regressed", "alert:CheckoutErrors"]
+        failure_window = "48h"
+    }}`)
+	got := shapeDeliveryPolicyOf(e)
+	if got == nil || got.Dora == nil {
+		t.Fatalf("a declared DORA policy was not recorded: %+v", got)
+	}
+	want := release.ShapeDoraPolicy{
+		CountAsFailure: []string{"alert:CheckoutErrors", "obs_check_regressed", "rollback"}, FailureWindow: "48h",
+		RestoreSources: []string{"alert:DeployFailed", "release_ledger"},
+	}
+	if !reflect.DeepEqual(got.DoraResolved(), want) {
+		t.Errorf("dora:\n got %+v\nwant %+v", got.DoraResolved(), want)
+	}
+	if err := (release.Shape{DeliveryPolicy: got}).Validate(); err != nil {
+		t.Errorf("the rendered policy does not validate: %v", err)
+	}
+	// Declared at its defaults, it is today's definition, and not recorded.
+	if p := shapeDeliveryPolicyOf(renderDeliveryPolicy(t, `forge.DeliveryPolicy {dora = forge.DoraPolicy {}}`)); p != nil {
+		t.Errorf("a default DORA policy was recorded: %+v", p)
+	}
+
+	lanes, err := renderKCLWorkloadsForTest(t, `fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}, test_lanes = [forge.TestLane {name = "unit", required = True}, forge.TestLane {name = "e2e"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := shapeWorkloadsOf(lanes)
+	if len(ws) != 1 || !reflect.DeepEqual(ws[0].TestLanes, []release.ShapeTestLane{{Name: "e2e"}, {Name: "unit", Required: true}}) {
+		t.Fatalf("shape workloads = %+v, want api with its lanes sorted", ws)
+	}
+}

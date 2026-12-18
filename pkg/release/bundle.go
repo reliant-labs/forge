@@ -719,6 +719,15 @@ type Shape struct {
 	// exactly as it did; a control plane that predates it refuses the whole
 	// shape, so it is a bundle-document feature ([BundleFeatureReleaseURLs]).
 	HostedFrontends []ShapeHostedFrontend `json:"hosted_frontends,omitempty"`
+	// AgentEvents is which platform events about the env may reach Reliant
+	// automations (forge.AgentEvents on the env, its workloads, frontends,
+	// databases and alert rules). It only narrows: nil, and omitted, when
+	// nothing declares one, and then every event is eligible
+	// ([Shape.AgentEventEligible]). Omitted when undeclared, so every shape
+	// recorded before the field encodes and hashes exactly as it did; a
+	// control plane that predates it refuses the whole shape, so it is a
+	// bundle-document feature ([BundleFeatureAgentEvents]).
+	AgentEvents *ShapeAgentEvents `json:"agent_events,omitempty"`
 	// Protection is the access gate in front of each PROTECTED hosted
 	// workload and frontend (forge.Protection on its forge.OnHosted binding,
 	// or a preview instance's default), sorted by target. A binding with no
@@ -776,6 +785,11 @@ type ShapeWorkload struct {
 	// the field — in which case a cluster workload's applier in a split env
 	// is unknown, never guessed. A [BundleFeatureShapePlacement] part.
 	Unit string `json:"unit,omitempty"`
+	// TestLanes are the test lanes whose runs cover the workload's code
+	// (forge.Workload.test_lanes), sorted by name. Nil when it declares none,
+	// so every shape recorded before the field encodes as it did. A
+	// [BundleFeatureWorkloadTestLanes] part.
+	TestLanes []ShapeTestLane `json:"test_lanes,omitempty"`
 }
 
 // ShapeSecret is one declared secret: a NAME, never a value.
@@ -1427,6 +1441,9 @@ func (s Shape) Validate() error {
 		if w.Unit != "" && strings.TrimSpace(w.Unit) != w.Unit {
 			return fmt.Errorf("%w: shape workload %q unit %q has surrounding space", ErrInvalid, w.Name, w.Unit)
 		}
+		if err := validateTestLanes(w.Name, w.TestLanes); err != nil {
+			return err
+		}
 	}
 	if s.Applier != "" && s.Applier != ApplierForge && s.Applier != ApplierFlux {
 		return fmt.Errorf("%w: shape applier %q (expected %q, %q or none)", ErrInvalid, s.Applier, ApplierForge, ApplierFlux)
@@ -1532,6 +1549,9 @@ func (s Shape) Validate() error {
 		return err
 	}
 	if err := validateHostedFrontends(s.HostedFrontends); err != nil {
+		return err
+	}
+	if err := s.AgentEvents.validate(); err != nil {
 		return err
 	}
 	if err := validateProtection(s.Protection); err != nil {
@@ -1654,6 +1674,9 @@ func (s Shape) validateAlerts() error {
 func (s Shape) Canonical() Shape {
 	out := s
 	out.Workloads = append([]ShapeWorkload(nil), s.Workloads...)
+	for i := range out.Workloads {
+		out.Workloads[i].TestLanes = canonicalTestLanes(out.Workloads[i].TestLanes)
+	}
 	sort.Slice(out.Workloads, func(i, j int) bool { return out.Workloads[i].Name < out.Workloads[j].Name })
 	out.Secrets = make([]ShapeSecret, len(s.Secrets))
 	for i, sec := range s.Secrets {
@@ -1745,6 +1768,7 @@ func (s Shape) Canonical() Shape {
 	out.UptimeChecks = canonicalUptimeChecks(s.UptimeChecks)
 	out.StatusPage = canonicalStatusPage(s.StatusPage)
 	out.HostedFrontends = canonicalHostedFrontends(s.HostedFrontends)
+	out.AgentEvents = canonicalAgentEvents(s.AgentEvents)
 	out.Protection = canonicalProtection(s.Protection)
 	out.ReleaseProbes = canonicalReleaseProbes(s.ReleaseProbes)
 	out.Databases = canonicalShapeDatabases(s.Databases)

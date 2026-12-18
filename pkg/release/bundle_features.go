@@ -265,6 +265,15 @@ const (
 	// reader that does not decode them, and, enforcing, to one that does not
 	// advertise [CapabilityEnforcesApprovals].
 	BundleFeatureApprovalRules = "shape-approval-rules"
+	// BundleFeatureDoraPolicy is ShapeDeliveryPolicy.Dora: what counts as a
+	// failed change in the env's delivery figures (forge.DoraPolicy). It
+	// blocks nothing, so a reader that does not decode it is sent the policy
+	// without it, and counts by the default (a rollback within 24h).
+	BundleFeatureDoraPolicy = "shape-dora-policy"
+	// BundleFeatureWorkloadTestLanes is ShapeWorkload.TestLanes: the test
+	// lanes whose runs cover each workload (forge.Workload.test_lanes). A
+	// reader that does not decode them is sent the workloads without them.
+	BundleFeatureWorkloadTestLanes = "shape-workload-test-lanes"
 	// BundleFeatureAnalyticsPrivacy is ShapeObservabilityPolicy.Analytics: the
 	// product-analytics ceiling ("aggregate" or "off") the env holds every
 	// source to. A control plane that predates it refuses the key. It is
@@ -416,6 +425,18 @@ const (
 	// entries. The name they would fill is still read, so a consumer that
 	// requires it waits for a value exactly as for any unwritten secret.
 	BundleFeatureAccessTokenSecrets = "shape-access-token-secrets"
+
+	// BundleFeatureAgentEvents is Shape.AgentEvents: which platform events
+	// about the env may reach Reliant automations (forge.AgentEvents). A
+	// control plane that predates it strict-decodes the shape and would
+	// refuse it whole, so it is sent the shape without the key. Stripping
+	// it is the safe downgrade: the declaration only narrows, and such a
+	// control plane records no platform event to narrow. Decoding is not
+	// converging ([CapabilityConvergesAgentEvents]); a deploy to a control
+	// plane that does not converge it is warned
+	// ([BundleReader.AgentEventsWarning]). An env that declares none
+	// carries no key, so it needs nothing of the reader.
+	BundleFeatureAgentEvents = "shape-agent-events"
 
 	// BundleFeatureProtection is Shape.Protection: the access gate in front
 	// of each protected hosted workload and frontend (forge.Protection, and
@@ -724,7 +745,7 @@ const CapabilityEnforcesApprovals = "enforces-approvals"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes}
 
 }
 
@@ -998,6 +1019,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if !r.Supports(BundleFeatureReleaseURLs) {
 		s.HostedFrontends = nil
 	}
+	if !r.Supports(BundleFeatureAgentEvents) {
+		s.AgentEvents = nil
+	}
 	if !r.Supports(BundleFeatureProtection) {
 		s.Protection = nil
 	}
@@ -1028,6 +1052,7 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if s.DeliveryPolicy != nil {
 		s.DeliveryPolicy = r.limitDeliveryControls(s.DeliveryPolicy)
 	}
+	s = r.limitDora(s)
 	if !r.Supports(BundleFeatureStorage) {
 		s.Buckets = nil
 		if s.DataAccess != nil && s.DataAccess.Storage != "" {

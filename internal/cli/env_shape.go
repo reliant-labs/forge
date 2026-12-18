@@ -481,6 +481,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		ReleaseHealth:       shapeReleaseHealthOf(entities),
 		UptimeChecks:        shapeUptimeChecksOf(entities),
 		StatusPage:          shapeStatusPageOf(entities),
+		AgentEvents:         shapeAgentEventsOf(entities),
 		Identity:            shapeIdentityOf(entities),
 		Identities:          shapeIdentitiesOf(entities),
 		Databases:           shapeDatabasesOf(entities),
@@ -587,7 +588,7 @@ func shapeWorkloadsOf(e *KCLEntities) []release.ShapeWorkload {
 	out := make([]release.ShapeWorkload, 0, len(e.Workloads)+len(e.Frontends)+len(e.Databases))
 	for i := range e.Workloads {
 		w := &e.Workloads[i]
-		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image}
+		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image, TestLanes: w.TestLanes}
 		if c := w.Runtime.Cluster; c != nil {
 			item.Cluster = c.Cluster
 		}
@@ -1122,6 +1123,16 @@ func shapeStatusPageOf(e *KCLEntities) *release.ShapeStatusPage {
 		return nil
 	}
 	return e.StatusPage
+}
+
+// shapeAgentEventsOf projects the env's forge.AgentEvents declarations,
+// resolved by the render. Nil when nothing declares one, so the shape encodes
+// as it did before the field.
+func shapeAgentEventsOf(e *KCLEntities) *release.ShapeAgentEvents {
+	if e == nil {
+		return nil
+	}
+	return e.AgentEvents
 }
 
 // shapeIdentityOf projects the env's managed identity. The render already

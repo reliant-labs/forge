@@ -239,6 +239,14 @@ _bundle = forge.Bundle {
         _hosted_frontend(_{{.FrontendIdent}}_frontend)
     ]
 {{- end}}
+{{- if eq .EnvName "prod"}}
+    # What counts as a failed change in this env's delivery (DORA) figures:
+    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It
+    # blocks nothing (forge skill load deploy/delivery-policy/dora).
+    delivery_policy = forge.DeliveryPolicy {
+        dora = forge.DoraPolicy {count_as_failure = ["rollback", "obs_check_regressed"]}
+    }
+{{- end}}
     # SECRET VALUES live in the control plane's store; forge never sees one.
     # A `sensitive` config field a hosted workload reads is a managedSecret
     # of the same key: `forge secret set --env {{.EnvName}} <KEY>`.

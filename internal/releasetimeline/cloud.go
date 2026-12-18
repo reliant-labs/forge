@@ -113,6 +113,9 @@ type wireRelease struct {
 		Total       int          `json:"total"`
 		Truncated   bool         `json:"truncated"`
 	} `json:"commits"`
+	// ComponentVersions is DeployRelease.component_versions, absent from a
+	// control plane that predates it.
+	ComponentVersions map[string]string `json:"componentVersions"`
 }
 
 type wireConvergence struct {
@@ -331,6 +334,11 @@ func releaseFromWire(w wireRelease) release.Release {
 			cr.Commits = append(cr.Commits, release.Commit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, Time: c.Time})
 		}
 		r.Commits = cr
+	}
+	// Evidence, never a reason the timeline cannot be read: a set that does
+	// not validate is dropped.
+	if len(w.ComponentVersions) > 0 && release.ValidateComponentVersions(w.ComponentVersions) == nil {
+		r.ComponentVersions = w.ComponentVersions
 	}
 	return r
 }

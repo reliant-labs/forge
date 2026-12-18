@@ -265,6 +265,11 @@ type KCLEntities struct {
 	// check a component names is one of them). Nil when the env declares
 	// none.
 	StatusPage *release.ShapeStatusPage `json:"status_page,omitempty"`
+	// AgentEvents is every forge.AgentEvents the env declares (on the
+	// Bundle, its workloads, frontends, databases and alert rules), keyed by
+	// scope: which platform events may reach Reliant automations. Nil when
+	// nothing declares one (every event is eligible).
+	AgentEvents *release.ShapeAgentEvents `json:"agent_events,omitempty"`
 
 	// Telemetry is every forge.Telemetry the env declares (output.telemetry),
 	// decoded and normalized: what a collector consumes. Nil when none is
@@ -968,6 +973,9 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// TestLanes are the test lanes whose runs cover this workload's code
+	// (Workload.test_lanes), sorted by name. Recorded in the release shape.
+	TestLanes []release.ShapeTestLane
 	// Skew is the frontend releases this service still answers
 	// (Workload.skew in kcl/workload.k); nil when it declares none.
 	// Authoring-only: it never reaches the wire spec.
@@ -2080,6 +2088,7 @@ type kclRenderRaw struct {
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
 	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
+	AgentEvents              *release.ShapeAgentEvents                 `json:"agent_events,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
 	Telemetry                json.RawMessage                           `json:"telemetry,omitempty"`
@@ -2175,10 +2184,11 @@ type kclWorkloadRaw struct {
 	Runtime    json.RawMessage   `json:"runtime"`
 	Spec       json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
-	DeliveryUnit        string            `json:"delivery_unit,omitempty"`
-	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
-	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
-	Requires            []string          `json:"requires,omitempty"`
+	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
+	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
+	ReleaseInputs       map[string]string       `json:"release_inputs,omitempty"`
+	Requires            []string                `json:"requires,omitempty"`
+	TestLanes           []release.ShapeTestLane `json:"test_lanes,omitempty"`
 	// Skew is Workload.skew (kcl/workload.k WorkloadSkew), rendered only
 	// when declared.
 	Skew *WorkloadSkewEntity `json:"skew,omitempty"`
@@ -2579,6 +2589,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		UptimeChecks:             raw.UptimeChecks,
 		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
+		AgentEvents:              raw.AgentEvents,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,
 		RenderedSecrets:          raw.RenderedSecrets,
@@ -2671,7 +2682,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, Skew: w.Skew}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

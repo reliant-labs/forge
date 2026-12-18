@@ -17,10 +17,11 @@
 // type errors, and a field or node whose type did not check is simply not
 // matched by type (resolution falls back to the string-keyed paths).
 //
-// The one exception is a module download that failed in transport (fetchErr):
-// that says nothing about the tree, only about the network, and the graph it
-// leaves is not a degraded version of the project's but a wrong one (see
-// loadGraphPackages).
+// The exceptions say nothing about the tree, only about the machine the load
+// ran on, and the graph they leave is not a degraded version of the
+// project's but a wrong one (see loadGraphPackages): a module download that
+// failed in transport (fetchErr), and a dependency whose export data go list
+// named but that could not be read back (exportErr).
 
 package codegen
 
@@ -49,10 +50,15 @@ type graphUniverse struct {
 	// every attempt: the universe is missing packages because the network
 	// failed, not because the tree is mid-edit. assembleGraph refuses it.
 	fetchErr error
+	// exportErr is a dependency whose export data could not be read on
+	// every attempt: the universe is missing its types because the build
+	// cache lost or garbled a file, not because the tree is mid-edit.
+	// assembleGraph refuses it.
+	exportErr error
 }
 
 // graphLoadAttempts bounds the loads loadGraphPackages makes while a module
-// download keeps failing in transport, and graphLoadBackoff is the wait
+// download keeps failing in transport or export data keeps failing to read, and graphLoadBackoff is the wait
 // before the second (doubling after). Variables so a test can shrink them.
 var (
 	graphLoadAttempts = 3
@@ -77,18 +83,37 @@ var (
 // Each attempt keeps what earlier ones downloaded, so a flaky network
 // converges. The last attempt's transport failure is returned; the caller
 // must not project a graph from it.
-func loadGraphPackages(cfg *packages.Config, patterns ...string) ([]*packages.Package, error, error) {
+//
+// Export data fails the same way. go/packages types every package this load
+// does not name from the export data `go list -export` reports, a file in
+// the build cache it opens afterwards. A file gone by then (a cache trim, or
+// another process's `go clean -cache`, on a machine many builds share) or
+// unreadable leaves that package empty, and internal/app's every use of it
+// untyped: on reliant, four providers lost their type in
+// gen/forge_service_catalog.json and the webhook relay lost the Run its
+// graph_gen.go accessor supervised, so the worker would have stopped
+// relaying. A second generate was a no-op. The next go list rebuilds a
+// missing entry, so the load is retried, and the last attempt's failure is
+// returned for the caller to refuse.
+func loadGraphPackages(cfg *packages.Config, patterns ...string) ([]*packages.Package, graphLoadFailure, error) {
 	wait := graphLoadBackoff
 	for attempt := 1; ; attempt++ {
 		pkgs, err := packages.Load(cfg, patterns...)
-		fetchErr := moduleFetchError(pkgs)
-		if fetchErr == nil || attempt >= graphLoadAttempts {
-			return pkgs, err, fetchErr
+		failed := graphLoadFailure{fetch: moduleFetchError(pkgs), export: exportDataError(pkgs)}
+		if failed.none() || attempt >= graphLoadAttempts {
+			return pkgs, failed, err
 		}
 		time.Sleep(wait)
 		wait *= 2
 	}
 }
+
+// graphLoadFailure is what made a load's universe wrong rather than
+// degraded: a module download that failed in transport, or export data that
+// could not be read.
+type graphLoadFailure struct{ fetch, export error }
+
+func (f graphLoadFailure) none() bool { return f.fetch == nil && f.export == nil }
 
 // transportFailure matches cmd/go's report of a module fetch that failed
 // below HTTP — `<mod>@<v>: Get "<url>": <net error>` (net/http's url.Error) —
@@ -107,6 +132,33 @@ func moduleFetchError(pkgs []*packages.Package) error {
 		for _, e := range p.Errors {
 			if e.Kind == packages.ListError && transportFailure.MatchString(e.Msg) {
 				found = fmt.Errorf("%s", e.Msg)
+				return
+			}
+		}
+	})
+	return found
+}
+
+// exportDataError is the first package in pkgs' import closure that the
+// load typed from export data it could not read; nil when none was. Only a
+// package the load did not name is typed from export data (it has no
+// syntax), and go/packages reports that read failing as an UnknownError at
+// no position on it. A dependency that does not compile is not one: go list
+// reports no export data for it, and go/packages types it from source
+// instead, with its errors (a tree mid-edit, which the graph tolerates).
+func exportDataError(pkgs []*packages.Package) error {
+	named := map[*packages.Package]bool{}
+	for _, p := range pkgs {
+		named[p] = true
+	}
+	var found error
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		if found != nil || named[p] {
+			return
+		}
+		for _, e := range p.Errors {
+			if e.Kind == packages.UnknownError && e.Pos == "-" && len(p.Syntax) == 0 {
+				found = fmt.Errorf("%s: %s", p.PkgPath, e.Msg)
 				return
 			}
 		}
@@ -143,8 +195,8 @@ func loadGraphUniverse(projectDir string, comps []BuildComponent) *graphUniverse
 		Dir: absProject,
 		Env: goexec.Env(),
 	}
-	pkgs, err, fetchErr := loadGraphPackages(cfg, patterns...)
-	u.fetchErr = fetchErr
+	pkgs, failed, err := loadGraphPackages(cfg, patterns...)
+	u.fetchErr, u.exportErr = failed.fetch, failed.export
 	if err != nil || len(pkgs) == 0 {
 		return u
 	}

@@ -171,7 +171,7 @@ Each hosted pod's `resources` (sidecars summed) sit on the shape band: CPU in
 default 250m / 1 GiB; an off-band shape (125m / 128 MiB) is refused at render
 and deploy, naming the fix. Unclaimed deploys run 125m / 128 MiB instead.
 
-A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
+A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`. Who may load a URL: `deploy/protection`.
 
 **Sidecars** run hosted; load `deploy/hosting/sidecars` for their pod contract,
 resource accounting, native job/cron lifecycle and claimable-plan restriction.

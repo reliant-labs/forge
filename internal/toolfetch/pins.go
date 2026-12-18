@@ -17,8 +17,8 @@ var Grype = fromPin(toolpins.Grype())
 // windows/arm64 build: there forge falls back to `go install`.
 var Cosign = fromPin(toolpins.Cosign())
 
-// KCL is the KCL CLI forge pins (toolpins.KCL), the release of the KCL
-// runtime forge embeds. forge renders through that runtime, and runs the CLI
+// KCL is the KCL CLI forge pins (toolpins.KCL). forge renders through the
+// KCL runtime it links (LibKCL, toolpins.KCLRuntimeVersion), and runs the CLI
 // only to resolve a kcl.mod's git, OCI or registry dependencies
 // (internal/kclmod), fetching it on that first use. `forge tools install kcl`
 // installs it for whatever else shells out to `kcl` (a CI step, a script),
@@ -50,24 +50,24 @@ var KCL = fromPin(toolpins.KCL())
 // TestPinnedBinaryChecksumsMatchTheirArchives (FORGE_TEST_TOOLFETCH_LIVE=1)
 // re-derives both from the release.
 var LibKCL = Tool{
-	Name: "libkcl", Version: toolpins.KCLVersion, Repo: "kcl-lang/kcl",
+	Name: "libkcl", Version: toolpins.KCLRuntimeVersion, Repo: "kcl-lang/kcl",
 	AssetPattern: "kcl-lib-{version}-{goos}-{goarch}.{format}",
 	Files:        map[string]string{"linux": "libkcl.so", "darwin": "libkcl.dylib", "windows": "kcl.dll"},
 	Checksums: map[string]string{
-		"kcl-lib-v0.13.3-darwin-amd64.tar.gz": "209c01a9eb09e5d1b1600020c4238909894ccec3c6eb6deb59d24fc7445a437a",
-		"kcl-lib-v0.13.3-darwin-arm64.tar.gz": "e9dd4a83cc9f38055dccacd94703f853de92eb436b945d3fb4a48fcd556e8121",
-		"kcl-lib-v0.13.3-linux-amd64.tar.gz":  "9fbcd5340d7f9cbe8142467f93fee01af9c0a76a9a1270c471da7e3ed2adbccf",
-		"kcl-lib-v0.13.3-linux-arm64.tar.gz":  "66f4b82c77f52eb1ef617f9eb970cd8331615c09eee22129d77e903666e32bc7",
-		"kcl-lib-v0.13.3-windows-amd64.zip":   "89a953d6c09382c844cbe08275ea4cb4944e577984fd17318d4808e7c214c407",
-		"kcl-lib-v0.13.3-windows-arm64.zip":   "96a577ea97880c2b583df2eee97f86ffc0373b831860c20bcd30af9546aeff53",
+		"kcl-lib-v0.13.4-darwin-amd64.tar.gz": "c0213d48f6763c94dca72926dbe8e7ac1fb2f2fbdc9f946c3a6451f2c3d50c73",
+		"kcl-lib-v0.13.4-darwin-arm64.tar.gz": "e79a41626598326d4b53663e036973fdad45f5d96ea5babed67bb34fb3dd2b02",
+		"kcl-lib-v0.13.4-linux-amd64.tar.gz":  "01329149b058c0b9b154f1df743f899f856867a77386b173e089b85c72f51305",
+		"kcl-lib-v0.13.4-linux-arm64.tar.gz":  "5a59af06ea3988f8f38df3e855ea49226df5f030c4978546bfb1fcbf3a86c521",
+		"kcl-lib-v0.13.4-windows-amd64.zip":   "371f678f852113f68e341eab97f2411502e484b7e6e0327a6803a0b4a2ad31a8",
+		"kcl-lib-v0.13.4-windows-arm64.zip":   "808f73a7aca47b749068a08be5bd35eb7ba2d674e7694f610a80cd97f1bf24b3",
 	},
 	BinaryChecksums: map[string]string{
-		"kcl-lib-v0.13.3-darwin-amd64.tar.gz": "e15acfbea18e8c433d0dc2d2d9c50283cbe2e2df2f987a31dcf2f55d097ae359",
-		"kcl-lib-v0.13.3-darwin-arm64.tar.gz": "e119e16ae102a994528cea940162b5c0c2b5394c360928f693fd1251fa9c814d",
-		"kcl-lib-v0.13.3-linux-amd64.tar.gz":  "8da07c86320de50e46007ca3d829e1cba8bc4bba0ec8fe2bd26bd29a1d0a1eb8",
-		"kcl-lib-v0.13.3-linux-arm64.tar.gz":  "2848752043d6ec4d71c8d62d716c54cf42bef3afbf52f5cd52dad075ec1cd755",
-		"kcl-lib-v0.13.3-windows-amd64.zip":   "a1a327b6483e2fbadb75433ca6609ed541cfee3dcf1f580d5c6624d1810a5322",
-		"kcl-lib-v0.13.3-windows-arm64.zip":   "0c6bbf003668503792e6eec32f7902ae845ea377294d14156fb70a8399934dc0",
+		"kcl-lib-v0.13.4-darwin-amd64.tar.gz": "6fcc33d6664bff97573555ee811707dc0ca3cbffc25a1c57fb80d3ae14c5a3dd",
+		"kcl-lib-v0.13.4-darwin-arm64.tar.gz": "603a0d2752ed6f47e69872442f902fd1b719592dee8a173f4878a0a6ad120d7a",
+		"kcl-lib-v0.13.4-linux-amd64.tar.gz":  "067245f2b6c10f163401dee60f8bd484aeb13e18ac450a8a87a0e0c340ce19a2",
+		"kcl-lib-v0.13.4-linux-arm64.tar.gz":  "adb6b44465b3e6d6ac3a05296efec6bbbb0aec890be9f9b08797c8f4233400e9",
+		"kcl-lib-v0.13.4-windows-amd64.zip":   "9cb4c1d80009e8397536f4f04bf282ee2e19237ad3af76029b8e5d12e61e3bd7",
+		"kcl-lib-v0.13.4-windows-arm64.zip":   "3ce8af561e74a501dbdd5fdf1e9fc5915508b688b24b7d20e3bca07c8c8938b2",
 	},
 }
 

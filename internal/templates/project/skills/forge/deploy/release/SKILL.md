@@ -1,6 +1,11 @@
 ---
 name: deploy/release
 description: What `forge env deploy <env>` does end to end — the two forms (ship this checkout vs deploy a named release), the confirm gate and exit 5, what the plan diffs against, scoped deploys, where releases are recorded (control plane vs machine ledger, FORGE_LEDGER=machine), the live preflight, pre-rollout migrations, and verify + recover by rolling forward (no rollback).
+keywords:
+  - rollback
+  - roll back a deploy
+  - revert a deploy
+  - deploy an older release
 ---
 
 # Deploying a release

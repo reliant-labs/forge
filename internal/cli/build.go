@@ -2158,6 +2158,15 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	if err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: record the release in %s: %w", version, ledger.Releases.Location(), err)
 	}
+	stored, err := ledger.Releases.Get(ctx, version)
+	if err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: read recorded release: %w", version, err)
+	}
+	if stored == nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: release not found after cut", version)
+	}
+	// Output must describe the accepted versions, not a retry's request.
+	rel.ComponentVersions = stored.ComponentVersions
 	// Only accepted releases may contribute mappings: a rejected rebuild
 	// must not replace the SBOMs of the version already in the ledger.
 	writeReleaseSBOMIndex(projectDir, rel, os.Stderr)

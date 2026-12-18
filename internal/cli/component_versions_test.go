@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/pflag"
 
+	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/internal/releasetimeline"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -176,6 +178,178 @@ func TestReleasesListShowsTheComponentVersions(t *testing.T) {
 	for _, s := range []obsout.Schema{releasesAtSchema, releasesShowSchema} {
 		if _, err := s.ParseFields(map[string]string{schemaReleasesAt: "live.component_versions", schemaReleasesShow: "entry.component_versions"}[s.Name]); err != nil {
 			t.Errorf("%s: %v", s.Name, err)
+		}
+	}
+}
+
+func TestComponentVersionsRecordAcceptedOutput(t *testing.T) {
+	ctx := context.Background()
+	l, err := machineLedger(useTestLedger(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := recordLedger{ledger: l}
+	in := recordInput{project: "p", env: "prod", version: "v1", commit: recordCommitA}
+	// An empty release can be backfilled, but never overwritten afterwards.
+	for _, requested := range []string{"", "v1.60.0", "v1.61.0", ""} {
+		in.components = nil
+		if requested != "" {
+			in.components = map[string]string{"reliant": requested}
+		}
+		res, err := recordReleaseInto(ctx, target, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := l.Releases.Get(ctx, in.version)
+		if err != nil || stored == nil {
+			t.Fatalf("read: %v, %v", stored, err)
+		}
+		want := "v1.60.0"
+		if requested == "" && res.ReleaseCreated {
+			want = ""
+		}
+		assertComponentVersionOutput(t, res, stored.ComponentVersions, want)
+	}
+}
+
+func assertComponentVersionOutput(t *testing.T, res releaseRecordResult, stored map[string]string, want string) {
+	t.Helper()
+	if stored["reliant"] != want || res.ComponentVersions["reliant"] != want {
+		t.Fatalf("stored=%v result=%v want=%q", stored, res.ComponentVersions, want)
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded releaseRecordResult
+	if err := json.Unmarshal(raw, &decoded); err != nil || decoded.ComponentVersions["reliant"] != want {
+		t.Fatalf("JSON=%s err=%v", raw, err)
+	}
+	var text bytes.Buffer
+	printReleaseRecord(&text, res)
+	if want == "" {
+		if strings.Contains(string(raw), "component_versions") || strings.Contains(text.String(), "ships") {
+			t.Fatalf("unaccepted version claimed: %s / %s", raw, text.String())
+		}
+	} else if !strings.Contains(text.String(), "ships    reliant "+want) || strings.Contains(text.String(), "v1.61.0") {
+		t.Fatalf("text=%s", text.String())
+	}
+}
+
+// Simulate both a server preserving the original versions and an older one
+// omitting the new field on every read.
+type componentReadCaller struct {
+	*fakeRecordCP
+	omit bool
+}
+
+func (f componentReadCaller) Call(ctx context.Context, proc string, in, out any) error {
+	if f.omit && strings.HasSuffix(proc, "/GetRelease") {
+		var doc map[string]any
+		if err := f.fakeRecordCP.Call(ctx, proc, in, &doc); err != nil {
+			return err
+		}
+		delete(doc["release"].(map[string]any), "componentVersions")
+		raw, _ := json.Marshal(doc)
+		return json.Unmarshal(raw, out)
+	}
+	return f.fakeRecordCP.Call(ctx, proc, in, out)
+}
+
+func TestComponentVersionsRecordHostedOutput(t *testing.T) {
+	for _, omit := range []bool{false, true} {
+		t.Run(map[bool]string{false: "current", true: "older"}[omit], func(t *testing.T) {
+			cp := newFakeRecordCP()
+			target := recordLedger{ledger: recordHostedLedger(componentReadCaller{cp, omit}, "https://example.com", t.TempDir(), "p", deploytarget.HostedEnvSelfManaged)}
+			in := recordInput{project: "p", env: "prod", version: "v1", commit: recordCommitA}
+			for _, requested := range []string{"v1.60.0", "v1.61.0", ""} {
+				in.components = nil
+				if requested != "" {
+					in.components = map[string]string{"reliant": requested}
+				}
+				res, err := recordReleaseInto(context.Background(), target, in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stored, err := target.ledger.Releases.Get(context.Background(), in.version)
+				if err != nil || stored == nil {
+					t.Fatalf("read: %v, %v", stored, err)
+				}
+				want := "v1.60.0"
+				if omit {
+					want = ""
+				}
+				assertComponentVersionOutput(t, res, stored.ComponentVersions, want)
+			}
+		})
+	}
+}
+
+type componentReadFailure struct {
+	releaseLedger
+	err error
+}
+
+func (f componentReadFailure) Get(context.Context, string) (*release.Release, error) {
+	return nil, f.err
+}
+
+func TestComponentVersionsRecordReadFailure(t *testing.T) {
+	for _, readErr := range []error{nil, errors.New("read unavailable")} {
+		l, err := machineLedger(useTestLedger(t, t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Releases = componentReadFailure{l.Releases, readErr}
+		_, err = recordReleaseInto(context.Background(), recordLedger{ledger: l}, recordInput{
+			project: "p", env: "prod", version: "v1", commit: recordCommitA,
+			components: map[string]string{"reliant": "v1.60.0"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "read recorded release") {
+			t.Fatalf("missing/error read must fail explicitly: %v", err)
+		}
+	}
+}
+
+func TestComponentVersionsBuildCutOutput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("build cut captures provenance and evidence; runs in task test")
+	}
+	dir := useTestLedger(t, t.TempDir())
+	t.Chdir(dir)
+	if err := WriteBuildState(dir, "staging", BuildState{
+		Image: "demo", Tag: "v1", Pushed: true, PushedAt: nowRFC3339(), Digest: sha("a"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, requested := range []string{"", "v1.60.0", "v1.61.0", ""} {
+		opts := buildOptions{run: runOptions{None: true}, noSBOM: true, noVulnDBPull: true}
+		if requested != "" {
+			opts.componentVersions = componentVersionsFlag{"reliant": requested}
+		}
+		cut, err := cutReleaseFromBuildState(context.Background(), dir, "staging", "v1", "", nil, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "v1.60.0"
+		if cut.Created {
+			want = ""
+		}
+		l, err := machineLedger(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := l.Releases.Get(context.Background(), "v1")
+		if err != nil || stored == nil {
+			t.Fatalf("read: %v, %v", stored, err)
+		}
+		if cut.Release.ComponentVersions["reliant"] != want || stored.ComponentVersions["reliant"] != want {
+			t.Fatalf("cut=%v stored=%v want=%q", cut.Release.ComponentVersions, stored.ComponentVersions, want)
+		}
+		var out bytes.Buffer
+		printReleaseCut(&out, cut)
+		if strings.Contains(out.String(), "v1.61.0") || (want != "" && !strings.Contains(out.String(), "reliant "+want)) {
+			t.Fatalf("build output=%s", out.String())
 		}
 	}
 }

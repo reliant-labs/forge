@@ -1,6 +1,12 @@
 ---
 name: frontend
 description: The browser half of authentication — native sign-in (the browser POSTs credentials to the app's own API and gets an HttpOnly session cookie; the server runs the whole OIDC flow), the scaffolded sign-in screen and route guard, why there is no token in JavaScript, and what React Native does instead.
+keywords:
+  - passkeys
+  - magic link
+  - social login
+  - password reset
+  - sign-in page
 ---
 
 # Frontend auth wiring (native sign-in)

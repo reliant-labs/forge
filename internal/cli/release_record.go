@@ -653,6 +653,17 @@ func recordReleaseInto(ctx context.Context, target recordLedger, in recordInput)
 		return releaseRecordResult{}, fmt.Errorf("record release %s: %w", version, err)
 	}
 
+	stored, err := target.ledger.Releases.Get(ctx, version)
+	if err != nil {
+		return releaseRecordResult{}, fmt.Errorf("read recorded release %s: %w", version, err)
+	}
+	if stored == nil {
+		return releaseRecordResult{}, fmt.Errorf("read recorded release %s: release not found after cut", version)
+	}
+	// A retry may preserve earlier versions, and older servers may ignore
+	// the field entirely. Only claim what the ledger accepted.
+	rel.ComponentVersions = stored.ComponentVersions
+
 	before, bound, err := target.ledger.Bindings.Current(ctx, env)
 	if err != nil {
 		return releaseRecordResult{}, fmt.Errorf("read env %s's current release: %w", env, err)

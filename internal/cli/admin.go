@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 )
 
 const adminExitCodes = `
@@ -58,7 +60,7 @@ a CI identity's credential (exit 9).` + adminExitCodes,
 	cmd.AddCommand(newAdminListCmd(), newAdminCallCmd(), newAdminRunsCmd(),
 		newAdminDecideCmd("approve", "ADMIN_ACTION_DECISION_KIND_APPROVE"),
 		newAdminDecideCmd("decline", "ADMIN_ACTION_DECISION_KIND_DECLINE"))
-	return cmd
+	return cmdutil.StrictGroup(cmd)
 }
 
 // writeAdminJSON writes doc, or err's error document when there is no doc.

@@ -359,9 +359,9 @@ func dispatchClaimableDeploy(ctx context.Context, envName string, f deployCmdFla
 			return err
 		}
 		stage = ""
-		project := hostedProjectName()
-		if project == "" {
-			return fmt.Errorf("--claimable needs the project's name: set `name` in forge.yaml, then: %s env deploy %s --claimable", Name(), envName)
+		project, err := claimableProjectName(envName)
+		if err != nil {
+			return err
 		}
 		// Before any proof of work, any account and any build: can the
 		// platform take this env anonymously at all right now?
@@ -811,6 +811,20 @@ func claimableIneligibility(e *KCLEntities, caps deploy.ClaimableLimits) []strin
 // structural caps (claimableIneligibility), then, if those pass, the hosted
 // plan the deploy itself will run under the claimable plan (restricted
 // profile, resources, references), so a refusal there also costs no build.
+// claimableProjectName is the project an anonymous deploy is claimed under
+// (forge.yaml `name`). A forge.yaml that names the project but does not load
+// (an adopted Go app without module_path) reads as no name at all: the error
+// says what is wrong with it, not "set name".
+func claimableProjectName(envName string) (string, error) {
+	if project := hostedProjectName(); project != "" {
+		return project, nil
+	}
+	if _, err := loadProjectConfig(); err != nil {
+		return "", fmt.Errorf("--claimable needs the project's name from forge.yaml, which does not load: %w", err)
+	}
+	return "", fmt.Errorf("--claimable needs the project's name: set `name` in forge.yaml, then: %s env deploy %s --claimable", Name(), envName)
+}
+
 func claimableAdmission(env string, e *KCLEntities, caps deploy.ClaimableLimits) []string {
 	if reasons := claimableIneligibility(e, caps); len(reasons) > 0 {
 		return reasons

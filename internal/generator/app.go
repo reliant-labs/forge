@@ -28,6 +28,11 @@ import (
 // AppSpec is what an adopted app's forge files declare.
 type AppSpec struct {
 	ProjectName string
+	// ModulePath is the module the app's root go.mod declares, "" when it
+	// has none. forge.yaml must name it while the repo has a go.mod
+	// (ProjectConfig.HasGoModule): without it no forge command loads the
+	// config, and an adopted Go app could not deploy at all.
+	ModulePath string
 	// Workloads are what workloads.k declares and staging/prod host: the
 	// app's own images (Build set) and third-party images forge copies into
 	// the org's registry (Build nil).
@@ -155,7 +160,7 @@ const AppGitignore = siteGitignore
 // deploy/kcl/kcl.mod, deploy/kcl/workloads.k and the dev / staging / prod
 // envs, in that order. It writes nothing (`--dry-run` prints them).
 func RenderAppScaffold(spec AppSpec, harness Harness) ([]AppFile, error) {
-	cfg := config.ProjectConfig{Name: spec.ProjectName, ForgeVersion: buildinfo.Version()}
+	cfg := config.ProjectConfig{Name: spec.ProjectName, ModulePath: spec.ModulePath, ForgeVersion: buildinfo.Version()}
 	if harness != "" {
 		cfg.Harness = string(harness.Normalized())
 	}
@@ -163,10 +168,16 @@ func RenderAppScaffold(spec AppSpec, harness Harness) ([]AppFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshal project config: %w", err)
 	}
+	modLines := "# declares what it runs (workloads.k) and where (<env>/main.k). There is\n" +
+		"# no Go module, so there is no module_path. `forge skill load adopt/deploy`.\n\n"
+	if spec.ModulePath != "" {
+		modLines = "# declares what it runs (workloads.k) and where (<env>/main.k).\n" +
+			"# module_path is the root go.mod's module: forge.yaml names it while the\n" +
+			"# repo has a go.mod. `forge skill load adopt/deploy`.\n\n"
+	}
 	header := "# Forge project manifest — see https://github.com/reliant-labs/forge.\n" +
 		"# An adopted app: it builds from its own Dockerfile, and deploy/kcl/\n" +
-		"# declares what it runs (workloads.k) and where (<env>/main.k). There is\n" +
-		"# no Go module, so there is no module_path. `forge skill load adopt/deploy`.\n\n"
+		modLines
 	kclMod, err := templates.DeployTemplates().Render("kcl/kcl.mod.tmpl", struct{ ProjectName string }{spec.ProjectName})
 	if err != nil {
 		return nil, fmt.Errorf("render kcl.mod template: %w", err)

@@ -343,12 +343,16 @@ func fillRunbookURLs(alerts []release.ShapeAlert, console cloud.Console, env str
 	}
 }
 
-// uptimeCheckNames are the names of the env's uptime checks, in the order
-// the render resolved them.
+// uptimeCheckNames are the names of the env's uptime checks that arm the
+// uptime alert defaults, in the order the render resolved them: a check
+// declared with default_alerts = False is probed and recorded but never read
+// by an alert.
 func uptimeCheckNames(e *KCLEntities) []string {
 	var out []string
 	for _, c := range e.UptimeChecks {
-		out = append(out, c.Name)
+		if c.AlertsArmed() {
+			out = append(out, c.Name)
+		}
 	}
 	return out
 }

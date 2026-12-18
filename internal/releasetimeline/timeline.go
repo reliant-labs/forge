@@ -165,10 +165,15 @@ type Entry struct {
 	// Recorded marks a promotion of a record-only release: an outside
 	// pipeline deployed it and `forge release record` wrote it down, so
 	// forge applied nothing. Readers label it "recorded by CI".
-	Recorded bool         `json:"recorded,omitempty"`
-	Range    *CommitRange `json:"commit_range,omitempty"`
-	Rollout  *Rollout     `json:"rollout,omitempty"`
-	Gates    []GateResult `json:"gates,omitempty"`
+	Recorded bool `json:"recorded,omitempty"`
+	// ComponentVersions are the versions of the separately versioned
+	// products the release ships (release.Release.ComponentVersions), name
+	// → version: {"reliant": "v1.60.0"} on a control plane's
+	// v1.59.1-rc.1. Evidence about the release, absent when it records none.
+	ComponentVersions map[string]string `json:"component_versions,omitempty"`
+	Range             *CommitRange      `json:"commit_range,omitempty"`
+	Rollout           *Rollout          `json:"rollout,omitempty"`
+	Gates             []GateResult      `json:"gates,omitempty"`
 	// GateVerdict is the worst gate result: failed, error, passed or
 	// skipped; empty when no gate was recorded.
 	GateVerdict string  `json:"gate_verdict,omitempty"`
@@ -216,6 +221,8 @@ func Assemble(d Data, since time.Time, limit int) Timeline {
 			Targets:     p.Targets,
 			Superseded:  p.SupersededInFlight,
 			Recorded:    p.RecordOnly,
+
+			ComponentVersions: byVersion[p.Release].ComponentVersions,
 		}
 		if ev, ok := activity[i]; ok {
 			e.Actor = firstNonEmpty(ev.ActorName, e.Actor)
@@ -259,6 +266,7 @@ func Assemble(d Data, since time.Time, limit int) Timeline {
 			if ok {
 				p := promos[at]
 				f.Version, f.Actor, f.Via = p.Version, p.Actor, p.Via
+				f.ComponentVersions = p.ComponentVersions
 				if start.IsZero() {
 					start = p.At
 				}

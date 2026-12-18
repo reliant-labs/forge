@@ -177,6 +177,22 @@ type wireRelease struct {
 	// field never sends it, which reads as a release forge built — true of
 	// every release such a server could hold.
 	RecordOnly bool `json:"recordOnly,omitempty"`
+	// ComponentVersions is DeployRelease.component_versions: the versions
+	// of the separately versioned products the release ships
+	// (release.Release.ComponentVersions), sent beside the release at the
+	// cut. A control plane that predates the field drops it on write and
+	// never returns it, which reads as "none recorded".
+	ComponentVersions map[string]string `json:"componentVersions,omitempty"`
+}
+
+// componentVersionsFromWire is the component versions a control plane
+// returned, or nil when it returned none or a set that does not validate —
+// evidence about the release, never a reason its ledger cannot be read.
+func componentVersionsFromWire(m map[string]string) map[string]string {
+	if len(m) == 0 || release.ValidateComponentVersions(m) != nil {
+		return nil
+	}
+	return m
 }
 
 // migrationsFromWire is the manifest a control plane returned, or nil when it
@@ -728,6 +744,10 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 		if err == nil && r.Migrations == nil {
 			r.Migrations = migrationsFromWire(w.Migrations)
 		}
+		// The component versions ride beside the document the same way.
+		if err == nil && len(r.ComponentVersions) == 0 {
+			r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
+		}
 		return r, err
 	}
 	r := release.Release{
@@ -756,6 +776,7 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 		r.Commits = commits
 	}
 	r.Migrations = migrationsFromWire(w.Migrations)
+	r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
 	for _, row := range w.Artifacts {
 		a, seen := r.Artifacts[row.Name]
 		if !seen {
@@ -1253,10 +1274,21 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 		// refuse the whole cut. It is informational (the hash is the
 		// identity), so a snapshot release records files without it.
 		doc.Artifacts = artifactsWithoutSize(r.Artifacts)
+		// The component versions too: evidence a server pinned to an
+		// older forge's Release would refuse inside the document.
+		doc.ComponentVersions = nil
 		req = map[string]any{"version": r.Version, "project": r.Project, "snapshotRelease": doc}
 	}
 	if r.Migrations != nil {
 		req["migrations"] = r.Migrations
+	}
+	// The versions of the separately versioned products the release ships
+	// (CutReleaseRequest.component_versions), beside the snapshot document
+	// for the reason the manifest is, and on every cut. Evidence, not
+	// identity: the control plane records them when the release has none
+	// and never replaces them. One that predates the field ignores it.
+	if len(r.ComponentVersions) > 0 {
+		req["componentVersions"] = r.ComponentVersions
 	}
 	// Where the release came from (code_source.go), beside the snapshot
 	// document as the manifest is, and for the same reason: a control plane

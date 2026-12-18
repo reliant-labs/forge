@@ -87,6 +87,14 @@ is deployed: the release names its bytes, and a cut whose declared output
 matched no file is refused. `forge env releases show <env> <v>` lists a
 release's files; publishing them is your build's or CI's job.
 
+A release that ships a separately versioned product records that product's
+version as evidence: `forge env build <env> --release v1.59.1-rc.1
+--component-version reliant=v1.60.0` (repeatable; also on `forge release
+record`). `forge env releases list|at|show` show the pair, `v1.59.1-rc.1
+(reliant v1.60.0)`, and `--json` carries `component_versions`. It is not the
+release's identity: a re-cut differing only in it is a retry, and a recorded
+value is never replaced.
+
 ### Models
 
 A model is a release artifact too, by digest. Push its directory as a

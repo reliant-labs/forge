@@ -47,7 +47,7 @@ client_apps = [
 
 A frontend scaffolded as `--kind mobile` writes this declaration itself, in every env
 (`_<frontend>_app`, `app_id` = `com.<project>.<frontend>`, the id its `app.json` carries,
-`sign_in = True`). An Expo app scaffolded before v1.37.0 has none: add it by hand, with the
+`sign_in = True`). An Expo app scaffolded before v1.40.0 has none: add it by hand, with the
 `app_id` equal to the `scheme` in `app.json`, or the handoff answers 404.
 
 A `ClientApp` without `sign_in = True` is telemetry-only (and a deep-link target, with

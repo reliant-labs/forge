@@ -1,0 +1,12 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c6e1d47346ba-1856019/lanes/forge-gate.VdT8y5/cli-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestConfigCheckVerifiesAFreshProjectsMigrationJob (cli-1.json)
+=== RUN   TestConfigCheckVerifiesAFreshProjectsMigrationJob
+    config_check_test.go:389: go build the scaffolded migrator: exit status 1
+        go: module /home/workspace/.cache/main-gate/forge/src listed in go.work file requires go >= 1.27.3, but go.work lists go 1.27.0; to download and use go 1.27.3:
+        	go work use
+--- FAIL: TestConfigCheckVerifiesAFreshProjectsMigrationJob (0.02s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-1.json)
+FAIL
+coverage: 58.1% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-1041463364
+FAIL	github.com/reliant-labs/forge/internal/cli	1597.756s

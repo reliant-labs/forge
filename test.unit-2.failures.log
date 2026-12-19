@@ -1,0 +1,13 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c6e1d47346ba-1856019/lanes/forge-gate.VdT8y5/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/codegen TestGenerateGraph_DisownedComposeConstructorReach/unreachable (unit-2.json)
+=== RUN   TestGenerateGraph_DisownedComposeConstructorReach/unreachable
+    composition_graph_disowned_test.go:128: the composition graph cannot be typed, because go could not load internal/app and the component packages (go list ./internal/app ./internal/operators/fleet ./internal/operators/shared failed: go: updates to go.mod needed; to update it:
+        	go mod tidy). Without types forge cannot tell what each node is, which lifecycle methods it has or what each root reaches, and the graph it would write is wrong, not degraded — a server root that reaches no listener and no database — so nothing in internal/app was written. Fix: run `go mod tidy` in the project (forge's own go commands never rewrite go.mod or go.sum, even under GOFLAGS=-mod=mod), then `forge generate` again
+--- FAIL: TestGenerateGraph_DisownedComposeConstructorReach/unreachable (1.18s)
+=== FAIL go github.com/reliant-labs/forge/internal/codegen TestGenerateGraph_DisownedComposeConstructorReach (unit-2.json)
+=== RUN   TestGenerateGraph_DisownedComposeConstructorReach
+--- FAIL: TestGenerateGraph_DisownedComposeConstructorReach (3.69s)
+=== FAIL go github.com/reliant-labs/forge/internal/codegen (unit-2.json)
+FAIL
+coverage: 85.1% of statements
+FAIL	github.com/reliant-labs/forge/internal/codegen	320.049s

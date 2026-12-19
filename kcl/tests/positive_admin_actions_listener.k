@@ -1,13 +1,17 @@
 """
 Positive test — what an env that enables admin actions renders onto its
-workloads. Each forge-built service on a cluster or hosted runtime gets the
-internal admin listener's port (forge-admin, 9444, h2c, never exposed) and its
+workloads. Each forge-built service on a cluster or hosted runtime whose
+process serves an admin action (forge binds `forge_admin_serves` from the
+project's manifest and service catalog: here the module binary acme's
+`server` process) gets the internal admin listener's port (forge-admin, 9444, h2c, never exposed) and its
 env (FORGE_ADMIN_ADDR, the operator keys, issuer and audience: files from the
 admin_jwks Secret on a cluster, managed secrets on hosted, all optional), and
 each cluster namespace running one gets one admin_jwks control-plane Secret. A
-worker, a third-party image and every workload of an env that does not enable
-admin actions get none of it.
+worker, a third-party image, a service running another process of the binary
+(`web`) or another binary (`tools`), and every workload of an env that does
+not enable admin actions get none of it.
 """
+# kcl-args: forge_admin_serves="{\"binary\":\"acme\",\"commands\":[[\"server\"]]}"
 
 import forge
 import forge.workloads as fw
@@ -19,6 +23,8 @@ _workloads = lambda rt: any -> [any] {
         fw.Workload {name = "api", image = "ghcr.io/acme/api", build = _build, args = ["server"], ports = [fw.Port {name = "http", port = 8080, expose = True}], runtime = rt}
         fw.Workload {name = "jobs", kind = "worker", image = "ghcr.io/acme/api", build = _build, args = ["jobs"], runtime = rt}
         fw.Workload {name = "cache", image = "ghcr.io/acme/redis:7", ports = [fw.Port {name = "redis", port = 6379}], runtime = rt}
+        fw.Workload {name = "web", image = "ghcr.io/acme/api", build = _build, args = ["web"], ports = [fw.Port {name = "http", port = 8081}], runtime = rt}
+        fw.Workload {name = "tools", image = "ghcr.io/acme/api", build = _build, command = ["/app/acmectl"], args = ["server"], ports = [fw.Port {name = "http", port = 8082}], runtime = rt}
     ]
 }
 
@@ -71,6 +77,8 @@ assert_cluster_reads_files = _api["FORGE_ADMIN_JWKS_FILE"].value == "/var/run/se
 assert_cluster_volume_optional = len(_vol) == 1 and _vol[0].mountPath == "/var/run/secrets/forge/admin" and _vol[0].source.secret.name == "forge-admin-jwks" and _vol[0].source.secret.optional == True and [i.key for i in _vol[0].source.secret.items] == ["audience", "issuer", "jwks.json"]
 assert_one_admin_jwks_secret = len(_admin_cps(output)) == 1 and _admin_cps(output)[0].name == "forge-admin-jwks" and _admin_cps(output)[0].namespace == "acme-dev" and _admin_cps(output)[0].keys == ["audience", "issuer", "jwks.json"]
 assert_worker_has_none = len(_admin_port(output, "jobs")) == 0 and "FORGE_ADMIN_ADDR" not in _env(output, "jobs")
+assert_other_process_has_none = len(_admin_port(output, "web")) == 0 and "FORGE_ADMIN_ADDR" not in _env(output, "web") and len([v for v in (_spec(output, "web").volumes or []) if v.name == "forge-admin"]) == 0
+assert_other_binary_has_none = len(_admin_port(output, "tools")) == 0 and "FORGE_ADMIN_ADDR" not in _env(output, "tools")
 assert_third_party_has_none = len(_admin_port(output, "cache")) == 0 and "FORGE_ADMIN_ADDR" not in _env(output, "cache")
 
 _h = _env(_hosted, "api")

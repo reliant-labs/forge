@@ -1,6 +1,6 @@
 ---
 name: deploy/admin-actions
-description: "`admin_actions = forge.AdminActions {…}` on an env's Bundle — whether operators may run the app's admin rpcs against that env (off by default), who holds each app role there (members by email, org roles), the approvals rule, impersonation, the per-operator rate and bulk caps, the operator-key generation, per-action overrides, what an enabled env renders onto its workloads (the never-routed forge-admin port, FORGE_ADMIN_* env, the keys Secret, the NetworkPolicy rule), and what forge refuses. Not runnable yet: no control plane advertises `serves-admin-actions` or `delivers-admin-keys` yet, so `forge env deploy` refuses an enabled declaration. Use before turning on admin actions in an env, or to review who may operate it."
+description: "`admin_actions = forge.AdminActions {…}` on an env's Bundle — whether operators may run the app's admin rpcs against that env (off by default), who holds each app role there (members by email, org roles), the approvals rule, impersonation, the per-operator rate and bulk caps, the operator-key generation, per-action overrides, what the release shape records for each action (its whole generated manifest entry and the one workload serving it), what an enabled env renders onto the workloads whose process serves an action (the never-routed forge-admin port, FORGE_ADMIN_* env, the keys Secret, the NetworkPolicy rule), and what forge refuses. Not runnable yet: no control plane advertises `serves-admin-actions` or `delivers-admin-keys` yet, so `forge env deploy` refuses an enabled declaration. Use before turning on admin actions in an env, or to review who may operate it."
 ---
 
 # Admin actions
@@ -21,11 +21,12 @@ What works today:
 
 - the declaration below renders, is checked, and is recorded in the env's
   release shape (`shape.admin_actions`, the bundle feature
-  `shape-admin-actions`);
+  `shape-admin-actions`), with every action the project declares — its
+  generated manifest entry and the workload that serves it (below);
 - an enabled env renders the admin listener's port, env and keys onto each
-  forge-built service (below), and the app's generated admin listener serves
-  the rpcs declaring `admin` to verified operator tokens
-  (`forge skill load api-admin`);
+  forge-built service whose process serves an action (below), and the app's
+  generated admin listener serves the rpcs declaring `admin` to verified
+  operator tokens (`forge skill load api-admin`);
 - `forge env deploy` **refuses** an env that enables admin actions unless its
   control plane advertises `serves-admin-actions` **and**
   `delivers-admin-keys`. No control plane advertises them yet, so enabling
@@ -86,14 +87,60 @@ them.
 | `actions` | `{}` | per-action overrides, keyed `"Service.Method"` (or `"pkg.Service/Method"` when two packages share the short name) |
 
 A `forge.AdminActionPolicy` hides an action here (`enabled = False`), replaces
-its roles or its approvals rule, or lowers its bulk cap. Once the release
-carries the generated action manifest, an override naming an rpc the release
-does not offer is refused when the env's shape is projected.
+its roles or its approvals rule, or lowers its bulk cap. An override naming an
+rpc the project does not declare as an action is refused when the env's shape
+is projected (`forge env deploy`, a release cut), as is any override in a
+project that declares no action.
+
+## Which workload serves an action
+
+`forge generate` writes the project's actions to `gen/forge_admin_actions/`
+(one file per proto service) and its processes to
+`gen/forge_service_catalog.json`: each `//forge:root` process, by the command
+path that runs it (`server`, `server api`), with the services its route sets
+serve. An action is served by the env's workloads that are forge-built
+`service`s on `forge.OnCluster` or `forge.OnHosted`, run the module's binary
+(the workload's `command`, else its `forge.GoBuild` `cmd`, is the binary
+`forge.yaml` names) and run a process serving the action's service (the
+workload's `args` are that command path).
+
+Every render forge drives binds this join as the reserved option
+`forge_admin_serves`, so only those workloads get the admin port below; a
+plain `kcl run`, or a project that declares no action, gives no workload one.
+
+When the shape is projected, each action the env leaves enabled must be served
+by **exactly one** workload — the control plane calls one admin listener — and
+is refused otherwise, naming the rpc and the override that would disable it:
+
+```kcl
+actions = {"acme.orders.v1.OrderService/RefundOrder" = forge.AdminActionPolicy {enabled = False}}
+```
+
+An action the env disables needs no workload.
+
+## What the release shape records
+
+`shape.admin_actions` is the env's policy (the fields above) plus
+`manifest_digest` (the sha256 of the project's whole manifest) and `actions`,
+sorted by procedure. Each action is its generated manifest entry, flat, with
+the env's effective policy beside it — everything a control plane needs to
+list, render, check and call it without reading the project:
+
+| JSON field | From |
+|---|---|
+| `id`, `procedure`, `service`, `method`, `audience` | the rpc |
+| `label`, `help`, `subject`, `fields` (each request field's `json_name`, `label`, `from_row`, `hidden`) | the proto's `admin` and `admin_field` options and comments |
+| `request_schema`, `response_schema`, `schema_digest` | JSON Schemas of the request and response (buf.validate folded in; response fields to clear carry `x-forge-redact`) |
+| `confirm`, `reason`, `idempotent`, `impersonate`, `dangerous`, `user_callable`, `dry_run`, `mutating` | the proto's declaration, defaults applied |
+| `workload` | the one workload serving it here (`""` only for a disabled action no workload serves) |
+| `disabled`, `roles`, `approvals`, `bulk_max_rows` | the env's effective policy: the override, else the proto's roles; the least bulk cap of proto, override, env and 1000 (always 0 for a `dangerous` action) |
 
 ## What an enabled env renders
 
-On each forge-built `service` workload bound to `forge.OnCluster` or
-`forge.OnHosted` (a worker, or a third-party image, gets none of it):
+On each workload serving an action (above: a forge-built `service` on
+`forge.OnCluster` or `forge.OnHosted` running a process that serves one; a
+worker, a third-party image, or a service running another process gets none of
+it):
 
 | Rendered | Value |
 |---|---|
@@ -139,4 +186,5 @@ applies.
 | an `actions` key that is not `Service.Method` or `pkg.Service/Method`; a per-action `roles = []` (hide it with `enabled = False`) | it names no rpc, or nobody but an owner could run it |
 | a `control_plane_secrets` entry of kind `admin_jwks` | derived from `admin_actions`, never declared |
 | a workload port named `forge-admin`, or on the admin port's number | the admin port is forge's, and internal |
+| an action the env leaves enabled that no workload serves, or more than one does (refused when the shape is projected) | the control plane calls exactly one admin listener; disable the action in this env, or run its process in one workload |
 | a `forge.HTTPRoute` or `forge.GRPCRoute` to a workload on the admin port, or any object in the applyable stream (a raw `forge.Manifests` route or Ingress included) whose backend is a workload's `forge-admin` port | `admin port forge-admin is internal: it can never be routed`; pkg/deploy also refuses `expose` on it, so a control plane renders the same |

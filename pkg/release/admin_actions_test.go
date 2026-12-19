@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	adminaction "github.com/reliant-labs/forge/pkg/adminaction/manifest"
 )
 
 // adminPolicy is an enabled admin-actions policy at its defaults.
@@ -16,11 +18,41 @@ func adminPolicy() *ShapeAdminActions {
 	}
 }
 
+// manifestAction is a valid manifest entry for procedure
+// ("/pkg.Service/Method") declaring roles and a bulk bound.
+func manifestAction(procedure string, bulk int, roles ...string) adminaction.Action {
+	full := strings.TrimPrefix(procedure, "/")
+	svc, method, _ := strings.Cut(full, "/")
+	req := json.RawMessage(`{"type":"object","description":"refunds < 10 & > 0","properties":{"orderId":{"type":"string"}}}`)
+	resp := json.RawMessage(`{"type":"object","properties":{"card":{"type":"string","x-forge-redact":true}}}`)
+	return adminaction.Action{
+		ID: svc + "." + method, Procedure: procedure, Service: svc, Method: method, Audience: "user",
+		Label: method, Help: "Runs " + method + ".", Roles: roles, Subject: "orders",
+		Fields:  []adminaction.Field{{Name: "order_id", JSONName: "orderId", FromRow: "id", Hidden: true}},
+		Confirm: adminaction.ConfirmClick, Reason: adminaction.ReasonRequired, Idempotent: true, DryRun: true,
+		BulkMaxRows: bulk, Mutating: true,
+		RequestSchema: req, ResponseSchema: resp, SchemaDigest: adminaction.SchemaDigest(req, resp),
+	}
+}
+
+// decl is an action of the manifest and the env's workloads serving it.
+func decl(procedure string, bulk int, workloads []string, roles ...string) AdminActionDecl {
+	return AdminActionDecl{Action: manifestAction(procedure, bulk, roles...), Workloads: workloads}
+}
+
+// shaped is the shape's record of an action: its manifest entry with the
+// declared roles and bulk bound cleared (the effective ones replace them).
+func shaped(procedure, workload string, bulk int, roles ...string) ShapeAdminAction {
+	a := manifestAction(procedure, 0)
+	a.RequestSchema, a.ResponseSchema = canonicalRawJSON(a.RequestSchema), canonicalRawJSON(a.ResponseSchema)
+	return ShapeAdminAction{Action: a, Workload: workload, Roles: roles, BulkMaxRows: bulk}
+}
+
 func adminManifest() *AdminActionsManifest {
 	return &AdminActionsManifest{Digest: digest("e"), Actions: []AdminActionDecl{
-		{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support", "billing"}, BulkMaxRows: 500},
-		{Procedure: "/acme.orders.v1.OrderService/ResendReceipt", Workload: "api", Roles: []string{"support"}},
-		{Procedure: "/acme.users.v1.UserService/DeleteUser", Workload: "users", Roles: []string{"support"}},
+		decl("/acme.orders.v1.OrderService/RefundOrder", 500, []string{"api"}, "support", "billing"),
+		decl("/acme.orders.v1.OrderService/ResendReceipt", 0, []string{"api"}, "support"),
+		decl("/acme.users.v1.UserService/DeleteUser", 0, []string{"users"}, "support"),
 	}}
 }
 
@@ -52,8 +84,8 @@ func TestAdminActionsCanonicalRoundTrip(t *testing.T) {
 	p.Approvals = &ShapeApprovals{Mode: DeliveryEnforce, Required: 1, Approvers: []string{"bo@acme.test"}, Expires: DefaultApprovalExpiry}
 	p.ManifestDigest = digest("e")
 	p.Actions = []ShapeAdminAction{
-		{Procedure: "/acme.users.v1.UserService/DeleteUser", Workload: "users", Roles: []string{"support"}},
-		{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support", "billing"}, BulkMaxRows: 10},
+		{Action: manifestAction("/acme.users.v1.UserService/DeleteUser", 7, "declared"), Workload: "users", Roles: []string{"support"}},
+		{Action: manifestAction("/acme.orders.v1.OrderService/RefundOrder", 0), Workload: "api", Roles: []string{"support", "billing"}, BulkMaxRows: 10},
 	}
 	s := Shape{Kind: EnvSelfManaged, Objects: []ShapeObject{obj("Deployment", "api", "a")}, AdminActions: p}.Canonical()
 	if err := s.Validate(); err != nil {
@@ -110,11 +142,11 @@ func TestResolveAdminActions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []ShapeAdminAction{
-			{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"billing"}, BulkMaxRows: 10},
-			{Procedure: "/acme.orders.v1.OrderService/ResendReceipt", Workload: "api", Roles: []string{"support"}, Approvals: approvals},
-			{Procedure: "/acme.users.v1.UserService/DeleteUser", Workload: "users", Disabled: true, Roles: []string{"support"}},
-		}
+		resend := shaped("/acme.orders.v1.OrderService/ResendReceipt", "api", 0, "support")
+		resend.Approvals = approvals
+		deleteUser := shaped("/acme.users.v1.UserService/DeleteUser", "users", 0, "support")
+		deleteUser.Disabled = true
+		want := []ShapeAdminAction{shaped("/acme.orders.v1.OrderService/RefundOrder", "api", 10, "billing"), resend, deleteUser}
 		if !reflect.DeepEqual(got.Actions, want) {
 			t.Errorf("actions:\n got %+v\nwant %+v", got.Actions, want)
 		}
@@ -128,8 +160,16 @@ func TestResolveAdminActions(t *testing.T) {
 			t.Errorf("an action's own approvals do not replace the env's")
 		}
 	})
+	t.Run("a dangerous action is never bulk", func(t *testing.T) {
+		d := decl("/a.v1.S/M", 50, []string{"api"}, "support")
+		d.Dangerous, d.Confirm = true, adminaction.ConfirmTyped
+		got, err := ResolveAdminActions(adminPolicy(), nil, &AdminActionsManifest{Digest: digest("e"), Actions: []AdminActionDecl{d}})
+		if err != nil || got.Actions[0].BulkMaxRows != 0 {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+	})
 	t.Run("bulk is the least of the proto, the env and the hard cap", func(t *testing.T) {
-		m := &AdminActionsManifest{Digest: digest("e"), Actions: []AdminActionDecl{{Procedure: "/a.v1.S/M", Workload: "api", Roles: []string{"support"}, BulkMaxRows: 5000}}}
+		m := &AdminActionsManifest{Digest: digest("e"), Actions: []AdminActionDecl{decl("/a.v1.S/M", 5000, []string{"api"}, "support")}}
 		p := adminPolicy()
 		p.BulkMaxRows = MaxAdminBulkMaxRows
 		got, err := ResolveAdminActions(p, nil, m)
@@ -143,9 +183,10 @@ func TestResolveAdminActions(t *testing.T) {
 	}{
 		"an override naming no action": {key: "OrderService.Refund", want: "no admin action this release declares"},
 		"a short key matching two packages": {key: "OrderService.RefundOrder", want: "spell it as pkg.Service/Method", manifest: &AdminActionsManifest{Digest: digest("e"), Actions: []AdminActionDecl{
-			{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}},
-			{Procedure: "/acme.orders.v2.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}},
+			decl("/acme.orders.v1.OrderService/RefundOrder", 0, []string{"api"}, "support"),
+			decl("/acme.orders.v2.OrderService/RefundOrder", 0, []string{"api"}, "support"),
 		}}},
+		"an override in a project declaring no action": {key: "OrderService.RefundOrder", want: "no admin action this release declares", manifest: &AdminActionsManifest{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := tc.manifest
@@ -173,7 +214,7 @@ func TestResolveAdminActions(t *testing.T) {
 func TestAdminActionsValidate(t *testing.T) {
 	action := func(mut func(*ShapeAdminAction)) func(*ShapeAdminActions) {
 		return func(a *ShapeAdminActions) {
-			act := ShapeAdminAction{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}}
+			act := shaped("/acme.orders.v1.OrderService/RefundOrder", "api", 0, "support")
 			mut(&act)
 			a.Actions, a.ManifestDigest = []ShapeAdminAction{act}, digest("e")
 		}
@@ -205,6 +246,10 @@ func TestAdminActionsValidate(t *testing.T) {
 		"actions without a digest": {func(a *ShapeAdminActions) { action(func(*ShapeAdminAction) {})(a); a.ManifestDigest = "" }, "no manifest_digest"},
 		"a bad procedure":          {action(func(x *ShapeAdminAction) { x.Procedure = "OrderService.RefundOrder" }), "is not a procedure"},
 		"no workload":              {action(func(x *ShapeAdminAction) { x.Workload = "" }), "names no workload"},
+		"dangerous in bulk":        {action(func(x *ShapeAdminAction) { x.Dangerous, x.Confirm, x.BulkMaxRows = true, adminaction.ConfirmTyped, 5 }), "never run in bulk"},
+		"a stale schema digest":    {action(func(x *ShapeAdminAction) { x.SchemaDigest = digest("f") }), "schema_digest"},
+		"an unknown confirm":       {action(func(x *ShapeAdminAction) { x.Confirm = "double" }), "not a valid manifest entry"},
+		"an id not the procedure":  {action(func(x *ShapeAdminAction) { x.ID = "acme.orders.v1.OrderService.Refund" }), "not a valid manifest entry"},
 		"no roles":                 {action(func(x *ShapeAdminAction) { x.Roles = nil }), "names no role"},
 		"an action role bad":       {action(func(x *ShapeAdminAction) { x.Roles = []string{"Billing"} }), `role "Billing"`},
 		"bulk over the env's":      {action(func(x *ShapeAdminAction) { x.BulkMaxRows = 101 }), "bulk_max_rows 101"},
@@ -303,5 +348,107 @@ func TestLimitShapeAdminActions(t *testing.T) {
 	}
 	if !s.HasOptionalParts() {
 		t.Errorf("a shape with admin actions reports no optional parts")
+	}
+}
+
+// Each recorded action carries its whole manifest entry, flat beside the
+// env's policy, so the control plane renders, checks and calls it from the
+// shape alone; the declared roles and bulk bound give way to the effective
+// ones under the same names. A schema with <, > and & survives the shape's
+// encoding with its digest intact.
+func TestShapeAdminActionCarriesItsManifestEntry(t *testing.T) {
+	ten := 10
+	got, err := ResolveAdminActions(adminPolicy(), map[string]AdminActionPolicy{
+		"OrderService.RefundOrder": {Enabled: true, Roles: []string{"billing"}, BulkMaxRows: &ten},
+	}, adminManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(Shape{Kind: EnvSelfManaged, Objects: []ShapeObject{obj("Deployment", "api", "a")}, AdminActions: got}.Canonical())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		AdminActions struct {
+			Actions []map[string]json.RawMessage `json:"actions"`
+		} `json:"admin_actions"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	refund := doc.AdminActions.Actions[0]
+	for _, key := range []string{
+		"id", "procedure", "service", "method", "audience", "label", "help", "subject", "fields",
+		"confirm", "reason", "idempotent", "impersonate", "dangerous", "user_callable", "dry_run", "mutating",
+		"request_schema", "response_schema", "schema_digest",
+		"workload", "roles", "bulk_max_rows",
+	} {
+		if _, ok := refund[key]; !ok {
+			t.Errorf("a recorded action has no %q: %s", key, raw)
+		}
+	}
+	if string(refund["roles"]) != `["billing"]` || string(refund["bulk_max_rows"]) != "10" || string(refund["workload"]) != `"api"` {
+		t.Errorf("roles %s, bulk_max_rows %s, workload %s: want the env's effective values", refund["roles"], refund["bulk_max_rows"], refund["workload"])
+	}
+	if !strings.Contains(string(refund["response_schema"]), adminaction.RedactKeyword) || !strings.Contains(string(refund["fields"]), `"from_row":"id"`) {
+		t.Errorf("the redacted response field or the form options were lost: %s / %s", refund["response_schema"], refund["fields"])
+	}
+
+	var back Shape
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if err := back.Validate(); err != nil {
+		t.Fatalf("a decoded shape does not validate (its schema digest broke?): %v", err)
+	}
+	if !reflect.DeepEqual(back.Canonical().AdminActions, got) {
+		t.Errorf("round trip changed the actions:\n got %+v\nwant %+v", back.Canonical().AdminActions.Actions, got.Actions)
+	}
+	if a, ok := back.AdminActions.Action("/acme.orders.v1.OrderService/RefundOrder"); !ok || a.Label != "RefundOrder" || a.Workload != "api" || !a.DryRun || !a.Mutating {
+		t.Errorf("Action = %+v, %v", a, ok)
+	}
+}
+
+// An enabled action must be served by exactly one of the env's workloads; a
+// disabled one by any number.
+func TestResolveAdminActionsWorkload(t *testing.T) {
+	const proc = "/acme.orders.v1.OrderService/RefundOrder"
+	for name, tc := range map[string]struct {
+		workloads []string
+		disabled  bool
+		want      string
+		err       string
+	}{
+		"one":                  {workloads: []string{"api"}, want: "api"},
+		"none":                 {err: "is served by no workload of this env"},
+		"two":                  {workloads: []string{"api", "api-canary"}, err: "is served by 2 workloads (api, api-canary)"},
+		"disabled, none":       {disabled: true},
+		"disabled, two":        {workloads: []string{"api", "api-canary"}, disabled: true},
+		"disabled, one serves": {workloads: []string{"api"}, disabled: true, want: "api"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := &AdminActionsManifest{Digest: digest("e"), Actions: []AdminActionDecl{decl(proc, 0, tc.workloads, "support")}}
+			var overrides map[string]AdminActionPolicy
+			if tc.disabled {
+				overrides = map[string]AdminActionPolicy{"OrderService.RefundOrder": {Enabled: false}}
+			}
+			got, err := ResolveAdminActions(adminPolicy(), overrides, m)
+			if tc.err != "" {
+				if err == nil || !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.err) || !strings.Contains(err.Error(), proc) ||
+					!strings.Contains(err.Error(), `"acme.orders.v1.OrderService/RefundOrder" = forge.AdminActionPolicy {enabled = False}`) {
+					t.Fatalf("err = %v, want a refusal naming %s, %q and the override that disables it", err, proc, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Actions[0].Workload != tc.want || got.Actions[0].Disabled != tc.disabled {
+				t.Fatalf("action = %+v, want workload %q", got.Actions[0], tc.want)
+			}
+			if err := (Shape{AdminActions: got}).Validate(); err != nil {
+				t.Errorf("the resolved declaration does not validate: %v", err)
+			}
+		})
 	}
 }

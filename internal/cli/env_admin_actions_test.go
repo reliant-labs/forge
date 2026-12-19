@@ -10,6 +10,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/pkg/adminaction"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -97,9 +98,10 @@ func TestAdminActionsReachTheShape(t *testing.T) {
 
 	// With a manifest, the overrides join it, and one naming no action of
 	// it is refused at projection.
-	joined, err := shapeAdminActionsOf(e, &release.AdminActionsManifest{Digest: "sha256:" + rep64('e'), Actions: []release.AdminActionDecl{
-		{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}, BulkMaxRows: 100},
-	}})
+	joined, err := shapeAdminActionsOf(e, &release.AdminActionsManifest{Digest: "sha256:" + rep64('e'), Actions: []release.AdminActionDecl{{
+		Action:    adminaction.Action{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Service: "acme.orders.v1.OrderService", Roles: []string{"support"}, BulkMaxRows: 100},
+		Workloads: []string{"api"},
+	}}})
 	if err != nil || len(joined.Actions) != 1 || !reflect.DeepEqual(joined.Actions[0].Roles, []string{"billing"}) || joined.Actions[0].BulkMaxRows != 5 {
 		t.Fatalf("joined = %+v, %v", joined, err)
 	}

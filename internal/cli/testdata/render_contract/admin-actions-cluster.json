@@ -195,6 +195,64 @@
         "metadata": {
           "labels": {
             "app.kubernetes.io/managed-by": "forge",
+            "app.kubernetes.io/name": "web",
+            "app.kubernetes.io/part-of": "acme",
+            "forge.dev/cluster": "gke_acme_prod",
+            "forge.dev/env": "prod"
+          },
+          "name": "web",
+          "namespace": "acme-prod"
+        },
+        "spec": {
+          "args": [
+            "web"
+          ],
+          "env": [
+            {
+              "name": "OTEL_SERVICE_NAME",
+              "value": "web"
+            },
+            {
+              "name": "OTEL_RESOURCE_ATTRIBUTES",
+              "value": "deployment.environment.name=prod,service.namespace=acme"
+            },
+            {
+              "name": "GOMEMLIMIT",
+              "value": "921MiB"
+            }
+          ],
+          "image": "ghcr.io/acme/acme:stable",
+          "kind": "service",
+          "ports": [
+            {
+              "name": "http",
+              "port": 8081,
+              "protocol": "tcp"
+            }
+          ],
+          "probes": {
+            "failureThreshold": 3,
+            "initialDelaySeconds": 0,
+            "livenessPath": "/healthz",
+            "periodSeconds": 5,
+            "port": 8081,
+            "readinessPath": "/readyz",
+            "startupPath": "/readyz",
+            "timeoutSeconds": 3
+          },
+          "replicas": 1,
+          "resources": {
+            "cpuRequestMillicores": 250,
+            "memoryRequestBytes": 1073741824
+          }
+        }
+      },
+      {
+        "apiVersion": "forge.dev/v1alpha1",
+        "kind": "Workload",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/managed-by": "forge",
             "app.kubernetes.io/name": "worker",
             "app.kubernetes.io/part-of": "acme",
             "forge.dev/cluster": "gke_acme_prod",
@@ -360,6 +418,78 @@
               }
             }
           ]
+        }
+      },
+      {
+        "build": {
+          "cmd": "./cmd/acme",
+          "env": {},
+          "flags": [],
+          "goarch": null,
+          "goos": null,
+          "inputs_file": null,
+          "ldflags": [],
+          "output_name": "acme",
+          "tags": [],
+          "type": "go",
+          "unit": null
+        },
+        "build_image": "ghcr.io/acme/acme",
+        "image": "ghcr.io/acme/acme",
+        "kind": "service",
+        "name": "web",
+        "release_inputs": {},
+        "runtime": {
+          "cluster": "gke_acme_prod",
+          "connected_cluster": "acme-prod",
+          "domain": null,
+          "image_pull_secrets": [],
+          "namespace": "acme-prod",
+          "platform": "amd64",
+          "type": "cluster"
+        },
+        "spec": {
+          "args": [
+            "web"
+          ],
+          "env": [
+            {
+              "name": "OTEL_SERVICE_NAME",
+              "value": "web"
+            },
+            {
+              "name": "OTEL_RESOURCE_ATTRIBUTES",
+              "value": "deployment.environment.name=prod,service.namespace=acme"
+            },
+            {
+              "name": "GOMEMLIMIT",
+              "value": "921MiB"
+            }
+          ],
+          "image": "ghcr.io/acme/acme:stable",
+          "kind": "service",
+          "ports": [
+            {
+              "name": "http",
+              "port": 8081,
+              "protocol": "tcp"
+            }
+          ],
+          "probes": {
+            "failureThreshold": 3,
+            "initialDelaySeconds": 0,
+            "livenessPath": "/healthz",
+            "periodSeconds": 5,
+            "port": 8081,
+            "readinessPath": "/readyz",
+            "startupPath": "/readyz",
+            "timeoutSeconds": 3
+          },
+          "replicas": 1,
+          "resources": {
+            "cpuRequestMillicores": 250,
+            "memoryRequestBytes": 1073741824
+          }
         }
       },
       {

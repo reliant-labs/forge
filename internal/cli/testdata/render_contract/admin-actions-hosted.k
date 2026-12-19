@@ -1,7 +1,7 @@
 """
 render contract — a HOSTED env that enables admin actions with impersonation: the service gets the admin listener's port and FORGE_ADMIN_* env, its keys, issuer and audience as optional managed secrets the control plane writes (RELIANT_ADMIN_*); no Secret is delivered to a cluster.
 """
-# kcl-args: env="prod"
+# kcl-args: env="prod" forge_admin_serves="{\"binary\":\"acme\",\"commands\":[[\"server\"]]}"
 
 import forge
 import forge.workloads as fw

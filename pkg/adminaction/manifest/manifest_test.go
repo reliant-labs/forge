@@ -1,4 +1,4 @@
-package adminaction
+package manifest
 
 import (
 	"encoding/json"
@@ -116,10 +116,40 @@ func TestSchemaDigest(t *testing.T) {
 	}
 }
 
+// An action carried inside another JSON document (a release shape) still
+// validates after that document's json.Marshal, which HTML-escapes a
+// json.RawMessage's <, > and &: a help text "refunds < 10 & > 0" is common.
+func TestSchemaDigestSurvivesReencoding(t *testing.T) {
+	a := validAction("a.v1.S", "M")
+	a.RequestSchema = json.RawMessage(`{"type":"object","description":"refunds < 10 & > 0 \u2028"}`)
+	a.SchemaDigest = SchemaDigest(a.RequestSchema, a.ResponseSchema)
+	b, err := json.Marshal(struct {
+		Action Action `json:"action"`
+	}{a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `\u003c 10 \u0026`) {
+		t.Fatalf("json.Marshal did not escape the schema, so this test proves nothing: %s", b)
+	}
+	var back struct {
+		Action Action `json:"action"`
+	}
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if err := back.Action.Validate(); err != nil {
+		t.Fatalf("a re-encoded action no longer validates: %v", err)
+	}
+	if back.Action.SchemaDigest != SchemaDigest(back.Action.RequestSchema, back.Action.ResponseSchema) {
+		t.Error("re-encoding changed the schema digest")
+	}
+}
+
 // ReadManifest merges the per-service files into one manifest sorted by id,
 // and says when a project has none.
 func TestReadManifest(t *testing.T) {
-	file := func(svc string) string { return ManifestDir + "/" + ManifestFileName(svc) }
+	file := func(svc string) string { return ManifestDir + "/" + FileName(svc) }
 	fsys := fstest.MapFS{
 		file("b.v1.Users"):         {Data: encode(t, validAction("b.v1.Users", "ResetMFA"))},
 		file("a.v1.Orders"):        {Data: encode(t, validAction("a.v1.Orders", "Refund"), validAction("a.v1.Orders", "Cancel"))},

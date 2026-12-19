@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/bundle"
+	"github.com/reliant-labs/forge/pkg/adminaction"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
@@ -128,7 +129,7 @@ func fullyDeclaredShape() release.Shape {
 		AdminActions: &release.ShapeAdminActions{
 			Enabled: true, Port: release.DefaultAdminPort, RatePerMinute: 10, BulkMaxRows: 50, KeyGeneration: 2,
 			Roles:          map[string]release.ShapeAdminRole{"support": {Members: []string{"ana@acme.test"}}},
-			Actions:        []release.ShapeAdminAction{{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}}},
+			Actions:        []release.ShapeAdminAction{{Action: sealedAdminAction(), Workload: "api", Roles: []string{"support"}}},
 			ManifestDigest: "sha256:" + rep64('e'),
 		},
 		AgentEvents: &release.ShapeAgentEvents{
@@ -223,5 +224,23 @@ func TestBundleSealsEveryShapeField(t *testing.T) {
 		if !strings.Contains(string(built.ConfigBlob()), key) {
 			t.Errorf("the config blob has no %s", key)
 		}
+	}
+}
+
+// sealedAdminAction is a full manifest entry (adminaction.Action) as the
+// release shape records it: every field set, its schemas carrying the <, >
+// and & a JSON encoder escapes, so the seal is shown to keep them — and
+// their digest — intact.
+func sealedAdminAction() adminaction.Action {
+	req := json.RawMessage(`{"type":"object","description":"Refunds < 10 & > 0.","properties":{"orderId":{"type":"string"}}}`)
+	resp := json.RawMessage(`{"type":"object","properties":{"card":{"type":"string","x-forge-redact":true}}}`)
+	return adminaction.Action{
+		ID: "acme.orders.v1.OrderService.RefundOrder", Procedure: "/acme.orders.v1.OrderService/RefundOrder",
+		Service: "acme.orders.v1.OrderService", Method: "RefundOrder", Audience: "user",
+		Label: "Refund order", Help: "Refunds an order to its card.", Subject: "orders",
+		Fields:  []adminaction.Field{{Name: "order_id", JSONName: "orderId", Label: "Order", FromRow: "id", Hidden: true}},
+		Confirm: adminaction.ConfirmTyped, Reason: adminaction.ReasonRequired,
+		Idempotent: true, Impersonate: true, Dangerous: true, UserCallable: true, DryRun: true, Mutating: true,
+		RequestSchema: req, ResponseSchema: resp, SchemaDigest: adminaction.SchemaDigest(req, resp),
 	}
 }

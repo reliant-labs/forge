@@ -90,7 +90,7 @@ func TestCollectorsLiftTheLineResourceIntoTheResource(t *testing.T) {
 	}
 }
 
-const contribImage = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
+const contribImage = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 
 // lineFixture is forge's JSON line shape, a stamped one and three that must
 // pass through unchanged.

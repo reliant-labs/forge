@@ -101,6 +101,78 @@ func TestTelemetryAgentLifecycleWithAStandInCollector(t *testing.T) {
 	}
 }
 
+func TestTelemetryAgentUpgradeAcrossCacheVersions(t *testing.T) {
+	project := setupAgent(t)
+	current := otelcolRelease
+	old := current
+	old.version = "0.162.0"
+	old.versionNeedle = "otelcol-contrib version 0.162.0"
+	installFake(t, old.binaryPath(), "otelcol", old.versionNeedle)
+	// Unlike the usual stand-in symlinks, these must be distinct executable
+	// paths as reported by the OS, just like two extracted release binaries.
+	for _, path := range []string{old.binaryPath(), current.binaryPath()} {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	otelcolRelease = old
+	t.Cleanup(func() { otelcolRelease = current })
+	first, err := StartTelemetryAgent(context.Background(), project, fakeAgent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otelcolRelease = current
+	t.Setenv(fakeVersionEnv, current.versionNeedle)
+	if pid, ok := TelemetryAgentRunning(project, "dev"); !ok || pid != first.PID {
+		t.Fatalf("old version not recognized: %d, %v", pid, ok)
+	}
+
+	// A failed validation must preserve the old agent, even during upgrade.
+	t.Setenv(fakeValidateEnv, "fail")
+	if _, err := StartTelemetryAgent(context.Background(), project, fakeAgent()); err == nil {
+		t.Fatal("upgrade accepted an invalid configuration")
+	}
+	if !processIsAlive(first.PID) {
+		t.Fatal("failed upgrade stopped the old agent")
+	}
+	t.Setenv(fakeValidateEnv, "")
+	upgraded, err := StartTelemetryAgent(context.Background(), project, fakeAgent())
+	if err != nil || upgraded.State != AgentRestarted || upgraded.PID == first.PID {
+		t.Fatalf("upgrade = %+v, %v", upgraded, err)
+	}
+	if processIsAlive(first.PID) {
+		t.Fatal("upgrade left the old agent running")
+	}
+	if stopped, err := StopTelemetryAgent(project, "dev"); err != nil || !stopped {
+		t.Fatalf("stop = %v, %v", stopped, err)
+	}
+	if processIsAlive(upgraded.PID) || processIsAlive(first.PID) {
+		t.Fatal("stop left an agent running")
+	}
+
+	// env down must also stop an old version before any env up upgrades it.
+	otelcolRelease = old
+	t.Setenv(fakeVersionEnv, old.versionNeedle)
+	first, err = StartTelemetryAgent(context.Background(), project, fakeAgent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otelcolRelease = current
+	if stopped, err := StopTelemetryAgent(project, "dev"); err != nil || !stopped {
+		t.Fatalf("stop old version = %v, %v", stopped, err)
+	}
+	if processIsAlive(first.PID) {
+		t.Fatal("stop left the old version running")
+	}
+}
+
 func TestStartTelemetryAgentRefusesConfigurationsTheSupervisorOwns(t *testing.T) {
 	project := setupAgent(t)
 	a := fakeAgent()

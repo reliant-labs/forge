@@ -1,7 +1,7 @@
 // Package collector translates declared telemetry ([]telemetry.Target) into
 // OpenTelemetry Collector configuration: the receivers, processors,
 // extensions, exporters and pipelines that collect what the targets declare,
-// for the pinned otelcol-contrib (0.162.0, kcl/base.k OTEL_COLLECTOR_IMAGE).
+// for the pinned otelcol-contrib (0.167.0, kcl/base.k OTEL_COLLECTOR_IMAGE).
 //
 // It is the one translator. forge's cluster agent, the local telemetry agent,
 // the hosted control plane and a project's own collector (through the KCL

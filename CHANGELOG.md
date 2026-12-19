@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.41.0] - 2026-12-19
+
+### Added
+
+- **release:** each env's admin actions carry their manifest entry and serving workload ([#3811](https://github.com/reliant-labs/forge/pull/3811))
+- **forge-ui:** filter_toolbar, the composed list filter bar with chips, pick-one and pick-any menus and a note under the options ([#3827](https://github.com/reliant-labs/forge/pull/3827))
+
+### Fixed
+
+- **pgtest:** a shared server shutting down is waited out or replaced, not retried once ([#3828](https://github.com/reliant-labs/forge/pull/3828))
+- **adminserve:** opt the package out of contract with //forge:exclude-contract ([#3830](https://github.com/reliant-labs/forge/pull/3830))
+
 ## [v1.40.0] - 2026-12-19
 
 ### Added
@@ -10837,7 +10849,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.40.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.41.0...HEAD
+[v1.41.0]: https://github.com/reliant-labs/forge/compare/v1.40.0...v1.41.0
 [v1.40.0]: https://github.com/reliant-labs/forge/compare/v1.39.0...v1.40.0
 [v1.39.0]: https://github.com/reliant-labs/forge/compare/v1.38.0...v1.39.0
 [v1.38.0]: https://github.com/reliant-labs/forge/compare/v1.37.0...v1.38.0

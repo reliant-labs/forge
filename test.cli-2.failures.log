@@ -1,0 +1,28 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/f7e81567b6b1-482893/lanes/forge-gate.9VaSYj/cli-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestClaimableDeploy_ClaimedDeployExits4 (cli-2.json)
+=== RUN   TestClaimableDeploy_ClaimedDeployExits4
+  claimable limits: 125m / 128 MiB per workload, Postgres storage 256 MiB of data (1 GiB volume), from forge's compiled-in copy (offline: http://127.0.0.1:37079 does not publish its claimable limits); the control plane's own limits decide at deploy
+Requesting an anonymous deploy for acme/hosted (solving a 8-bit proof of work)…
+[deploy] cutting new release 20261219.090002 because this checkout's tree could not be hashed, so no recorded release can be shown to hold the same content
+[build] Building acme (env hosted, release 20261219.090002)
+[build] note: registry push access was not verified before the build (unit tests do not query a container registry); the push itself decides
+[build] hosted static sites: building 1 beside the images
+[build] web: hosted static site → ghcr.io/acme/web/static.v1
+[build]   web release sha256:2222222222222222222222222222222222222222222222222222222222222222
+
+[build] Cut release 20261219.090002 (1 image(s), 0 package(s), 0 file(s)): ghcr.io/acme/web/static.v1
+
+[deploy] timings — failed in 13.7s (attempt att_06f1071222e6092ddddf768febe484f1; record: .forge/logs/hosted/deploys.jsonl)
+  build       @   4.0s      9.8s  failed
+    render    @   4.0s      2.2s
+    record    @   6.3s      7.1s  failed
+      bundle  @   6.4s      7.0s  failed
+  (11 more phases under 1.0s each: in the record)
+    deploy_claimable_test.go:660: first deploy: build env hosted for deploy: write env hosted's bundle: record env hosted's bundle in http://127.0.0.1:37079: controlplane.v1.DeployService/RecordBundle failed (HTTP 400, invalid_argument) against http://127.0.0.1:37079
+          server said: forge: refusing to unpack bundle: create "/tmp/fake-cp-unpack-e0b475e2b1a7/manifests/hosted/000-staticsite-web.yaml": open /tmp/fake-cp-unpack-e0b475e2b1a7/manifests/hosted/000-staticsite-web.yaml: no such file or directory
+--- FAIL: TestClaimableDeploy_ClaimedDeployExits4 (13.80s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-2.json)
+FAIL
+coverage: 57.9% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-1142425864
+FAIL	github.com/reliant-labs/forge/internal/cli	1267.100s

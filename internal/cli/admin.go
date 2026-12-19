@@ -361,7 +361,7 @@ pod, and the app's error code. A run never carries the response body.
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.action, "action", "", "Only this action's runs (as `admin call` names it)")
+	f.StringVar(&o.action, "action", "", "Only this action's runs (as admin call names it)")
 	f.StringSliceVar(&o.statuses, "status", nil, "Only runs in these statuses")
 	f.StringVar(&o.batch, "batch", "", "Only this batch's runs")
 	f.StringVar(&o.cursor, "cursor", "", "Continue from an earlier page's next_cursor")

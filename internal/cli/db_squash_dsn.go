@@ -290,25 +290,39 @@ func excludedTable(excludes []string, schema, table string) bool {
 // password travels in the environment (`-e PGPASSWORD`, no value), never on
 // the command line where `ps` shows it.
 func pgDumpInDocker(ctx context.Context, image, dsn string, excludes []string, goos string) ([]byte, error) {
+	flags := []string{"--no-owner", "--no-privileges", "--inserts"}
+	for _, t := range excludes {
+		flags = append(flags, "--exclude-table="+t)
+	}
+	return pgToolInDocker(ctx, image, dsn, goos, "pg_dump", flags, nil)
+}
+
+// pgToolInDocker runs a postgres client tool (pg_dump, psql) from a container
+// of image against dsn, with stdin when it is non-nil, and returns its
+// stdout. The DSN is rewritten for the container's network and its password
+// travels in the environment (dockerDumpTarget).
+func pgToolInDocker(ctx context.Context, image, dsn, goos, tool string, flags []string, stdin io.Reader) ([]byte, error) {
 	target, netArgs, password, err := dockerDumpTarget(dsn, goos)
 	if err != nil {
 		return nil, err
 	}
 	args := append([]string{"run", "--rm"}, netArgs...)
+	if stdin != nil {
+		args = append(args, "-i")
+	}
 	if password != "" {
 		args = append(args, "-e", "PGPASSWORD")
 	}
-	args = append(args, image, "pg_dump", "--no-owner", "--no-privileges", "--inserts")
-	for _, t := range excludes {
-		args = append(args, "--exclude-table="+t)
-	}
+	args = append(args, image, tool)
+	args = append(args, flags...)
 	args = append(args, "--dbname="+target)
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Stdin = stdin
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+password)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("pg_dump (in %s) failed: %w", image, err)
+		return nil, fmt.Errorf("%s (in %s) failed: %w", tool, image, err)
 	}
 	return out, nil
 }

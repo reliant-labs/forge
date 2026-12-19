@@ -965,25 +965,80 @@ func shapeBucketsOf(e *KCLEntities) []release.ShapeBucket {
 }
 
 // shapeDatabasesOf projects what the env declares about its managed databases:
-// the live-dashboard limits of each database that enables them. A database
-// that does not records nothing, and absence reads as disabled, never open.
+// the live-dashboard limits of each database that enables them, and each
+// database's branch declarations (branchFrom, branching). A database that
+// declares none of them records nothing, and absence reads as disabled and
+// ungranted, never open.
 func shapeDatabasesOf(e *KCLEntities) []release.ShapeDatabase {
 	if e == nil {
 		return nil
 	}
 	var out []release.ShapeDatabase
 	for _, d := range e.Databases {
-		dash := d.Spec.Dashboards
-		if dash == nil || !dash.Enabled {
+		entry := release.ShapeDatabase{Name: d.Name}
+		if dash := d.Spec.Dashboards; dash != nil && dash.Enabled {
+			w := dash.WithDefaults()
+			entry.Dashboards = &release.ShapeDatabaseDashboards{
+				Enabled:        true,
+				RowCap:         int(w.RowCap),
+				TimeoutMs:      int(w.TimeoutMs),
+				MaxConcurrency: int(w.MaxConcurrency),
+			}
+		}
+		if b := d.Spec.BranchFrom; b != nil {
+			entry.BranchFrom = shapeDatabaseBranchFrom(d.Name, *b)
+		}
+		if b := d.Spec.Branching; b != nil {
+			entry.Branching = shapeDatabaseBranching(*b)
+		}
+		if entry.Dashboards == nil && entry.BranchFrom == nil && entry.Branching == nil {
 			continue
 		}
-		w := dash.WithDefaults()
-		out = append(out, release.ShapeDatabase{Name: d.Name, Dashboards: &release.ShapeDatabaseDashboards{
-			Enabled:        true,
-			RowCap:         int(w.RowCap),
-			TimeoutMs:      int(w.TimeoutMs),
-			MaxConcurrency: int(w.MaxConcurrency),
-		}})
+		out = append(out, entry)
+	}
+	return out
+}
+
+// shapeDatabaseBranchFrom records a database's branchFrom with its defaults
+// resolved: the source database named, the form spelled out.
+func shapeDatabaseBranchFrom(name string, b deployv1alpha1.DatabaseBranchFrom) *release.ShapeDatabaseBranchFrom {
+	w := b.WithDefaults()
+	return &release.ShapeDatabaseBranchFrom{
+		Environment: w.Environment,
+		Database:    w.SourceDatabase(name),
+		Form:        string(w.Form),
+		PointInTime: w.PointInTime,
+	}
+}
+
+// shapeDatabaseBranching records a database's branching with its defaults
+// resolved, in the shape's vocabulary.
+func shapeDatabaseBranching(b deployv1alpha1.DatabaseBranching) *release.ShapeDatabaseBranching {
+	w := b.WithDefaults()
+	out := &release.ShapeDatabaseBranching{RefreshHours: int(w.RefreshInterval().Hours())}
+	for _, g := range w.Allow {
+		forms := make([]string, len(g.Forms))
+		for i, f := range g.Forms {
+			forms[i] = string(f)
+		}
+		out.Allow = append(out.Allow, release.ShapeDatabaseBranchGrant{Environments: g.Environments, PreviewsOf: g.PreviewsOf, Forms: forms})
+	}
+	if m := w.Masking; m != nil {
+		sm := &release.ShapeDatabaseMasking{Unclassified: string(m.Unclassified)}
+		if len(m.Tables) > 0 {
+			sm.Tables = make(map[string]release.ShapeTableMasking, len(m.Tables))
+			for name, t := range m.Tables {
+				st := release.ShapeTableMasking{Rows: string(t.Rows), Where: t.Where}
+				if len(t.Columns) > 0 {
+					st.Columns = make(map[string]string, len(t.Columns))
+					for c, strategy := range t.Columns {
+						st.Columns[c] = string(strategy)
+					}
+				}
+				sm.Tables[name] = st
+			}
+		}
+		out.Masking = sm
 	}
 	return out
 }

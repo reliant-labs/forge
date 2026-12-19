@@ -3,6 +3,7 @@ package codemod
 import (
 	"bytes"
 	_ "embed"
+	"regexp"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/templates"
@@ -84,7 +85,8 @@ const runtimeLayerDoc = "/**\n * Mounts the forge frontend runtime shell"
 // writes them.
 var runtimeLayerImports = []string{
 	`import { RuntimeShell } from "@reliantlabs/forge-web-runtime";`,
-	`import { useCallback, useMemo } from "react";`,
+	`import { useCallback } from "react";`,
+	`import { useMemo } from "react";`,
 	`import ToastNotification from "@/components/ui/toast_notification";`,
 	`import { useAuth } from "@/lib/auth/use-auth";`,
 	`import { useEventBus } from "@/lib/use-event";`,
@@ -124,10 +126,27 @@ func rewriteViteRuntimeShell(_ string, src []byte) (out []byte, note, next strin
 		indent + "<RuntimeLayer>\n" +
 		indent + "  " + routerProvider + "\n" +
 		indent + "</RuntimeLayer>" + s[lineEnd:]
-	// The imports RuntimeLayer needs and the file lacks, after its own.
+	// Only add imports whose bindings are absent. For an unfamiliar import
+	// shape (grouping, aliases, type-only imports, etc.) leave the file alone
+	// rather than risking a duplicate binding or using one from another module.
+	// Remove known imports before checking identifiers; references in the rest
+	// of the file deliberately also make us conservative.
+	unknown := string(src)
+	for _, imp := range runtimeLayerImports {
+		unknown = strings.ReplaceAll(unknown, imp, "")
+	}
 	var missing []string
 	for _, imp := range runtimeLayerImports {
 		if !strings.Contains(s, imp) {
+			clause, _, _ := strings.Cut(imp, " from ")
+			for _, binding := range regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`).FindAllString(clause, -1) {
+				if binding == "import" || binding == "type" {
+					continue
+				}
+				if regexp.MustCompile(`\b` + regexp.QuoteMeta(binding) + `\b`).MatchString(unknown) {
+					return nil, "", manual
+				}
+			}
 			missing = append(missing, imp)
 		}
 	}

@@ -69,11 +69,35 @@ func TestViteRuntimeShellWrapsAnEditedStack(t *testing.T) {
 	if i, j := strings.Index(got, `import type { ReactNode } from "react";`), strings.Index(got, "// The app's provider stack"); i < 0 || i > j {
 		t.Errorf("imports not placed after the file's own:\n%s", got)
 	}
-	if strings.Count(got, `import { useCallback, useMemo } from "react";`) != 1 {
-		t.Errorf("react import missing:\n%s", got)
+	if strings.Count(got[:importsEnd(got)], "useMemo") != 1 ||
+		!strings.Contains(got, `import { useCallback } from "react";`) {
+		t.Errorf("react bindings missing or duplicated:\n%s", got)
 	}
 	if again, _, next := rewriteViteRuntimeShell("frontends/web/src/providers.tsx", out); again != nil || next != "" {
 		t.Fatalf("not idempotent: next=%q", next)
+	}
+}
+
+func TestViteRuntimeShellListsUnfamiliarImports(t *testing.T) {
+	imports := []string{
+		`import { useCallback, useMemo } from "react";`,
+		"import {\n  useMemo,\n  useState,\n} from 'react';",
+		`import { useMemo as memo } from "react";`,
+		`import { memo as useMemo } from "another-module";`,
+		`import type { useMemo } from "react";`,
+	}
+	// Every required binding must be protected, not only React hooks. An
+	// unfamiliar spacing is enough to exercise the conservative fallback.
+	for _, imp := range runtimeLayerImports[1:] {
+		imports = append(imports, strings.Replace(imp, "import ", "import  ", 1))
+	}
+	for _, imp := range imports {
+		t.Run(imp, func(t *testing.T) {
+			src := imp + "\n" + string(viteProvidersV1)
+			if out, note, next := rewriteViteRuntimeShell("p", []byte(src)); out != nil || note != "" || next == "" {
+				t.Fatalf("unfamiliar bindings must require a manual edit: out=%v note=%q next=%q", out != nil, note, next)
+			}
+		})
 	}
 }
 

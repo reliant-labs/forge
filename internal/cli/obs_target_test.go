@@ -386,3 +386,21 @@ func TestObsTargetFingerprintStampsTheEnvDocument(t *testing.T) {
 		t.Error("a JSON document is not stamped")
 	}
 }
+
+// An app declared on Bundle.client_apps reaches the obs target with
+// observability off, and an app only the deprecated placement lists still does.
+func TestObsTargetReadsBothClientAppPlacements(t *testing.T) {
+	e := &KCLEntities{
+		ClientApps:    []ClientAppEntity{{Name: "mobile", Platform: "react-native", AppID: "com.acme.mobile"}},
+		Observability: &ObservabilityEntity{Enabled: true, ClientApps: []ClientAppEntity{{Name: "mobile", Platform: "react-native", AppID: "com.acme.mobile"}, {Name: "mobile-ios", Platform: "ios", AppID: "com.acme.mobile"}}},
+	}
+	got := obsTargetFromEntities("prod", e).Facts.ClientApps
+	if len(got) != 2 || got[0].Name != "mobile" || got[1].Name != "mobile-ios" {
+		t.Fatalf("apps = %+v: want mobile once, then mobile-ios", got)
+	}
+	// No observability at all: the apps are still read.
+	off := obsTargetFromEntities("prod", &KCLEntities{ClientApps: e.ClientApps}).Facts.ClientApps
+	if len(off) != 1 || off[0].AppID != "com.acme.mobile" {
+		t.Fatalf("apps with no observability = %+v", off)
+	}
+}

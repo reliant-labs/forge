@@ -57,7 +57,14 @@ func newHandoffEnv(t *testing.T, redirects ...string) *handoffEnv {
 // handoff records stay in the in-memory store itself.
 func newHandoffEnvOver(t *testing.T, wrap func(*session.MemoryStore) session.Store, redirects ...string) *handoffEnv {
 	t.Helper()
-	if len(redirects) == 0 {
+	return newHandoffEnvFull(t, wrap, nil, redirects...)
+}
+
+// newHandoffEnvFull is newHandoffEnvOver with a native-https allowlist
+// (HandoffConfig.NativeRedirects) too.
+func newHandoffEnvFull(t *testing.T, wrap func(*session.MemoryStore) session.Store, native []string, redirects ...string) *handoffEnv {
+	t.Helper()
+	if len(redirects) == 0 && len(native) == 0 {
 		redirects = []string{handoffLoopback, handoffWeb, handoffApp}
 	}
 	// A fixed start (the fake issuer's epoch), moved only by advance: every
@@ -77,7 +84,7 @@ func newHandoffEnvOver(t *testing.T, wrap func(*session.MemoryStore) session.Sto
 	e.flow = FlowConfig{ClientID: "client", RedirectURI: testAppBase + "/cb"}
 	routes, err := NewHandoffRoutes(HandoffConfig{
 		Client: e.z.client(), Flow: e.flow, Sessions: mgr, Store: e.store, AppBase: testAppBase,
-		Redirects: redirects,
+		Redirects: redirects, NativeRedirects: native,
 		PrimarySession: func(r *http.Request) string {
 			if c, err := r.Cookie(handoffCookie); err == nil {
 				return c.Value
@@ -323,6 +330,106 @@ func TestHandoffPrivateUseSchemeIsNative(t *testing.T) {
 	out := handoffJSON(t, e.redeem(e.handoff(primary, handoffApp, p), p.verifier, handoffApp))
 	if out["kind"] != HandoffNative || !session.IsID(out["session"].(string)) {
 		t.Fatalf("redeem answer %v", out)
+	}
+}
+
+const handoffUniversalLink = "https://links.acme.test/auth/handoff/callback"
+
+func TestHandoffNativeHTTPSRedeemsABearerSession(t *testing.T) {
+	e := newHandoffEnvFull(t, nil, []string{handoffUniversalLink}, handoffWeb, handoffApp)
+	primary := e.signIn()
+	primaryInfo, _ := e.mgr.Info(context.Background(), primary)
+	p := newPKCEPair(t)
+	req := e.start(handoffUniversalLink, p)
+
+	got := handoffJSON(t, e.do("GET", "/auth/handoff/authorize?req="+url.QueryEscape(req), nil, primary, nil))
+	if got["kind"] != HandoffNative || got["destination"] != "https://links.acme.test" {
+		t.Errorf("authorize answer %v: a universal link is an app on this device", got)
+	}
+	rec := e.redeem(e.consent(primary, req, handoffUniversalLink), p.verifier, handoffUniversalLink)
+	if rec.Code != 200 {
+		t.Fatalf("redeem: %d %s", rec.Code, rec.Body)
+	}
+	out := handoffJSON(t, rec)
+	id, _ := out["session"].(string)
+	if !session.IsID(id) || out["kind"] != HandoffNative || out["token_type"] != "Bearer" {
+		t.Fatalf("redeem answer %v: a universal link must redeem a bearer credential", out)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Error("a native https redeem set a cookie")
+	}
+	info, err := e.mgr.Info(context.Background(), id)
+	if err != nil || info.Channel != session.ChannelHandoff || info.Approver != primaryInfo.Handle {
+		t.Errorf("new session info %+v (%v): want the handoff channel and the primary %q as approver", info, err, primaryInfo.Handle)
+	}
+
+	// The sibling host on the web list still redeems into a cookie, with no approver recorded.
+	p = newPKCEPair(t)
+	web := e.redeem(e.handoff(primary, handoffWeb, p), p.verifier, handoffWeb)
+	if _, leaked := handoffJSON(t, web)["session"]; leaked {
+		t.Error("a web redeem on the same routes answered a bearer credential")
+	}
+}
+
+func TestHandoffNativeRedirectIsExactAndKeepsOneKind(t *testing.T) {
+	e := newHandoffEnvFull(t, nil, []string{handoffUniversalLink}, handoffWeb)
+	for _, no := range []string{handoffUniversalLink + "/", handoffUniversalLink + "x", "https://links.acme.test/other",
+		"http://links.acme.test/auth/handoff/callback", "https://evil.test/auth/handoff/callback", handoffUniversalLink + "?x=1"} {
+		if _, ok := e.routes.match(no); ok {
+			t.Errorf("%s matches the native allowlist", no)
+		}
+	}
+	if kind, ok := e.routes.match(handoffWeb); !ok || kind != HandoffWeb {
+		t.Errorf("the web entry matches as %q, %v", kind, ok)
+	}
+	// One redirect, one kind: refused rather than guessed.
+	_, err := NewHandoffRoutes(HandoffConfig{Client: e.z.client(), Flow: e.flow, Sessions: e.mgr, Store: e.store, AppBase: testAppBase,
+		Redirects: []string{handoffUniversalLink}, NativeRedirects: []string{handoffUniversalLink},
+		PrimarySession: func(*http.Request) string { return "" },
+		SignedIn:       func(http.ResponseWriter, *http.Request, session.Issued) error { return nil }})
+	if err == nil {
+		t.Error("a redirect on both lists built routes")
+	}
+	// A native-only allowlist is enough.
+	if _, err := NewHandoffRoutes(HandoffConfig{Client: e.z.client(), Flow: e.flow, Sessions: e.mgr, Store: e.store, AppBase: testAppBase,
+		NativeRedirects: []string{handoffUniversalLink},
+		PrimarySession:  func(*http.Request) string { return "" },
+		SignedIn:        func(http.ResponseWriter, *http.Request, session.Issued) error { return nil }}); err != nil {
+		t.Errorf("a native-only allowlist is refused: %v", err)
+	}
+}
+
+func TestValidateHandoffNativeRedirect(t *testing.T) {
+	for _, ok := range []string{"https://links.acme.test/auth/handoff/callback", "https://links.acme.test", "https://links.acme.test:8443/cb"} {
+		if err := ValidateHandoffNativeRedirect(ok); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	for _, no := range []string{"", "http://links.acme.test/cb", "http://127.0.0.1/cb", "com.acme.app:/cb", "https://*.acme.test/cb",
+		"https://links.acme.test/cb#x", "https://links.acme.test/cb?x=1", "HTTPS://links.acme.test/cb"} {
+		if err := ValidateHandoffNativeRedirect(no); err == nil {
+			t.Errorf("%q accepted", no)
+		}
+	}
+}
+
+func TestHandoffNativeSessionRecordsItsApprover(t *testing.T) {
+	e := newHandoffEnv(t)
+	primary := e.signIn()
+	primaryInfo, _ := e.mgr.Info(context.Background(), primary)
+	p := newPKCEPair(t)
+	id := handoffJSON(t, e.redeem(e.handoff(primary, handoffApp, p), p.verifier, handoffApp))["session"].(string)
+	_, info, err := e.mgr.Open(context.Background(), id)
+	if err != nil || info.Approver != primaryInfo.Handle {
+		t.Fatalf("Open: approver %q (%v), want %q", info.Approver, err, primaryInfo.Handle)
+	}
+	_, revoked, err := e.mgr.Revoke(context.Background(), id)
+	if err != nil || revoked.Approver != primaryInfo.Handle || revoked.Channel != session.ChannelHandoff {
+		t.Errorf("Revoke reports approver %q channel %q (%v); a sign-out needs both", revoked.Approver, revoked.Channel, err)
+	}
+	// A primary's own sign-in names no approver.
+	if pi, _ := e.mgr.Info(context.Background(), primary); pi.Approver != "" {
+		t.Errorf("a sign-in session names approver %q", pi.Approver)
 	}
 }
 

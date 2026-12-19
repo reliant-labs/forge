@@ -9,6 +9,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/naming"
+	"github.com/reliant-labs/forge/internal/templates"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 )
@@ -195,6 +196,77 @@ func frontendKCLEntry(frontendName, _ string, binding frontendBinding, _ int, _ 
 	return fmt.Sprintf("    frontends += [\n        %s(_%s_frontend)\n    ]\n", binder, naming.KCLIdentifier(frontendName))
 }
 
+// clientAppIdent is the KCL variable holding a native frontend's ClientApp.
+func clientAppIdent(frontendName string) string {
+	return "_" + naming.KCLIdentifier(frontendName) + "_app"
+}
+
+var clientAppNameInvalid = regexp.MustCompile(`[^a-z0-9_.-]+`)
+
+// clientAppName is the ClientApp's name (its telemetry service.name):
+// <project>-<frontend>, folded into the charset forge.ClientApp accepts.
+func clientAppName(projectName, frontendName string) string {
+	name := clientAppNameInvalid.ReplaceAllString(strings.ToLower(projectName+"-"+frontendName), "-")
+	name = strings.TrimLeft(name, "-_.")
+	if len(name) > 63 {
+		name = name[:63]
+	}
+	return name
+}
+
+// clientAppDeclaration is the forge.ClientApp a native frontend is built as.
+// Its app_id is the one reverse-DNS id the scaffolded app.json carries as
+// scheme, iOS bundle identifier and Android package, so the login broker's
+// handoff allowlist (derived from this declaration) admits the app as built.
+// It writes sign_in = True: sign-in is an explicit opt-in, and the scaffold's
+// native app ships the sign-in screens, so it is the one that opts in.
+func clientAppDeclaration(projectName, frontendName string) string {
+	return fmt.Sprintf("%s = forge.ClientApp {\n    name = %q\n    platform = \"react-native\"\n    app_id = %q\n    frontend = %q\n    sign_in = True\n}\n",
+		clientAppIdent(frontendName), clientAppName(projectName, frontendName), templates.NativeAppID(projectName, frontendName), frontendName)
+}
+
+func clientAppEntry(frontendName string) string {
+	return fmt.Sprintf("    client_apps += [%s]\n", clientAppIdent(frontendName))
+}
+
+// clientAppDeclaredIn reports whether content already declares the
+// ClientApp of frontendName: one named for it, or one whose frontend is it.
+func clientAppDeclaredIn(content, projectName, frontendName string) bool {
+	re := regexp.MustCompile(`(?s)forge\.ClientApp\s*\{[^}]*?(name\s*=\s*"` + regexp.QuoteMeta(clientAppName(projectName, frontendName)) + `"|frontend\s*=\s*"` + regexp.QuoteMeta(frontendName) + `")`)
+	return re.MatchString(content)
+}
+
+// clientAppSignInRE matches `sign_in = True` inside one forge.ClientApp literal.
+var clientAppSignInRE = regexp.MustCompile(`\bsign_in\s*=\s*True\b`)
+
+// clientAppSignsIn reports whether content declares the ClientApp of
+// frontendName (named for it, or whose frontend it is) with `sign_in = True`.
+// The literal is read to its balanced closing brace: release_health nests one.
+func clientAppSignsIn(content, projectName, frontendName string) bool {
+	src := codegen.StripKCLProse(content)
+	name := regexp.MustCompile(`name\s*=\s*"` + regexp.QuoteMeta(clientAppName(projectName, frontendName)) + `"|frontend\s*=\s*"` + regexp.QuoteMeta(frontendName) + `"`)
+	for _, at := range regexp.MustCompile(`forge\.ClientApp\s*\{`).FindAllStringIndex(src, -1) {
+		depth, end := 1, -1
+		for i := at[1]; i < len(src) && end < 0; i++ {
+			switch src[i] {
+			case '{':
+				depth++
+			case '}':
+				if depth--; depth == 0 {
+					end = i
+				}
+			}
+		}
+		if end < 0 {
+			continue
+		}
+		if body := src[at[1]:end]; name.MatchString(body) && clientAppSignInRE.MatchString(body) {
+			return true
+		}
+	}
+	return false
+}
+
 func frontendKCLPortDecl(projectName, env, frontendName string) string {
 	return fmt.Sprintf("# The %s frontend's dev-server port. resolve_port takes 3000 when free,\n"+
 		"# steps to the next free port when not, and remembers the answer — so a\n"+
@@ -228,8 +300,16 @@ func spliceFrontendIntoEnvKCL(content, projectName, env, frontendName, kclType s
 	if binding == frontendOnBucket && !strings.Contains(content, "_on_bucket = lambda") {
 		declaration += "_on_bucket = lambda f: forge.Frontend -> forge.Frontend {\n    f | {runtime = forge.OnBucket {bucket = \"REPLACE_ME_BUCKET\"}}\n}\n"
 	}
+	entry := frontendKCLEntry(frontendName, kclType, binding, pinnedPort, routes)
+	// A native frontend is a mobile app: declare it as the forge.ClientApp
+	// that native sign-in, the handoff allowlist and `forge obs` read, in
+	// every env, so the app signs in with no hand edit.
+	if kclType == "rn" && !clientAppDeclaredIn(content, projectName, frontendName) {
+		declaration += clientAppDeclaration(projectName, frontendName)
+		entry += clientAppEntry(frontendName)
+	}
 	// Insert from the end backwards so the earlier offset stays valid.
-	out := content[:jobs[0][0]] + frontendKCLEntry(frontendName, kclType, binding, pinnedPort, routes) + content[jobs[0][0]:]
+	out := content[:jobs[0][0]] + entry + content[jobs[0][0]:]
 	at := bundles[0][0]
 	out = out[:at] + declaration + "\n" + out[at:]
 	return out, frontendKCLApplied
@@ -248,6 +328,12 @@ func frontendKCLStanzaHint(projectName, env, frontendName, kclType string, bindi
 	b.WriteString(frontendKCLDeclaration(frontendName, kclType, binding, pinnedPort, routes))
 	b.WriteString("    # inside the bundle, alongside workloads:\n")
 	b.WriteString(frontendKCLEntry(frontendName, kclType, binding, pinnedPort, routes))
+	if kclType == "rn" {
+		b.WriteString("\n# native sign-in reads the app from a forge.ClientApp, declared before the bundle:\n")
+		b.WriteString(clientAppDeclaration(projectName, frontendName))
+		b.WriteString("    # inside the bundle:\n")
+		b.WriteString(clientAppEntry(frontendName))
+	}
 	return b.String()
 }
 

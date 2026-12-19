@@ -22,6 +22,8 @@
 // The KCL half restates [Workload.Binary] and [Project.Serves] in KCL; the
 // two are rendered against each other (internal/cli
 // TestAdminServeAgreesWithKCL) and checked again at every shape projection.
+//
+//forge:exclude-contract: a pure join over generated files; its exported methods are the Project and Workload records' derivations (Binding, Serves, Binary, RunsAdminListener), and nothing substitutes them
 package adminserve
 
 import (

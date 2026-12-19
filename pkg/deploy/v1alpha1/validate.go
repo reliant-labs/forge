@@ -439,6 +439,19 @@ func (s ManagedDatabaseSpec) Validate() error {
 			errs = append(errs, fmt.Errorf("synchronous.dataDurability required needs instances >= %d (it has %d): with one standby, losing it blocks every write; use preferred, or raise instances", MinRequiredDurabilityInstances, d.Instances))
 		}
 	}
+	if d.Restore != nil && d.BranchFrom != nil {
+		errs = append(errs, errors.New("restore and branchFrom are both declared: a database bootstraps once, from a backup of this env or from a branch of another env; declare one"))
+	}
+	if b := d.BranchFrom; b != nil {
+		if err := b.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if b := d.Branching; b != nil {
+		if err := b.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if r := d.Restore; r != nil {
 		if err := ValidateDatabaseName(r.SourceDatabase); err != nil {
 			errs = append(errs, fmt.Errorf("restore.sourceDatabase: %w", err))

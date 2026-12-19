@@ -47,6 +47,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureReleaseProbes:                   {"shape.release_probes"},
 	BundleFeatureDataAccess:                      {"shape.data_access"},
 	BundleFeatureDatabaseDashboards:              {"shape.databases"},
+	BundleFeatureDatabaseBranches:                {"shape.databases[].branch_from", "shape.databases[].branching"},
 	BundleFeatureHealthGate:                      {"shape.delivery_policy.health_gate"},
 	BundleFeatureDeclaredEnvs:                    {"declared_envs"},
 	BundleFeatureShapePlacement:                  {"shape.workloads[].unit", "shape.host_infra"},

@@ -1333,8 +1333,10 @@ _pgo_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
 #                                 sequences.
 #
 # `release_seqs` is a JSON object, release id -> sequence (a larger sequence
-# is a newer release), bound by forge (kclrender.WithReleaseSeqs) when it
-# knows them.
+# is a newer release), bound by forge (kclrender.WithReleaseSeqs) from the
+# env's release ledger for the release a deploy ships and every floor its
+# workloads declare: a release's sequence is its cut time in Unix
+# milliseconds (internal/cli/release_seqs.go).
 _release_seqs = lambda -> {str:} {
     _raw = option("release_seqs") or ""
     json.decode(_raw) if _raw else {}

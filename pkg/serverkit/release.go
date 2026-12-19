@@ -236,7 +236,7 @@ func newReleaseCheck(cfg ReleaseConfig) *releaseCheck {
 		}
 		logger.Warn("serverkit.ReleaseInterceptor: a client release floor is declared but its sequence was not resolved, so it is not enforced",
 			"min_client_release", cfg.MinClientRelease,
-			"hint", "the deploy resolves "+EnvMinClientReleaseSeq+" from the release ledger; a render that names no release leaves it unset")
+			"hint", "forge env deploy resolves "+EnvMinClientReleaseSeq+" from the env's release ledger; a render that names no release, a ledger it could not read, or a floor the ledger does not hold leaves it unset")
 	}
 	return c
 }

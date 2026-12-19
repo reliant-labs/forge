@@ -1,6 +1,6 @@
 ---
 name: services/release-handshake
-description: The release handshake between a browser and the services it calls (version skew) — every response names the service's release (x-forge-release), the caller's release is recorded on the server span and the forge.rpc.release_skew counter, and a tab older than the service's declared floor (Workload.skew.min_client_release) is refused client_outdated so its runtime reloads. FORGE_RELEASE* env the render injects, serverkit's Release chain slot, what is enforced today.
+description: The release handshake between a browser and the services it calls (version skew) — every response names the service's release (x-forge-release), the caller's release is recorded on the server span and the forge.rpc.release_skew counter, and a tab older than the service's declared floor (Workload.skew.min_client_release) is refused client_outdated so its runtime reloads. FORGE_RELEASE* env the render injects, release order (cut time, from the env's release ledger at deploy), serverkit's Release chain slot, when the floor is and is not enforced.
 ---
 
 # The release handshake (version skew)
@@ -20,7 +20,7 @@ render injects into every process-running workload:
 | Variable | Source | Used for |
 |---|---|---|
 | `FORGE_RELEASE` | `Bundle.release`, the release the deploy ships | stamped on every response as `x-forge-release` |
-| `FORGE_RELEASE_SEQ` | that release's sequence (`release_seqs` render option) | stamped as `x-forge-release-seq` |
+| `FORGE_RELEASE_SEQ` | that release's sequence (`release_seqs` render option, below) | stamped as `x-forge-release-seq` |
 | `FORGE_MIN_CLIENT_RELEASE` | `skew.min_client_release` on the workload | named in a refusal |
 | `FORGE_MIN_CLIENT_RELEASE_SEQ` | the floor's sequence (`release_seqs`) | the comparison that refuses |
 
@@ -62,14 +62,27 @@ api = fw.Workload {
 cut (or the `--release` you named). Raise it when you retire a contract
 that older tabs still call — after `proto-breaking`'s deprecation steps.
 
-**Enforced vs declared today.** Release ids are not orderable, so the
-service decides "older" on sequences. The render passes
-`FORGE_MIN_CLIENT_RELEASE_SEQ` only when the `release_seqs` option names the
-floor, and forge does not bind `release_seqs` from the release ledger at
-deploy yet. Until it does, the floor is named to the service (it logs that
-it is not enforcing it) and every call is recorded, but no tab is refused.
-The handshake itself — the release on every response, the skew span
-attributes and counter, the browser's reload prompt — works now.
+**Release order.** Release ids are not orderable, so the service decides
+"older" on sequences. A release's sequence is its **cut time** in Unix
+milliseconds, read from the env's release ledger — the order rollback floors
+use (`deploy/rollback-floor`): fixed once per release, the same in every env,
+and defined for a release this env was never promoted to. forge binds it
+(the `release_seqs` render option) for the release being shipped and for
+every floor the env's workloads declare, wherever it renders a release:
+
+- `forge env deploy <env> [<version>]` on a self-managed env (cluster, host);
+- the bundle a `--release` build or a hosted deploy seals, which is what
+  Reliant Cloud runs — so a hosted workload enforces its floor too;
+- `forge env render` and `forge env diff`, so they show what the deploy
+  applies instead of a phantom change to every workload.
+
+**When the floor is not enforced.** A render that names no release (`forge
+env up`, a deploy without one), a ledger that cannot be read, or a floor the
+ledger does not hold (a typo, a release cut in another project) leaves
+`FORGE_MIN_CLIENT_RELEASE_SEQ` unset. The deploy prints a warning naming the
+floor and its workloads; the service logs once that it is not enforcing it,
+and every call is still recorded. An env declared as an env document
+(`deploy/envs/<env>.yaml`) gets no `FORGE_RELEASE*` at all yet.
 
 ## Opting out, or wiring by hand
 

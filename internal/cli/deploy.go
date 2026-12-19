@@ -1561,7 +1561,9 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	// The release this env is promoted to is the version its pods report, so a
 	// plain redeploy renders the same OTEL_RESOURCE_ATTRIBUTES as the deploy
 	// that promoted it instead of dropping service.version and rolling pods.
-	ctx = kclrender.WithRelease(ctx, tagRes.boundRelease)
+	// Its release order too (release_seqs.go), so a workload's
+	// skew.min_client_release resolves to the sequence serverkit enforces.
+	ctx = kclrender.WithReleaseSeqs(kclrender.WithRelease(ctx, tagRes.boundRelease), tagRes.releaseSeqs)
 	imageTag := tagRes.imageTag
 	plainTag := tagRes.plainTag
 	imageDigests := tagRes.imageDigests
@@ -2106,6 +2108,11 @@ type deployTagResolution struct {
 	// named in tagSource's prose; carried structurally so the report does not
 	// have to parse it back out of a sentence.
 	boundRelease string
+	// releaseSeqs is the release order the render binds (release_seqs): the
+	// bound release's and every skew floor the env declares, read from the
+	// same ledger (release_seqs.go). Nil without a release or a readable
+	// ledger, and the floors are then named but not enforced.
+	releaseSeqs map[string]int64
 }
 
 // localRunLedgerUndeliverable reports whether `forge env up`
@@ -2278,6 +2285,7 @@ func resolveDeployTags(ctx context.Context, projectDir, envName string, opts dep
 		if perr := checkReleasePinned(entities, digests, boundRel, envName); perr != nil {
 			return deployTagResolution{}, perr
 		}
+		res.releaseSeqs = releaseSeqs(ctx, ledger.Releases, boundRel, skewFloorsOf(entities), os.Stderr)
 	}
 	res.imageDigests = digests
 	res.boundRelease = boundRel

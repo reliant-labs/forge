@@ -813,9 +813,13 @@ schema WorkloadSkew:
     Release ids are not orderable, so "older" is decided on SEQUENCES:
     the render passes the floor as FORGE_MIN_CLIENT_RELEASE and, when the
     `release_seqs` render option names it, its sequence as
-    FORGE_MIN_CLIENT_RELEASE_SEQ (forge/pkg/serverkit). Until forge binds
-    `release_seqs` from the release ledger at deploy, the floor is named
-    to the service but NOT enforced.
+    FORGE_MIN_CLIENT_RELEASE_SEQ (forge/pkg/serverkit). `forge env deploy`
+    (and the bundle a `--release` build seals) binds `release_seqs` from
+    the env's release ledger: a release's sequence is its cut time, the
+    order rollback floors use. A floor the ledger does not hold, or a
+    render with no release or no readable ledger, leaves the floor named
+    to the service but NOT enforced; the deploy warns, and the service
+    logs it once.
 
     PINNING (`pin_window`, `pin_max_replicas`) is declared here and NOT
     AVAILABLE YET: the render refuses either. It would keep the previous

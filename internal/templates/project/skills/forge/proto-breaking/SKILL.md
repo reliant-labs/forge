@@ -81,9 +81,9 @@ skew = forge.WorkloadSkew {min_client_release = "<first release that calls Fetch
 ```
 
 Tabs older than that are refused `client_outdated` and reload onto the live
-release instead of failing on a missing rpc. The floor is enforced once the
-deploy resolves release sequences (`release_seqs`; not yet bound by forge —
-see `services/release-handshake`); until then it is recorded, not enforced.
+release instead of failing on a missing rpc. The deploy resolves the floor's
+sequence from the env's release ledger; a floor it cannot resolve is warned
+about and recorded, not enforced (`services/release-handshake`).
 
 ## Hard breaks (rare)
 

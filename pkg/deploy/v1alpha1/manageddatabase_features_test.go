@@ -96,12 +96,14 @@ func TestManagedDatabaseFeaturesValidate(t *testing.T) {
 // them all (plus the pooled reference, which is a workload's).
 func TestEveryDatabaseFeatureIsReportedByItsField(t *testing.T) {
 	one := map[DatabaseFeature]ManagedDatabaseSpec{
-		DatabaseFeatureBackupRetention: {Backup: &DatabaseBackupSpec{}},
-		DatabaseFeatureStorageAutogrow: {StorageAutogrow: &DatabaseStorageAutogrow{MaxGiB: 10}},
-		DatabaseFeaturePooler:          {Pooler: &DatabasePooler{}},
-		DatabaseFeatureSynchronous:     {Synchronous: &DatabaseSynchronous{}},
-		DatabaseFeatureBranchFrom:      {BranchFrom: &DatabaseBranchFrom{Environment: "prod", Form: DatabaseBranchSchema}},
-		DatabaseFeatureBranching:       {Branching: &DatabaseBranching{Allow: []DatabaseBranchGrant{{Environments: []string{"staging"}, Forms: []DatabaseBranchForm{DatabaseBranchSchema}}}}},
+		DatabaseFeaturePgStatStatements: {Extensions: &DatabaseExtensions{PgStatStatements: true}},
+		DatabaseFeatureHypopg:           {Extensions: &DatabaseExtensions{Hypopg: true}},
+		DatabaseFeatureBackupRetention:  {Backup: &DatabaseBackupSpec{}},
+		DatabaseFeatureStorageAutogrow:  {StorageAutogrow: &DatabaseStorageAutogrow{MaxGiB: 10}},
+		DatabaseFeaturePooler:           {Pooler: &DatabasePooler{}},
+		DatabaseFeatureSynchronous:      {Synchronous: &DatabaseSynchronous{}},
+		DatabaseFeatureBranchFrom:       {BranchFrom: &DatabaseBranchFrom{Environment: "prod", Form: DatabaseBranchSchema}},
+		DatabaseFeatureBranching:        {Branching: &DatabaseBranching{Allow: []DatabaseBranchGrant{{Environments: []string{"staging"}, Forms: []DatabaseBranchForm{DatabaseBranchSchema}}}}},
 	}
 	// The masked variants ride beside their block: each is reported only
 	// when the block asks for the masked form.
@@ -127,6 +129,10 @@ func TestEveryDatabaseFeatureIsReportedByItsField(t *testing.T) {
 		if !listed[f] {
 			t.Errorf("DatabaseFeatures misses %s", f)
 		}
+	}
+	// An extensions block that switches nothing on declares no feature.
+	if got := (ManagedDatabaseSpec{Extensions: &DatabaseExtensions{}}).Features(); got != nil {
+		t.Errorf("an empty extensions block: Features() = %v, want none", got)
 	}
 	for f := range masked {
 		if !listed[f] {

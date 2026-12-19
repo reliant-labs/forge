@@ -1410,6 +1410,9 @@ type DatabaseEntity struct {
 	Cluster   string                             `json:"cluster,omitempty"`
 	Namespace string                             `json:"namespace,omitempty"`
 	Spec      deployv1alpha1.ManagedDatabaseSpec `json:"spec"`
+	// AdvisorSampling is how Reliant Cloud samples it for the advisor in
+	// this env (forge.DatabaseAdvisorSampling), nil when not declared.
+	AdvisorSampling *DatabaseAdvisorSamplingEntity `json:"advisor_sampling,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }
@@ -1484,6 +1487,9 @@ type ExternalDatabaseEntity struct {
 	Reach string `json:"reach,omitempty"`
 	// Port is the Service port, 0 when undeclared.
 	Port int `json:"port,omitempty"`
+	// AdvisorSampling is how Reliant Cloud samples it for the advisor in
+	// this env (forge.DatabaseAdvisorSampling): it names a pg_monitor role.
+	AdvisorSampling *DatabaseAdvisorSamplingEntity `json:"advisor_sampling,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }

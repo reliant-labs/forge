@@ -25,7 +25,8 @@ func TestCheckManagedDatabaseFeatures(t *testing.T) {
 		t.Errorf("refused retention, whose capability is advertised: %v", err)
 	}
 
-	all := &BundleReader{Features: []string{CapabilityAppliesDatabaseRetention, CapabilityAutogrowsDatabaseStorage, CapabilityPoolsDatabaseConnections, CapabilityReplicatesDatabaseSynchronously, CapabilityBranchesDatabases, CapabilityMasksDatabaseBranches}}
+	all := &BundleReader{Features: []string{CapabilityAppliesDatabaseRetention, CapabilityAutogrowsDatabaseStorage, CapabilityPoolsDatabaseConnections, CapabilityReplicatesDatabaseSynchronously,
+		CapabilityTracksDatabaseStatements, CapabilityInstallsHypopg, CapabilityBranchesDatabases, CapabilityMasksDatabaseBranches}}
 	for f := range databaseFeatureCapabilities {
 		if err := all.CheckManagedDatabaseFeatures([]DatabaseFeatureUse{{Subject: "x", Feature: f}}); err != nil {
 			t.Errorf("%s refused by a reader advertising every capability: %v", f, err)

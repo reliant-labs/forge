@@ -1162,6 +1162,22 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	if guard.VulnGateOverrideReason != "" {
 		req["vulnGateOverrideReason"] = guard.VulnGateOverrideReason
 	}
+	// `deploy --override-error-budget` and `--slo-fix`
+	// (PromoteReleaseRequest error_budget_override_reason and
+	// slo_fix_reason): the control plane judges delivery_policy.error_budget
+	// in the promotion's transaction once it advertises
+	// enforces-error-budget, admits a refused promotion on an override and
+	// a declared fix under freeze = "features", and records either reason
+	// on the @forge/error_budget gate. Sent only when set; a control plane
+	// that judges no error budget discards them as unknown fields and has
+	// nothing to relax. Its refusals (slo_budget_exhausted, slo_burning)
+	// come back through refusalFromWire as exitRefused.
+	if guard.ErrorBudgetOverrideReason != "" {
+		req["errorBudgetOverrideReason"] = guard.ErrorBudgetOverrideReason
+	}
+	if guard.SloFixReason != "" {
+		req["sloFixReason"] = guard.SloFixReason
+	}
 	var resp struct {
 		Promotion wirePromotion `json:"promotion"`
 		// Holds is non-empty when the control plane ACCEPTED and RECORDED

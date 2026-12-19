@@ -74,7 +74,7 @@ recorded only, as before the opt-in existed (deprecated; forge warns). Load
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
 | `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge before its promotion write for an env with no control plane; a control-plane env: the control plane at promote, in the promotion's transaction | **enforced by forge** for a self-hosted env; by a control plane that advertises `enforces-license-gate`, and forge refuses to declare it to one that does not |
-| `error_budget` | none until declared; then **audit** | it can refuse a deploy | a spent SLO budget refuses `slo_budget_exhausted` / `slo_burning`, rollbacks excepted (`observability/slo`) | the control plane, at promote | **declared only** until it advertises `enforces-error-budget`; forge refuses `enforce` until then |
+| `error_budget` | none until declared; then **audit** | it can refuse a deploy | a spent SLO budget refuses `slo_budget_exhausted` / `slo_burning` (exit 4), rollbacks excepted; `--slo-fix "<why>"` / `--override-error-budget "<why>"` get one promotion past it; `forge obs slo check <env>` is the verdict without promoting (`observability/slo`) | the control plane, at promote | **declared only** until it advertises `enforces-error-budget`; forge refuses `enforce` until then |
 | `freeze` | none until declared; then **enforce** | windows opt in | weekly/dated windows (IANA zone): `deploy_frozen` (exit 4); rollbacks allowed by default; human override needs a reason (`deploy/delivery-policy/freeze`) | the control plane, at promote, with its own clock; forge, before its write, for an env with none | **enforced** on a self-hosted env (this machine's clock); on a hosted env once the control plane advertises `enforces-deploy-freeze`, refused in `enforce` until then |
 | `dora` | rollback within 24h = failed change | current | definition, not a gate (`deploy/delivery-policy/dora`) | control plane | **recorded, not counted yet** |
 
@@ -120,31 +120,8 @@ ad-hoc freezes (`forge env freeze`), `--override-freeze`: `deploy/delivery-polic
 
 ### `required_gates`
 
-```kcl
-delivery_policy = forge.DeliveryPolicy {
-    required_gates = forge.RequiredGates {names = ["e2e", "security-scan"]}   # mode defaults to "enforce"
-}
-```
-
-The pipeline runs its checks and hands their results to the promote:
-
-```bash
-forge env deploy prod "$VERSION" --yes \
-  --gate name=e2e,status=passed --gate scan.json   # scan.json: a check's JSON verdict document
-```
-
-| the promotion carries | refusal (exit) |
-|---|---|
-| every named gate, each `passed` | admitted; a `required_gates` gate is recorded on the promotion |
-| a named gate `failed`, `error` or `skipped` | `required_gate_failed` (1) |
-| no gate of a name | `required_gate_missing` (4) |
-
-Every gate of a name must be `passed`: a failing run beside a passing one is a
-failure on the record the promotion freezes. `audit` admits and records what
-enforce would refuse. The names `health_gate`, `required_gates` and
-`approval_hook` are the ledger's own and cannot be required or supplied.
-
-Any command as a gate: `deploy/gate-run`.
+Configuration, passing check results to a promotion, reserved names and refusals:
+`deploy/delivery-policy/required-gates`. Any command as a gate: `deploy/gate-run`.
 
 ### `approval_hook`
 

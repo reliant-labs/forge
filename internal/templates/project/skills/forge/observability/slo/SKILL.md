@@ -1,6 +1,6 @@
 ---
 name: observability/slo
-description: Service level objectives per workload — `forge.Slo` on `Workload.slos` (availability or latency over a rolling 7–30 day window, selected by rpc procedure), per-env patches with `forge.patch_slos` (a lower target in staging, disabled in a preview), the multi-window burn-rate alerts forge derives from each (14.4x / 6x pages, 1x ticket, ordinary alert rules), and the per-env `DeliveryPolicy.error_budget` control that turns a spent budget into a promotion freeze. What runs today (the burn alerts, everywhere) and what is declared only until the control plane advertises `enforces-error-budget` (budgets, `@forge/slo/*` gates, the freeze). Use to say "checkout succeeds 99.9% of the time" in code and be paged when it stops.
+description: Service level objectives per workload — `forge.Slo` on `Workload.slos` (availability or latency over a rolling 7–30 day window, selected by rpc procedure), per-env patches with `forge.patch_slos` (a lower target in staging, disabled in a preview), the multi-window burn-rate alerts forge derives from each (14.4x / 6x pages, 1x ticket, ordinary alert rules), and the per-env `DeliveryPolicy.error_budget` control that turns a spent budget into a promotion freeze. `forge obs slo list|show|check|suggest` (budget left, burn rates, the error-budget verdict as an exit status, targets proposed from 28 days of traffic) and `forge env deploy --slo-fix` / `--override-error-budget`. What runs today (the burn alerts and `obs slo`, everywhere) and what is declared only until the control plane advertises `enforces-error-budget` (`@forge/slo/*` gates, the freeze). Use to say "checkout succeeds 99.9% of the time" in code and be paged when it stops.
 ---
 
 # SLOs and error budgets
@@ -19,8 +19,9 @@ thousand).
 |---|---|
 | `forge.Slo` on a workload, recorded in the release shape (`shape.slos`) | **live**: validated at render, recorded on every cut |
 | The burn-rate alerts each SLO generates | **live everywhere** alert rules run: the control plane evaluates them for a hosted env, `forge env up`'s evaluator locally (`forge obs alerts run`). They route, silence and page like any rule |
-| The remaining budget, its chart and a CLI to read it | **not yet**: computed by a control plane that ships `SloService` (and a later forge CLI) |
-| `DeliveryPolicy.error_budget` (gates, the freeze, the floor) | **declared only** until the env's control plane advertises `enforces-error-budget`. forge refuses `mode = "enforce"` to one that does not, and on an env with no control plane; `audit` is recorded and refuses nothing |
+| `forge obs slo list\|show\|check\|suggest`: SLI, remaining budget, burn rates, the error-budget verdict, suggested targets | **live everywhere**: computed by forge from the env's raw `rpc.server.*` metrics, through the same sql path as `forge obs query --sql` (the local ClickStack, or the control plane's QueryPanel). A control plane that records budgets itself (its `SloService`) will be the cheaper source for a hosted env; it does not ship one yet |
+| `DeliveryPolicy.error_budget` (gates, the freeze, the floor) | **declared only** until the env's control plane advertises `enforces-error-budget`. forge refuses `mode = "enforce"` to one that does not, and on an env with no control plane; `audit` is recorded and refuses nothing. `forge obs slo check` computes the same verdict anywhere |
+| `forge env deploy --slo-fix "<why>"`, `--override-error-budget "<why>"` | **sent** on every hosted promotion; **honoured** only by a control plane that advertises `enforces-error-budget` (one that does not discards them: it refuses nothing to get past). On an env with no control plane they change nothing and the deploy says so |
 
 ## Declare an objective
 
@@ -160,7 +161,77 @@ skipped, with the remaining budget and burn), and the control's verdict as
 (`release.ValidateRequiredGateName`), so a CI step cannot forge an SLO pass,
 and `required_gates` cannot name one. **Until the control plane advertises
 `enforces-error-budget`, none of this happens**: the policy is in the shape,
-and nothing computes a budget.
+no promotion is judged, and `forge obs slo check` (below) is the only place
+the verdict is computed.
+
+## Read the budget: `forge obs slo`
+
+```bash
+forge obs slo list prod                       # every SLO: SLI, budget left, burn 1h/6h, state, gate
+forge obs slo show prod api/checkout-availability   # one SLO: burn windows, which releases spent the budget
+forge obs slo check prod                      # the error-budget verdict, as an exit status
+forge obs slo suggest prod --workload api     # targets from 28 days of traffic, as KCL
+```
+
+The objectives are the env's declaration **in this checkout**; the counts are
+its `rpc.server.*` metrics over each SLO's window ending now (`--to` moves
+"now"), read with exactly the burn alerts' rules. `--explain` prints the SQL,
+`--json` the documents below. A 28-day window reads 28 days of raw metrics, so
+expect a hosted read to take seconds.
+
+- **Budget left** is `1 - (bad / requests) / (1 - target)` over the window: 1
+  untouched, 0 spent, below 0 overspent. A **burn rate** of 1 spends exactly
+  the budget over the window.
+- **State**: `ok`; `burning` (a burn alert's condition holds now: both its
+  windows over its factor, the long one with `min_requests`); `exhausted`
+  (budget left ≤ 0); `thin` (fewer than `min_requests` in the window: not
+  judged).
+- **`check`** judges each SLO the env's `error_budget` selects as the gate
+  would: `slo_budget_exhausted` at or under `min_remaining`, `slo_burning`
+  while a burn window of a `block_on` severity fires. With no `error_budget`
+  declared it judges every SLO by the defaults. Exit **0** pass, **1** an SLO
+  failed (`reason_code` says which), **2** cannot tell: a thin SLO
+  (`low_traffic`; `--allow-thin` exits 0; with `on_thin = "fail"` it is a
+  failure instead), no SLO selected (`no_slos`), or the metrics unreadable.
+  `--slo <workload>/<slo>` narrows. It is the verdict, not the record: the
+  control plane records the gate at promote.
+- **`show`** splits the window by `service.version`: each release's requests,
+  bad requests and share of the bad ones — which release spent the budget.
+- **`suggest`** proposes, per rpc, the strictest target the range met while
+  spending at most **half** its budget, and only when that budget holds at
+  least 10 requests. Availability climbs 90 / 95 / 99 / 99.5 / 99.9 / 99.95 /
+  99.99%; latency proposes 95% at the smallest bucket bound 97.5% of requests
+  finished within. An rpc a declared SLO already selects is `covered_by` it and
+  left out of the KCL; the health check is never proposed. It writes nothing.
+
+| Document | Holds |
+|---|---|
+| `forge.obs.slo.list/v1` | `scope`, `source` (`rpc_metrics`), `slos[]` |
+| `forge.obs.slo.show/v1` | `slo`, `releases[]` (`version`, `requests`, `bad`, `bad_share`) |
+| `forge.obs.slo.check/v1` | `verdict` (`pass`, `fail`, `thin`, `none`), `reason_code`, `policy` (`declared`, `mode`, `slos`, `min_remaining`, `block_on`, `on_thin`), `slos[]` each with `verdict`, `reason_code`, `summary` |
+| `forge.obs.slo.suggest/v1` | `rpcs[]` (`service`, `workload`, `procedure`, `requests`, `bad`, `covered_by`, `skipped`, `suggestions[]`), `kcl` |
+
+Each SLO in `slos[]` / `slo` carries `key`, `kind`, `target`, `window`,
+`requests`, `bad`, `sli`, `budget_remaining`, `burn_rate_1h`, `burn_rate_6h`
+(null with no request), `state`, `gate` (absent when the error budget selects
+it not) and `burn_windows[]` (`long`, `short`, `factor`, `severity`,
+`burn_rate`, `short_burn_rate`, `requests`, `firing`). `--help` lists every
+`--fields` path.
+
+## Past a spent budget: `--slo-fix`, `--override-error-budget`
+
+When the control plane refuses a promotion `slo_budget_exhausted` or
+`slo_burning` (exit 4), three ways through, each recorded:
+
+- **Roll back**: a release this env already ran always passes.
+- **Declare a fix**: `forge env deploy prod v1.4.1 --slo-fix "reverts the slow query"`.
+  Under `freeze = "features"` (the default) a declared fix is admitted while
+  feature releases are refused; under `"all"` it is not.
+- **Override**: `forge env deploy prod v1.4.1 --override-error-budget "INC-9: the outage is upstream"`,
+  for one promotion, recorded with who.
+
+Both travel on the promotion request (`errorBudgetOverrideReason`,
+`sloFixReason`); see the status table for where they are honoured.
 
 ## In the release shape
 

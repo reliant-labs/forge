@@ -448,7 +448,7 @@ var newRules = []rolloutGroup{
 	// forge lint --migration-safety: forge.yaml's database.analyze table
 	// sizes, deprecated for the database's forge.DatabaseAdvisor. A warning
 	// at any pin; the row is what lets lint.rules raise it.
-	{IntroducedIn: "v1.37.0", Grace: &rolloutGrace{Until: "v1.38.0", Reason: "database.analyze's table sizes were the only place to declare them until forge.DatabaseAdvisor; warn for a release so each project can move them into deploy/kcl before a project that raises the rule sees it gate"}, Rules: []string{ruleAnalyzeSizesDeprecated}},
+	{IntroducedIn: "v1.46.0", Grace: &rolloutGrace{Until: "v1.47.0", Reason: "database.analyze's table sizes were the only place to declare them until forge.DatabaseAdvisor; warn for a release so each project can move them into deploy/kcl before a project that raises the rule sees it gate"}, Rules: []string{ruleAnalyzeSizesDeprecated}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

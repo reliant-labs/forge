@@ -1,6 +1,6 @@
 ---
 name: mobile
-description: A mobile app (forge.ClientApp) signing in through a HOSTED managed identity — no identity-provider application is registered for it, the broker's allowlist comes from Bundle.client_apps, what the control plane records and reports (GetIdentityStatus only), the mobile-only env's sign-in origin, and every refusal (an app that cannot be honoured fails the render, an old control plane is refused before any write) with its fix.
+description: A mobile app (forge.ClientApp) signing in through a HOSTED managed identity — no identity-provider application is registered for it, the broker's allowlist comes from Bundle.client_apps, what the control plane records and reports (GetIdentityStatus only), the mobile-only env's sign-in origin, https universal links (`app-links`), and every refusal (an app that cannot be honoured fails the render, an old control plane is refused before any write) with its fix.
 ---
 
 # A mobile app on a hosted identity
@@ -19,6 +19,7 @@ Sign-in is an explicit opt-in. A `ClientApp` without `sign_in = True` is telemet
 |---|---|---|
 | the broker's redirect allowlist | each app's `<app_id lower-cased, _ as ->:<redirect_path or /auth/handoff/callback>` and `universal_link` | `HANDOFF_REDIRECTS` / `HANDOFF_NATIVE_REDIRECTS` on the broker workload, **on any runtime** (hosted included). A value you set on the workload wins, and must then contain every declared app's redirect |
 | the apps the control plane records | the same list, resolved | `Shape.identity.client_apps`, read back by `forge cloud identity status` and `forge env status` |
+| the association files of a universal link | `universal_link`, `apple_team_id`, `android_cert_fingerprints` | a hosted site's `spec.wellKnown`, per env (`app-links`) |
 | the sign-in origin of a mobile-only env | the broker workload | `application.login_origin_workload`: the control plane resolves that hosted workload's public origin for the broker's sign-in URI. An env with a web frontend (or a `login_uri` you declare) names none |
 
 ## Outputs come only through `GetIdentityStatus`
@@ -41,4 +42,6 @@ Apps are declared to a control plane only when it names **both** `shape-identity
 
 ## Not hosted-specific
 
-The dev loop (`forge env up`) derives the same allowlist for the host-run broker. Universal-link files (AASA / assetlinks) are yours to serve; forge allowlists the link and checks its shape.
+The dev loop (`forge env up`) derives the same allowlist for the host-run broker.
+
+**Universal links.** A `ClientApp` that declares `universal_link` (plus `apple_team_id` and/or per-env `android_cert_fingerprints`) gets its association files (AASA, assetlinks) rendered per env and served from the project's site, whether or not it signs in; with `sign_in = True` the Expo app also signs in through the https link on Android and iOS 17.4+ with the scheme as the fallback: `forge skill load deploy/managed-identity/mobile/app-links`. A hosted control plane must advertise the `static-site-well-known` resource feature to serve them.

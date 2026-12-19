@@ -824,6 +824,18 @@ const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 // in the change that implements it.
 const CapabilityConvergesIdentityClientApps = "converges-identity-client-apps"
 
+// ResourceFeatureStaticSiteWellKnown is named in a control plane's
+// DeployService/GetCapabilities `resourceFeatures` (NOT its
+// bundleDocumentFeatures) when it accepts StaticSite.spec.wellKnown AND serves
+// every file in it, after every sync, at the host root's /.well-known/ as
+// `Content-Type: application/json`, byte for byte and with no redirect. It
+// gates the CR payload, not the bundle document, so it is not in
+// [BundleDocFeatures]: a control plane advertises it only once its CRD,
+// operator and origin all serve the files. Until it does, forge refuses to
+// publish, seal or promote a site that carries them, rather than drop the
+// files a verifier would then fail to fetch.
+const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its

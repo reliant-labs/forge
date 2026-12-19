@@ -87,6 +87,9 @@ func runSnapshotPromote(ctx context.Context, env string, r release.Release, ledg
 			r.Version, env, shortDigest(record.Digest), record.SnapshotDigest, r.SnapshotIntents[env])
 	}
 	s := record.Snapshot
+	if err := requireSnapshotResourceFeatures(ctx, store.client, s.Resources); err != nil {
+		return err
+	}
 	if s.Project != r.Project || s.Environment != env {
 		return fmt.Errorf("sealed snapshot project/environment mismatch")
 	}

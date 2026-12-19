@@ -10721,6 +10721,9 @@ _client_app_conflicts = lambda top: [any], legacy: [any] -> [str] {
 }
 _CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+,;=:@%/-]{0,254}$"
 _CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+,;=:@%/-]*)?$"
+# The link's host as an association file needs it: a bare lowercase DNS name
+# (pkg/release.ValidateAssociatedDomain), no port, wildcard or IP literal.
+_CLIENT_APP_ASSOCIATED_HOST_RE: str = r"^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/[^/].*$"
 
 schema ClientAppReleaseHealth:
     """How `forge obs check <env> --client <app>` judges a build of a
@@ -10818,13 +10821,24 @@ schema ClientApp:
     #     fragment.
     #   * `frontend` — the Frontend (type "rn") this app is built from.
     #   * `apple_team_id`, `android_cert_fingerprints` — what the association
-    #     files are made from (checked for shape only when set).
+    #     files (apple-app-site-association, assetlinks.json) are made from,
+    #     for the host of `universal_link`. This declaration is per env, so
+    #     each env lists the certificates that sign ITS builds: the string
+    #     "debug" stands for this machine's debug keystore
+    #     (<frontend>/android/app/debug.keystore, read when the files are
+    #     rendered), a SHA-256 fingerprint is a literal (release: the Play App
+    #     Signing key, not the upload key). `app_id` is the bundle identifier
+    #     AND the package: one id per app. Either needs `universal_link`.
+    #   * `associated_site` — the static-site Frontend that serves those two
+    #     files at the root of the link's host. Unset: the env's only static
+    #     site.
     sign_in: bool = False
     redirect_path: str = ""
     universal_link: str = ""
     frontend: str = ""
     apple_team_id: str = ""
     android_cert_fingerprints: [str] = []
+    associated_site: str = ""
 
     check:
         platform in ["ios", "android", "react-native"], \
@@ -10843,8 +10857,18 @@ schema ClientApp:
             "ClientApp '${name}': frontend '${frontend}' must name a Frontend (lowercase letters, digits, '_', '.' and '-')"
         not apple_team_id or regex.match(apple_team_id, r"^[A-Z0-9]{10}$"), \
             "ClientApp '${name}': apple_team_id '${apple_team_id}' must be the 10-character Apple Developer Team ID"
-        all f in android_cert_fingerprints { regex.match(f, r"^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$") }, \
-            "ClientApp '${name}': android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes"
+        all f in android_cert_fingerprints { f == "debug" or regex.match(f, r"^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$") }, \
+            "ClientApp '${name}': android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\" for this machine's debug keystore)"
+        not associated_site or regex.match(associated_site, _CLIENT_APP_NAME_RE), \
+            "ClientApp '${name}': associated_site '${associated_site}' must name a Frontend (lowercase letters, digits, '_', '.' and '-')"
+        not (apple_team_id or android_cert_fingerprints or associated_site) or universal_link, \
+            "ClientApp '${name}': apple_team_id, android_cert_fingerprints and associated_site bind the app to the host of its universal_link, so set universal_link (an exact https URL such as https://links.example.com/auth/handoff/callback)"
+        not (apple_team_id or android_cert_fingerprints) or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
+            "ClientApp '${name}': universal_link '${universal_link}' cannot be bound to an app: an association file is fetched from the host's default https port, so it must be a bare lowercase hostname (no port, wildcard or IP address) and name the callback path the app claims, e.g. https://links.example.com/auth/handoff/callback"
+        not apple_team_id or platform in ["ios", "react-native"], \
+            "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
+        not android_cert_fingerprints or platform in ["android", "react-native"], \
+            "ClientApp '${name}': android_cert_fingerprints name Android signing certificates, but platform is '${platform}'"
 
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.

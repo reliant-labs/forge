@@ -2891,6 +2891,14 @@ func dispatchFrontendDeploys(ctx context.Context, entities *KCLEntities, project
 		return err
 	}
 
+	// A mobile app's https universal-link association files, rendered for THIS
+	// env and attached to the site that serves their host: written into the
+	// assembled tree like the runtime config document. A no-op for an env with
+	// none.
+	if err := attachAppLinkFiles(ctx, defaultAppLinkSource(envName, projectDir, entities, os.Stdout)); err != nil {
+		return err
+	}
+
 	targets, err := frontendDeployTargets(ctx, os.Stdout, projectDir, envName, entities, runtimeConfigs, kclrender.Release(ctx))
 	if err != nil {
 		return err
@@ -3177,6 +3185,7 @@ func frontendToFirebase(f FrontendEntity) deploytarget.FirebaseFrontend {
 	fb := f.Runtime.Firebase
 	buildEnv := frontendBuildEnv(f)
 	return deploytarget.FirebaseFrontend{
+		WellKnown:     maps.Clone(f.WellKnown),
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
@@ -3247,6 +3256,7 @@ func frontendToStaticSite(f FrontendEntity) deploytarget.StaticSiteFrontend {
 		}
 	}
 	return deploytarget.StaticSiteFrontend{
+		WellKnown:     maps.Clone(f.WellKnown),
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,

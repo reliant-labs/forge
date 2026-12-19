@@ -279,6 +279,9 @@ func pushHostedStaticSite(ctx context.Context, projectDir string, entities *KCLE
 	// any travelling in the built bundle removed.
 	fe.RuntimeConfigJS = ""
 	fe.StripRuntimeConfig = true
+	// The same for the association files: they are this env's spec
+	// (StaticSite.spec.wellKnown), never part of an artifact that is promoted.
+	fe.WellKnown = nil
 	// The release marker `forge env status` reads back from the live site
 	// (deploytarget.StaticSiteReleaseMarkerPath). It names the release, which
 	// every env this artifact is promoted to shares, so the artifact stays

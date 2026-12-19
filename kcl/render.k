@@ -3670,6 +3670,8 @@ _render_client_app = lambda a: ClientApp -> any {
             "apple_team_id": a.apple_team_id
         if a.android_cert_fingerprints:
             "android_cert_fingerprints": a.android_cert_fingerprints
+        if a.associated_site:
+            "associated_site": a.associated_site
     }
 }
 

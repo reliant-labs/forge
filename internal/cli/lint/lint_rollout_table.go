@@ -294,8 +294,8 @@ var newRules = []rolloutGroup{
 	// release; `forge generate` itself refuses only what cannot be an action
 	// (a streaming rpc, a bulk bound past 1000).
 	{
-		IntroducedIn: "v1.39.0",
-		Grace:        &rolloutGrace{Until: "v1.40.0", Reason: "Admin action declarations are new; a project that declares actions needs a release to write help text, name roles and fix subjects before the admin rules gate"},
+		IntroducedIn: "v1.40.0",
+		Grace:        &rolloutGrace{Until: "v1.41.0", Reason: "Admin action declarations are new; a project that declares actions needs a release to write help text, name roles and fix subjects before the admin rules gate"},
 		Rules:        []string{"forgeconv-admin-described", "forgeconv-admin-roles", "forgeconv-admin-shape", "forgeconv-admin-subject"},
 	},
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project

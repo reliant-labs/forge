@@ -154,8 +154,8 @@ and one response) and a `bulk_max_rows` outside 0..1000.
 
 ## Lint (warn-first)
 
-`forge lint --conventions` runs four rules, warnings in v1.39.0 that gate from
-v1.40.0:
+`forge lint --conventions` runs four rules, warnings in v1.40.0 that gate from
+v1.41.0:
 
 | Rule | Finds |
 |---|---|

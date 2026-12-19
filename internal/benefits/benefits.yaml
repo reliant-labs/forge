@@ -795,6 +795,71 @@ benefits:
           A query whose plan on an anonymized production snapshot
           sequentially scans a large table
 
+  - id: database-advisor
+    category: data
+    title: Index and query advisor
+    claim: >-
+      `forge db advise <env> --live` reads an environment's database catalog
+      and statistics read-only, reports unindexed foreign keys, duplicate,
+      invalid and unused indexes, large tables read in full, slow statements
+      and bloat, and `--fix` writes each suggested index change as its own
+      migration-safety-checked migration.
+    availability: forge
+    headline: false
+    use: >-
+      Run `forge db advise dev --live` (`--save` a snapshot, then `--baseline`
+      it a week later for the unused-index and full-scan rules); declare
+      thresholds, severities and accepted findings on the database as
+      `forge.DatabaseAdvisor`, and accept one with `forge db advise ignore`.
+    why: >-
+      Which indexes a database lacks or never reads depends on its data and
+      its traffic, which no reading of the migrations can know; an index fix
+      written by hand inside a transaction blocks writes or fails to apply.
+    evidence:
+      - command: db advise
+      - command: db advise ignore
+      - path: pkg/dbanalyze/advise.go
+      - path: pkg/dbanalyze/runtime.go
+      - path: internal/cli/db_advise.go
+      - path: internal/cli/db_advise_fix.go
+      - skill: db/advise
+    rules:
+      - id: db-advise-fk-without-index
+        lane: "forge db advise"
+        bug_class: >-
+          A foreign key no index leads with, so every delete of a parent row
+          scans the child table
+      - id: db-advise-duplicate-index
+        lane: "forge db advise"
+        bug_class: >-
+          An index another one makes redundant, which every write still
+          maintains
+      - id: db-advise-invalid-index
+        lane: "forge db advise"
+        bug_class: >-
+          An index a failed CONCURRENTLY build left invalid: no query reads it
+          and every write maintains it
+      - id: db-advise-unused-index
+        lane: "forge db advise"
+        bug_class: >-
+          An index no scan read over the unused window, costing every write
+          and its disk for nothing
+      - id: db-advise-large-seqscan
+        lane: "forge db advise"
+        bug_class: >-
+          A large table read in full by sequential scans, over and over, for
+          want of an index
+      - id: db-advise-slow-query
+        lane: "forge db advise"
+        bug_class: >-
+          A statement whose mean execution time reaches the slow-query
+          threshold
+      - id: db-advise-bloat
+        lane: "forge db advise"
+        bug_class: >-
+          A table whose dead rows are a large share of its rows: autovacuum is
+          not keeping up
+
   - id: keep-your-migration-tool
     category: data
     title: Keep your migration tool

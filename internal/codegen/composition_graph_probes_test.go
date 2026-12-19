@@ -1,13 +1,106 @@
 package codegen
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/packages"
+
 	"github.com/reliant-labs/forge/internal/checksums"
 )
+
+// Type fixtures in memory so the recursive and cross-package regressions also
+// run under -short, without loading the project's dependency graph.
+type probesFixtureImporter map[string]*types.Package
+
+func (i probesFixtureImporter) Import(path string) (*types.Package, error) { return i[path], nil }
+
+func probesFixturePackage(t *testing.T, path, src string, imports probesFixtureImporter) *packages.Package {
+	t.Helper()
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "fixture.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	cfg := types.Config{Importer: imports}
+	pkg, err := cfg.Check(path, fs, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &packages.Package{PkgPath: path, Types: pkg, TypesInfo: info, Syntax: []*ast.File{file}}
+}
+
+func probesFixtureImports(t *testing.T) probesFixtureImporter {
+	p := probesFixturePackage(t, "github.com/reliant-labs/forge/pkg/serverkit", `package serverkit
+ type Probes struct{ Drainer int }
+ func (*Probes) Front() int { return 0 }
+`, nil)
+	return probesFixtureImporter{p.PkgPath: p.Types}
+}
+
+func TestProbesTraceCycle(t *testing.T) {
+	p := probesFixturePackage(t, "example/app", `package app
+ import "github.com/reliant-labs/forge/pkg/serverkit"
+ func A(p *serverkit.Probes) { B(p); _ = p.Front() }
+ func B(p *serverkit.Probes) { if p != nil { A(p) } }
+`, probesFixtureImports(t))
+	for _, order := range [][]string{{"A", "B"}, {"B", "A"}} {
+		tracer := newProbesTracer(&graphUniverse{app: p, byPath: map[string]*packages.Package{p.PkgPath: p}})
+		for _, name := range order {
+			if got := tracer.trace(probeSink{pkg: p.PkgPath, fn: name, isFuncArg: true}, 0); got == probesRead {
+				t.Errorf("order %v: %s classified read-only", order, name)
+			}
+		}
+	}
+}
+
+func TestProbesTraceSharedDeps(t *testing.T) {
+	for _, localRead := range []string{"", "func Read(d Deps) int { return d.Probes.Drainer }"} {
+		imports := probesFixtureImports(t)
+		shared := probesFixturePackage(t, "example/shared", `package shared
+ import "github.com/reliant-labs/forge/pkg/serverkit"
+ type Deps struct{ Probes *serverkit.Probes }
+ `+localRead, imports)
+		imports[shared.PkgPath] = shared.Types
+		listener := probesFixturePackage(t, "example/listener", `package listener
+ import "example/shared"
+ func New(d shared.Deps) int { return d.Probes.Front() }
+`, imports)
+		imports[listener.PkgPath] = listener.Types
+		app := probesFixturePackage(t, "example/app", `package app
+ import (
+ "example/shared"
+ "example/listener"
+ "github.com/reliant-labs/forge/pkg/serverkit"
+ )
+ func New(p *serverkit.Probes) int { return listener.New(shared.Deps{Probes: p}) }
+`, imports)
+		tracer := newProbesTracer(&graphUniverse{app: app, byPath: map[string]*packages.Package{app.PkgPath: app, shared.PkgPath: shared, listener.PkgPath: listener}})
+		if got := tracer.trace(probeSink{pkg: app.PkgPath, fn: "New", isFuncArg: true}, 0); got == probesRead {
+			t.Errorf("shared Deps with local use %q classified read-only", localRead)
+		}
+		compose, err := parser.ParseFile(token.NewFileSet(), "compose.go", `package app
+ func (g *Graph) newListener() int { return listener.New(shared.Deps{Probes: g.Probes}) }
+`, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inspectWithParents(compose, func(n ast.Node, parents []ast.Node) {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Probes" {
+				if got := tracer.composeHandoff("Listener", sel, parents, map[string]string{"shared": shared.PkgPath, "listener": listener.PkgPath}); got == probesRead {
+					t.Error("cross-package literal in compose classified read-only")
+				}
+			}
+		})
+	}
+}
 
 // A node handed g.Probes serves them only when the code it hands them to
 // takes the probe routes (Front). One that only reads the surface — its

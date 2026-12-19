@@ -76,8 +76,19 @@ type ShapeUptimeCheck struct {
 	// ExpectBody is a substring the response body must contain. Empty means
 	// the body is not read. Needs Method GET.
 	ExpectBody string `json:"expect_body,omitempty"`
+	// DefaultAlerts, when false, keeps the check out of forge's uptime alert
+	// defaults (forge.UptimeCheck.default_alerts): it is still probed and
+	// recorded, and never alerts. Nil (the canonical form of true) arms them,
+	// so a shape recorded before the field existed means what it meant. Only
+	// a reader naming [BundleFeatureUptimeCheckDefaultAlerts] is sent it.
+	DefaultAlerts *bool `json:"default_alerts,omitempty"`
 	// Source is [UptimeSourceUser] or [UptimeSourceDefault].
 	Source string `json:"source"`
+}
+
+// AlertsArmed reports whether the check feeds the uptime alert defaults.
+func (c ShapeUptimeCheck) AlertsArmed() bool {
+	return c.DefaultAlerts == nil || *c.DefaultAlerts
 }
 
 // Interval is IntervalSeconds as a duration.
@@ -205,7 +216,8 @@ var ErrUptimeWildcardHost = errors.New("the host is a wildcard, which no prober 
 
 // canonicalUptimeChecks is the checks sorted by name, with each check's
 // statuses spelled the way the default is: a producer that lists the default
-// statuses explicitly hashes the same as one that leaves them out.
+// statuses explicitly hashes the same as one that leaves them out. Armed
+// alerts are spelled absent for the same reason.
 func canonicalUptimeChecks(in []ShapeUptimeCheck) []ShapeUptimeCheck {
 	if len(in) == 0 {
 		return nil
@@ -218,6 +230,11 @@ func canonicalUptimeChecks(in []ShapeUptimeCheck) []ShapeUptimeCheck {
 		}
 		if c.Path == "/" {
 			c.Path = ""
+		}
+		if c.AlertsArmed() {
+			c.DefaultAlerts = nil
+		} else {
+			c.DefaultAlerts = new(bool)
 		}
 		out[i] = c
 	}

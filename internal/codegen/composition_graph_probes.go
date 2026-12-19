@@ -86,6 +86,7 @@ type probesTracer struct {
 	u       *graphUniverse
 	appPath string
 	memo    map[probeSink]probesUse
+	active  map[probeSink]bool
 	// unfollowed is, per node, each hand-off in its construction forge
 	// could not follow.
 	unfollowed map[string][]string
@@ -113,6 +114,9 @@ func (t *probesTracer) composeHandoff(x string, e ast.Expr, parents []ast.Node, 
 	use := probesUnknown
 	if ok {
 		use = t.trace(sink, 0)
+		if !sink.isFuncArg && !t.composeAggregateStaysLocal(sink, parents, imports) {
+			use = use.join(probesUnknown)
+		}
 	}
 	if use == probesUnknown {
 		if where == "" {
@@ -121,6 +125,22 @@ func (t *probesTracer) composeHandoff(x string, e ast.Expr, parents []ast.Node, 
 		t.unfollowed[x] = append(t.unfollowed[x], where)
 	}
 	return use
+}
+
+// composeAggregateStaysLocal checks whether the literal is consumed in its
+// declaring package. Its field scan cannot account for a literal consumed by
+// another package, or stored/returned instead of passed directly to a function.
+func (t *probesTracer) composeAggregateStaysLocal(sink probeSink, parents []ast.Node, imports map[string]string) bool {
+	if len(parents) < 3 {
+		return false
+	}
+	lit, isLit := parents[len(parents)-2].(*ast.CompositeLit)
+	call, isCall := parents[len(parents)-3].(*ast.CallExpr)
+	if !isLit || !isCall {
+		return false
+	}
+	dest, _, followed := composeSink(lit, call, nil, t.appPath, imports)
+	return followed && dest.pkg == sink.pkg
 }
 
 // composeSink is where compose.go hands g.Probes at e, read off the syntax
@@ -176,9 +196,17 @@ func (t *probesTracer) trace(s probeSink, depth int) probesUse {
 	if depth >= probesFollowDepth {
 		return probesUnknown
 	}
-	// A cycle back to s adds nothing s does not already do.
-	t.memo[s] = probesRead
+	// A recursive dependency has not reached its final classification yet.
+	// Do not let a dependent sink cache a provisional read-only result.
+	if t.active[s] {
+		return probesUnknown
+	}
+	if t.active == nil {
+		t.active = map[probeSink]bool{}
+	}
+	t.active[s] = true
 	use := t.traceSink(s, depth)
+	delete(t.active, s)
 	t.memo[s] = use
 	return use
 }
@@ -254,6 +282,44 @@ func (t *probesTracer) traceSink(s probeSink, depth int) probesUse {
 		v, ok := got.Obj().(*types.Var)
 		return ok && v.Origin() == field
 	}, roots...)
+	// A field selection scan alone misses uses of the containing value.
+	// Outside app, callers (including compose.go) may hand an exported
+	// aggregate to consumers we have not loaded. Keep that uncertainty even
+	// when the declaring package has some read-only selections.
+	if s.pkg != t.appPath && tn.Exported() && field.Exported() {
+		use = use.join(probesUnknown)
+	}
+	for _, root := range roots {
+		inspectWithParents(root, func(n ast.Node, parents []ast.Node) {
+			id, ok := n.(*ast.Ident)
+			if !ok {
+				return
+			}
+			v, ok := p.TypesInfo.Uses[id].(*types.Var)
+			if !ok {
+				return
+			}
+			typ := v.Type()
+			if ptr, ok := typ.(*types.Pointer); ok {
+				typ = ptr.Elem()
+			}
+			if !types.Identical(typ, tn.Type()) {
+				return
+			}
+			e, parent, _ := useSite(id, parents)
+			if sel, ok := parent.(*ast.SelectorExpr); ok && sel.X == e {
+				if selection := p.TypesInfo.Selections[sel]; selection != nil && selection.Kind() == types.FieldVal {
+					return // the field scan accounts for direct selections
+				}
+			}
+			if call, ok := parent.(*ast.CallExpr); ok {
+				if fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func); ok && fn.Pkg() == p.Types && fn.Type().(*types.Signature).Recv() == nil {
+					return // its aggregate parameter is scanned in this package
+				}
+			}
+			use = use.join(probesUnknown)
+		})
+	}
 	return use
 }
 
@@ -298,7 +364,14 @@ func (t *probesTracer) classify(p *packages.Package, e ast.Expr, parents []ast.N
 		if !ok || named.Obj().Pkg() == nil {
 			return probesUnknown
 		}
-		return t.trace(probeSink{pkg: named.Obj().Pkg().Path(), typ: named.Obj().Name(), field: key.Name}, depth+1)
+		use := t.trace(probeSink{pkg: named.Obj().Pkg().Path(), typ: named.Obj().Name(), field: key.Name}, depth+1)
+		_, outer, _ := useSite(lit, parents[:len(parents)-2])
+		if call, ok := outer.(*ast.CallExpr); ok {
+			if fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func); ok && fn.Pkg() == p.Types && fn.Pkg().Path() == named.Obj().Pkg().Path() && fn.Type().(*types.Signature).Recv() == nil {
+				return use
+			}
+		}
+		return use.join(probesUnknown)
 	}
 	return probesUnknown
 }

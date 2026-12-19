@@ -56,11 +56,13 @@ type AlertInput struct {
 	// what each otel_gen.ts bakes as SERVICE_NAME), empty when the project has
 	// no web frontend. The frontend defaults fire per service.name.
 	FrontendServices []string `json:"frontend_services,omitempty"`
-	// UptimeChecks are the names of the env's uptime checks (the release
-	// shape's uptime_checks). They are a fact about one env, not the project,
-	// so the generated file never records them: the resolver sets them per
-	// env. The uptime defaults apply only to an env that has checks, and read
-	// only those checks' series, so a check an env opts out of cannot alert.
+	// UptimeChecks are the names of the env's uptime checks that arm the
+	// alert defaults (the release shape's uptime_checks, less those declared
+	// with default_alerts = False). They are a fact about one env, not the
+	// project, so the generated file never records them: the resolver sets
+	// them per env. The uptime defaults apply only to an env that has such
+	// checks, and read only those checks' series, so a check an env opts out
+	// of, or keeps out of its alerts, cannot alert.
 	UptimeChecks []string `json:"-"`
 	// TelemetryTargets are the declared telemetry systems (forge.Telemetry)
 	// that arm the default alerts. Like UptimeChecks they are an env's: the

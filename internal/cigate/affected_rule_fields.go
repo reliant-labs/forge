@@ -50,6 +50,24 @@ func (g *packageGraph) rulePackages(f string, rule config.CIGateAffectedRule) []
 	return append(out, g.importers(rule.PackagesImporting)...)
 }
 
+// ruleChanged are, for a rule with importers: true, the module packages (with
+// tests or not) its packages name for the changed file f. They count as
+// changed, so every test binary linking one runs, as for a changed Go file in
+// it.
+func (g *packageGraph) ruleChanged(f string, rule config.CIGateAffectedRule) []string {
+	if !rule.Importers {
+		return nil
+	}
+	var out []string
+	for _, pat := range rule.Packages {
+		if strings.Contains(pat, DirPlaceholder) {
+			pat = expandDir(pat, f, rule.Paths)
+		}
+		out = append(out, g.resolveAll(pat)...)
+	}
+	return out
+}
+
 // expandDir substitutes f's directory, below the literal prefix of the first
 // glob in globs that matches f, for each {dir} in pat.
 func expandDir(pat, f string, globs []string) string {

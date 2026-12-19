@@ -1208,6 +1208,12 @@ type CIGateAffectedRule struct {
 	// (one directory), or import paths in the same forms. They are matched
 	// against the module's packages that have tests.
 	Packages []string `yaml:"packages,omitempty"`
+	// Importers counts the packages Packages names (with tests or not) as
+	// changed, so the tests of every package importing them run too, exactly
+	// as for a changed Go file in them: `proto/**` → `./gen/{dir}/...` then
+	// reaches the generated code's importers, not only its own tests.
+	// Default false: Packages' own tests only.
+	Importers bool `yaml:"importers,omitempty"`
 	// Frontends are frontends, by their discovered name, whose tests run
 	// when the rule matches (a test-<name> row).
 	Frontends []string `yaml:"frontends,omitempty"`

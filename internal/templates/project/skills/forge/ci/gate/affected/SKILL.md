@@ -51,7 +51,7 @@ ci:
 - `packages` are Go package patterns: `./dir` (one package), `./dir/...` (the
   subtree), or an import path in either form. They are matched against the
   module's packages that have tests, and run themselves (their importers are not
-  added; name them too if you mean them).
+  added unless the rule sets `importers: true`, below).
 - `frontends` name discovered frontends (the directory under `frontends/`). For
   each selected one the gate adds a `test-<name>` row after `unit-tests` (lane
   and group `test`, heavy, after `deps-<name>`). It runs the frontend's
@@ -86,7 +86,7 @@ ci:
 
 ### Walkers, helper importers, generated code and whole rows
 
-Four optional rule fields cover what a path list cannot say:
+Five optional rule fields cover what a path list cannot say:
 
 ```yaml
 ci:
@@ -97,7 +97,8 @@ ci:
       - paths: ["db/migrations/**"]
         packages_importing: ["./internal/db/testutil"]  # tests whose test files import it
       - paths: ["proto/**"]
-        packages: ["./gen/{dir}"]            # proto/x/v1/a.proto → ./gen/x/v1
+        packages: ["./gen/{dir}/..."]        # proto/x/v1/a.proto → ./gen/x/v1/...
+        importers: true                      # and every package importing them
         full_checks: [test-web, electron]    # these rows run whole
 ```
 
@@ -109,6 +110,13 @@ ci:
   `XTestImports`); packages that only link it transitively do not.
 - `{dir}` in a `packages` pattern is the matched file's directory below the
   matching glob's literal prefix (`proto/**` → `proto/`), substituted per file.
+- `importers: true` (default off) treats the packages `packages` names, with
+  tests or not, as changed: every test package whose test binary links one
+  runs too, exactly as if a `.go` file in it had changed (and `affected_reach`
+  applies to them the same way). Use it when a path stands for Go code the diff
+  may not carry, as a proto edit before `gen/` is regenerated: without it, the
+  rule above selects only `gen/x/v1`'s own tests, not the services built on it.
+  It needs `packages`.
 - `full_checks` names gate rows: a path-gated check runs although no change is
   under its `paths`, and a `test-<frontend>` row is added if needed and runs
   the whole `test` script instead of `test:related`. `full: true` still means

@@ -3,6 +3,7 @@ package cigate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,8 +30,10 @@ type PackageWhy struct {
 	// File is the first changed file (sorted) that selected it.
 	File string `json:"file"`
 	// Edge is how File reached Package: "changed" (File is part of it),
-	// "imports <pkg>" (its test binary links the changed package <pkg>), or
-	// "ci.gate.affected_rules[<i>]".
+	// "imports <pkg>" (its test binary links the changed package <pkg>),
+	// "ci.gate.affected_rules[<i>]" (the rule names it), or
+	// "ci.gate.affected_rules[<i>] imports <pkg>" (its test binary links
+	// <pkg>, which a rule with importers: true names).
 	Edge string `json:"edge"`
 }
 
@@ -86,6 +89,7 @@ func explainFiles(changed []string, g *packageGraph, ignore []string, rules []ru
 // ruleMatcher is the part of an affected rule explainFiles needs.
 type ruleMatcher struct {
 	paths, except, packages []string
+	importers               bool
 }
 
 func (m ruleMatcher) match(f string) bool {
@@ -121,9 +125,19 @@ func explainPackages(pkgs []string, files []FileReport, g *packageGraph, rules [
 			for _, f := range files {
 				for _, i := range f.Rules {
 					for _, pat := range rules[i].packages {
-						for _, p := range g.resolve(pat) {
-							if p == pkg {
-								why.File, why.Edge = f.Path, fmt.Sprintf("ci.gate.affected_rules[%d]", i)
+						if strings.Contains(pat, DirPlaceholder) {
+							pat = expandDir(pat, f.Path, rules[i].paths)
+						}
+						if slices.Contains(g.resolve(pat), pkg) {
+							why.File, why.Edge = f.Path, fmt.Sprintf("ci.gate.affected_rules[%d]", i)
+							break rule
+						}
+						if !rules[i].importers {
+							continue
+						}
+						for _, d := range g.resolveAll(pat) {
+							if slices.Contains(g.testDeps[pkg], d) {
+								why.File, why.Edge = f.Path, fmt.Sprintf("ci.gate.affected_rules[%d] imports %s", i, d)
 								break rule
 							}
 						}
@@ -168,7 +182,7 @@ func (a Affected) WhyLines() []string {
 func ruleMatchers(rules []config.CIGateAffectedRule) []ruleMatcher {
 	out := make([]ruleMatcher, len(rules))
 	for i, r := range rules {
-		out[i] = ruleMatcher{paths: r.Paths, except: r.Except, packages: r.Packages}
+		out[i] = ruleMatcher{paths: r.Paths, except: r.Except, packages: r.Packages, importers: r.Importers}
 	}
 	return out
 }

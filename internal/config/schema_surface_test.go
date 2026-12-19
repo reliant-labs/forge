@@ -135,11 +135,11 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 		},
 		{
 			// Every key is read by cigate.ComputeAffected (paths, except,
-			// packages, packages_importing, on, full, reason, full_checks)
-			// and cigate.WithFrontendTests (frontends, full_checks).
+			// packages, importers, packages_importing, on, full, reason,
+			// full_checks) and cigate.WithFrontendTests (frontends, full_checks).
 			name: "CIGateAffectedRule",
 			typ:  reflect.TypeFor[CIGateAffectedRule](),
-			want: []string{"except", "frontends", "full", "full_checks", "on", "packages", "packages_importing", "paths", "reason"},
+			want: []string{"except", "frontends", "full", "full_checks", "importers", "on", "packages", "packages_importing", "paths", "reason"},
 		},
 		{
 			// Both keys are read by cigate.ComputeAffected (applyReach).

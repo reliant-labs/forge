@@ -115,7 +115,8 @@ advertises `enforces-promotion-soak`.
 ### `freeze`
 
 Enforced by forge on a self-hosted env; on a hosted env once its control plane
-advertises `enforces-deploy-freeze` (refused in `enforce` until then). Windows,
+advertises `enforces-deploy-freeze` (refused in `enforce` until then), where
+`forge env freeze set|lift|show` act on the control plane's freezes. Windows,
 ad-hoc freezes (`forge env freeze`), `--override-freeze`: `deploy/delivery-policy/freeze`.
 
 ### `required_gates`

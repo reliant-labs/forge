@@ -62,7 +62,10 @@ be promoted from this machine's ledger too; one whose ledger is a control
 plane never shows R as run here. The judgement is recorded as a
 `@forge/promotion_soak` gate. The PASS verdict itself (`require = "healthy"`)
 stays recorded only there, as the gate is. On an env **with a control plane**,
-the control plane judges them once it advertises `enforces-promotion-soak`;
-until then `forge env deploy` refuses a gate in `enforce` that declares
+the control plane judges them once it advertises `enforces-promotion-soak`, in
+the promotion's transaction on its own clock, and its `promotion_soak_pending`
+refusal reads the same as forge's: exit 4, `refusal.eligible_at` in `--json`,
+and an `eligible at <time>` line in the message in this machine's zone. Until
+it advertises that, `forge env deploy` refuses a gate in `enforce` that declares
 either (use `audit`, or leave them out), and an `audit` gate records them
 without effect.

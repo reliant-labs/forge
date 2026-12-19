@@ -326,6 +326,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
 	guard.FreezeCheck = policy.FreezeCheck
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
+	guard.FreezeOverrideReason = strings.TrimSpace(opts.OverrideFreeze)
 	if guard.ExpectUnbound {
 		plan.Expected = expectUnboundLiteral
 	} else {

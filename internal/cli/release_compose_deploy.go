@@ -205,7 +205,7 @@ func executeSnapshotPromotion(ctx context.Context, r release.Release, ledger env
 		}
 	}
 	guard := appendGuard{ExpectedCurrentID: expected, SupersedeInFlight: opts.Supersede, RaiseFloorReason: opts.RaiseFloorReason, FreezeCheck: opts.freezeCheck,
-		VulnGateOverrideReason: strings.TrimSpace(opts.OverrideVulnGate)}
+		VulnGateOverrideReason: strings.TrimSpace(opts.OverrideVulnGate), FreezeOverrideReason: strings.TrimSpace(opts.OverrideFreeze)}
 	if expected == expectUnboundLiteral {
 		guard.ExpectedCurrentID = ""
 		guard.ExpectUnbound = true

@@ -1,6 +1,8 @@
 package testdocker
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -101,6 +103,47 @@ func TestReapStaleK3d(t *testing.T) {
 			t.Errorf("logs = %q, want the deletion", got)
 		}
 	})
+
+	for _, explicit := range []bool{false, true} {
+		name := "default kubeconfig"
+		if explicit {
+			name = "explicit kubeconfig"
+		}
+		t.Run("preserves caller's "+name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			config := filepath.Join(home, ".kube", "config")
+			if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const original = "caller's shared contexts\n"
+			if err := os.WriteFile(config, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("KUBECONFIG", "")
+			if explicit {
+				t.Setenv("KUBECONFIG", config)
+			}
+			installFakeDocker(t, map[string]fakeReply{
+				"ps":                {Stdout: "id1\n"},
+				"container inspect": {Stdout: k3dRow("fray-1", "exited", old, old, "x", "", "")},
+				"k3d cluster":       {WriteKubeconfig: true},
+			})
+			l := &logTB{TB: t}
+			ReapStaleK3d(l, "x", "fray")
+			if !strings.Contains(strings.Join(l.logs, "\n"), "deleted x's k3d cluster fray-1") {
+				t.Fatalf("reaping did not complete: %v", l.logs)
+			}
+			got, err := os.ReadFile(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != original {
+				t.Errorf("caller's kubeconfig changed: %q", got)
+			}
+		})
+	}
 
 	t.Run("no k3d containers runs no inspect", func(t *testing.T) {
 		f := installFakeDocker(t, nil)

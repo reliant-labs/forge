@@ -1,7 +1,9 @@
 package testdocker
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -59,8 +61,26 @@ func ReapStaleK3d(t testing.TB, owner, prefix string) {
 		t.Logf("testdocker: inspecting k3d containers: %v", err)
 		return
 	}
-	for _, name := range staleK3dClusters(string(out), owner, prefix, time.Now(), K3dStaleAfter, self(), processAlive) {
-		if out, err := exec.Command("k3d", "cluster", "delete", name).CombinedOutput(); err != nil {
+	stale := staleK3dClusters(string(out), owner, prefix, time.Now(), K3dStaleAfter, self(), processAlive)
+	if len(stale) == 0 {
+		return
+	}
+	// k3d delete updates kubeconfig too. Keep that read-modify-write off the
+	// caller's config, which another suite may be updating concurrently.
+	dir, err := os.MkdirTemp("", "testdocker-k3d-*")
+	if err != nil {
+		t.Logf("testdocker: isolating k3d kubeconfig: %v", err)
+		return
+	}
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Logf("testdocker: removing private k3d kubeconfig: %v", err)
+		}
+	}()
+	for _, name := range stale {
+		cmd := exec.Command("k3d", "cluster", "delete", name)
+		cmd.Env = append(cmd.Environ(), "KUBECONFIG="+filepath.Join(dir, "config"))
+		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Logf("testdocker: deleting %s's stale k3d cluster %s: %v\n%s", owner, name, err, out)
 			continue
 		}

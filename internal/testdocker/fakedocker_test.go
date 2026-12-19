@@ -27,6 +27,8 @@ type fakeReply struct {
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
 	Exit   int    `json:"exit"`
+	// WriteKubeconfig simulates k3d's update of its selected kubeconfig.
+	WriteKubeconfig bool `json:"write_kubeconfig,omitempty"`
 }
 
 func TestMain(m *testing.M) {
@@ -66,6 +68,20 @@ func runFakeDocker(args []string) int {
 		_ = json.Unmarshal(data, &script)
 	}
 	r := script[fakeKey(args)]
+	if r.WriteKubeconfig {
+		config := os.Getenv("KUBECONFIG")
+		if config == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return 1
+			}
+			config = filepath.Join(home, ".kube", "config")
+		}
+		if err := os.WriteFile(config, []byte("updated by k3d\n"), 0o600); err != nil {
+			os.Stderr.WriteString(err.Error())
+			return 1
+		}
+	}
 	os.Stdout.WriteString(r.Stdout)
 	os.Stderr.WriteString(r.Stderr)
 	return r.Exit

@@ -72,7 +72,7 @@ func TestLibraryCategories(t *testing.T) {
 		CategoryCharts:   5,
 		CategoryDiagrams: 6,
 		CategoryDeck:     7,
-		CategoryUI:       56,
+		CategoryUI:       57,
 	}
 
 	for cat, want := range expected {
@@ -314,8 +314,8 @@ func TestLibraryList(t *testing.T) {
 
 	// List all
 	all := lib.List("", "")
-	if len(all) != 89 {
-		t.Errorf("list all should return 89 components, got %d", len(all))
+	if len(all) != 90 {
+		t.Errorf("list all should return 90 components, got %d", len(all))
 	}
 
 	// List filtered by category

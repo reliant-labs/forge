@@ -96,6 +96,9 @@ func TestSloStatementsOnClickHouse(t *testing.T) {
 		{"another env's faults", local("staging"), avail("user-errors"), map[string]string{"1h0m0s/v1": "0/5400", "2h0m0s/v1": "0/10800"}},
 		{"a hosted env by its id", hosted, avail("hosted"), map[string]string{"1h0m0s/v1": "600/6", "2h0m0s/v1": "1200/12"}},
 		{"a hosted env's rows are not a local env's", local("prod"), avail("hosted"), map[string]string{}},
+		{"new sparse errors", local("prod"), avail("sparse"), map[string]string{"1h0m0s/v1": "6000/3", "2h0m0s/v1": "12000/3"}},
+		{"new histogram", local("prod"), release.ShapeSlo{Workload: "new-hist", Name: "latency", Service: "new-hist", Kind: release.SloKindLatency,
+			Target: 0.99, LatencyThreshold: "250ms"}, map[string]string{"1h0m0s/v1": "10/3", "2h0m0s/v1": "10/3"}},
 		// 100 requests a minute, 10 of them slower than 250ms.
 		{"latency", local("prod"), release.ShapeSlo{Workload: "slow", Name: "latency", Service: "slow", Kind: release.SloKindLatency,
 			Target: 0.99, WindowDays: 28, MinRequests: 100, LatencyThreshold: "250ms"}, map[string]string{"1h0m0s/v1": "6000/600", "2h0m0s/v1": "12000/1200"}},
@@ -110,6 +113,16 @@ func TestSloStatementsOnClickHouse(t *testing.T) {
 		})
 	}
 
+	t.Run("observed new series", func(t *testing.T) {
+		got, err := obsquery.ParseSloObservedAvailability(run(t, local("prod"), obsquery.SloObservedQuery{Services: []string{"sparse"}}.AvailabilitySQL()))
+		if err != nil || fmt.Sprint(got) != "[{sparse /s.v1.S/Get 12000 3}]" {
+			t.Fatalf("availability = %v, %v", got, err)
+		}
+		buckets, err := obsquery.ParseSloObservedLatency(run(t, local("prod"), obsquery.SloObservedQuery{Services: []string{"new-hist"}}.LatencySQL()))
+		if err != nil || fmt.Sprint(buckets) != "[{new-hist /s.v1.S/Get 0.25 10 7}]" {
+			t.Fatalf("latency = %v, %v", buckets, err)
+		}
+	})
 	t.Run("observed availability", func(t *testing.T) {
 		got, err := obsquery.ParseSloObservedAvailability(run(t, local("prod"), obsquery.SloObservedQuery{Services: []string{"burning", "excluded"}}.AvailabilitySQL()))
 		if err != nil {
@@ -121,7 +134,7 @@ func TestSloStatementsOnClickHouse(t *testing.T) {
 		}
 	})
 	t.Run("observed latency", func(t *testing.T) {
-		got, err := obsquery.ParseSloObservedLatency(run(t, local("prod"), obsquery.SloObservedQuery{}.LatencySQL()))
+		got, err := obsquery.ParseSloObservedLatency(run(t, local("prod"), obsquery.SloObservedQuery{Services: []string{"slow"}}.LatencySQL()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,12 +177,12 @@ func sloSeedStatements(db string) []string {
 		"CREATE DATABASE " + db,
 		`CREATE TABLE ` + db + `.otel_metrics_sum (
     ResourceAttributes Map(LowCardinality(String), String), ServiceName LowCardinality(String), MetricName LowCardinality(String),
-    Attributes Map(LowCardinality(String), String), TimeUnix DateTime64(9), Value Float64,
+    Attributes Map(LowCardinality(String), String), TimeUnix DateTime64(9), StartTimeUnix DateTime64(9), Value Float64,
     AggregationTemporality Int32, IsMonotonic Boolean
 ) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix)`,
 		`CREATE TABLE ` + db + `.otel_metrics_histogram (
     ResourceAttributes Map(LowCardinality(String), String), ServiceName LowCardinality(String), MetricName LowCardinality(String),
-    Attributes Map(LowCardinality(String), String), TimeUnix DateTime64(9),
+    Attributes Map(LowCardinality(String), String), TimeUnix DateTime64(9), StartTimeUnix DateTime64(9),
     Count UInt64, Sum Float64, BucketCounts Array(UInt64), ExplicitBounds Array(Float64), AggregationTemporality Int32
 ) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix)`,
 		// burning: 100 calls/min, 5 server faults/min, a restart at n=60.
@@ -180,6 +193,17 @@ func sloSeedStatements(db string) []string {
 		series(prod, "delta", "rpc.server.errors", "/d.v1.D/Get", "internal", "5", 1, "n <= 60"),
 		series(strings.Replace(prod, "'v1'", "'v2'", 1), "delta", "rpc.server.calls", "/d.v1.D/Get", "", "100", 1, "n > 60"),
 		series(strings.Replace(prod, "'v1'", "'v2'", 1), "delta", "rpc.server.errors", "/d.v1.D/Get", "internal", "5", 1, "n > 60"),
+		// An established calls series and a sparse error series born 30m
+		// before the end. Its first value must count, even without increases.
+		series(prod, "sparse", "rpc.server.calls", "/s.v1.S/Get", "", "n*100", 2, ""),
+		`INSERT INTO ` + db + `.otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, StartTimeUnix, Value, AggregationTemporality)
+SELECT ` + prod + `, 'sparse', 'rpc.server.errors', map('procedure','/s.v1.S/Get','error_class','internal'), ` + at + `,
+       toDateTime64('2026-11-20 11:30:00', 9), 3, 2
+FROM (SELECT toInt64(number) n FROM numbers(121)) WHERE n >= 90`,
+		`INSERT INTO ` + db + `.otel_metrics_histogram (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, StartTimeUnix, BucketCounts, ExplicitBounds, AggregationTemporality)
+SELECT ` + prod + `, 'new-hist', 'rpc.server.duration', map('procedure','/s.v1.S/Get'), ` + at + `,
+       toDateTime64('2026-11-20 11:30:00', 9), [7,3], [0.25], 2
+FROM (SELECT toInt64(number) n FROM numbers(121)) WHERE n >= 90`,
 		// user-errors: 30% user errors and canceled calls, no server fault.
 		series(prod, "user-errors", "rpc.server.calls", "/u.v1.U/Get", "", "n*100", 2, ""),
 		series(prod, "user-errors", "rpc.server.errors", "/u.v1.U/Get", "user", "n*20", 2, ""),

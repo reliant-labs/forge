@@ -233,6 +233,43 @@ func sloSuggestions(res obsbackend.SloObservedResult, declared []SloEntity, serv
 			}
 		}
 	}
+	// Allocate in stable RPC order, reserving declarations as well as every
+	// proposal in the workload. Truncated methods can collide too.
+	used := map[string]map[string]bool{}
+	reserve := func(wl string) map[string]bool {
+		if used[wl] == nil {
+			used[wl] = map[string]bool{}
+		}
+		return used[wl]
+	}
+	for _, s := range declared {
+		reserve(s.Workload)[s.Name] = true
+	}
+	keys := slices.Clone(order)
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].service != keys[j].service {
+			return keys[i].service < keys[j].service
+		}
+		return keys[i].procedure < keys[j].procedure
+	})
+	for _, k := range keys {
+		r := rpcs[k]
+		wl := r.Workload
+		if wl == "" {
+			wl = "?" + r.Service
+		}
+		names := reserve(wl)
+		for i := range r.Suggestions {
+			base := r.Suggestions[i].Name
+			name := base
+			for n := 2; names[name]; n++ {
+				suffix := "-" + strconv.Itoa(n)
+				name = strings.TrimRight(base[:min(len(base), 41-len(suffix))], "-") + suffix
+			}
+			names[name] = true
+			r.Suggestions[i].Name = name
+		}
+	}
 	var out []sloSuggestRPCDoc
 	for _, k := range order {
 		r := rpcs[k]

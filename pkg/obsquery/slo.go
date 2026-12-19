@@ -10,7 +10,10 @@ package obsquery
 // never canceled); latency counts rpc.server.duration's buckets at or below
 // the threshold, a bucket bound itself, so the count is exact. A cumulative
 // series is differenced point to point, a counter reset read as a restart from
-// 0; a delta series is summed as it is. Never spans: they are sampled.
+// 0; a delta series is summed as it is. An initial cumulative snapshot counts
+// only if StartTimeUnix establishes that it began inside the queried range.
+// Attribute that snapshot to its start, so shorter windows do not inherit a
+// pre-window baseline. Never spans: they are sampled.
 //
 // Every statement is a sql panel with only the scope parameters ({from}, {to},
 // {env_ids}, {envs}), so the local ClickStack and the control plane's
@@ -142,7 +145,7 @@ func sloCounted(s release.ShapeSlo) (string, error) {
 		// at most the threshold (a bound itself, so exact).
 		return fmt.Sprintf(`series AS (
     SELECT any(ResourceAttributes['service.version']) AS version,
-           arraySort(x -> x.1, groupArray((TimeUnix, arrayMap(c -> toFloat64(c), BucketCounts)))) AS pts,
+           arraySort(x -> x.1, groupArray((TimeUnix, arrayMap(c -> toFloat64(c), BucketCounts), StartTimeUnix))) AS pts,
            any(ExplicitBounds) AS bounds,
            any(AggregationTemporality) AS temporality
     FROM otel_metrics_histogram
@@ -151,12 +154,13 @@ func sloCounted(s release.ShapeSlo) (string, error) {
     GROUP BY ServiceName, ResourceAttributes, Attributes, ExplicitBounds
 ), steps AS (
     SELECT version,
-           arrayMap(p -> p.1, pts) AS ts,
+           arrayMap((p, i) -> if(temporality != 1 AND i = 1, least(p.1, p.3), p.1), pts, arrayEnumerate(pts)) AS ts,
            arrayMap(p -> p.2, pts) AS snaps,
            arrayCount(b -> b <= %s, bounds) AS good_buckets,
            if(temporality = 1, snaps,
               arrayMap((cur, prev) -> arrayMap((c, q) -> if(c < q, c, c - q), cur, prev),
-                       snaps, arrayPushFront(arrayPopBack(snaps), snaps[1]))) AS incs
+                       snaps, arrayPushFront(arrayPopBack(snaps),
+                           if(pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1, arrayMap(x -> 0., snaps[1]), snaps[1])))) AS incs
     FROM series
 ), counted AS (
     SELECT version, ts,
@@ -170,7 +174,7 @@ func sloCounted(s release.ShapeSlo) (string, error) {
 		return fmt.Sprintf(`series AS (
     SELECT MetricName = 'rpc.server.errors' AS is_bad,
            any(ResourceAttributes['service.version']) AS version,
-           arraySort(x -> x.1, groupArray((TimeUnix, Value))) AS pts,
+           arraySort(x -> x.1, groupArray((TimeUnix, Value, StartTimeUnix))) AS pts,
            any(AggregationTemporality) AS temporality
     FROM otel_metrics_sum
     WHERE MetricName IN ('rpc.server.calls', 'rpc.server.errors')
@@ -179,9 +183,9 @@ func sloCounted(s release.ShapeSlo) (string, error) {
     GROUP BY ServiceName, ResourceAttributes, Attributes, MetricName
 ), steps AS (
     SELECT is_bad, version,
-           arrayMap(p -> p.1, pts) AS ts,
+           arrayMap((p, i) -> if(temporality != 1 AND i = 1, least(p.1, p.3), p.1), pts, arrayEnumerate(pts)) AS ts,
            arrayMap(p -> p.2, pts) AS vs,
-           if(temporality = 1, vs, arrayMap((v, d) -> if(d < 0, v, d), vs, arrayDifference(vs))) AS inc
+           if(temporality = 1, vs, arrayMap((v, d, i) -> if(d < 0 OR (i = 1 AND pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1), v, d), vs, arrayDifference(vs), arrayEnumerate(vs))) AS inc
     FROM series
 ), counted AS (
     SELECT version, ts,
@@ -225,7 +229,7 @@ func (q SloObservedQuery) AvailabilitySQL() string {
 	return `WITH series AS (
     SELECT ServiceName AS service, Attributes['procedure'] AS procedure,
            MetricName = 'rpc.server.errors' AS is_bad,
-           arraySort(x -> x.1, groupArray((TimeUnix, Value))) AS pts,
+           arraySort(x -> x.1, groupArray((TimeUnix, Value, StartTimeUnix))) AS pts,
            any(AggregationTemporality) AS temporality
     FROM otel_metrics_sum
     WHERE MetricName IN ('rpc.server.calls', 'rpc.server.errors')
@@ -236,7 +240,7 @@ func (q SloObservedQuery) AvailabilitySQL() string {
 ), steps AS (
     SELECT service, procedure, is_bad,
            arrayMap(p -> p.2, pts) AS vs,
-           if(temporality = 1, vs, arrayMap((v, d) -> if(d < 0, v, d), vs, arrayDifference(vs))) AS inc
+           if(temporality = 1, vs, arrayMap((v, d, i) -> if(d < 0 OR (i = 1 AND pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1), v, d), vs, arrayDifference(vs), arrayEnumerate(vs))) AS inc
     FROM series
 )
 SELECT service, procedure,
@@ -252,7 +256,7 @@ LIMIT ` + strconv.Itoa(SloObservedLimit)
 func (q SloObservedQuery) LatencySQL() string {
 	return `WITH series AS (
     SELECT ServiceName AS service, Attributes['procedure'] AS procedure,
-           arraySort(x -> x.1, groupArray((TimeUnix, arrayMap(c -> toFloat64(c), BucketCounts)))) AS pts,
+           arraySort(x -> x.1, groupArray((TimeUnix, arrayMap(c -> toFloat64(c), BucketCounts), StartTimeUnix))) AS pts,
            any(ExplicitBounds) AS bounds,
            any(AggregationTemporality) AS temporality
     FROM otel_metrics_histogram
@@ -265,7 +269,8 @@ func (q SloObservedQuery) LatencySQL() string {
            arrayMap(p -> p.2, pts) AS snaps,
            if(temporality = 1, snaps,
               arrayMap((cur, prev) -> arrayMap((c, q) -> if(c < q, c, c - q), cur, prev),
-                       snaps, arrayPushFront(arrayPopBack(snaps), snaps[1]))) AS incs
+                       snaps, arrayPushFront(arrayPopBack(snaps),
+                           if(pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1, arrayMap(x -> 0., snaps[1]), snaps[1])))) AS incs
     FROM series
 ), per AS (
     SELECT service, procedure, bounds, sumForEach(arrayReduce('sumForEach', incs)) AS buckets

@@ -29,6 +29,9 @@ func TestSloStatementsAreSQLPanels(t *testing.T) {
 	q := obsquery.SloObservedQuery{Services: []string{"b", "a"}}
 	sqls = append(sqls, q.AvailabilitySQL(), q.LatencySQL())
 	for _, sql := range sqls {
+		if !strings.Contains(sql, "StartTimeUnix") || !strings.Contains(sql, "pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1") {
+			t.Errorf("statement lacks initial cumulative sample accounting:\n%s", sql)
+		}
 		if _, err := (obsquery.SQLPanel{Scope: sc, SQL: sql, StepSeconds: 60}).Compile(); err != nil {
 			t.Errorf("not a sql panel: %v\n%s", err, sql)
 		}

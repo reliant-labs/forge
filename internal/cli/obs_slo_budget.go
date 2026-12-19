@@ -138,12 +138,11 @@ func sloBurnRate(s release.ShapeSlo, total, bad float64) *float64 {
 	return &v
 }
 
-// sloBudget is s's budget with the floating-point residue of 1 - target
-// rounded away (1 - 0.999 is 0.0010000000000000009).
-func sloBudget(s release.ShapeSlo) float64 { return math.Round(s.Budget()*1e9) / 1e9 }
+// sloBudget preserves the positive budget of every target below one. Rounding
+// the budget itself can erase small budgets; round only the resulting ratios.
+func sloBudget(s release.ShapeSlo) float64 { return s.Budget() }
 
-// round9 rounds a ratio to nine decimals, where float noise ends and no
-// budget arithmetic of interest does.
+// round9 rounds a reported ratio to nine decimals.
 func round9(v float64) float64 { return math.Round(v*1e9) / 1e9 }
 
 // sloDocOf judges one SLO from its counts.

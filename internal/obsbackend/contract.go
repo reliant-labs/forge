@@ -285,3 +285,15 @@ type FlamegraphReader interface {
 type PGOExporter interface {
 	ExportPGOProfile(ctx context.Context, req ExportPGORequest) (ExportPGOResult, error)
 }
+
+// StatusPageWriter lists an env's status page incidents and drafts them: a
+// new incident with its first update, and a new update of one (`forge obs
+// statuspage incident`). Only the cloud backend implements it: the status
+// page is the control plane's StatusService, and nothing it drafts is public.
+//
+//forge:contract
+type StatusPageWriter interface {
+	ListStatusIncidents(ctx context.Context, req ListStatusIncidentsRequest) (ListStatusIncidentsResult, error)
+	CreateStatusIncident(ctx context.Context, req CreateStatusIncidentRequest) (StatusDraftResult, error)
+	DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error)
+}

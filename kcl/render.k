@@ -3485,6 +3485,29 @@ _render_status_page = lambda b: Bundle -> any {
 }
 
 # The declaration, as the Go side (forge env up, the local forwarder) reads it.
+# _render_client_attestation is a forge.ClientApp's attestation, defaults
+# filled (bundle_id and package_name from the app's app_id).
+_render_client_attestation = lambda a: ClientApp -> any {
+    _t = a.attestation
+    {
+        "mode": _t.mode
+        if _t.ios:
+            "ios": {
+                "team_id": _t.ios.team_id
+                "bundle_id": _t.ios.bundle_id or a.app_id
+                "environment": _t.ios.environment
+            }
+        if _t.android:
+            "android": {
+                "package_name": _t.android.package_name or a.app_id
+                "cloud_project_number": _t.android.cloud_project_number
+                "credential_secret": _t.android.credential_secret
+                "certificate_sha256": _t.android.certificate_sha256
+                "device_integrity": _t.android.device_integrity
+            }
+    }
+}
+
 _render_observability = lambda b: Bundle -> any {
     _o = b.observability
     _tel_rules = _tel_alert_rules(b)
@@ -3520,6 +3543,10 @@ _render_observability = lambda b: Bundle -> any {
         if _o.client_apps:
             "client_apps": [{
                 "name": a.name, "platform": a.platform, "app_id": a.app_id
+                # Rendered only when it verifies something, so an app without
+                # it renders as before.
+                if a.attestation and a.attestation.mode != "off":
+                    "attestation": _render_client_attestation(a)
                 "release_health": {
                     "crash_free_sessions_min": a.release_health.crash_free_sessions_min
                     "crash_free_users_min": a.release_health.crash_free_users_min

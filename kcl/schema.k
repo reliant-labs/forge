@@ -10742,15 +10742,19 @@ schema ClientApp:
         letters, digits, `_`, `.`, `-`; unique within the env.
       * `platform` — "ios", "android" or "react-native".
       * `app_id`   — the bundle identifier (iOS) or application id / package
-        name (Android) the store ships it under. It is a label stamped on the
-        telemetry, not a check: a native client cannot prove what it is.
+        name (Android) the store ships it under. On its own it is a label
+        stamped on the telemetry, not a check; `attestation` is the check.
       * `release_health` — how `forge obs check <env> --client <name>` judges
         a build (forge.ClientAppReleaseHealth).
+      * `attestation` — optional proof that a batch came from this app's real
+        build on a real device (forge.ClientAppAttestation: App Attest on iOS,
+        Play Integrity on Android). Unset is mode off: the key works as above.
     """
     name: str
     platform: str
     app_id: str
     release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
+    attestation?: ClientAppAttestation
 
     check:
         platform in ["ios", "android", "react-native"], \
@@ -10759,6 +10763,114 @@ schema ClientApp:
             "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
         regex.match(app_id, _CLIENT_APP_ID_RE), \
             "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
+        not attestation or attestation.mode == "off" or platform != "ios" or (attestation.ios and not attestation.android), \
+            "ClientApp '${name}': an ios app attests with App Attest: set attestation.ios (team_id) and no attestation.android"
+        not attestation or attestation.mode == "off" or platform != "android" or (attestation.android and not attestation.ios), \
+            "ClientApp '${name}': an android app attests with Play Integrity: set attestation.android (cloud_project_number, credential_secret) and no attestation.ios"
+        not attestation or attestation.mode == "off" or platform != "react-native" or attestation.ios or attestation.android, \
+            "ClientApp '${name}': a react-native app names the platforms it attests on: attestation.ios, attestation.android, or both"
+
+schema ClientAppAttestation:
+    """Optional per-app attestation for a forge.ClientApp's ingest key: proof
+    that telemetry came from the app's real build on a real device, not from a
+    script holding the key it ships with.
+
+        forge.ClientApp {
+            name = "shop-ios", platform = "ios", app_id = "com.example.shop"
+            attestation = forge.ClientAppAttestation {
+                mode = "audit"
+                ios = forge.ClientAppAttestationIOS {team_id = "ABCDE12345"}
+            }
+        }
+
+    Once per install the app fetches a one-time challenge from its ingest
+    endpoint, attests over it (iOS: DCAppAttestService; Android: Play
+    Integrity's StandardIntegrityManager with the challenge as requestHash),
+    and exchanges the proof for a 12-hour ingest session it sends with every
+    batch (the X-Reliant-Attestation header). The control plane verifies the
+    proof: App Attest against Apple's root certificate, Play Integrity through
+    Google's decodeIntegrityToken with the service account the app names.
+
+      * `mode` — "off" (the default: nothing verified, nothing labelled),
+        "audit" (every batch admitted; the platform stamps
+        forge.client_app.attested true or false on it, so you can see how much
+        traffic is attested before enforcing) or "enforce" (a batch without a
+        valid session is refused).
+      * `ios` — App Attest facts (forge.ClientAppAttestationIOS): an ios app's,
+        or a react-native app's that attests on iOS.
+      * `android` — Play Integrity facts (forge.ClientAppAttestationAndroid):
+        an android app's, or a react-native app's that attests on Android.
+
+    `forge obs client-key` sends it to the control plane with the key, and
+    refuses an audit or enforce declaration to a control plane that does not
+    verify attestation (it does not advertise verifies-client-attestation).
+    """
+    mode: str = "off"
+    ios?: ClientAppAttestationIOS
+    android?: ClientAppAttestationAndroid
+
+    check:
+        mode in ["off", "audit", "enforce"], \
+            "ClientAppAttestation.mode '${mode}' must be off, audit or enforce"
+
+schema ClientAppAttestationIOS:
+    """What an App Attest attestation must prove (forge.ClientAppAttestation).
+
+      * `team_id`     — the 10-character Apple Developer Team ID: the App ID an
+        attestation is for is team_id + "." + bundle_id.
+      * `bundle_id`   — defaults to the app's app_id (set it for a
+        react-native app whose bundle id and package name differ).
+      * `environment` — "production" (App Store and TestFlight builds; the
+        default) or "development" (a build signed with a development
+        profile, whose com.apple.developer.devicecheck.appattest-environment
+        entitlement is development).
+    """
+    team_id: str
+    bundle_id: str = ""
+    environment: str = "production"
+
+    check:
+        regex.match(team_id, r"^[A-Z0-9]{10}$"), \
+            "ClientAppAttestationIOS.team_id '${team_id}' must be the 10-character Apple Developer Team ID"
+        bundle_id == "" or regex.match(bundle_id, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationIOS.bundle_id '${bundle_id}' must be a bundle identifier"
+        environment in ["production", "development"], \
+            "ClientAppAttestationIOS.environment '${environment}' must be production or development"
+
+schema ClientAppAttestationAndroid:
+    """What a Play Integrity verdict must say (forge.ClientAppAttestation).
+
+      * `cloud_project_number` — the Google Cloud project number linked to the
+        app in Play Console (App integrity), which the app passes to
+        StandardIntegrityManager.
+      * `credential_secret` — the name of a secret of this env holding the
+        JSON key of a service account in that project (`forge secret set`).
+        The control plane decodes integrity tokens with it: Play Integrity's
+        standard tokens can only be decrypted by Google.
+      * `package_name` — defaults to the app's app_id.
+      * `certificate_sha256` — the app signing certificates' SHA-256 digests,
+        base64url as the verdict reports them; empty accepts any certificate
+        Play recognizes for the package.
+      * `device_integrity` — the weakest device verdict admitted: "none",
+        "basic", "device" (the default; MEETS_DEVICE_INTEGRITY) or "strong".
+    """
+    cloud_project_number: str
+    credential_secret: str
+    package_name: str = ""
+    certificate_sha256: [str] = []
+    device_integrity: str = "device"
+
+    check:
+        regex.match(cloud_project_number, r"^[0-9]{1,20}$"), \
+            "ClientAppAttestationAndroid.cloud_project_number '${cloud_project_number}' must be the numeric Google Cloud project number"
+        regex.match(credential_secret, r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"), \
+            "ClientAppAttestationAndroid.credential_secret '${credential_secret}' must name a secret of this env"
+        package_name == "" or regex.match(package_name, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationAndroid.package_name '${package_name}' must be a package name"
+        all d in certificate_sha256 {regex.match(d, r"^[A-Za-z0-9_-]{43}=?$")}, \
+            "ClientAppAttestationAndroid.certificate_sha256 entries must be SHA-256 digests in base64url (43 characters), as Play Console shows them"
+        device_integrity in ["none", "basic", "device", "strong"], \
+            "ClientAppAttestationAndroid.device_integrity '${device_integrity}' must be none, basic, device or strong"
 
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.

@@ -159,6 +159,7 @@ typed.
 ## What forge does not do for React Native
 
 No SDK (the sender above is the honest minimum), no source-map or native
-symbolication, and no proof that telemetry sent with the app's publishable
-key came from your app (a public credential: rate limits, the stamped
-identity and revocation bound it).
+symbolication, and, unless the app declares `attestation` (made from native
+code: the Swift and Android guides' "Attestation" sections), no proof that
+telemetry sent with its publishable key came from your app (a public
+credential: rate limits, the stamped identity and revocation bound it).

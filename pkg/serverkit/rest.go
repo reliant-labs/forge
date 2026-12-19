@@ -30,7 +30,8 @@ import (
 // annotations declare, in front of mux. A request mux has a route for —
 // every Connect procedure, and anything else registered on it — goes to mux
 // unchanged; any other request is matched against the REST routes, and one
-// that matches none gets vanguard's 404.
+// that matches none gets vanguard's 404. Operator-only admin procedures are
+// withheld on both paths, including the transcoder's in-process upstream.
 //
 // It returns nil when nothing was mounted, and nil when the REST routes
 // cannot be built — in both cases the caller keeps serving the bare mux
@@ -42,7 +43,7 @@ import (
 // returned — the same values the completeness gate records. A path form
 // ("/pkg.v1.Service/") is accepted too.
 func RESTHandler(mux *http.ServeMux, connectPaths []string, logger *slog.Logger) http.Handler {
-	return restHandlerVia(mux, mux, connectPaths, logger)
+	return restHandlerVia(mux, withholdAdminOnly(mux, adminOnlyProcedures(connectPaths)), connectPaths, logger)
 }
 
 // restHandlerVia is RESTHandler serving every request mux routes — directly,

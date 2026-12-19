@@ -100,7 +100,7 @@ func RenderWorkloads(ws []v1alpha1.Workload, p v1alpha1.Profile, ctx Context) ([
 		out = append(out, u...)
 	}
 	if ctx.Network != nil {
-		u, err := toUnstructured(envNetworkPolicies(ctx.Namespace, *ctx.Network))
+		u, err := toUnstructured(envNetworkPolicies(ctx.Namespace, *ctx.Network, set.list))
 		if err != nil {
 			return nil, err
 		}
@@ -1609,7 +1609,7 @@ func telemetryIngressRules(name string, tel *WorkloadTelemetry) []networkingv1.N
 // namespace default-deny (ingress AND egress) plus the allow-list that keeps
 // an env's own DNS, pods, external dependencies, collector and gateway
 // reachable. See Context.Network for why this is an env-scope input.
-func envNetworkPolicies(namespace string, n EnvNetworkPolicy) []runtime.Object {
+func envNetworkPolicies(namespace string, n EnvNetworkPolicy, workloads []*workload) []runtime.Object {
 	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
 	port := func(p int32, proto *corev1.Protocol) networkingv1.NetworkPolicyPort {
 		v := intstr.FromInt32(p)
@@ -1668,6 +1668,60 @@ func envNetworkPolicies(namespace string, n EnvNetworkPolicy) []runtime.Object {
 			PolicyTypes: []networkingv1.PolicyType{ingress},
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{nsPeer(n.IngressNamespace)}}},
 		}))
+	}
+	// NetworkPolicies are additive: the namespace-wide ingress grants must
+	// not override the per-workload admin CIDR boundary. Keep their egress
+	// grants namespace-wide, and narrow ingress on admin workloads to their
+	// ordinary ports.
+	var protected []*workload
+	var names []string
+	for _, w := range workloads {
+		for _, p := range w.spec.Ports {
+			if p.Name == v1alpha1.AdminPortName {
+				protected = append(protected, w)
+				names = append(names, w.name)
+				break
+			}
+		}
+	}
+	if len(names) == 0 {
+		return out
+	}
+	for _, obj := range slices.Clone(out) {
+		np := obj.(*networkingv1.NetworkPolicy)
+		if len(np.Spec.Ingress) == 0 {
+			continue
+		}
+		if len(np.Spec.Egress) > 0 {
+			out = append(out, policy(np.Name+"-egress", networkingv1.NetworkPolicySpec{
+				PolicyTypes: []networkingv1.PolicyType{egress}, Egress: np.Spec.Egress,
+			}))
+			np.Spec.Egress = nil
+			np.Spec.PolicyTypes = []networkingv1.PolicyType{ingress}
+		}
+		np.Spec.PodSelector.MatchExpressions = []metav1.LabelSelectorRequirement{{
+			Key: LabelName, Operator: metav1.LabelSelectorOpNotIn, Values: names,
+		}}
+		for _, w := range protected {
+			var ports []networkingv1.NetworkPolicyPort
+			for _, p := range w.spec.Ports {
+				if p.Name != v1alpha1.AdminPortName {
+					proto := k8sProtocol(p.Protocol)
+					ports = append(ports, port(p.Port, &proto))
+				}
+			}
+			if len(ports) == 0 {
+				continue
+			}
+			rules := slices.Clone(np.Spec.Ingress)
+			for i := range rules {
+				rules[i].Ports = ports
+			}
+			out = append(out, policy(np.Name+"-workload-"+w.name, networkingv1.NetworkPolicySpec{
+				PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{LabelName: w.name}},
+				PolicyTypes: []networkingv1.PolicyType{ingress}, Ingress: rules,
+			}))
+		}
 	}
 	return out
 }

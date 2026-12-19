@@ -47,7 +47,8 @@ func (f FrontendEntity) SkewPolicy() FrontendSkewEntity {
 // WorkloadSkewEntity mirrors kcl/workload.k WorkloadSkew as rendered: the
 // pinning fields are refused by the render, so only the floor reaches Go.
 type WorkloadSkewEntity struct {
-	// MinClientRelease is the oldest frontend build id the service still
-	// answers; "" is no floor.
+	// MinClientRelease is the oldest release a browser tab may have loaded
+	// and still be answered (a forge release id, the FORGE_RELEASE a tab
+	// sends as x-forge-release); "" is no floor.
 	MinClientRelease string `json:"min_client_release,omitempty"`
 }

@@ -5,6 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+
 	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -71,6 +76,74 @@ func TestNetworkPolicy_AdminPortOnlyFromExecutor(t *testing.T) {
 				t.Fatalf("the Service lacks the h2c admin port: %v", get(o["Service/api"], "spec", "ports"))
 			}
 		})
+	}
+}
+
+// Evaluate the union of every rendered ingress policy, not just api-ingress.
+func TestNetworkPolicy_AdminPortWithEnvironmentPolicies(t *testing.T) {
+	for _, profile := range []v1alpha1.Profile{v1alpha1.ProfileRestricted, v1alpha1.ProfileFull} {
+		for _, cidrs := range [][]string{nil, {"10.20.0.0/16"}} {
+			c := ctx
+			c.AdminSourceCIDRs = cidrs
+			c.Network = &EnvNetworkPolicy{IngressNamespace: "ingress-system"}
+			objs, err := RenderWorkloads([]v1alpha1.Workload{
+				svc("api", httpPort(true), v1alpha1.Port{Name: "grpc", Port: 9090}, adminPort()),
+				svc("other", httpPort(false)),
+				svc("admin-only", adminPort()),
+			}, profile, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, workload := range []string{"api", "other", "admin-only"} {
+				internal, controller, executor := false, false, false
+				for _, obj := range objs {
+					if obj.GetKind() != "NetworkPolicy" {
+						continue
+					}
+					var np networkingv1.NetworkPolicy
+					if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &np); err != nil {
+						t.Fatal(err)
+					}
+					selector, err := metav1.LabelSelectorAsSelector(&np.Spec.PodSelector)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !selector.Matches(labels.Set{LabelName: workload}) {
+						continue
+					}
+					for _, rule := range np.Spec.Ingress {
+						admin, ordinary := len(rule.Ports) == 0, len(rule.Ports) == 0
+						for _, p := range rule.Ports {
+							if p.Port != nil {
+								admin = admin || p.Port.IntVal == int32(release.DefaultAdminPort)
+								ordinary = ordinary || p.Port.IntVal == 8080
+							}
+						}
+						if admin && workload != "other" {
+							if len(rule.From) == 0 {
+								t.Fatalf("%s admits admin from anywhere", np.Name)
+							}
+							for _, peer := range rule.From {
+								if len(cidrs) == 0 || peer.IPBlock == nil || peer.IPBlock.CIDR != cidrs[0] || len(peer.IPBlock.Except) != 0 {
+									t.Fatalf("%s admits admin outside executor: %+v", np.Name, peer)
+								}
+								executor = true
+							}
+						}
+						if ordinary {
+							internal = internal || np.Name == "allow-internal" || np.Name == "allow-internal-workload-"+workload
+							controller = controller || np.Name == "allow-ingress-controller" || np.Name == "allow-ingress-controller-workload-"+workload
+						}
+					}
+				}
+				if workload != "admin-only" && (!internal || !controller) {
+					t.Fatalf("%s lost ordinary internal/controller ingress", workload)
+				}
+				if workload != "other" && executor != (len(cidrs) > 0) {
+					t.Fatalf("%s executor admission = %v, CIDRs %v", workload, executor, cidrs)
+				}
+			}
+		}
 	}
 }
 

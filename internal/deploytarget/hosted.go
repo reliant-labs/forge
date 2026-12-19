@@ -991,7 +991,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		}
 		spec["clusterBindings"] = bindings
 	}
-	if err := c.Call(ctx, procEnsureEnvironment, map[string]any{"spec": spec}, &ensured); err != nil {
+	if err := c.Call(ctx, procEnsureEnvironment, ensureRequest(ctx, spec, ref.Shape != nil), &ensured); err != nil {
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: %w", ref.Name, err)
 	}
 	if ensured.Environment.ID == "" {

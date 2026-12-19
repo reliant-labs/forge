@@ -55,7 +55,7 @@ Taskfile), or whose test:short command was edited, is listed, not rewritten.`,
 	})
 	registerTemplateFix(templateFix{
 		name:    "golangci-govet-findcall",
-		version: "v1.36.0",
+		version: "v1.40.0",
 		short:   "Stop govet's enable-all running findcall, a demo analyzer that never reports but computes facts over every dependency on a cold lint",
 		long: `Add findcall to an edited .golangci.yml's govet disable list.
 

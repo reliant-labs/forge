@@ -220,7 +220,7 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 	if in.Now.IsZero() {
 		return bundleWriteOutcome{}, fmt.Errorf("%w: a bundle's creation time is the caller's", release.ErrInvalid)
 	}
-	createdAt, err := bundleCreatedAt(ctx, projectDir, env, in)
+	createdAt, releases, err := bundleCreatedAt(ctx, projectDir, env, in)
 	if err != nil {
 		return bundleWriteOutcome{}, err
 	}
@@ -247,7 +247,16 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 	// recordWrittenBundle.
 	// The source pins too: a sourced frontend's Forge Changes are read at
 	// the commit this bundle ships (env_shape_changes_sources.go).
-	doc, err := projectEnvShapeFn(withChangeSourcePins(withHostedPinRelease(ctx, in.Release), in.Pins.Sources), in.errWriter(), env)
+	//
+	// The release order is bound with the release (release_seqs.go): the
+	// release's cut order and every skew floor the env declares, read from
+	// the same ledger that dates the bundle, so a deploy that re-renders this
+	// release binds the same numbers and the bundle stays the release's.
+	doc, _, err := renderWithReleaseOrder(withChangeSourcePins(withHostedPinRelease(ctx, in.Release), in.Pins.Sources), releases, in.Release, in.errWriter(),
+		func(ctx context.Context) (envShapeDoc, *KCLEntities, error) {
+			d, err := projectEnvShapeFn(ctx, in.errWriter(), env)
+			return d, d.entities, err
+		})
 	if err != nil {
 		fmt.Fprintf(in.errWriter(),
 			"[bundle] Warning: env %s's bundle was not written: %v\n"+
@@ -502,25 +511,29 @@ type bundleToPlace struct {
 // unreleased bundle has no release to borrow a time from and keeps the caller's
 // clock; that is the only case where two runs may differ, and it is also the
 // case nobody promotes or plans against.
-func bundleCreatedAt(ctx context.Context, projectDir, env string, in bundleBuildInputs) (time.Time, error) {
+//
+// It also returns the release ledger it read (nil when the release names none
+// or the ledger is out of reach), which orders the bundle's releases
+// (release_seqs.go).
+func bundleCreatedAt(ctx context.Context, projectDir, env string, in bundleBuildInputs) (time.Time, releaseLedger, error) {
 	if in.Release == "" {
-		return in.Now, nil
+		return in.Now, nil, nil
 	}
 	ledger, err := ledgerFor(ctx, projectDir, env)
 	if err != nil {
 		if declarationUndeliverable(err) {
-			return in.Now, nil
+			return in.Now, nil, nil
 		}
-		return time.Time{}, fmt.Errorf("resolve release %s's timestamp: %w", in.Release, err)
+		return time.Time{}, nil, fmt.Errorf("resolve release %s's timestamp: %w", in.Release, err)
 	}
 	rel, err := ledger.Releases.Get(ctx, in.Release)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("read release %s to date its bundle: %w", in.Release, err)
+		return time.Time{}, nil, fmt.Errorf("read release %s to date its bundle: %w", in.Release, err)
 	}
 	if rel == nil || rel.CreatedAt.IsZero() {
-		return in.Now, nil
+		return in.Now, ledger.Releases, nil
 	}
-	return rel.CreatedAt.UTC(), nil
+	return rel.CreatedAt.UTC(), ledger.Releases, nil
 }
 
 // bundleShapeInputOf re-states the declaration half of the projection for
@@ -567,6 +580,7 @@ func bundleShapeInputOf(doc envShapeDoc) bundle.ShapeInput {
 		Changes:             doc.Shape.Changes,
 		Evaluators:          doc.Shape.Evaluators,
 		HostedFrontends:     doc.Shape.HostedFrontends,
+		Slos:                doc.Shape.Slos,
 		AdminActions:        doc.Shape.AdminActions,
 		AgentEvents:         doc.Shape.AgentEvents,
 		Protection:          doc.Shape.Protection,

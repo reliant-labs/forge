@@ -11,10 +11,15 @@ before it writes the promotion, on this machine's clock, and keeps ad-hoc
 freezes in this machine's ledger beside the rollback floors. That is a guard
 rail for the people deploying from it, not a boundary: whoever controls the
 clock, the ledger directory or the KCL controls the freeze. On an env **with a
-control plane**, the control plane judges freezes with its own clock once it
-advertises `enforces-deploy-freeze`; until then forge refuses to declare
-`enforce` to it, `audit` is recorded and refuses nothing, and the ad-hoc verbs
-and `--override-freeze` refuse naming that capability.
+control plane** that advertises `enforces-deploy-freeze`, the control plane is
+the boundary: it holds the ad-hoc freezes and judges every freeze, declared and
+ad hoc, with its own clock in the promotion's transaction. `forge env freeze
+set|lift|show` then read and change its freezes, and `--override-freeze` travels
+to it with the promote. A control plane that does not advertise it holds no
+freezes and enforces none: forge refuses to declare `enforce` to it, `audit` is
+recorded and refuses nothing, `freeze show` says so, and `freeze set|lift` and
+`--override-freeze` refuse naming the capability (exit 1) rather than send
+something it would discard.
 
 ```kcl
 delivery_policy = forge.DeliveryPolicy {
@@ -36,7 +41,10 @@ delivery_policy = forge.DeliveryPolicy {
   checks the zone exists at render. `reason` is required: it is shown to
   whoever is refused. Window names are unique.
 - **Inside a freeze** a promotion is refused `deploy_frozen` (exit 4; `--json`
-  carries `refusal.eligible_at`, when it clears, and `refusal.freezes`).
+  carries `refusal.eligible_at`, when it clears, and `refusal.freezes`, each a
+  declared window's occurrence or an ad-hoc freeze by `freeze_id`; the message
+  says both too, a control plane's in this machine's zone). The same on a
+  self-hosted and a hosted env: retry from `eligible_at`.
   Admitted anyway: a redeploy of the release the env already runs, and, with
   `allow_rollback = True` (the default), a rollback: a release this env already
   ran with a PASS verdict (control plane), or ran and was not judged FAIL (a
@@ -45,7 +53,8 @@ delivery_policy = forge.DeliveryPolicy {
   freeze: `forge env deploy prod v1.4.0 --override-freeze "<why>"`, recorded
   on the promotion's `@forge/deploy_freeze` gate with who and why. A pipeline
   never can: forge refuses the flag (exit 9) under `CI`, a CI run identity,
-  `--actor` or a machine token. `"approval"` also needs the env's approvals
+  `--actor` or a machine token, and a control plane refuses it from a machine
+  credential whatever forge sent. `"approval"` also needs the env's approvals
   quorum, so `approvals` must enforce one beyond the requester (only a control
   plane collects it). `"none"` means the freeze is waited out or lifted.
 - **`mode`**: declaring windows is the opt-in, so the default is `enforce`;
@@ -66,10 +75,20 @@ forge env freeze lift prod frz-… --reason "resolved"            # or --all; a 
 ```
 
 An ad-hoc freeze obeys the env's declared rules (mode, `allow_rollback`,
-`override`; the defaults when it declares no `freeze`). Anyone who may promote
-may set one; lifting one, like overriding it, is a person's act with a reason.
-Each is at most 31 days, and append-only: a lift is a second record, so the
-history of both survives.
+`override`; the defaults when it declares no `freeze`). Each is at most 31
+days, and append-only: a lift is a second record, so the history of both
+survives.
+
+| | self-hosted env (this machine's ledger) | hosted env (control plane with `enforces-deploy-freeze`) |
+|---|---|---|
+| where they live | this machine's ledger, beside the rollback floors | the control plane (`SetDeployFreeze` / `LiftDeployFreeze` / `ListDeployFreezes`), visible to everyone in the org |
+| who may set one | anyone who may promote | a **person** who may promote; a machine credential is refused (exit 9) |
+| who may lift one | a person only (forge refuses CI, a machine token) | a person only; the control plane refuses a machine credential (exit 9) |
+| `freeze show` | the env's KCL windows and this ledger's freezes, on this machine's clock | the control plane's own judgement: the rules and windows it **recorded** (from the env's last deploy, which may differ from an unpushed KCL edit), its freezes, what holds, when it clears, the next one |
+| clock | this machine's | the control plane's; `--from` in the past (or unset) starts the freeze at the control plane's now |
+
+A refusal from the control plane (a span over 31 days, an id that is not a
+standing freeze) is exit 1 with its own sentence.
 
 ## What forge refuses
 

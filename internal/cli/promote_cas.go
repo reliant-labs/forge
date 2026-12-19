@@ -88,8 +88,26 @@ type appendGuard struct {
 	// server ignores it: forge judged and recorded the override before the
 	// write (vuln_gate_promote.go).
 	VulnGateOverrideReason string
+	// FreezeOverrideReason is `forge env deploy --override-freeze "<why>"`,
+	// trimmed: a person promotes through the env's deploy freezes. The
+	// hosted backend sends it (PromoteReleaseRequest.freeze_override_reason)
+	// to a control plane that judges freezes, which records it with who
+	// overrode. A backend without a server ignores it: FreezeCheck judged
+	// and recorded the override.
+	FreezeOverrideReason string
 	// FreezeCheck rejudges time-sensitive admission under the machine ledger lock.
 	FreezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
+	// ErrorBudgetOverrideReason is `forge env deploy --override-error-budget
+	// "<why>"` and SloFixReason `--slo-fix "<why>"`, trimmed. The env's
+	// delivery_policy.error_budget is judged only by a control plane (one
+	// that advertises release.CapabilityEnforcesErrorBudget), in the
+	// promotion's transaction, so the hosted backend sends both
+	// (PromoteReleaseRequest.error_budget_override_reason and
+	// .slo_fix_reason) and the server records them on the promotion's
+	// release.ErrorBudgetGateName verdict. A backend without a server
+	// judges no error budget and ignores them (noteErrorBudgetFlags).
+	ErrorBudgetOverrideReason string
+	SloFixReason              string
 }
 
 // expects reports whether the guard asserts anything about the current
@@ -234,6 +252,16 @@ func (e *promoteRefusedError) Error() string {
 	msg := "promote refused (" + e.Reason + ")"
 	if e.Detail != "" {
 		msg += ": " + e.Detail
+	}
+	// A control plane's refusal is its own sentence, in UTC; the time it
+	// opens and what holds it are said again here from its structured
+	// fields, in this machine's zone. forge's own refusals (cause nil)
+	// already say both in their detail.
+	if e.cause != nil && !e.EligibleAt.IsZero() {
+		msg += "\n  eligible at " + formatFreezeTime(e.EligibleAt.Local())
+	}
+	if e.cause != nil && len(e.Freezes) > 0 {
+		msg += "\n  frozen by " + describeFreezes(e.Freezes)
 	}
 	if hint := refusalHint(e.Reason); hint != "" {
 		msg += "\n  " + hint
@@ -385,6 +413,10 @@ func (s *hostedStore) refusalFromWire(env string, err error) *promoteRefusedErro
 		out.ActualPhase = w.ActualPhase
 		out.Detail = w.Detail
 		out.VulnScanPending = w.VulnScanPending
+		if w.EligibleAt != nil {
+			out.EligibleAt = w.EligibleAt.UTC()
+		}
+		out.Freezes = freezePeriodsFromWire(w.Freezes)
 		out.adoptCurrentPlan(w.CurrentPlan)
 		if len(w.Floors) > 0 {
 			out.Floors = floorsFromWire(env, w.Floors)

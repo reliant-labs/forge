@@ -637,6 +637,26 @@ generated `otel_gen.ts` passes it when the runtime config says
 After `disableTelemetry()` the stage records nothing. A hand-built chain uses
 `rpcSpanInterceptor()` directly outside `traceInterceptor()`.
 
+## Version skew: the release handshake
+
+`buildRuntimeInterceptors` puts a `releaseInterceptor()` stage directly inside
+error-normalize. A tab sends the release it loaded (`x-forge-release`, from the
+runtime config's `FORGE_RELEASE`) on same-origin calls, reads the service's
+release from every reply, and when the service runs a newer one announces it
+once per release (`onUpdateAvailable(cb)`, the `forge:update-available` window
+event; `RuntimeShell` turns it into a toast with a Reload action). It never
+reloads on its own unless the frontend's `skew.reload` is `"navigation"` (the
+next client-side route change) or the service refuses the tab as
+`client_outdated` (once per release per tab session, guarded in
+`sessionStorage`). `installChunkRecovery()` (installed by the same call)
+reloads once per release when a code-split chunk fails to load. RPC spans carry
+`forge.release` and `forge.backend_release`. Every setting defaults to the
+runtime config forge renders from the frontend's KCL `skew`
+(`SKEW_HANDSHAKE`, `SKEW_RELOAD`, `SKEW_CHUNK_RELOAD`);
+`buildRuntimeInterceptors({ release: { crossOrigin: true } })` sends the header
+to cross-origin APIs too, and `release: false` leaves the stage out. The skill:
+`forge skill load frontend-runtime/skew`.
+
 ## Node and Electron-main telemetry (`/node`)
 
 `initNodeTelemetry` is the browser entry's twin for a Node process — an

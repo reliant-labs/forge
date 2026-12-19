@@ -1256,6 +1256,55 @@ func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major
 	return nil
 }
 
+// AdminListenerFile is the owned file holding a graph-mode project's admin
+// listener provider (app-admin-listener.go.tmpl).
+const AdminListenerFile = "admin_listener.go"
+
+// adminListenerData is app-admin-listener.go.tmpl's input.
+type adminListenerData struct {
+	MiddlewareImport string
+	ConnectV2        bool
+}
+
+// DeclaresAdminActions reports whether any rpc of services declares
+// `(forge.v1.method).admin`.
+func DeclaresAdminActions(services []ServiceDef) bool {
+	for _, s := range services {
+		for _, m := range s.Methods {
+			if m.Admin != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// GenerateGraphAdminListener scaffolds a graph-mode project's owned
+// internal/app/admin_listener.go — the AdminListener provider, which the
+// default root then runs beside the API listener — once the project declares
+// its first admin action, and never otherwise: a project with none has no
+// admin listener to build, bind or route. Like providers.go it is written
+// exactly once (a deleted copy stays deleted), and it reports whether this
+// run wrote it. major is the connect-go major it is born on.
+func GenerateGraphAdminListener(modulePath, projectDir string, services []ServiceDef, major connectmajor.Major) (bool, error) {
+	if !DeclaresAdminActions(services) {
+		return false, nil
+	}
+	data := adminListenerData{
+		MiddlewareImport: config.GoLayoutFor(projectDir).MiddlewareImport(modulePath),
+		ConnectV2:        GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2(),
+	}
+	content, err := templates.ProjectTemplates().Render("app-admin-listener.go.tmpl", data)
+	if err != nil {
+		return false, fmt.Errorf("render app-admin-listener.go.tmpl: %w", err)
+	}
+	wrote, err := writeForgeScaffoldOnce(projectDir, filepath.Join("internal", "app", AdminListenerFile), content)
+	if err != nil {
+		return false, fmt.Errorf("write internal/app/%s: %w", AdminListenerFile, err)
+	}
+	return wrote, nil
+}
+
 // sessionsTableRE finds a migration that already creates auth_sessions.
 var sessionsTableRE = regexp.MustCompile(`(?i)create\s+table\s+(if\s+not\s+exists\s+)?("?[a-z_0-9]+"?\.)?"?auth_sessions"?\b`)
 

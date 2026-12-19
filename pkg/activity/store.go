@@ -156,6 +156,11 @@ type Filter struct {
 	ActorKind          ActorKind
 	Verb               string
 	TargetKind         string
+	// ExcludeTargetKinds drops events whose target kind is any of these, in
+	// the query itself, so a page is never short and paging stays keyset: a
+	// read handler hides the kinds a caller may not read here, never by
+	// discarding rows after List returns. Empty does not filter.
+	ExcludeTargetKinds []string
 	TargetID           string
 	Env                string
 	// Envs matches any of the listed environments (AND-combined with Env).
@@ -170,6 +175,20 @@ type Filter struct {
 	PageSize int
 	// PageToken continues from a previous page's NextPageToken.
 	PageToken string
+
+	// Query is free text, matched case-insensitively as a literal substring
+	// (LIKE's wildcards in it match themselves) of any of the actor's id and
+	// name, the verb, the target's kind, id and label, the via, the procedure
+	// and the values in Detail. Surrounding space is trimmed; empty does not
+	// filter. Like every field it is AND-combined with Scope and the time
+	// bounds, which are what keep the scan small: there is no text index.
+	Query string
+	// Verbs matches any of the listed verbs (AND-combined with Verb). Empty
+	// does not filter.
+	Verbs []string
+	// TargetKinds matches any of the listed target kinds (AND-combined with
+	// TargetKind). Empty does not filter.
+	TargetKinds []string
 }
 
 // Page sizes for [Store.List].
@@ -188,12 +207,11 @@ type Page struct {
 	NextPageToken string
 }
 
-// List returns the events matching f, newest first. Paging is keyset on
-// (occurred_at, id), so a page never repeats or skips a row as new events
-// arrive.
-func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
-	var args []any
-	var where []string
+// filterWhere is the WHERE conditions (AND-combined) and their positional
+// arguments for every field of f but the paging ones. [Store.List] and
+// [Store.Facets] share it, so a facet never counts an event the list would
+// not show.
+func filterWhere(f Filter) (where []string, args []any) {
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(cond, len(args)))
@@ -210,6 +228,9 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 	if len(f.Envs) > 0 {
 		add("env = ANY($%d)", f.Envs)
 	}
+	if len(f.ExcludeTargetKinds) > 0 {
+		add("target_kind <> ALL($%d)", f.ExcludeTargetKinds)
+	}
 	for _, c := range []struct{ col, v string }{
 		{"actor_id", f.ActorID}, {"actor_kind", string(f.ActorKind)}, {"verb", f.Verb},
 		{"target_kind", f.TargetKind}, {"target_id", f.TargetID}, {"env", f.Env}, {"via", f.Via},
@@ -224,6 +245,15 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 	if !f.Until.IsZero() {
 		add("occurred_at < $%d", f.Until)
 	}
+	where, args = searchWhere(f, where, args)
+	return where, args
+}
+
+// List returns the events matching f, newest first. Paging is keyset on
+// (occurred_at, id), so a page never repeats or skips a row as new events
+// arrive.
+func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
+	where, args := filterWhere(f)
 	if f.PageToken != "" {
 		at, id, err := decodePageToken(f.PageToken)
 		if err != nil {

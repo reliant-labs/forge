@@ -554,6 +554,13 @@ type wirePromoteRefusal struct {
 	// or running on the control plane, so the refusal clears on its own. A
 	// control plane that predates the field sends false: a final refusal.
 	VulnScanPending bool `json:"vulnScanPending,omitempty"`
+	// EligibleAt is when waiting fixes the refusal (DeployPromoteRefusal
+	// tag 11): the first instant no freeze holds (deploy_frozen), or when
+	// the release will have soaked (promotion_soak_pending).
+	EligibleAt *time.Time `json:"eligibleAt,omitempty"`
+	// Freezes are the freezes in force, sent with deploy_frozen
+	// (DeployPromoteRefusal tag 12).
+	Freezes []wireFreezePeriod `json:"freezes,omitempty"`
 }
 
 // promoteRefusalType is the protobuf full name under which a refusal rides
@@ -859,6 +866,10 @@ type hostedStore struct {
 	// floorsCap is GetCapabilities.rollback_floors, asked once per process
 	// (floor.go); nil until asked.
 	floorsCap *bool
+	// controlCaps is GetCapabilities.bundle_document_features, asked once
+	// per process for what the control plane enforces
+	// (deploy_controls_hosted.go); nil until asked.
+	controlCaps *[]string
 	// source is the checkout this ledger records from (code_source.go):
 	// sent with every cut and deploy attempt. Nil when the ledger was opened
 	// with no checkout behind it, which sends none.
@@ -1161,6 +1172,31 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	// refusalFromWire as exitRefused.
 	if guard.VulnGateOverrideReason != "" {
 		req["vulnGateOverrideReason"] = guard.VulnGateOverrideReason
+	}
+	// `deploy --override-freeze` (PromoteReleaseRequest tag 19): a person
+	// promotes through the env's deploy freezes, judged and recorded by the
+	// control plane in the promotion's transaction. Sent only when set, and
+	// set only once checkPromotionPolicy saw the control plane advertise
+	// release.CapabilityEnforcesDeployFreeze: one that predates freezes
+	// would discard it.
+	if guard.FreezeOverrideReason != "" {
+		req["freezeOverrideReason"] = guard.FreezeOverrideReason
+	}
+	// `deploy --override-error-budget` and `--slo-fix`
+	// (PromoteReleaseRequest error_budget_override_reason and
+	// slo_fix_reason): the control plane judges delivery_policy.error_budget
+	// in the promotion's transaction once it advertises
+	// enforces-error-budget, admits a refused promotion on an override and
+	// a declared fix under freeze = "features", and records either reason
+	// on the @forge/error_budget gate. Sent only when set; a control plane
+	// that judges no error budget discards them as unknown fields and has
+	// nothing to relax. Its refusals (slo_budget_exhausted, slo_burning)
+	// come back through refusalFromWire as exitRefused.
+	if guard.ErrorBudgetOverrideReason != "" {
+		req["errorBudgetOverrideReason"] = guard.ErrorBudgetOverrideReason
+	}
+	if guard.SloFixReason != "" {
+		req["sloFixReason"] = guard.SloFixReason
 	}
 	var resp struct {
 		Promotion wirePromotion `json:"promotion"`

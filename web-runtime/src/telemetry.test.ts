@@ -879,6 +879,24 @@ describe("buildSdkOptions", () => {
     expect(anon.otelResourceAttributes).not.toHaveProperty("forge.frontend");
   });
 
+  it("emits forge.release only when a release is known", async () => {
+    const { t } = await load();
+    const released = t.buildSdkOptions(
+      { ...base, release: "20261216.211217-ee274516d5d8" },
+      `${ORIGIN}/_otel`,
+      ORIGIN,
+    );
+    const unreleased = t.buildSdkOptions(base, `${ORIGIN}/_otel`, ORIGIN);
+    expect(
+      (released.otelResourceAttributes as Record<string, string>)[
+        "forge.release"
+      ],
+    ).toBe("20261216.211217-ee274516d5d8");
+    expect(unreleased.otelResourceAttributes).not.toHaveProperty(
+      "forge.release",
+    );
+  });
+
   it("forces all text and all inputs masked whenever replay is enabled", async () => {
     const { t } = await load();
     const opts = t.buildSdkOptions(

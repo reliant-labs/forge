@@ -796,16 +796,30 @@ schema WorkloadSkew:
     """Which frontend releases a service still serves: the backend half of
     version-skew handling (the frontend half is forge.FrontendSkew).
 
-        skew = forge.WorkloadSkew {min_client_release = "4f1c2a9b7d3e"}
+        skew = forge.WorkloadSkew {min_client_release = "20261216.211217-ee274516d5d8"}
 
-    `min_client_release` is the OLDEST frontend build this service still
-    answers: a release id, the build id a frontend's bundle reports as
-    service.version (the 12-hex id forge derives, or the version a project
-    sets). A browser on an older build is answered FailedPrecondition with
+    `min_client_release` is the OLDEST release a browser tab may have
+    loaded and still be answered: a forge release id, the version `forge
+    env deploy` cuts (`20261216.211217-ee274516d5d8`, or the `--release` a
+    project names). It is the same id the service reports as FORGE_RELEASE
+    and a tab sends as `x-forge-release` (the release its runtime config
+    was rendered for), so both sides of the handshake speak one namespace.
+    A tab on an older release is answered FailedPrecondition with
     `x-forge-error-reason: client_outdated`, and its runtime reloads onto
     the live release. Raise it deliberately, when a contract older tabs
     still call is retired. Unset: no floor. A client that sends no release
     (an older runtime, curl, another service) is never refused.
+
+    Release ids are not orderable, so "older" is decided on SEQUENCES:
+    the render passes the floor as FORGE_MIN_CLIENT_RELEASE and, when the
+    `release_seqs` render option names it, its sequence as
+    FORGE_MIN_CLIENT_RELEASE_SEQ (forge/pkg/serverkit). `forge env deploy`
+    (and the bundle a `--release` build seals) binds `release_seqs` from
+    the env's release ledger: a release's sequence is its cut time, the
+    order rollback floors use. A floor the ledger does not hold, or a
+    render with no release or no readable ledger, leaves the floor named
+    to the service but NOT enforced; the deploy warns, and the service
+    logs it once.
 
     PINNING (`pin_window`, `pin_max_replicas`) is declared here and NOT
     AVAILABLE YET: the render refuses either. It would keep the previous
@@ -823,7 +837,7 @@ schema WorkloadSkew:
 
     check:
         not min_client_release or (regex.match(min_client_release, r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$") and len(min_client_release) <= 128), \
-            "WorkloadSkew.min_client_release '${min_client_release}' must be a frontend release id: the build id its bundle reports as service.version (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
+            "WorkloadSkew.min_client_release '${min_client_release}' must be a release id: the version `forge env deploy` cuts (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
         not pin_window or regex.match(pin_window, r"^[1-9][0-9]*[mh]$"), \
             "WorkloadSkew.pin_window must be whole minutes or hours, like \"30m\" or \"2h\" — got '${pin_window}'"
         pin_max_replicas == Undefined or pin_max_replicas == None or pin_max_replicas >= 1, \
@@ -956,6 +970,12 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Service level objectives for the rpcs this workload serves (see
+    # forge.Slo): each generates burn-rate alerts, and a control plane
+    # computes its error budget. An env patches one by name with
+    # forge.patch_slos (a target, or enabled = False). Authoring-only: it
+    # renders into output.slos, never into the spec.
+    slos: [Slo] = []
     # Which platform events about this workload (its alerts, issues,
     # crash loops ...) may reach Reliant automations; it only narrows (see
     # forge.AgentEvents). Authoring-only: it renders into the env's
@@ -1077,6 +1097,10 @@ schema Workload:
         replicas > 0, "Workload '${name}': replicas must be positive"
         not telemetry or _tel_targets_self(telemetry), \
             "Workload '${name}': telemetry targets this workload itself, so selector, namespaces, cluster and address are refused (they come from its runtime)"
+        isunique([s.name for s in slos]), \
+            "Workload '${name}': an SLO name is unique within the workload; ${[s.name for s in slos]} repeats one"
+        not slos or kind == "service", \
+            "Workload '${name}': slos count the rpcs a service serves (rpc.server.* metrics), and a '${kind}' serves none. Declare them on the service workload"
         not telemetry or kind != "tool", \
             "Workload '${name}': telemetry is not supported for kind='tool' — a tool is never scheduled, so there is nothing to observe"
         go_memory_limit_percent == Undefined or go_memory_limit_percent == None or (go_memory_limit_percent >= 0 and go_memory_limit_percent <= 95), \

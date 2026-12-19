@@ -128,6 +128,9 @@ type ShapeInput struct {
 	// frontends beyond their StaticSites (forge.Frontend.release_urls), or
 	// nil when every one keeps the defaults.
 	HostedFrontends []release.ShapeHostedFrontend
+	// Slos are the env's enabled service level objectives, or nil when it
+	// declares none.
+	Slos []release.ShapeSlo
 	// AdminActions is the env's admin actions (forge.AdminActions) joined
 	// with the release's manifest, or nil when the env does not enable them.
 	AdminActions *release.ShapeAdminActions
@@ -204,6 +207,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		Changes:             in.Changes,
 		Evaluators:          in.Evaluators,
 		HostedFrontends:     in.HostedFrontends,
+		Slos:                in.Slos,
 		AdminActions:        in.AdminActions,
 		AgentEvents:         in.AgentEvents,
 		Protection:          in.Protection,

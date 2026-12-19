@@ -260,6 +260,10 @@ type KCLEntities struct {
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Slos are the env's enabled SLOs (forge.Slo on each workload, the
+	// env's patches applied), with what their burn-rate alerts are derived
+	// from. See SloEntity.
+	Slos []SloEntity `json:"slos,omitempty"`
 	// Protection is the access gate of each protected hosted workload and
 	// frontend (forge.OnHosted.protection, else a preview instance's
 	// default), resolved and sorted by target. Empty when every binding is
@@ -2091,6 +2095,7 @@ type kclRenderRaw struct {
 	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Slos                     []SloEntity                               `json:"slos,omitempty"`
 	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
 	AgentEvents              *release.ShapeAgentEvents                 `json:"agent_events,omitempty"`
@@ -2553,6 +2558,14 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
 		return nil, err
 	}
+	// The SLOs as the shape will hold them, and that an error budget
+	// selects only SLOs the env declares.
+	if err := validateSloEntities(raw.Slos, raw.DeliveryPolicy); err != nil {
+		return nil, err
+	}
+	if err := refuseRoutedAdminPort(data, raw.AdminActions); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,
@@ -2593,6 +2606,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Slos:                     raw.Slos,
 		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
 		AgentEvents:              raw.AgentEvents,

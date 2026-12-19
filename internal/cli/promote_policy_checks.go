@@ -188,8 +188,20 @@ type promotionPolicy struct {
 func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string, ledger envLedger, in promotionCheckInput) (promotionPolicy, error) {
 	if ledger.Hosted && strings.TrimSpace(in.OverrideFreeze) != "" {
 		// The control plane judges a hosted env's freezes; an override
-		// travels to it only once it advertises the capability.
-		return promotionPolicy{}, freezesOnControlPlane(in.Env, ledger, "--override-freeze")
+		// travels to it (appendGuard.FreezeOverrideReason) only once it
+		// advertises the capability. It refuses a machine credential's
+		// override itself; forge refuses the other signs of automation
+		// first, as for an env it judges.
+		judges, err := controlPlaneJudgesFreezes(ctx, in.Env, ledger)
+		if err != nil {
+			return promotionPolicy{}, err
+		}
+		if !judges {
+			return promotionPolicy{}, freezesOnControlPlane(in.Env, ledgerLocation(ledger), "--override-freeze")
+		}
+		if err := personOnlyRefusal("--override-freeze", in.Actor, in.getenv); err != nil {
+			return promotionPolicy{}, err
+		}
 	}
 	if ledger.Hosted && !ledger.ledgerOnly() {
 		// The control plane judges it, in the promotion's transaction.

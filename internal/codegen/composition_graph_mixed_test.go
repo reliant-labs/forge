@@ -204,7 +204,7 @@ func TestGenerateGraph_MixedBuildsOnlyTheAdoptedRoot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			write("go.mod", fmt.Sprintf("module example.com/test\n\ngo 1.27.0\n\nrequire github.com/reliant-labs/forge v1.7.0\nreplace github.com/reliant-labs/forge => %s\n", filepath.ToSlash(forgeDir)))
+			write("go.mod", fmt.Sprintf("module example.com/test\n\ngo 1.27.3\n\nrequire github.com/reliant-labs/forge v1.7.0\nreplace github.com/reliant-labs/forge => %s\n", filepath.ToSlash(forgeDir)))
 			write("pkg/config/config.go", "package config\ntype Config struct{}\n")
 			write("internal/workers/ticker/worker.go", `package ticker
 import "context"

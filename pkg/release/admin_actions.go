@@ -10,17 +10,23 @@ package release
 //
 // The shape carries the env's policy (roles, approvals, limits, the signing
 // key generation) and the actions it offers: each rpc of the release's
-// generated manifest (gen/forge_admin_actions.json) joined with the env's
-// per-action overrides ([ResolveAdminActions]). Until the manifest is
-// generated, Actions is empty and the policy alone is recorded.
+// generated manifest (gen/forge_admin_actions/, pkg/adminaction) — its whole
+// manifest entry, so a reader needs nothing but the shape to render, check
+// and call it — with the workload that serves it, joined with the env's
+// per-action overrides ([ResolveAdminActions]). A release whose project
+// declares no action records the policy alone.
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+
+	adminaction "github.com/reliant-labs/forge/pkg/adminaction/manifest"
 )
 
 // The admin listener's port and the operator-key Secret: the names forge's
@@ -42,6 +48,16 @@ const (
 	// AdminJWKSManagedSecret is the managed secret a hosted workload reads
 	// the operator keys from.
 	AdminJWKSManagedSecret = "RELIANT_ADMIN_JWKS"
+	// AdminIssuerKey and AdminAudienceKey are the [ControlPlaneSecretAdminJWKS]
+	// Secret's other data keys: the issuer (iss) and the env's audience (aud,
+	// adminaction.AudienceFor(<env id>)) the control plane's operator tokens
+	// carry, which the admin listener checks them against.
+	AdminIssuerKey   = "issuer"
+	AdminAudienceKey = "audience"
+	// AdminIssuerManagedSecret and AdminAudienceManagedSecret are the managed
+	// secrets a hosted workload reads them from.
+	AdminIssuerManagedSecret   = "RELIANT_ADMIN_ISSUER"
+	AdminAudienceManagedSecret = "RELIANT_ADMIN_AUDIENCE"
 )
 
 // Bounds of forge.AdminActions, the same in kcl/schema.k.
@@ -98,11 +114,12 @@ type ShapeAdminActions struct {
 	KeyGeneration int `json:"key_generation"`
 	// Actions are the actions the release offers in this env, sorted by
 	// procedure: the generated manifest joined with the env's per-action
-	// overrides ([ResolveAdminActions]). Empty until the release carries a
-	// manifest.
+	// overrides ([ResolveAdminActions]). Empty when the project declares
+	// none.
 	Actions []ShapeAdminAction `json:"actions"`
-	// ManifestDigest is the sha256 digest of the manifest Actions came
-	// from; empty when the release carries none.
+	// ManifestDigest is adminaction.Digest of the project's whole manifest
+	// (adminaction.ReadManifest) Actions came from; empty when the release
+	// carries none.
 	ManifestDigest string `json:"manifest_digest"`
 }
 
@@ -114,12 +131,27 @@ type ShapeAdminRole struct {
 	OrgRoles []string `json:"org_roles,omitempty"`
 }
 
-// ShapeAdminAction is one action the env offers: the rpc and the env's
-// effective policy for it.
+// ShapeAdminAction is one action the env offers: its generated manifest
+// entry, the workload that serves it, and the env's effective policy for it.
+//
+// The manifest entry is embedded, so its fields encode flat beside the
+// env's: "procedure", "id", "service", "method", "label", "help",
+// "request_schema", "response_schema", "confirm", "reason", "dangerous",
+// "dry_run", "mutating", "impersonate", "fields" (each request field's
+// from_row/hidden/label), and the rest of adminaction.Action. Two of its
+// fields are replaced by the env's effective value under the same JSON
+// name: Roles and BulkMaxRows below shadow adminaction.Action's declared
+// ones, which [ShapeAdminActions.canonical] clears so a decoded shape
+// equals the one encoded.
 type ShapeAdminAction struct {
-	// Procedure is the rpc's Connect procedure, "/pkg.Service/Method".
-	Procedure string `json:"procedure"`
-	// Workload is the workload whose admin listener serves it.
+	// Action is the rpc's entry in the release's manifest: what it is
+	// (procedure, label, help, request and response JSON Schemas, redacted
+	// response fields) and how it is run (confirm, reason, idempotent,
+	// impersonate, dangerous, dry_run, mutating, user_callable).
+	adminaction.Action
+	// Workload is the workload whose admin listener serves it: the one
+	// whose process serves the action's service. "" only for an action the
+	// env disables that no workload serves.
 	Workload string `json:"workload"`
 	// Disabled hides the action in this env (forge.AdminActionPolicy
 	// enabled = False).
@@ -132,7 +164,8 @@ type ShapeAdminAction struct {
 	Approvals *ShapeApprovals `json:"approvals,omitempty"`
 	// BulkMaxRows is how many rows one bulk run of it may cover here: the
 	// least of the proto's, the override's, the env's and
-	// [MaxAdminBulkMaxRows]. 0 is not bulk-runnable.
+	// [MaxAdminBulkMaxRows]; always 0 for a dangerous action. 0 is not
+	// bulk-runnable.
 	BulkMaxRows int `json:"bulk_max_rows"`
 }
 
@@ -169,22 +202,23 @@ type AdminActionPolicy struct {
 	BulkMaxRows *int `json:"bulk_max_rows,omitempty"`
 }
 
-// AdminActionDecl is one rpc a release declares as an admin action, as its
-// generated manifest records it: what an env's policy is joined with.
+// AdminActionDecl is one rpc a release declares as an admin action: its
+// generated manifest entry and the env's workloads that serve it, what an
+// env's policy is joined with.
 type AdminActionDecl struct {
-	// Procedure is "/pkg.Service/Method".
-	Procedure string
-	// Workload is the workload whose process serves the rpc's service.
-	Workload string
-	// Roles are the roles the proto names.
-	Roles []string
-	// BulkMaxRows is the proto's bulk_max_rows, 0 when not bulk-runnable.
-	BulkMaxRows int
+	// Action is the manifest entry (adminaction.ReadManifest).
+	adminaction.Action
+	// Workloads are the env's workloads whose process serves the action's
+	// service (Action.Service), sorted. An enabled action needs exactly
+	// one ([ResolveAdminActions]).
+	Workloads []string
 }
 
 // AdminActionsManifest is the release's declared admin actions and the digest
-// of the manifest file they were read from.
+// of the manifest they were read from.
 type AdminActionsManifest struct {
+	// Digest is adminaction.Digest of the manifest; "" when the project
+	// declares no action.
 	Digest  string
 	Actions []AdminActionDecl
 }
@@ -202,12 +236,17 @@ var (
 // manifest's actions under the env's overrides (keyed "Service.Method" or
 // "pkg.Service/Method").
 //
-// A nil manifest means the release carries none (it predates the generator,
-// or the project generated none): the policy is recorded with no actions and
-// the overrides cannot be checked yet. With a manifest, an override that
-// names no action of it, names one ambiguously, or names one twice is
-// refused: a typo would otherwise leave an action under the policy the
-// override was written to replace.
+// A nil manifest means the release carries none (another producer that
+// predates the generator): the policy is recorded with no actions and the
+// overrides cannot be checked. With a manifest — empty when the project
+// declares no action — an override that names no action of it, names one
+// ambiguously, or names one twice is refused: a typo would otherwise leave an
+// action under the policy the override was written to replace.
+//
+// So is an action the env leaves enabled that no workload serves, or that
+// more than one does: the control plane calls one workload's admin listener,
+// and a guess would send an operator's call to a process that cannot run it.
+// An action the env disables needs no workload.
 func ResolveAdminActions(policy *ShapeAdminActions, overrides map[string]AdminActionPolicy, manifest *AdminActionsManifest) (*ShapeAdminActions, error) {
 	if policy == nil || !policy.Enabled {
 		return nil, nil
@@ -245,7 +284,7 @@ func ResolveAdminActions(policy *ShapeAdminActions, overrides map[string]AdminAc
 		byProc[matches[0]] = overrides[key]
 	}
 	for _, d := range manifest.Actions {
-		act := ShapeAdminAction{Procedure: d.Procedure, Workload: d.Workload, Roles: d.Roles, BulkMaxRows: min(d.BulkMaxRows, policy.BulkMaxRows, MaxAdminBulkMaxRows)}
+		act := ShapeAdminAction{Action: d.Action, Roles: d.Action.Roles, BulkMaxRows: min(d.Action.BulkMaxRows, policy.BulkMaxRows, MaxAdminBulkMaxRows)}
 		if o, ok := byProc[d.Procedure]; ok {
 			act.Disabled = !o.Enabled
 			if o.Roles != nil {
@@ -256,9 +295,37 @@ func ResolveAdminActions(policy *ShapeAdminActions, overrides map[string]AdminAc
 				act.BulkMaxRows = min(act.BulkMaxRows, *o.BulkMaxRows)
 			}
 		}
+		if act.Dangerous {
+			act.BulkMaxRows = 0 // a dangerous action is never run in bulk
+		}
+		workload, err := adminActionWorkload(d, act.Disabled)
+		if err != nil {
+			return nil, err
+		}
+		act.Workload = workload
 		out.Actions = append(out.Actions, act)
 	}
 	return out.canonical(), nil
+}
+
+// adminActionWorkload is the workload that serves d: its only one. An
+// enabled action served by none, or by several, is refused; a disabled one
+// records its only workload, else none.
+func adminActionWorkload(d AdminActionDecl, disabled bool) (string, error) {
+	switch {
+	case len(d.Workloads) == 1:
+		return d.Workloads[0], nil
+	case disabled:
+		return "", nil
+	case len(d.Workloads) == 0:
+		return "", fmt.Errorf("%w: admin action %s is served by no workload of this env: no forge-built service on a cluster or hosted runtime runs a process serving %s "+
+			"(gen/forge_service_catalog.json lists which processes serve it). Run that process in a workload here, "+
+			"or disable the action in this env: admin_actions.actions = {%q = forge.AdminActionPolicy {enabled = False}}",
+			ErrInvalid, d.Procedure, d.Service, strings.TrimPrefix(d.Procedure, "/"))
+	}
+	return "", fmt.Errorf("%w: admin action %s is served by %d workloads (%s): an operator's call goes to one admin listener, so it must be exactly one. "+
+		"Serve %s from one workload in this env, or disable the action here: admin_actions.actions = {%q = forge.AdminActionPolicy {enabled = False}}",
+		ErrInvalid, d.Procedure, len(d.Workloads), strings.Join(d.Workloads, ", "), d.Service, strings.TrimPrefix(d.Procedure, "/"))
 }
 
 // adminOverrideMatches reports whether an override key names procedure:
@@ -297,6 +364,17 @@ func (a *ShapeAdminActions) canonical() *ShapeAdminActions {
 	out.Actions = make([]ShapeAdminAction, 0, len(a.Actions))
 	for _, act := range a.Actions {
 		act.Roles = sortedNonNil(act.Roles)
+		// The manifest's declared roles and bulk bound are shadowed by the
+		// effective ones (same JSON names), so they never encode: cleared,
+		// a decoded shape equals the one encoded.
+		act.Action.Roles, act.Action.BulkMaxRows = nil, 0
+		if len(act.Fields) == 0 {
+			act.Fields = nil
+		}
+		// The schemas as json.Marshal writes a json.RawMessage (compact,
+		// HTML-escaped), for the same reason; their digest is unchanged
+		// (adminaction.SchemaDigest).
+		act.RequestSchema, act.ResponseSchema = canonicalRawJSON(act.RequestSchema), canonicalRawJSON(act.ResponseSchema)
 		if act.Approvals != nil {
 			ap := act.Approvals.canonical()
 			act.Approvals = &ap
@@ -305,6 +383,22 @@ func (a *ShapeAdminActions) canonical() *ShapeAdminActions {
 	}
 	sort.Slice(out.Actions, func(i, j int) bool { return out.Actions[i].Procedure < out.Actions[j].Procedure })
 	return &out
+}
+
+// canonicalRawJSON is raw as json.Marshal re-encodes a json.RawMessage:
+// compact and HTML-escaped. Input that is not JSON is kept as given (the
+// shape's validation refuses it).
+func canonicalRawJSON(raw json.RawMessage) json.RawMessage {
+	if raw == nil {
+		return nil
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return raw
+	}
+	var out bytes.Buffer
+	json.HTMLEscape(&out, compact.Bytes())
+	return out.Bytes()
 }
 
 // validate holds a recorded declaration to forge.AdminActions' checks in
@@ -357,7 +451,10 @@ func (a *ShapeAdminActions) validatePolicy() error {
 			return fmt.Errorf("action %s is recorded twice", act.Procedure)
 		}
 		seen[act.Procedure] = true
-		if strings.TrimSpace(act.Workload) == "" {
+		if err := act.Action.Validate(); err != nil {
+			return fmt.Errorf("action %s is not a valid manifest entry: %v", act.Procedure, err)
+		}
+		if strings.TrimSpace(act.Workload) == "" && !act.Disabled {
 			return fmt.Errorf("action %s names no workload to serve it", act.Procedure)
 		}
 		if len(act.Roles) == 0 {
@@ -367,6 +464,9 @@ func (a *ShapeAdminActions) validatePolicy() error {
 			if !adminRoleRE.MatchString(r) {
 				return fmt.Errorf("action %s role %q is not lower_snake", act.Procedure, r)
 			}
+		}
+		if act.Dangerous && act.BulkMaxRows > 0 {
+			return fmt.Errorf("action %s is dangerous and bulk_max_rows %d: a dangerous action is never run in bulk", act.Procedure, act.BulkMaxRows)
 		}
 		if act.BulkMaxRows < 0 || act.BulkMaxRows > a.BulkMaxRows {
 			return fmt.Errorf("action %s bulk_max_rows %d is out of range (0 to the env's %d)", act.Procedure, act.BulkMaxRows, a.BulkMaxRows)

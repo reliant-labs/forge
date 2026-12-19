@@ -12,6 +12,7 @@ package devidentity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -36,6 +37,23 @@ func freeLoopbackPort(t *testing.T) int {
 	}
 	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port
+}
+
+// startHostPostgres starts pg, moving it (and the IdP's database port with
+// it) to a fresh port when something took its port mid-boot: a
+// freeLoopbackPort port is free only when chosen, and initdb runs for tens
+// of seconds on a busy runner before the postmaster binds it.
+func startHostPostgres(ctx context.Context, t *testing.T, dir string, pg, idp *hostinfra.Spec) error {
+	t.Helper()
+	var err error
+	for range 3 {
+		if err = hostinfra.Start(ctx, dir, *pg); !errors.Is(err, hostinfra.ErrPortTaken) {
+			return err
+		}
+		pg.Port = freeLoopbackPort(t)
+		idp.IDPDatabasePort = pg.Port
+	}
+	return err
 }
 
 func TestConverge_AgainstTheRealHostZitadel(t *testing.T) {
@@ -68,7 +86,7 @@ func TestConverge_AgainstTheRealHostZitadel(t *testing.T) {
 		_ = hostinfra.Stop(dir, idpSpec)
 		_ = hostinfra.Stop(dir, pgSpec)
 	})
-	if err := hostinfra.Start(ctx, dir, pgSpec); err != nil {
+	if err := startHostPostgres(ctx, t, dir, &pgSpec, &idpSpec); err != nil {
 		t.Skipf("host postgres is unavailable here: %v", err)
 	}
 	if err := hostinfra.Start(ctx, dir, idpSpec); err != nil {

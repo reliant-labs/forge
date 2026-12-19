@@ -263,6 +263,13 @@ const (
 	// one. exitRefused: the one signing refusal waiting (and a retry)
 	// fixes.
 	reasonSignatureUnverified = release.RefusalSignatureUnverified
+	// reasonSloBudgetExhausted / reasonSloBurning: the env's
+	// delivery_policy.error_budget refused, a selected SLO's budget being
+	// spent or burning fast. exitRefused: nothing is wrong with the
+	// release, and the answer is a rollback, a declared fix (--slo-fix),
+	// an override (--override-error-budget) or the budget recovering.
+	reasonSloBudgetExhausted = release.RefusalSloBudgetExhausted
+	reasonSloBurning         = release.RefusalSloBurning
 )
 
 // exitCodeForRefusal maps a refusal REASON to its exit code — the one table
@@ -290,7 +297,7 @@ func exitCodeForRefusal(reason string) int {
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
 		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
 		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing, reasonSignatureUnverified,
-		reasonDeployFrozen, reasonPromotionSoakPending:
+		reasonDeployFrozen, reasonPromotionSoakPending, reasonSloBudgetExhausted, reasonSloBurning:
 		return exitRefused
 	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid, reasonProvenanceInvalid:
 		return exitWrong

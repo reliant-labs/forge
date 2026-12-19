@@ -81,7 +81,8 @@
 //	                              per-signal overrides of the three above
 //	OTEL_SERVICE_NAME             wins over Config.ServiceName (the compile-time default)
 //	OTEL_RESOURCE_ATTRIBUTES      merged into the resource; carries
-//	                              deployment.environment.name=<forge env name>
+//	                              deployment.environment.name=<forge env name>;
+//	                              Config.ResourceAttributes win over it
 //	OTEL_SDK_DISABLED=true        every export off
 //	OTEL_{TRACES,METRICS}_EXPORTER=none   that signal off
 //	OTEL_LOGS_EXPORTER=otlp       the explicit switch that turns OTLP logs ON

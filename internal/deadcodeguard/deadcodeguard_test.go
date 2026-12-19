@@ -93,15 +93,6 @@ var quarantine = []quarantined{
 		Cost: "The message printed by that unreachable branch. Owner: internal/buildtarget.",
 	},
 
-	// ── A matcher branch nothing can reach ──────────────────────────────
-	{
-		Rule: RulePhantomField,
-		Key:  "internal/cli.tier1OwnerEntry.prefix",
-		Cost: "tier1OwnerEntry.match documents three matchers (exact, prefix, glob) and every entry in " +
-			"tier1OwnerRegistry uses exact or glob. The prefix branch is unreachable — the same shape as " +
-			"matchServicePort, in the file commit 70c2991b was hardening. Owner: internal/cli.",
-	},
-
 	// ── Test-only injection seams ───────────────────────────────────────
 	// This is the rule's honest edge: production registers the
 	// provider as a zero value, so the field only ever carries a test's

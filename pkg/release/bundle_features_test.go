@@ -47,6 +47,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureReleaseProbes:                   {"shape.release_probes"},
 	BundleFeatureDataAccess:                      {"shape.data_access"},
 	BundleFeatureDatabaseDashboards:              {"shape.databases"},
+	BundleFeatureDatabaseBranches:                {"shape.databases[].branch_from", "shape.databases[].branching"},
 	BundleFeatureHealthGate:                      {"shape.delivery_policy.health_gate"},
 	BundleFeatureDeclaredEnvs:                    {"declared_envs"},
 	BundleFeatureShapePlacement:                  {"shape.workloads[].unit", "shape.host_infra"},
@@ -85,6 +86,8 @@ var bundleFeatureKeys = map[string][]string{
 		"shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.requester_counts",
 		"shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback",
 	},
+	BundleFeatureSlos:              {"shape.slos"},
+	BundleFeatureErrorBudget:       {"shape.delivery_policy.error_budget"},
 	BundleFeatureAdminActions:      {"shape.admin_actions"},
 	BundleFeatureDoraPolicy:        {"shape.delivery_policy.dora"},
 	BundleFeatureWorkloadTestLanes: {"shape.workloads[].test_lanes"},
@@ -235,6 +238,7 @@ func fullBundleDoc() BundleDoc {
 			Changes:                  map[string]ShapeChange{"new-checkout": checkoutChange()},
 			StatusPage:               statusPage(),
 			HostedFrontends:          []ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+			Slos:                     []ShapeSlo{{Workload: "api", Name: "availability", Service: "api", Kind: SloKindAvailability, Target: 0.999, WindowDays: 28, MinRequests: 100}},
 			AdminActions:             &ShapeAdminActions{Enabled: true, Port: DefaultAdminPort, RatePerMinute: DefaultAdminRatePerMinute, BulkMaxRows: DefaultAdminBulkMaxRows, KeyGeneration: 1, Actions: []ShapeAdminAction{}},
 			AgentEvents:              &ShapeAgentEvents{Env: &ShapeAgentEventsRule{Enabled: true, Events: []string{"issue.*"}}},
 			Telemetry:                ShapeTelemetryOf([]telemetry.Target{hostedTarget("api")}),
@@ -275,7 +279,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture or the doc helper no longer exercises it", want, strays)
 		}
 	}
-	for _, want := range []string{"shape.delivery_policy.dora", "shape.workloads[].test_lanes", "shape.delivery_policy.freeze", "shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback"} {
+	for _, want := range []string{"shape.slos", "shape.delivery_policy.error_budget", "shape.delivery_policy.dora", "shape.workloads[].test_lanes", "shape.delivery_policy.freeze", "shape.delivery_policy.approvals.approver_roles", "shape.delivery_policy.approvals.expires", "shape.delivery_policy.approvals.exempt_rollback"} {
 		if !strayRoots[want] {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture no longer exercises it", want, strays)
 		}
@@ -347,8 +351,9 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.AgentEvents = nil
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil
+	wantShape.Slos = nil
 	gateless := *full.Shape.DeliveryPolicy
-	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook, gateless.Freeze, gateless.Dora = nil, nil, nil, nil, nil
+	gateless.HealthGate, gateless.RequiredGates, gateless.ApprovalHook, gateless.Freeze, gateless.ErrorBudget, gateless.Dora = nil, nil, nil, nil, nil, nil
 	gateless.Approvals = gateless.Approvals.withoutRules()
 	wantShape.DeliveryPolicy = &gateless
 	wantShape.Identity = &ShapeIdentity{Name: full.Shape.Identity.Name, Runtime: full.Shape.Identity.Runtime, Login: full.Shape.Identity.Login, Roles: full.Shape.Identity.Roles}
@@ -476,6 +481,8 @@ func healthGatedPolicy() *ShapeDeliveryPolicy {
 	// decode them.
 	p.Dora = &ShapeDoraPolicy{CountAsFailure: []string{DoraFailureObsCheckRegressed, DoraFailureRollback}, FailureWindow: "48h", RestoreSources: []string{DoraRestoreReleaseLedger}}
 	p.Approvals = ShapeApprovals{Mode: DeliveryEnforce, Required: 2, Approvers: []string{"ana@acme.test", "bo@acme.test"}, ApproverRoles: []string{ApprovalRoleAdmin}, Expires: "72h", ExemptRollback: true}
+	// The error budget (slo.go), over fullBundleDoc's one SLO.
+	p.ErrorBudget = &ShapeErrorBudget{Mode: DeliveryEnforce, Slos: []string{"api/*"}, BlockOn: []string{"critical"}, Freeze: ErrorBudgetFreezeFeatures, OnThin: ErrorBudgetOnThinPass}
 	return &p
 }
 

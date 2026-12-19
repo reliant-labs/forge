@@ -71,11 +71,14 @@ func TestUpgradeCodemods_MobileRepairsReachV139Projects(t *testing.T) {
 		from, to string
 		want     bool
 	}{
-		{"v1.37.0", "v1.40.0", true},
-		{"v1.38.0", "v1.40.0", true},
-		{"v1.39.0", "v1.40.0", true},
+		{"v1.37.0", "v1.41.0", true},
+		{"v1.38.0", "v1.41.0", true},
+		{"v1.39.0", "v1.41.0", true},
+		{"v1.40.0", "v1.41.0", true},
 		{"v1.39.0", "v1.39.0", false},
+		{"v1.39.0", "v1.40.0", false},
 		{"v1.40.0", "v1.40.0", false},
+		{"v1.41.0", "v1.41.0", false},
 	} {
 		selected := map[string]bool{}
 		for _, c := range upgradeCodemods(tc.from, tc.to) {
@@ -139,7 +142,7 @@ func TestRunCodemodChain_V139DevLogReceivers(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			report, err := runCodemodChain(dir, "v1.39.0", "v1.40.0", true)
+			report, err := runCodemodChain(dir, "v1.39.0", "v1.41.0", true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,7 +156,7 @@ func TestRunCodemodChain_V139DevLogReceivers(t *testing.T) {
 			if string(got) == string(old) || !strings.Contains(string(got), "function sanitize") || strings.Contains(string(got), "${prefix}${msg}\\n") {
 				t.Fatalf("receiver was not sanitized:\n%s", got)
 			}
-			again, err := runCodemodChain(dir, "v1.39.0", "v1.40.0", true)
+			again, err := runCodemodChain(dir, "v1.39.0", "v1.41.0", true)
 			if err != nil || again.Changed() {
 				t.Fatalf("second run = %+v, %v; want no changes", again, err)
 			}

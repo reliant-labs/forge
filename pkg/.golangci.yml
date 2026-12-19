@@ -168,6 +168,26 @@ linters:
         linters:
           - forbidigo
 
+      # serverkit/adminenv.go reads FORGE_ADMIN_* (and FORGE_RELEASE,
+      # HOSTNAME): the contract between the platform and forge's own admin
+      # listener. forge's render sets them on a workload of an env that
+      # enables admin actions and the control plane delivers the values; no
+      # project config declares or sets them, so no typed config object can
+      # carry them — observe/otelenv.go's reasoning. Scoped to that one file:
+      # the rest of serverkit still takes its config from the caller.
+      - path: ^serverkit/adminenv\.go$
+        linters:
+          - forbidigo
+
+      # serverkit/releaseenv.go reads FORGE_RELEASE* — the release a deploy
+      # ships and the workload's declared client floor, which forge's workload
+      # render injects into every process (kcl/render.k _release_env), the
+      # same deploy-time contract as the OTEL_* variables above. Scoped to
+      # that one file: ReleaseInterceptor itself takes a ReleaseConfig.
+      - path: ^serverkit/releaseenv\.go$
+        linters:
+          - forbidigo
+
       # credentials/env.go reads FORGE_HOME and XDG_CONFIG_HOME — where the
       # shared credentials file lives, a contract between every CLI that
       # shares it (forge's own variable and the OS convention), not an app's

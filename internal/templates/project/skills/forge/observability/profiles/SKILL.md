@@ -53,7 +53,7 @@ wl.worker | {profiling = fw.Profiling {alloc = True, heap_interval = "1m"}}
 
 ## Where profiles are stored
 
-Locally, the `otel-profiles` compose service (stock contrib collector **v0.162.0**, digest-pinned, `service.profilesSupport` gate on) receives them and writes to the ClickHouse inside `clickstack`. ClickStack's own collector is v0.155 and cannot write profiles. The producer's translator and pdata are pinned to the same v0.162.0: **the profiles wire format is pre-release, so bump all three together.** Tables and retention live in `deploy/observability/profiles-schema.sql` (yours; applied idempotently by the `profiles-schema` job on every `forge env up`):
+Locally, the `otel-profiles` compose service (stock contrib collector **v0.167.0**, digest-pinned, `service.profilesSupport` gate on) receives them and writes to the ClickHouse inside `clickstack`. ClickStack's own collector is v0.155 and cannot write profiles. The producer's translator and pdata are pinned to the same v0.167.0: **the profiles wire format is pre-release, so bump all three together.** Tables and retention live in `deploy/observability/profiles-schema.sql` (yours; applied idempotently by the `profiles-schema` job on every `forge env up`):
 
 | Table | Holds | TTL |
 |---|---|---|

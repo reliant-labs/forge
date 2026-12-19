@@ -1315,6 +1315,45 @@ _pgo_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
     {FORGE_PROFILES_PGO = "off"} if not _env_set(env, "FORGE_PROFILES_PGO") and _pgo_off(w, bundle.project) else {}
 }
 
+# The release handshake's service half (forge/pkg/serverkit
+# ReleaseConfigFromEnv, which serverkit.NewChain's default Release slot
+# reads). Each key is derived only when its source is known and the author
+# left it unset:
+#
+#   FORGE_RELEASE                 Bundle.release: the release this render
+#                                 ships, stamped on every response as
+#                                 x-forge-release.
+#   FORGE_RELEASE_SEQ             that release's sequence, from the
+#                                 `release_seqs` option.
+#   FORGE_MIN_CLIENT_RELEASE      Workload.skew.min_client_release, the floor.
+#   FORGE_MIN_CLIENT_RELEASE_SEQ  the floor's sequence, from `release_seqs`.
+#                                 Without it the floor is named but NOT
+#                                 enforced: release ids are not orderable,
+#                                 and serverkit refuses a caller only on
+#                                 sequences.
+#
+# `release_seqs` is a JSON object, release id -> sequence (a larger sequence
+# is a newer release), bound by forge (kclrender.WithReleaseSeqs) from the
+# env's release ledger for the release a deploy ships and every floor its
+# workloads declare: a release's sequence is its cut time in Unix
+# milliseconds (internal/cli/release_seqs.go).
+_release_seqs = lambda -> {str:} {
+    _raw = option("release_seqs") or ""
+    json.decode(_raw) if _raw else {}
+}
+
+_release_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
+    _seqs = _release_seqs()
+    # An author-supplied ID (including a secret reference) must not inherit
+    # the declared ID's sequence. Authors can supply its matching sequence.
+    _rel = bundle.release if not _env_set(env, "FORGE_RELEASE") else ""
+    _floor = w.skew.min_client_release if w.skew and w.skew.min_client_release and not _env_set(env, "FORGE_MIN_CLIENT_RELEASE") else ""
+    ({FORGE_RELEASE = _rel} if _rel and not _env_set(env, "FORGE_RELEASE") else {}) \
+        | ({FORGE_RELEASE_SEQ = str(_seqs[_rel])} if _rel and _rel in _seqs and not _env_set(env, "FORGE_RELEASE_SEQ") else {}) \
+        | ({FORGE_MIN_CLIENT_RELEASE = _floor} if _floor and not _env_set(env, "FORGE_MIN_CLIENT_RELEASE") else {}) \
+        | ({FORGE_MIN_CLIENT_RELEASE_SEQ = str(_seqs[_floor])} if _floor and _floor in _seqs and not _env_set(env, "FORGE_MIN_CLIENT_RELEASE_SEQ") else {})
+}
+
 # The keys forge derives for w on rt (only those the author left unset).
 _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
     _env = w.env if w.env else {}
@@ -1335,8 +1374,137 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
         | (_profiling_env(w, _env) if _runs else {}) \
         | (_resource_metrics_env(w, bundle, _env) if _runs else {}) \
         | (_pgo_env(w, bundle, _env) if _runs else {}) \
+        | (_release_env(w, bundle, _env) if _runs else {}) \
         | ({OTEL_EXPORTER_OTLP_HEADERS_FILE = CONTROL_PLANE_OTLP_DIR + "/" + CONTROL_PLANE_OTLP_FILE} if _cps_wires(w, rt, bundle) else {}) \
+        | _admin_env(w, rt, bundle, _env) \
         | ({GOMEMLIMIT = _gml} if _gml else {})
+}
+
+# ---------------------------------------------------------------------------
+# forge.AdminActions: the internal admin listener's port, env and keys.
+#
+# An env that enables admin actions (Bundle.admin_actions) gives each
+# forge-built service on a cluster or hosted runtime WHOSE PROCESS SERVES AN
+# ADMIN ACTION (_admin_serves_action) what its generated admin listener
+# (forge/pkg/serverkit NewAdminListener) reads:
+#
+#   port   ADMIN_PORT_NAME at AdminActions.port (h2c), never exposed, never
+#          given a domain; pkg/deploy's NetworkPolicy admits it only from the
+#          control plane's executor range
+#   env    FORGE_ADMIN_ADDR, FORGE_ADMIN_IMPERSONATION when the env opts in,
+#          and the operator keys with the issuer and audience: files under
+#          ADMIN_DIR on a cluster (the admin_jwks Secret, re-read when the
+#          control plane re-delivers it), managed secrets on hosted
+#   keys   one admin_jwks ControlPlaneSecret per cluster namespace that runs
+#          one (_admin_cps), which the control plane delivers
+#
+# All three are optional to the pod: it starts before the first delivery, and
+# the admin listener answers Unavailable until the keys arrive. A disabled
+# env renders none of it, and the app then starts no admin listener.
+# ---------------------------------------------------------------------------
+
+_admin_on = lambda bundle: Bundle -> bool {
+    bool(bundle.admin_actions and bundle.admin_actions.enabled)
+}
+
+# Whether w runs an admin listener on rt: a forge-built service on a runtime
+# the control plane reaches (a cluster through a port-forward, hosted through
+# its executor) whose process serves at least one admin action.
+_admin_serves = lambda w: any, rt: any, bundle: Bundle -> bool {
+    _admin_runs(bundle.admin_actions, w, rt)
+}
+_admin_runs = lambda a: any, w: any, rt: any -> bool {
+    bool(a and a.enabled) and w.kind == "service" and bool(w.build) and bool(rt) and rt.type in ["cluster", "hosted"] and _admin_serves_action(w)
+}
+
+# Which processes serve the project's admin actions: `-D forge_admin_serves`,
+# {"binary": <the module's binary>, "commands": [<command path>, ...]}, the
+# command paths of the processes (//forge:root) whose route sets serve a
+# service declaring an action. forge binds it on every render it drives,
+# from gen/forge_admin_actions/ and gen/forge_service_catalog.json
+# (internal/adminserve), for the reason frontend_outputs is an option: it is
+# a fact of the project's CODE, the same in every env. Unbound — a plain
+# `kcl run`, or a project that declares no action — no workload serves one.
+_admin_serving = lambda -> {str:} {
+    _raw = option("forge_admin_serves") or ""
+    json.decode(_raw) if _raw else {}
+}
+
+# The executable w runs: its command's, else its GoBuild's package name, else
+# "" (forge cannot tell). internal/adminserve Workload.Binary is the same rule.
+_admin_base = lambda p: str -> str {
+    _t = p.rstrip("/")
+    _t.split("/")[-1] if _t else ""
+}
+_admin_binary = lambda w: any -> str {
+    _admin_base(w.command[0]) if w.command else (_admin_base(w.build.cmd) if w.build and w.build.type == "go" and w.build.cmd else "")
+}
+
+# Whether w's process serves an admin action: it runs the module's binary
+# with the command path of a process that does as its args.
+# internal/adminserve Project.Serves is the same rule, and the release shape
+# names each action's workload by it.
+_admin_serves_action = lambda w: any -> bool {
+    _s = _admin_serving()
+    _bin = _admin_binary(w)
+    bool(_s) and bool(_bin) and _bin == _s.binary and (w.args or []) in (_s.commands or [])
+}
+
+# The admin_jwks Secrets the control plane delivers: one per cluster
+# namespace that runs an admin listener (a hosted workload reads managed
+# secrets the control plane writes from the shape's admin_actions instead).
+_admin_cps = lambda workloads: [any], a: any -> [ControlPlaneSecret] {
+    _targets = {"${w.runtime.target.cluster}/${w.runtime.target.namespace}": w.runtime.target for w in workloads if _admin_runs(a, w, w.runtime) and w.runtime.type == "cluster"}
+    [ControlPlaneSecret {
+        name = ADMIN_JWKS_SECRET_NAME
+        cluster = t
+        kind = ADMIN_JWKS_SECRET_KIND
+        keys = CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]
+        reason = "admin actions: the env's operator-token signing keys, issuer and audience"
+    } for _, t in _targets]
+}
+
+# The admin port, after refusing a declared port that would collide with it.
+_admin_ports = lambda w: any, rt: any, bundle: Bundle -> [tiers.Port] {
+    _port = bundle.admin_actions.port if _admin_on(bundle) else 0
+    _clash = [p.name for p in (w.ports or []) if p.name == ADMIN_PORT_NAME or p.port == _port] if _admin_on(bundle) else []
+    assert len(_clash) == 0, \
+        "workload '${w.name}' declares port ${_clash}, but admin port ${ADMIN_PORT_NAME} (${_port}) is internal: it can never be routed, so no declared port may take its name or number. Rename or renumber the port, or move the admin listener with Bundle.admin_actions.port"
+    [tiers.Port {name = ADMIN_PORT_NAME, port = _port, appProtocol = "h2c"}] if _admin_serves(w, rt, bundle) else []
+}
+
+# The admin listener's env, for the keys the author left unset.
+_admin_env = lambda w: any, rt: any, bundle: Bundle, env: {str:} -> {str:} {
+    _serves = _admin_serves(w, rt, bundle)
+    _a = bundle.admin_actions
+    _base: {str:} = {FORGE_ADMIN_ADDR = ":${_a.port}"} if _serves else {}
+    _imp: {str:} = {FORGE_ADMIN_IMPERSONATION = "true"} if _serves and _a.impersonation else {}
+    _files: {str:} = {
+        FORGE_ADMIN_JWKS_FILE = ADMIN_DIR + "/jwks.json"
+        FORGE_ADMIN_ISSUER_FILE = ADMIN_DIR + "/issuer"
+        FORGE_ADMIN_AUDIENCE_FILE = ADMIN_DIR + "/audience"
+    } if _serves and rt.type == "cluster" else {}
+    _managed: {str:} = {
+        FORGE_ADMIN_JWKS = _TManagedIdSecret {name = ADMIN_JWKS_MANAGED_SECRET, optional = True}
+        FORGE_ADMIN_ISSUER = _TManagedIdSecret {name = ADMIN_ISSUER_MANAGED_SECRET, optional = True}
+        FORGE_ADMIN_AUDIENCE = _TManagedIdSecret {name = ADMIN_AUDIENCE_MANAGED_SECRET, optional = True}
+    } if _serves and rt.type == "hosted" else {}
+    {k: v for d in [_base, _imp, _files, _managed] for k, v in d if not _env_set(env, k)}
+}
+
+# The admin_jwks Secret a cluster workload mounts at ADMIN_DIR: optional, so
+# the pod starts before the control plane's first delivery.
+_admin_volumes = lambda w: any, rt: any, bundle: Bundle -> [tiers.Volume] {
+    [tiers.Volume {
+        name = ADMIN_PORT_NAME
+        mountPath = ADMIN_DIR
+        readOnly = True
+        source = tiers.VolumeSource {secret = tiers.SecretVolumeSource {
+            name = ADMIN_JWKS_SECRET_NAME
+            optional = True
+            items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
+        }}
+    }] if _admin_serves(w, rt, bundle) and rt.type == "cluster" else []
 }
 
 # The env w runs with on rt: its own, then the derived defaults. A blank
@@ -2187,7 +2355,7 @@ _spec = lambda w: any, rt: any, bundle: Bundle -> any {
             resources = w.resources
         env = [_env_var(k, v, "workload '${w.name}' env ${k}", rt, bundle) for k, v in _env] if _env else Undefined
         smtpServers = _smtp_servers(w, rt, bundle) or Undefined
-        ports = w.ports
+        ports = ((w.ports or []) + _admin_ports(w, rt, bundle)) or w.ports
         probes = _default_probes(w)
         storageGiB = w.storageGiB
         schedule = w.schedule
@@ -2202,7 +2370,7 @@ _spec = lambda w: any, rt: any, bundle: Bundle -> any {
         serviceAccount = w.serviceAccount
         serviceAccountAnnotations = w.serviceAccountAnnotations
         sidecars = [s | {image = workload_image_ref_for(w.name, ("init:" if s.native else "container:") + s.name, s.image, bundle.image_tag)} for s in w.sidecars] if w.sidecars else Undefined
-        volumes = ((w.volumes if w.volumes else []) + _cps_volume(w, rt, bundle) + _idn_volumes(w, rt, bundle)) or Undefined
+        volumes = ((w.volumes if w.volumes else []) + _cps_volume(w, rt, bundle) + _idn_volumes(w, rt, bundle) + _admin_volumes(w, rt, bundle)) or Undefined
         nodeSelector = w.nodeSelector
         tolerations = w.tolerations
         podAnnotations = w.podAnnotations
@@ -2935,7 +3103,7 @@ _tel_agent_secret_refs = lambda b: Bundle -> [any] {
 _check_agent_telemetry = lambda b: Bundle -> bool {
     _refs = _tel_agent_secret_refs(b)
     _ns = b.observability.agent.namespace if _refs else ""
-    _delivered = _cps_all(_obs_workloads(b.workloads, b.ml_stacks, b.observability), b.observability, _cps_decl(b.workloads, _idns(b), b.env, b.project, b.control_plane_secrets + _ml_remediation_cps(b.ml_stacks))) if _refs else []
+    _delivered = _cps_all(_obs_workloads(b.workloads, b.ml_stacks, b.observability), b.observability, _cps_decl(b.workloads, _idns(b), b.env, b.project, b.control_plane_secrets + _ml_remediation_cps(b.ml_stacks) + _admin_cps(b.workloads, b.admin_actions))) if _refs else []
     _missing = [d for d in _refs if not (any s in b.required_secrets { s.name == d.ref.secret and s.namespace == _ns and d.ref.key in s.keys } \
         or any s in b.rendered_secrets { s.name == d.ref.secret and s.namespace == _ns and d.ref.key in s.keys } \
         or any s in _delivered { s.name == d.ref.secret and _cps_ns(s) == _ns and d.ref.key in CONTROL_PLANE_SECRET_KINDS[s.kind] })]
@@ -3018,6 +3186,18 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                     "min_soak": p.health_gate.min_soak
                 if p.health_gate.require != "healthy":
                     "require": p.health_gate.require
+            }
+        # Every field spelled out: the control is a key of its own
+        # (release.BundleFeatureErrorBudget), so nothing older reads it.
+        if p.error_budget:
+            "error_budget": {
+                "mode": p.error_budget.mode
+                "slos": sorted(p.error_budget.slos)
+                "min_remaining": p.error_budget.min_remaining
+                "block_on": sorted(p.error_budget.block_on)
+                "freeze": p.error_budget.freeze
+                "floor": p.error_budget.floor
+                "on_thin": p.error_budget.on_thin
             }
         if p.freeze:
             "freeze": {
@@ -3804,6 +3984,51 @@ _render_telemetry = lambda b: Bundle -> [any] {
         + _tel_cnpg_operators(b)
 }
 
+# ---------------------------------------------------------------------------
+# SLOs (forge.Slo on Workload.slos): every ENABLED one, the env's patches
+# applied, as the `output.slos` list the release shape records
+# (release.ShapeSlo) plus what its burn-rate alerts are derived from
+# (`alerts`, `labels`; internal/obsdash SloBurnRules). `service` is the
+# service.name the workload's metrics carry.
+# ---------------------------------------------------------------------------
+_render_slos = lambda b: Bundle -> [any] {
+    [{
+        "workload": w.name
+        "name": s.name
+        "service": _tel_service_name(w)
+        "kind": "availability" if _slo_set(s.availability) else "latency"
+        "target": s.target
+        "window_days": int(s.window[:-1])
+        if s.selector.procedures:
+            "procedures": sorted(s.selector.procedures)
+        if s.selector.exclude_procedures:
+            "exclude_procedures": sorted(s.selector.exclude_procedures)
+        if _slo_set(s.latency):
+            "latency_threshold": s.latency.threshold
+        "min_requests": s.min_requests
+        if s.description:
+            "description": s.description
+        "alerts": [{"long": x.long, "short": x.short, "factor": x.factor, "severity": x.severity} for x in s.alerts.windows] if s.alerts.enabled else []
+        if s.labels:
+            "labels": s.labels
+    } for w in b.workloads for s in w.slos if s.enabled]
+}
+
+# The env-wide rules on SLOs: an objective is computed from the env's
+# metrics, so it needs observability on; and an error budget may select
+# only SLOs the env declares (a typo would judge nothing).
+_check_slos = lambda b: Bundle -> bool {
+    _keys = ["${w.name}/${s.name}" for w in b.workloads for s in w.slos if s.enabled]
+    _workloads = [w.name for w in b.workloads for s in w.slos if s.enabled]
+    _eb = b.delivery_policy.error_budget if b.delivery_policy and b.delivery_policy.error_budget else Undefined
+    _unmatched = [sel for sel in _eb.slos if sel != "*" and sel not in _keys and not (sel.endswith("/*") and sel[:-2] in _workloads)] if _eb else []
+    assert not _keys or _obs_on(b), \
+        "This env declares SLOs ${_keys}, but its observability is unset or enabled = False: an SLO is computed from the env's rpc metrics. Set Bundle.observability, or disable them here (forge.patch_slos(..., {\"<slo>\": {enabled = False}}))"
+    assert not _unmatched, \
+        "Bundle.delivery_policy.error_budget selects ${_unmatched}, which name no enabled SLO of this env (it declares ${_keys or 'none'}). Name \"<workload>/<slo>\", \"<workload>/*\" or \"*\""
+    True
+}
+
 # A Telemetry's alerts, as _render_alerts' extra rules: each labelled
 # service = its service_name unless it sets one.
 _tel_alert_rules = lambda b: Bundle -> [any] {
@@ -4445,6 +4670,7 @@ render = lambda bundle: Bundle -> any {
     _built_images_ok = _check_built_images(bundle.workloads)
     _config_secrets_ok = _check_config_secrets(bundle.workloads)
     _telemetry_ok = _check_telemetry(bundle)
+    _slos_ok = _check_slos(bundle)
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
@@ -4581,6 +4807,11 @@ render = lambda bundle: Bundle -> any {
         # The resolved delivery policy, every control spelled out, only when the
         # env declares one. Go records it in the release shape unless it is all
         # defaults.
+        # The env's enabled SLOs (_render_slos): Go records them in the
+        # release shape and derives their burn-rate alerts. Absent when none,
+        # so an env without renders as before.
+        if _render_slos(bundle):
+            "slos": _render_slos(bundle)
         if bundle.delivery_policy:
             "delivery_policy": _render_delivery_policy(bundle.delivery_policy, bool(bundle.control_plane))
         # How the env's data may be read (forge db query, the storage
@@ -4719,7 +4950,7 @@ render = lambda bundle: Bundle -> any {
         # logs in. A declaration only; no value.
         if bundle.openbao:
             "openbao": _openbao(bundle).block
-        "control_plane_secrets": [_render_control_plane_secret(s, bundle) for s in _cps_all(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability), bundle.observability, _cps_decl(bundle.workloads, _idns(bundle), bundle.env, bundle.project, bundle.control_plane_secrets + _ml_remediation_cps(bundle.ml_stacks)))]
+        "control_plane_secrets": [_render_control_plane_secret(s, bundle) for s in _cps_all(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability), bundle.observability, _cps_decl(bundle.workloads, _idns(bundle), bundle.env, bundle.project, bundle.control_plane_secrets + _ml_remediation_cps(bundle.ml_stacks) + _admin_cps(bundle.workloads, bundle.admin_actions)))]
         # WHERE secret values come from. A declaration only: no secret VALUE
         # ever enters this output.
         if bundle.secret_provider:
@@ -4981,7 +5212,7 @@ _frontend_violations = lambda f: Frontend -> [str] {
 _runtime_config_declared = lambda f: Frontend, bundle: Bundle -> {str:str | WorkloadURL} {
     # What forge derives from the frontend's own declarations comes FIRST, so
     # an author's runtime_config entry for the same key always wins.
-    _merged = _telemetry_runtime_config(f, bundle) | _env_scoped_runtime_config(f) | f.runtime_config | _fixtures_runtime_config(f)
+    _merged = _telemetry_runtime_config(f, bundle) | _skew_runtime_config(f, bundle) | _env_scoped_runtime_config(f) | f.runtime_config | _fixtures_runtime_config(f)
     (_merged | {OTEL_ENDPOINT = "off"} | ({OTEL_REPLAY = "false"} if "OTEL_REPLAY" in _merged else {}) \
         | ({ANALYTICS_MODE = "off"} if "ANALYTICS_MODE" in _merged else {})) \
         if _obs_browser_off(bundle) else _merged
@@ -5103,6 +5334,38 @@ _telemetry_runtime_config = lambda f: Frontend, bundle: Bundle -> {str:str} {
         | ({IDENTIFY_USER = "false"} if _t and not _t.identify_user else {}) \
         | ({RPC_FORENSICS = "false"} if _t and not _t.rpc_forensics else {}) \
         | ({ANALYTICS_MODE = _analytics_mode} if _analytics_mode != "identified" and not _obs_browser_off(bundle) else {})
+}
+
+# The runtime config keys of the release handshake's browser half
+# (@reliantlabs/forge-web-runtime release.ts reads them itself, so an app gets
+# the behaviour by upgrading the runtime, not by editing a file it owns).
+# Web frontends only: a React Native app has no runtime config document.
+#
+#   FORGE_RELEASE       Bundle.release: the release this document was
+#                       rendered for, which the tab sends as x-forge-release
+#                       and compares with the service's. Absent when no
+#                       release names the render (dev), and the handshake
+#                       then only reads.
+#   FORGE_RELEASE_SEQ   its sequence, from the `release_seqs` option
+#                       (_release_seqs), when forge knows it.
+#   SKEW_HANDSHAKE      "false" only: skew.handshake = False.
+#   SKEW_RELOAD         skew.reload resolved, only when it is not the
+#                       default "prompt".
+#   SKEW_CHUNK_RELOAD   "false" only: skew.reload_on_chunk_error = False.
+#
+# A hosted frontend publishes them in its StaticSite spec like any other key:
+# the release is the deploy's, which the control plane does not rewrite.
+_skew_runtime_config = lambda f: Frontend, bundle: Bundle -> {str:str} {
+    _s = f.skew
+    _seqs = _release_seqs()
+    _rel = bundle.release
+    _reload = (_s.reload if _s.reload else ("prompt" if _s.handshake else "off")) if _s else "prompt"
+    {} if f.type not in ["nextjs", "vite"] else \
+        ({FORGE_RELEASE = _rel} if _rel else {}) \
+        | ({FORGE_RELEASE_SEQ = str(_seqs[_rel])} if _rel and _rel in _seqs else {}) \
+        | ({SKEW_HANDSHAKE = "false"} if _s and not _s.handshake else {}) \
+        | ({SKEW_RELOAD = _reload} if _s and _s.handshake and _reload != "prompt" else {}) \
+        | ({SKEW_CHUNK_RELOAD = "false"} if _s and not _s.reload_on_chunk_error else {})
 }
 
 # The framework's build/dev variable for the browser ingest path.

@@ -340,7 +340,7 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 // records) — about 25 of the 32 seconds a projection of control-plane's prod
 // took, and every `forge env build --release` projects twice: its
 // declaration, and its bundle.
-func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+func envShapeRenderDefaults(envName string) (kclDir, fallbackNamespace string) {
 	// The project config supplies two facts, and BOTH have a fallback, so a
 	// config that does not load is not fatal here. That is deliberate:
 	// `forge env build` has always worked against an incomplete forge.yaml,
@@ -348,13 +348,18 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	// break a working command for a reason unrelated to what the user
 	// asked for. The project NAME is resolved separately, through
 	// hostedProjectName, which tolerates the same failure.
-	kclDir, fallbackNamespace := "deploy/kcl", envName
+	kclDir, fallbackNamespace = "deploy/kcl", envName
 	if store, err := loadProjectStore(); err == nil {
 		if declared := store.K8s().KCLDir; declared != "" {
 			kclDir = declared
 		}
 		fallbackNamespace = store.Meta().Name + "-" + envName
 	}
+	return kclDir, fallbackNamespace
+}
+
+func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+	kclDir, fallbackNamespace := envShapeRenderDefaults(envName)
 	shown, mainK := envEntrypoint(projectDir, kclDir, envName)
 	if !envHasDeclaration(projectDir, envName, mainK) {
 		envs, _ := ListEnvs(projectDir)
@@ -462,9 +467,10 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, telErr)
 	}
 	// The env's admin actions: its policy, joined with the release's
-	// admin-action manifest once forge generates one (until then the policy
-	// alone is recorded, with no actions).
-	adminActions, adminErr := shapeAdminActionsOf(entities, nil)
+	// admin-action manifest (gen/forge_admin_actions), each action with the
+	// workload that serves it. An enabled action no workload serves, or an
+	// override naming no action, is refused here.
+	adminActions, adminErr := projectAdminActions(projectDir, entities)
 	if adminErr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, adminErr)
 	}
@@ -503,6 +509,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Changes:             changes,
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
+		Slos:                shapeSlosOf(entities),
 		AdminActions:        adminActions,
 		Protection:          entities.Protection,
 		Store:               store,
@@ -959,25 +966,80 @@ func shapeBucketsOf(e *KCLEntities) []release.ShapeBucket {
 }
 
 // shapeDatabasesOf projects what the env declares about its managed databases:
-// the live-dashboard limits of each database that enables them. A database
-// that does not records nothing, and absence reads as disabled, never open.
+// the live-dashboard limits of each database that enables them, and each
+// database's branch declarations (branchFrom, branching). A database that
+// declares none of them records nothing, and absence reads as disabled and
+// ungranted, never open.
 func shapeDatabasesOf(e *KCLEntities) []release.ShapeDatabase {
 	if e == nil {
 		return nil
 	}
 	var out []release.ShapeDatabase
 	for _, d := range e.Databases {
-		dash := d.Spec.Dashboards
-		if dash == nil || !dash.Enabled {
+		entry := release.ShapeDatabase{Name: d.Name}
+		if dash := d.Spec.Dashboards; dash != nil && dash.Enabled {
+			w := dash.WithDefaults()
+			entry.Dashboards = &release.ShapeDatabaseDashboards{
+				Enabled:        true,
+				RowCap:         int(w.RowCap),
+				TimeoutMs:      int(w.TimeoutMs),
+				MaxConcurrency: int(w.MaxConcurrency),
+			}
+		}
+		if b := d.Spec.BranchFrom; b != nil {
+			entry.BranchFrom = shapeDatabaseBranchFrom(d.Name, *b)
+		}
+		if b := d.Spec.Branching; b != nil {
+			entry.Branching = shapeDatabaseBranching(*b)
+		}
+		if entry.Dashboards == nil && entry.BranchFrom == nil && entry.Branching == nil {
 			continue
 		}
-		w := dash.WithDefaults()
-		out = append(out, release.ShapeDatabase{Name: d.Name, Dashboards: &release.ShapeDatabaseDashboards{
-			Enabled:        true,
-			RowCap:         int(w.RowCap),
-			TimeoutMs:      int(w.TimeoutMs),
-			MaxConcurrency: int(w.MaxConcurrency),
-		}})
+		out = append(out, entry)
+	}
+	return out
+}
+
+// shapeDatabaseBranchFrom records a database's branchFrom with its defaults
+// resolved: the source database named, the form spelled out.
+func shapeDatabaseBranchFrom(name string, b deployv1alpha1.DatabaseBranchFrom) *release.ShapeDatabaseBranchFrom {
+	w := b.WithDefaults()
+	return &release.ShapeDatabaseBranchFrom{
+		Environment: w.Environment,
+		Database:    w.SourceDatabase(name),
+		Form:        string(w.Form),
+		PointInTime: w.PointInTime,
+	}
+}
+
+// shapeDatabaseBranching records a database's branching with its defaults
+// resolved, in the shape's vocabulary.
+func shapeDatabaseBranching(b deployv1alpha1.DatabaseBranching) *release.ShapeDatabaseBranching {
+	w := b.WithDefaults()
+	out := &release.ShapeDatabaseBranching{RefreshHours: int(w.RefreshInterval().Hours())}
+	for _, g := range w.Allow {
+		forms := make([]string, len(g.Forms))
+		for i, f := range g.Forms {
+			forms[i] = string(f)
+		}
+		out.Allow = append(out.Allow, release.ShapeDatabaseBranchGrant{Environments: g.Environments, PreviewsOf: g.PreviewsOf, Forms: forms})
+	}
+	if m := w.Masking; m != nil {
+		sm := &release.ShapeDatabaseMasking{Unclassified: string(m.Unclassified)}
+		if len(m.Tables) > 0 {
+			sm.Tables = make(map[string]release.ShapeTableMasking, len(m.Tables))
+			for name, t := range m.Tables {
+				st := release.ShapeTableMasking{Rows: string(t.Rows), Where: t.Where}
+				if len(t.Columns) > 0 {
+					st.Columns = make(map[string]string, len(t.Columns))
+					for c, strategy := range t.Columns {
+						st.Columns[c] = string(strategy)
+					}
+				}
+				sm.Tables[name] = st
+			}
+		}
+		out.Masking = sm
 	}
 	return out
 }

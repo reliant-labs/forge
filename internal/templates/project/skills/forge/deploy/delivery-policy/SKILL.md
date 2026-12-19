@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy
-description: What an env's releases must prove before they ship — `forge.DeliveryPolicy`, the per-env controls (trusted builder, signing (bundles by the control plane; images by forge, with your own KMS key or keyless Sigstore), provenance/SBOM, Flux verification, admission verification, signed promotions, vulnerability gate, bundle kinds, approvals and their rules, the promotion health gate and its soak, deploy freezes, required gates, the approval hook, DORA), their off/audit/enforce modes and defaults (signing and flux_verify depend on whether the env has a control plane), what bundle signing proves, what is mandatory and NOT in the policy, and which controls are recorded but not enforced yet.
+description: What an env's releases must prove before they ship — `forge.DeliveryPolicy`, the per-env controls (trusted builder, signing (bundles by the control plane; images by forge, with your own KMS key or keyless Sigstore), provenance/SBOM, Flux verification, admission verification, signed promotions, vulnerability gate, bundle kinds, approvals and their rules, the promotion health gate and its soak, deploy freezes, the SLO error budget, required gates, the approval hook, DORA), their off/audit/enforce modes and defaults (signing and flux_verify depend on whether the env has a control plane), what bundle signing proves, what is mandatory and NOT in the policy, and which controls are recorded but not enforced yet.
 ---
 
 # Delivery policy
@@ -74,6 +74,7 @@ recorded only, as before the opt-in existed (deprecated; forge warns). Load
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
 | `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge before its promotion write for an env with no control plane; a control-plane env: the control plane at promote, in the promotion's transaction | **enforced by forge** for a self-hosted env; by a control plane that advertises `enforces-license-gate`, and forge refuses to declare it to one that does not |
+| `error_budget` | none until declared; then **audit** | it can refuse a deploy | a spent SLO budget refuses `slo_budget_exhausted` / `slo_burning` (exit 4), rollbacks excepted; `--slo-fix "<why>"` / `--override-error-budget "<why>"` get one promotion past it; `forge obs slo check <env>` is the verdict without promoting (`observability/slo`) | the control plane, at promote | **declared only** until it advertises `enforces-error-budget`; forge refuses `enforce` until then |
 | `freeze` | none until declared; then **enforce** | windows opt in | weekly/dated windows (IANA zone): `deploy_frozen` (exit 4); rollbacks allowed by default; human override needs a reason (`deploy/delivery-policy/freeze`) | the control plane, at promote, with its own clock; forge, before its write, for an env with none | **enforced** on a self-hosted env (this machine's clock); on a hosted env once the control plane advertises `enforces-deploy-freeze`, refused in `enforce` until then |
 | `dora` | rollback within 24h = failed change | current | definition, not a gate (`deploy/delivery-policy/dora`) | control plane | **recorded, not counted yet** |
 
@@ -114,36 +115,14 @@ advertises `enforces-promotion-soak`.
 ### `freeze`
 
 Enforced by forge on a self-hosted env; on a hosted env once its control plane
-advertises `enforces-deploy-freeze` (refused in `enforce` until then). Windows,
+advertises `enforces-deploy-freeze` (refused in `enforce` until then), where
+`forge env freeze set|lift|show` act on the control plane's freezes. Windows,
 ad-hoc freezes (`forge env freeze`), `--override-freeze`: `deploy/delivery-policy/freeze`.
 
 ### `required_gates`
 
-```kcl
-delivery_policy = forge.DeliveryPolicy {
-    required_gates = forge.RequiredGates {names = ["e2e", "security-scan"]}   # mode defaults to "enforce"
-}
-```
-
-The pipeline runs its checks and hands their results to the promote:
-
-```bash
-forge env deploy prod "$VERSION" --yes \
-  --gate name=e2e,status=passed --gate scan.json   # scan.json: a check's JSON verdict document
-```
-
-| the promotion carries | refusal (exit) |
-|---|---|
-| every named gate, each `passed` | admitted; a `required_gates` gate is recorded on the promotion |
-| a named gate `failed`, `error` or `skipped` | `required_gate_failed` (1) |
-| no gate of a name | `required_gate_missing` (4) |
-
-Every gate of a name must be `passed`: a failing run beside a passing one is a
-failure on the record the promotion freezes. `audit` admits and records what
-enforce would refuse. The names `health_gate`, `required_gates` and
-`approval_hook` are the ledger's own and cannot be required or supplied.
-
-Any command as a gate: `deploy/gate-run`.
+Configuration, passing check results to a promotion, reserved names and refusals:
+`deploy/delivery-policy/required-gates`. Any command as a gate: `deploy/gate-run`.
 
 ### `approval_hook`
 
@@ -239,8 +218,15 @@ Turning `signing` off alone is accepted, because `flux_verify` defaults to
 | `approval_hook.argv` | the control plane cannot run your command; use `url` |
 | `required_gates` or `approval_hook` = `enforce`, to a control plane that does not advertise `enforces-promotion-checks` (refused by `forge env deploy`, not at render) | it would admit every promotion the policy refuses; use `audit` until the control plane is upgraded |
 | `signing` = `enforce` with `key = "customer"` or `"keyless"`, to a control plane that does not advertise `enforces-image-signing` (refused by `forge env deploy`, not at render) | it would admit every promotion whose images do not verify; use `audit` until the control plane is upgraded |
-| an enforcing `freeze`, soak (`min_soak` / `require`) or approvals rule, to a control plane that does not advertise `enforces-deploy-freeze` / `enforces-promotion-soak` / `enforces-approvals` (refused by `forge env deploy`) | it would admit every promotion it refuses; use `audit` until the control plane is upgraded |
+| an enforcing `freeze`, soak (`min_soak` / `require`), approvals rule or `error_budget`, to a control plane that does not advertise `enforces-deploy-freeze` / `enforces-promotion-soak` / `enforces-approvals` / `enforces-error-budget` (refused by `forge env deploy`) | it would admit every promotion it refuses; use `audit` until the control plane is upgraded |
 | `signing` = `enforce` with `key = "customer"` and no `public_key` | the control plane verifies with the key's public half and holds no KMS credentials; declare the PEM `cosign public-key --key <key_ref>` prints |
+
+## Loosening a policy
+
+Strengthening is immediate. A control plane that enforces the ratchet admits a
+declaration that loosens the stored policy only from an org owner or admin,
+signed in as themselves, with `--policy-change-reason "<why>"`; never a
+pipeline. Load `deploy/delivery-policy/changes`.
 
 ## Not in this policy (mandatory for every env)
 
@@ -254,18 +240,6 @@ widen it.
 
 ## In the release shape
 
-`forge env shape <env> --json` shows `shape.delivery_policy`, every control spelled
-out with lists sorted. The field is **omitted when every value is the default**,
-so an env that declares nothing, and one that spells the defaults out, record the
-same shape and hash the same; a reader treats absence as "the defaults", never as
-"off". Any non-default value records the whole policy. It rides in the bundle's
-config blob, so the policy is bound to the bundle digest it was built into.
-
-The Go type is `release.ShapeDeliveryPolicy`; `release.DefaultDeliveryPolicy()`
-is the default a reader resolves absence to (the control-plane default, since the
-control plane is the reader), and a test pins it to the KCL defaults.
-`release.DefaultSelfHostedDeliveryPolicy()` is the no-control-plane default
-(`signing` and `flux_verify` off); a self-hosted env that declares
-`forge.DeliveryPolicy {}` records it, so its shape says plainly that nothing is
-signed unless it names a key. More on encoding and hashing:
-`deploy/delivery-policy/shape`.
+`forge env shape <env> --json` shows `shape.delivery_policy`, omitted when every
+value is the default (a reader treats absence as the defaults, never "off").
+Encoding, hashing and the Go types: `deploy/delivery-policy/shape`.

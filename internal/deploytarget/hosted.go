@@ -701,6 +701,10 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckDeliveryControls(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Likewise an enforcing error budget: refused, never stripped.
+	if err := reader.CheckErrorBudget(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// Admin actions enabled on a control plane that does not serve them
 	// would be recorded (or stripped) and nobody could run one, while the
 	// env believes they are on: refused, never stripped.
@@ -987,7 +991,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		}
 		spec["clusterBindings"] = bindings
 	}
-	if err := c.Call(ctx, procEnsureEnvironment, map[string]any{"spec": spec}, &ensured); err != nil {
+	if err := c.Call(ctx, procEnsureEnvironment, ensureRequest(ctx, spec, ref.Shape != nil), &ensured); err != nil {
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: %w", ref.Name, err)
 	}
 	if ensured.Environment.ID == "" {

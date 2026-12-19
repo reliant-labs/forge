@@ -84,6 +84,12 @@ type promoteOptions struct {
 	// health gate's soak refuses (deploy_controls.go). The control plane
 	// reads it from the acknowledged findings (withHealthGateOverride).
 	OverrideHealthGate string
+	// OverrideErrorBudget is `--override-error-budget "<why>"` and SloFix
+	// `--slo-fix "<why>"`: promote past the env's error_budget refusals, or
+	// declare the release a fix a features freeze admits. The control plane
+	// judges the error budget, so both travel on the promotion request.
+	OverrideErrorBudget string
+	SloFix              string
 
 	// Follow is the apply-and-gate stage that runs after the ledger write
 	// (deploy_promote_follow.go). NIL MEANS LEDGER-WRITE ONLY: nothing is
@@ -326,6 +332,9 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
 	guard.FreezeCheck = policy.FreezeCheck
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
+	guard.FreezeOverrideReason = strings.TrimSpace(opts.OverrideFreeze)
+	guard.ErrorBudgetOverrideReason, guard.SloFixReason = strings.TrimSpace(opts.OverrideErrorBudget), strings.TrimSpace(opts.SloFix)
+	noteErrorBudgetFlags(progressWriter(opts.JSON), env, ledger.Hosted, guard)
 	if guard.ExpectUnbound {
 		plan.Expected = expectUnboundLiteral
 	} else {

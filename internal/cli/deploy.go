@@ -234,6 +234,13 @@ Exit codes (release deploys):
      recorded, pushed or pointed. The output names each missing permission
      (--json: .delivery_grants) and the bootstrap a cluster admin runs; re-run
      the deploy once they have. Re-running before that changes nothing.
+     Also a declaration that LOOSENS the env's delivery_policy, refused by
+     its control plane (delivery_policy_change_reason_required or
+     _quorum_required, person_login_required, admin_required; --json:
+     .policy_change names each loosening): an org owner or admin, signed in
+     as themselves, re-runs with --policy-change-reason "<why>" (recorded),
+     or the KCL keeps the control. --policy-change-reason under CI, --actor
+     or a machine token is refused before anything is built
      Also --override-freeze given under CI, --actor or a machine token: a
      freeze is overridden by a person, never a pipeline
 
@@ -382,8 +389,14 @@ func newDeployCmd() *cobra.Command {
 				return err
 			}
 			apply.promote = promote
+			// --policy-change-reason is refused here too, from a pipeline
+			// (deploy_policy_change.go); every declaration below sends it.
+			base, err := policyChangeContext(cmd, "forge env deploy", apply.policyChangeReason, promote.actor)
+			if err != nil {
+				return err
+			}
 			// The deploy's last line says how it ended (deploy_outcome.go).
-			ctx, outcome := withDeployOutcome(cmd.Context(), args[0])
+			ctx, outcome := withDeployOutcome(base, args[0])
 			err = dispatchDeployCmd(ctx, args[0], apply)
 			// os.Stdout as it is now, not at init: a caller (a test, the MCP
 			// server) may have redirected it for this run.
@@ -429,6 +442,7 @@ func registerDeployApplyFlags(cmd *cobra.Command, f *deployCmdFlags) {
 	flags.DurationVar(&f.rolloutTimeout, "rollout-timeout", 0, "Per-resource readiness budget (e.g. 90s, 10m). Applies to EACH Deployment and one-shot Job, not the set. Default 5m.")
 	flags.BoolVar(&f.rolloutFailFast, "rollout-fail-fast", false, "Stop at the FIRST resource that fails instead of waiting for the rest. Default reports every failure, which is usually what you want when diagnosing a bad deploy.")
 	flags.StringArrayVar(&f.rolloutOrder, "rollout-order", nil, "Wait for these applications FIRST, in this order, before the rest (repeatable). A wait ordering, not an apply ordering — Kubernetes converges concurrently — so it controls what a phased deploy reports first: put the migration or the API server here and its failure surfaces before its dependents time out.")
+	registerPolicyChangeReasonFlag(flags, &f.policyChangeReason)
 }
 
 // promoteCmdFlags is the RELEASE half of `forge env deploy`'s flag set: the
@@ -477,6 +491,12 @@ type promoteCmdFlags struct {
 	// it promotes itself; refused for an env whose control plane holds its
 	// freezes, until that control plane offers overrides.
 	overrideFreeze string
+	// overrideErrorBudget is the recorded reason to promote past the env's
+	// delivery_policy.error_budget refusals (a spent or fast-burning SLO
+	// budget); sloFix declares the release a fix for one. Both are judged
+	// by the env's control plane (hosted_ledger.go).
+	overrideErrorBudget string
+	sloFix              string
 	// rerecordBundle replaces a release's bundle of record when this
 	// checkout renders different objects than the one recorded (see
 	// release_bundle_of_record.go). Off, such a render is refused.
@@ -548,6 +568,10 @@ func registerPromoteFlags(cmd *cobra.Command, f *promoteCmdFlags) {
 		"Promote even though the env's vuln_gate (a blocking advisory, or an artifact nobody scanned) or provenance_sbom (an artifact with no SBOM) refuses. Give the reason; it is recorded on the promotion with who overrode it and which findings. For one promotion: the durable answer is an exemption (forge vuln exempt)")
 	flags.StringVar(&f.overrideFreeze, "override-freeze", "",
 		"Promote even though the env is in a deploy freeze (delivery_policy.freeze, or forge env freeze set). Give the reason; it is recorded on the promotion with who overrode it. A person only: refused under CI, --actor or a machine token. For incidents; a rollback to a release the env ran needs none while allow_rollback holds")
+	flags.StringVar(&f.overrideErrorBudget, "override-error-budget", "",
+		"Promote even though the env's delivery_policy.error_budget refuses (slo_budget_exhausted, slo_burning). Give the reason; the control plane records it on the promotion with who overrode the budget. Judged, and so honoured, only by a control plane that advertises enforces-error-budget")
+	flags.StringVar(&f.sloFix, "slo-fix", "",
+		"Declare this release a fix for a spent error budget, with the reason: under error_budget freeze = \"features\" a declared fix is admitted while feature releases are refused. Recorded on the promotion. Judged only by a control plane that advertises enforces-error-budget")
 	flags.StringVar(&f.actor, "actor", "", "Name the automation recording this (e.g. ci); default is the local user")
 	flags.BoolVar(&f.skipHubCheck, "skip-hub-check", false,
 		"Record a hub-converged env's promotion even when its control plane's hub reports the reconciler failing. Without it, such a deploy is refused before anything is recorded")
@@ -644,6 +668,11 @@ type deployCmdFlags struct {
 	// are only ever refused (refuseDeployRenderOptions); the field exists so
 	// the refusal can name what was given.
 	renderOptions []string
+	// policyChangeReason is --policy-change-reason: the person's reason for
+	// a declaration that loosens the env's delivery policy
+	// (deploy_policy_change.go). Sent on every declaration this deploy
+	// makes, whichever half (release or apply) makes it.
+	policyChangeReason string
 
 	rolloutMode     string
 	rolloutTimeout  time.Duration
@@ -931,6 +960,8 @@ func dispatchReleaseDeploy(ctx context.Context, envName string, f deployCmdFlags
 		OverrideVulnGate:      p.overrideVulnGate,
 		OverrideFreeze:        p.overrideFreeze,
 		OverrideHealthGate:    p.overrideHealthGate,
+		OverrideErrorBudget:   p.overrideErrorBudget,
+		SloFix:                p.sloFix,
 		Gates:                 p.gates,
 		From:                  p.fromSource(),
 		resolvedFrom:          from,
@@ -1020,6 +1051,12 @@ func refusePromoteFlagsWithoutRelease(f promoteCmdFlags) error {
 	}
 	if f.overrideFreeze != "" {
 		set = append(set, "--override-freeze")
+	}
+	if f.overrideErrorBudget != "" {
+		set = append(set, "--override-error-budget")
+	}
+	if f.sloFix != "" {
+		set = append(set, "--slo-fix")
 	}
 	if len(set) == 0 {
 		return nil
@@ -1524,7 +1561,9 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	// The release this env is promoted to is the version its pods report, so a
 	// plain redeploy renders the same OTEL_RESOURCE_ATTRIBUTES as the deploy
 	// that promoted it instead of dropping service.version and rolling pods.
-	ctx = kclrender.WithRelease(ctx, tagRes.boundRelease)
+	// Its release order too (release_seqs.go), so a workload's
+	// skew.min_client_release resolves to the sequence serverkit enforces.
+	ctx = kclrender.WithReleaseSeqs(kclrender.WithRelease(ctx, tagRes.boundRelease), tagRes.releaseSeqs)
 	imageTag := tagRes.imageTag
 	plainTag := tagRes.plainTag
 	imageDigests := tagRes.imageDigests
@@ -2069,6 +2108,11 @@ type deployTagResolution struct {
 	// named in tagSource's prose; carried structurally so the report does not
 	// have to parse it back out of a sentence.
 	boundRelease string
+	// releaseSeqs is the release order the render binds (release_seqs): the
+	// bound release's and every skew floor the env declares, read from the
+	// same ledger (release_seqs.go). Nil without a release or a readable
+	// ledger, and the floors are then named but not enforced.
+	releaseSeqs map[string]int64
 }
 
 // localRunLedgerUndeliverable reports whether `forge env up`
@@ -2241,6 +2285,7 @@ func resolveDeployTags(ctx context.Context, projectDir, envName string, opts dep
 		if perr := checkReleasePinned(entities, digests, boundRel, envName); perr != nil {
 			return deployTagResolution{}, perr
 		}
+		res.releaseSeqs = releaseSeqs(ctx, ledger.Releases, boundRel, skewFloorsOf(entities), os.Stderr)
 	}
 	res.imageDigests = digests
 	res.boundRelease = boundRel

@@ -1355,6 +1355,20 @@ schema ManagedDatabase(Database):
     (`Bundle.cluster_target`, else the first cluster-bound workload's), in
     `namespace` when set.
 
+    BRANCHES on `spec`: `branchFrom` bootstraps the database as a copy of
+    another env's database (full, masked or schema; once, like `restore`,
+    and never beside it), and `branching` is what this database offers other
+    envs. The source's offer is the authority, never the target's request:
+
+        # deploy/kcl/prod/main.k (the source offers a masked copy to previews)
+        spec = {branching = {allow = [{previewsOf = ["preview"]}], masking = {}}}
+        # deploy/kcl/preview/main.k (each preview instance branches it)
+        spec = {branchFrom = {environment = "prod"}}
+
+    Both are applied only by a control plane that advertises them
+    (`branches-databases`, `masks-database-branches`), and a cluster you run
+    refuses both for now. Load the `db/branching` skill.
+
     OPTIONAL FEATURES on `spec`, each absent unless declared (so a database
     that declares none renders exactly as before), with defaults only inside
     a declared block:
@@ -5846,14 +5860,16 @@ schema FrontendSkew:
     changed enum. The handshake below detects it; the tab recovers by
     reloading onto the release the backend runs.
 
-    THE HANDSHAKE. With `handshake` on, the frontend's transport sends its
-    build id (the bundle's service.version) as `x-forge-release` on every
+    THE HANDSHAKE. With `handshake` on, the frontend's transport sends the
+    release its runtime config was rendered for (FORGE_RELEASE, the
+    release the deploy ships) as `x-forge-release` on every same-origin
     Connect call, and the backend answers with its own. A mismatch is
     recorded on the rpc's span and handled by `reload`:
 
-      * "prompt"     — the runtime emits `forge:update-available` and the
-                       scaffolded toast offers "Update available — Reload".
-                       The default: nothing the user typed is lost.
+      * "prompt"     — the runtime emits `forge:update-available` and
+                       RuntimeShell shows an "update available" toast with
+                       a Reload action. The default: nothing the user typed
+                       is lost.
       * "navigation" — reload silently on the next client-side route
                        change. Never mid-form, but unsaved state on the page
                        being left is lost.
@@ -5867,8 +5883,10 @@ schema FrontendSkew:
     code-split chunk the deploy removed and retention no longer serves)
     reloads the page once per release, guarded against reload loops.
 
-    Omitted entirely, a frontend renders exactly as before this schema
-    existed and the runtime applies these defaults. Only for a web frontend
+    The policy reaches the browser through the runtime config
+    (SKEW_HANDSHAKE, SKEW_RELOAD, SKEW_CHUNK_RELOAD; only what differs from
+    the defaults), which @reliantlabs/forge-web-runtime reads itself. Omitted
+    entirely, nothing is rendered and the runtime applies these defaults. Only for a web frontend
     (nextjs, vite): a `rn` app has no page to reload.
 
     Asset retention, the other half of skew protection, is the RUNTIME's:
@@ -8359,6 +8377,55 @@ schema Freeze:
         isunique([w.name for w in windows]), \
             "Freeze.windows names a window twice: ${[w.name for w in windows if len([x for x in windows if x.name == w.name]) > 1]}"
 
+# An ErrorBudget selector: *, <workload>/*, or <workload>/<slo>.
+_ERROR_BUDGET_SLO_RE = r"^(\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?/(\*|[a-z][a-z0-9-]{0,40}))$"
+
+schema ErrorBudget:
+    """What a spent or fast-burning error budget does to promotions INTO
+    this env. The budgets are the env's SLOs' (forge.Slo on its workloads).
+
+        error_budget = forge.ErrorBudget {}                                    # audit every SLO
+        error_budget = forge.ErrorBudget {mode = "enforce", slos = ["api/*"]}
+
+    Each selected SLO (`slos`: "*", "<workload>/*" or "<workload>/<slo>")
+    is judged at promote and recorded as the gate `@forge/slo/<workload>/<slo>`:
+      * passed — budget remaining above `min_remaining` (a fraction of the
+        budget; 0 refuses only an exhausted one) and no burn alert of a
+        `block_on` severity firing;
+      * failed — `slo_budget_exhausted`, or `slo_burning` (exit 4);
+      * thin   — fewer than the SLO's min_requests in its window: counts
+        as `on_thin` ("pass" or "fail").
+    `freeze` is what a failed budget still admits: "features" (the
+    default) refuses feature releases only: a rollback (a release this env
+    already ran) and a promotion that declares a fix (`--slo-fix "<why>"`)
+    pass; "all" admits only a rollback. `floor = True` also raises a
+    declared rollback floor at the last release that had budget while it
+    is spent (default off).
+
+    It can block a deploy, so the default mode is `audit`: the gates are
+    recorded and nothing is refused. A control plane that advertises
+    `enforces-error-budget` computes the budgets and judges this; forge
+    refuses an enforcing one to a control plane that does not, and to an
+    env with no control plane, where nothing computes a budget yet.
+    """
+    mode: ControlMode = "audit"
+    slos: [str] = ["*"]
+    min_remaining: float = 0.0
+    block_on: [str] = ["critical"]
+    freeze: "features" | "all" = "features"
+    floor: bool = False
+    on_thin: "pass" | "fail" = "pass"
+
+    check:
+        len(slos) > 0, "ErrorBudget.slos selects no SLO: name \"*\", \"<workload>/*\" or \"<workload>/<slo>\""
+        len([s for s in slos if not regex.match(s, _ERROR_BUDGET_SLO_RE)]) == 0, \
+            "ErrorBudget.slos ${[s for s in slos if not regex.match(s, _ERROR_BUDGET_SLO_RE)]} are not SLO selectors: write \"*\", \"<workload>/*\" or \"<workload>/<slo>\""
+        isunique(slos), "ErrorBudget.slos names an SLO twice"
+        min_remaining >= 0 and min_remaining < 1, \
+            "ErrorBudget.min_remaining ${min_remaining} must be in [0, 1): a fraction of the budget (0.1 refuses below 10% left)"
+        all b in block_on {b in ["critical", "warning", "info"]}, "ErrorBudget.block_on names a severity that is not critical, warning or info"
+        isunique(block_on), "ErrorBudget.block_on names a severity twice"
+
 schema RequiredGates:
     """The checks a promotion to this env must carry, each passed.
 
@@ -8456,7 +8523,8 @@ schema DeliveryPolicy:
     once it advertises `enforces-image-signing`; `freeze`, the health gate's
     `min_soak` / `require` and the approvals rules once it advertises
     `enforces-deploy-freeze`, `enforces-promotion-soak` and
-    `enforces-approvals`; every other control is recorded and blocks
+    `enforces-approvals`; `error_budget` once it advertises
+    `enforces-error-budget`; every other control is recorded and blocks
     nothing yet. For an env with no control plane forge judges
     `required_gates`, `approval_hook`, `freeze` and the health gate's
     `min_soak` / `require` itself. Load `deploy/delivery-policy`.
@@ -8495,6 +8563,9 @@ schema DeliveryPolicy:
     license_gate?: LicensePolicy
     # When promotions into this env are refused. UNSET = never. See Freeze.
     freeze?: Freeze
+    # What a spent error budget of the env's SLOs blocks. UNSET = nothing.
+    # See ErrorBudget.
+    error_budget?: ErrorBudget
     # What counts as a failed change in this env's DORA figures (kcl/dora.k).
     # Blocks nothing. UNSET = a rollback within 24h. See DoraPolicy.
     dora?: DoraPolicy
@@ -10368,6 +10439,205 @@ schema Alerts:
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
 
+# ---------------------------------------------------------------------------
+# Service level objectives: forge.Slo on Workload.slos. The burn-rate alerts
+# each one generates are ordinary alert rules (internal/obsdash
+# SloBurnRules); the budget and the error-budget promotion control are
+# computed by a control plane (pkg/release slo.go).
+# ---------------------------------------------------------------------------
+
+_SLO_NAME_RE: str = r"^[a-z][a-z0-9-]{0,40}$"
+_SLO_WINDOWS: [str] = ["7d", "14d", "28d", "30d"]
+# A procedure an SLO selects: /pkg.Service/Method, or /pkg.Service/* for
+# every method of the service (release.ShapeSlo.Procedures).
+_SLO_PROCEDURE_RE: str = r"^/[A-Za-z_][A-Za-z0-9_.]*/([A-Za-z_][A-Za-z0-9_]*|\*)$"
+# A latency threshold: whole milliseconds, or seconds with an optional
+# fraction ("250ms", "1s", "2.5s").
+_SLO_THRESHOLD_RE: str = r"^([0-9]+ms|[0-9]+(\.[0-9]+)?s)$"
+# rpc.server.duration's bucket bounds in milliseconds
+# (pkg/observe/metrics.SecondsBuckets, release.SloLatencyBounds): a
+# threshold on a bound is read from the histogram exactly.
+_SLO_LATENCY_BOUNDS_MS: [int] = [5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000]
+# The labels forge sets on an SLO's burn-rate alerts.
+_SLO_ALERT_LABELS: [str] = ["severity", "service", "slo", "slo_window", "release_health"]
+
+# A latency threshold in milliseconds. Only for a value _SLO_THRESHOLD_RE
+# matched.
+_slo_threshold_ms = lambda v: str -> int {
+    int(v[:-2]) if v.endswith("ms") else int(float(v[:-1]) * 1000)
+}
+
+# Whether an optional schema field is set (an empty schema instance is
+# falsy, so `bool(x)` cannot tell an unset SloAvailability from a set one).
+_slo_set = lambda x -> bool {
+    x != Undefined and x != None
+}
+
+schema SloSelector:
+    """Which rpcs an SLO counts. Unset is every rpc the workload serves.
+
+        forge.SloSelector {procedures = ["/shop.v1.CheckoutService/*"]}
+        forge.SloSelector {procedures = ["/shop.v1.CartService/*"], exclude_procedures = ["/shop.v1.CartService/Health"]}
+
+    A procedure is the `procedure` label of the rpc.server.* metrics every
+    forge server emits: `/pkg.Service/Method`, or `/pkg.Service/*` for
+    every method of a service. Rpcs only, for now: a route or frontend has
+    no SLI yet.
+    """
+    procedures: [str] = []
+    exclude_procedures: [str] = []
+
+    check:
+        len([p for p in procedures + exclude_procedures if not regex.match(p, _SLO_PROCEDURE_RE)]) == 0, \
+            "SloSelector: ${[p for p in procedures + exclude_procedures if not regex.match(p, _SLO_PROCEDURE_RE)]} are not procedures: write /pkg.Service/Method, or /pkg.Service/* for every method of the service"
+        isunique(procedures) and isunique(exclude_procedures), "SloSelector names a procedure twice"
+        len([p for p in exclude_procedures if p in procedures]) == 0, \
+            "SloSelector: ${[p for p in exclude_procedures if p in procedures]} are both selected and excluded"
+
+schema SloAvailability:
+    """An availability SLI: a request is good unless it failed with a server
+    fault. An error whose class is `user` (invalid argument, not found,
+    permission denied: the caller's fault) or `canceled` (the caller went
+    away) burns no budget: the same errors ServiceErrorRateHigh counts.
+    """
+
+schema SloLatency:
+    """A latency SLI: a request is good when it finished within `threshold`.
+
+        forge.SloLatency {threshold = "250ms"}
+
+    `threshold` is one of rpc.server.duration's bucket bounds (5ms, 10ms,
+    25ms, 50ms, 75ms, 100ms, 250ms, 500ms, 750ms, 1s, 2.5s, 5s, 7.5s, 10s),
+    so the good count is read from the histogram exactly, never interpolated.
+    """
+    threshold: str
+
+    check:
+        regex.match(threshold, _SLO_THRESHOLD_RE) and _slo_threshold_ms(threshold) in _SLO_LATENCY_BOUNDS_MS, \
+            "SloLatency.threshold '${threshold}' must be one of rpc.server.duration's bucket bounds: 5ms 10ms 25ms 50ms 75ms 100ms 250ms 500ms 750ms 1s 2.5s 5s 7.5s 10s"
+
+schema SloBurnWindow:
+    """One multi-window burn-rate condition (the Google SRE workbook,
+    chapter 5): the alert fires while the budget burns faster than `factor`
+    times the sustainable rate over BOTH `long` and `short`. The short
+    window makes it clear soon after the burn stops.
+
+        forge.SloBurnWindow {long = "1h", short = "5m", factor = 14.4, severity = "critical"}
+
+    A burn rate of 1 spends exactly the budget over the SLO's window; 14.4
+    over an hour spends 2% of a 28-day budget in that hour. Durations are
+    in s, m and h (72h, not 3d).
+    """
+    long: str
+    short: str
+    factor: float
+    severity: str = "critical"
+
+    check:
+        regex.match(long, _ALERT_DURATION_RE) and regex.match(short, _ALERT_DURATION_RE), \
+            "SloBurnWindow: long '${long}' and short '${short}' must be durations in s, m and h (e.g. 1h and 5m; 72h, not 3d)"
+        not regex.match(long, _ALERT_DURATION_RE) or not regex.match(short, _ALERT_DURATION_RE) or (_alert_secs(short) >= 60 and _alert_secs(short) < _alert_secs(long)), \
+            "SloBurnWindow ${long}/${short}: short must be at least 1m and shorter than long (the SRE workbook uses long / 12)"
+        factor > 0, "SloBurnWindow ${long}: factor ${factor} must be positive (1 spends exactly the budget over the SLO's window)"
+        severity in _ALERT_SEVERITIES, "SloBurnWindow ${long}: severity must be one of critical, warning, info"
+
+schema SloAlerts:
+    """The burn-rate alerts forge generates for an SLO, one per window. The
+    default is the SRE workbook's: two pages (2% of a 28-day budget in 1h,
+    5% in 6h) and a ticket (10% in 3 days).
+
+        alerts = forge.SloAlerts {enabled = False}      # declare the objective, page nobody
+    """
+    enabled: bool = True
+    windows: [SloBurnWindow] = [
+        SloBurnWindow {long = "1h", short = "5m", factor = 14.4, severity = "critical"}
+        SloBurnWindow {long = "6h", short = "30m", factor = 6, severity = "critical"}
+        SloBurnWindow {long = "72h", short = "6h", factor = 1, severity = "warning"}
+    ]
+
+    check:
+        not enabled or len(windows) > 0, "SloAlerts: enabled with no windows; declare a window, or set enabled = False"
+        isunique([w.long for w in windows]), "SloAlerts.windows declares a long window twice: each window's alert is named for it"
+
+schema Slo:
+    """One service level objective for the rpcs this workload serves: the
+    fraction of eligible requests that must be good, over a rolling window.
+    Declared on `Workload.slos`.
+
+        slos = [forge.Slo {
+            name = "checkout-availability"
+            selector = forge.SloSelector {procedures = ["/shop.v1.CheckoutService/*"]}
+            availability = forge.SloAvailability {}
+            target = 0.999
+        }]
+
+    Set exactly one of `availability` (server faults are bad) or `latency`
+    (slower than a threshold is bad). The error budget is (1 - target) of
+    the window's eligible requests: 0.999 over 28 days lets one request in a
+    thousand fail. The SLI is computed from the rpc.server.* METRICS, never
+    from (sampled) spans.
+
+    forge generates the burn-rate alerts (`alerts`) as ordinary alert rules
+    named SloBurn_<workload>_<slo>_<long>, labelled slo = "<workload>/<slo>"
+    and excluded from release health. The budget itself, and what a spent
+    one blocks (`DeliveryPolicy.error_budget`), is computed by a control
+    plane that advertises `enforces-error-budget`.
+
+    PER ENV: the base declaration is complete; an env patches it in its own
+    main.k, by name, with forge.patch_slos (`target`, `window`, `enabled`,
+    any field):
+
+        wl.api | {slos = forge.patch_slos(wl.api.slos, {"checkout-availability": {target = 0.99}})}
+        wl.api | {slos = forge.patch_slos(wl.api.slos, {"checkout-availability": {enabled = False}})}
+
+    Fields:
+      * `window`       — 7d, 14d, 28d (default) or 30d.
+      * `min_requests` — a window with fewer eligible requests burns nothing
+        and its alert never fires (quiet-hour noise). Default 100.
+      * `labels`       — copied onto the generated alerts (team, ...);
+        severity, service, slo, slo_window and release_health are forge's.
+      * `enabled`      — False drops the objective (and its alerts) from
+        this env.
+    """
+    name: str
+    description?: str
+    selector: SloSelector = SloSelector {}
+    availability?: SloAvailability
+    latency?: SloLatency
+    target: float
+    window: str = "28d"
+    min_requests: int = 100
+    alerts: SloAlerts = SloAlerts {}
+    labels: {str:str} = {}
+    enabled: bool = True
+
+    check:
+        regex.match(name, _SLO_NAME_RE), \
+            "Slo.name '${name}' must be lowercase letters, digits and -, starting with a letter (at most 41)"
+        _slo_set(availability) != _slo_set(latency), \
+            "Slo '${name}': set exactly one of availability (server faults are bad) or latency (slower than a threshold is bad)"
+        target >= 0.9 and target < 1.0, \
+            "Slo '${name}': target ${target} must be in [0.9, 1): 1.0 leaves no budget to burn"
+        window in _SLO_WINDOWS, "Slo '${name}': window '${window}' must be one of 7d, 14d, 28d, 30d"
+        min_requests >= 0, "Slo '${name}': min_requests must not be negative"
+        all k in labels {regex.match(k, r"^[a-zA-Z_][a-zA-Z0-9_]*$") and k != "alertname" and not regex.match(k, r"^reliant_") and k not in _SLO_ALERT_LABELS}, \
+            "Slo '${name}': labels ${[k for k in labels]}: a label name is letters, digits and '_'; alertname, reliant_* and ${_SLO_ALERT_LABELS} are set by forge"
+        window not in _SLO_WINDOWS or all w in alerts.windows {not regex.match(w.long, _ALERT_DURATION_RE) or _alert_secs(w.long) <= int(window[:-1]) * 86400}, \
+            "Slo '${name}': a burn window is longer than the SLO's ${window} window"
+
+# patch_slos is how an env changes a workload's SLOs in its own main.k: each
+# entry of `patches` is merged over the SLO of that name. Naming an SLO the
+# workload does not declare is refused, so a typo cannot silently patch
+# nothing.
+#
+#     wl.api | {slos = forge.patch_slos(wl.api.slos, {"checkout-availability": {target = 0.99}})}
+patch_slos = lambda slos: [Slo], patches: {str:} -> [Slo] {
+    _names = [s.name for s in slos]
+    _unknown = [n for n in patches if n not in _names]
+    assert not _unknown, "forge.patch_slos: ${_unknown} name no SLO of this workload (it declares ${_names})"
+    [s | patches[s.name] if s.name in patches else s for s in slos]
+}
+
 # A platform event type pattern: "<domain>.<event>" ("issue.new",
 # "release.health_verdict") or "<domain>.*" ("release.*").
 _AGENT_EVENT_TYPE_RE: str = r"^[a-z][a-z_]*\.([a-z][a-z_]*|\*)$"
@@ -12091,6 +12361,12 @@ schema Bundle:
         # "full" env keeps every property, so its dashboards may read any.
         not _analytics_unkeepable(observability, frontends), \
             "Observability.analytics.mode = \"aggregate\" keeps every count's group_by and every funnel step's where key, and the platform cannot keep ${', '.join(_analytics_unkeepable(observability, frontends))}: a kept product property starts with a letter or digit and has no `product.` prefix. Rename the prop where track() sends it and where the dashboards read it, or leave this env's mode at \"identified\""
+        # A preview instance runs a pull request's code, so it never holds an
+        # unmasked copy of another env's data: branch it masked or schema.
+        # The source refuses the grant too (DatabaseBranchGrant), and the
+        # platform checks the source's recorded offer; this names the target.
+        not preview or all d in databases { not (d.spec.branchFrom and d.spec.branchFrom.form == "full") }, \
+            "ManagedDatabase ${[d.name for d in databases if d.spec.branchFrom and d.spec.branchFrom.form == 'full']} branches full (unmasked) data into a preview instance, which runs a pull request's code: use form = \"masked\" (or \"schema\")"
         # A PERSISTENT env (no lifecycle, not a preview) is production as far
         # as forge knows, and an instrumented build there is a decision, not
         # a default.
@@ -12321,6 +12597,8 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
+        not delivery_policy or control_plane or not delivery_policy.error_budget or delivery_policy.error_budget.mode != "enforce", \
+            "Bundle.delivery_policy.error_budget is \"enforce\", but this env has no control_plane: nothing computes an error budget for an env forge promotes itself yet, so the control would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
             "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \
@@ -12367,18 +12645,18 @@ schema Bundle:
         # CONNECTED CLUSTER TO DELIVER IT TO. Both are declared facts, so both
         # are refused here, while the author is looking at the KCL, rather than
         # as a deploy that is accepted and never delivers.
-        len(_cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0 or control_plane, \
-            "Bundle.control_plane_secrets ${[s.name for s in _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))]} need control_plane = forge.ControlPlane {} on the same Bundle: the control plane is what mints, delivers and renews them"
-        len(_cps_unbound(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)) == 0, \
-            _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)
+        len(_cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0 or control_plane, \
+            "Bundle.control_plane_secrets ${[s.name for s in _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))]} need control_plane = forge.ControlPlane {} on the same Bundle: the control plane is what mints, delivers and renews them"
+        len(_cps_unbound(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)) == 0, \
+            _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)
         not (observability and observability.enabled and observability.destination and observability.destination.token_from_control_plane) or len(_cluster_targets(_agent_workloads)) > 0, \
             "Bundle.observability.destination.token_from_control_plane = True needs a cluster workload: the credential is delivered to the node agent, which forge renders only on a cluster the env deploys to"
-        len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
-        len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} — a cluster and namespace has at most one telemetry_token (a workload reads exactly one OTLP credential)"
-        len(_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), required_secrets, rendered_secrets, cluster_target)) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
+        len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
+        len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} — a cluster and namespace has at most one telemetry_token (a workload reads exactly one OTLP credential)"
+        len(_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), required_secrets, rendered_secrets, cluster_target)) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
         # SECRETS (forge.OpenBao, forge.ExternalSecretsOperator, StoreSource).
         # The structural rules live on the schemas; these need the Bundle.
         len(_duplicates([m.name for m in models])) == 0, \
@@ -12428,7 +12706,7 @@ schema Bundle:
         # checked live by the deploy preflight) or a rendered_secrets entry.
         # A local env without cluster workloads uses the secret store instead,
         # which `forge env up` checks before it starts anything.
-        _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+        _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))), \
             _headers_secret_msg(observability)
         # EXPORTS. Each export's credential is read by the node agent through a
         # secretKeyRef, so it must be supplied exactly as the destination's is.
@@ -12440,7 +12718,7 @@ schema Bundle:
         # by a control plane that does not forward exports
         # (forwards-telemetry-exports), never here: the render cannot know
         # which control plane it deploys to.
-        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))), \
             _exports_supplied_msg(observability)
         not (observability and observability.enabled and observability.exports) or observability.destination or _exports_all_hosted(_agent_workloads, infra, frontends, databases, key_value_stores, observability, manifests, ml_stacks), \
             "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports. (An env with exclusively hosted sources and no node agents or cluster/local telemetry needs none: the platform's gateway forwards its telemetry.)"

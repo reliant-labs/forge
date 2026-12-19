@@ -146,41 +146,115 @@ func lostServerError(err error) bool {
 	return errors.As(err, &connErr)
 }
 
-// healShared runs after a create failed with brokenServerError or
-// lostServerError. It reports
-// whether a retry is worth making (the server is the pooled embedded one, not
-// an external FORGE_TEST_POSTGRES_URL).
+// healPatience bounds how long one create or one scratch database's first
+// connect keeps healing a shared server that fails it (healBudget). A server
+// shutting down can take seconds to go on a loaded host, and its replacement
+// seconds more to boot and answer; a server that has done neither by then is
+// reported, naming why, rather than waited on forever. A var so tests can
+// shorten it.
+var healPatience = 2 * time.Minute
+
+// maxHealAttempts caps the attempts one create or connect makes, so a server
+// that answers every probe and fails every real use is not hammered until
+// the deadline.
+const maxHealAttempts = 8
+
+// healPoll is how often healShared re-probes a server it is waiting on.
+const healPoll = 500 * time.Millisecond
+
+// errNotHealable is healShared's answer for a server this process does not
+// heal: an external FORGE_TEST_POSTGRES_URL one, whose owner fixes it.
+var errNotHealable = errors.New("pgtest: an external server is not healed")
+
+// healBudget is the attempts and the deadline one create or connect has to
+// get past a shared server failing it (brokenServerError, lostServerError).
+type healBudget struct {
+	start, deadline time.Time
+	failed          int
+}
+
+func newHealBudget(patience time.Duration) *healBudget {
+	now := time.Now()
+	return &healBudget{start: now, deadline: now.Add(patience)}
+}
+
+// heal records a failed attempt and heals the shared server with heal before
+// the next one. It returns nil when another attempt is worth making;
+// errNotHealable when heal declined (the caller returns its own error as it
+// is); otherwise why it gave up: the attempts or the deadline ran out, or the
+// server neither answered nor went away in time.
+func (b *healBudget) heal(heal func(deadline time.Time) error) error {
+	b.failed++
+	if b.failed >= maxHealAttempts || !time.Now().Before(b.deadline) {
+		return fmt.Errorf("gave up after %d attempts in %s", b.failed, time.Since(b.start).Round(10*time.Millisecond))
+	}
+	if err := heal(b.deadline); err != nil {
+		if errors.Is(err, errNotHealable) {
+			return err
+		}
+		return fmt.Errorf("gave up after %d attempts in %s: %w", b.failed, time.Since(b.start).Round(10*time.Millisecond), err)
+	}
+	return nil
+}
+
+// healShared runs after a create or a scratch database's first connect failed
+// with brokenServerError or lostServerError, and returns once a retry is worth
+// making: nil when it is, errNotHealable for an external
+// FORGE_TEST_POSTGRES_URL server (not this process's to heal), or why the
+// server could not be healed before deadline.
 //
-// One SQL error is not proof the server is broken: 57P01/57P03 can be a
-// transient restart, and another process may already have replaced it. So a
-// pooled binding is dropped only when, under the pool lock, the recorded
-// server is re-probed and proven unusable (pooledServerReplaceable); the next
-// boot then re-attaches, and attachEmbedded's probe replaces a broken server
-// under the same lock. A server not proven broken keeps every user's binding,
-// this one's included: the retry waits for it to answer and runs on it. A
-// standalone server is this process's alone, so dropping it harms nobody.
-func healShared() bool {
+// One SQL error is not proof the server is broken: 57P03 can be a server
+// starting up or recovering, and another process may already have replaced
+// it. So a pooled binding is dropped only when, under the pool lock, the
+// recorded server is re-probed and proven unusable (pooledServerReplaceable):
+// replaced, gone, broken, or shutting down. The next boot then re-attaches,
+// and attachEmbedded's probe replaces a broken or shutting-down server under
+// the same lock. A server not proven unusable keeps every user's binding,
+// this one's included, and is re-probed until it answers (the retry runs on
+// it) or is proven unusable (the binding is dropped), up to deadline.
+//
+// Waiting for it to answer was once the whole heal, and once was all it was
+// tried: a server stuck shutting down (its existing sessions, this process's
+// own maintenance connections among them, kept a smart shutdown from ending)
+// answered no probe for 30s, the retry's CREATE DATABASE ran on a surviving
+// connection, and its first connect got 57P03 again. reliant's main went red
+// on it (control-plane#5542, after #5222 and #5252). A standalone server is
+// this process's alone, so dropping it harms nobody.
+func healShared(deadline time.Time) error {
 	localMu.Lock()
 	external := poolMode == poolModeExternal && poolURL != ""
 	mode, port, url := poolMode, poolPort, poolURL
 	localMu.Unlock()
 	if external || strings.TrimSpace(os.Getenv(EnvBaseURL)) != "" {
-		return false
+		return errNotHealable
 	}
-	if mode == poolModePooled && !pooledServerReplaceable(port) {
-		waitReachable(url, sharedPatience)
-		return true
+	if mode != poolModePooled {
+		Shutdown()
+		return nil
 	}
-	Shutdown()
-	return true
+	for {
+		if pooledServerReplaceable(port) {
+			Shutdown()
+			return nil
+		}
+		err := reachErr(url)
+		if err == nil {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("the shared server on port %d neither answered nor went away: %w", port, err)
+		}
+		time.Sleep(healPoll)
+	}
 }
 
 // pooledServerReplaceable reports, under the pool lock, whether this
 // process's pooled server on port is proven unusable, so dropping the
 // binding cannot take a working server from anyone: the pool already records
 // another server (it was replaced; detachEmbedded leaves a server it is not
-// bound to alone), its postmaster is gone, or it is broken
-// (sharedBrokenReason). Without the lock nothing is proven: false.
+// bound to alone), its postmaster is gone, it is broken
+// (sharedBrokenReason), or it refuses a new connection as shutting down
+// (shuttingDownError). Without the lock nothing is proven: false.
 func pooledServerReplaceable(port uint32) bool {
 	unlock, err := lockPool()
 	if err != nil {
@@ -195,17 +269,20 @@ func pooledServerReplaceable(port uint32) bool {
 	if !alive {
 		pid = 0
 	}
-	if sharedBrokenReason(st, pid) != "" {
+	if sharedBrokenReason(st, pid) != "" || pid == 0 {
 		return true
 	}
-	return pid == 0
+	return shuttingDownError(reachErr(st.URL))
 }
 
-// waitReachable waits up to patience (on the monotonic clock) for the server
-// at url to answer.
-func waitReachable(url string, patience time.Duration) {
-	start := time.Now()
-	for !CanReach(url) && time.Since(start) < patience {
-		time.Sleep(500 * time.Millisecond)
-	}
+// shuttingDownError reports whether err is a server refusing a connection
+// because it is shutting down: 57P03 "the database system is shutting down".
+// A postgres in that state never serves a new connection again; it ends with
+// its postmaster's exit, which a smart shutdown defers for as long as any
+// session stays open. The same code answers a server starting up or
+// recovering, which will serve, so the message tells them apart (the embedded
+// server runs with lc_messages C).
+func shuttingDownError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "57P03" && strings.Contains(pgErr.Message, "shutting down")
 }

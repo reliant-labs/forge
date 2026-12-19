@@ -43,9 +43,10 @@ import (
 const releaseHealthGateName = "release-health"
 
 // freezeStore is an env ledger that holds ad-hoc deploy freezes, type-asserted
-// off envLedger.Bindings the way floorStore is. Only the machine ledger
-// implements it: a control plane holds an env's freezes itself, and forge
-// reaches them once it offers them (freezesOnControlPlane).
+// off envLedger.Bindings the way floorStore is. The machine ledger keeps them
+// itself; the hosted store reaches a control plane's, once it advertises
+// release.CapabilityEnforcesDeployFreeze (deploy_controls_hosted.go;
+// freezesOnControlPlane before then).
 type freezeStore interface {
 	// DeployFreezes are env's ad-hoc freezes, oldest first: those still
 	// standing (in force, or yet to start), or every one with all.
@@ -233,36 +234,52 @@ func promotionLiveAt(p release.Promotion, applies []ledgerfile.ApplyRecord) (tim
 // ─── a ledger that is a control plane ───────────────────────────────────────
 
 // freezesOnControlPlane is the refusal for an ad-hoc freeze verb, or a freeze
-// override, on an env whose ledger is a control plane: there the control
-// plane holds and judges freezes, in the promotion's transaction, and forge
-// reaches them once the control plane offers them. Naming the capability
-// says what to upgrade.
-func freezesOnControlPlane(env string, ledger envLedger, what string) error {
+// override, on an env whose ledger is a control plane that does not advertise
+// release.CapabilityEnforcesDeployFreeze (or a ledger that cannot ask one, an
+// offline copy): such a control plane would discard what forge sent and
+// enforce nothing. location is the ledger's (the control plane's endpoint);
+// naming the capability says what to upgrade.
+func freezesOnControlPlane(env, location, what string) error {
 	where := "a control plane"
-	if ledger.Bindings != nil {
-		where = "a control plane (" + ledger.Bindings.Location() + ")"
+	if location != "" {
+		where = "a control plane (" + location + ")"
 	}
 	return exitCodeError{code: exitWrong, msg: fmt.Sprintf(
-		"%s: %s's ledger is %s, which holds and judges the env's deploy freezes itself, and forge cannot reach them there yet: "+
-			"that needs a control plane that advertises %q (ad-hoc freezes and overrides judged in the promotion's transaction) "+
-			"and a forge that speaks it. Meanwhile declare a window in the env's delivery_policy.freeze (KCL), or pin the env",
+		"%s: %s's ledger is %s that does not hold or judge deploy freezes: "+
+			"that needs a control plane that advertises %q (ad-hoc freezes and overrides judged in the promotion's transaction). "+
+			"Meanwhile declare a window in the env's delivery_policy.freeze (KCL), or pin the env",
 		what, env, where, release.CapabilityEnforcesDeployFreeze)}
 }
 
-// freezeStoreFor resolves env's ledger and its freeze seam.
+// freezeStoreFor resolves env's ledger and its freeze seam: the machine
+// ledger, or a control plane that advertises it holds freezes.
 func freezeStoreFor(ctx context.Context, env, what string) (freezeStore, envLedger, error) {
 	ledger, err := ledgerFor(ctx, projectDirForKCL(), env)
 	if err != nil {
 		return nil, envLedger{}, undeterminedf("choose the ledger of %s: %v", env, err)
 	}
+	store, err := freezeStoreOf(ctx, env, ledger, what)
+	return store, ledger, err
+}
+
+// freezeStoreOf is ledger's freeze seam, or the refusal saying why it has
+// none.
+func freezeStoreOf(ctx context.Context, env string, ledger envLedger, what string) (freezeStore, error) {
 	store, ok := ledger.Bindings.(freezeStore)
 	switch {
 	case ok && !ledger.Hosted:
-		return store, ledger, nil
+		return store, nil
 	case ledger.Hosted:
-		return nil, ledger, freezesOnControlPlane(env, ledger, what)
+		judges, err := controlPlaneJudgesFreezes(ctx, env, ledger)
+		if err != nil {
+			return nil, err
+		}
+		if !judges || !ok {
+			return nil, freezesOnControlPlane(env, ledgerLocation(ledger), what)
+		}
+		return store, nil
 	}
-	return nil, ledger, exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s: the ledger at %s holds no deploy freezes", what, ledger.Bindings.Location())}
+	return nil, exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s: the ledger at %s holds no deploy freezes", what, ledgerLocation(ledger))}
 }
 
 // ─── who may override ───────────────────────────────────────────────────────

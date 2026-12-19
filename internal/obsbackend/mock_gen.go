@@ -1829,3 +1829,110 @@ func (m *MockPGOExporter) ExportPGOProfileCalls() []MockPGOExporterExportPGOProf
 
 // Compile-time check.
 var _ PGOExporter = (*MockPGOExporter)(nil)
+
+// forge:section MockStatusPageWriter
+// forge:hash=b65d510f0870ac046d67c0e7495bfc9711b000420ff1787910045091f4fc17fe
+
+// MockStatusPageWriter is a test mock for the StatusPageWriter interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockStatusPageWriter.<Method>Func not set" error.
+type MockStatusPageWriter struct {
+	contractkit.Recorder
+	ListStatusIncidentsFunc  func(context.Context, ListStatusIncidentsRequest) (ListStatusIncidentsResult, error)
+	CreateStatusIncidentFunc func(context.Context, CreateStatusIncidentRequest) (StatusDraftResult, error)
+	DraftStatusUpdateFunc    func(context.Context, DraftStatusUpdateRequest) (StatusDraftResult, error)
+}
+
+// ListStatusIncidents records the call and delegates to ListStatusIncidentsFunc when set.
+func (m *MockStatusPageWriter) ListStatusIncidents(ctx context.Context, req ListStatusIncidentsRequest) (ListStatusIncidentsResult, error) {
+	m.Recorder.Record("ListStatusIncidents", ctx, req)
+	if m.ListStatusIncidentsFunc != nil {
+		return m.ListStatusIncidentsFunc(ctx, req)
+	}
+	return ListStatusIncidentsResult{}, contractkit.MockNotSet("MockStatusPageWriter", "ListStatusIncidents")
+}
+
+// CreateStatusIncident records the call and delegates to CreateStatusIncidentFunc when set.
+func (m *MockStatusPageWriter) CreateStatusIncident(ctx context.Context, req CreateStatusIncidentRequest) (StatusDraftResult, error) {
+	m.Recorder.Record("CreateStatusIncident", ctx, req)
+	if m.CreateStatusIncidentFunc != nil {
+		return m.CreateStatusIncidentFunc(ctx, req)
+	}
+	return StatusDraftResult{}, contractkit.MockNotSet("MockStatusPageWriter", "CreateStatusIncident")
+}
+
+// DraftStatusUpdate records the call and delegates to DraftStatusUpdateFunc when set.
+func (m *MockStatusPageWriter) DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error) {
+	m.Recorder.Record("DraftStatusUpdate", ctx, req)
+	if m.DraftStatusUpdateFunc != nil {
+		return m.DraftStatusUpdateFunc(ctx, req)
+	}
+	return StatusDraftResult{}, contractkit.MockNotSet("MockStatusPageWriter", "DraftStatusUpdate")
+}
+
+// MockStatusPageWriterListStatusIncidentsCall is one recorded call of MockStatusPageWriter.ListStatusIncidents, one
+// field per parameter.
+type MockStatusPageWriterListStatusIncidentsCall struct {
+	Ctx context.Context
+	Req ListStatusIncidentsRequest
+}
+
+// ListStatusIncidentsCalls returns every recorded ListStatusIncidents call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ListStatusIncidents").
+func (m *MockStatusPageWriter) ListStatusIncidentsCalls() []MockStatusPageWriterListStatusIncidentsCall {
+	var out []MockStatusPageWriterListStatusIncidentsCall
+	for _, c := range m.Recorder.Calls("ListStatusIncidents") {
+		var r MockStatusPageWriterListStatusIncidentsCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ListStatusIncidentsRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusPageWriterCreateStatusIncidentCall is one recorded call of MockStatusPageWriter.CreateStatusIncident, one
+// field per parameter.
+type MockStatusPageWriterCreateStatusIncidentCall struct {
+	Ctx context.Context
+	Req CreateStatusIncidentRequest
+}
+
+// CreateStatusIncidentCalls returns every recorded CreateStatusIncident call, oldest first, with
+// its arguments typed. It reads the same log as Calls("CreateStatusIncident").
+func (m *MockStatusPageWriter) CreateStatusIncidentCalls() []MockStatusPageWriterCreateStatusIncidentCall {
+	var out []MockStatusPageWriterCreateStatusIncidentCall
+	for _, c := range m.Recorder.Calls("CreateStatusIncident") {
+		var r MockStatusPageWriterCreateStatusIncidentCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(CreateStatusIncidentRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusPageWriterDraftStatusUpdateCall is one recorded call of MockStatusPageWriter.DraftStatusUpdate, one
+// field per parameter.
+type MockStatusPageWriterDraftStatusUpdateCall struct {
+	Ctx context.Context
+	Req DraftStatusUpdateRequest
+}
+
+// DraftStatusUpdateCalls returns every recorded DraftStatusUpdate call, oldest first, with
+// its arguments typed. It reads the same log as Calls("DraftStatusUpdate").
+func (m *MockStatusPageWriter) DraftStatusUpdateCalls() []MockStatusPageWriterDraftStatusUpdateCall {
+	var out []MockStatusPageWriterDraftStatusUpdateCall
+	for _, c := range m.Recorder.Calls("DraftStatusUpdate") {
+		var r MockStatusPageWriterDraftStatusUpdateCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(DraftStatusUpdateRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ StatusPageWriter = (*MockStatusPageWriter)(nil)

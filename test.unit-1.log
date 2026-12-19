@@ -1,0 +1,687 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/751fa63d2063-493142/lanes/forge-gate.yqKE96/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/devidentity TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel (unit-1.json)
+=== RUN   TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel
+    hostzitadel_fresh_test.go:70: host postgres did not start: host-infra postgres: start postgres on :41759: could not start postgres using /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/runtime/bin/pg_ctl start -w -D /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data -o -p 41759 -c max_connections="100" -c dynamic_shared_memory_type="mmap" -c log_filename="postgres.log" -c log_file_mode="0644" -c log_rotation_age="0" -c shared_buffers="64MB" -c shared_memory_type="mmap" -c logging_collector="on" -c log_directory="/tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres" -c log_rotation_size="0":
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 100
+        selecting default "shared_buffers" ... 128MB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... ok
+        performing post-bootstrap initialization ... ok
+        syncing data to disk ... ok
+        
+        Success. You can now start the database server using:
+        
+            /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/runtime/bin/pg_ctl -D /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data -l logfile start
+        
+        waiting for server to start....2026-12-19 04:22:01.901 UTC [1182681] LOG:  redirecting log output to logging collector process
+        2026-12-19 04:22:01.901 UTC [1182681] HINT:  Future log output will appear in directory "/tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres".
+         stopped waiting
+        pg_ctl: could not start server
+        Examine the log output.
+         (initdb/pg_ctl output: .forge/hostinfra/postgres/postgres.log)
+--- FAIL: TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel (59.40s)
+=== FAIL go github.com/reliant-labs/forge/internal/devidentity (unit-1.json)
+FAIL
+coverage: 86.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/devidentity	308.454s
+### /home/workspace/.cache/main-gate/forge/logs/751fa63d2063-493142/lanes/forge-gate.yqKE96/unit-1.log: its last bytes
+::group::unit shard 1 of 2: 152 packages
+github.com/reliant-labs/forge/pkg/pgtest
+github.com/reliant-labs/forge/internal/cluster
+github.com/reliant-labs/forge/internal/cli/lint
+github.com/reliant-labs/forge/internal/devidentity
+github.com/reliant-labs/forge/internal/bundle
+github.com/reliant-labs/forge/internal/generator
+github.com/reliant-labs/forge/internal/cli/scaffold
+github.com/reliant-labs/forge/internal/linter/contract
+github.com/reliant-labs/forge/pkg/migratekit
+github.com/reliant-labs/forge/internal/vacuousguard
+github.com/reliant-labs/forge/internal/deploytarget
+github.com/reliant-labs/forge/pkg/deploy
+github.com/reliant-labs/forge/internal/cloud
+github.com/reliant-labs/forge/internal/generator/contract
+github.com/reliant-labs/forge/pkg/seedplan
+github.com/reliant-labs/forge/pkg/oauth2
+github.com/reliant-labs/forge/pkg/components
+github.com/reliant-labs/forge/internal/kcleval
+github.com/reliant-labs/forge/internal/e2eshard
+github.com/reliant-labs/forge/pkg/auth
+github.com/reliant-labs/forge/internal/checksums
+github.com/reliant-labs/forge/internal/linter/migrationlint
+github.com/reliant-labs/forge/pkg/crud
+github.com/reliant-labs/forge/internal/bugreport
+github.com/reliant-labs/forge/internal/forgedelegate
+github.com/reliant-labs/forge/internal/pkgguard
+github.com/reliant-labs/forge/pkg/dbquery
+github.com/reliant-labs/forge/pkg/release
+github.com/reliant-labs/forge/internal/ciguard
+github.com/reliant-labs/forge/internal/kclmigrate
+github.com/reliant-labs/forge/internal/naming
+github.com/reliant-labs/forge/internal/repowalk
+github.com/reliant-labs/forge/internal/shadowdb
+github.com/reliant-labs/forge/pkg/diagnostics
+github.com/reliant-labs/forge/internal/contractcheck
+github.com/reliant-labs/forge/internal/npmoverlay
+github.com/reliant-labs/forge/pkg/dbquery/kubedial
+github.com/reliant-labs/forge/pkg/lifecyclekit
+github.com/reliant-labs/forge/pkg/testkit
+github.com/reliant-labs/forge/cmd/contractlint
+github.com/reliant-labs/forge/cmd/forge-ml-remediator
+github.com/reliant-labs/forge/internal/assets
+github.com/reliant-labs/forge/internal/benefits
+github.com/reliant-labs/forge/internal/buildlog
+github.com/reliant-labs/forge/internal/changesdecl
+github.com/reliant-labs/forge/internal/cli/audit
+github.com/reliant-labs/forge/internal/cli/cmdutil
+github.com/reliant-labs/forge/internal/cli/debug
+github.com/reliant-labs/forge/internal/cli/fix
+github.com/reliant-labs/forge/internal/cliutil
+github.com/reliant-labs/forge/internal/commitpolicy
+github.com/reliant-labs/forge/internal/configproto
+github.com/reliant-labs/forge/internal/connectv2test
+github.com/reliant-labs/forge/internal/cutjournal
+github.com/reliant-labs/forge/internal/debug
+github.com/reliant-labs/forge/internal/deployredact
+github.com/reliant-labs/forge/internal/devpg
+github.com/reliant-labs/forge/internal/dockercred
+github.com/reliant-labs/forge/internal/envutil
+github.com/reliant-labs/forge/internal/exitcode
+github.com/reliant-labs/forge/internal/forgecompat
+github.com/reliant-labs/forge/internal/gitsource
+github.com/reliant-labs/forge/internal/hostedimage
+github.com/reliant-labs/forge/internal/k3dkmsg
+github.com/reliant-labs/forge/internal/kclprojects
+github.com/reliant-labs/forge/internal/kubeconfig
+github.com/reliant-labs/forge/internal/libkcl
+github.com/reliant-labs/forge/internal/linter/callerpath
+github.com/reliant-labs/forge/internal/linter/forgeconv
+github.com/reliant-labs/forge/internal/linter/staticexport
+github.com/reliant-labs/forge/internal/linter/testwait
+github.com/reliant-labs/forge/internal/mergeproperty
+github.com/reliant-labs/forge/internal/migrationhook
+github.com/reliant-labs/forge/internal/mlcollect
+github.com/reliant-labs/forge/internal/mleval
+github.com/reliant-labs/forge/internal/mlremediator
+github.com/reliant-labs/forge/internal/modelpack
+github.com/reliant-labs/forge/internal/npmoverlay/cmd/npm-overlay
+github.com/reliant-labs/forge/internal/obsbackend/promread
+github.com/reliant-labs/forge/internal/obsout
+github.com/reliant-labs/forge/internal/openfiles
+github.com/reliant-labs/forge/internal/otelcoltest
+github.com/reliant-labs/forge/internal/pathshadow
+github.com/reliant-labs/forge/internal/pkgdirective
+github.com/reliant-labs/forge/internal/projectstore
+github.com/reliant-labs/forge/internal/releasecompose
+github.com/reliant-labs/forge/internal/runbookcloud
+github.com/reliant-labs/forge/internal/runbookgen
+github.com/reliant-labs/forge/internal/sbomoci
+github.com/reliant-labs/forge/internal/schemagen
+github.com/reliant-labs/forge/internal/secrets
+github.com/reliant-labs/forge/internal/shellbuildtokens
+github.com/reliant-labs/forge/internal/sitecrawl
+github.com/reliant-labs/forge/internal/skillcatalog
+github.com/reliant-labs/forge/internal/sqllex
+github.com/reliant-labs/forge/internal/suspect
+github.com/reliant-labs/forge/internal/testcollect
+github.com/reliant-labs/forge/internal/testflakes
+github.com/reliant-labs/forge/internal/testlocal
+github.com/reliant-labs/forge/internal/testretry
+github.com/reliant-labs/forge/internal/toolcache
+github.com/reliant-labs/forge/internal/toolpin
+github.com/reliant-labs/forge/internal/trimpathguard
+github.com/reliant-labs/forge/internal/vulnscan
+github.com/reliant-labs/forge/pkg/accesstoken
+github.com/reliant-labs/forge/pkg/adminaction
+github.com/reliant-labs/forge/pkg/alerting/amconfig
+github.com/reliant-labs/forge/pkg/alerting/pgstore
+github.com/reliant-labs/forge/pkg/appkit
+github.com/reliant-labs/forge/pkg/approval
+github.com/reliant-labs/forge/pkg/authn
+github.com/reliant-labs/forge/pkg/changes
+github.com/reliant-labs/forge/pkg/cmdkit
+github.com/reliant-labs/forge/pkg/config
+github.com/reliant-labs/forge/pkg/controller/controllertest
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/deploy/v1alpha1
+github.com/reliant-labs/forge/pkg/experimentstats
+github.com/reliant-labs/forge/pkg/fluxdelivery
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval
+github.com/reliant-labs/forge/pkg/forgepin
+github.com/reliant-labs/forge/pkg/graphkit
+github.com/reliant-labs/forge/pkg/imagesign
+github.com/reliant-labs/forge/pkg/kcleval
+github.com/reliant-labs/forge/pkg/llmprice
+github.com/reliant-labs/forge/pkg/mcpkit
+github.com/reliant-labs/forge/pkg/migratekit/compat
+github.com/reliant-labs/forge/pkg/money
+github.com/reliant-labs/forge/pkg/mountkit/inventory
+github.com/reliant-labs/forge/pkg/obsbuiltin
+github.com/reliant-labs/forge/pkg/observe/cliev
+github.com/reliant-labs/forge/pkg/observe/genai
+github.com/reliant-labs/forge/pkg/observe/metrics
+github.com/reliant-labs/forge/pkg/observe/observetest
+github.com/reliant-labs/forge/pkg/obsquery
+github.com/reliant-labs/forge/pkg/querycapture
+github.com/reliant-labs/forge/pkg/releasehealth
+github.com/reliant-labs/forge/pkg/retry
+github.com/reliant-labs/forge/pkg/runbook
+github.com/reliant-labs/forge/pkg/secretroll
+github.com/reliant-labs/forge/pkg/selfupdate/autoupdate
+github.com/reliant-labs/forge/pkg/serverkit/drainbudget
+github.com/reliant-labs/forge/pkg/session
+github.com/reliant-labs/forge/pkg/skills
+github.com/reliant-labs/forge/pkg/stsresize
+github.com/reliant-labs/forge/pkg/tdd
+github.com/reliant-labs/forge/pkg/telemetry/collector
+github.com/reliant-labs/forge/pkg/toolpins
+github.com/reliant-labs/forge/pkg/validate
+::endgroup::
+skipping quarantined tests: ^(TestWithMaintenanceYieldsToAWaitingWriter)$
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/751fa63d2063-493142/lanes/forge-gate.yqKE96/runs/unit-1/unit-race)
+unit shard 1/2: 1096s wall (compile, link and tests)
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/scaffold	47.475s	coverage: 85.1% of statements
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/lint	141.662s	coverage: 82.2% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	99.397s	coverage: 91.7% of statements
+PASS
+coverage: 82.8% of statements
+ok  	github.com/reliant-labs/forge/internal/deploytarget	25.828s	coverage: 82.8% of statements
+PASS
+coverage: 88.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/contract	121.110s	coverage: 88.6% of statements
+PASS
+coverage: 86.2% of statements
+ok  	github.com/reliant-labs/forge/internal/cloud	26.259s	coverage: 86.2% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/internal/vacuousguard	133.947s	coverage: 91.7% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/oauth2	12.340s	coverage: 90.0% of statements
+PASS
+coverage: 95.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/components	17.808s	coverage: 95.1% of statements
+PASS
+coverage: 86.5% of statements
+ok  	github.com/reliant-labs/forge/internal/generator/contract	96.615s	coverage: 86.5% of statements
+PASS
+coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/seedplan	92.511s	coverage: 91.3% of statements
+PASS
+coverage: 94.7% of statements
+ok  	github.com/reliant-labs/forge/internal/kcleval	25.974s	coverage: 94.7% of statements
+PASS
+coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cluster	293.159s	coverage: 85.4% of statements
+PASS
+coverage: 88.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/auth	9.288s	coverage: 88.2% of statements
+PASS
+coverage: 77.6% of statements
+PASS
+coverage: 93.2% of statements
+PASS
+coverage: 82.2% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/generator	253.926s	coverage: 77.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy	153.144s	coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/checksums	16.337s	coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/migrationlint	12.365s	coverage: 91.4% of statements
+FAIL
+coverage: 86.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/devidentity	308.454s
+PASS
+coverage: 90.2% of statements
+ok  	github.com/reliant-labs/forge/internal/bugreport	12.068s	coverage: 90.2% of statements
+PASS
+coverage: 96.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery	17.943s	coverage: 96.3% of statements
+PASS
+coverage: 86.4% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/crud	29.104s	coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/release	16.659s	coverage: 86.4% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/internal/e2eshard	58.392s	coverage: 85.3% of statements
+PASS
+coverage: 94.5% of statements
+ok  	github.com/reliant-labs/forge/internal/naming	7.475s	coverage: 94.5% of statements
+PASS
+coverage: 87.2% of statements
+PASS
+coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/internal/pkgguard	30.247s	coverage: 87.2% of statements
+PASS
+coverage: 98.5% of statements
+ok  	github.com/reliant-labs/forge/internal/repowalk	10.393s	coverage: 84.0% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+ok  	github.com/reliant-labs/forge/pkg/diagnostics	3.987s	coverage: 98.5% of statements
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmigrate	14.135s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/contractcheck	2.526s	coverage: 85.1% of statements
+PASS
+coverage: 88.7% of statements
+PASS
+coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/lifecyclekit	2.689s	coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery/kubedial	4.421s	coverage: 89.0% of statements
+	github.com/reliant-labs/forge/cmd/forge-ml-remediator		coverage: 0.0% of statements
+PASS
+coverage: 94.7% of statements
+ok  	github.com/reliant-labs/forge/internal/assets	3.194s	coverage: 94.7% of statements
+PASS
+coverage: 90.4% of statements
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/benefits	4.091s	coverage: 90.4% of statements
+PASS
+coverage: 85.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	11.772s	coverage: 85.1% of statements
+PASS
+coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/internal/buildlog	1.252s	coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/cmd/contractlint	9.932s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/changesdecl	1.292s	coverage: 88.8% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/internal/npmoverlay	16.886s	coverage: 94.3% of statements
+PASS
+coverage: 95.2% of statements
+PASS
+coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/cmdutil	3.753s	coverage: 95.2% of statements
+PASS
+coverage: 82.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/audit	4.482s	coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cliutil	1.185s	coverage: 82.0% of statements
+PASS
+coverage: 92.7% of statements
+ok  	github.com/reliant-labs/forge/internal/configproto	1.093s	coverage: 92.7% of statements
+PASS
+coverage: 88.4% of statements
+ok  	github.com/reliant-labs/forge/internal/commitpolicy	2.807s	coverage: 88.4% of statements
+PASS
+coverage: 93.6% of statements
+PASS
+coverage: 93.0% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 84.7% of statements
+ok  	github.com/reliant-labs/forge/internal/cutjournal	1.063s	coverage: 93.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/fix	6.161s	coverage: 93.0% of statements
+PASS
+coverage: 96.0% of statements
+PASS
+coverage: 81.3% of statements
+ok  	github.com/reliant-labs/forge/internal/forgedelegate	54.740s	coverage: 91.0% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/connectv2test	3.332s	coverage: 84.7% of statements
+PASS
+coverage: 93.9% of statements
+ok  	github.com/reliant-labs/forge/internal/deployredact	1.035s	coverage: 96.0% of statements
+PASS
+coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/internal/shadowdb	33.076s	coverage: 81.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/devpg	1.051s	coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/dockercred	1.065s	coverage: 93.9% of statements
+ok  	github.com/reliant-labs/forge/internal/envutil	1.072s	coverage: 95.3% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/exitcode	1.028s	coverage: 100.0% of statements
+PASS
+coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/hostedimage	1.259s	coverage: 84.8% of statements
+PASS
+coverage: 98.0% of statements
+PASS
+coverage: 92.3% of statements
+ok  	github.com/reliant-labs/forge/internal/forgecompat	2.482s	coverage: 86.3% of statements
+PASS
+coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/k3dkmsg	2.121s	coverage: 98.0% of statements
+ok  	github.com/reliant-labs/forge/internal/debug	4.701s	coverage: 92.3% of statements
+PASS
+coverage: 87.9% of statements
+ok  	github.com/reliant-labs/forge/internal/kubeconfig	1.053s	coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/callerpath	1.055s	coverage: 87.9% of statements
+PASS
+coverage: 84.4% of statements
+PASS
+coverage: 78.4% of statements
+PASS
+coverage: 80.2% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/internal/libkcl	2.691s	coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/gitsource	5.275s	coverage: 78.4% of statements
+PASS
+coverage: 88.2% of statements
+ok  	github.com/reliant-labs/forge/internal/kclprojects	4.585s	coverage: 80.2% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/staticexport	2.559s	coverage: 90.5% of statements
+PASS
+coverage: 93.5% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/testwait	1.189s	coverage: 88.2% of statements
+PASS
+coverage: 84.8% of statements
+PASS
+coverage: 88.3% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/debug	17.585s	coverage: 93.5% of statements
+ok  	github.com/reliant-labs/forge/internal/mergeproperty	2.209s	coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/forgeconv	4.749s	coverage: 88.3% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationhook	3.297s	coverage: 91.1% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/internal/mleval	1.556s	coverage: 91.0% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/mlcollect	3.748s	coverage: 91.4% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/obsout	1.162s	coverage: 90.0% of statements
+PASS
+coverage: 89.2% of statements
+PASS
+coverage: 81.8% of statements
+ok  	github.com/reliant-labs/forge/internal/openfiles	2.975s	coverage: 89.2% of statements
+PASS
+coverage: 91.3% of statements
+PASS
+coverage: 82.6% of statements
+ok  	github.com/reliant-labs/forge/internal/otelcoltest	2.215s	coverage: 81.8% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/pathshadow	1.259s	coverage: 91.3% of statements
+PASS
+coverage: 75.0% of statements
+ok  	github.com/reliant-labs/forge/internal/modelpack	6.128s	coverage: 82.6% of statements
+PASS
+ok  	github.com/reliant-labs/forge/internal/pkgdirective	1.023s	coverage: 100.0% of statements
+coverage: 100.0% of statements
+PASS
+coverage: 81.0% of statements
+ok  	github.com/reliant-labs/forge/internal/projectstore	1.020s	coverage: 75.0% of statements
+ok  	github.com/reliant-labs/forge/internal/releasecompose	1.538s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookcloud	1.119s	coverage: 81.0% of statements
+PASS
+coverage: 99.3% of statements
+PASS
+coverage: 86.6% of statements
+ok  	github.com/reliant-labs/forge/internal/schemagen	1.275s	coverage: 99.3% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci	2.604s	coverage: 86.6% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/npmoverlay/cmd/npm-overlay	11.193s	coverage: 94.3% of statements
+PASS
+coverage: 78.4% of statements
+ok  	github.com/reliant-labs/forge/internal/shellbuildtokens	1.037s	coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/sitecrawl	1.085s	coverage: 78.4% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 89.8% of statements
+PASS
+coverage: 79.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sqllex	1.045s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/secrets	4.500s	coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/skillcatalog	2.397s	coverage: 79.4% of statements
+PASS
+coverage: 90.8% of statements
+PASS
+coverage: 92.4% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookgen	8.678s	coverage: 90.8% of statements
+ok  	github.com/reliant-labs/forge/internal/suspect	2.459s	coverage: 92.4% of statements
+PASS
+coverage: 93.6% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend/promread	17.544s	coverage: 93.6% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/testlocal	1.333s	coverage: 84.4% of statements
+PASS
+coverage: 95.3% of statements
+PASS
+coverage: 87.5% of statements
+PASS
+coverage: 68.9% of statements
+ok  	github.com/reliant-labs/forge/internal/toolcache	1.174s	coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/internal/toolpin	1.128s	coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/mlremediator	20.590s	coverage: 68.9% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/ciguard	85.718s	coverage: [no statements]
+PASS
+coverage: [no statements]
+PASS
+coverage: 96.7% of statements
+ok  	github.com/reliant-labs/forge/internal/trimpathguard	4.948s	coverage: [no statements]
+ok  	github.com/reliant-labs/forge/pkg/accesstoken	1.595s	coverage: 96.7% of statements
+PASS
+coverage: 78.9% of statements
+PASS
+coverage: 87.2% of statements
+PASS
+coverage: 88.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/adminaction	1.700s	coverage: 78.9% of statements
+ok  	github.com/reliant-labs/forge/internal/testretry	10.038s	coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/internal/vulnscan	4.062s	coverage: 88.4% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/testcollect	19.878s	coverage: 85.6% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/testflakes	23.109s	coverage: 86.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/amconfig	1.710s	coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit	1.146s	coverage: 100.0% of statements
+PASS
+coverage: 95.3% of statements
+PASS
+coverage: 93.8% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/cmdkit	1.093s	coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller/controllertest	1.278s	coverage: 93.8% of statements
+PASS
+coverage: 90.6% of statements
+PASS
+coverage: 95.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/config	1.573s	coverage: 91.0% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	1.272s	coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.050s	coverage: 95.5% of statements
+PASS
+coverage: 64.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	4.782s	coverage: 94.1% of statements
+PASS
+coverage: 92.1% of statements
+PASS
+coverage: 97.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/approval	4.595s	coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/v1alpha1	1.540s	coverage: 64.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes	4.974s	coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/experimentstats	1.064s	coverage: 97.6% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/authn	6.592s	coverage: 94.0% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/bundle	456.282s	coverage: 84.8% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/forgepin	1.031s	coverage: 100.0% of statements
+PASS
+coverage: 82.7% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/graphkit	1.138s	coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/imagesign	1.193s	coverage: 82.7% of statements
+PASS
+coverage: 46.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/kcleval	1.401s	coverage: 100.0% of statements
+PASS
+coverage: 92.6% of statements
+PASS
+coverage: 97.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/mcpkit	1.299s	coverage: 46.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/llmprice	1.594s	coverage: 92.6% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit/compat	1.093s	coverage: 97.0% of statements
+PASS
+PASS
+coverage: 100.0% of statements
+coverage: 82.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/money	1.060s	coverage: 94.1% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery	5.147s	coverage: 82.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit/inventory	1.299s	coverage: 100.0% of statements
+PASS
+coverage: 93.3% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/genai	1.107s	coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/cliev	1.897s	coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	16.910s	coverage: 93.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/observetest	1.104s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/metrics	1.241s	coverage: 87.7% of statements
+PASS
+coverage: 91.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsbuiltin	3.828s	coverage: 91.2% of statements
+PASS
+coverage: 90.5% of statements
+PASS
+coverage: 97.3% of statements
+PASS
+coverage: 97.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval	8.793s	coverage: 90.5% of statements
+PASS
+coverage: 89.3% of statements
+PASS
+coverage: 95.7% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/querycapture	1.154s	coverage: 97.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry	1.064s	coverage: 97.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/runbook	1.152s	coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/releasehealth	1.714s	coverage: 95.7% of statements
+PASS
+coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	2.383s	coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretroll	1.643s	coverage: 93.0% of statements
+PASS
+coverage: 88.8% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/autoupdate	1.337s	coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit/drainbudget	1.027s	coverage: 100.0% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+coverage: 94.3% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/toolpins	1.042s	coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/validate	1.189s	coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/tdd	1.460s	coverage: 90.5% of statements
+PASS
+coverage: 98.6% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/skills	2.504s	coverage: 98.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/stsresize	2.532s	coverage: 91.1% of statements
+PASS
+coverage: 87.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/session	6.314s	coverage: 87.6% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbanalyze	58.949s	coverage: 90.5% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/telemetry/collector	48.108s	coverage: 94.8% of statements
+PASS
+coverage: 82.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/pgtest	1063.108s	coverage: 82.9% of statements
+
+::group::output of failed tests
+=== RUN   TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel
+    hostzitadel_fresh_test.go:70: host postgres did not start: host-infra postgres: start postgres on :41759: could not start postgres using /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/runtime/bin/pg_ctl start -w -D /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data -o -p 41759 -c max_connections="100" -c dynamic_shared_memory_type="mmap" -c log_filename="postgres.log" -c log_file_mode="0644" -c log_rotation_age="0" -c shared_buffers="64MB" -c shared_memory_type="mmap" -c logging_collector="on" -c log_directory="/tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres" -c log_rotation_size="0":
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 100
+        selecting default "shared_buffers" ... 128MB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... ok
+        performing post-bootstrap initialization ... ok
+        syncing data to disk ... ok
+        
+        Success. You can now start the database server using:
+        
+            /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/runtime/bin/pg_ctl -D /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data -l logfile start
+        
+        waiting for server to start....2026-12-19 04:22:01.901 UTC [1182681] LOG:  redirecting log output to logging collector process
+        2026-12-19 04:22:01.901 UTC [1182681] HINT:  Future log output will appear in directory "/tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres".
+         stopped waiting
+        pg_ctl: could not start server
+        Examine the log output.
+         (initdb/pg_ctl output: .forge/hostinfra/postgres/postgres.log)
+--- FAIL: TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel (59.40s)
+::endgroup::
+::error::FAIL internal/devidentity TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel
+

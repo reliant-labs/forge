@@ -1,0 +1,38 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/751fa63d2063-493142/lanes/forge-gate.yqKE96/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/devidentity TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel (unit-1.json)
+=== RUN   TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel
+    hostzitadel_fresh_test.go:70: host postgres did not start: host-infra postgres: start postgres on :41759: could not start postgres using /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/runtime/bin/pg_ctl start -w -D /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data -o -p 41759 -c max_connections="100" -c dynamic_shared_memory_type="mmap" -c log_filename="postgres.log" -c log_file_mode="0644" -c log_rotation_age="0" -c shared_buffers="64MB" -c shared_memory_type="mmap" -c logging_collector="on" -c log_directory="/tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres" -c log_rotation_size="0":
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 100
+        selecting default "shared_buffers" ... 128MB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... ok
+        performing post-bootstrap initialization ... ok
+        syncing data to disk ... ok
+        
+        Success. You can now start the database server using:
+        
+            /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/runtime/bin/pg_ctl -D /tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres/data -l logfile start
+        
+        waiting for server to start....2026-12-19 04:22:01.901 UTC [1182681] LOG:  redirecting log output to logging collector process
+        2026-12-19 04:22:01.901 UTC [1182681] HINT:  Future log output will appear in directory "/tmp/TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel15878477/001/.forge/hostinfra/postgres".
+         stopped waiting
+        pg_ctl: could not start server
+        Examine the log output.
+         (initdb/pg_ctl output: .forge/hostinfra/postgres/postgres.log)
+--- FAIL: TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel (59.40s)
+=== FAIL go github.com/reliant-labs/forge/internal/devidentity (unit-1.json)
+FAIL
+coverage: 86.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/devidentity	308.454s

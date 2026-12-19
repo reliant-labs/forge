@@ -118,7 +118,7 @@ require (
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
 	k8s.io/component-helpers v0.37.4
-	k8s.io/streaming v0.37.4
+	k8s.io/streaming v0.38.0
 	kcl-lang.io/kcl-go v0.13.4
 	kcl-lang.io/lib v0.13.4
 	mvdan.cc/sh/v3 v3.15.0

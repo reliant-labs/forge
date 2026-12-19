@@ -1,15 +1,12 @@
 package codegen
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/checksums"
-	"github.com/reliant-labs/forge/internal/goexec"
 )
 
 // A node handed g.Probes serves them only when the code it hands them to
@@ -22,26 +19,11 @@ func TestGenerateGraph_ProbesHandedOnServeOnlyWhereFrontIsTaken(t *testing.T) {
 		t.Skip("normal graph assembly loads Go packages; runs in task test")
 	}
 	dir := t.TempDir()
+	writeGraphTestModule(t, dir)
 	write := func(name, src string) {
 		t.Helper()
-		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFixtureFile(t, dir, name, src)
 	}
-	forgeDir, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum, err := os.ReadFile(filepath.Join(forgeDir, "go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	write("go.mod", fmt.Sprintf("module example.com/test\n\ngo %s\n\nrequire github.com/reliant-labs/forge v1.7.0\nreplace github.com/reliant-labs/forge => %s\n", pkgGoVersion(t, forgeDir), filepath.ToSlash(forgeDir)))
-	write("go.sum", string(sum))
 	write("pkg/config/config.go", "package config\ntype Config struct{}\n")
 	// The process's readiness, read off the probe surface's parts.
 	write("internal/publichealth/publichealth.go", `package publichealth
@@ -164,12 +146,10 @@ type SideRoot struct{ Side *SideListener }
 type OpaqueRoot struct{ Opaque *Opaque }
 `)
 	// The graph is typed only when the module loads as it stands: complete
-	// its requirements from the module cache (generate scrubs -mod=mod).
-	tidy := exec.Command("go", "mod", "tidy")
-	tidy.Dir, tidy.Env = dir, goexec.WithTrimpath(append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off"))
-	if out, err := tidy.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy: %v\n%s", err, out)
-	}
+	// its requirements from the module cache (generate scrubs -mod=mod), and
+	// fail here, naming go's error, if it still does not type.
+	tidyGraphTestModule(t, dir)
+	requireTypedGraph(t, dir)
 	var warn strings.Builder
 	in := GraphGenInput{GenContext: GenContext{ProjectDir: dir, ModulePath: "example.com/test", Checksums: &checksums.FileChecksums{Disowned: map[string]checksums.DisownedEntry{"internal/app/compose.go": {Reason: "owned composition"}}}}, Warnings: &warn}
 	if err := GenerateGraph(in); err != nil {

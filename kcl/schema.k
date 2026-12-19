@@ -12614,18 +12614,18 @@ schema Bundle:
         # CONNECTED CLUSTER TO DELIVER IT TO. Both are declared facts, so both
         # are refused here, while the author is looking at the KCL, rather than
         # as a deploy that is accepted and never delivers.
-        len(_cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0 or control_plane, \
-            "Bundle.control_plane_secrets ${[s.name for s in _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))]} need control_plane = forge.ControlPlane {} on the same Bundle: the control plane is what mints, delivers and renews them"
-        len(_cps_unbound(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)) == 0, \
-            _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)
+        len(_cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0 or control_plane, \
+            "Bundle.control_plane_secrets ${[s.name for s in _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))]} need control_plane = forge.ControlPlane {} on the same Bundle: the control plane is what mints, delivers and renews them"
+        len(_cps_unbound(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)) == 0, \
+            _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)
         not (observability and observability.enabled and observability.destination and observability.destination.token_from_control_plane) or len(_cluster_targets(_agent_workloads)) > 0, \
             "Bundle.observability.destination.token_from_control_plane = True needs a cluster workload: the credential is delivered to the node agent, which forge renders only on a cluster the env deploys to"
-        len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
-        len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} — a cluster and namespace has at most one telemetry_token (a workload reads exactly one OTLP credential)"
-        len(_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), required_secrets, rendered_secrets, cluster_target)) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
+        len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
+        len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} — a cluster and namespace has at most one telemetry_token (a workload reads exactly one OTLP credential)"
+        len(_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), required_secrets, rendered_secrets, cluster_target)) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
         # SECRETS (forge.OpenBao, forge.ExternalSecretsOperator, StoreSource).
         # The structural rules live on the schemas; these need the Bundle.
         len(_duplicates([m.name for m in models])) == 0, \
@@ -12675,7 +12675,7 @@ schema Bundle:
         # checked live by the deploy preflight) or a rendered_secrets entry.
         # A local env without cluster workloads uses the secret store instead,
         # which `forge env up` checks before it starts anything.
-        _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+        _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))), \
             _headers_secret_msg(observability)
         # EXPORTS. Each export's credential is read by the node agent through a
         # secretKeyRef, so it must be supplied exactly as the destination's is.
@@ -12687,7 +12687,7 @@ schema Bundle:
         # by a control plane that does not forward exports
         # (forwards-telemetry-exports), never here: the render cannot know
         # which control plane it deploys to.
-        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))), \
             _exports_supplied_msg(observability)
         not (observability and observability.enabled and observability.exports) or observability.destination or _exports_all_hosted(_agent_workloads, infra, frontends, databases, key_value_stores, observability, manifests, ml_stacks), \
             "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports. (An env with exclusively hosted sources and no node agents or cluster/local telemetry needs none: the platform's gateway forwards its telemetry.)"

@@ -39,6 +39,25 @@ var (
 // MaxDomains bounds a port's custom domains.
 const MaxDomains = 8
 
+// AdminPortName is the port of a workload's internal admin listener, which
+// serves the app's admin actions to the control plane's operators
+// (forge/pkg/serverkit NewAdminListener; pkg/release.AdminPortName is the
+// same name). forge's render adds it to a workload of an env that enables
+// admin actions. Nothing may route it: Validate refuses it exposed, and the
+// renderer's NetworkPolicy admits it only from Context.AdminSourceCIDRs.
+const AdminPortName = "forge-admin"
+
+// ErrAdminPortRouted is why a route to the admin port is refused.
+var ErrAdminPortRouted error = adminPortRouted{}
+
+// adminPortRouted is ErrAdminPortRouted's type: a value, so this file's
+// package-level declarations need no import the schema loader must resolve.
+type adminPortRouted struct{}
+
+func (adminPortRouted) Error() string {
+	return "admin port " + AdminPortName + " is internal: it can never be routed"
+}
+
 // MaxSourceCIDRs bounds a port's allowed source list.
 const MaxSourceCIDRs = 64
 
@@ -717,6 +736,9 @@ func validatePorts(kind WorkloadKind, ports []Port) []error {
 		numbers[num] = true
 		if p.AppProtocol != "" && !appProtocolRE.MatchString(p.AppProtocol) {
 			errs = append(errs, fmt.Errorf("port %s: appProtocol %q must be a protocol name (h2c, grpc, http) or a prefixed name (example.com/proto)", p.Name, p.AppProtocol))
+		}
+		if p.Expose && p.Name == AdminPortName {
+			errs = append(errs, fmt.Errorf("port %s: %s", p.Name, ErrAdminPortRouted))
 		}
 		if p.Expose {
 			exposed++

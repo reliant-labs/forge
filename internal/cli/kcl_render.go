@@ -2560,6 +2560,9 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := validateSloEntities(raw.Slos, raw.DeliveryPolicy); err != nil {
 		return nil, err
 	}
+	if err := refuseRoutedAdminPort(data, raw.AdminActions); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,

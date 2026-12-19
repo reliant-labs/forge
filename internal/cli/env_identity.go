@@ -127,6 +127,12 @@ func classifyIdentity(doc identityStatusDocument) *envIdentityReport {
 	switch doc.State {
 	case "IDENTITY_STATE_READY":
 		r.State = identityReady
+		// A mobile app the control plane could not honour leaves the identity
+		// serving but that app unable to sign in: degraded, naming each, so
+		// a deploy's wait reports it instead of calling the env ready.
+		if p := clientAppProblems(doc); p != "" {
+			r.State, r.Reason = identityDegraded, p
+		}
 	case "IDENTITY_STATE_PENDING", "IDENTITY_STATE_CREATING", "IDENTITY_STATE_PROVISIONING":
 		r.State, r.Reason = identityProvisioning, r.InstanceState
 		if doc.LastError != "" {
@@ -142,6 +148,18 @@ func classifyIdentity(doc identityStatusDocument) *envIdentityReport {
 		r.State, r.Reason = identityUnknown, "the control plane reports state "+emptyOr(doc.State, "unspecified")
 	}
 	return r
+}
+
+// clientAppProblems names every mobile app the control plane reports it
+// cannot honour, "" when it reports none.
+func clientAppProblems(doc identityStatusDocument) string {
+	var out []string
+	for _, a := range doc.ClientApps {
+		if a.Problem != "" {
+			out = append(out, "mobile app "+a.Name+": "+a.Problem)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // failingDelivery names the first delivery that is not landing.

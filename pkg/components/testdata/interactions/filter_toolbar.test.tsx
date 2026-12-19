@@ -60,6 +60,60 @@ describe.each([false, true])("filter menu (multiple=%s)", (multi) => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("contains long options in a capped scroll panel and can choose the last option", async () => {
+    const user = userEvent.setup();
+    const longOptions = Array.from({ length: 50 }, (_, index) => ({
+      value: String(index),
+      label: `Option ${index}`,
+    }));
+    const onChange = vi.fn();
+    // jsdom has neither Tailwind nor layout. Supply the utility declarations and
+    // capped measurement; overflow must be on the positioned panel, not a child.
+    const { container } = render(
+      <>
+        <style>{".max-h-80 { max-height: 20rem; } .overflow-y-auto { overflow-y: auto; }"}</style>
+        {multi ? (
+          <FilterMultiMenu label="Kind" values={[]} options={longOptions} onChange={onChange} />
+        ) : (
+          <FilterMenu label="Kind" options={longOptions} onChange={onChange} />
+        )}
+      </>,
+    );
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const height = this.getAttribute("role") === "menu" ? 320 : 32;
+      const top = this.getAttribute("role") === "menu" ? 0 : window.innerHeight - 40;
+      return {
+        x: 20,
+        y: top,
+        top,
+        bottom: top + height,
+        left: 20,
+        right: 220,
+        width: 200,
+        height,
+        toJSON() {},
+      };
+    });
+    await user.click(screen.getByRole("button", { name: "Kind" }));
+    const menu = screen.getByRole("menu");
+    expect(container.contains(menu)).toBe(false);
+    // These properties together keep excess options inside the measured panel
+    // while allowing the browser to scroll focused options into view.
+    expect(getComputedStyle(menu).maxHeight).toBe("20rem");
+    expect(getComputedStyle(menu).overflowY).toBe("auto");
+    await waitFor(() => expect(Number.parseFloat(menu.style.top)).toBe(window.innerHeight - 364));
+    expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(8);
+    expect(Number.parseFloat(menu.style.top) + 320).toBeLessThan(window.innerHeight);
+    const items = screen.getAllByRole(multi ? "menuitemcheckbox" : "menuitemradio");
+    expect(items.length).toBe(multi ? 50 : 51);
+    await user.keyboard("{End}");
+    expect(document.activeElement).toBe(items.at(-1));
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledWith(multi ? ["49"] : "49");
+  });
+
   it("portals out of a clipping ancestor and flips above a bottom-edge trigger", async () => {
     const user = userEvent.setup();
     // jsdom has no layout: supply the measured rectangles used by Popover.

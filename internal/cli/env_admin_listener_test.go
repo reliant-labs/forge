@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/adminserve"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -41,7 +42,7 @@ output = forge.render(forge.Bundle {
     control_plane = forge.ControlPlane {}
     admin_actions = forge.AdminActions {enabled = ` + on + `}
     workloads = [fw.Workload {
-        name = "api", image = "ghcr.io/acme/api", build = forge.GoBuild {cmd = "./cmd/demo"}
+        name = "api", image = "ghcr.io/acme/api", build = forge.GoBuild {cmd = "./cmd/demo"}, args = ["server"]
         ports = [fw.Port {name = "http", port = 8080, expose = True}]
         runtime = forge.OnCluster {target = _k3d}
     }]
@@ -55,7 +56,10 @@ output = forge.render(forge.Bundle {
 		}
 	}
 	kclplugin.Register()
-	out, err := kclrender.Run(dir, dir, nil)
+	// The binding forge derives from a project whose `server` process
+	// serves an admin action: api runs it, so it carries the admin port.
+	serves := adminserve.BindingDArg(adminserve.Binding{Binary: "demo", Commands: [][]string{{"server"}}})
+	out, err := kclrender.Run(dir, dir, []string{serves})
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}

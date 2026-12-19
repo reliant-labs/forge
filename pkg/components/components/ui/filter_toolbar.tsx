@@ -242,7 +242,7 @@ export function FilterMenu({ label, value, options, onChange, note, testId }: Fi
       <DropdownMenu
         label={label}
         align="left"
-        menuClassName="max-h-80"
+        menuClassName="max-h-80 overflow-y-auto"
         footer={note && <MenuNote>{note}</MenuNote>}
         groups={[
           {
@@ -331,7 +331,7 @@ export function FilterMultiMenu({
       <DropdownMenu
         label={label}
         align="left"
-        menuClassName="max-h-80"
+        menuClassName="max-h-80 overflow-y-auto"
         emptyMessage="Nothing to filter by"
         footer={note && <MenuNote>{note}</MenuNote>}
         groups={[

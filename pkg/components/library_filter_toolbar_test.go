@@ -7,10 +7,8 @@ import (
 )
 
 // The filter toolbar ships verbatim into every frontend that installs it.
-// These guards pin the contract its header comment promises, one per case
-// of reliant's forge-ui filter_bar tests, which render it; the behaviour
-// itself is exercised by the consuming app's tests (reliant:
-// frontends/web/src/components/forge-ui/__tests__/filter_bar.test.tsx).
+// These guards pin the contract its header comment promises. Interaction
+// coverage lives in testdata/interactions/filter_toolbar.test.tsx.
 // Sources are compared with whitespace collapsed, so prettier's line breaks
 // never fail a guard.
 
@@ -111,11 +109,13 @@ func TestFilterMenuPicksOne(t *testing.T) {
 	t.Parallel()
 	src := filterToolbarSource(t)
 	requireContainsAll(t, "FilterMenu", filterToolbarDecl(t, src, "export function FilterMenu("),
-		`<span className="font-normal opacity-80">{label}:</span> {current.label}`,
+		`<span className="font-normal opacity-80">{label}:</span> {current?.label ?? value}`,
+		"const set = value !== undefined;",
+		"{set && (",
 		") : ( label )}",
-		`role="menuitemradio"`,
-		"aria-checked={checked}",
-		"setOpen(false); onChange(option.value || undefined);",
+		`selection: "single"`,
+		"checked: option.value === value",
+		"onClick: () => onChange(option.value)",
 		"onClick={() => onChange(undefined)}",
 		"aria-label={`Clear ${label.toLowerCase()} filter`}",
 		"<OptionCount count={option.count} />",
@@ -131,18 +131,19 @@ func TestFilterMultiMenuPicksAny(t *testing.T) {
 	t.Parallel()
 	body := filterToolbarDecl(t, filterToolbarSource(t), "export function FilterMultiMenu(")
 	requireContainsAll(t, "FilterMultiMenu", body,
-		`role="menuitemcheckbox"`,
-		"aria-checked={checked}",
-		"onClick={() => toggle(option.value)}",
+		`selection: "multiple"`,
+		"checked: values.includes(option.value)",
+		"keepOpen: true",
+		"onClick: () => toggle(option.value)",
 		"values.includes(value) ? values.filter((v) => v !== value) : [...values, value]",
 		`<span className="font-normal opacity-80">{label}:</span> {first}`,
 		`{values.length > 1 && <span className="tabular-nums">+{values.length - 1}</span>}`,
 		"onClick={() => onChange([])}",
 		"aria-label={`Clear ${label.toLowerCase()} filter`}",
 	)
-	// Toggling must not close the menu: setOpen appears only on the trigger.
-	if n := strings.Count(body, "setOpen("); n != 1 {
-		t.Errorf("FilterMultiMenu calls setOpen %d times; only its trigger may (toggling an option keeps the menu open)", n)
+	// The shared menu owns dismissal and focus; checkbox choices keep it open.
+	if strings.Contains(body, "setOpen(") {
+		t.Error("FilterMultiMenu must delegate dismissal to DropdownMenu")
 	}
 }
 

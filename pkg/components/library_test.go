@@ -113,6 +113,7 @@ func TestLibraryDependencies(t *testing.T) {
 		"sidebar_layout": {"link", "modal_dialog"},
 		"modal":          {"modal_dialog"},
 		"dropdown_menu":  {"link", "popover"},
+		"filter_toolbar": {"dropdown_menu", "link", "popover"},
 		"context_menu":   {"dropdown_menu", "link", "popover"},
 		"combobox":       {"form_field_context", "popover"},
 		"badge":          nil,

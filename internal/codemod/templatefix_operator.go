@@ -14,7 +14,7 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "middleware-get-operator",
-		version: "v1.39.0",
+		version: "v1.40.0",
 		short:   "Add middleware.GetOperator to the owned middleware.go, so an admin action's handler can name the operator running it",
 		long: `Add GetOperator beside GetUser in the middleware package's owned middleware.go.
 

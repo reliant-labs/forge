@@ -367,8 +367,16 @@ func startPostgres(ctx context.Context, projectDir string, spec Spec) error {
 	// pgtest.StartEmbedded fetches a cold cache's binary with retry and
 	// reports a failed download as one, rather than as the library's
 	// "no version found matching X" (pkg/pgtest/fetch.go).
+	var bootOffset int64
+	if info, statErr := logFile.Stat(); statErr == nil {
+		bootOffset = info.Size()
+	}
 	ep, err := pgtest.StartEmbedded(postgresConfig(spec, dataDir, logPath).Logger(logFile))
 	if err != nil {
+		if bindErr := serverBindFailure(logPath, bootOffset); bindErr != "" {
+			return fmt.Errorf("host-infra %s: start postgres on :%d: %w: %s (initdb/pg_ctl output: %s)",
+				spec.Name, spec.Port, ErrPortTaken, bindErr, shortPath(projectDir, logPath))
+		}
 		return fmt.Errorf("host-infra %s: start postgres on :%d: %w (initdb/pg_ctl output: %s)",
 			spec.Name, spec.Port, err, shortPath(projectDir, logPath))
 	}
@@ -391,6 +399,30 @@ func startPostgres(ctx context.Context, projectDir string, spec Spec) error {
 	fmt.Printf("  %s: postgres serving on :%d (host process, data %s)\n",
 		spec.Name, spec.Port, shortPath(projectDir, dataDir))
 	return nil
+}
+
+// ErrPortTaken is a postgres start that failed because something took the
+// port between embedded-postgres's free-port precheck and the postmaster's
+// bind (initdb runs in between, for seconds). The postmaster reports that
+// only in its server log, since the logging collector starts first, so
+// without this the error said just "pg_ctl: could not start server".
+var ErrPortTaken = errors.New("port taken while postgres started")
+
+// serverBindFailure returns the server log's bind failure line written at or
+// after offset (this boot's lines), or "" when the boot failed otherwise.
+func serverBindFailure(logPath string, offset int64) string {
+	b, err := os.ReadFile(logPath) // #nosec G304 -- the instance's own log
+	if err != nil || int64(len(b)) < offset {
+		return ""
+	}
+	for _, line := range strings.Split(string(b[offset:]), "\n") {
+		if strings.Contains(line, "could not bind IPv") && (strings.Contains(line, "Address already in use") || strings.Contains(line, "Only one usage of each socket address")) {
+			if i := strings.Index(line, "could not bind"); i >= 0 {
+				return strings.TrimSpace(line[i:])
+			}
+		}
+	}
+	return ""
 }
 
 // postgresConfig is the embedded-postgres configuration for a dev server

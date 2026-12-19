@@ -62,16 +62,20 @@ func TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel(t *testing.T) {
 		_ = hostinfra.Stop(dir, idpSpec)
 		_ = hostinfra.Stop(dir, pgSpec)
 	})
-	for _, s := range []hostinfra.Spec{pgSpec, idpSpec} {
-		if err := hostinfra.Start(ctx, dir, s); err != nil {
-			// In CI the issuer must start: a skip there would hide a
-			// startup regression. Elsewhere, name what is missing.
-			if os.Getenv("CI") != "" {
-				t.Fatalf("host %s did not start: %v", s.Engine, err)
-			}
-			t.Skipf("skipped: host %s could not start on this machine (missing resource: %v); runs in CI", s.Engine, err)
+	started := func(engine string, err error) {
+		t.Helper()
+		if err == nil {
+			return
 		}
+		// In CI the issuer must start: a skip there would hide a
+		// startup regression. Elsewhere, name what is missing.
+		if os.Getenv("CI") != "" {
+			t.Fatalf("host %s did not start: %v", engine, err)
+		}
+		t.Skipf("skipped: host %s could not start on this machine (missing resource: %v); runs in CI", engine, err)
 	}
+	started(pgSpec.Engine, startHostPostgres(ctx, t, dir, &pgSpec, &idpSpec))
+	started(idpSpec.Engine, hostinfra.Start(ctx, dir, idpSpec))
 	base := "http://localhost:" + strconv.Itoa(idpSpec.Port)
 	store := filepath.Join(dir, "secrets", "dev.yaml")
 	in := Input{

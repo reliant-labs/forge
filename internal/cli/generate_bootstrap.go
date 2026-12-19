@@ -76,6 +76,13 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 		if err := generateLoginBrokerIf(in.SignIn, in.ModulePath, in.ProjectDir); err != nil {
 			return nil, err
 		}
+		// The admin listener is born with the project's first admin action,
+		// before the graph is read, so the default root runs it this run.
+		if wrote, err := codegen.GenerateGraphAdminListener(in.ModulePath, in.ProjectDir, in.Services, in.ConnectMajor); err != nil {
+			return nil, err
+		} else if wrote {
+			fmt.Printf("  ✅ Scaffolded internal/app/%s (the internal admin listener: `%s skill load api-admin`)\n", codegen.AdminListenerFile, Name())
+		}
 		var roots []codegen.GraphRoot
 		if err := composeGraphTyped(in.ProjectDir, codegen.GraphGenInput{
 			GenContext:      in.GenContext,

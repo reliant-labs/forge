@@ -382,6 +382,9 @@ path from an empty directory to authored protos, in one call.`,
 	rootCmd.AddCommand(newTestCmd()) // `test` records the project's own lanes (test_cmd.go)
 	// `vuln` scans release SBOMs and judges them by the env's vuln_gate (vuln.go).
 	rootCmd.AddCommand(newVulnCmd())
+	// `events` reads the org's platform event log, the releases, verdicts,
+	// alerts, issues and test runs Reliant automations trigger on (events.go).
+	rootCmd.AddCommand(newEventsCmd())
 	// `security` scans any source tree, forge project or not: SBOM,
 	// vulnerabilities, secrets, licenses, Actions pins (security_scan.go).
 	rootCmd.AddCommand(newSecurityCmd())

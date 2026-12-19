@@ -28,6 +28,9 @@ it should deploy in `forge.yaml` `deploy.environments`.
 
 - **Hosted** (`forge.OnHosted`): nothing else is needed. Each instance becomes
   its own control-plane environment, with its own URL, database and secrets.
+  Its database starts empty; to start it with a masked copy of another env's
+  data, declare `branchFrom` on the template's database and `branching` on
+  the source's (`db/branching`).
   Secrets are per env: give the template's secrets to each instance with
   `forge secret set --env <instance>`, or keep previews on config that needs no
   secrets.
@@ -180,6 +183,9 @@ The instance directory (`deploy/kcl/preview-pr-<N>/`) writes its own `.gitignore
 - A preview's default access gate is recorded but not enforced until the
   control plane advertises `enforces-protection` (`deploy/protection`).
 - An instance's secrets are not copied from the template.
+- A preview's database is a copy of another env's data only on a control
+  plane that advertises `branches-databases` (masked: `masks-database-branches`);
+  until then forge refuses a `branchFrom` there (`db/branching`).
 - A hosted instance is deleted on expiry only by a control plane that
   advertises `shape-preview`. On an older one, schedule `forge env gc` from a
   checkout that recreates the instance, or delete it on PR close.

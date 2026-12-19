@@ -26,6 +26,11 @@ package serverkit
 // (the default) on a listener whose chain authenticates daemons is a boot
 // error. So a daemon credential can never reach a user RPC, even through a
 // hand-written route set.
+//
+// ADMIN ACTIONS. Every listener NewListener builds answers 404 for the
+// operator-only admin actions of the services it mounts and refuses operator
+// tokens (admin_public.go): those are served by the internal admin listener
+// alone (admin_listener.go).
 
 import (
 	"context"
@@ -295,9 +300,13 @@ func newListener(deps ListenerDeps) (*Listener, error) {
 	}
 
 	var handler http.Handler
+	var adminOnly map[string]bool
 	if hr, ok := deps.Routes.(*handlerRoutes); ok {
-		// serverkit.Run's Server: already mounted, served as it is.
-		handler, l.services = hr.handler, hr.services
+		// serverkit.Run's Server: already mounted, served as it is, but for
+		// the operator-only admin actions (admin_public.go).
+		l.services = hr.services
+		adminOnly = adminOnlyProcedures(l.services)
+		handler = withholdAdminOnly(hr.handler, adminOnly)
 	} else {
 		mux := http.NewServeMux()
 		var opts []connect.HandlerOption
@@ -319,9 +328,14 @@ func newListener(deps ListenerDeps) (*Listener, error) {
 		} else {
 			health = mountHealth(mux, ready, opts...)
 		}
-		handler = mux
+		// Every way in — Connect, REST and MCP's in-process relay — reaches
+		// the routes through served, which answers 404 for the mounted
+		// services' operator-only admin actions (admin_public.go).
+		adminOnly = adminOnlyProcedures(l.services)
+		served := withholdAdminOnly(mux, adminOnly)
+		handler = served
 		if deps.REST {
-			if rest := RESTHandler(mux, l.services, logger); rest != nil {
+			if rest := restHandlerVia(mux, served, l.services, logger); rest != nil {
 				handler = rest
 				if health {
 					handler = withHealthRoute(mux, rest)
@@ -330,13 +344,13 @@ func newListener(deps ListenerDeps) (*Listener, error) {
 		}
 		var mcpTools []mcpkit.Tool
 		if deps.MCP != nil && !cfg.MCPDisabled {
-			mcpTools = toolsOfServices(deps.MCP.Tools, l.services)
+			mcpTools = withoutProcedures(toolsOfServices(deps.MCP.Tools, l.services), adminOnly)
 		}
 		if len(mcpTools) > 0 {
 			// Keep credential validation private to MCP: project routes (including
 			// method-specific patterns) must never override the chain's check.
 			relayMux := http.NewServeMux()
-			relayMux.Handle("/", mux)
+			relayMux.Handle("/", served)
 			var authCheck bool
 			if deps.Chain == nil && deps.ChainV2 != nil {
 				authCheck = mountAuthCheckV2(relayMux, deps.ChainV2.ServerInterceptors(), deps.ChainV2.HTTPOptions()...)
@@ -373,6 +387,9 @@ func newListener(deps ListenerDeps) (*Listener, error) {
 			return nil, err
 		}
 	}
+	// No listener NewListener builds serves operators: an operator token is
+	// refused here, whatever the chain's own authenticator would make of it.
+	handler = refuseOperatorTokens(handler)
 	if deps.Edge != nil {
 		handler = deps.Edge(handler)
 	}

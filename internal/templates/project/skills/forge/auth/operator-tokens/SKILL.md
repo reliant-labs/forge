@@ -1,6 +1,6 @@
 ---
 name: operator-tokens
-description: Operator tokens for admin actions (forge/pkg/adminaction) — the single-use ES256 token the control plane mints to run ONE admin rpc with ONE request body against ONE env, what it binds (procedure, sha256 of the raw body, env audience, pod, release, dry run, jti, at most 60s), the Verifier against a delivered JWKS snapshot that never fails boot, NewGuard and NewInterceptor for the admin chain, middleware.GetOperator vs GetUser, impersonation needing both opt-ins, IsDryRun and response redaction. Library only today: what is wired and what is not.
+description: Operator tokens for admin actions (forge/pkg/adminaction) — the single-use ES256 token the control plane mints to run ONE admin rpc with ONE request body against ONE env, what it binds (procedure, sha256 of the raw body, env audience, pod, release, dry run, jti, at most 60s), the Verifier against a delivered JWKS snapshot that never fails boot, NewGuard and NewInterceptor for the admin chain, middleware.GetOperator vs GetUser, impersonation needing both opt-ins, IsDryRun and response redaction, and how the generated admin listener and the public listener use them. No control plane mints tokens yet.
 ---
 
 # Operator tokens (admin actions)
@@ -9,7 +9,18 @@ An **operator** is someone operating a deployment — a person in the Forge cons
 
 ## What is wired today
 
-`forge/pkg/adminaction` is a **library**: the token, minting, verification, the guard and interceptor below, and `middleware.GetOperator`. Declaring an rpc as an admin action, the generated admin table, the app's internal admin listener, the per-env KCL switch and the control plane that mints tokens arrive in later releases. Until they do, **no app accepts operator tokens**: nothing builds an admin listener, so this skill describes the mechanism, not a feature you can turn on.
+`forge/pkg/adminaction` is the token, minting, verification, the guard and
+interceptors below, and `middleware.GetOperator`. An app that declares an
+admin action (`forge skill load api-admin`) runs them on its **internal admin
+listener** (`serverkit.NewAdminListener`, scaffolded as
+`internal/app/admin_listener.go`), bound only in an env that enables admin
+actions (`forge skill load deploy/admin-actions`). Every other listener
+**refuses an operator token outright** (`operator_token_on_public_listener`),
+whatever its own validator would make of it.
+
+Not shipped: the control plane that mints tokens and delivers each env's
+keys. Until it is, no operator token exists to present, and the admin
+listener answers `Unavailable` (`admin_keys_stale`).
 
 ## The token
 
@@ -44,8 +55,9 @@ ic, err := adminaction.NewInterceptor(adminaction.InterceptorConfig{Actions: act
 
 - **Keys never fail boot.** The verifier reads only the delivered snapshot (`auth.SnapshotKeys`): absent keys, or keys older than 7 days, make every call fail `Unavailable` (`admin_keys_stale`) while the app, and its public listener, run normally. A control plane that stops re-delivering disables admin access on its own.
 - **`NewGuard`** runs before Connect decodes: a path not in the admin table is 404; anything but an uncompressed `application/json` POST within the size limit is `InvalidArgument`; then the bearer token is verified against the path and the body's hash, and the operator is put on the context.
-- **`NewInterceptor`** is the admin chain's auth slot: it refuses a call that did not come through the guard or that also carries a user credential, re-checks the procedure against the table, enforces each procedure's `adminaction.Policy` (impersonation, dry run, roles) and clears `debug_redact` fields (plus any `Redact` marks, such as the fields the admin manifest marks `x-forge-redact`) from responses, on a copy.
-- `actions` is an `adminaction.Table`: `adminaction.Procedures` (procedure → `Policy`) or `adminaction.ProcedureSet` (the generated admin-procedure set, a `map[string]struct{}`, every entry with the strictest policy).
+- **`NewInterceptor`** (connect-go v2; `NewInterceptorV1` for v1) is the admin chain's auth slot: it refuses a call that did not come through the guard or that also carries a user credential, re-checks the procedure against the table, enforces each procedure's `adminaction.Policy` (impersonation, dry run, roles) and clears `debug_redact` fields (plus any `Redact` marks, such as the fields the admin manifest marks `x-forge-redact`) from responses, on a copy.
+- `actions` is an `adminaction.Table`: `adminaction.Procedures` (procedure → `Policy`) or `adminaction.ProcedureSet` (the generated admin-procedure set, a `map[string]struct{}`, every entry with the strictest policy). `adminaction.ServiceProcedures` reads one from a service's descriptor, with each rpc's `impersonate` and `dry_run`; the admin listener builds its table that way.
+- You rarely wire these by hand: `serverkit.NewAdminListener` builds the verifier from `serverkit.AdminConfigFromEnv()` (`FORGE_ADMIN_ADDR`, `FORGE_ADMIN_JWKS[_FILE]`, `FORGE_ADMIN_ISSUER[_FILE]`, `FORGE_ADMIN_AUDIENCE[_FILE]`, `FORGE_ADMIN_IMPERSONATION`, `FORGE_ADMIN_ACTIONS_DISABLED`, `FORGE_RELEASE`, `HOSTNAME`), which forge's render sets.
 
 Every refusal carries a stable reason in `x-forge-error-reason` (`jti_reused`, `inst_mismatch`, `proc_mismatch`, `req_hash_mismatch`, `release_skew`, `impersonation_not_allowed`, …; the `Refusal*` constants), and the handler never runs.
 

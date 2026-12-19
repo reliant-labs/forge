@@ -124,13 +124,17 @@ describe("the ./interceptors entry point", () => {
     // rpc-span.ts is the per-RPC client span stage, and rpc-forensics.ts the
     // request classifier it calls on failure, which reflects over the
     // request with @bufbuild/protobuf (already a peer of this entry point).
+    // release.ts is the release handshake stage, and runtime-config.ts the
+    // globalThis.__FORGE_CONFIG__ reader it defaults its settings from.
     expect(files.sort()).toEqual([
       "src/errors.ts",
       "src/interaction-context.ts",
       "src/interceptors.ts",
+      "src/release.ts",
       "src/rpc-failure-log.ts",
       "src/rpc-forensics.ts",
       "src/rpc-span.ts",
+      "src/runtime-config.ts",
       "src/telemetry-gate.ts",
       "src/trace.ts",
     ]);

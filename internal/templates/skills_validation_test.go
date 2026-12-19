@@ -487,6 +487,9 @@ var knownCodegenInternalAppFiles = map[string]bool{
 	// auth.go. The skills must be able to name it — it is where the whole
 	// server-side OIDC flow lives.
 	"login_broker.go": true,
+	// The internal admin listener: codegen.GenerateGraphAdminListener renders
+	// app-admin-listener.go.tmpl once the project declares an admin action.
+	"admin_listener.go": true,
 	// The composition graph's forge-owned halves (codegen.GenerateGraph): the
 	// memoized accessors, Build<Root>/Run<Root>, and the per-audience
 	// routes. A graph-mode project has these instead of

@@ -1355,6 +1355,20 @@ schema ManagedDatabase(Database):
     (`Bundle.cluster_target`, else the first cluster-bound workload's), in
     `namespace` when set.
 
+    BRANCHES on `spec`: `branchFrom` bootstraps the database as a copy of
+    another env's database (full, masked or schema; once, like `restore`,
+    and never beside it), and `branching` is what this database offers other
+    envs. The source's offer is the authority, never the target's request:
+
+        # deploy/kcl/prod/main.k (the source offers a masked copy to previews)
+        spec = {branching = {allow = [{previewsOf = ["preview"]}], masking = {}}}
+        # deploy/kcl/preview/main.k (each preview instance branches it)
+        spec = {branchFrom = {environment = "prod"}}
+
+    Both are applied only by a control plane that advertises them
+    (`branches-databases`, `masks-database-branches`), and a cluster you run
+    refuses both for now. Load the `db/branching` skill.
+
     OPTIONAL FEATURES on `spec`, each absent unless declared (so a database
     that declares none renders exactly as before), with defaults only inside
     a declared block:
@@ -5846,14 +5860,16 @@ schema FrontendSkew:
     changed enum. The handshake below detects it; the tab recovers by
     reloading onto the release the backend runs.
 
-    THE HANDSHAKE. With `handshake` on, the frontend's transport sends its
-    build id (the bundle's service.version) as `x-forge-release` on every
+    THE HANDSHAKE. With `handshake` on, the frontend's transport sends the
+    release its runtime config was rendered for (FORGE_RELEASE, the
+    release the deploy ships) as `x-forge-release` on every same-origin
     Connect call, and the backend answers with its own. A mismatch is
     recorded on the rpc's span and handled by `reload`:
 
-      * "prompt"     — the runtime emits `forge:update-available` and the
-                       scaffolded toast offers "Update available — Reload".
-                       The default: nothing the user typed is lost.
+      * "prompt"     — the runtime emits `forge:update-available` and
+                       RuntimeShell shows an "update available" toast with
+                       a Reload action. The default: nothing the user typed
+                       is lost.
       * "navigation" — reload silently on the next client-side route
                        change. Never mid-form, but unsaved state on the page
                        being left is lost.
@@ -5867,8 +5883,10 @@ schema FrontendSkew:
     code-split chunk the deploy removed and retention no longer serves)
     reloads the page once per release, guarded against reload loops.
 
-    Omitted entirely, a frontend renders exactly as before this schema
-    existed and the runtime applies these defaults. Only for a web frontend
+    The policy reaches the browser through the runtime config
+    (SKEW_HANDSHAKE, SKEW_RELOAD, SKEW_CHUNK_RELOAD; only what differs from
+    the defaults), which @reliantlabs/forge-web-runtime reads itself. Omitted
+    entirely, nothing is rendered and the runtime applies these defaults. Only for a web frontend
     (nextjs, vite): a `rn` app has no page to reload.
 
     Asset retention, the other half of skew protection, is the RUNTIME's:
@@ -12332,6 +12350,12 @@ schema Bundle:
         # "full" env keeps every property, so its dashboards may read any.
         not _analytics_unkeepable(observability, frontends), \
             "Observability.analytics.mode = \"aggregate\" keeps every count's group_by and every funnel step's where key, and the platform cannot keep ${', '.join(_analytics_unkeepable(observability, frontends))}: a kept product property starts with a letter or digit and has no `product.` prefix. Rename the prop where track() sends it and where the dashboards read it, or leave this env's mode at \"identified\""
+        # A preview instance runs a pull request's code, so it never holds an
+        # unmasked copy of another env's data: branch it masked or schema.
+        # The source refuses the grant too (DatabaseBranchGrant), and the
+        # platform checks the source's recorded offer; this names the target.
+        not preview or all d in databases { not (d.spec.branchFrom and d.spec.branchFrom.form == "full") }, \
+            "ManagedDatabase ${[d.name for d in databases if d.spec.branchFrom and d.spec.branchFrom.form == 'full']} branches full (unmasked) data into a preview instance, which runs a pull request's code: use form = \"masked\" (or \"schema\")"
         # A PERSISTENT env (no lifecycle, not a preview) is production as far
         # as forge knows, and an instrumented build there is a decision, not
         # a default.
@@ -12610,18 +12634,18 @@ schema Bundle:
         # CONNECTED CLUSTER TO DELIVER IT TO. Both are declared facts, so both
         # are refused here, while the author is looking at the KCL, rather than
         # as a deploy that is accepted and never delivers.
-        len(_cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0 or control_plane, \
-            "Bundle.control_plane_secrets ${[s.name for s in _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))]} need control_plane = forge.ControlPlane {} on the same Bundle: the control plane is what mints, delivers and renews them"
-        len(_cps_unbound(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)) == 0, \
-            _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)
+        len(_cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0 or control_plane, \
+            "Bundle.control_plane_secrets ${[s.name for s in _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))]} need control_plane = forge.ControlPlane {} on the same Bundle: the control plane is what mints, delivers and renews them"
+        len(_cps_unbound(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)) == 0, \
+            _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)
         not (observability and observability.enabled and observability.destination and observability.destination.token_from_control_plane) or len(_cluster_targets(_agent_workloads)) > 0, \
             "Bundle.observability.destination.token_from_control_plane = True needs a cluster workload: the credential is delivered to the node agent, which forge renders only on a cluster the env deploys to"
-        len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
-        len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} — a cluster and namespace has at most one telemetry_token (a workload reads exactly one OTLP credential)"
-        len(_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), required_secrets, rendered_secrets, cluster_target)) == 0, \
-            "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
+        len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
+        len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} — a cluster and namespace has at most one telemetry_token (a workload reads exactly one OTLP credential)"
+        len(_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), required_secrets, rendered_secrets, cluster_target)) == 0, \
+            "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
         # SECRETS (forge.OpenBao, forge.ExternalSecretsOperator, StoreSource).
         # The structural rules live on the schemas; these need the Bundle.
         len(_duplicates([m.name for m in models])) == 0, \
@@ -12671,7 +12695,7 @@ schema Bundle:
         # checked live by the deploy preflight) or a rendered_secrets entry.
         # A local env without cluster workloads uses the secret store instead,
         # which `forge env up` checks before it starts anything.
-        _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+        _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))), \
             _headers_secret_msg(observability)
         # EXPORTS. Each export's credential is read by the node agent through a
         # secretKeyRef, so it must be supplied exactly as the destination's is.
@@ -12683,7 +12707,7 @@ schema Bundle:
         # by a control plane that does not forward exports
         # (forwards-telemetry-exports), never here: the render cannot know
         # which control plane it deploys to.
-        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))), \
             _exports_supplied_msg(observability)
         not (observability and observability.enabled and observability.exports) or observability.destination or _exports_all_hosted(_agent_workloads, infra, frontends, databases, key_value_stores, observability, manifests, ml_stacks), \
             "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports. (An env with exclusively hosted sources and no node agents or cluster/local telemetry needs none: the platform's gateway forwards its telemetry.)"

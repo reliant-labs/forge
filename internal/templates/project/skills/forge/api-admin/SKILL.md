@@ -1,6 +1,6 @@
 ---
 name: api-admin
-description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go); the four warn-first lint rules. Declared only today: the operator listener, the control plane and the console that run actions are not shipped yet.
+description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the four warn-first lint rules. Nothing can run an action yet: no control plane mints operator tokens or delivers their keys.
 ---
 
 # Admin actions from your rpcs
@@ -13,28 +13,50 @@ is its own decision.
 
 ## What works today, and what does not yet
 
-**Declared only.** This release ships the declaration and what forge derives
-from it. It does **not** ship anything that runs an action:
+The app half is shipped; the control plane that runs actions is not:
 
 | Piece | State |
 |---|---|
 | `(forge.v1.method).admin`, `(forge.v1.admin_field)` | shipped: parsed, validated, linted |
 | `gen/forge_admin_actions/<service>.json` (the manifest) | shipped: written by `forge generate` |
-| `AdminProcedures` / `AdminOnlyProcedures` in `procedures_gen.go` | shipped: generated, **read by nothing yet** |
-| the app's internal admin listener (port `forge-admin`, operator tokens) | not shipped |
-| the per-env `forge.AdminActions` KCL switch, roles and approvals | not shipped |
-| the control plane that authorizes, audits and calls actions | not shipped |
+| `AdminProcedures` / `AdminOnlyProcedures` in `procedures_gen.go` | shipped |
+| **admin-only rpcs answer 404 on the public listener** | shipped: enforced at runtime, in every env |
+| the app's internal admin listener (`internal/app/admin_listener.go`, port `forge-admin`) | shipped: serves actions to verified operator tokens only |
+| the per-env `forge.AdminActions` switch and its render (port, env, keys Secret, NetworkPolicy) | shipped: `forge skill load deploy/admin-actions` |
+| the control plane that authorizes, audits, mints tokens and delivers keys | **not shipped**: `forge env deploy` refuses an env enabling actions until it advertises them |
 | the Forge console's Actions area, a CLI command to run actions, workflow steps | not shipped |
 
-So today, declaring `admin` changes nothing at runtime. In particular an
-admin-only rpc (no `user_callable`) **is still served on the public listener**,
-to any caller the rpc's own authentication admits, exactly as before. Do not
-rely on `admin` to keep an rpc away from end users until the admin listener
-ships; keep the access checks in the handler (`middleware.GetUser`) that you
-would write anyway.
+So today no operator can run an action, but **declaring `admin` already
+changes who can call the rpc**: an admin-only rpc (no `user_callable`) is no
+longer served to end users. Every listener but the admin one answers 404 for
+it — Connect, gRPC, a REST URL and an MCP tool alike — and lists no MCP tool for
+it. Mark `user_callable: true` on an action your app's own users also call.
 
-Declaring actions now is still worth it: the manifest and lint are stable,
-and the actions light up when the rest ships, with no proto change.
+## The admin listener
+
+`forge generate` scaffolds `internal/app/admin_listener.go` (yours) the first
+time an rpc declares `admin`; the default root runs its `AdminListener` beside
+the API listener (a `//forge:root` of your own needs an `AdminListener`
+field). It is `serverkit.NewAdminListener` over the API listener's route set:
+
+- it binds only when the env enables admin actions (the render sets
+  `FORGE_ADMIN_ADDR`), and `FORGE_ADMIN_ACTIONS_DISABLED=true` turns it off in
+  a running env; with neither, nothing binds;
+- it serves the routes' admin actions and nothing else (any other path is 404),
+  each call guarded by a single-use operator token bound to the procedure, the
+  exact body and the pod (`forge skill load auth/operator-tokens`);
+- its chain is the user chain's with the auth slot replaced by the operator's
+  (`serverkit.AudienceOperator`); `debug_redact` and `admin_field.redact`
+  response fields are cleared;
+- keys that are absent or more than 7 days old never fail boot: the listener
+  answers `Unavailable` (`admin_keys_stale`) until the control plane delivers
+  fresh ones, and the public listener is unaffected.
+
+In the handler, `middleware.GetOperator(ctx)` names the operator,
+`middleware.GetUser` returns no user (unless the action impersonates one), and
+`adminaction.IsDryRun(ctx)` says whether to change nothing. A project
+scaffolded before `GetOperator` existed gets it from `forge fix
+middleware-get-operator` (`forge project upgrade` runs it).
 
 ## Declare an action
 
@@ -90,7 +112,7 @@ app re-checks them on the wire, as for any caller).
 | `idempotent` | each run carries an `Idempotency-Key` header the handler may deduplicate on | false |
 | `impersonate` | may run as one of the app's users (the operator stays the actor); the env must allow it too | false |
 | `dangerous` | red in the console, typed confirmation forced, never bulk, never an agent tool | false |
-| `user_callable` | also served to the app's own users; otherwise admin-only once the admin listener ships | false |
+| `user_callable` | also served to the app's own users; otherwise the public listener answers 404 | false |
 | `dry_run` | the handler honours a dry run, so a bulk run can be dry-run first | false |
 | `bulk_max_rows` | most rows one bulk run covers; 0 is not bulk-runnable; at most 1000 | 0 |
 
@@ -124,7 +146,8 @@ app re-checks them on the wire, as for any caller).
   no such directory.
 - **`procedures_gen.go`** in the middleware package gains `AdminProcedures`
   (every action's procedure) and `AdminOnlyProcedures` (those not
-  `user_callable`). Nothing reads them yet.
+  `user_callable`): the sets the listeners derive from the same descriptors.
+- **`internal/app/admin_listener.go`**, once (above).
 
 `forge generate` refuses `admin` on a streaming rpc (an action is one request
 and one response) and a `bulk_max_rows` outside 0..1000.
@@ -147,9 +170,9 @@ v1.40.0:
   API: prefer task-shaped rpcs (`RefundOrder`, `ResetMFA`) over exposing CRUD.
 - Mark anything irreversible `dangerous`, and give every mutation a
   required reason (the default): the reason is the audit trail.
-- Keep the handler's own checks. When the admin listener ships, the handler
-  will tell an operator call from a user call; until then it sees every call
-  as a user call.
+- Keep the handler's own checks for a `user_callable` action: it runs for
+  end users (`GetUser`) and for operators (`GetOperator`), and must tell them
+  apart.
 
 Related: `forge skill load api-mcp` (the same rpcs as MCP tools for agents),
 `forge skill load activity` (what a run records), `forge skill load auth`.

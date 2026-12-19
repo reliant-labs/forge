@@ -78,6 +78,11 @@ type fakeDeployService struct {
 	// carries a vulnGateOverrideReason, as a control plane whose env's
 	// vuln_gate blocks the release does (control-plane C6).
 	vulnGateBlocks bool
+	// errorBudgetSpent refuses every promote slo_budget_exhausted unless it
+	// carries an errorBudgetOverrideReason or an sloFixReason, as a control
+	// plane that judges prod's delivery_policy.error_budget (enforce,
+	// freeze = "features") does while an SLO's budget is spent.
+	errorBudgetSpent bool
 	// sbomMissing refuses every promote sbom_missing unless it carries a
 	// vulnGateOverrideReason, with control-plane's own detail, as a control
 	// plane that holds no SBOM for the release does under provenance_sbom
@@ -469,6 +474,11 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.vulnGateBlocks && strings.TrimSpace(str("vulnGateOverrideReason")) == "" {
 			f.refusePromote(w, reasonVulnGateBlocked, "prod's delivery_policy.vuln_gate is enforce, and release "+version+" has a finding it blocks: CVE-2026-1111", body, list, "")
+			return
+		}
+		if f.errorBudgetSpent && strings.TrimSpace(str("errorBudgetOverrideReason")) == "" && strings.TrimSpace(str("sloFixReason")) == "" {
+			f.refusePromote(w, reasonSloBudgetExhausted, "prod's delivery_policy.error_budget is enforce, and api/checkout-availability has -12% of its error budget left: "+
+				"roll back, declare a fix (--slo-fix \"<why>\") or override (--override-error-budget \"<why>\")", body, list, "")
 			return
 		}
 		if f.sbomMissing && strings.TrimSpace(str("vulnGateOverrideReason")) == "" {

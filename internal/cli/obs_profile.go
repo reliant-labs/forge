@@ -59,7 +59,7 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd())
 	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd(), newObsVitalsCmd(), newObsExperimentsCmd())
 	cmd.AddCommand(newObsDoraCmd())
-	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd())
+	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd(), newObsSloCmd())
 	cmd.AddCommand(newObsStatusCmd(), newObsDigestCmd(), newObsWorkloadsCmd(), newObsTelemetryCmd(), newObsDoctorCmd())
 	cmd.AddCommand(newObsUptimeCmd())
 	cmd.AddCommand(newObsMetricsGroupCmd())

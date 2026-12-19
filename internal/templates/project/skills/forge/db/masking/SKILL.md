@@ -133,7 +133,10 @@ physically if you need to.
 - **Works today:** the markers, their checks in `forge generate` and `forge lint`,
   and `forge/pkg/dbmask` called from your own code or job (an anonymized snapshot
   for `forge db analyze --target dsn` is the obvious first use).
-- **Not yet:** a preview or another env *branching* a masked copy of a source
-  env's database is declared in KCL by a later release, and needs the Reliant
-  control plane to advertise it before a deploy applies it. Until then nothing
-  builds a masked copy for you.
+- **Declared, not yet applied:** a preview or another env *branching* a masked
+  copy of a source env's database is declared on the ManagedDatabase
+  (`spec.branchFrom` on the target, `spec.branching.masking` on the source:
+  the KCL form of the policy above, which `dbmask.PolicyFromSpec` converts).
+  A deploy applies it only on a Reliant control plane that advertises
+  `masks-database-branches`; until then forge refuses it, and nothing builds
+  a masked copy for you. Load `db/branching`.

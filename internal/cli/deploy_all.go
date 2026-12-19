@@ -158,6 +158,8 @@ func runDeployEverything(ctx context.Context, envName string, f deployCmdFlags) 
 		OverrideVulnGate:      p.overrideVulnGate,
 		OverrideFreeze:        p.overrideFreeze,
 		OverrideHealthGate:    p.overrideHealthGate,
+		OverrideErrorBudget:   p.overrideErrorBudget,
+		SloFix:                p.sloFix,
 		Gates:                 p.gates,
 		Run:                   p.run,
 		Claim:                 f.claim,

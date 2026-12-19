@@ -97,6 +97,17 @@ type appendGuard struct {
 	FreezeOverrideReason string
 	// FreezeCheck rejudges time-sensitive admission under the machine ledger lock.
 	FreezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
+	// ErrorBudgetOverrideReason is `forge env deploy --override-error-budget
+	// "<why>"` and SloFixReason `--slo-fix "<why>"`, trimmed. The env's
+	// delivery_policy.error_budget is judged only by a control plane (one
+	// that advertises release.CapabilityEnforcesErrorBudget), in the
+	// promotion's transaction, so the hosted backend sends both
+	// (PromoteReleaseRequest.error_budget_override_reason and
+	// .slo_fix_reason) and the server records them on the promotion's
+	// release.ErrorBudgetGateName verdict. A backend without a server
+	// judges no error budget and ignores them (noteErrorBudgetFlags).
+	ErrorBudgetOverrideReason string
+	SloFixReason              string
 }
 
 // expects reports whether the guard asserts anything about the current

@@ -35,7 +35,8 @@ var ownerGuardExempt = map[string]string{
 // TestTestContainersCarryOwnerLabels keeps every container a forge test
 // starts reapable once its test binary is killed: a detached `docker run`
 // carries Labels, a compose stack ComposeLabels, a k3d cluster
-// K3dRuntimeLabels. Without them a killed run's ClickHouse, OpenBao and k3d
+// K3dRuntimeLabels, and the test reaps its own suite's left-behind clusters
+// first (ReapStaleK3d), so a killed run's cluster goes on the next run. Without them a killed run's ClickHouse, OpenBao and k3d
 // containers ran for days on a shared CI host (2026-12-17), because nothing
 // could prove their owner gone (owner.go).
 //
@@ -88,7 +89,8 @@ func TestTestContainersCarryOwnerLabels(t *testing.T) {
 			"Label them (internal/testdocker):\n"+
 			"  docker run -d:        append(args, testdocker.Labels(\"<suite>\")...)\n"+
 			"  docker compose up:    -f testdocker.ComposeLabels(t, \"<suite>\", <services>...) after the project's own -f\n"+
-			"  k3d cluster create:   append(args, testdocker.K3dRuntimeLabels(\"<suite>\")...)\n"+
+			"  k3d cluster create:   append(args, testdocker.K3dRuntimeLabels(\"<suite>\")...), after\n"+
+			"                        testdocker.ReapStaleK3d(t, \"<suite>\", \"<cluster name prefix>\")\n"+
 			"A test that only names such a command (a stubbed runner) goes in ownerGuardExempt with why.",
 			strings.Join(found, "\n  "))
 	}
@@ -116,6 +118,9 @@ func unlabelledContainers(file, src string) []string {
 	if k3dCreate.MatchString(src) && !strings.Contains(src, "K3dRuntimeLabels(") {
 		out = append(out, file+": k3d cluster create without testdocker.K3dRuntimeLabels")
 	}
+	if k3dCreate.MatchString(src) && !strings.Contains(src, "ReapStaleK3d(") {
+		out = append(out, file+": k3d cluster create without testdocker.ReapStaleK3d")
+	}
 	return out
 }
 
@@ -131,8 +136,9 @@ func TestUnlabelledContainers(t *testing.T) {
 		{"foreground run", `exec.Command("docker", "run", "--rm", img)`, 0},
 		{"compose up", `exec.Command("docker", append([]string{"compose", "-p", p}, a...)...); compose("up", "-d")`, 1},
 		{"labelled compose", `exec.Command("docker", "compose", "up"); testdocker.ComposeLabels(t, "x", "svc")`, 0},
-		{"k3d create", `k3dkmsg.AddArgs([]string{"cluster", "create", name})`, 1},
-		{"labelled k3d", `append([]string{"cluster", "create", name}, testdocker.K3dRuntimeLabels("x")...)`, 0},
+		{"k3d create", `k3dkmsg.AddArgs([]string{"cluster", "create", name})`, 2},
+		{"labelled k3d", `append([]string{"cluster", "create", name}, testdocker.K3dRuntimeLabels("x")...)`, 1},
+		{"labelled and reaped k3d", `testdocker.ReapStaleK3d(t, "x", "fx"); append([]string{"cluster", "create", name}, testdocker.K3dRuntimeLabels("x")...)`, 0},
 	} {
 		if got := unlabelledContainers("f_test.go", c.src); len(got) != c.want {
 			t.Errorf("%s: unlabelledContainers = %q; want %d finding(s)", c.name, got, c.want)

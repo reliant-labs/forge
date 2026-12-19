@@ -219,6 +219,8 @@ static_site_json = lambda v: StaticSite -> {str:} {
 schema ManagedDatabase:
     """ManagedDatabaseSpec is a dedicated Postgres, rendered as a CloudNativePG Cluster in the workload's own namespace."""
     backup?: DatabaseBackup
+    branchFrom?: DatabaseBranchFrom
+    branching?: DatabaseBranching
     dashboards?: DatabaseDashboards
     deletionPolicy: str = "retain"
     engine: str = "postgres"
@@ -237,6 +239,7 @@ schema ManagedDatabase:
         instances <= 3, "ManagedDatabase.instances must be at most 3"
         storageGiB >= 1, "ManagedDatabase.storageGiB must be at least 1"
         storageGiB <= 500, "ManagedDatabase.storageGiB must be at most 500"
+        (1 if restore != Undefined and restore != None else 0) + (1 if branchFrom != Undefined and branchFrom != None else 0) <= 1, "ManagedDatabase: at most one of the fields in [restore branchFrom] may be set"
         storageAutogrow in [Undefined, None] or _autogrowMaxGiB >= storageGiB, "ManagedDatabase.storageAutogrow.maxGiB ${_autogrowMaxGiB} is below storageGiB ${storageGiB}: storageGiB is the floor autogrow grows from"
         synchronous in [Undefined, None] or instances >= 2, "ManagedDatabase.synchronous needs instances >= 2 (it has ${instances}): a commit waits for a standby, and a single instance has none"
         synchronous in [Undefined, None] or synchronous.dataDurability != "required" or instances >= 3, "ManagedDatabase.synchronous.dataDurability required needs instances >= 3 (it has ${instances}): with one standby, losing it blocks every write; use preferred, or raise instances"
@@ -244,6 +247,8 @@ schema ManagedDatabase:
 managed_database_json = lambda v: ManagedDatabase -> {str:} {
     _d = {
         "backup": database_backup_json(v.backup) if v.backup else Undefined
+        "branchFrom": database_branch_from_json(v.branchFrom) if v.branchFrom else Undefined
+        "branching": database_branching_json(v.branching) if v.branching else Undefined
         "dashboards": database_dashboards_json(v.dashboards) if v.dashboards else Undefined
         "deletionPolicy": v.deletionPolicy
         "engine": v.engine
@@ -433,6 +438,79 @@ database_backup_json = lambda v: DatabaseBackup -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema DatabaseBranchFrom:
+    """DatabaseBranchFrom bootstraps this database as a branch of another environment's database, once, at creation (like restore). The source must offer this form to this env (DatabaseBranching.allow); the control plane checks the source's RECORDED declaration, never this one."""
+    database?: str
+    environment: str
+    form: str = "masked"
+    pointInTime?: str
+
+    check:
+        database == Undefined or regex.match(database, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "DatabaseBranchFrom.database must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        database == Undefined or len(database) <= 40, "DatabaseBranchFrom.database must be at most 40 characters"
+        environment == Undefined or regex.match(environment, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "DatabaseBranchFrom.environment must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        environment == Undefined or len(environment) >= 1, "DatabaseBranchFrom.environment must be at least 1 characters"
+        environment == Undefined or len(environment) <= 63, "DatabaseBranchFrom.environment must be at most 63 characters"
+        form in ["full", "masked", "schema"], "DatabaseBranchFrom.form must be one of \"full\", \"masked\", \"schema\""
+        pointInTime in [Undefined, None] or form == "full", "DatabaseBranchFrom.pointInTime applies to form full only: a masked branch is the source's masked base as of its last refresh"
+
+database_branch_from_json = lambda v: DatabaseBranchFrom -> {str:} {
+    _d = {
+        "database": v.database
+        "environment": v.environment
+        "form": v.form
+        "pointInTime": v.pointInTime
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseBranchGrant:
+    """DatabaseBranchGrant is one offer: the envs, or the previews of templates, that may branch, and the forms they may branch in."""
+    environments?: [str]
+    forms: [str] = [
+        "masked"
+    ]
+    previewsOf?: [str]
+
+    check:
+        environments == Undefined or all _x in environments { regex.match(_x, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, "DatabaseBranchGrant.environments[] must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        environments == Undefined or all _x in environments { len(_x) <= 63 }, "DatabaseBranchGrant.environments[] must be at most 63 characters"
+        all _x in forms { _x in ["full", "masked", "schema"] }, "DatabaseBranchGrant.forms[] must be one of \"full\", \"masked\", \"schema\""
+        previewsOf == Undefined or all _x in previewsOf { regex.match(_x, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, "DatabaseBranchGrant.previewsOf[] must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        previewsOf == Undefined or all _x in previewsOf { len(_x) <= 63 }, "DatabaseBranchGrant.previewsOf[] must be at most 63 characters"
+        len(environments or []) + len(previewsOf or []) >= 1, "DatabaseBranchGrant names no env and no preview template: list environments, previewsOf, or both"
+        "full" not in (forms or []) or len(previewsOf or []) == 0, "DatabaseBranchGrant: full (unmasked) cannot be granted to previews: a preview runs a pull request's code. Grant masked, or name a persistent env in environments"
+
+database_branch_grant_json = lambda v: DatabaseBranchGrant -> {str:} {
+    _d = {
+        "environments": v.environments
+        "forms": v.forms
+        "previewsOf": v.previewsOf
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseBranching:
+    """DatabaseBranching is what other environments may branch from this database, in which forms, and how a masked copy is made."""
+    allow: [DatabaseBranchGrant]
+    masking?: DatabaseMasking
+    refreshEvery: str = "24h"
+
+    check:
+        allow == Undefined or len(allow) >= 1, "DatabaseBranching.allow needs at least 1 entries"
+        regex.match(refreshEvery, "^[1-9][0-9]*h$"), "DatabaseBranching.refreshEvery must match ^[1-9][0-9]*h$"
+        masking not in [Undefined, None] or all _g in allow { "masked" not in (_g.forms or []) }, "DatabaseBranching offers masked but declares no masking: add `masking = {}` (every unclassified text column is masked) or say how"
+        not regex.match(refreshEvery, "^[1-9][0-9]*h$") or int(refreshEvery[:-1]) <= 168, "DatabaseBranching.refreshEvery ${refreshEvery} must be whole hours from 1h to 168h"
+
+database_branching_json = lambda v: DatabaseBranching -> {str:} {
+    _d = {
+        "allow": [database_branch_grant_json(_i) for _i in v.allow] if v.allow else Undefined
+        "masking": database_masking_json(v.masking) if v.masking else Undefined
+        "refreshEvery": v.refreshEvery
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema DatabaseDashboards:
     """DatabaseDashboards is the opt-in dashboard role and the limits its queries run under. The limits are enforced by whoever queries as the role (the control plane, pkg/dbquery); the role itself is bounded by Postgres: the column SELECTs the project's migrations grant it (and nothing but read privileges, which the migrator enforces), a connection limit, and a read-only transaction. See pkg/dbgrants."""
     enabled?: bool
@@ -454,6 +532,22 @@ database_dashboards_json = lambda v: DatabaseDashboards -> {str:} {
         "maxConcurrency": v.maxConcurrency
         "rowCap": v.rowCap
         "timeoutMs": v.timeoutMs
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseMasking:
+    """DatabaseMasking is how the masked base is built from this database. Column classes come from the migrations' forge:pii / forge:public / forge:secret markers; tables overrides them for this database."""
+    tables?: {str:TableMasking}
+    unclassified: str = "mask"
+
+    check:
+        unclassified in ["mask", "copy", "refuse"], "DatabaseMasking.unclassified must be one of \"mask\", \"copy\", \"refuse\""
+
+database_masking_json = lambda v: DatabaseMasking -> {str:} {
+    _d = {
+        "tables": {_k: table_masking_json(_i) for _k, _i in v.tables} if v.tables else Undefined
+        "unclassified": v.unclassified
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -933,6 +1027,27 @@ static_site_cdn_json = lambda v: StaticSiteCDN -> {str:} {
         "extraInvalidatePaths": v.extraInvalidatePaths
         "invalidate": v.invalidate
         "urlMap": v.urlMap
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema TableMasking:
+    """TableMasking overrides one table of a masked base."""
+    columns?: {str:str}
+    rows: str = "all"
+    where?: str
+
+    check:
+        columns == Undefined or all _k, _v in columns { _v in ["keep", "null", "hash", "redact", "email", "name", "phone", "address", "text", "json-redact", "ip"] }, "TableMasking.columns{} must be one of \"keep\", \"null\", \"hash\", \"redact\", \"email\", \"name\", \"phone\", \"address\", \"text\", \"json-redact\", \"ip\""
+        rows in ["all", "none"], "TableMasking.rows must be one of \"all\", \"none\""
+        where == Undefined or len(where) <= 4096, "TableMasking.where must be at most 4096 characters"
+        where in [Undefined, None, ""] or rows == "all", "TableMasking.where subsets rows, and rows = \"none\" keeps none: drop one"
+
+table_masking_json = lambda v: TableMasking -> {str:} {
+    _d = {
+        "columns": v.columns
+        "rows": v.rows
+        "where": v.where
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }

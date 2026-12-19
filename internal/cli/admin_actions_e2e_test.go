@@ -15,8 +15,10 @@ import (
 // declaring (forge.v1.method).admin, with a (forge.v1.admin_field) request
 // field, lands in gen/forge_admin_actions/<service>.json (which
 // adminaction.ReadManifest reads back) and in procedures_gen.go's
-// AdminProcedures and AdminOnlyProcedures, and the project builds. A project
-// born with no action has no manifest directory and empty admin tables.
+// AdminProcedures and AdminOnlyProcedures, internal/app/admin_listener.go is
+// scaffolded and the default root runs its AdminListener, and the project
+// builds. A project born with no action has no manifest directory, empty
+// admin tables and no admin listener.
 func TestE2ENightlyAdminActionRPCBuilds(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
@@ -28,6 +30,10 @@ func TestE2ENightlyAdminActionRPCBuilds(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(projectDir, filepath.FromSlash(adminaction.ManifestDir))); !os.IsNotExist(err) {
 		t.Errorf("a project with no action has %s (stat: %v)", adminaction.ManifestDir, err)
+	}
+	adminListener := filepath.Join(projectDir, "internal", "app", "admin_listener.go")
+	if _, err := os.Stat(adminListener); !os.IsNotExist(err) {
+		t.Errorf("a project with no action has internal/app/admin_listener.go (stat: %v)", err)
 	}
 	procedures := filepath.Join(projectDir, "internal", "middleware", "procedures_gen.go")
 	if src := readFileE2E(t, procedures); !strings.Contains(src, "var AdminProcedures = map[string]struct{}{}") {
@@ -79,6 +85,12 @@ message RecallGizmoResponse {
 		if !strings.Contains(got, want) {
 			t.Errorf("procedures_gen.go lacks %q:\n%s", want, got)
 		}
+	}
+	if src := readFileE2E(t, adminListener); !strings.Contains(src, "func NewAdminListener(d AdminListenerDeps) (*AdminListener, error)") {
+		t.Errorf("internal/app/admin_listener.go lacks the provider:\n%s", src)
+	}
+	if graph := readFileE2E(t, filepath.Join(projectDir, "internal", "app", "graph_gen.go")); !strings.Contains(graph, "AdminListener *AdminListener") {
+		t.Errorf("the default root does not run the admin listener:\n%s", graph)
 	}
 	runCmd(t, projectDir, "go", "build", "./...")
 }

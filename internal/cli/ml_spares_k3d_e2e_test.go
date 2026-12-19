@@ -61,6 +61,8 @@ func TestE2ENightlyMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-spares", "fmls")
 	name := fmt.Sprintf("fmls-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
 	kctx := "k3d-" + name

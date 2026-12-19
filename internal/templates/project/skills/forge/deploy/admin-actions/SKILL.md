@@ -1,6 +1,6 @@
 ---
 name: deploy/admin-actions
-description: "`admin_actions = forge.AdminActions {…}` on an env's Bundle — whether operators may run the app's admin rpcs against that env (off by default), who holds each app role there (members by email, org roles), the approvals rule, impersonation, the per-operator rate and bulk caps, the operator-key generation, per-action overrides, and what forge refuses. DECLARED ONLY today: no control plane advertises `serves-admin-actions` or `delivers-admin-keys` yet, so `forge env deploy` refuses an enabled declaration. Use before turning on admin actions in an env, or to review who may operate it."
+description: "`admin_actions = forge.AdminActions {…}` on an env's Bundle — whether operators may run the app's admin rpcs against that env (off by default), who holds each app role there (members by email, org roles), the approvals rule, impersonation, the per-operator rate and bulk caps, the operator-key generation, per-action overrides, what an enabled env renders onto its workloads (the never-routed forge-admin port, FORGE_ADMIN_* env, the keys Secret, the NetworkPolicy rule), and what forge refuses. Not runnable yet: no control plane advertises `serves-admin-actions` or `delivers-admin-keys` yet, so `forge env deploy` refuses an enabled declaration. Use before turning on admin actions in an env, or to review who may operate it."
 ---
 
 # Admin actions
@@ -15,23 +15,25 @@ The rpc declares that it is an action; **each env decides whether to offer
 it**, and to whom. This skill is the env half: `Bundle.admin_actions` in
 `deploy/kcl/<env>/main.k`.
 
-## Status: declared only
+## Status: the app half works, the control plane does not yet
 
 What works today:
 
 - the declaration below renders, is checked, and is recorded in the env's
   release shape (`shape.admin_actions`, the bundle feature
   `shape-admin-actions`);
+- an enabled env renders the admin listener's port, env and keys onto each
+  forge-built service (below), and the app's generated admin listener serves
+  the rpcs declaring `admin` to verified operator tokens
+  (`forge skill load api-admin`);
 - `forge env deploy` **refuses** an env that enables admin actions unless its
   control plane advertises `serves-admin-actions` **and**
   `delivers-admin-keys`. No control plane advertises them yet, so enabling
   admin actions on a hosted env is refused today, by design: an env must never
   believe actions are on while nobody can run one.
 
-Not built yet: the rpc annotation and the generated action manifest, the app's
-admin listener, the operator tokens and their keys, the console's Actions area
-and the CLI. Until those land, `enabled = True` is a reviewed declaration of
-intent, nothing more.
+Not built yet: the control plane that mints operator tokens and delivers each
+env's keys, the console's Actions area and the CLI.
 
 ## Off by default, per env
 
@@ -88,13 +90,33 @@ its roles or its approvals rule, or lowers its bulk cap. Once the release
 carries the generated action manifest, an override naming an rpc the release
 does not offer is refused when the env's shape is projected.
 
+## What an enabled env renders
+
+On each forge-built `service` workload bound to `forge.OnCluster` or
+`forge.OnHosted` (a worker, or a third-party image, gets none of it):
+
+| Rendered | Value |
+|---|---|
+| port | `forge-admin` at `port` (9444), `appProtocol: h2c`, never exposed, no domain |
+| `FORGE_ADMIN_ADDR` | `:9444` — the app's admin listener binds only when it is set |
+| `FORGE_ADMIN_IMPERSONATION` | `true`, only when `impersonation = True` |
+| keys, issuer, audience | a cluster workload: files `FORGE_ADMIN_{JWKS,ISSUER,AUDIENCE}_FILE` under `/var/run/secrets/forge/admin`, an optional volume of the Secret `forge-admin-jwks`; a hosted one: optional managed secrets `RELIANT_ADMIN_JWKS`, `RELIANT_ADMIN_ISSUER`, `RELIANT_ADMIN_AUDIENCE` |
+| NetworkPolicy | the workload's ingress policy admits `forge-admin` only from the control plane's executor range on Reliant Cloud, and from no one on a cluster you operate (the control plane reaches it by port-forward, which NetworkPolicy does not govern); never from the namespace |
+
+Everything is optional to the pod: it starts before the first key delivery,
+and the admin listener answers `Unavailable` until the keys arrive. A disabled
+env renders none of it, so the app binds no admin listener. The app's own kill
+switch is `FORGE_ADMIN_ACTIONS_DISABLED=true` in the workload's env.
+
 ## The operator keys
 
-The control plane holds one signing key per env and delivers its public JWKS
-to the workloads that serve actions as a control-plane secret of kind
-`admin_jwks` (key `jwks.json`): the Kubernetes Secret `forge-admin-jwks` on a
-cluster, the managed secret `RELIANT_ADMIN_JWKS` on Reliant Cloud. It is
-**derived** from this block; declaring one in `Bundle.control_plane_secrets`
+The control plane holds one signing key per env and delivers its public JWKS,
+with the issuer and audience its tokens carry, to the workloads that serve
+actions as a control-plane secret of kind `admin_jwks` (keys `jwks.json`,
+`issuer`, `audience`): the Kubernetes Secret `forge-admin-jwks`, one per
+cluster namespace (listed in the env's `control_plane_secrets`, so the
+cluster must be connected), or the managed secrets above on Reliant Cloud. It
+is **derived** from this block; declaring one in `Bundle.control_plane_secrets`
 is refused. `enabled = False` withdraws it, which refuses every operator token.
 
 ## Loosening is a policy change
@@ -116,3 +138,5 @@ applies.
 | `rate_per_minute` outside 1–600, `bulk_max_rows` outside 0–1000, `key_generation` below 1, `port` at or below 1024 | out of range |
 | an `actions` key that is not `Service.Method` or `pkg.Service/Method`; a per-action `roles = []` (hide it with `enabled = False`) | it names no rpc, or nobody but an owner could run it |
 | a `control_plane_secrets` entry of kind `admin_jwks` | derived from `admin_actions`, never declared |
+| a workload port named `forge-admin`, or on the admin port's number | the admin port is forge's, and internal |
+| a `forge.HTTPRoute` or `forge.GRPCRoute` to a workload on the admin port, or any object in the applyable stream (a raw `forge.Manifests` route or Ingress included) whose backend is a workload's `forge-admin` port | `admin port forge-admin is internal: it can never be routed`; pkg/deploy also refuses `expose` on it, so a control plane renders the same |

@@ -1,0 +1,3 @@
+--- FAIL: TestGenerateGraph_DisownedComposeConstructorReach/unreachable
+--- FAIL: TestGenerateGraph_DisownedComposeConstructorReach
+FAIL github.com/reliant-labs/forge/internal/codegen

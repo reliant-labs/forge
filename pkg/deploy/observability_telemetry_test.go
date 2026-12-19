@@ -462,7 +462,7 @@ func TestWorkloadPolicyAdmitsTheTelemetryCollector(t *testing.T) {
 }
 
 // The merged node-agent config, telemetry of every kind included, loads in
-// the pinned collector: every component exists in contrib 0.162.0, every
+// the pinned collector: every component exists in contrib 0.167.0, every
 // key is one it reads, every OTTL statement compiles, and every
 // credentials file it names is read from where the DaemonSet mounts it.
 func TestAgentConfigWithTelemetryValidatesInThePinnedCollector(t *testing.T) {

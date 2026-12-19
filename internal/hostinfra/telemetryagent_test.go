@@ -30,6 +30,36 @@ func TestTelemetryAgentPathsLiveUnderTheEnvsObservabilityDirectory(t *testing.T)
 	}
 }
 
+func TestAgentIdentityAcrossCacheVersions(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "otelcol-contrib", "0.167.0", "linux-amd64", "otelcol-contrib")
+	old := filepath.Join(root, "otelcol-contrib", "0.162.0", "linux-amd64", "otelcol-contrib")
+	mtime := time.Unix(100, 0)
+	for _, tc := range []struct {
+		name, exe      string
+		start          time.Time
+		exeOK, startOK bool
+		want           pidVerdict
+	}{
+		{"current", bin, mtime, true, true, verdictOurs},
+		{"previous", old, mtime, true, true, verdictOurs},
+		{"deleted previous", old + " (deleted)", mtime, true, true, verdictOurs},
+		{"recycled pid", old, mtime.Add(time.Second), true, true, verdictForeign},
+		{"unknown start", old, time.Time{}, true, false, verdictUnknown},
+		{"unknown executable", "", mtime, false, true, verdictUnknown},
+		{"other cache", filepath.Join(root, "other", "0.162.0", "linux-amd64", "otelcol-contrib"), mtime, true, true, verdictForeign},
+		{"other platform", filepath.Join(root, "otelcol-contrib", "0.162.0", "linux-arm64", "otelcol-contrib"), mtime, true, true, verdictForeign},
+		{"other binary", filepath.Join(filepath.Dir(old), "unrelated"), mtime, true, true, verdictForeign},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := procFacts{exe: tc.exe, exeOK: tc.exeOK, start: tc.start, startOK: tc.startOK}
+			if got := classifyAgentPid(facts, mtime, bin); got != tc.want {
+				t.Fatalf("verdict = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAgentArgsNameTheConfigAndTheFeatureGates(t *testing.T) {
 	if got := strings.Join(agentArgs("c.yaml", nil), " "); got != "--config=c.yaml" {
 		t.Errorf("args without gates = %q", got)

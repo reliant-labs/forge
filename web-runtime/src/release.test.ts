@@ -51,6 +51,12 @@ function pingService(): DescService {
               inputType: ".rel.v1.Req",
               outputType: ".rel.v1.Res",
             },
+            {
+              name: "Watch",
+              inputType: ".rel.v1.Req",
+              outputType: ".rel.v1.Res",
+              serverStreaming: true,
+            },
           ],
         },
       ],
@@ -302,31 +308,69 @@ describe("releaseInterceptor", () => {
     expect(got).toEqual([]);
   });
 
-  it("navigation: reloads on the next client-side route change, not before", async () => {
-    const pushState = vi.fn();
-    const history = { pushState } as unknown as History;
-    vi.stubGlobal("history", history);
-    const reloadPage = vi.fn();
-    const h = harness(
-      [
-        releaseInterceptor({
-          ...base,
-          reload: "navigation",
-          crossOrigin: true,
-          reloadPage,
-        }),
-      ],
-      () => ({ release: "r31" }),
-    );
-    await h.call();
-    expect(reloadPage).not.toHaveBeenCalled();
+  it.each(["pushState", "replaceState", "popstate", "navigation"] as const)(
+    "navigation: reloads once on a %s route change, never a state-only update",
+    async (kind) => {
+      const events = new EventTarget();
+      const add = vi.fn(events.addEventListener.bind(events));
+      const remove = vi.fn(events.removeEventListener.bind(events));
+      vi.stubGlobal(
+        "navigation",
+        kind === "navigation"
+          ? {
+              addEventListener: add,
+              removeEventListener: remove,
+            }
+          : undefined,
+      );
+      vi.stubGlobal("addEventListener", add);
+      vi.stubGlobal("removeEventListener", remove);
+      const changeURL = (
+        _state: unknown,
+        _title: string,
+        url?: string | URL | null,
+      ) => {
+        if (url != null) location.href = new URL(url, location.href).href;
+      };
+      const pushState = vi.fn(changeURL);
+      const replaceState = vi.fn(changeURL);
+      const history = { pushState, replaceState } as unknown as History;
+      vi.stubGlobal("history", history);
+      const reloadPage = vi.fn();
+      const h = harness(
+        [
+          releaseInterceptor({
+            ...base,
+            reload: "navigation",
+            crossOrigin: true,
+            reloadPage,
+          }),
+        ],
+        () => ({ release: "r31" }),
+      );
+      await h.call();
+      history.pushState({ draft: true }, "");
+      history.replaceState({ draft: false }, "", "/orders");
+      const event = kind === "navigation" ? "currententrychange" : "popstate";
+      events.dispatchEvent(new Event(event));
+      expect(reloadPage).not.toHaveBeenCalled();
 
-    history.pushState({}, "", "/orders/2");
-    expect(pushState).toHaveBeenCalledTimes(1);
-    expect(reloadPage).toHaveBeenCalledTimes(1);
-    // One-shot: the original pushState is back.
-    expect(history.pushState).toBe(pushState);
-  });
+      if (kind === "pushState" || kind === "replaceState") {
+        history[kind]({}, "", "/orders/2");
+      } else {
+        location.href = "https://in-memory/orders/2";
+        events.dispatchEvent(new Event(event));
+      }
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+      expect(history.pushState).toBe(pushState);
+      expect(history.replaceState).toBe(replaceState);
+      location.href = "https://in-memory/orders/3";
+      history.pushState({}, "", "/orders/4");
+      events.dispatchEvent(new Event(event));
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalled();
+    },
+  );
 
   it("client_outdated reloads once, then announces instead of looping", async () => {
     const got = updates();
@@ -353,6 +397,100 @@ describe("releaseInterceptor", () => {
       { current: "r30", available: "r40", reason: "client_outdated" },
     ]);
   });
+
+  it.each(["client_outdated", "skew", "cancel"] as const)(
+    "handles streaming %s during iteration and closes the iterator",
+    async (reason) => {
+      const got = updates();
+      const reloadPage = vi.fn();
+      const closed = vi.fn();
+      const metadata = new Headers({
+        "x-forge-release": "r40",
+        "x-forge-release-seq": "400",
+      });
+      if (reason === "client_outdated") {
+        metadata.set("x-forge-error-reason", reason);
+      }
+      const failure = new ConnectError(
+        "stream failed",
+        Code.FailedPrecondition,
+        metadata,
+      );
+      const transport = createRouterTransport(
+        (router) =>
+          router.service(ping, {
+            watch: async function* () {
+              yield {};
+              throw failure;
+            },
+          } as never),
+        {
+          transport: {
+            interceptors: [
+              releaseInterceptor({ ...base, crossOrigin: true, reloadPage }),
+              (next) => async (req) => {
+                const res = await next(req);
+                if (!res.stream) return res;
+                const messages = res.message;
+                return {
+                  ...res,
+                  message: (async function* () {
+                    try {
+                      yield* messages;
+                    } finally {
+                      closed();
+                    }
+                  })(),
+                };
+              },
+            ],
+          },
+        },
+      );
+      const client = createClient(ping, transport) as unknown as {
+        watch(
+          req: object,
+          options?: { signal: AbortSignal },
+        ): AsyncIterable<unknown>;
+      };
+      const abort = new AbortController();
+      const iterator = client
+        .watch({}, { signal: abort.signal })
+        [Symbol.asyncIterator]();
+      expect((await iterator.next()).done).toBe(false);
+      expect(reloadPage).not.toHaveBeenCalled();
+      expect(got).toEqual([]);
+      if (reason === "cancel") {
+        abort.abort();
+        await iterator.return?.();
+        expect(reloadPage).not.toHaveBeenCalled();
+        expect(got).toEqual([]);
+      } else {
+        await expect(iterator.next()).rejects.toMatchObject({
+          code: Code.FailedPrecondition,
+        });
+        if (reason === "client_outdated") {
+          expect(reloadPage).toHaveBeenCalledTimes(1);
+          expect(storage.getItem(OUTDATED_RELOAD_STORAGE_KEY)).toBe("r30");
+          const again = client.watch({})[Symbol.asyncIterator]();
+          await again.next();
+          await expect(again.next()).rejects.toMatchObject({
+            code: Code.FailedPrecondition,
+          });
+          expect(reloadPage).toHaveBeenCalledTimes(1);
+          expect(got).toEqual([
+            { current: "r30", available: "r40", reason: "client_outdated" },
+          ]);
+        } else {
+          expect(reloadPage).not.toHaveBeenCalled();
+          expect(got).toEqual([
+            { current: "r30", available: "r40", reason: "skew" },
+          ]);
+        }
+      }
+      expect(closed).toHaveBeenCalled();
+    },
+  );
 
   it("does not reload on client_outdated without sessionStorage to guard it", async () => {
     vi.stubGlobal("sessionStorage", undefined);

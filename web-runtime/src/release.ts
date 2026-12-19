@@ -255,6 +255,7 @@ function reloadOnce(
 // ── Reload on the next navigation ──────────────────────────────────────────
 
 let navigationArmed = false;
+let navigationUninstall: (() => void) | null = null;
 
 /** Arm a one-shot reload on the next client-side route change. */
 function armNavigationReload(reloadPage: () => void): void {
@@ -267,18 +268,25 @@ function armNavigationReload(reloadPage: () => void): void {
       removeEventListener(type: string, fn: () => void): void;
     };
     history?: History;
+    location?: { href?: string };
+    addEventListener?: (type: string, fn: () => void) => void;
+    removeEventListener?: (type: string, fn: () => void) => void;
   };
+  const initialURL = g.location?.href;
   const fire = () => {
+    if (!navigationArmed || g.location?.href === initialURL) {
+      return;
+    }
+    navigationUninstall?.();
+    navigationUninstall = null;
     navigationArmed = false;
     reloadPage();
   };
   if (g.navigation && typeof g.navigation.addEventListener === "function") {
     const nav = g.navigation;
-    const onEntry = () => {
-      nav.removeEventListener("currententrychange", onEntry);
-      fire();
-    };
-    nav.addEventListener("currententrychange", onEntry);
+    nav.addEventListener("currententrychange", fire);
+    navigationUninstall = () =>
+      nav.removeEventListener("currententrychange", fire);
     navigationArmed = true;
     return;
   }
@@ -286,16 +294,29 @@ function armNavigationReload(reloadPage: () => void): void {
   if (!history || typeof history.pushState !== "function") {
     return;
   }
-  const original = history.pushState;
-  const wrapped: History["pushState"] = function (this: History, ...args) {
-    const result = original.apply(this, args);
-    if (history.pushState === wrapped) {
-      history.pushState = original;
+  const restorers: Array<() => void> = [];
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method];
+    if (typeof original !== "function") {
+      continue;
     }
-    fire();
-    return result;
+    const wrapped: History[typeof method] = function (this: History, ...args) {
+      const result = original.apply(this, args);
+      fire();
+      return result;
+    };
+    history[method] = wrapped;
+    restorers.push(() => {
+      if (history[method] === wrapped) {
+        history[method] = original;
+      }
+    });
+  }
+  g.addEventListener?.("popstate", fire);
+  navigationUninstall = () => {
+    for (const restore of restorers) restore();
+    g.removeEventListener?.("popstate", fire);
   };
-  history.pushState = wrapped;
   navigationArmed = true;
 }
 
@@ -472,17 +493,7 @@ export function releaseInterceptor(
         req.header.set(RELEASE_SEQ_HEADER, r.seq);
       }
     }
-    try {
-      const res = await next(req);
-      safely(() =>
-        handleServerRelease(
-          r,
-          res.header?.get(RELEASE_HEADER) ?? null,
-          res.header?.get(RELEASE_SEQ_HEADER) ?? null,
-        ),
-      );
-      return res;
-    } catch (err) {
+    const handleError = (err: unknown) => {
       if (err instanceof ConnectError) {
         const serverRelease = err.metadata.get(RELEASE_HEADER);
         if (
@@ -499,6 +510,33 @@ export function releaseInterceptor(
           );
         }
       }
+    };
+    try {
+      const res = await next(req);
+      safely(() =>
+        handleServerRelease(
+          r,
+          res.header?.get(RELEASE_HEADER) ?? null,
+          res.header?.get(RELEASE_SEQ_HEADER) ?? null,
+        ),
+      );
+      if (res.stream) {
+        const messages = res.message;
+        return {
+          ...res,
+          message: (async function* () {
+            try {
+              yield* messages;
+            } catch (err) {
+              handleError(err);
+              throw err;
+            }
+          })(),
+        };
+      }
+      return res;
+    } catch (err) {
+      handleError(err);
       throw err;
     }
   };
@@ -509,6 +547,8 @@ export function resetReleaseHandshakeForTest(): void {
   listeners.clear();
   announced.clear();
   lastAnnounced = null;
+  navigationUninstall?.();
+  navigationUninstall = null;
   navigationArmed = false;
   chunkRecoveryUninstall?.();
   chunkRecoveryUninstall = null;

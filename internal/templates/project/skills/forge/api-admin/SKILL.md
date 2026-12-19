@@ -1,6 +1,6 @@
 ---
 name: api-admin
-description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the four warn-first lint rules. Nothing can run an action yet: no control plane mints operator tokens or delivers their keys.
+description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the four warn-first lint rules; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). Nothing can run an action yet: no control plane serves AdminActionsService, mints operator tokens or delivers their keys.
 ---
 
 # Admin actions from your rpcs
@@ -24,7 +24,8 @@ The app half is shipped; the control plane that runs actions is not:
 | the app's internal admin listener (`internal/app/admin_listener.go`, port `forge-admin`) | shipped: serves actions to verified operator tokens only |
 | the per-env `forge.AdminActions` switch and its render (port, env, keys Secret, NetworkPolicy) | shipped: `forge skill load deploy/admin-actions` |
 | the control plane that authorizes, audits, mints tokens and delivers keys | **not shipped**: `forge env deploy` refuses an env enabling actions until it advertises them |
-| the Forge console's Actions area, a CLI command to run actions, workflow steps | not shipped |
+| `forge admin list/call/runs/approve/decline` (below) | shipped in the CLI; answers exit 2 "this control plane does not serve admin actions yet" until the control plane does |
+| the Forge console's Actions area, workflow steps | not shipped |
 
 So today no operator can run an action, but **declaring `admin` already
 changes who can call the rpc**: an admin-only rpc (no `user_callable`) is no
@@ -57,6 +58,46 @@ In the handler, `middleware.GetOperator(ctx)` names the operator,
 `adminaction.IsDryRun(ctx)` says whether to change nothing. A project
 scaffolded before `GetOperator` existed gets it from `forge fix
 middleware-get-operator` (`forge project upgrade` runs it).
+
+## Run actions from the CLI: `forge admin`
+
+```bash
+forge admin list prod                     # what the running release offers; whether you may run each (--json: schemas too)
+forge admin call prod OrderService.RefundOrder --json '{"orderId":"o-1"}' --reason "ISS-7: double charge"
+forge admin runs prod --status pending_approval
+forge admin approve prod <run-id> --reason "checked the ticket"   # or decline
+```
+
+- **The control plane decides**: the `admin:invoke` grant, one of the
+  action's roles, the reason, the typed confirmation (`--confirm-env prod`,
+  forced for `dangerous`), the rate, idempotency and approvals. It audits each
+  run before the app sees it. forge refuses only what would waste a run (a
+  missing reason or confirmation, an action you cannot invoke).
+- **`<action>`** is the procedure, the id (`shop.v1.OrderService.RefundOrder`),
+  `OrderService.RefundOrder`, or `RefundOrder` when unique. The body is the
+  request as Connect JSON (`--json '{…}'`, `--json @file`, `--json -`, or
+  `--file`; default `{}`), sent byte for byte: the token binds its SHA-256.
+- **Hosted env:** the control plane calls the app and returns the response.
+  **Any other env** (a connected or self-managed cluster) is reached by forge:
+  it picks a ready pod behind the workload's Service port `forge-admin` (the
+  cluster and namespace come from this checkout's KCL), the control plane mints
+  a single-use token bound to that pod (`MintOperatorToken`), forge
+  port-forwards with your kube context (`pods/portforward`, `endpointslices`),
+  calls it, and reports the outcome (`ReportAdminActionResult`; an unreported
+  run shows `UNREPORTED`). The token is never printed.
+- **Approvals:** a run that needs them exits 4 with its id and idempotency
+  key; another operator runs `forge admin approve`. On a hosted env the
+  control plane then runs it; on a port-forward env re-run the same command
+  with the same body and `--idempotency-key`. `--wait` does either for you.
+- **A person's act:** `call`, `approve` and `decline` are refused under CI
+  and with a CI identity's credential (exit 9).
+- **Exit codes:** 0 done; 1 refused or failed with the reason (policy, role,
+  the app's error, declined); 2 could not tell (unreachable, signed out, rate
+  limited, keys not delivered, no ready pod, outcome unknown, a control plane
+  that does not serve admin actions yet); 4 waiting for approval; 9 needs a
+  person. `list`/`runs`/`approve`/`decline` take `--json`; `call` takes
+  `--json-out` (its `--json` is the request body). A failure with `--json`
+  prints `{ok: false, error: {exit_code, code, reason, message}}`.
 
 ## Declare an action
 

@@ -64,15 +64,14 @@ func TestFreshAccount_TakesAnAddressOverOnTheRealHostZitadel(t *testing.T) {
 	})
 	started := func(engine string, err error) {
 		t.Helper()
-		if err == nil {
-			return
+		if err != nil {
+			// In CI the issuer must start: a skip there would hide a
+			// startup regression. Elsewhere, name what is missing.
+			if os.Getenv("CI") != "" {
+				t.Fatalf("host %s did not start: %v", engine, err)
+			}
+			t.Skipf("skipped: host %s could not start on this machine (missing resource: %v); runs in CI", engine, err)
 		}
-		// In CI the issuer must start: a skip there would hide a
-		// startup regression. Elsewhere, name what is missing.
-		if os.Getenv("CI") != "" {
-			t.Fatalf("host %s did not start: %v", engine, err)
-		}
-		t.Skipf("skipped: host %s could not start on this machine (missing resource: %v); runs in CI", engine, err)
 	}
 	started(pgSpec.Engine, startHostPostgres(ctx, t, dir, &pgSpec, &idpSpec))
 	started(idpSpec.Engine, hostinfra.Start(ctx, dir, idpSpec))

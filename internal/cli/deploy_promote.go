@@ -332,6 +332,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
 	guard.FreezeCheck = policy.FreezeCheck
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
+	guard.FreezeOverrideReason = strings.TrimSpace(opts.OverrideFreeze)
 	guard.ErrorBudgetOverrideReason, guard.SloFixReason = strings.TrimSpace(opts.OverrideErrorBudget), strings.TrimSpace(opts.SloFix)
 	noteErrorBudgetFlags(progressWriter(opts.JSON), env, ledger.Hosted, guard)
 	if guard.ExpectUnbound {

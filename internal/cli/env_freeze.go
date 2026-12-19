@@ -11,7 +11,9 @@ package cli
 // freezing is the safe direction; lifting one, like overriding it, is a
 // person's act with a reason. For an env forge promotes itself the freezes
 // live in this machine's ledger; for an env with a control plane they are the
-// control plane's, and these verbs say what it must offer first.
+// control plane's, reached through its freeze rpcs once it advertises
+// enforces-deploy-freeze (deploy_controls_hosted.go), and before then these
+// verbs say what it must offer first.
 
 import (
 	"context"
@@ -80,8 +82,11 @@ promote through it with ` + "`forge env deploy <env> <release> --override-freeze
 For an env forge promotes itself (no control plane) forge judges freezes on this
 machine's clock before it writes, and keeps ad-hoc ones in this machine's
 ledger: a guard rail for the people deploying from it, not a boundary. For an
-env with a control plane, the control plane holds and judges them once it
-advertises ` + "`" + release.CapabilityEnforcesDeployFreeze + "`" + `.`,
+env with a control plane, the control plane holds the ad-hoc freezes and judges
+every freeze on its own clock, in the promotion's transaction, once it
+advertises ` + "`" + release.CapabilityEnforcesDeployFreeze + "`" + `; these verbs then set, lift and show
+its freezes, and setting or lifting one is a person's act there (a machine
+credential is refused, exit 9). A control plane without it holds none.`,
 	}
 	cmd.AddCommand(newEnvFreezeShowCmd(), newEnvFreezeSetCmd(), newEnvFreezeLiftCmd())
 	return cmdutil.StrictGroup(cmd)
@@ -133,8 +138,11 @@ func freezeShow(ctx context.Context, env string, all bool, now time.Time) (freez
 		return doc, undeterminedf("choose the ledger of %s: %v", env, err)
 	}
 	doc.Ledger = ledger.Bindings.Location()
+	if ledger.Hosted {
+		return hostedFreezeShow(ctx, doc, ledger, declared, all, now)
+	}
 	var standing []release.DeployFreeze
-	if store, ok := ledger.Bindings.(freezeStore); ok && !ledger.Hosted {
+	if store, ok := ledger.Bindings.(freezeStore); ok {
 		if doc.AdHoc, err = store.DeployFreezes(ctx, env, all); err != nil {
 			return doc, undeterminedf("read %s's deploy freezes: %v", env, err)
 		}
@@ -143,9 +151,7 @@ func freezeShow(ctx context.Context, env string, all bool, now time.Time) (freez
 		}
 		standing = release.StandingDeployFreezes(doc.AdHoc, now)
 	} else {
-		doc.JudgedBy = "control_plane"
-		doc.Note = fmt.Sprintf("%s's control plane holds its ad-hoc freezes and judges every freeze once it advertises %q; forge cannot read them there yet",
-			env, release.CapabilityEnforcesDeployFreeze)
+		doc.Note = fmt.Sprintf("the ledger at %s holds no ad-hoc deploy freezes", doc.Ledger)
 	}
 	doc.InForce = release.FreezesInForce(declared, standing, now)
 	if doc.InForce == nil {
@@ -158,6 +164,60 @@ func freezeShow(ctx context.Context, env string, all bool, now time.Time) (freez
 	doc.Next = nextFreeze(declared, standing, now)
 	if rules.Mode != release.DeliveryEnforce && doc.Note == "" {
 		doc.Note = fmt.Sprintf("%s's delivery_policy.freeze is %s: its freezes refuse nothing (audit records what enforce would refuse)", env, rules.Mode)
+	}
+	return doc, nil
+}
+
+// hostedFreezeShow fills the show document for an env whose ledger is a
+// control plane. One that holds freezes answers it whole, from its own clock
+// and the declaration it recorded — what it enforces, which this checkout's
+// KCL may not match yet. One that does not leaves the ad-hoc freezes unknown
+// (null) and the windows as this checkout declares them, and says so.
+func hostedFreezeShow(ctx context.Context, doc freezeShowDocument, ledger envLedger, declared *release.ShapeFreeze, all bool, now time.Time) (freezeShowDocument, error) {
+	doc.JudgedBy = "control_plane"
+	judges, err := controlPlaneJudgesFreezes(ctx, doc.Env, ledger)
+	if err != nil {
+		return doc, err
+	}
+	reader, ok := ledger.Bindings.(interface {
+		deployFreezeState(ctx context.Context, env string, all bool) (hostedFreezeState, error)
+	})
+	if !judges || !ok {
+		doc.Note = fmt.Sprintf("%s's control plane does not advertise %q, so it neither holds ad-hoc freezes nor enforces the declared windows below",
+			doc.Env, release.CapabilityEnforcesDeployFreeze)
+		if doc.InForce = release.FreezesInForce(declared, nil, now); doc.InForce == nil {
+			doc.InForce = []release.FreezePeriod{}
+		}
+		if doc.Frozen = len(doc.InForce) > 0; doc.Frozen {
+			at := release.FreezeClearsAt(declared, nil, now).UTC()
+			doc.ClearsAt = &at
+		}
+		doc.Next = nextFreeze(declared, nil, now)
+		return doc, nil
+	}
+	state, err := reader.deployFreezeState(ctx, doc.Env, all)
+	if err != nil {
+		return doc, err
+	}
+	rules := release.ShapeFreeze{Mode: release.DeliveryEnforce, AllowRollback: true, Override: release.FreezeOverrideReason}
+	doc.Windows = []release.ShapeFreezeWindow{}
+	if state.Declared != nil {
+		rules = *state.Declared
+		doc.Windows = append(doc.Windows, state.Declared.Windows...)
+	}
+	doc.Mode, doc.AllowRollback, doc.Override = string(rules.Mode), rules.AllowRollback, rules.Override
+	doc.AdHoc = state.Freezes
+	if doc.AdHoc == nil {
+		doc.AdHoc = []release.DeployFreeze{}
+	}
+	doc.InForce = state.Active
+	if doc.Frozen = len(doc.InForce) > 0; doc.Frozen && !state.ClearsAt.IsZero() {
+		at := state.ClearsAt
+		doc.ClearsAt = &at
+	}
+	doc.Next = state.Next
+	if rules.Mode != release.DeliveryEnforce {
+		doc.Note = fmt.Sprintf("%s's delivery_policy.freeze is %s: its freezes refuse nothing (audit records what enforce would refuse)", doc.Env, rules.Mode)
 	}
 	return doc, nil
 }

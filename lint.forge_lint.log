@@ -1,0 +1,15 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/5639203b61bc-2150363/lanes/forge-gate.WrNqTF/forge_lint.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/5639203b61bc-2150363/lanes/forge-gate.WrNqTF/forge_lint.log: its last bytes
+⏳ lint: golangci-lint — still running (15s elapsed)
+⏳ lint: golangci-lint — still running (1m0s elapsed)
+⏳ lint: golangci-lint — still running (1m45s elapsed)
+⏳ lint: golangci-lint — still running (2m30s elapsed)
+⏳ lint: golangci-lint — still running (3m15s elapsed)
+⏳ lint: golangci-lint — still running (4m0s elapsed)
+❌ contract linter — 1 error
+   ✗ internal/adminserve/adminserve.go:25:1 [contract] package adminserve has exported methods but no contract.go (requirecontract)
+      → give the package a contract: mark its implementing struct `//forge:contract` (forge derives the Service interface, its mock and decorator) or write contract.go — or unexport the methods only the package itself calls. A package with no behavioural seam (pure functions, a data vocabulary, a strategy registry) opts out with `//forge:exclude-contract: <why>` in its doc.go, which forge refuses on a package that does outbound I/O or owns an interface with two implementations, because there the contract is the point; or by listing its path under forge.yaml `contracts.exclude`. See `forge skill load contracts`
+⏱  lint took 5m7s: golangci-lint 4m17s, contract linter 12s, typed-config guardrail 11s, forge convention lint 6s
+Error: forge lint: 1 gating linter(s) failed: contract linter; 336 advisory findings not shown (--quiet: typed-config-guardrail ×307, banner-unclassified ×23, banner-tier2-missing-scaffold-header ×3, and 1 more; run without --quiet to see them). Fix: address the findings above under each ❌ lane; re-run 'forge lint' to confirm.
+forge test capture: lane forge_lint: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/5639203b61bc-2150363/lanes/forge-gate.WrNqTF/runs/lint/forge_lint)
+

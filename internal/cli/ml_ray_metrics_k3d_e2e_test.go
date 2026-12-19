@@ -74,6 +74,8 @@ func TestE2ENightlyRayMetricsSkillScrapesALiveRay(t *testing.T) {
 
 	archive := rayE2EImageArchive(ctx, t, dir)
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-ray-metrics", "frmet")
 	name := fmt.Sprintf("frmet-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
 	kctx := "k3d-" + name

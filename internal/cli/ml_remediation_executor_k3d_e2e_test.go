@@ -175,6 +175,9 @@ type mlrCluster struct {
 	executorImage string
 }
 
+// mlrOwner labels every cluster newMLRCluster makes, whatever its prefix.
+const mlrOwner = "cli-k3d-ml-remediation-executor"
+
 // newMLRCluster creates the cluster and builds and imports the executor's
 // image (scripts/build-ml-remediator-image.sh --load). The cluster is named
 // uniquely and deleted by that exact name.
@@ -190,6 +193,8 @@ func newMLRCluster(t *testing.T, prefix string, agents int) *mlrCluster {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, mlrOwner, prefix)
 	c := &mlrCluster{ctx: ctx, name: fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano()%1_000_000_000)}
 	c.kctx = "k3d-" + c.name
 	c.server, c.agent = "k3d-"+c.name+"-server-0", "k3d-"+c.name+"-agent-0"
@@ -241,7 +246,7 @@ func newMLRCluster(t *testing.T, prefix string, agents int) *mlrCluster {
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-remediation-executor")...))
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels(mlrOwner)...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

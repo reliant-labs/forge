@@ -58,6 +58,8 @@ func TestPrunePDBs_K3d(t *testing.T) {
 		t.Skip("k3d not installed")
 	}
 	testhost.RequireK3dImages(t)
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cluster-pdb", "forge-pdbtest")
 	name := fmt.Sprintf("forge-pdbtest-%d", time.Now().UnixNano()%1e8)
 	ctx := context.Background()
 	createArgs, err := k3dkmsg.AddArgs(append([]string{"cluster", "create", name, "--no-lb", "--wait", "--timeout", "180s"},

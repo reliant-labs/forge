@@ -59,6 +59,8 @@ func TestE2ENightlyMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-remediation", "fmlr")
 	name := fmt.Sprintf("fmlr-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := t.TempDir() + "/kubeconfig"
 	kctx := "k3d-" + name

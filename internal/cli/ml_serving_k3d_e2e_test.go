@@ -99,6 +99,8 @@ func TestE2EMLServingKServeCPU(t *testing.T) {
 	// ── 1. The cluster and its add-ons, as dev declares them ─────────────
 	done = h.phase("cluster up (cert-manager + KServe)")
 	h.writeFixture(fixtureValues{maxModelLen: "512"})
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-serving", "fmlserve")
 	// The cluster itself is created here, from the same k3d config forge
 	// reads, with a generous timeout: on a loaded host forge's create gives
 	// k3d's client 10s before cancelling it, which can leave the server

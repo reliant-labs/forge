@@ -69,6 +69,8 @@ func TestE2ENightlyRayServeSkillTemplateServesAnAnswer(t *testing.T) {
 
 	rayImage := rayE2EImageArchive(ctx, t, dir)
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-rayservice", "fserve")
 	cluster := fmt.Sprintf("fserve-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
 	kctx := "k3d-" + cluster

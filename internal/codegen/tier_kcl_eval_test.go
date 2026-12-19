@@ -159,13 +159,19 @@ dbf = tiers.managed_database_json(_dbf)
 		doc.Pod.Ports[0].Domains[0] != "api.acme.com" || doc.Pod.Ports[0].AppProtocol != "h2c" || doc.Pod.Tolerations[0].Effect != v1alpha1.TaintNoSchedule {
 		t.Errorf("pod-level fields did not round-trip: %+v", doc.Pod)
 	}
-	// Every pod-level field but sidecars is Full-only (a sidecar is
-	// Restricted-allowed, with a pinned image); appProtocol and domains are
-	// not.
+	// Namespace-backed volumes and placement/identity overrides are Full-only.
+	// Restricted allows sidecars, appProtocol, domains, and bounded emptyDirs;
+	// this fixture's unbounded scratch volume must still be refused.
 	if err := doc.Pod.Validate(v1alpha1.ProfileRestricted); err == nil {
 		t.Error("the pod-level fixture must be refused under Restricted")
 	} else {
-		for _, f := range []string{"volumes:", "serviceAccount:", "nodeSelector:", "tolerations:", "podAnnotations:"} {
+		for _, f := range []string{
+			"volumes[scratch]: an emptyDir needs sizeLimitBytes",
+			"volumes[key].source.secret:",
+			"volumes[cfg].source.configMap:",
+			"volumes[cache].source.pvc:",
+			"serviceAccount:", "nodeSelector:", "tolerations:", "podAnnotations:",
+		} {
 			if !strings.Contains(err.Error(), f) {
 				t.Errorf("Restricted did not refuse %s: %v", f, err)
 			}

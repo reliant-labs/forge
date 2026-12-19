@@ -46,7 +46,7 @@ func TestHeadersFileSmokeAgainstContribCollector(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker unavailable: " + err.Error())
 	}
-	const image = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0"
+	const image = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0"
 	if err := testhost.PullDockerImage(context.Background(), image); err != nil {
 		t.Fatalf("pull the collector image: %v", err)
 	}

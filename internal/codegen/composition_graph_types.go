@@ -17,20 +17,29 @@
 // type errors, and a field or node whose type did not check is simply not
 // matched by type (resolution falls back to the string-keyed paths).
 //
-// The exceptions say nothing about the tree, only about the machine the load
-// ran on, and the graph they leave is not a degraded version of the
-// project's but a wrong one (see loadGraphPackages): a module download that
-// failed in transport (fetchErr), and a dependency whose export data go list
-// named but that could not be read back (exportErr).
+// The exceptions leave a graph that is not a degraded version of the
+// project's but a wrong one, and assembleGraph refuses them: a module
+// download that failed in transport (fetchErr) and a dependency whose export
+// data go list named but that could not be read back (exportErr), both
+// about the machine the load ran on (see loadGraphPackages); and go list
+// failing outright (loadErr), which leaves no package typed at all — most
+// often a go.mod or go.sum behind the tree, which forge's go commands never
+// repair themselves (goexec.Env scrubs -mod=mod). A named package that loaded
+// but could not import a module outside the project (untypedImports) is
+// degraded, not wrong, and generate says so.
 
 package codegen
 
 import (
 	"fmt"
 	"go/types"
+	"maps"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/tools/go/packages"
@@ -55,6 +64,50 @@ type graphUniverse struct {
 	// cache lost or garbled a file, not because the tree is mid-edit.
 	// assembleGraph refuses it.
 	exportErr error
+	// loadErr is go list failing outright: no package loaded at all, most
+	// often because go.mod or go.sum is behind the tree ("updates to go.mod
+	// needed"). go/packages reports that as zero packages and no error in
+	// export mode, so without it the graph was assembled from names alone,
+	// silently. assembleGraph refuses it.
+	loadErr *graphLoadError
+	// untypedImports are, per named package, the modules outside the
+	// project it could not import: it loaded, but every type it reads off
+	// them is invalid. GenerateGraph warns, naming them.
+	untypedImports []string
+}
+
+// graphLoadError is go list's own failure to load the graph's packages,
+// with the fix it calls for.
+type graphLoadError struct {
+	// Patterns are the packages the load named.
+	Patterns []string
+	// GoErr is go's own report, verbatim.
+	GoErr string
+}
+
+func (e *graphLoadError) Error() string {
+	return fmt.Sprintf("go list %s failed: %s", strings.Join(e.Patterns, " "), e.GoErr)
+}
+
+// Fix is the step that clears the failure. forge's go commands never edit
+// go.mod or go.sum (goexec.Env scrubs GOFLAGS=-mod=mod), so a module file
+// behind the tree is the user's to bring up to date.
+func (e *graphLoadError) Fix() string {
+	if moduleFilesBehind(e.GoErr) {
+		return "run `go mod tidy` in the project (forge's own go commands never rewrite go.mod or go.sum, even under GOFLAGS=-mod=mod), then `forge generate` again"
+	}
+	return "run `go list " + strings.Join(e.Patterns, " ") + "` in the project to see go's error on its own, fix it, then `forge generate` again"
+}
+
+// moduleFilesBehind reports a go error that `go mod tidy` clears: go.mod or
+// go.sum not recording what the tree imports.
+func moduleFilesBehind(goErr string) bool {
+	for _, s := range []string{"go mod tidy", "go.sum", "no required module provides package", "go mod download", "go get "} {
+		if strings.Contains(goErr, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // graphLoadAttempts bounds the loads loadGraphPackages makes while a module
@@ -166,8 +219,54 @@ func exportDataError(pkgs []*packages.Package) error {
 	return found
 }
 
+// goListFailure is why a load that returned no packages did: go list run on
+// its own over the same patterns, so its stderr — which go/packages drops in
+// export mode — names the cause. loadErr is the load's own error, if any.
+func goListFailure(dir string, patterns []string, loadErr error) *graphLoadError {
+	cmd := exec.Command("go", append([]string{"list", "-e", "-f", "{{.ImportPath}}"}, patterns...)...)
+	cmd.Dir, cmd.Env = dir, goexec.Env()
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	goErr := strings.TrimSpace(stderr.String())
+	switch {
+	case goErr != "":
+	case loadErr != nil:
+		goErr = loadErr.Error()
+	case runErr != nil:
+		goErr = runErr.Error()
+	default:
+		goErr = "it returned no packages"
+	}
+	return &graphLoadError{Patterns: patterns, GoErr: goErr}
+}
+
+// couldNotImport is go/types' report of an import the load could not
+// supply, e.g. `could not import example.org/x (invalid package name: "")`.
+var couldNotImport = regexp.MustCompile(`could not import (\S+)`)
+
+// foreignImportFailures are the imports from outside module that p's type
+// check could not supply: a module go.mod does not require or go.sum does
+// not record, which leaves every type p reads off it invalid. An import of
+// the project's own packages failing is a tree mid-edit (a component just
+// removed), which the graph tolerates, and is not one.
+func foreignImportFailures(p *packages.Package, module string) []string {
+	seen := map[string]bool{}
+	for _, e := range p.Errors {
+		m := couldNotImport.FindStringSubmatch(e.Msg)
+		if m == nil {
+			continue
+		}
+		if imp := m[1]; module == "" || (imp != module && !strings.HasPrefix(imp, module+"/")) {
+			seen[imp] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
 // loadGraphUniverse loads internal/app plus every component package. It
-// returns an empty universe (every lookup misses) when the load fails.
+// returns an empty universe (every lookup misses) when the load fails, with
+// loadErr saying why.
 func loadGraphUniverse(projectDir string, comps []BuildComponent) *graphUniverse {
 	u := &graphUniverse{
 		lookup:   func(string) *packages.Package { return nil },
@@ -198,12 +297,17 @@ func loadGraphUniverse(projectDir string, comps []BuildComponent) *graphUniverse
 	pkgs, failed, err := loadGraphPackages(cfg, patterns...)
 	u.fetchErr, u.exportErr = failed.fetch, failed.export
 	if err != nil || len(pkgs) == 0 {
+		u.loadErr = goListFailure(absProject, patterns, err)
 		return u
 	}
+	module, _ := GetModulePath(absProject)
 	byDir := map[string]*packages.Package{}
 	for _, p := range pkgs {
 		if p.Types != nil {
 			byDir[filepath.Clean(packageDir(p))] = p
+		}
+		if missing := foreignImportFailures(p, module); len(missing) > 0 {
+			u.untypedImports = append(u.untypedImports, fmt.Sprintf("%s could not import %s", p.PkgPath, strings.Join(missing, ", ")))
 		}
 	}
 	u.lookup = func(dir string) *packages.Package {

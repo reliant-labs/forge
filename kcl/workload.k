@@ -683,6 +683,36 @@ schema FlowCheck:
     check:
         path.startswith("/"), "FlowCheck.path must start with '/' (e.g. '/flow-health') — got '${path}'"
 
+# ---------------------------------------------------------------------------
+# A test lane that tests the workload's code.
+# ---------------------------------------------------------------------------
+
+schema TestLane:
+    """A test lane whose runs cover this workload's code, by the name its
+    runs are captured under (`forge test capture --lane <name>`):
+
+        test_lanes = [forge.TestLane {name = "unit", required = True}, forge.TestLane {name = "e2e"}]
+
+    It ties the lane's runs, flakes and coverage to the workload they test,
+    which a lane name alone cannot. `required = True` says a release of the
+    workload is expected to carry a passing run of the lane: recorded in the
+    release shape for the control plane to flag a release without one. It
+    refuses no promotion; gate one on a lane with `required_gates`.
+    """
+    name: str
+    required: bool = False
+
+    check:
+        # pkg/testreport.ValidateLaneName's rule: a lane is one path segment.
+        regex.match(name, r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"), \
+            "TestLane.name '${name}' is not a lane name: letters, digits, '-' and '_', starting with a letter or digit, at most 64 (e.g. unit or integration)"
+
+# The lane names a workload's test_lanes declare more than once.
+_dup_lane_names = lambda lanes: [TestLane] -> [str] {
+    _names = [l.name for l in lanes]
+    sorted({n: 0 for i, n in _names if n in _names[:i]})
+}
+
 # The values of FORGE_OBSERVE_RESOURCE_METRICS (forge/pkg/observe): which of
 # the process and host resource metrics a Go workload reports. Workload's and
 # ObservabilitySignals' `resource_metrics`.
@@ -766,16 +796,26 @@ schema WorkloadSkew:
     """Which frontend releases a service still serves: the backend half of
     version-skew handling (the frontend half is forge.FrontendSkew).
 
-        skew = forge.WorkloadSkew {min_client_release = "4f1c2a9b7d3e"}
+        skew = forge.WorkloadSkew {min_client_release = "20261216.211217-ee274516d5d8"}
 
-    `min_client_release` is the OLDEST frontend build this service still
-    answers: a release id, the build id a frontend's bundle reports as
-    service.version (the 12-hex id forge derives, or the version a project
-    sets). A browser on an older build is answered FailedPrecondition with
+    `min_client_release` is the OLDEST release a browser tab may have
+    loaded and still be answered: a forge release id, the version `forge
+    env deploy` cuts (`20261216.211217-ee274516d5d8`, or the `--release` a
+    project names). It is the same id the service reports as FORGE_RELEASE
+    and a tab sends as `x-forge-release` (the release its runtime config
+    was rendered for), so both sides of the handshake speak one namespace.
+    A tab on an older release is answered FailedPrecondition with
     `x-forge-error-reason: client_outdated`, and its runtime reloads onto
     the live release. Raise it deliberately, when a contract older tabs
     still call is retired. Unset: no floor. A client that sends no release
     (an older runtime, curl, another service) is never refused.
+
+    Release ids are not orderable, so "older" is decided on SEQUENCES:
+    the render passes the floor as FORGE_MIN_CLIENT_RELEASE and, when the
+    `release_seqs` render option names it, its sequence as
+    FORGE_MIN_CLIENT_RELEASE_SEQ (forge/pkg/serverkit). Until forge binds
+    `release_seqs` from the release ledger at deploy, the floor is named
+    to the service but NOT enforced.
 
     PINNING (`pin_window`, `pin_max_replicas`) is declared here and NOT
     AVAILABLE YET: the render refuses either. It would keep the previous
@@ -793,7 +833,7 @@ schema WorkloadSkew:
 
     check:
         not min_client_release or (regex.match(min_client_release, r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$") and len(min_client_release) <= 128), \
-            "WorkloadSkew.min_client_release '${min_client_release}' must be a frontend release id: the build id its bundle reports as service.version (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
+            "WorkloadSkew.min_client_release '${min_client_release}' must be a release id: the version `forge env deploy` cuts (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
         not pin_window or regex.match(pin_window, r"^[1-9][0-9]*[mh]$"), \
             "WorkloadSkew.pin_window must be whole minutes or hours, like \"30m\" or \"2h\" — got '${pin_window}'"
         pin_max_replicas == Undefined or pin_max_replicas == None or pin_max_replicas >= 1, \
@@ -850,6 +890,11 @@ schema Workload:
     # App-flow health checks `forge env smoke` runs against this workload.
     # See FlowCheck.
     flow_checks: [FlowCheck] = []
+    # The test lanes that test this workload's code (`forge test capture
+    # --lane <name>`), so a lane's runs read against the workload they
+    # cover. Recorded in the release shape; nothing renders from it.
+    # See TestLane.
+    test_lanes: [TestLane] = []
     # The components this workload's process runs besides the one it is
     # named for, by component name. A subcommand that mounts several
     # components (control-plane's `admin-api` serves six admin services) is
@@ -921,6 +966,18 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Service level objectives for the rpcs this workload serves (see
+    # forge.Slo): each generates burn-rate alerts, and a control plane
+    # computes its error budget. An env patches one by name with
+    # forge.patch_slos (a target, or enabled = False). Authoring-only: it
+    # renders into output.slos, never into the spec.
+    slos: [Slo] = []
+    # Which platform events about this workload (its alerts, issues,
+    # crash loops ...) may reach Reliant automations; it only narrows (see
+    # forge.AgentEvents). Authoring-only: it renders into the env's
+    # output.agent_events, never into the spec. UNSET = every event about it
+    # is eligible.
+    agent_events?: AgentEvents
     # Which frontend releases this service still answers (see
     # WorkloadSkew). Service kind only. Authoring-only: it renders as the
     # workload's `skew`, never into the spec.
@@ -1036,6 +1093,10 @@ schema Workload:
         replicas > 0, "Workload '${name}': replicas must be positive"
         not telemetry or _tel_targets_self(telemetry), \
             "Workload '${name}': telemetry targets this workload itself, so selector, namespaces, cluster and address are refused (they come from its runtime)"
+        isunique([s.name for s in slos]), \
+            "Workload '${name}': an SLO name is unique within the workload; ${[s.name for s in slos]} repeats one"
+        not slos or kind == "service", \
+            "Workload '${name}': slos count the rpcs a service serves (rpc.server.* metrics), and a '${kind}' serves none. Declare them on the service workload"
         not telemetry or kind != "tool", \
             "Workload '${name}': telemetry is not supported for kind='tool' — a tool is never scheduled, so there is nothing to observe"
         go_memory_limit_percent == Undefined or go_memory_limit_percent == None or (go_memory_limit_percent >= 0 and go_memory_limit_percent <= 95), \
@@ -1049,6 +1110,10 @@ schema Workload:
         kind != "cron" or schedule, "Workload '${name}': kind='cron' requires a schedule"
         not schedule or schedule in ["@hourly", "@daily", "@weekly", "@monthly", "@yearly"] or len(schedule.split(" ")) == 5, \
             "Workload.schedule must be a named expression (@hourly, @daily, ...) or a 5-field cron expression — got '${schedule}'"
+
+        # --- test lanes ---
+        len(_dup_lane_names(test_lanes)) == 0, \
+            "Workload '${name}': test_lanes names ${_dup_lane_names(test_lanes)} twice"
 
         # --- root ---
         not root or build, \

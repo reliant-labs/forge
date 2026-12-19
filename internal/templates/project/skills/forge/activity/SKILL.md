@@ -260,7 +260,22 @@ page, err := s.deps.Activity.List(ctx, activity.Filter{
 `Filter.IncludeAncestors` then reads a project's feed together with its org's
 events, and `Filter.IncludeDescendants` reads an org's feed together with every
 project's. `Filter.Envs` matches any of several environments.
+`Filter.ExcludeTargetKinds` hides target kinds a reader may not see, in the
+query, so pages stay full and paging stays correct: never drop rows after
+`List` returns.
 
 `List` returns the newest events first and pages by keyset, so a page never
 repeats or skips a row while new events arrive. `Filter.Scope` is matched
 exactly, including the empty scope, so always set it.
+
+**Search runs in the query.** `Filter.Query` is free text, matched
+case-insensitively as a literal substring of the actor, verb, target, via,
+procedure and `Detail` values; `Filter.Verbs` and `Filter.TargetKinds` match
+any of several values. There is no text index: the scope and the time bounds
+(`Since`, `Until`) keep the scan small, so a search UI should always send a
+window. `Store.Facets(ctx, filter)` returns the distinct actors, verbs, target
+kinds and vias in that scope and window with their counts, each list capped at
+`activity.MaxFacetValues`, for the search's pickers: pass it the scope and
+window only, and every other filter (an access narrowing included) applies to
+it as it does to `List`. Never filter a loaded page on the client: it shows
+short pages and breaks paging.

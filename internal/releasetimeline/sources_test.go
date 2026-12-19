@@ -212,6 +212,7 @@ func cloudFake() *fakeCP {
 			return map[string]any{"releases": []map[string]any{
 				{"version": "v1", "gitCommit": sha('a'), "createdAt": "2026-10-01T12:00:00Z"},
 				{"version": "v2", "gitCommit": sha('b'), "createdAt": "2026-10-01T12:10:00Z",
+					"componentVersions": map[string]any{"reliant": "v1.60.0"},
 					"commits": map[string]any{"baseRelease": "v1", "baseCommit": sha('a'), "total": 1,
 						"commits": []map[string]any{{"sha": sha('b'), "subject": "x (#4)", "time": "2026-10-01T12:05:00Z"}}}},
 			}}, nil
@@ -282,11 +283,19 @@ func TestCloud_AssemblesTheTimelineFromTheLedgerRPCs(t *testing.T) {
 	if p2.Actor != "alice" || p2.Via != "console" || p2.FromEnv != "staging" || p2.GateVerdict != "failed" {
 		t.Errorf("p2 = %+v", p2)
 	}
+	// The component versions the release records ride on its rows,
+	// the failed deploy's included; a release recording none shows none.
+	if p2.ComponentVersions["reliant"] != "v1.60.0" || len(p3.ComponentVersions) != 0 {
+		t.Errorf("component versions: p2 %v, p3 %v", p2.ComponentVersions, p3.ComponentVersions)
+	}
 	if len(p2.Gates) != 3 || p2.Gates[2].Status != "error" {
 		t.Errorf("an unrecognised gate status must read as error, got %+v", p2.Gates)
 	}
 	if len(failed) != 1 || failed[0].Version != "v2" || !strings.Contains(failed[0].Rollout.Reason, "HealthCheckFailed: pods crashing") {
 		t.Errorf("failed = %+v", failed)
+	}
+	if failed[0].ComponentVersions["reliant"] != "v1.60.0" {
+		t.Errorf("failed deploy's component versions = %v", failed[0].ComponentVersions)
 	}
 }
 

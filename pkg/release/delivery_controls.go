@@ -118,10 +118,13 @@ type ShapeFreezeWindow struct {
 // FreezePeriod is one occurrence of a freeze window: promotions are refused
 // from Start until (not including) End. The times are in the window's zone.
 type FreezePeriod struct {
-	Window string
-	Reason string
-	Start  time.Time
-	End    time.Time
+	Window string    `json:"window,omitempty"`
+	Reason string    `json:"reason"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+	// FreezeID names the ad-hoc freeze ([DeployFreeze]) the period is, with
+	// Window empty; empty for a declared window's occurrence.
+	FreezeID string `json:"freeze_id,omitempty"`
 }
 
 // Contains reports whether t falls inside the period.
@@ -499,6 +502,29 @@ func (p ShapeDeliveryPolicy) validateDeliveryControls() error {
 		}
 	}
 	a := p.Approvals
+	if err := a.validateRules(); err != nil {
+		return err
+	}
+	if f := p.Freeze; f != nil {
+		if err := f.validate(); err != nil {
+			return err
+		}
+		if f.Override == FreezeOverrideApproval && !a.QuorumBeyondRequester() {
+			return errors.New("freeze override \"approval\" needs approvals that enforce a quorum beyond the requester: otherwise it asks nobody but the person overriding")
+		}
+	}
+	if b := p.ErrorBudget; b != nil {
+		if err := b.validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateRules holds the approvals rules beyond a head count
+// (approver_roles, requester_counts, expires) to forge.Approvals' checks.
+// Shared by the delivery policy and admin actions.
+func (a ShapeApprovals) validateRules() error {
 	for i, r := range a.ApproverRoles {
 		if r != ApprovalRoleOwner && r != ApprovalRoleAdmin {
 			return fmt.Errorf("approvals approver_roles names %q (expected %s or %s)", r, ApprovalRoleOwner, ApprovalRoleAdmin)
@@ -513,14 +539,6 @@ func (p ShapeDeliveryPolicy) validateDeliveryControls() error {
 	if a.Expires != "" {
 		if err := boundedDuration(a.Expires, MaxApprovalExpiry); err != nil {
 			return fmt.Errorf("approvals expires %v", err)
-		}
-	}
-	if f := p.Freeze; f != nil {
-		if err := f.validate(); err != nil {
-			return err
-		}
-		if f.Override == FreezeOverrideApproval && !a.QuorumBeyondRequester() {
-			return errors.New("freeze override \"approval\" needs approvals that enforce a quorum beyond the requester: otherwise it asks nobody but the person overriding")
 		}
 	}
 	return nil
@@ -558,6 +576,11 @@ func (r *BundleReader) limitDeliveryControls(p *ShapeDeliveryPolicy) *ShapeDeliv
 	}
 	if !r.Supports(BundleFeatureApprovalRules) && !reflect.DeepEqual(pol.Approvals, pol.Approvals.withoutRules()) {
 		pol.Approvals, changed = pol.Approvals.withoutRules(), true
+	}
+	// An error budget is judged from the shape's SLOs, so a reader sent one
+	// without the other would read a budget over nothing.
+	if (!r.Supports(BundleFeatureErrorBudget) || !r.Supports(BundleFeatureSlos)) && pol.ErrorBudget != nil {
+		pol.ErrorBudget, changed = nil, true
 	}
 	if !changed {
 		return p

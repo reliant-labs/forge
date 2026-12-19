@@ -39,7 +39,7 @@ import (
 
 // chImage is pinned by digest (the multi-arch index), so a re-pushed tag
 // cannot change the server these tests judge; pkg/obsquery pins the same one.
-const chImage = "clickhouse/clickhouse-server:26.8.24-alpine@sha256:b200d774984e092bf35bec8dbe41aebf2cd875bdc6a0cbb093cebc543730012d"
+const chImage = "clickhouse/clickhouse-server:26.8.68.13-alpine@sha256:014258404c41d7fd6a891c72ffce37525a8cc2dace085110bdbcfc88906ac0a5"
 
 // scratchPostgresURL provisions a scratch Postgres database. When pgtest cannot
 // download the embedded postgres binary (a Maven Central or mirror outage) the

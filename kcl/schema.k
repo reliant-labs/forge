@@ -1189,6 +1189,10 @@ schema Database:
     migrations?: DatabaseMigrations
     orm?: DatabaseORM
     migration_safety?: DatabaseMigrationSafety
+    # Which platform events about this database (advisor findings, backups,
+    # restores) may reach Reliant automations in this env; it only narrows
+    # (see AgentEvents). UNSET = every event about it is eligible.
+    agent_events?: AgentEvents
 
     check:
         dialect in _DATABASE_DIALECTS_KNOWN, \
@@ -6160,6 +6164,11 @@ schema Frontend:
     # URL and cannot vary on a header.
     markdown_negotiation: bool = False
 
+    # Which platform events about this frontend may reach Reliant
+    # automations; it only narrows (see AgentEvents). UNSET = every event
+    # about it is eligible.
+    agent_events?: AgentEvents
+
     # Version-skew handling: the release handshake with the backend and
     # what a tab does when the two disagree (see FrontendSkew). Unset: the
     # handshake on, reload = "prompt". Web frontends (nextjs, vite) only.
@@ -7812,7 +7821,7 @@ schema ControlPlaneSecret:
     # `ml_ledger_token` are the kinds an author declares. The `identity*` kinds
     # are DERIVED from Bundle.identity (forge.ManagedIdentity) and refused here:
     # the identity declaration is the declaration.
-    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" | "ml_remediate_key" = "telemetry_token"
+    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" | "ml_remediate_key" | "admin_jwks" = "telemetry_token"
     # The data keys the control plane writes, when the kind does not fix them
     # (`identity`: they depend on the applications). Empty = the kind's own.
     keys: [str] = []
@@ -8231,7 +8240,8 @@ schema HealthGate:
     refuse. An incident override is `forge env deploy <env> <v>
     --override-health-gate "<why>"`, recorded on the promotion with who and
     why. Enforced by the control plane at promote, inside the promotion's
-    transaction; a self-hosted env with no control plane records it only.
+    transaction; a self-hosted env with no control plane records the PASS
+    verdict rule only (its `min_soak` and `require = "ran"` forge judges).
 
         health_gate = forge.HealthGate {after = ["staging"], min_soak = "1h"}
         health_gate = forge.HealthGate {after = ["qa"], require = "ran"}
@@ -8244,7 +8254,9 @@ schema HealthGate:
     counted from its promotion there being applied; unset, the verdict
     window is the only soak. Both are judged by a control plane that
     advertises `enforces-promotion-soak`; forge refuses to declare either
-    in `enforce` to one that does not.
+    in `enforce` to one that does not. For an env with no control plane,
+    forge judges both itself before it writes, from this machine's ledger
+    (the `after` envs must be promoted from it too) and on its clock.
     """
     mode: ControlMode = "enforce"
     after: [str] = []
@@ -8330,14 +8342,16 @@ schema Freeze:
     through a freeze: "reason" (the default: a PERSON, with a recorded
     reason; a machine token never overrides), "approval" (the override
     also needs this env's approvals quorum, so `approvals` must enforce a
-    quorum beyond the requester), or "none". Ad-hoc freezes set on the
-    control plane obey the same rules.
+    quorum beyond the requester), or "none". Ad-hoc freezes (`forge env
+    freeze set`) obey the same rules.
 
     Declaring windows is the opt-in, so the default mode is `enforce`;
     `audit` admits and records what enforce would refuse. Judged by a
     control plane that advertises `enforces-deploy-freeze`; forge refuses
-    to declare an enforcing freeze to one that does not, and to an env with
-    no control plane.
+    to declare an enforcing freeze to one that does not. For an env with no
+    control plane, forge judges it itself before it writes, on this
+    machine's clock (a guard rail, not a boundary), and admits as a
+    rollback a release the env ran and was not judged FAIL.
     """
     mode: ControlMode = "enforce"
     windows: [FreezeWindow] = []
@@ -8347,6 +8361,55 @@ schema Freeze:
     check:
         isunique([w.name for w in windows]), \
             "Freeze.windows names a window twice: ${[w.name for w in windows if len([x for x in windows if x.name == w.name]) > 1]}"
+
+# An ErrorBudget selector: *, <workload>/*, or <workload>/<slo>.
+_ERROR_BUDGET_SLO_RE = r"^(\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?/(\*|[a-z][a-z0-9-]{0,40}))$"
+
+schema ErrorBudget:
+    """What a spent or fast-burning error budget does to promotions INTO
+    this env. The budgets are the env's SLOs' (forge.Slo on its workloads).
+
+        error_budget = forge.ErrorBudget {}                                    # audit every SLO
+        error_budget = forge.ErrorBudget {mode = "enforce", slos = ["api/*"]}
+
+    Each selected SLO (`slos`: "*", "<workload>/*" or "<workload>/<slo>")
+    is judged at promote and recorded as the gate `@forge/slo/<workload>/<slo>`:
+      * passed — budget remaining above `min_remaining` (a fraction of the
+        budget; 0 refuses only an exhausted one) and no burn alert of a
+        `block_on` severity firing;
+      * failed — `slo_budget_exhausted`, or `slo_burning` (exit 4);
+      * thin   — fewer than the SLO's min_requests in its window: counts
+        as `on_thin` ("pass" or "fail").
+    `freeze` is what a failed budget still admits: "features" (the
+    default) refuses feature releases only: a rollback (a release this env
+    already ran) and a promotion that declares a fix (`--slo-fix "<why>"`)
+    pass; "all" admits only a rollback. `floor = True` also raises a
+    declared rollback floor at the last release that had budget while it
+    is spent (default off).
+
+    It can block a deploy, so the default mode is `audit`: the gates are
+    recorded and nothing is refused. A control plane that advertises
+    `enforces-error-budget` computes the budgets and judges this; forge
+    refuses an enforcing one to a control plane that does not, and to an
+    env with no control plane, where nothing computes a budget yet.
+    """
+    mode: ControlMode = "audit"
+    slos: [str] = ["*"]
+    min_remaining: float = 0.0
+    block_on: [str] = ["critical"]
+    freeze: "features" | "all" = "features"
+    floor: bool = False
+    on_thin: "pass" | "fail" = "pass"
+
+    check:
+        len(slos) > 0, "ErrorBudget.slos selects no SLO: name \"*\", \"<workload>/*\" or \"<workload>/<slo>\""
+        len([s for s in slos if not regex.match(s, _ERROR_BUDGET_SLO_RE)]) == 0, \
+            "ErrorBudget.slos ${[s for s in slos if not regex.match(s, _ERROR_BUDGET_SLO_RE)]} are not SLO selectors: write \"*\", \"<workload>/*\" or \"<workload>/<slo>\""
+        isunique(slos), "ErrorBudget.slos names an SLO twice"
+        min_remaining >= 0 and min_remaining < 1, \
+            "ErrorBudget.min_remaining ${min_remaining} must be in [0, 1): a fraction of the budget (0.1 refuses below 10% left)"
+        all b in block_on {b in ["critical", "warning", "info"]}, "ErrorBudget.block_on names a severity that is not critical, warning or info"
+        isunique(block_on), "ErrorBudget.block_on names a severity twice"
 
 schema RequiredGates:
     """The checks a promotion to this env must carry, each passed.
@@ -8445,8 +8508,11 @@ schema DeliveryPolicy:
     once it advertises `enforces-image-signing`; `freeze`, the health gate's
     `min_soak` / `require` and the approvals rules once it advertises
     `enforces-deploy-freeze`, `enforces-promotion-soak` and
-    `enforces-approvals`; every other control is recorded and blocks
-    nothing yet. Load `deploy/delivery-policy`.
+    `enforces-approvals`; `error_budget` once it advertises
+    `enforces-error-budget`; every other control is recorded and blocks
+    nothing yet. For an env with no control plane forge judges
+    `required_gates`, `approval_hook`, `freeze` and the health gate's
+    `min_soak` / `require` itself. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -8482,6 +8548,12 @@ schema DeliveryPolicy:
     license_gate?: LicensePolicy
     # When promotions into this env are refused. UNSET = never. See Freeze.
     freeze?: Freeze
+    # What a spent error budget of the env's SLOs blocks. UNSET = nothing.
+    # See ErrorBudget.
+    error_budget?: ErrorBudget
+    # What counts as a failed change in this env's DORA figures (kcl/dora.k).
+    # Blocks nothing. UNSET = a rollback within 24h. See DoraPolicy.
+    dora?: DoraPolicy
 
     check:
         not freeze or freeze.override != "approval" or _delivery_quorum_beyond_requester(approvals), \
@@ -8625,6 +8697,183 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
     _q = _data_access_db_query(data_access, lifecycle)
     _s = _data_access_storage(data_access, lifecycle)
     ({"db_query": _q} | ({"storage": _s} if _s != _q else {})) if _q != "audited" or _s != _q else {}
+}
+
+# ---------------------------------------------------------------------------
+# AdminActions — the rpcs operators may run against a deployed env.
+# ---------------------------------------------------------------------------
+
+# An app role an admin action names: lower_snake (pkg/release adminRoleRE).
+_ADMIN_ROLE_RE = r"^[a-z][a-z0-9_]*$"
+# An AdminActions.actions key: "Service.Method", or "pkg.Service/Method" when
+# the short form names more than one rpc.
+_ADMIN_ACTION_KEY_RE = r"^([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+/[A-Za-z_][A-Za-z0-9_]*)$"
+# The org roles an AdminRole may name (pkg/release AdminOrgRoles).
+_ADMIN_ORG_ROLES = ["owner", "admin", "member"]
+
+schema AdminActions:
+    """The admin actions this env lets operators run: the rpcs that declare
+    `(forge.v1.method).admin`, run from the Forge console, `forge admin call`
+    and workflows by the control plane, which authorizes and audits each run
+    and calls the app's internal admin listener with a short-lived operator
+    token. Set on `Bundle.admin_actions`.
+
+        admin_actions = forge.AdminActions {
+            enabled = True
+            roles = {
+                support = forge.AdminRole {members = ["ana@acme.test"]}
+                billing = forge.AdminRole {org_roles = ["admin"]}
+            }
+            approvals = forge.Approvals {mode = "enforce", required = 1, requester_counts = False, approvers = ["bo@acme.test"]}
+            actions = {"OrderService.RefundOrder" = forge.AdminActionPolicy {roles = ["billing"]}}
+        }
+
+    OFF BY DEFAULT. UNSET or `enabled = False` offers no action: the control
+    plane mints no operator token for the env and delivers no keys, and the
+    app starts no admin listener. Each env opts in on its own, so turning
+    actions on in staging never turns them on in prod.
+
+    WHO MAY RUN AN ACTION is two layers. The control plane's env-bound
+    `admin:invoke` grant decides who may operate this env at all; `roles`
+    maps each app role an action names (its proto `roles`) to the org
+    members, by email, and the org roles ("owner", "admin", "member") that
+    hold it HERE. An org owner holds every role. A role nobody holds in this
+    env is shown in the console as unheld, not refused.
+
+    `approvals` is the rule every mutating action needs before it runs
+    (forge.Approvals, always `mode = "enforce"`); an action's own policy
+    replaces it. `impersonation` lets an action that declares `impersonate`
+    run "as user X" (off unless both say so). `rate_per_minute` (default 30,
+    at most 600) limits one operator in this env; `bulk_max_rows` (default
+    100, at most 1000) caps one bulk run over the proto's own cap.
+    `key_generation` is the env's operator-key generation: bump it to rotate
+    the signing key. `port` is the admin listener's port (9444), which no
+    route, ingress or domain may ever name.
+
+    `actions` overrides one action in this env, keyed "Service.Method" (or
+    "pkg.Service/Method" when two packages share the short name): hide it
+    (`enabled = False`), replace its roles, its approvals or lower its bulk
+    cap. An override naming an rpc the release does not offer is refused.
+
+    Needs a control plane: the control plane holds the keys, the roles and
+    the audit trail. Loosening this block (enabling it, adding members or
+    roles, dropping approvals, turning impersonation on) is a delivery-policy
+    change the control plane may hold for review. See the
+    `deploy/admin-actions` skill.
+    """
+    enabled: bool = False
+    roles: {str:AdminRole} = {}
+    approvals?: Approvals
+    impersonation: bool = False
+    rate_per_minute: int = 30
+    bulk_max_rows: int = 100
+    key_generation: int = 1
+    port: int = 9444
+    actions: {str:AdminActionPolicy} = {}
+
+    check:
+        all r, _ in roles { regex.match(r, _ADMIN_ROLE_RE) }, \
+            "AdminActions.roles keys ${[r for r, _ in roles if not regex.match(r, _ADMIN_ROLE_RE)]} are not lower_snake: name each role as an action's proto roles do (support, billing_admin)"
+        rate_per_minute >= 1 and rate_per_minute <= 600, \
+            "AdminActions.rate_per_minute ${rate_per_minute} is out of range: 1 to 600 actions per operator per minute"
+        bulk_max_rows >= 0 and bulk_max_rows <= 1000, \
+            "AdminActions.bulk_max_rows ${bulk_max_rows} is out of range: 0 (no bulk runs) to 1000"
+        key_generation >= 1, \
+            "AdminActions.key_generation ${key_generation} must be at least 1: bump it to rotate the env's operator key, never lower it"
+        port > 1024 and port < 65536, \
+            "AdminActions.port ${port} is out of range: 1025 to 65535"
+        not approvals or approvals.mode == "enforce", \
+            "AdminActions.approvals must be mode = \"enforce\": an audited rule would ask nobody before an action ran. Drop approvals to need none"
+        all k, _ in actions { regex.match(k, _ADMIN_ACTION_KEY_RE) }, \
+            "AdminActions.actions keys ${[k for k, _ in actions if not regex.match(k, _ADMIN_ACTION_KEY_RE)]} do not name an rpc: write \"Service.Method\", or \"pkg.Service/Method\""
+
+schema AdminRole:
+    """Who holds one app role in an env (AdminActions.roles): org members by
+    email, and org roles whose every member holds it.
+
+        support = forge.AdminRole {members = ["ana@acme.test"], org_roles = ["admin"]}
+    """
+    members: [str] = []
+    org_roles: [str] = []
+
+    check:
+        all r in org_roles { r in _ADMIN_ORG_ROLES }, \
+            "AdminRole.org_roles ${[r for r in org_roles if r not in _ADMIN_ORG_ROLES]} are not org roles: name \"owner\", \"admin\" or \"member\""
+        isunique(org_roles), "AdminRole.org_roles names a role twice"
+        len([m for m in members if m.strip() == "" or " " in m]) == 0, \
+            "AdminRole.members must be org members' emails, non-empty with no spaces"
+        isunique(members), "AdminRole.members names a member twice"
+
+schema AdminActionPolicy:
+    """One admin action's policy in an env (AdminActions.actions), replacing
+    what the proto and the env declare for it.
+
+        actions = {"OrderService.RefundOrder" = forge.AdminActionPolicy {enabled = False}}
+    """
+    # False hides the action in this env.
+    enabled: bool = True
+    # Replaces the proto's roles here. Unset keeps them.
+    roles?: [str]
+    # Replaces the env's approvals rule for this action (mode "enforce").
+    approvals?: Approvals
+    # Lowers the action's bulk cap here (0 = no bulk runs). Unset keeps it.
+    bulk_max_rows?: int
+
+    check:
+        roles in [Undefined, None] or len(roles) > 0, \
+            "AdminActionPolicy.roles is empty: nobody but an org owner could run the action. Hide it with enabled = False instead"
+        roles in [Undefined, None] or all r in roles { regex.match(r, _ADMIN_ROLE_RE) }, \
+            "AdminActionPolicy.roles ${[r for r in roles if not regex.match(r, _ADMIN_ROLE_RE)] if roles else []} are not lower_snake"
+        roles in [Undefined, None] or isunique(roles), "AdminActionPolicy.roles names a role twice"
+        not approvals or approvals.mode == "enforce", \
+            "AdminActionPolicy.approvals must be mode = \"enforce\": an audited rule would ask nobody before the action ran"
+        bulk_max_rows in [Undefined, None] or (bulk_max_rows >= 0 and bulk_max_rows <= 1000), \
+            "AdminActionPolicy.bulk_max_rows ${bulk_max_rows} is out of range: 0 (no bulk runs) to 1000"
+
+# One forge.Approvals rule as the render records it: the rules beyond required
+# and approvers only when they differ from the default, so a rule that
+# declares none renders (and hashes) as it did before them.
+_render_approvals = lambda a: Approvals -> {str:} {
+    {
+        "mode": a.mode
+        "required": a.required
+        "approvers": sorted(a.approvers)
+        if a.approver_roles:
+            "approver_roles": sorted(a.approver_roles)
+        if not a.requester_counts:
+            "requester_counts": False
+        if a.expires != "24h":
+            "expires": a.expires
+        if a.exempt_rollback:
+            "exempt_rollback": True
+    }
+}
+
+# Bundle.admin_actions as the render records it: empty unless enabled (the
+# absence of a declaration is the off switch), else the policy and the
+# per-action overrides, which Go joins with the release's admin-action
+# manifest (pkg/release ResolveAdminActions).
+_render_admin_actions = lambda a: AdminActions -> {str:} {
+    {
+        "enabled": True
+        "port": a.port
+        "roles": {r: {"members": sorted(v.members), "org_roles": sorted(v.org_roles)} for r, v in a.roles}
+        if a.approvals:
+            "approvals": _render_approvals(a.approvals)
+        "impersonation": a.impersonation
+        "rate_per_minute": a.rate_per_minute
+        "bulk_max_rows": a.bulk_max_rows
+        "key_generation": a.key_generation
+        "actions": {k: {
+            "enabled": v.enabled
+            if v.roles not in [Undefined, None]:
+                "roles": sorted(v.roles)
+            if v.approvals:
+                "approvals": _render_approvals(v.approvals)
+            if v.bulk_max_rows not in [Undefined, None]:
+                "bulk_max_rows": v.bulk_max_rows
+        } for k, v in a.actions}
+    } if a and a.enabled else {}
 }
 
 # The release-health finding codes (pkg/release Health*).
@@ -9903,6 +10152,9 @@ schema AlertRule:
     labels: {str:str} = {}
     annotations: {str:str} = {}
     enabled: bool = True
+    # Which of this rule's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the rule is eligible.
+    agent_events?: AgentEvents
 
     check:
         regex.match(alert, _ALERT_NAME_RE), \
@@ -9970,6 +10222,10 @@ schema AlertDefault:
     labels: {str:str} = {}
     $for?: str
     params: {str:float} = {}
+    # Which of this default's alerts may reach Reliant automations; it only
+    # narrows (see AgentEvents). UNSET = every alert of the default is
+    # eligible.
+    agent_events?: AgentEvents
 
     check:
         not $for or regex.match($for, _ALERT_DURATION_RE), "AlertDefault: for '${$for}' is not a duration"
@@ -10167,6 +10423,263 @@ schema Alerts:
             "Alerts.routes has no default route: add forge.AlertRoute {match = {}, receiver = \"<name>\"} so no alert is left unrouted"
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
+
+# ---------------------------------------------------------------------------
+# Service level objectives: forge.Slo on Workload.slos. The burn-rate alerts
+# each one generates are ordinary alert rules (internal/obsdash
+# SloBurnRules); the budget and the error-budget promotion control are
+# computed by a control plane (pkg/release slo.go).
+# ---------------------------------------------------------------------------
+
+_SLO_NAME_RE: str = r"^[a-z][a-z0-9-]{0,40}$"
+_SLO_WINDOWS: [str] = ["7d", "14d", "28d", "30d"]
+# A procedure an SLO selects: /pkg.Service/Method, or /pkg.Service/* for
+# every method of the service (release.ShapeSlo.Procedures).
+_SLO_PROCEDURE_RE: str = r"^/[A-Za-z_][A-Za-z0-9_.]*/([A-Za-z_][A-Za-z0-9_]*|\*)$"
+# A latency threshold: whole milliseconds, or seconds with an optional
+# fraction ("250ms", "1s", "2.5s").
+_SLO_THRESHOLD_RE: str = r"^([0-9]+ms|[0-9]+(\.[0-9]+)?s)$"
+# rpc.server.duration's bucket bounds in milliseconds
+# (pkg/observe/metrics.SecondsBuckets, release.SloLatencyBounds): a
+# threshold on a bound is read from the histogram exactly.
+_SLO_LATENCY_BOUNDS_MS: [int] = [5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000]
+# The labels forge sets on an SLO's burn-rate alerts.
+_SLO_ALERT_LABELS: [str] = ["severity", "service", "slo", "slo_window", "release_health"]
+
+# A latency threshold in milliseconds. Only for a value _SLO_THRESHOLD_RE
+# matched.
+_slo_threshold_ms = lambda v: str -> int {
+    int(v[:-2]) if v.endswith("ms") else int(float(v[:-1]) * 1000)
+}
+
+# Whether an optional schema field is set (an empty schema instance is
+# falsy, so `bool(x)` cannot tell an unset SloAvailability from a set one).
+_slo_set = lambda x -> bool {
+    x != Undefined and x != None
+}
+
+schema SloSelector:
+    """Which rpcs an SLO counts. Unset is every rpc the workload serves.
+
+        forge.SloSelector {procedures = ["/shop.v1.CheckoutService/*"]}
+        forge.SloSelector {procedures = ["/shop.v1.CartService/*"], exclude_procedures = ["/shop.v1.CartService/Health"]}
+
+    A procedure is the `procedure` label of the rpc.server.* metrics every
+    forge server emits: `/pkg.Service/Method`, or `/pkg.Service/*` for
+    every method of a service. Rpcs only, for now: a route or frontend has
+    no SLI yet.
+    """
+    procedures: [str] = []
+    exclude_procedures: [str] = []
+
+    check:
+        len([p for p in procedures + exclude_procedures if not regex.match(p, _SLO_PROCEDURE_RE)]) == 0, \
+            "SloSelector: ${[p for p in procedures + exclude_procedures if not regex.match(p, _SLO_PROCEDURE_RE)]} are not procedures: write /pkg.Service/Method, or /pkg.Service/* for every method of the service"
+        isunique(procedures) and isunique(exclude_procedures), "SloSelector names a procedure twice"
+        len([p for p in exclude_procedures if p in procedures]) == 0, \
+            "SloSelector: ${[p for p in exclude_procedures if p in procedures]} are both selected and excluded"
+
+schema SloAvailability:
+    """An availability SLI: a request is good unless it failed with a server
+    fault. An error whose class is `user` (invalid argument, not found,
+    permission denied: the caller's fault) or `canceled` (the caller went
+    away) burns no budget: the same errors ServiceErrorRateHigh counts.
+    """
+
+schema SloLatency:
+    """A latency SLI: a request is good when it finished within `threshold`.
+
+        forge.SloLatency {threshold = "250ms"}
+
+    `threshold` is one of rpc.server.duration's bucket bounds (5ms, 10ms,
+    25ms, 50ms, 75ms, 100ms, 250ms, 500ms, 750ms, 1s, 2.5s, 5s, 7.5s, 10s),
+    so the good count is read from the histogram exactly, never interpolated.
+    """
+    threshold: str
+
+    check:
+        regex.match(threshold, _SLO_THRESHOLD_RE) and _slo_threshold_ms(threshold) in _SLO_LATENCY_BOUNDS_MS, \
+            "SloLatency.threshold '${threshold}' must be one of rpc.server.duration's bucket bounds: 5ms 10ms 25ms 50ms 75ms 100ms 250ms 500ms 750ms 1s 2.5s 5s 7.5s 10s"
+
+schema SloBurnWindow:
+    """One multi-window burn-rate condition (the Google SRE workbook,
+    chapter 5): the alert fires while the budget burns faster than `factor`
+    times the sustainable rate over BOTH `long` and `short`. The short
+    window makes it clear soon after the burn stops.
+
+        forge.SloBurnWindow {long = "1h", short = "5m", factor = 14.4, severity = "critical"}
+
+    A burn rate of 1 spends exactly the budget over the SLO's window; 14.4
+    over an hour spends 2% of a 28-day budget in that hour. Durations are
+    in s, m and h (72h, not 3d).
+    """
+    long: str
+    short: str
+    factor: float
+    severity: str = "critical"
+
+    check:
+        regex.match(long, _ALERT_DURATION_RE) and regex.match(short, _ALERT_DURATION_RE), \
+            "SloBurnWindow: long '${long}' and short '${short}' must be durations in s, m and h (e.g. 1h and 5m; 72h, not 3d)"
+        not regex.match(long, _ALERT_DURATION_RE) or not regex.match(short, _ALERT_DURATION_RE) or (_alert_secs(short) >= 60 and _alert_secs(short) < _alert_secs(long)), \
+            "SloBurnWindow ${long}/${short}: short must be at least 1m and shorter than long (the SRE workbook uses long / 12)"
+        factor > 0, "SloBurnWindow ${long}: factor ${factor} must be positive (1 spends exactly the budget over the SLO's window)"
+        severity in _ALERT_SEVERITIES, "SloBurnWindow ${long}: severity must be one of critical, warning, info"
+
+schema SloAlerts:
+    """The burn-rate alerts forge generates for an SLO, one per window. The
+    default is the SRE workbook's: two pages (2% of a 28-day budget in 1h,
+    5% in 6h) and a ticket (10% in 3 days).
+
+        alerts = forge.SloAlerts {enabled = False}      # declare the objective, page nobody
+    """
+    enabled: bool = True
+    windows: [SloBurnWindow] = [
+        SloBurnWindow {long = "1h", short = "5m", factor = 14.4, severity = "critical"}
+        SloBurnWindow {long = "6h", short = "30m", factor = 6, severity = "critical"}
+        SloBurnWindow {long = "72h", short = "6h", factor = 1, severity = "warning"}
+    ]
+
+    check:
+        not enabled or len(windows) > 0, "SloAlerts: enabled with no windows; declare a window, or set enabled = False"
+        isunique([w.long for w in windows]), "SloAlerts.windows declares a long window twice: each window's alert is named for it"
+
+schema Slo:
+    """One service level objective for the rpcs this workload serves: the
+    fraction of eligible requests that must be good, over a rolling window.
+    Declared on `Workload.slos`.
+
+        slos = [forge.Slo {
+            name = "checkout-availability"
+            selector = forge.SloSelector {procedures = ["/shop.v1.CheckoutService/*"]}
+            availability = forge.SloAvailability {}
+            target = 0.999
+        }]
+
+    Set exactly one of `availability` (server faults are bad) or `latency`
+    (slower than a threshold is bad). The error budget is (1 - target) of
+    the window's eligible requests: 0.999 over 28 days lets one request in a
+    thousand fail. The SLI is computed from the rpc.server.* METRICS, never
+    from (sampled) spans.
+
+    forge generates the burn-rate alerts (`alerts`) as ordinary alert rules
+    named SloBurn_<workload>_<slo>_<long>, labelled slo = "<workload>/<slo>"
+    and excluded from release health. The budget itself, and what a spent
+    one blocks (`DeliveryPolicy.error_budget`), is computed by a control
+    plane that advertises `enforces-error-budget`.
+
+    PER ENV: the base declaration is complete; an env patches it in its own
+    main.k, by name, with forge.patch_slos (`target`, `window`, `enabled`,
+    any field):
+
+        wl.api | {slos = forge.patch_slos(wl.api.slos, {"checkout-availability": {target = 0.99}})}
+        wl.api | {slos = forge.patch_slos(wl.api.slos, {"checkout-availability": {enabled = False}})}
+
+    Fields:
+      * `window`       — 7d, 14d, 28d (default) or 30d.
+      * `min_requests` — a window with fewer eligible requests burns nothing
+        and its alert never fires (quiet-hour noise). Default 100.
+      * `labels`       — copied onto the generated alerts (team, ...);
+        severity, service, slo, slo_window and release_health are forge's.
+      * `enabled`      — False drops the objective (and its alerts) from
+        this env.
+    """
+    name: str
+    description?: str
+    selector: SloSelector = SloSelector {}
+    availability?: SloAvailability
+    latency?: SloLatency
+    target: float
+    window: str = "28d"
+    min_requests: int = 100
+    alerts: SloAlerts = SloAlerts {}
+    labels: {str:str} = {}
+    enabled: bool = True
+
+    check:
+        regex.match(name, _SLO_NAME_RE), \
+            "Slo.name '${name}' must be lowercase letters, digits and -, starting with a letter (at most 41)"
+        _slo_set(availability) != _slo_set(latency), \
+            "Slo '${name}': set exactly one of availability (server faults are bad) or latency (slower than a threshold is bad)"
+        target >= 0.9 and target < 1.0, \
+            "Slo '${name}': target ${target} must be in [0.9, 1): 1.0 leaves no budget to burn"
+        window in _SLO_WINDOWS, "Slo '${name}': window '${window}' must be one of 7d, 14d, 28d, 30d"
+        min_requests >= 0, "Slo '${name}': min_requests must not be negative"
+        all k in labels {regex.match(k, r"^[a-zA-Z_][a-zA-Z0-9_]*$") and k != "alertname" and not regex.match(k, r"^reliant_") and k not in _SLO_ALERT_LABELS}, \
+            "Slo '${name}': labels ${[k for k in labels]}: a label name is letters, digits and '_'; alertname, reliant_* and ${_SLO_ALERT_LABELS} are set by forge"
+        window not in _SLO_WINDOWS or all w in alerts.windows {not regex.match(w.long, _ALERT_DURATION_RE) or _alert_secs(w.long) <= int(window[:-1]) * 86400}, \
+            "Slo '${name}': a burn window is longer than the SLO's ${window} window"
+
+# patch_slos is how an env changes a workload's SLOs in its own main.k: each
+# entry of `patches` is merged over the SLO of that name. Naming an SLO the
+# workload does not declare is refused, so a typo cannot silently patch
+# nothing.
+#
+#     wl.api | {slos = forge.patch_slos(wl.api.slos, {"checkout-availability": {target = 0.99}})}
+patch_slos = lambda slos: [Slo], patches: {str:} -> [Slo] {
+    _names = [s.name for s in slos]
+    _unknown = [n for n in patches if n not in _names]
+    assert not _unknown, "forge.patch_slos: ${_unknown} name no SLO of this workload (it declares ${_names})"
+    [s | patches[s.name] if s.name in patches else s for s in slos]
+}
+
+# A platform event type pattern: "<domain>.<event>" ("issue.new",
+# "release.health_verdict") or "<domain>.*" ("release.*").
+_AGENT_EVENT_TYPE_RE: str = r"^[a-z][a-z_]*\.([a-z][a-z_]*|\*)$"
+
+schema AgentEvents:
+    """Which platform events about this scope may reach Reliant automations.
+    It only NARROWS: it never turns an automation on (a person does that in
+    Reliant, and the automation's own trigger filters further), and with no
+    declaration anywhere every event is eligible.
+
+        forge.Bundle {
+            agent_events = forge.AgentEvents {enabled = False}   # e.g. dev: no automation runs on it
+        }
+        forge.AlertRule {
+            alert = "QueueDepthHigh"
+            expr = "SELECT ..."
+            agent_events = forge.AgentEvents {min_severity = "critical"}
+        }
+
+    It attaches to the env (`Bundle.agent_events`), a workload
+    (`Workload.agent_events`), a frontend (`Frontend.agent_events`), a
+    database (`Database.agent_events`, managed, external or schema-only) and
+    an alert rule (`AlertRule.agent_events`, or `AlertDefault.agent_events`
+    for one of forge's default rules). An event must pass EVERY declaration
+    on its path: the env's, the declaration of the workload, frontend or
+    database it is about, and, for an alert, its rule's. A narrower scope
+    can narrow further but never re-admit what a wider one excluded, so
+    `enabled = False` on an env holds whatever its workloads declare.
+
+    Ineligible events are still recorded (the event explorer and `forge
+    events` show them); they are marked ineligible and no automation is
+    started from them. The release shape records the declarations as
+    `agent_events`; they take effect once the env's control plane converges
+    them (the `observability/agent-events` skill).
+
+    Fields:
+      * `enabled`      — False lets no event of this scope through.
+      * `events`       — the event types this scope lets through, each
+        "<domain>.<event>" or "<domain>.*" ("issue.new", "release.*").
+        Empty = every type.
+      * `min_severity` — alerts below this severity never reach an agent:
+        critical, warning or info. Events that are not alerts are
+        unaffected.
+    """
+    enabled: bool = True
+    events: [str] = []
+    min_severity?: str
+
+    check:
+        all e in events {regex.match(e, _AGENT_EVENT_TYPE_RE)}, \
+            "AgentEvents.events ${[e for e in events if not regex.match(e, _AGENT_EVENT_TYPE_RE)]}: each must be '<domain>.<event>' or '<domain>.*' (\"issue.new\", \"release.*\")"
+        len({e: 1 for e in events}) == len(events), \
+            "AgentEvents.events names an event type twice"
+        not min_severity or min_severity in _ALERT_SEVERITIES, \
+            "AgentEvents.min_severity '${min_severity}' must be one of critical, warning, info"
+        enabled or (len(events) == 0 and not min_severity), \
+            "AgentEvents with enabled = False lets nothing through: drop events and min_severity, or set enabled = True"
 
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
@@ -11750,6 +12263,11 @@ schema Bundle:
     # query`). UNSET follows `lifecycle`: open for local/ephemeral, audited
     # otherwise. See DataAccess.
     data_access?: DataAccess
+    # The admin actions operators may run against this env (rpcs declaring
+    # `(forge.v1.method).admin`), who holds each role, and the approvals and
+    # limits they run under. UNSET or enabled = False: none, and no admin
+    # listener. Needs a control plane. See AdminActions.
+    admin_actions?: AdminActions
     # How this env's promotions are judged by `forge obs check` and release
     # health: the window, the thresholds, and which findings fail. UNSET =
     # the defaults. See ReleaseHealth.
@@ -11763,6 +12281,12 @@ schema Bundle:
     # no default. Going public is a separate, audited act by a person in the
     # control plane, never declared. See StatusPage.
     status_page?: StatusPage
+    # Which platform events about this env (releases, promotions, gates,
+    # verdicts, alerts, issues, tests ...) may reach Reliant automations. It
+    # only NARROWS, never turns an automation on; a workload, frontend,
+    # database or alert rule may narrow further. UNSET = every event is
+    # eligible. See AgentEvents.
+    agent_events?: AgentEvents
     # The env's users (forge.ManagedIdentity): roles, the applications that
     # sign users in, the workloads that read tokens, and where the instance
     # runs. UNSET = no managed identity (bring your own issuer in config.k).
@@ -12058,14 +12582,18 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or control_plane or not delivery_policy.freeze or delivery_policy.freeze.mode != "enforce", \
-            "Bundle.delivery_policy.freeze is \"enforce\", but this env has no control_plane: nothing judges a deploy freeze for an env forge promotes itself yet, so the freeze would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
+        not delivery_policy or control_plane or not delivery_policy.error_budget or delivery_policy.error_budget.mode != "enforce", \
+            "Bundle.delivery_policy.error_budget is \"enforce\", but this env has no control_plane: nothing computes an error budget for an env forge promotes itself yet, so the control would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
             "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \
             "Bundle.delivery_policy.signing sets control_plane_verifies, but this env has no control_plane: forge itself signs and verifies its images (drop control_plane_verifies), or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy, applier == "flux")) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy, applier == 'flux'))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}${', deliver through the env\'s own Flux (applier = \"flux\") and sign with your own key (signing.key = \"customer\" or \"keyless\"): forge signs each bundle it publishes and that Flux verifies it' if 'flux_verify' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}, or deliver through a control plane"
+        not admin_actions or not admin_actions.enabled or control_plane, \
+            "Bundle.admin_actions is enabled, but this env has no control_plane: the control plane authorizes, audits and signs every admin action, and holds the env's operator keys. Deliver through a control plane, or set enabled = False"
+        all s in control_plane_secrets { s.kind != ADMIN_JWKS_SECRET_KIND }, \
+            "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind == ADMIN_JWKS_SECRET_KIND]} have kind admin_jwks. That kind is DERIVED from Bundle.admin_actions and never declared by hand: enable admin actions and forge lists the Secret"
         not hub_converges or control_plane, \
             "Bundle.hub_converges = ${hub_converges} needs control_plane = forge.ControlPlane {}: the control plane's hub is what converges the units it lists"
         not (hub_converges and lifecycle), \

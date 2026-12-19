@@ -1,9 +1,9 @@
 """
-Negative test — WorkloadSkew.min_client_release is a release id, the build id
-a frontend reports as service.version, never free text.
+Negative test — WorkloadSkew.min_client_release is a release id, the version
+`forge env deploy` cuts, never free text.
 """
 
-# expect: WorkloadSkew.min_client_release 'release 42' must be a frontend release id
+# expect: WorkloadSkew.min_client_release 'release 42' must be a release id
 
 import forge
 

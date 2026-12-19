@@ -212,7 +212,11 @@ Exit codes (release deploys):
      Also health_gate_pending (the env it follows has no verdict for the
      release yet: forge obs check <that env> --release <v> --wait) and
      health_gate_unproven (inconclusive, or never ran there). An incident
-     overrides the health gate with --override-health-gate "<why>" (recorded)
+     overrides the health gate with --override-health-gate "<why>" (recorded).
+     Also deploy_frozen (the env is in a deploy freeze: retry after
+     .refusal.eligible_at, or a PERSON overrides with --override-freeze
+     "<why>", recorded) and promotion_soak_pending (the release has not been
+     live long enough in an env this one follows: retry after eligible_at)
   5  plan_unconfirmed — the plan was printed and nobody approved it: no
      terminal to prompt on and no --yes. NOTHING was promoted. Add --yes
   6  superseded — the env was promoted past the promotion being waited on
@@ -229,7 +233,16 @@ Exit codes (release deploys):
      Flux was not granted and this credential cannot grant them. NOTHING was
      recorded, pushed or pointed. The output names each missing permission
      (--json: .delivery_grants) and the bootstrap a cluster admin runs; re-run
-     the deploy once they have. Re-running before that changes nothing
+     the deploy once they have. Re-running before that changes nothing.
+     Also a declaration that LOOSENS the env's delivery_policy, refused by
+     its control plane (delivery_policy_change_reason_required or
+     _quorum_required, person_login_required, admin_required; --json:
+     .policy_change names each loosening): an org owner or admin, signed in
+     as themselves, re-runs with --policy-change-reason "<why>" (recorded),
+     or the KCL keeps the control. --policy-change-reason under CI, --actor
+     or a machine token is refused before anything is built
+     Also --override-freeze given under CI, --actor or a machine token: a
+     freeze is overridden by a person, never a pipeline
 
 5 USED TO MEAN THE TIMEOUT, which is now 8. The confirmation gate took 5
 because it is the one outcome that must be impossible to misread as success:
@@ -372,9 +385,18 @@ func newDeployCmd() *cobra.Command {
 			if err := floorReasonRefusal("forge env deploy", "--floor", promote.floorReason); err != nil {
 				return err
 			}
+			if err := freezeReasonRefusal("forge env deploy", "--override-freeze", promote.overrideFreeze, cmd.Flags().Changed("override-freeze")); err != nil {
+				return err
+			}
 			apply.promote = promote
+			// --policy-change-reason is refused here too, from a pipeline
+			// (deploy_policy_change.go); every declaration below sends it.
+			base, err := policyChangeContext(cmd, "forge env deploy", apply.policyChangeReason, promote.actor)
+			if err != nil {
+				return err
+			}
 			// The deploy's last line says how it ended (deploy_outcome.go).
-			ctx, outcome := withDeployOutcome(cmd.Context(), args[0])
+			ctx, outcome := withDeployOutcome(base, args[0])
 			err = dispatchDeployCmd(ctx, args[0], apply)
 			// os.Stdout as it is now, not at init: a caller (a test, the MCP
 			// server) may have redirected it for this run.
@@ -420,6 +442,7 @@ func registerDeployApplyFlags(cmd *cobra.Command, f *deployCmdFlags) {
 	flags.DurationVar(&f.rolloutTimeout, "rollout-timeout", 0, "Per-resource readiness budget (e.g. 90s, 10m). Applies to EACH Deployment and one-shot Job, not the set. Default 5m.")
 	flags.BoolVar(&f.rolloutFailFast, "rollout-fail-fast", false, "Stop at the FIRST resource that fails instead of waiting for the rest. Default reports every failure, which is usually what you want when diagnosing a bad deploy.")
 	flags.StringArrayVar(&f.rolloutOrder, "rollout-order", nil, "Wait for these applications FIRST, in this order, before the rest (repeatable). A wait ordering, not an apply ordering — Kubernetes converges concurrently — so it controls what a phased deploy reports first: put the migration or the API server here and its failure surfaces before its dependents time out.")
+	registerPolicyChangeReasonFlag(flags, &f.policyChangeReason)
 }
 
 // promoteCmdFlags is the RELEASE half of `forge env deploy`'s flag set: the
@@ -463,6 +486,11 @@ type promoteCmdFlags struct {
 	// vuln_gate and provenance_sbom refusals, for an env forge judges
 	// (vuln_gate_promote.go).
 	overrideVulnGate string
+	// overrideFreeze is the recorded reason a PERSON promotes through the
+	// env's deploy freeze (deploy_controls.go): judged by forge for an env
+	// it promotes itself; refused for an env whose control plane holds its
+	// freezes, until that control plane offers overrides.
+	overrideFreeze string
 	// rerecordBundle replaces a release's bundle of record when this
 	// checkout renders different objects than the one recorded (see
 	// release_bundle_of_record.go). Off, such a render is refused.
@@ -532,6 +560,8 @@ func registerPromoteFlags(cmd *cobra.Command, f *promoteCmdFlags) {
 		"Promote even though the env's health gate (delivery_policy.health_gate) refuses: an env it follows has not proved this release good. Give the reason; it is recorded on the promotion with who overrode it. For incidents — the gate's refusal says what is missing")
 	flags.StringVar(&f.overrideVulnGate, "override-vuln-gate", "",
 		"Promote even though the env's vuln_gate (a blocking advisory, or an artifact nobody scanned) or provenance_sbom (an artifact with no SBOM) refuses. Give the reason; it is recorded on the promotion with who overrode it and which findings. For one promotion: the durable answer is an exemption (forge vuln exempt)")
+	flags.StringVar(&f.overrideFreeze, "override-freeze", "",
+		"Promote even though the env is in a deploy freeze (delivery_policy.freeze, or forge env freeze set). Give the reason; it is recorded on the promotion with who overrode it. A person only: refused under CI, --actor or a machine token. For incidents; a rollback to a release the env ran needs none while allow_rollback holds")
 	flags.StringVar(&f.actor, "actor", "", "Name the automation recording this (e.g. ci); default is the local user")
 	flags.BoolVar(&f.skipHubCheck, "skip-hub-check", false,
 		"Record a hub-converged env's promotion even when its control plane's hub reports the reconciler failing. Without it, such a deploy is refused before anything is recorded")
@@ -628,6 +658,11 @@ type deployCmdFlags struct {
 	// are only ever refused (refuseDeployRenderOptions); the field exists so
 	// the refusal can name what was given.
 	renderOptions []string
+	// policyChangeReason is --policy-change-reason: the person's reason for
+	// a declaration that loosens the env's delivery policy
+	// (deploy_policy_change.go). Sent on every declaration this deploy
+	// makes, whichever half (release or apply) makes it.
+	policyChangeReason string
 
 	rolloutMode     string
 	rolloutTimeout  time.Duration
@@ -661,6 +696,9 @@ func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (e
 	// recorded on its env's control plane, best-effort, from here to exit.
 	// The deploy record (deploy_record.go) times every phase and mints the
 	// attempt id the control plane's attempt is opened under.
+	// One deploy evaluates the env's declaration from a dozen call sites;
+	// each identical read-only evaluation runs once (kcl_eval_cache.go).
+	ctx = withKCLEvalCache(ctx)
 	ctx, run := beginDeployRecord(ctx, envName, f)
 	ctx, attempt := beginDeployAttempt(ctx, envName, f)
 	attempt.adoptID(run.attemptID())
@@ -910,6 +948,8 @@ func dispatchReleaseDeploy(ctx context.Context, envName string, f deployCmdFlags
 		AllowPassedMigrations: p.allowPassedMigrations,
 		RaiseFloorReason:      p.floorReason,
 		OverrideVulnGate:      p.overrideVulnGate,
+		OverrideFreeze:        p.overrideFreeze,
+		OverrideHealthGate:    p.overrideHealthGate,
 		Gates:                 p.gates,
 		From:                  p.fromSource(),
 		resolvedFrom:          from,
@@ -996,6 +1036,9 @@ func refusePromoteFlagsWithoutRelease(f promoteCmdFlags) error {
 	}
 	if f.overrideVulnGate != "" {
 		set = append(set, "--override-vuln-gate")
+	}
+	if f.overrideFreeze != "" {
+		set = append(set, "--override-freeze")
 	}
 	if len(set) == 0 {
 		return nil

@@ -122,8 +122,19 @@ func fullyDeclaredShape() release.Shape {
 			{Name: "media", RuntimeKind: release.BucketRuntimeS3, Bucket: "acme-prod-media", Endpoint: "https://acct.r2.cloudflarestorage.com"},
 			{Name: "uploads", RuntimeKind: release.BucketRuntimeHosted, PublicRead: true},
 		},
+		Slos:            []release.ShapeSlo{{Workload: "api", Name: "availability", Service: "api", Kind: release.SloKindAvailability, Target: 0.999, WindowDays: 28, MinRequests: 100}},
 		Preview:         &release.ShapePreview{Of: "preview", ExpiresAt: "2026-11-15T12:00:00Z", Source: "pr-12"},
 		HostedFrontends: []release.ShapeHostedFrontend{{Frontend: "web", ReleaseURLs: new(bool)}},
+		AdminActions: &release.ShapeAdminActions{
+			Enabled: true, Port: release.DefaultAdminPort, RatePerMinute: 10, BulkMaxRows: 50, KeyGeneration: 2,
+			Roles:          map[string]release.ShapeAdminRole{"support": {Members: []string{"ana@acme.test"}}},
+			Actions:        []release.ShapeAdminAction{{Procedure: "/acme.orders.v1.OrderService/RefundOrder", Workload: "api", Roles: []string{"support"}}},
+			ManifestDigest: "sha256:" + rep64('e'),
+		},
+		AgentEvents: &release.ShapeAgentEvents{
+			Env:    &release.ShapeAgentEventsRule{Enabled: true, Events: []string{"release.*", "issue.new"}},
+			Alerts: map[string]release.ShapeAgentEventsRule{"HighErrorRate": {Enabled: true, MinSeverity: "critical"}},
+		},
 		Protection: []release.ShapeProtection{{
 			Target: "web", Modes: []string{release.ProtectionBypassToken, release.ProtectionOrgMembers},
 			SessionHours: 168, Source: release.ProtectionSourcePreviewDefault,

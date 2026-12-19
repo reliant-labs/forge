@@ -1,10 +1,18 @@
 package deploy
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/reliant-labs/forge/internal/otelcoltest"
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 func exportsSpec() ObservabilityAgentSpec {
@@ -194,5 +202,55 @@ func TestNoExportsKeepsTheDestinationAlone(t *testing.T) {
 	}
 	if strings.Contains(cfg, "export_") || strings.Contains(cfg, "FORGE_EXPORT") {
 		t.Errorf("an env with no exports renders export wiring:\n%s", cfg)
+	}
+}
+
+// Every export batches in the pipeline's batch processor only. contrib 0.167
+// turned the sentry and datadog exporters' own batching on by default; left
+// unset, each request would be batched a second time behind a 200ms flush.
+func TestExportsKeepExporterBatchingOff(t *testing.T) {
+	cfg, err := exportsSpec().AgentConfigFor(agentCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exporters := parseConfig(t, cfg)["exporters"].(map[string]any)
+	for _, id := range []string{"otlphttp/export_honeycomb", "sentry/export_errors", "datadog/export_dd"} {
+		q, _ := exporters[id].(map[string]any)["sending_queue"].(map[string]any)
+		batch, _ := q["batch"].(map[string]any)
+		if batch == nil || batch["enabled"] != false {
+			t.Errorf("%s sending_queue = %v, want batch.enabled false", id, q)
+		}
+	}
+}
+
+// The local forwarder's config with an export of every kind loads in the
+// pinned collector: each exporter, and each key forge sets on it, exists.
+func TestForwarderExportsValidateInThePinnedCollector(t *testing.T) {
+	testkit.Slow(t, "runs the pinned otelcol-contrib validate (docker or a local binary)")
+	col := otelcoltest.Find(t)
+	dir := t.TempDir()
+	creds := filepath.Join(dir, "exports")
+	if err := os.MkdirAll(creds, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]string{"honeycomb": `{"x-honeycomb-team":"k"}`, "errors": "token", "dd": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		if err := os.WriteFile(filepath.Join(creds, name), []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := exportsSpec().WithExportCredentialFiles(creds).ForwarderConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "forwarder.yaml")
+	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	env := []string{agentHeadersEnv + `={"authorization":"Bearer x"}`, `FORGE_OTLP_HEADERS={"authorization":"Bearer x"}`}
+	out, err := otelcoltest.Command(ctx, col, dir, fmt.Sprintf("forge-forwarder-validate-%d", time.Now().UnixNano()), env, "validate", "--config="+path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("otelcol validate: %v\n%s\nconfig:\n%s", err, out, cfg)
 	}
 }

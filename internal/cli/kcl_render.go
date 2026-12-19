@@ -250,12 +250,20 @@ type KCLEntities struct {
 	// differs from db_query. Nil when both are audited, the default: absence
 	// means audited, never open.
 	DataAccess *release.ShapeDataAccess `json:"data_access,omitempty"`
+	// AdminActions is Bundle.admin_actions: the env's admin-actions policy
+	// and per-action overrides. Nil unless the env enables admin actions.
+	// See AdminActionsEntity.
+	AdminActions *AdminActionsEntity `json:"admin_actions,omitempty"`
 	// ReleaseHealth is Bundle.release_health, resolved. Nil when the env
 	// declares none (the defaults).
 	ReleaseHealth *release.ShapeReleaseHealth `json:"release_health,omitempty"`
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Slos are the env's enabled SLOs (forge.Slo on each workload, the
+	// env's patches applied), with what their burn-rate alerts are derived
+	// from. See SloEntity.
+	Slos []SloEntity `json:"slos,omitempty"`
 	// Protection is the access gate of each protected hosted workload and
 	// frontend (forge.OnHosted.protection, else a preview instance's
 	// default), resolved and sorted by target. Empty when every binding is
@@ -265,6 +273,11 @@ type KCLEntities struct {
 	// check a component names is one of them). Nil when the env declares
 	// none.
 	StatusPage *release.ShapeStatusPage `json:"status_page,omitempty"`
+	// AgentEvents is every forge.AgentEvents the env declares (on the
+	// Bundle, its workloads, frontends, databases and alert rules), keyed by
+	// scope: which platform events may reach Reliant automations. Nil when
+	// nothing declares one (every event is eligible).
+	AgentEvents *release.ShapeAgentEvents `json:"agent_events,omitempty"`
 
 	// Telemetry is every forge.Telemetry the env declares (output.telemetry),
 	// decoded and normalized: what a collector consumes. Nil when none is
@@ -968,6 +981,9 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// TestLanes are the test lanes whose runs cover this workload's code
+	// (Workload.test_lanes), sorted by name. Recorded in the release shape.
+	TestLanes []release.ShapeTestLane
 	// Skew is the frontend releases this service still answers
 	// (Workload.skew in kcl/workload.k); nil when it declares none.
 	// Authoring-only: it never reaches the wire spec.
@@ -2073,10 +2089,13 @@ type kclRenderRaw struct {
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
 	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
+	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Slos                     []SloEntity                               `json:"slos,omitempty"`
 	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
+	AgentEvents              *release.ShapeAgentEvents                 `json:"agent_events,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
 	Telemetry                json.RawMessage                           `json:"telemetry,omitempty"`
@@ -2172,10 +2191,11 @@ type kclWorkloadRaw struct {
 	Runtime    json.RawMessage   `json:"runtime"`
 	Spec       json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
-	DeliveryUnit        string            `json:"delivery_unit,omitempty"`
-	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
-	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
-	Requires            []string          `json:"requires,omitempty"`
+	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
+	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
+	ReleaseInputs       map[string]string       `json:"release_inputs,omitempty"`
+	Requires            []string                `json:"requires,omitempty"`
+	TestLanes           []release.ShapeTestLane `json:"test_lanes,omitempty"`
 	// Skew is Workload.skew (kcl/workload.k WorkloadSkew), rendered only
 	// when declared.
 	Skew *WorkloadSkewEntity `json:"skew,omitempty"`
@@ -2535,6 +2555,11 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
 		return nil, err
 	}
+	// The SLOs as the shape will hold them, and that an error budget
+	// selects only SLOs the env declares.
+	if err := validateSloEntities(raw.Slos, raw.DeliveryPolicy); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,
@@ -2572,10 +2597,13 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		DeliveryPolicy:           raw.DeliveryPolicy,
 		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,
+		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Slos:                     raw.Slos,
 		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
+		AgentEvents:              raw.AgentEvents,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,
 		RenderedSecrets:          raw.RenderedSecrets,
@@ -2668,7 +2696,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, Skew: w.Skew}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

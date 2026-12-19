@@ -166,6 +166,7 @@ tool.
 | another cluster's API server; letting the control plane deploy into yours | `deploy/cluster-access`, `deploy/cluster-connect` |
 | secrets beyond `config_secrets` | `deploy/control-plane-secret`, `deploy/external-secrets`, `deploy/openbao` |
 | users and sign-in declared in KCL | `deploy/managed-identity` |
+| let operators run an app's admin rpcs against an env (`Bundle.admin_actions`, off by default) | `deploy/admin-actions` |
 | a Redis-protocol store (Valkey): a job queue (Sidekiq, BullMQ, Celery), a cache, sessions | `deploy/key-value-store` |
 | a replica range scaled on CPU (`forge.Autoscale`); why a hosted deploy refuses it | `deploy/autoscale` |
 | early access: declare a GPU cluster's ML components (`forge.MLStack`, `forge.Adopt`, `forge.Install`) | `deploy/ml-stack` |
@@ -173,6 +174,7 @@ tool.
 | a KCL value from a script; another project's `workloads.k` | `deploy/kcl-eval`, `deploy/kcl-imports` |
 | several repos, any language: a shared infra/envs repo, or one deploy repo building N app repos at pinned refs | `deploy/polyrepo` |
 | "never deploy older than X"; a `below_rollback_floor` refusal; declaring an API/feature/data change that cannot be rolled back past | `deploy/rollback-floor` |
+| "no deploys this weekend / until Monday"; a `deploy_frozen` refusal; `forge env freeze`, `--override-freeze` | `deploy/delivery-policy/freeze` |
 | a cut that died mid-push; control plane unreachable; the k3d registry mirror | `deploy/interrupted-cut`, `deploy/offline-ledger`, `deploy/k3d-registry` |
 | your own CI deploys; forge only records each deploy (`forge release record`) for monitoring | `deploy/record` |
 | what a release is known to be vulnerable to: its SBOMs, `forge vuln list`, the `vuln_gate` | `vuln` |

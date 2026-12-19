@@ -28,6 +28,11 @@ import (
 // AppSpec is what an adopted app's forge files declare.
 type AppSpec struct {
 	ProjectName string
+	// ModulePath is the module the app's root go.mod declares, "" when it
+	// has none. forge.yaml must name it while the repo has a go.mod
+	// (ProjectConfig.HasGoModule): without it no forge command loads the
+	// config, and an adopted Go app could not deploy at all.
+	ModulePath string
 	// Workloads are what workloads.k declares and staging/prod host: the
 	// app's own images (Build set) and third-party images forge copies into
 	// the org's registry (Build nil).
@@ -90,7 +95,22 @@ type AppWorkload struct {
 	DevDir           string
 	// Notes are `# check:` lines written above its declaration.
 	Notes []string
+	// Volumes are the paths the image writes to (its Dockerfile's VOLUME):
+	// each hosted env mounts a size-limited emptyDir there, the only
+	// writable path under the hosted read-only root filesystem.
+	Volumes []string
+	// ClaimableEnv and ClaimableArgs hold a multi-worker app server to one
+	// worker on the claimable plan's memory (WEB_CONCURRENCY=1, and the
+	// image's CMD with --workers 1). The claimable env's main.k sets them;
+	// nil sets nothing.
+	ClaimableEnv  map[string]string
+	ClaimableArgs []string
 }
+
+// HostedScratchBytes is the size limit of each emptyDir an adopted
+// workload's VOLUME becomes on a hosted env: room for an app's SQLite file
+// and uploads, within the claimable plan's ephemeral storage.
+const HostedScratchBytes = 256 << 20
 
 // AppBuild is a forge.DockerBuild.
 type AppBuild struct {
@@ -140,7 +160,7 @@ const AppGitignore = siteGitignore
 // deploy/kcl/kcl.mod, deploy/kcl/workloads.k and the dev / staging / prod
 // envs, in that order. It writes nothing (`--dry-run` prints them).
 func RenderAppScaffold(spec AppSpec, harness Harness) ([]AppFile, error) {
-	cfg := config.ProjectConfig{Name: spec.ProjectName, ForgeVersion: buildinfo.Version()}
+	cfg := config.ProjectConfig{Name: spec.ProjectName, ModulePath: spec.ModulePath, ForgeVersion: buildinfo.Version()}
 	if harness != "" {
 		cfg.Harness = string(harness.Normalized())
 	}
@@ -148,10 +168,16 @@ func RenderAppScaffold(spec AppSpec, harness Harness) ([]AppFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshal project config: %w", err)
 	}
+	modLines := "# declares what it runs (workloads.k) and where (<env>/main.k). There is\n" +
+		"# no Go module, so there is no module_path. `forge skill load adopt/deploy`.\n\n"
+	if spec.ModulePath != "" {
+		modLines = "# declares what it runs (workloads.k) and where (<env>/main.k).\n" +
+			"# module_path is the root go.mod's module: forge.yaml names it while the\n" +
+			"# repo has a go.mod. `forge skill load adopt/deploy`.\n\n"
+	}
 	header := "# Forge project manifest — see https://github.com/reliant-labs/forge.\n" +
 		"# An adopted app: it builds from its own Dockerfile, and deploy/kcl/\n" +
-		"# declares what it runs (workloads.k) and where (<env>/main.k). There is\n" +
-		"# no Go module, so there is no module_path. `forge skill load adopt/deploy`.\n\n"
+		modLines
 	kclMod, err := templates.DeployTemplates().Render("kcl/kcl.mod.tmpl", struct{ ProjectName string }{spec.ProjectName})
 	if err != nil {
 		return nil, fmt.Errorf("render kcl.mod template: %w", err)
@@ -473,6 +499,17 @@ func appDevHostMainK(spec AppSpec) string {
 // staging / prod
 // ---------------------------------------------------------------------------
 
+// prodDoraPolicyKCL is the delivery_policy a NEW prod env is scaffolded with,
+// as the cloud env template writes it: a failed change is a rollback or a
+// release `forge obs check` judges FAIL. An env that declares none counts a
+// rollback only.
+const prodDoraPolicyKCL = "    # What counts as a failed change in this env's delivery (DORA) figures:\n" +
+	"    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It\n" +
+	"    # blocks nothing (forge skill load deploy/delivery-policy/dora).\n" +
+	"    delivery_policy = forge.DeliveryPolicy {\n" +
+	"        dora = forge.DoraPolicy {count_as_failure = [\"rollback\", \"obs_check_regressed\"]}\n" +
+	"    }\n"
+
 func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\"\"\"%s: on Reliant Cloud", env)
@@ -542,6 +579,17 @@ func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 				adds = append(adds, fmt.Sprintf("env.%s = forge.ManagedSecret {name = %s}", s, kclStr(s)))
 			}
 		}
+		if len(w.Volumes) > 0 {
+			adds = append(adds, "volumes = "+kclScratchVolumes(w.Volumes))
+		}
+		if claimable {
+			for _, k := range sortedKeys(w.ClaimableEnv) {
+				adds = append(adds, fmt.Sprintf("env.%s = %s", k, kclStr(w.ClaimableEnv[k])))
+			}
+			if len(w.ClaimableArgs) > 0 {
+				adds = append(adds, "args = "+kclList(w.ClaimableArgs))
+			}
+		}
 		line := fmt.Sprintf("        _hosted(wl.%s)", w.Ident)
 		if len(adds) > 0 {
 			line += " | {" + strings.Join(adds, ", ") + "}"
@@ -552,6 +600,9 @@ func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 	if spec.Database != nil {
 		b.WriteString("    databases = [_db]\n")
 	}
+	if env == "prod" {
+		b.WriteString(prodDoraPolicyKCL)
+	}
 	b.WriteString("    secret_provider = forge.HostedSecrets {}\n}\noutput = forge.render(_bundle)\n")
 	return b.String()
 }
@@ -559,6 +610,16 @@ func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 // ---------------------------------------------------------------------------
 // KCL literals
 // ---------------------------------------------------------------------------
+
+// kclScratchVolumes is one size-limited emptyDir per path: scratch-1, ...
+func kclScratchVolumes(paths []string) string {
+	vols := make([]string, len(paths))
+	for i, p := range paths {
+		vols[i] = fmt.Sprintf("fw.Volume {name = \"scratch-%d\", mountPath = %s, source = fw.VolumeSource {emptyDir = fw.EmptyDirVolumeSource {sizeLimitBytes = forge.mib(%d)}}}",
+			i+1, kclStr(p), HostedScratchBytes>>20)
+	}
+	return "[" + strings.Join(vols, ", ") + "]"
+}
 
 // kclStr is s as a KCL string expression. KCL interpolates `${…}` inside a
 // string, so a literal "${" is spliced in from two strings.

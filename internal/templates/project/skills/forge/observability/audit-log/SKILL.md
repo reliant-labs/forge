@@ -1,6 +1,10 @@
 ---
 name: observability/audit-log
 description: A queryable, DB-persisted audit trail on forge/pkg/audit — the audit_log table you own, the DB-backed audit interceptor in the serverkit chain, and a scoped ListAuditEvents read RPC over the same store. The slog-only audit record every RPC already writes needs none of it.
+keywords:
+  - audit trail
+  - who changed what
+  - activity log
 ---
 
 # Audit log

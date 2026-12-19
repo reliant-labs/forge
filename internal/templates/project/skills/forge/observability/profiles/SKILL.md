@@ -1,6 +1,15 @@
 ---
 name: observability/profiles
 description: Continuous profiles — what pkg/observe captures and pushes over OTLP, when profiling is on (local ClickStack by default, signals.profiles elsewhere), the otel-profiles collector and its ClickHouse tables, exporting flamegraphs with forge obs profile, reading one pod's heap or goroutine snapshot before an OOM kill (--pod, --before, --snapshots), and profile-guided builds (forge pgo pull writes cmd/<bin>/default.pgo from production CPU profiles).
+keywords:
+  - profiling
+  - cpu profile
+  - memory profile
+  - flame graph
+  - flamegraph
+  - memory leak
+  - pprof
+  - pyroscope
 ---
 
 # Continuous profiles
@@ -44,7 +53,7 @@ wl.worker | {profiling = fw.Profiling {alloc = True, heap_interval = "1m"}}
 
 ## Where profiles are stored
 
-Locally, the `otel-profiles` compose service (stock contrib collector **v0.162.0**, digest-pinned, `service.profilesSupport` gate on) receives them and writes to the ClickHouse inside `clickstack`. ClickStack's own collector is v0.155 and cannot write profiles. The producer's translator and pdata are pinned to the same v0.162.0: **the profiles wire format is pre-release, so bump all three together.** Tables and retention live in `deploy/observability/profiles-schema.sql` (yours; applied idempotently by the `profiles-schema` job on every `forge env up`):
+Locally, the `otel-profiles` compose service (stock contrib collector **v0.167.0**, digest-pinned, `service.profilesSupport` gate on) receives them and writes to the ClickHouse inside `clickstack`. ClickStack's own collector is v0.155 and cannot write profiles. The producer's translator and pdata are pinned to the same v0.167.0: **the profiles wire format is pre-release, so bump all three together.** Tables and retention live in `deploy/observability/profiles-schema.sql` (yours; applied idempotently by the `profiles-schema` job on every `forge env up`):
 
 | Table | Holds | TTL |
 |---|---|---|

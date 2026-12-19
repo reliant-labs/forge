@@ -45,17 +45,27 @@ func probesFixtureImports(t *testing.T) probesFixtureImporter {
 	return probesFixtureImporter{p.PkgPath: p.Types}
 }
 
+// Helpers that hand the surface to each other are traced to a fixed point:
+// each is judged by what the cycle as a whole does, whichever is traced first
+// — served when one takes Front, read (the root keeps its listener) when
+// none does, never unknown for the cycle alone.
 func TestProbesTraceCycle(t *testing.T) {
 	p := probesFixturePackage(t, "example/app", `package app
  import "github.com/reliant-labs/forge/pkg/serverkit"
  func A(p *serverkit.Probes) { B(p); _ = p.Front() }
  func B(p *serverkit.Probes) { if p != nil { A(p) } }
+ func C(p *serverkit.Probes) { D(p); _ = p.Drainer }
+ func D(p *serverkit.Probes) { if p != nil { C(p) } }
 `, probesFixtureImports(t))
-	for _, order := range [][]string{{"A", "B"}, {"B", "A"}} {
+	for _, order := range [][]string{{"A", "B", "C", "D"}, {"B", "A", "D", "C"}} {
 		tracer := newProbesTracer(&graphUniverse{app: p, byPath: map[string]*packages.Package{p.PkgPath: p}})
 		for _, name := range order {
-			if got := tracer.trace(probeSink{pkg: p.PkgPath, fn: name, isFuncArg: true}, 0); got == probesRead {
-				t.Errorf("order %v: %s classified read-only", order, name)
+			want := probesServed
+			if name == "C" || name == "D" {
+				want = probesRead
+			}
+			if got := tracer.trace(probeSink{pkg: p.PkgPath, fn: name, isFuncArg: true}, 0); got != want {
+				t.Errorf("order %v: %s = %v, want %v", order, name, got, want)
 			}
 		}
 	}
@@ -274,6 +284,197 @@ type OpaqueRoot struct{ Opaque *Opaque }
 		t.Errorf("want a warning naming newOpaque, the root it costs a probe listener, and the fix; got:\n%s", w)
 	}
 	for _, quiet := range []string{"newGateway", "newRelay", "newAPIListener", "newSideListener"} {
+		if strings.Contains(w, quiet) {
+			t.Errorf("warning names %s, whose use of g.Probes forge followed:\n%s", quiet, w)
+		}
+	}
+}
+
+// A Deps struct declared in one package and read in another, or a value of
+// one that leaves its package, is beyond the declaring package's field
+// selections: taken as served, and named, never as read (a second listener on
+// the address the consumer serves). Helpers handing the surface to each other
+// are judged alike whichever is traced first.
+func TestGenerateGraph_ProbesFollowedOnlyWhereForgeSeesEveryUse(t *testing.T) {
+	if testing.Short() {
+		t.Skip("normal graph assembly loads Go packages; runs in task test")
+	}
+	dir := t.TempDir()
+	writeGraphTestModule(t, dir)
+	writeFixtureFile(t, dir, "pkg/config/config.go", "package config\ntype Config struct{}\n")
+	writeFixtureFile(t, dir, "internal/shared/shared.go", `package shared
+
+import "github.com/reliant-labs/forge/pkg/serverkit"
+
+// Deps only declares the surface; its consumer is another package.
+type Deps struct{ Probes *serverkit.Probes }
+
+// LeakDeps is read here and handed on whole to a func value.
+type LeakDeps struct{ Probes *serverkit.Probes }
+
+func Start(d LeakDeps, serve func(LeakDeps) error) error {
+	_ = d.Probes.Drainer
+	return serve(d)
+}
+
+// ReadDeps never leaves this package, which only reads it.
+type ReadDeps struct{ Probes *serverkit.Probes }
+
+func Ready(d ReadDeps) error {
+	if d.Probes == nil {
+		return nil
+	}
+	_ = d.Probes.Drainer
+	return nil
+}
+`)
+	writeFixtureFile(t, dir, "internal/listener/listener.go", `package listener
+
+import (
+	"github.com/reliant-labs/forge/pkg/serverkit"
+
+	"example.com/test/internal/shared"
+)
+
+func New(d shared.Deps) (*serverkit.Listener, error) {
+	return serverkit.NewListener(serverkit.ListenerDeps{Front: d.Probes.Front()})
+}
+
+func ServeLeak(d shared.LeakDeps) error {
+	_ = d.Probes.Front()
+	return nil
+}
+`)
+	writeFixtureFile(t, dir, "internal/cyc/cyc.go", `package cyc
+
+import "github.com/reliant-labs/forge/pkg/serverkit"
+
+// A takes the routes; B reaches them only through A, which calls B back.
+func A(p *serverkit.Probes, n int) error {
+	if n > 0 {
+		return B(p, n-1)
+	}
+	_ = p.Front()
+	return nil
+}
+
+func B(p *serverkit.Probes, n int) error {
+	if n > 0 {
+		return A(p, n-1)
+	}
+	return nil
+}
+`)
+	writeFixtureFile(t, dir, "internal/app/providers.go", `package app
+
+import "context"
+
+type Cross struct{ err error }
+type Leak struct{ err error }
+type ReadOnly struct{ err error }
+type CycA struct{ err error }
+type CycB struct{ err error }
+
+// Each node's provider; compose.go builds it its own way.
+type CrossDeps struct{}
+type LeakDeps struct{}
+type ReadOnlyDeps struct{}
+type CycADeps struct{}
+type CycBDeps struct{}
+
+func NewCross(CrossDeps) (*Cross, error)       { return &Cross{}, nil }
+func NewLeak(LeakDeps) (*Leak, error)          { return &Leak{}, nil }
+func NewReadOnly(ReadOnlyDeps) (*ReadOnly, error) { return &ReadOnly{}, nil }
+func NewCycA(CycADeps) (*CycA, error)          { return &CycA{}, nil }
+func NewCycB(CycBDeps) (*CycB, error)          { return &CycB{}, nil }
+
+func (*Cross) Run(context.Context) error    { return nil }
+func (*Leak) Run(context.Context) error     { return nil }
+func (*ReadOnly) Run(context.Context) error { return nil }
+func (*CycA) Run(context.Context) error     { return nil }
+func (*CycB) Run(context.Context) error     { return nil }
+
+//forge:root cross
+type CrossRoot struct{ Cross *Cross }
+
+//forge:root leak
+type LeakRoot struct{ Leak *Leak }
+
+//forge:root readonly
+type ReadOnlyRoot struct{ ReadOnly *ReadOnly }
+
+//forge:root cyca
+type CycARoot struct{ CycA *CycA }
+
+//forge:root cycb
+type CycBRoot struct{ CycB *CycB }
+`)
+	writeFixtureFile(t, dir, "internal/app/compose.go", `package app
+
+import (
+	"example.com/test/internal/cyc"
+	"example.com/test/internal/listener"
+	"example.com/test/internal/shared"
+)
+
+func (g *Graph) newCross() (*Cross, error) {
+	_, err := listener.New(shared.Deps{Probes: g.Probes})
+	return &Cross{err: err}, nil
+}
+
+func (g *Graph) newLeak() (*Leak, error) {
+	return &Leak{err: shared.Start(shared.LeakDeps{Probes: g.Probes}, listener.ServeLeak)}, nil
+}
+
+func (g *Graph) newReadOnly() (*ReadOnly, error) {
+	return &ReadOnly{err: shared.Ready(shared.ReadDeps{Probes: g.Probes})}, nil
+}
+
+func (g *Graph) newCycA() (*CycA, error) { return &CycA{err: cyc.A(g.Probes, 1)}, nil }
+
+func (g *Graph) newCycB() (*CycB, error) { return &CycB{err: cyc.B(g.Probes, 1)}, nil }
+`)
+	tidyGraphTestModule(t, dir)
+	requireTypedGraph(t, dir)
+
+	// Either helper traced first, by a fresh tracer: both reach Front.
+	for _, order := range [][]string{{"A", "B"}, {"B", "A"}} {
+		tr := newProbesTracer(loadGraphUniverse(dir, nil))
+		for _, fn := range order {
+			if got := tr.trace(probeSink{pkg: "example.com/test/internal/cyc", fn: fn, arg: 0, isFuncArg: true}, 0); got != probesServed {
+				t.Errorf("traced %v: cyc.%s = %v, want served", order, fn, got)
+			}
+		}
+	}
+
+	var warn strings.Builder
+	in := GraphGenInput{GenContext: GenContext{ProjectDir: dir, ModulePath: "example.com/test", Checksums: &checksums.FileChecksums{Disowned: map[string]checksums.DisownedEntry{"internal/app/compose.go": {Reason: "owned composition"}}}}, Warnings: &warn}
+	if err := GenerateGraph(in); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "internal/app/graph_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := string(b)
+	for root, wantListener := range map[string]bool{
+		"CrossRoot":    false, // shared.Deps is served in package listener: unknown
+		"LeakRoot":     false, // shared.LeakDeps leaves shared: unknown
+		"ReadOnlyRoot": true,  // shared.ReadDeps stays in shared, which only reads it
+		"CycARoot":     false, // A takes Front
+		"CycBRoot":     false, // B reaches A's Front
+	} {
+		if got := strings.Contains(funcBody(t, graph, "func (g *Graph) Run"+root+"("), "g.probeListener()"); got != wantListener {
+			t.Errorf("Run%s starts a probe listener = %v, want %v", root, got, wantListener)
+		}
+	}
+	w := warn.String()
+	for _, named := range []string{"newCross hands g.Probes to shared.Deps.Probes", "newLeak hands g.Probes to shared.LeakDeps.Probes"} {
+		if !strings.Contains(w, named) {
+			t.Errorf("want a warning %q; got:\n%s", named, w)
+		}
+	}
+	for _, quiet := range []string{"newReadOnly", "newCycA", "newCycB"} {
 		if strings.Contains(w, quiet) {
 			t.Errorf("warning names %s, whose use of g.Probes forge followed:\n%s", quiet, w)
 		}

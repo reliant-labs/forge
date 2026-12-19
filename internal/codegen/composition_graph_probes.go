@@ -17,6 +17,11 @@
 // keeps its root's probe listener (forge bug 3d1fe61f: reliant's
 // daemon-gateway root lost the port its kubelet probes that way).
 //
+// A Deps field is followed through the field selections of the package that
+// declares the struct, so only while every value of it stays there: a literal
+// handed to a call into another package, or a value that leaves the package
+// (confined), may be read anywhere.
+//
 // What forge cannot follow — g.Probes stored, returned, handed to a method or
 // to a package that does not load — is taken as served, as every hand-off was
 // before, and generate names it (probesWarnings): taking it as read would
@@ -27,7 +32,9 @@ package codegen
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
+	"math"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -85,8 +92,17 @@ type probeSink struct {
 type probesTracer struct {
 	u       *graphUniverse
 	appPath string
-	memo    map[probeSink]probesUse
-	active  map[probeSink]bool
+	// memo is each sink's final use.
+	memo map[probeSink]probesUse
+	// active is each sink being traced, by its frame on the trace stack, and
+	// provisional the use a cycle back to it reads meanwhile. lowest is the
+	// outermost active frame the current trace read provisionally: a result
+	// that read a frame outside its own is not final, and is not memoized.
+	active      map[probeSink]int
+	provisional map[probeSink]probesUse
+	lowest      int
+	// confinedTypes memoizes confined, per struct type.
+	confinedTypes map[*types.TypeName]bool
 	// unfollowed is, per node, each hand-off in its construction forge
 	// could not follow.
 	unfollowed map[string][]string
@@ -99,7 +115,11 @@ func newProbesTracer(u *graphUniverse) *probesTracer {
 	if u == nil || u.app == nil {
 		return nil
 	}
-	return &probesTracer{u: u, appPath: u.app.PkgPath, memo: map[probeSink]probesUse{}, unfollowed: map[string][]string{}}
+	return &probesTracer{
+		u: u, appPath: u.app.PkgPath,
+		memo: map[probeSink]probesUse{}, active: map[probeSink]int{}, provisional: map[probeSink]probesUse{}, lowest: math.MaxInt,
+		confinedTypes: map[*types.TypeName]bool{}, unfollowed: map[string][]string{},
+	}
 }
 
 // composeHandoff is the use of g.Probes at e — a bare g.Probes in node x's
@@ -109,14 +129,10 @@ func (t *probesTracer) composeHandoff(x string, e ast.Expr, parents []ast.Node, 
 	if t == nil {
 		return probesUnknown
 	}
-	_, parent, grand := useSite(e, parents)
-	sink, where, ok := composeSink(e, parent, grand, t.appPath, imports)
+	sink, where, ok := composeSink(e, parents, t.appPath, imports)
 	use := probesUnknown
 	if ok {
 		use = t.trace(sink, 0)
-		if !sink.isFuncArg && !t.composeAggregateStaysLocal(sink, parents, imports) {
-			use = use.join(probesUnknown)
-		}
 	}
 	if use == probesUnknown {
 		if where == "" {
@@ -127,27 +143,13 @@ func (t *probesTracer) composeHandoff(x string, e ast.Expr, parents []ast.Node, 
 	return use
 }
 
-// composeAggregateStaysLocal checks whether the literal is consumed in its
-// declaring package. Its field scan cannot account for a literal consumed by
-// another package, or stored/returned instead of passed directly to a function.
-func (t *probesTracer) composeAggregateStaysLocal(sink probeSink, parents []ast.Node, imports map[string]string) bool {
-	if len(parents) < 3 {
-		return false
-	}
-	lit, isLit := parents[len(parents)-2].(*ast.CompositeLit)
-	call, isCall := parents[len(parents)-3].(*ast.CallExpr)
-	if !isLit || !isCall {
-		return false
-	}
-	dest, _, followed := composeSink(lit, call, nil, t.appPath, imports)
-	return followed && dest.pkg == sink.pkg
-}
-
 // composeSink is where compose.go hands g.Probes at e, read off the syntax
 // alone (compose.go is the reconciled source, which the universe has not
 // typed): a Deps literal's field or a call's argument, with a phrase naming
-// it.
-func composeSink(e ast.Expr, parent, grand ast.Node, appPath string, imports map[string]string) (probeSink, string, bool) {
+// it. A literal of a type another package declares is followed only as an
+// argument of a call into that package (literalStaysIn).
+func composeSink(e ast.Expr, parents []ast.Node, appPath string, imports map[string]string) (probeSink, string, bool) {
+	_, parent, grand := useSite(e, parents)
 	// qualified resolves a name compose.go writes, T or alias.T, to its
 	// package path.
 	qualified := func(x ast.Expr) (pkg, name string, ok bool) {
@@ -171,7 +173,11 @@ func composeSink(e ast.Expr, parent, grand ast.Node, appPath string, imports map
 			break
 		}
 		if pkg, typ, ok := qualified(lit.Type); ok {
-			return probeSink{pkg: pkg, typ: typ, field: key.Name}, exprText(lit.Type) + "." + key.Name, true
+			stays := pkg == appPath || literalStaysIn(lit, parents, func(call *ast.CallExpr) bool {
+				callee, _, ok := qualified(call.Fun)
+				return ok && callee == pkg
+			})
+			return probeSink{pkg: pkg, typ: typ, field: key.Name}, exprText(lit.Type) + "." + key.Name, stays
 		}
 		return probeSink{}, exprText(lit.Type) + "." + key.Name, false
 	case *ast.CallExpr:
@@ -189,24 +195,46 @@ func composeSink(e ast.Expr, parent, grand ast.Node, appPath string, imports map
 }
 
 // trace is what the code at sink does with the surface it is handed.
+//
+// Code that hands the surface back to a sink still being traced (helpers
+// calling each other) reads that sink's provisional use. The sink a cycle
+// returns to is traced again until its use stops changing (join only moves
+// up, so in at most three passes), and a sink inside the cycle is memoized
+// only once the cycle's outermost sink is final: what it read provisionally
+// may still change. So the result does not depend on which sink is traced
+// first.
 func (t *probesTracer) trace(s probeSink, depth int) probesUse {
 	if use, done := t.memo[s]; done {
 		return use
 	}
+	if frame, active := t.active[s]; active {
+		t.lowest = min(t.lowest, frame)
+		return t.provisional[s]
+	}
 	if depth >= probesFollowDepth {
 		return probesUnknown
 	}
-	// A recursive dependency has not reached its final classification yet.
-	// Do not let a dependent sink cache a provisional read-only result.
-	if t.active[s] {
-		return probesUnknown
+	frame, outer := len(t.active), t.lowest
+	t.active[s] = frame
+	defer func() { delete(t.active, s); delete(t.provisional, s) }()
+	use := probesRead
+	for pass := 0; ; pass++ {
+		t.provisional[s], t.lowest = use, math.MaxInt
+		next := t.traceSink(s, depth)
+		read := t.lowest
+		if read < frame {
+			// It read a sink outside its own frame provisionally: right for
+			// that sink's current pass, not final.
+			t.lowest = min(outer, read)
+			return next
+		}
+		if read > frame || next == use || pass == 2 {
+			use = next.join(use)
+			break
+		}
+		use = next
 	}
-	if t.active == nil {
-		t.active = map[probeSink]bool{}
-	}
-	t.active[s] = true
-	use := t.traceSink(s, depth)
-	delete(t.active, s)
+	t.lowest = outer
 	t.memo[s] = use
 	return use
 }
@@ -266,6 +294,12 @@ func (t *probesTracer) traceSink(s probeSink, depth int) probesUse {
 	if field == nil || types.TypeString(field.Type(), nil) != probesType {
 		return probesUnknown
 	}
+	// Only p's field selections are scanned, so a value of the struct
+	// that leaves p — and code elsewhere that may take Front off it — is
+	// beyond what forge can follow.
+	if !t.confined(p, tn) {
+		return probesUnknown
+	}
 	roots := make([]ast.Node, len(p.Syntax))
 	for i, f := range p.Syntax {
 		roots[i] = f
@@ -282,44 +316,6 @@ func (t *probesTracer) traceSink(s probeSink, depth int) probesUse {
 		v, ok := got.Obj().(*types.Var)
 		return ok && v.Origin() == field
 	}, roots...)
-	// A field selection scan alone misses uses of the containing value.
-	// Outside app, callers (including compose.go) may hand an exported
-	// aggregate to consumers we have not loaded. Keep that uncertainty even
-	// when the declaring package has some read-only selections.
-	if s.pkg != t.appPath && tn.Exported() && field.Exported() {
-		use = use.join(probesUnknown)
-	}
-	for _, root := range roots {
-		inspectWithParents(root, func(n ast.Node, parents []ast.Node) {
-			id, ok := n.(*ast.Ident)
-			if !ok {
-				return
-			}
-			v, ok := p.TypesInfo.Uses[id].(*types.Var)
-			if !ok {
-				return
-			}
-			typ := v.Type()
-			if ptr, ok := typ.(*types.Pointer); ok {
-				typ = ptr.Elem()
-			}
-			if !types.Identical(typ, tn.Type()) {
-				return
-			}
-			e, parent, _ := useSite(id, parents)
-			if sel, ok := parent.(*ast.SelectorExpr); ok && sel.X == e {
-				if selection := p.TypesInfo.Selections[sel]; selection != nil && selection.Kind() == types.FieldVal {
-					return // the field scan accounts for direct selections
-				}
-			}
-			if call, ok := parent.(*ast.CallExpr); ok {
-				if fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func); ok && fn.Pkg() == p.Types && fn.Type().(*types.Signature).Recv() == nil {
-					return // its aggregate parameter is scanned in this package
-				}
-			}
-			use = use.join(probesUnknown)
-		})
-	}
 	return use
 }
 
@@ -364,16 +360,209 @@ func (t *probesTracer) classify(p *packages.Package, e ast.Expr, parents []ast.N
 		if !ok || named.Obj().Pkg() == nil {
 			return probesUnknown
 		}
-		use := t.trace(probeSink{pkg: named.Obj().Pkg().Path(), typ: named.Obj().Name(), field: key.Name}, depth+1)
-		_, outer, _ := useSite(lit, parents[:len(parents)-2])
-		if call, ok := outer.(*ast.CallExpr); ok {
-			if fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func); ok && fn.Pkg() == p.Types && fn.Pkg().Path() == named.Obj().Pkg().Path() && fn.Type().(*types.Signature).Recv() == nil {
-				return use
-			}
+		decl := named.Obj().Pkg()
+		if decl != p.Types && !literalStaysIn(lit, parents, func(call *ast.CallExpr) bool {
+			fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func)
+			return ok && fn.Pkg() == decl
+		}) {
+			return probesUnknown
 		}
-		return use.join(probesUnknown)
+		return t.trace(probeSink{pkg: decl.Path(), typ: named.Obj().Name(), field: key.Name}, depth+1)
 	}
 	return probesUnknown
+}
+
+// literalStaysIn reports whether lit — a composite literal among parents —
+// is, as it is or by address, a direct argument of a call intoDecl accepts:
+// a call into the package that declares its type, whose field selections
+// (and confined) then see where the value goes. Anywhere else (a variable, a
+// call into a third package) the value is beyond them.
+func literalStaysIn(lit *ast.CompositeLit, parents []ast.Node, intoDecl func(*ast.CallExpr) bool) bool {
+	var e ast.Node = lit
+	for i := len(parents) - 1; i >= 0; i-- {
+		if parents[i] == lit {
+			for j := i - 1; j >= 0; j-- {
+				switch p := parents[j].(type) {
+				case *ast.ParenExpr:
+					e = p
+					continue
+				case *ast.UnaryExpr:
+					if p.Op == token.AND {
+						e = p
+						continue
+					}
+				case *ast.CallExpr:
+					return slices.ContainsFunc(p.Args, func(a ast.Expr) bool { return a == e }) && intoDecl(p)
+				}
+				return false
+			}
+			return false
+		}
+	}
+	return false
+}
+
+// confined reports whether every value of tn — a struct type p declares —
+// stays in p, so p's own field selections are every read of its fields. A
+// value leaves p when it is handed to a func outside p (or to one in p as an
+// interface), returned from an exported func or a func literal, stored in an
+// exported field, an exported variable, an interface or a container, sent,
+// or embedded: code anywhere may then reach its fields.
+func (t *probesTracer) confined(p *packages.Package, tn *types.TypeName) bool {
+	if c, done := t.confinedTypes[tn]; done {
+		return c
+	}
+	c := confinement{p: p, tn: tn}
+	ok := !c.carried()
+	for _, file := range p.Syntax {
+		if !ok {
+			break
+		}
+		inspectWithParents(file, func(n ast.Node, parents []ast.Node) {
+			if ok && c.escapes(n, parents) {
+				ok = false
+			}
+		})
+	}
+	t.confinedTypes[tn] = ok
+	return ok
+}
+
+// confinement is the escape check of tn's values in p (confined).
+type confinement struct {
+	p  *packages.Package
+	tn *types.TypeName
+}
+
+// isT reports whether ty is tn or a pointer to it.
+func (c confinement) isT(ty types.Type) bool {
+	if ty == nil {
+		return false
+	}
+	if ptr, ok := types.Unalias(ty).(*types.Pointer); ok {
+		ty = ptr.Elem()
+	}
+	named, ok := types.Unalias(ty).(*types.Named)
+	return ok && named.Origin().Obj() == c.tn
+}
+
+// inP reports whether only p can reach v: a local, or an unexported field
+// or package-level variable of p's.
+func (c confinement) inP(v *types.Var) bool {
+	return v != nil && v.Pkg() == c.p.Types && (!v.Exported() || (!v.IsField() && v.Parent() != c.p.Types.Scope()))
+}
+
+// lhsInP reports whether e, assigned to, is a var of tn's type only p can
+// reach (or the blank identifier).
+func (c confinement) lhsInP(e ast.Expr) bool {
+	var v *types.Var
+	switch x := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		if x.Name == "_" {
+			return true
+		}
+		v, _ = c.p.TypesInfo.ObjectOf(x).(*types.Var)
+	case *ast.SelectorExpr:
+		if sel, ok := c.p.TypesInfo.Selections[x]; ok && sel.Kind() == types.FieldVal {
+			v, _ = sel.Obj().(*types.Var)
+		}
+	}
+	return c.inP(v) && c.isT(v.Type())
+}
+
+// carried reports whether a struct of p's embeds tn, or holds it in an
+// exported field: it carries tn's fields out with it.
+func (c confinement) carried() bool {
+	scope := c.p.Types.Scope()
+	for _, name := range scope.Names() {
+		st, ok := scope.Lookup(name).Type().Underlying().(*types.Struct)
+		if !ok {
+			continue
+		}
+		for f := range st.Fields() {
+			if c.isT(f.Type()) && (f.Embedded() || f.Exported()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// escapes reports whether n is a value of tn's type that its parent may take
+// out of p.
+func (c confinement) escapes(n ast.Node, parents []ast.Node) bool {
+	e, isExpr := n.(ast.Expr)
+	if !isExpr || len(parents) == 0 {
+		return false
+	}
+	if tv, typed := c.p.TypesInfo.Types[e]; !typed || tv.IsType() || !c.isT(tv.Type) {
+		return false
+	}
+	e, parent, grand := useSite(e, parents)
+	switch x := parent.(type) {
+	case *ast.SelectorExpr, *ast.StarExpr, *ast.BinaryExpr, *ast.ExprStmt:
+		return false // a field, a method of p's, a dereference, a comparison
+	case *ast.UnaryExpr:
+		return x.Op != token.AND // &v is checked where it goes
+	case *ast.CallExpr:
+		return !c.argStays(x, e)
+	case *ast.AssignStmt:
+		if slices.Contains(x.Lhs, e) {
+			return false // written, and checked where it is read
+		}
+		i := slices.Index(x.Rhs, e)
+		return i < 0 || len(x.Lhs) != len(x.Rhs) || !c.lhsInP(x.Lhs[i])
+	case *ast.ValueSpec:
+		i := slices.Index(x.Values, e)
+		return i < 0 || len(x.Names) != len(x.Values) || !c.lhsInP(x.Names[i])
+	case *ast.KeyValueExpr:
+		lit, isLit := grand.(*ast.CompositeLit)
+		return x.Value != e || !isLit || !c.fieldInP(lit, x.Key)
+	case *ast.ReturnStmt:
+		return returnsOut(parents)
+	}
+	return true
+}
+
+// argStays reports whether e, an argument of call, goes to a parameter of
+// tn's type of a func p declares.
+func (c confinement) argStays(call *ast.CallExpr, e ast.Expr) bool {
+	i := slices.Index(call.Args, e)
+	fn, ok := typeutil.Callee(c.p.TypesInfo, call).(*types.Func)
+	if i < 0 || !ok || fn.Pkg() != c.p.Types {
+		return false
+	}
+	sig := fn.Type().(*types.Signature)
+	n := sig.Params().Len()
+	return i < n && !(sig.Variadic() && i >= n-1) && c.isT(sig.Params().At(i).Type())
+}
+
+// fieldInP reports whether lit's field key is one only p can reach.
+func (c confinement) fieldInP(lit *ast.CompositeLit, key ast.Expr) bool {
+	st, ok := c.p.TypesInfo.TypeOf(lit).Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for f := range st.Fields() {
+		if f.Name() == exprText(key) && c.inP(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// returnsOut reports whether the return statement among parents returns
+// from a func literal or an exported func: its caller may be anywhere.
+func returnsOut(parents []ast.Node) bool {
+	for i := len(parents) - 1; i >= 0; i-- {
+		switch d := parents[i].(type) {
+		case *ast.FuncLit:
+			return true
+		case *ast.FuncDecl:
+			return d.Name.IsExported()
+		}
+	}
+	return true
 }
 
 // useSite is e past any parentheses around it, with its parent and

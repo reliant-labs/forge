@@ -144,11 +144,12 @@ describe("traceparent propagation", () => {
   });
 
   it("buildRuntimeInterceptors composes the full stack", () => {
-    // error-normalize → auth → brand headers → rpc span → traceparent.
-    // retryInterceptor is intentionally NOT in the default chain — React
-    // Query is the single retry owner (see interceptors.ts).
-    expect(buildRuntimeInterceptors()).toHaveLength(5);
-    expect(buildRuntimeInterceptors({ rpcSpans: false })).toHaveLength(4);
+    // error-normalize → release → auth → brand headers → rpc span →
+    // traceparent. retryInterceptor is intentionally NOT in the default
+    // chain — React Query is the single retry owner (see interceptors.ts).
+    expect(buildRuntimeInterceptors()).toHaveLength(6);
+    expect(buildRuntimeInterceptors({ rpcSpans: false })).toHaveLength(5);
+    expect(buildRuntimeInterceptors({ release: false })).toHaveLength(5);
   });
 });
 

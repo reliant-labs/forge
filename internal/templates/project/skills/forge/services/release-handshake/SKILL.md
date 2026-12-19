@@ -81,5 +81,5 @@ attributes and counter, the browser's reload prompt — works now.
   inside the trace interceptor, so the span it annotates is the server's.
 
 The browser half — sending the release, the update prompt, the reload on
-`client_outdated` — is `frontend-runtime`; the per-frontend policy is
+`client_outdated` — is `frontend-runtime/skew`; the per-frontend policy is
 `forge.FrontendSkew` (`deploy/frontends`, "Stale tabs: version skew").

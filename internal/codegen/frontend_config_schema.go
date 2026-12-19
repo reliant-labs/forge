@@ -34,8 +34,11 @@ const (
 // knobs KCL's render.k derives from a frontend's `telemetry` block, and the
 // API origin it propagates traces to), shared-web's native-login.ts (the API
 // URL), shared-web's fixtures.ts (the fixture dataset render.k derives from a
-// frontend's `fixtures`), and the ENVIRONMENT every rendered document
-// carries. They are valid `runtime_config` keys for every frontend.
+// frontend's `fixtures`), the ENVIRONMENT every rendered document carries,
+// and the release handshake's keys render.k derives from a frontend's `skew`
+// and the deploy's release, which @reliantlabs/forge-web-runtime reads itself
+// (FORGE_RELEASE*, SKEW_*). They are valid `runtime_config` keys for every
+// frontend.
 //
 // TestFrontendRuntimeKeysMatchTheGeneratedReaders pins this list against the
 // templates that read them, so a reader added there without a key added here
@@ -47,12 +50,17 @@ var FrontendRuntimeKeys = []string{
 	"ENVIRONMENT",
 	"FIXTURES_READ_ONLY",
 	"FIXTURES_SCENARIO",
+	"FORGE_RELEASE",
+	"FORGE_RELEASE_SEQ",
 	"IDENTIFY_USER",
 	"OTEL_ENDPOINT",
 	"OTEL_REPLAY",
 	"PAGE_VIEWS",
 	"REPLAY_SAMPLE_RATE",
 	"RPC_FORENSICS",
+	"SKEW_CHUNK_RELOAD",
+	"SKEW_HANDSHAKE",
+	"SKEW_RELOAD",
 }
 
 // FrontendConfigSchema is the machine-readable statement of which keys a

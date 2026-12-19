@@ -11,7 +11,10 @@
 //   kind        CLIENT
 //   attributes  rpc.system = connect_rpc, rpc.service (the fully qualified
 //               service), rpc.method, forge.rpc.client = true, and on failure
-//               rpc.connect_rpc.error_code (the Connect code, `not_found`)
+//               rpc.connect_rpc.error_code (the Connect code, `not_found`);
+//               forge.release, the release this tab sent (x-forge-release,
+//               release.ts), and forge.backend_release, the one the service
+//               answered with — the pair the skew dashboards join on
 //   status      ERROR on failure; a cancelled call (navigation, unmount, a
 //               superseded query) carries its code but broke nothing, so its
 //               status stays unset and it gets no forensics
@@ -58,6 +61,7 @@ import {
 } from "@opentelemetry/api";
 
 import { codeName } from "./errors.js";
+import { RELEASE_HEADER } from "./release.js";
 import { restampCallEntry, stampCallEntry } from "./interaction-context.js";
 import {
   claimForensics,
@@ -111,6 +115,7 @@ export function rpcSpanInterceptor(options: RpcSpanOptions = {}): Interceptor {
           "rpc.service": service,
           "rpc.method": method,
           "forge.rpc.client": true,
+          ...releaseAttribute("forge.release", req.header.get(RELEASE_HEADER)),
         },
       },
       parent,
@@ -159,6 +164,7 @@ export function rpcSpanInterceptor(options: RpcSpanOptions = {}): Interceptor {
     }
     try {
       const res = await context.with(ctx, () => next(sent));
+      setBackendRelease(span, res.header?.get(RELEASE_HEADER));
       if (res.stream) {
         return {
           ...res,
@@ -182,9 +188,11 @@ function recordFailure(
   procedure: string,
   request: unknown,
 ): void {
-  const code = ConnectError.from(err).code;
+  const connectErr = ConnectError.from(err);
+  const code = connectErr.code;
   const name = codeName(code);
   span.setAttribute("rpc.connect_rpc.error_code", name);
+  setBackendRelease(span, connectErr.metadata.get(RELEASE_HEADER));
   if (code === Code.Canceled) {
     return;
   }
@@ -201,6 +209,18 @@ function recordFailure(
     ...classifyRequest(req.method?.input, request),
   };
   span.addEvent(FORENSICS_EVENT, attributes);
+}
+
+/** {key: value} when a release header carried one, else nothing. */
+function releaseAttribute(key: string, value: string | null): Attributes {
+  return value ? { [key]: value } : {};
+}
+
+/** forge.backend_release: the release the service answered with, if any. */
+function setBackendRelease(span: Span, value: string | null | undefined): void {
+  if (value) {
+    span.setAttribute("forge.backend_release", value);
+  }
 }
 
 /** rpc.service and rpc.method, from the descriptors or, failing that, the URL. */

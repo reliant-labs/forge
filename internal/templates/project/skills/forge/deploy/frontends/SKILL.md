@@ -75,7 +75,9 @@ cover it, each on the thing that owns it:
   deploy resolves its sequence, `release_seqs` — not yet). Pinning
   sessions to the old backend (`pin_window`) is declared but refused
   until it ships. How the handshake works on the wire, and what
-  serverkit records: `services/release-handshake`.
+  serverkit records: `services/release-handshake`; what a tab does (the
+  update toast, the reload on `client_outdated`, chunk-load recovery):
+  `frontend-runtime/skew`.
 
 ### Custom domains
 

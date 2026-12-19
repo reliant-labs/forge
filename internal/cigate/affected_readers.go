@@ -22,7 +22,8 @@ import (
 // sources — test and non-test files — for string literals that name a tracked
 // repo path. The scan adds those packages when an owned file (including Go
 // source) or a non-Go file changes, even when a rule also selects tests.
-// An explicit ignore still skips implicit ownership and reader selection.
+// An explicit ignore still skips implicit ownership and, unless
+// ci.gate.affected_ignore_keeps_readers is set, reader selection.
 //
 // An unplaced, unclaimed non-Go file no package names still runs the full
 // suite; an unplaced Go file does not use reader matches to narrow it. The

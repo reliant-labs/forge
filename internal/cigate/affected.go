@@ -143,6 +143,10 @@ type AffectedInput struct {
 	BaseRef string
 	// Ignore are ci.gate.affected_ignore's globs: files no Go test reads.
 	Ignore []string
+	// IgnoreKeepsReaders is ci.gate.affected_ignore_keeps_readers: an
+	// ignored file still selects the test packages the reader scan finds
+	// naming it (it never selects its owner or forces the full suite).
+	IgnoreKeepsReaders bool
 	// Rules are ci.gate.affected_rules: what a changed file the package
 	// graph cannot place selects.
 	Rules []config.CIGateAffectedRule
@@ -263,7 +267,7 @@ func affectedFromGraph(ctx context.Context, in AffectedInput, a Affected) Affect
 			g.readers = scanReaders(g, tracked)
 		}
 	}
-	sel, reason := selectChanges(rootChanged, g, in.Ignore, in.Rules)
+	sel, reason := selectChanges(rootChanged, g, in.Ignore, in.IgnoreKeepsReaders, in.Rules)
 	files := explainFiles(changed, g, in.Ignore, ruleMatchers(in.Rules))
 	files = annotateModuleFiles(files, nested, modules)
 	if reason != "" {
@@ -357,7 +361,7 @@ type selection struct {
 
 // selectChanges maps each changed file to what it selects, or returns why the
 // unit lane must run whole: a full rule matched, or a file nothing claims.
-func selectChanges(changed []string, g *packageGraph, ignore []string, rules []config.CIGateAffectedRule) (selection, string) {
+func selectChanges(changed []string, g *packageGraph, ignore []string, keepReaders bool, rules []config.CIGateAffectedRule) (selection, string) {
 	sel := selection{changedPkgs: map[string]bool{}, rulePkgs: map[string]bool{}, frontends: map[string]bool{}, hits: make([]int, len(rules))}
 	for _, f := range changed {
 		claimed := false
@@ -383,8 +387,18 @@ func selectChanges(changed []string, g *packageGraph, ignore []string, rules []c
 			}
 		}
 		// Explicit rules still apply, but ignored files do not select their
-		// owners or readers and cannot force the unowned-file fallback.
+		// owners and cannot force the unowned-file fallback. Nor do they
+		// select their readers, unless ci.gate.affected_ignore_keeps_readers
+		// says an ignored path is only ignored by tests that do not name it.
 		if matchGlobs(f, ignore) {
+			if keepReaders {
+				if readers := g.readers.readersOf(f); len(readers) > 0 {
+					for p := range readers {
+						sel.rulePkgs[p] = true
+					}
+					sel.readerLines = append(sel.readerLines, readerLine(f, readers)+" — in ci.gate.affected_ignore, kept by affected_ignore_keeps_readers")
+				}
+			}
 			continue
 		}
 		pkg, ok := g.owner(f)

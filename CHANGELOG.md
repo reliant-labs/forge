@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.40.0] - 2026-12-19
+
+### Added
+
+- **observe:** relay spans from an untrusted edge through a trusted server to its collector ([#3802](https://github.com/reliant-labs/forge/pull/3802))
+- **api:** opt rpcs into admin actions with (forge.v1.method).admin; generate the admin manifest ([#3785](https://github.com/reliant-labs/forge/pull/3785))
+- **release:** record and show the versions of the products a release ships (--component-version) ([#3796](https://github.com/reliant-labs/forge/pull/3796))
+- **deploy:** self-hosted envs enforce deploy freezes and promotion soak, with ad-hoc freezes on the ledger ([#3753](https://github.com/reliant-labs/forge/pull/3753))
+- **events:** events:read token scope and per-env AgentEvents narrowing for automations ([#3728](https://github.com/reliant-labs/forge/pull/3728))
+- **kcl:** declare what counts as a failed change per env and a workload's test lanes ([#3743](https://github.com/reliant-labs/forge/pull/3743))
+- **obs:** forge obs uptime prints each uptime check's availability, failed probes, p50/p95, last probe, state and incidents ([#3720](https://github.com/reliant-labs/forge/pull/3720))
+- **kcl:** declare admin actions per env, off by default ([#3799](https://github.com/reliant-labs/forge/pull/3799))
+- **kcl:** declare SLOs per workload with burn-rate alerts and an error-budget delivery control ([#3738](https://github.com/reliant-labs/forge/pull/3738))
+- **auth:** admin:read and admin:invoke token scopes for admin actions ([#3798](https://github.com/reliant-labs/forge/pull/3798))
+- **observe:** code-set resource attributes that OTEL_RESOURCE_ATTRIBUTES cannot override (Config.ResourceAttributes) ([#3813](https://github.com/reliant-labs/forge/pull/3813))
+- **activity:** search the activity store by free text, several verbs or target kinds, and list its facets ([#3781](https://github.com/reliant-labs/forge/pull/3781))
+- **obs:** forge obs statuspage incident open, update, resolve and list draft status page incidents ([#3768](https://github.com/reliant-labs/forge/pull/3768))
+- **deploy:** forge env deploy --policy-change-reason for loosening an env's delivery policy ([#3763](https://github.com/reliant-labs/forge/pull/3763))
+- **skew:** services name their release on every response and refuse browser tabs older than skew.min_client_release ([#3745](https://github.com/reliant-labs/forge/pull/3745))
+- **skew:** browser tabs send their release, offer an update when the backend moves on, and reload cleanly when outdated ([#3746](https://github.com/reliant-labs/forge/pull/3746))
+- **serve:** an internal admin listener serves admin actions to operator tokens only ([#3805](https://github.com/reliant-labs/forge/pull/3805))
+- **obs:** forge obs slo shows SLO attainment, error budget and burn, and suggests targets ([#3754](https://github.com/reliant-labs/forge/pull/3754))
+- **cli:** forge events lists and tails the platform events your automations can trigger on ([#3771](https://github.com/reliant-labs/forge/pull/3771))
+- **kcl:** declare database branches from another env ([#3737](https://github.com/reliant-labs/forge/pull/3737))
+- **deploy:** forge env freeze works on hosted envs, and hosted freeze and soak refusals say when the env opens ([#3820](https://github.com/reliant-labs/forge/pull/3820))
+- **cli:** forge admin lists, runs and approves an env's admin actions ([#3810](https://github.com/reliant-labs/forge/pull/3810))
+- **skew:** the client-release floor is enforced from the release ledger and Vite apps show the update prompt ([#3748](https://github.com/reliant-labs/forge/pull/3748))
+
+### Changed
+
+- **ci:** a quick changed-package lint for the PR preflight, goimports as a go.mod tool, and scaffold Markdown checked for unreleased forge commands ([#3791](https://github.com/reliant-labs/forge/pull/3791))
+- **deadcodeguard:** drop the stale tier1OwnerEntry.prefix quarantine entry ([#3812](https://github.com/reliant-labs/forge/pull/3812))
+- **deps:** bump sigstore-go to v1.4.2; minimum Go 1.27.3 ([#3815](https://github.com/reliant-labs/forge/pull/3815))
+- **flake:** delete overdue quarantined flaky TestWithMaintenanceYieldsToAWaitingWriter (internal/storage) ([#3826](https://github.com/reliant-labs/forge/pull/3826))
+- **deps:** bump k8s.io/apiextensions-apiserver ([#3822](https://github.com/reliant-labs/forge/pull/3822))
+- **deps:** bump k8s.io/streaming ([#3823](https://github.com/reliant-labs/forge/pull/3823))
+- **deps:** bump github/codeql-action/upload-sarif ([#3824](https://github.com/reliant-labs/forge/pull/3824))
+
+### Fixed
+
+- **adopt:** an adopted Go app's forge.yaml names its go.mod module, and --claimable says why a forge.yaml does not load ([#3770](https://github.com/reliant-labs/forge/pull/3770))
+- **kcl:** load libkcl from a per-version, sha256-keyed directory so forges on different KCL releases never share one ([#3808](https://github.com/reliant-labs/forge/pull/3808))
+- **codegen:** a name the package declares by hand no longer leaves the scaffolded lifecycle test calling the wrong factory ([#3685](https://github.com/reliant-labs/forge/pull/3685))
+- **mcp:** the hosted connector names itself Reliant Cloud ([#3814](https://github.com/reliant-labs/forge/pull/3814))
+- **activity:** Filter.ExcludeTargetKinds hides target kinds in the store query, so a reader's pages stay full ([#3777](https://github.com/reliant-labs/forge/pull/3777))
+- **telemetry:** run OpenTelemetry collector-contrib 0.167.0 everywhere forge pins it, with exporter batching and the OTLP receiver's idle timeout unchanged ([#3816](https://github.com/reliant-labs/forge/pull/3816))
+- **obs:** declare status page methods in a contract; test fixtures pin go 1.27.3 ([#3819](https://github.com/reliant-labs/forge/pull/3819))
+- **testdocker:** a k3d test cluster a killed run left is reaped by the suite's next run ([#3817](https://github.com/reliant-labs/forge/pull/3817))
+- **codemod:** run the golangci govet findcall template fix on upgrade to the release that carries it ([#3818](https://github.com/reliant-labs/forge/pull/3818))
+- **hostinfra:** name a postgres port taken mid-boot; host Zitadel tests retry on a fresh port ([#3825](https://github.com/reliant-labs/forge/pull/3825))
+- **codemod,lint:** key the admin GetOperator template fix and admin lint rows to the release that carries them ([#3821](https://github.com/reliant-labs/forge/pull/3821))
+
 ## [v1.39.0] - 2026-12-18
 
 ### Added
@@ -10785,7 +10837,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.39.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.40.0...HEAD
+[v1.40.0]: https://github.com/reliant-labs/forge/compare/v1.39.0...v1.40.0
 [v1.39.0]: https://github.com/reliant-labs/forge/compare/v1.38.0...v1.39.0
 [v1.38.0]: https://github.com/reliant-labs/forge/compare/v1.37.0...v1.38.0
 [v1.37.0]: https://github.com/reliant-labs/forge/compare/v1.36.0...v1.37.0

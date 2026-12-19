@@ -119,12 +119,13 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 		},
 		{
 			// env / path: every check's environment, read by
-			// cigate.GateEnv / GatePath. affected_ignore, affected_rules,
-			// affected_readers, affected_reach: read by cigate.ComputeAffected.
+			// cigate.GateEnv / GatePath. affected_ignore,
+			// affected_ignore_keeps_readers, affected_rules, affected_readers,
+			// affected_reach: read by cigate.ComputeAffected.
 			// shared_verdicts: read by `forge ci gate` (openGateCache).
 			name: "CIGateConfig",
 			typ:  reflect.TypeFor[CIGateConfig](),
-			want: []string{"affected_ignore", "affected_modules", "affected_reach", "affected_readers", "affected_rules", "env", "extra_checks", "path", "shared_verdicts"},
+			want: []string{"affected_ignore", "affected_ignore_keeps_readers", "affected_modules", "affected_reach", "affected_readers", "affected_rules", "env", "extra_checks", "path", "shared_verdicts"},
 		},
 		{
 			// Every key is read by `forge ci gate` (gateSharing).

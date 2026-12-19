@@ -132,10 +132,34 @@ An owned file (including Go source) or a non-Go file that changes also selects
 the packages that name it or a directory holding it. Reader selections add to
 package ownership and rules; they are not deferred by the transitive cap. The
 gate's selection lines say which (`ci.gate.affected_readers: deploy/kcl/main.k
-changed → ex.com/m/internal/render (names deploy/kcl)`). Explicit
-`affected_ignore` still opts out of reader selection. An unplaced Go file still
+changed → ex.com/m/internal/render (names deploy/kcl)`). By default an
+`affected_ignore` path also opts out of reader selection. An unplaced Go file still
 falls back to the full suite unless a rule claims it; an unclaimed non-Go file
 that no package owns or names also falls back to the full suite.
+
+### Ignored files a test still reads: `ci.gate.affected_ignore_keeps_readers`
+
+A broad ignore (`*.md`, `docs/**`) keeps docs edits from running the whole
+suite, but it also hides the few tests that do read such a file: a test that
+parses a `SKILL.md` or a docs data file is skipped when that file changes. Turn
+on `affected_ignore_keeps_readers` (with `affected_readers`) and an ignored
+path is ignored only by the tests that do not name it:
+
+```yaml
+ci:
+  gate:
+    affected_readers: true
+    affected_ignore: ["*.md", "docs/**"]
+    affected_ignore_keeps_readers: true
+```
+
+A changed ignored file then selects the packages whose sources name it or a
+directory holding it, with a selection line ending `in ci.gate.affected_ignore,
+kept by affected_ignore_keeps_readers`. Everything else an ignore does stays:
+the file never selects the package that owns it (embeds it, holds it in
+`testdata/`) and never forces the full suite, so an ignored file no test names
+selects nothing. Unset (the default), or without `affected_readers`, an ignored
+file selects nothing at all, as before.
 
 What counts as naming a path: a package is scanned only if its sources locate
 the repo root (`runtime.Caller`, `os.Getwd`, a `".."`, `git rev-parse`,

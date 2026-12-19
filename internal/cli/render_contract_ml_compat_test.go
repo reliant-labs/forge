@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -20,14 +21,28 @@ import (
 // internal/templates TestKCLModule_RenderContract renders the .k and
 // requires the .json; this test pins the .json itself to v1.13.0's bytes, so
 // regenerating the goldens (FORGE_UPDATE_GOLDEN=1) can never quietly move
-// the compat baseline.
+// the compat baseline. The one difference allowed is the collector image
+// forge pins (kcl/base.k OTEL_COLLECTOR_IMAGE): bumping it is forge's change,
+// not the project's, so the test puts v1.13.0's pin back before hashing.
 const mlStackV1130GoldenSHA256 = "97ee26b386d054a790781b8f5e9c58683d3cdbc6a46e37317d06333d4684a4d8"
+
+// mlStackV1130CollectorImage is OTEL_COLLECTOR_IMAGE as v1.13.0 rendered it.
+const mlStackV1130CollectorImage = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
 
 func TestRenderContract_MLStackV1130IsFrozen(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "render_contract", "ml-stack-v1.13.0.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	base, err := os.ReadFile(filepath.Join("..", "..", "kcl", "base.k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^OTEL_COLLECTOR_IMAGE: str = "([^"]+)"`).FindSubmatch(base)
+	if m == nil {
+		t.Fatal("kcl/base.k declares no OTEL_COLLECTOR_IMAGE")
+	}
+	raw = bytes.ReplaceAll(raw, m[1], []byte(mlStackV1130CollectorImage))
 	sum := sha256.Sum256(raw)
 	if got := hex.EncodeToString(sum[:]); got != mlStackV1130GoldenSHA256 {
 		t.Fatalf("ml-stack-v1.13.0.json is sha256 %s, want v1.13.0's %s: it is the v1.13.0 compat baseline, "+

@@ -42,11 +42,13 @@ Every verb reads, except these, which change state:
   obs issue resolve|ignore|unresolve|assign|comment   an issue's triage state
   obs dashboards add-panel                    writes a dashboard file in this checkout
   obs checkin                                 sends a heartbeat's check-in on the env's telemetry
+  obs statuspage incident open|update|resolve drafts status page incidents (a person publishes)
 
 What a control-plane credential needs (a person's ` + "`forge login`" + ` is elevated as
 needed; a CI or agent token must carry the scope):
   reads                    obs:read
   issue triage             obs:triage (obs:read does not imply it)
+  status page drafts       status:write
   init, tokens, receivers  a person who is a member of the org holding the
                            obs:write permission; never a machine credential
                            for init and tokens`,
@@ -64,6 +66,7 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsDashboardsCmd())
 	cmd.AddCommand(newObsInitCmd(), newObsTokensCmd(), newObsReceiversCmd())
 	cmd.AddCommand(newObsCheckinCmd())
+	cmd.AddCommand(newObsStatusPageCmd())
 	cmd.AddCommand(newObsClientKeyCmd(), newObsBuildsCmd())
 	cmd.PersistentFlags().StringVar(&obsProjectFlag, "project", "",
 		"the forge project name, for a repo with no forge.yaml (default: forge.yaml `name`)")

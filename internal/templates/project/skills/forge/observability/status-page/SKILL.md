@@ -16,10 +16,12 @@ Declaring a page does not publish it either (see below).
 
 **What exists (v1.12.0 and later):** the declaration and its render checks, the
 `status_page` field of the release shape, and the `forge/pkg/statuspage`
-document and renderer. **Not built:** hosting a public page for a customer's own
-app, publishing incidents and maintenance, and serving it from a hostname. The
-"going public" and "incidents" paragraphs below describe the design; do not
-promise them to a user. Reliant's own page (status.reliantlabs.io) uses the same
+document and renderer. From v1.37.0, `forge obs statuspage incident open|update|resolve|list`
+drafts an env's status incidents on a control plane that serves them (see
+"Drafting incidents" below). **Not built:** hosting a public page for a
+customer's own app, maintenance windows, and serving it from a hostname. The
+"going public" paragraph below describes the design; do not promise it to a
+user. Reliant's own page (status.reliantlabs.io) uses the same
 document format from its own control-plane endpoint.
 
 ## Declaring the components
@@ -60,6 +62,41 @@ Whether the page is public. Going public is a separate, audited act by a
 person in the control plane, like binding a domain, so rolling back a release
 can neither publish nor unpublish a page. Incidents, maintenance windows and their updates are live
 control-plane state too, written by people (agents may draft).
+
+## Drafting incidents
+
+An incident is the written notice about a problem, and an agent or a person
+drafts it from the CLI. **Forge only drafts**: nothing is public until a person
+publishes the draft in the Reliant console (Observability › Uptime & Status
+page). The control plane refuses to publish for any CLI login or token, an
+agent's included.
+
+```bash
+forge obs statuspage incident open prod --title "Deploys are queued" --impact major \
+    --component hosted-deploys --body "Deploys are waiting longer than usual; we are looking into it."
+forge obs statuspage incident list prod            # open ones, drafts included; --all adds resolved
+forge obs statuspage incident update prod si_123 --status identified --body "A stuck worker; restarting it."
+forge obs statuspage incident resolve prod si_123  # drafts the resolving update
+```
+
+- `--impact` is minor, major or critical; `--status` is investigating,
+  identified, monitoring or resolved (a new incident cannot open resolved).
+- `--component` is a component's id: its declared name slugged ("Hosted
+  deploys" is `hosted-deploys`). An id the current release does not declare is
+  refused.
+- `update` and `resolve` read the incident's revision and send it; when the
+  incident changed in between they read it again and retry once.
+- Drafting needs `status:write` (a person's `forge login` is elevated for it; a
+  CI or agent token must carry it); `list` needs `obs:read`.
+- `--json` prints `forge.obs.statuspage.incident/v1` (open, update, resolve:
+  the incident, the drafted `update_id`, and `publish.where`/`publish.url`) or
+  `forge.obs.statuspage.incidents/v1` (list). An incident's `status` is
+  `draft` while nothing of it is published; `drafts_pending` counts the updates
+  waiting for a person.
+- Exit 1: a wrong flag, an unknown incident or component, or an env whose
+  release declares no `forge.StatusPage` (no page, so no incidents). Exit 2:
+  forge could not look, including a control plane that does not serve status
+  incidents yet.
 
 ## States
 

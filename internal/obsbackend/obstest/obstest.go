@@ -20,7 +20,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
-// exporterSchema is the ClickHouse exporter's tables (v0.162.0), trimmed to the
+// exporterSchema is the ClickHouse exporter's tables (v0.167.0), trimmed to the
 // seven the obs verbs read; indexes and TTLs are omitted.
 //
 //go:embed exporter_schema.sql

@@ -36,6 +36,8 @@ type declarationPlane struct {
 	// onEnsure runs on every EnsureEnvironment, before it is answered.
 	onEnsure func()
 	calls    []string
+	// ensures are the EnsureEnvironment request bodies, in order.
+	ensures []map[string]any
 }
 
 type planeEnv struct {
@@ -76,6 +78,9 @@ func (p *declarationPlane) Call(_ context.Context, proc string, req, out any) er
 		if onEnsure != nil {
 			onEnsure()
 		}
+		p.mu.Lock()
+		p.ensures = append(p.ensures, body)
+		p.mu.Unlock()
 		if p.ensureErr != nil {
 			return p.ensureErr
 		}

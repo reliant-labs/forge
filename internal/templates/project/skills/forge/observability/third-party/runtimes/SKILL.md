@@ -22,7 +22,7 @@ A host target (a `HostInfra` engine, an `OnHost` process, a compose service on i
 
 ```
   telemetry: log lines parsed as declared for temporal (in the local collector)
-  telemetry agent: started (pid 4242, otelcol-contrib 0.162.0) → the local ClickStack
+  telemetry agent: started (pid 4242, otelcol-contrib 0.167.0) → the local ClickStack
     collecting temporal: metrics 127.0.0.1:9233/metrics, tcp check :7233
     config .forge/observability/dev/telemetry-agent.yaml · log .forge/logs/dev/telemetry-agent.log
 ```

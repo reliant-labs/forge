@@ -114,7 +114,7 @@ DB_ENV: [EnvVar] = [
 # docker-compose.yml pins the same reference (a test keeps them equal). From
 # the OpenTelemetry project's own ghcr (the same digest Docker Hub serves),
 # because a node pulling from Docker Hub anonymously shares its IP's limit.
-OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
+OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 
 # The ML remediation executor (cmd/forge-ml-remediator,
 # docs/proposals/ml-remediation.md §2.2): forge's own image, built, signed and

@@ -120,31 +120,8 @@ ad-hoc freezes (`forge env freeze`), `--override-freeze`: `deploy/delivery-polic
 
 ### `required_gates`
 
-```kcl
-delivery_policy = forge.DeliveryPolicy {
-    required_gates = forge.RequiredGates {names = ["e2e", "security-scan"]}   # mode defaults to "enforce"
-}
-```
-
-The pipeline runs its checks and hands their results to the promote:
-
-```bash
-forge env deploy prod "$VERSION" --yes \
-  --gate name=e2e,status=passed --gate scan.json   # scan.json: a check's JSON verdict document
-```
-
-| the promotion carries | refusal (exit) |
-|---|---|
-| every named gate, each `passed` | admitted; a `required_gates` gate is recorded on the promotion |
-| a named gate `failed`, `error` or `skipped` | `required_gate_failed` (1) |
-| no gate of a name | `required_gate_missing` (4) |
-
-Every gate of a name must be `passed`: a failing run beside a passing one is a
-failure on the record the promotion freezes. `audit` admits and records what
-enforce would refuse. The names `health_gate`, `required_gates` and
-`approval_hook` are the ledger's own and cannot be required or supplied.
-
-Any command as a gate: `deploy/gate-run`.
+Configuration, passing check results to a promotion, reserved names and refusals:
+`deploy/delivery-policy/required-gates`. Any command as a gate: `deploy/gate-run`.
 
 ### `approval_hook`
 
@@ -242,6 +219,13 @@ Turning `signing` off alone is accepted, because `flux_verify` defaults to
 | `signing` = `enforce` with `key = "customer"` or `"keyless"`, to a control plane that does not advertise `enforces-image-signing` (refused by `forge env deploy`, not at render) | it would admit every promotion whose images do not verify; use `audit` until the control plane is upgraded |
 | an enforcing `freeze`, soak (`min_soak` / `require`), approvals rule or `error_budget`, to a control plane that does not advertise `enforces-deploy-freeze` / `enforces-promotion-soak` / `enforces-approvals` / `enforces-error-budget` (refused by `forge env deploy`) | it would admit every promotion it refuses; use `audit` until the control plane is upgraded |
 | `signing` = `enforce` with `key = "customer"` and no `public_key` | the control plane verifies with the key's public half and holds no KMS credentials; declare the PEM `cosign public-key --key <key_ref>` prints |
+
+## Loosening a policy
+
+Strengthening is immediate. A control plane that enforces the ratchet admits a
+declaration that loosens the stored policy only from an org owner or admin,
+signed in as themselves, with `--policy-change-reason "<why>"`; never a
+pipeline. Load `deploy/delivery-policy/changes`.
 
 ## Not in this policy (mandatory for every env)
 

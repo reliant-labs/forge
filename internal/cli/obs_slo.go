@@ -25,6 +25,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -138,7 +139,7 @@ env's rpc.server.* metrics (never spans: they are sampled), read the way
 --explain prints the statements.`,
 	}
 	cmd.AddCommand(newObsSloListCmd(), newObsSloShowCmd(), newObsSloCheckCmd(), newObsSloSuggestCmd())
-	return cmd
+	return cmdutil.StrictGroup(cmd)
 }
 
 // sloRead is one budget read: the env's SLOs judged as of the range's end.

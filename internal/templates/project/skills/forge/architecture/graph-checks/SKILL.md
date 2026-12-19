@@ -44,7 +44,7 @@ A struct-valued optional component is a generate error: a struct cannot be nil.
 
 ## Pinning a root's start and stop order
 
-`graph_gen.go` emits, per root, `Plan<Root>() graphkit.Plan`: every node `Build<Root>` constructs, in order, with the lifecycle methods its type has (the probe listener first for a root with no API listener). `Plan.Stop()` is the order `Run<Root>` stops the supervised nodes — the root's first field first — so a unit test pins it without constructing a database or a broker:
+`graph_gen.go` emits, per root, `Plan<Root>() graphkit.Plan`: every node `Build<Root>` constructs, in order, with the lifecycle methods its type has (the probe listener first for a root none of whose nodes serves the probes: takes their routes with `g.Probes.Front()`, in compose.go or in the code it hands `g.Probes` to; a node that only reads them, their `Drainer` or ready checks, leaves the root its probe listener, and a hand-off forge cannot follow is taken as serving and named by `forge generate`). `Plan.Stop()` is the order `Run<Root>` stops the supervised nodes — the root's first field first — so a unit test pins it without constructing a database or a broker:
 
 ```go
 func TestGatewayStopsTheHandOverFirst(t *testing.T) {

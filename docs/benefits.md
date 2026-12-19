@@ -250,6 +250,22 @@ _Enforced · Forge, on any infrastructure_
 - source [`internal/cli/new_observe.go`](../internal/cli/new_observe.go)
 - skill `adopt/any-stack` (`forge skill load adopt/any-stack`)
 
+<a id="grow-beside-legacy"></a>
+
+### New services beside a legacy app
+
+`forge project new --kind service --beside <dir>` scaffolds a forge Go project around an app it does not replace yet: the legacy app's Dockerfile or compose workloads are declared beside the new API in every env, hosted on Reliant Cloud with the env's managed database, so new features are written forge-native while the old app keeps running.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** Move the legacy app into a directory inside the project (e.g. `legacy/`), then `forge project new --in-place --kind service --beside legacy --dry-run`; drop `--dry-run` to write it.
+
+**Evidence:**
+
+- command `forge project new --beside`
+- source [`internal/cli/new_beside.go`](../internal/cli/new_beside.go)
+- skill `adopt/strangler` (`forge skill load adopt/strangler`)
+
 <a id="adopt-existing-project"></a>
 
 ### Adopt an existing app
@@ -4516,6 +4532,21 @@ _Enforced · Forge, on any infrastructure_
 
 - command `forge obs checkin`
 - skill `observability/heartbeats` (`forge skill load observability/heartbeats`)
+
+<a id="obs-health-digest"></a>
+
+### A daily health digest
+
+`forge obs digest <env>` reports an env's health over a range (a day by default) as one markdown or JSON report: healthy, regressed or not_enough_signal, with the new and regressed issues, firing alerts, workloads needing a look and the release in force, and exits like `forge obs check`, so an agent reads it before it works and a scheduled job files it.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** `forge obs digest prod > HEALTH.md`, or `--json` (forge.obs.digest/v1); `--since 7d` for the week.
+
+**Evidence:**
+
+- command `forge obs digest`
+- skill `observability/digest` (`forge skill load observability/digest`)
 
 <a id="monitoring-any-language"></a>
 

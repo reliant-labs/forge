@@ -517,3 +517,4 @@ forge ui component search	cmd	allow-version-skew:bool project-dir/C:string
 forge ui sourcemaps	group	allow-version-skew:bool project-dir/C:string
 forge ui sourcemaps push	cmd	allow-version-skew:bool base-path:string build-id:string dry-run:bool env:string frontend:string org:string project-dir/C:string project:string
 forge version	cmd	project-dir/C:string
+forge why	cmd	allow-version-skew:bool at:string cloud:bool json:bool project-dir/C:string verbose:bool

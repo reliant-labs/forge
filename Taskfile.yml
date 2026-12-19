@@ -378,10 +378,10 @@ tasks:
     # The renders are prettier-canonical by construction; the --check proves
     # it for the prose the YAML carries verbatim (a claim prettier would
     # rewrite would make the pre-commit hook and the test fight forever).
-    desc: Regenerate docs/benefits.md, docs/why-forge.md and the README benefits and reasons blocks from internal/benefits/benefits.yaml
+    desc: Regenerate docs/benefits.md, docs/why-forge.md, docs/hosted/capability-tiers.md and the README benefits and reasons blocks from internal/benefits/benefits.yaml
     cmds:
       - go test -count=1 ./internal/benefits -run TestRenderedFilesAreCurrent -update
-      - scripts/prettier.sh --check docs/benefits.md docs/why-forge.md README.md
+      - scripts/prettier.sh --check docs/benefits.md docs/why-forge.md docs/hosted/capability-tiers.md README.md
 
   vet:
     desc: Run go vet across the module

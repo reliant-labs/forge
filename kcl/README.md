@@ -110,8 +110,11 @@ workload binding; `OnFirebase`: 10, at least 2; `OnBucket`: 2, rendered now and
 honoured once the bucket carry-forward ships). `Frontend.skew`
 (`forge.FrontendSkew`) declares the release handshake and what a tab does on a
 mismatch (`reload`: prompt, navigation or off); `Workload.skew`
-(`forge.WorkloadSkew`) the oldest frontend build a service still answers
-(`min_client_release`). Both render only when declared. `WorkloadSkew`'s
+(`forge.WorkloadSkew`) the oldest release a tab may have loaded and still be
+answered (`min_client_release`, a release id; the render passes it to the
+service as FORGE_MIN_CLIENT_RELEASE, and it is enforced once the deploy binds
+its sequence through the `release_seqs` option). Every workload that runs a
+process also gets FORGE_RELEASE, the release the render ships. Both render only when declared. `WorkloadSkew`'s
 pinning fields (`pin_window`, `pin_max_replicas`) are refused by the render
 until pinning ships.
 

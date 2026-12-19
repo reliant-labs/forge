@@ -223,7 +223,7 @@ func StartTelemetryAgent(ctx context.Context, projectDir string, a TelemetryAgen
 	revFile := telemetryAgentCredentialsFile(projectDir, a.Env)
 	if running {
 		cur, rerr := os.ReadFile(res.ConfigPath) // #nosec G304 -- forge's own file
-		if rerr == nil && bytes.Equal(cur, doc) && readRevision(revFile) == a.CredentialsRevision {
+		if verifyRecordedPid(pid, pidFile, bin) == verdictOurs && rerr == nil && bytes.Equal(cur, doc) && readRevision(revFile) == a.CredentialsRevision {
 			if err := waitAgentHealthy(ctx, pid, port); err != nil {
 				return res, fmt.Errorf("telemetry agent (pid %d): %w\n  logs: %s", pid, err, shortPath(projectDir, res.LogPath))
 			}
@@ -380,6 +380,31 @@ func validateAgentConfig(ctx context.Context, bin, dir string, doc []byte, gates
 	return nil
 }
 
+// verifyAgentPid accepts a collector from another version of the same cache
+// entry, but retains the executable and pidfile start-time identity checks.
+// Adoption still requires the exact current executable; an older one is replaced.
+func verifyAgentPid(pid int, pidFile, bin string) pidVerdict {
+	info, err := os.Stat(pidFile)
+	if err != nil {
+		return verdictUnknown
+	}
+	return classifyAgentPid(readProcFacts(pid), info.ModTime(), bin)
+}
+
+func classifyAgentPid(facts procFacts, mtime time.Time, bin string) pidVerdict {
+	if facts.exeOK && bin != "" {
+		// Cache layout: <engine>/<version>/<os-arch>/<binary>. Only the
+		// version may differ, never the engine, platform or executable name.
+		exe := strings.TrimSuffix(facts.exe, " (deleted)")
+		version := filepath.Base(filepath.Dir(filepath.Dir(exe)))
+		previous := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(bin))), version, filepath.Base(filepath.Dir(bin)), filepath.Base(bin))
+		if samePath(exe, previous) {
+			return classifyPid(facts, mtime, previous)
+		}
+	}
+	return classifyPid(facts, mtime, bin)
+}
+
 // runningAgent reads the pidfile: the pid and health port of a live agent
 // that is provably the one this project started.
 func runningAgent(pidFile, bin string) (pid, port int, ok bool) {
@@ -387,7 +412,7 @@ func runningAgent(pidFile, bin string) (pid, port int, ok bool) {
 	if !recorded || !processIsAlive(pid) {
 		return 0, 0, false
 	}
-	if verifyRecordedPid(pid, pidFile, bin) != verdictOurs {
+	if verifyAgentPid(pid, pidFile, bin) != verdictOurs {
 		return 0, 0, false
 	}
 	return pid, port, true
@@ -400,7 +425,7 @@ func stopAgent(pidFile, bin string) (bool, error) {
 		_ = os.Remove(pidFile)
 		return false, nil
 	}
-	switch verifyRecordedPid(pid, pidFile, bin) {
+	switch verifyAgentPid(pid, pidFile, bin) {
 	case verdictForeign:
 		_ = os.Remove(pidFile)
 		return false, nil
@@ -423,7 +448,7 @@ func stopAgent(pidFile, bin string) (bool, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if verifyRecordedPid(pid, pidFile, bin) == verdictOurs {
+	if verifyAgentPid(pid, pidFile, bin) == verdictOurs {
 		_ = killProcess(pid)
 	}
 	_ = os.Remove(pidFile)

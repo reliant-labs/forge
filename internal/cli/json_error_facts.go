@@ -57,6 +57,12 @@ type jsonErrorFacts struct {
 	// the claimable path, and by a signed-out hosted deploy
 	// (deploy_signed_out.go).
 	NextActions []string `json:"next_actions,omitempty"`
+	// PolicyChange is a declaration refused because it loosens the env's
+	// delivery policy (error_reason delivery_policy_change_reason_required,
+	// …_quorum_required, person_login_required or admin_required): the env
+	// and each loosening as the control plane names it
+	// (deploy_policy_change.go).
+	PolicyChange *policyChangeJSON `json:"policy_change,omitempty"`
 }
 
 // nextActioner is an error that names the commands that move past it.
@@ -104,7 +110,7 @@ func errorStructureOf(err error) jsonErrorFacts {
 	}
 	var ce *cloud.Error
 	if errors.As(err, &ce) && (ce.Code != "" || ce.Reason != "") {
-		return jsonErrorFacts{ErrorCode: ce.Code, ErrorReason: ce.Reason, ErrorScopes: ce.Scopes}
+		return jsonErrorFacts{ErrorCode: ce.Code, ErrorReason: ce.Reason, ErrorScopes: ce.Scopes, PolicyChange: policyChangeFactsOf(err)}
 	}
 	var he *cloudcred.HelperError
 	if errors.As(err, &he) && he.Reason != "" {

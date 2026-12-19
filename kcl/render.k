@@ -1315,6 +1315,43 @@ _pgo_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
     {FORGE_PROFILES_PGO = "off"} if not _env_set(env, "FORGE_PROFILES_PGO") and _pgo_off(w, bundle.project) else {}
 }
 
+# The release handshake's service half (forge/pkg/serverkit
+# ReleaseConfigFromEnv, which serverkit.NewChain's default Release slot
+# reads). Each key is derived only when its source is known and the author
+# left it unset:
+#
+#   FORGE_RELEASE                 Bundle.release: the release this render
+#                                 ships, stamped on every response as
+#                                 x-forge-release.
+#   FORGE_RELEASE_SEQ             that release's sequence, from the
+#                                 `release_seqs` option.
+#   FORGE_MIN_CLIENT_RELEASE      Workload.skew.min_client_release, the floor.
+#   FORGE_MIN_CLIENT_RELEASE_SEQ  the floor's sequence, from `release_seqs`.
+#                                 Without it the floor is named but NOT
+#                                 enforced: release ids are not orderable,
+#                                 and serverkit refuses a caller only on
+#                                 sequences.
+#
+# `release_seqs` is a JSON object, release id -> sequence (a larger sequence
+# is a newer release), bound by forge (kclrender.WithReleaseSeqs) when it
+# knows them.
+_release_seqs = lambda -> {str:} {
+    _raw = option("release_seqs") or ""
+    json.decode(_raw) if _raw else {}
+}
+
+_release_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
+    _seqs = _release_seqs()
+    # An author-supplied ID (including a secret reference) must not inherit
+    # the declared ID's sequence. Authors can supply its matching sequence.
+    _rel = bundle.release if not _env_set(env, "FORGE_RELEASE") else ""
+    _floor = w.skew.min_client_release if w.skew and w.skew.min_client_release and not _env_set(env, "FORGE_MIN_CLIENT_RELEASE") else ""
+    ({FORGE_RELEASE = _rel} if _rel and not _env_set(env, "FORGE_RELEASE") else {}) \
+        | ({FORGE_RELEASE_SEQ = str(_seqs[_rel])} if _rel and _rel in _seqs and not _env_set(env, "FORGE_RELEASE_SEQ") else {}) \
+        | ({FORGE_MIN_CLIENT_RELEASE = _floor} if _floor and not _env_set(env, "FORGE_MIN_CLIENT_RELEASE") else {}) \
+        | ({FORGE_MIN_CLIENT_RELEASE_SEQ = str(_seqs[_floor])} if _floor and _floor in _seqs and not _env_set(env, "FORGE_MIN_CLIENT_RELEASE_SEQ") else {})
+}
+
 # The keys forge derives for w on rt (only those the author left unset).
 _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
     _env = w.env if w.env else {}
@@ -1335,6 +1372,7 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
         | (_profiling_env(w, _env) if _runs else {}) \
         | (_resource_metrics_env(w, bundle, _env) if _runs else {}) \
         | (_pgo_env(w, bundle, _env) if _runs else {}) \
+        | (_release_env(w, bundle, _env) if _runs else {}) \
         | ({OTEL_EXPORTER_OTLP_HEADERS_FILE = CONTROL_PLANE_OTLP_DIR + "/" + CONTROL_PLANE_OTLP_FILE} if _cps_wires(w, rt, bundle) else {}) \
         | ({GOMEMLIMIT = _gml} if _gml else {})
 }

@@ -397,7 +397,9 @@ func dispatchDeployGroupsBeforeClusters(ctx context.Context, registry *deploytar
 		fmt.Printf("\n%s\n", deploytarget.FormatGroupSummary(group))
 		reachedCluster = true
 		if err := p.Deploy(ctx, group); err != nil {
-			return fmt.Errorf("deploy %s: %w", group.ProviderID, err)
+			// A hosted group's publish ensures its env with the shape, so
+			// it can meet the delivery-policy ratchet too.
+			return fmt.Errorf("deploy %s: %w", group.ProviderID, asPolicyChangeRefusal(err))
 		}
 	}
 	return awaitPending()

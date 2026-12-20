@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Both parse and mint, and are appended last in this order, so a store's
+// Both parse and mint, and follow events:read in this order, so a store's
 // CHECK, which lists the set in AllScopes order, moves no existing member.
 func TestAdminScopes_ParseAndIsInTheClosedSet(t *testing.T) {
 	for wire, want := range map[string]Scope{
@@ -25,8 +25,8 @@ func TestAdminScopes_ParseAndIsInTheClosedSet(t *testing.T) {
 		}
 	}
 	i := slices.Index(AllScopes, ScopeAdminRead)
-	if i < 1 || AllScopes[i-1] != ScopeEventsRead || i+1 != len(AllScopes)-1 || AllScopes[i+1] != ScopeAdminInvoke {
-		t.Errorf("admin scopes are not appended last after events:read: %v", AllScopes)
+	if i < 1 || AllScopes[i-1] != ScopeEventsRead || i+1 >= len(AllScopes) || AllScopes[i+1] != ScopeAdminInvoke {
+		t.Errorf("admin scopes are not appended after events:read: %v", AllScopes)
 	}
 }
 

@@ -35,9 +35,10 @@ const (
 	// the test runs recorded against it (tests:read), read its captured
 	// GenAI content (obs:content:read), fence its training runs'
 	// checkpoints (ml:ledger, which must be bound) or draft and publish its
-	// status page incidents (status:write, status:publish), or read and
-	// invoke its admin actions (admin:read, admin:invoke), and no other
-	// env of the org.
+	// status page incidents (status:write, status:publish), read and
+	// invoke its admin actions (admin:read, admin:invoke), or reset and
+	// refresh the database branches copied from it (db:branch), and no
+	// other env of the org.
 	ResourceEnvironment ResourceKind = "environment"
 )
 
@@ -127,6 +128,9 @@ var scopeResourceRules = map[Scope]struct {
 	// and no other env, or a workflow's token for the one env it names.
 	ScopeAdminRead:   {kind: ResourceEnvironment, required: false},
 	ScopeAdminInvoke: {kind: ResourceEnvironment, required: false},
+	// db:branch names the SOURCE env when bound: a grant to reset branches
+	// of prod's data, or rebuild prod's masked base, and no other env's.
+	ScopeDBBranch: {kind: ResourceEnvironment, required: false},
 }
 
 // admitsOnDaemon reports whether scope may ride a token bound to a DAEMON:

@@ -106,7 +106,10 @@ checks for them before a hosted deploy writes anything.
 - Applying either declaration (above). The control plane's side is to admit
   the branch against the recorded offer, keep the masked base, and branch
   from it. Commands to see a branch's status, reset it, refresh the masked
-  base and print the masking plan come with it.
+  base and print the masking plan come with it. The token scope for the
+  acts that copy data on demand (resetting a `full` branch, refreshing a
+  masked base) exists already: `db:branch`, sensitive, bound to the source
+  env (`auth/scopes`). No control plane checks it yet.
 - A cluster you run: refused. Bind the database to `forge.OnHosted {}`.
 - Seeding a preview instead (`seed` on the spec), and pulling a masked base
   into the local dev database.

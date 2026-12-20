@@ -593,6 +593,30 @@ const (
 	// an exchange: an agent's tool or a workflow step invokes as its
 	// person, under the same role and approval checks.
 	ScopeAdminInvoke Scope = "admin:invoke"
+
+	// ScopeDBBranch performs the imperative acts on a database branch that
+	// copy one environment's data into another: resetting a FULL (unmasked)
+	// branch from its source, and rebuilding a source database's masked
+	// branch base now. Bound, it names the SOURCE environment whose data
+	// the act copies, so a grant for prod's branches reaches no other env's.
+	// What a branch IS stays declared in code (the source's
+	// branching.allow, the target's branchFrom, applied by a deploy under
+	// deploy:write), and resetting a masked or schema-only branch stays
+	// deploy:write on the target: this scope is only the delegable
+	// authority for the acts that move unmasked data or spend the source's
+	// capacity on demand.
+	//
+	// SENSITIVE, NOT A DEPLOY SCOPE. A full branch is the source's users'
+	// data in another env, which revoking the token does not take back, so
+	// it is held only by a grant naming it, in no bundle, admin included.
+	// Never on a daemon: an agent's credential never copies an env's data
+	// across envs, a person does. Elevatable like db:query: a person's
+	// session trades up for it only while the person holds the grant, and
+	// a control plane may further require a live step-up. Not implied by
+	// any other scope (deploy:write and db:query included) and implying
+	// none: reading rows is not copying them, and copying them is not
+	// deploying.
+	ScopeDBBranch Scope = "db:branch"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -656,6 +680,7 @@ var AllScopes = []Scope{
 	ScopeEventsRead,
 	ScopeAdminRead,
 	ScopeAdminInvoke,
+	ScopeDBBranch,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

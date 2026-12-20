@@ -281,6 +281,13 @@ var catalog = []scopeEntry{
 	// deploying CI invokes no support procedure.
 	{scope: ScopeAdminRead, class: ClassStandard, bundles: inDeveloperAndUp},
 	{scope: ScopeAdminInvoke, class: ClassStandard, bundles: inAdminOnly},
+	// Resetting a full database branch or rebuilding a masked base copies
+	// an env's data into another env: sensitive, so in no bundle and held
+	// by no one until an admin grants it, org-wide or for one source env.
+	// Never on a daemon (a person moves an env's data, never an agent's
+	// credential); elevatable like db:query, so a person's session trades
+	// up for it only while the grant stands.
+	{scope: ScopeDBBranch, class: ClassSensitive, neverOnDaemon: true},
 }
 
 // entryOf returns scope's catalog row.
@@ -426,9 +433,10 @@ func ResolveStored(raw []string) (resolved Set, skipped []string) {
 // even when its person holds it: org credential administration (token:read,
 // token:write), deciding an approval (approvals:decide), vouching for a
 // runbook revision (runbooks:review), approved use of a stored secret
-// (secret:use) and publishing status page words (status:publish). A daemon's
-// credential is what an agent on that daemon holds, and these are acts the
-// person performs themselves. A consumer removes them after resolving a
+// (secret:use), publishing status page words (status:publish) and copying
+// an env's data into another through a database branch (db:branch). A
+// daemon's credential is what an agent on that daemon holds, and these are
+// acts the person performs themselves. A consumer removes them after resolving a
 // daemon's wildcard (Grant.Admissible), which already leaves out the
 // person-only and whole-credential scopes.
 func NeverOnDaemon(scope Scope) bool {

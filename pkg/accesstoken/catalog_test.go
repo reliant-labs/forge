@@ -327,7 +327,7 @@ func TestClasses_MatchWhatConsumersHeld(t *testing.T) {
 	sensitive := []Scope{
 		ScopeDeployConfigRead, ScopeTokenRead, ScopeTokenWrite, ScopeSecretWrite,
 		ScopeIdentityManage, ScopeDBQuery, ScopeStorageRead, ScopeChangesLaunch, ScopeObsContentRead,
-		ScopeSecretUse,
+		ScopeSecretUse, ScopeDBBranch,
 	}
 	if got := SetOf(ScopesOfClass(ClassSensitive)...); !reflect.DeepEqual(got, SetOf(sensitive...)) {
 		t.Errorf("sensitive = %s\nwant       %s", got, SetOf(sensitive...))
@@ -356,7 +356,7 @@ func TestNeverOnDaemonAndElevatable(t *testing.T) {
 			never = append(never, scope)
 		}
 	}
-	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish}; !reflect.DeepEqual(never, want) {
+	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish, ScopeDBBranch}; !reflect.DeepEqual(never, want) {
 		t.Errorf("NeverOnDaemon = %v, want %v", never, want)
 	}
 	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish)

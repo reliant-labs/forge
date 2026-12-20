@@ -5,19 +5,14 @@ package cli
 // burn rates, the verdict its delivery_policy.error_budget would reach, and
 // targets proposed from what each rpc achieved.
 //
-// The objectives are the env's declaration in this checkout (its render). The
-// budgets come from one of two sources, and every document names the one it
-// read (`source`):
-//
-//   - control_plane: a hosted env whose control plane advertises
-//     release.CapabilityServesSloStatus records every SLO's budget itself
-//     (its SloService, from a rollup); that status is read while it is
-//     fresh and describes the SLOs this checkout declares
-//     (obs_slo_status.go);
-//   - rpc_metrics: otherwise, the env's rpc.server.* metrics, read through
-//     the backend's sql path (`forge obs query --sql`), the local
-//     ClickStack's or the control plane's QueryPanel, with the arithmetic in
-//     obs_slo_budget.go (sloCountSource).
+// The objectives are the env's declaration in this checkout (its render); the
+// counts are the env's rpc.server.* metrics, read through the backend's sql
+// path (`forge obs query --sql`), the local ClickStack's or the control
+// plane's QueryPanel, with the arithmetic in obs_slo_budget.go. A control
+// plane that records SLO budgets itself (its SloService, from a per-minute
+// rollup) will be the cheaper source for a hosted env: sloCountSource is the
+// one place that choice is made, and every document names the source it read
+// (`source`).
 
 import (
 	"context"
@@ -43,14 +38,9 @@ const (
 	schemaObsSloSuggest = "forge.obs.slo.suggest/v1"
 )
 
-// The sources an SLO document's budgets are read from (`source`).
-const (
-	// sloSourceMetrics: the env's raw rpc.server.* metrics.
-	sloSourceMetrics = "rpc_metrics"
-	// sloSourceControlPlane: the control plane's recorded SLO status
-	// (SloService).
-	sloSourceControlPlane = "control_plane"
-)
+// sloSourceMetrics names the source every count is read from today: the
+// env's raw rpc.server.* metrics.
+const sloSourceMetrics = "rpc_metrics"
 
 // sloDocFields are the --fields paths of an SLO under prefix.
 func sloDocFields(prefix string) []string {
@@ -58,13 +48,13 @@ func sloDocFields(prefix string) []string {
 	for _, f := range []string{"key", "workload", "name", "service", "kind", "target", "window", "latency_threshold", "procedures", "exclude_procedures",
 		"min_requests", "description", "requests", "bad", "sli", "budget_remaining", "burn_rate_1h", "burn_rate_6h", "state", "gate",
 		"burn_windows", "burn_windows.long", "burn_windows.short", "burn_windows.factor", "burn_windows.severity", "burn_windows.burn_rate",
-		"burn_windows.short_burn_rate", "burn_windows.requests", "burn_windows.firing", "computed_at"} {
+		"burn_windows.short_burn_rate", "burn_windows.requests", "burn_windows.firing"} {
 		out = append(out, prefix+"."+f)
 	}
 	return out
 }
 
-var obsSloScopeFields = []string{"scope", "scope.env", "scope.backend", "scope.from", "scope.to", "source", "source_detail", "statements", "statements.purpose", "statements.sql", "statements.params.*", "suggested"}
+var obsSloScopeFields = []string{"scope", "scope.env", "scope.backend", "scope.from", "scope.to", "source", "statements", "statements.purpose", "statements.sql", "statements.params.*", "suggested"}
 
 var (
 	obsSloListSchema = obsout.Schema{Name: schemaObsSloList, Fields: append(slices.Clone(obsSloScopeFields), sloDocFields("slos")...)}
@@ -143,15 +133,10 @@ delivery_policy.error_budget would reach on it.
   ` + Name() + ` obs slo check prod                    exit 0 pass, 1 spent or burning, 2 cannot tell
   ` + Name() + ` obs slo suggest prod --workload api   targets from 28 days of traffic, as KCL
 
-The objectives are the env's declaration in this checkout. A hosted env whose
-control plane advertises serves-slo-status is read from the budgets it
-records (its SloService) while they are fresh (computed in the last 10
-minutes) and describe the SLOs this checkout declares; otherwise the counts
-are the env's rpc.server.* metrics (never spans: they are sampled), read the
-way ` + "`obs query --sql`" + ` reads: the local ClickStack, or the control plane's
-QueryPanel. Every document's source says which (control_plane or
-rpc_metrics), and source_detail why the control plane's was not read.
---explain prints the metrics statements.`,
+The objectives are the env's declaration in this checkout. The counts are the
+env's rpc.server.* metrics (never spans: they are sampled), read the way
+` + "`obs query --sql`" + ` reads: the local ClickStack, or the control plane's QueryPanel.
+--explain prints the statements.`,
 	}
 	cmd.AddCommand(newObsSloListCmd(), newObsSloShowCmd(), newObsSloCheckCmd(), newObsSloSuggestCmd())
 	return cmdutil.StrictGroup(cmd)
@@ -159,25 +144,16 @@ rpc_metrics), and source_detail why the control plane's was not read.
 
 // sloRead is one budget read: the env's SLOs judged as of the range's end.
 type sloRead struct {
-	decl  sloDeclaration
-	scope obsout.Scope
-	slos  []SloEntity
-	// source is where the budgets were read (sloSource*); sourceDetail
-	// says why the control plane's recorded status was not, when the env's
-	// control plane could have served it.
-	source, sourceDetail string
-	// docs are the SLOs judged, by key; releases the window's split by
-	// release of the SLO show names.
-	docs       map[string]sloDoc
-	releases   map[string][]sloRelease
+	decl       sloDeclaration
+	scope      obsout.Scope
+	slos       []SloEntity
+	counts     obsbackend.SloCountsResult
 	statements []obsbackend.Statement
 }
 
-// readSloBudgets resolves env's SLOs (narrowed to keep) and judges each over
-// its windows: from the control plane's recorded status when it serves a
-// fresh one, else by counting the metrics. show names the SLO whose window
-// is split by release ("" for none).
-func readSloBudgets(ctx context.Context, d obsDeps, env string, o *obsSloOpts, keep func(SloEntity) bool, show string) (sloRead, error) {
+// readSloBudgets resolves env's SLOs (narrowed to keep) and counts each over
+// its windows.
+func readSloBudgets(ctx context.Context, d obsDeps, env string, o *obsSloOpts, keep func(SloEntity) bool) (sloRead, error) {
 	var r sloRead
 	decl, err := renderedSloDeclaration(ctx, env)
 	if err != nil {
@@ -203,38 +179,23 @@ func readSloBudgets(ctx context.Context, d obsDeps, env string, o *obsSloOpts, k
 		return r, err
 	}
 	r.scope = obsScope(b.Info(), n)
-	r.source = sloSourceMetrics
-	r.docs, r.releases = map[string]sloDoc{}, map[string][]sloRelease{}
 	if len(r.slos) == 0 {
 		return r, nil
 	}
-	status, detail := readSloStatus(ctx, b, o, r.slos, show, d.Now())
-	if status != nil {
-		r.source, r.docs, r.releases = sloSourceControlPlane, status.docs, status.releases
-		return r, nil
-	}
-	r.sourceDetail = detail
 	shapes := make([]release.ShapeSlo, len(r.slos))
 	for i, s := range r.slos {
 		shapes[i] = s.ShapeSlo
 	}
-	counts, err := sloCountSource(b)(ctx, b, obsbackend.SloCountsRequest{Narrow: n, Slos: shapes, Windows: windows})
-	r.statements = counts.Statements
-	if err != nil {
-		return r, err
-	}
-	for _, s := range r.slos {
-		r.docs[s.Key()] = sloDocOf(s, counts.Counts[s.Key()])
-	}
-	if show != "" {
-		r.releases[show] = sloReleasesOf(r.slos[0], counts.Counts[show])
-	}
-	return r, nil
+	r.counts, err = sloCountSource(b)(ctx, b, obsbackend.SloCountsRequest{Narrow: n, Slos: shapes, Windows: windows})
+	r.statements = r.counts.Statements
+	return r, err
 }
 
-// sloCountSource is where an env's SLO counts come from when no control
-// plane's recorded status is read (readSloStatus): the env's raw
-// rpc.server.* metrics on every backend (sloSourceMetrics).
+// sloCountSource is where an env's SLO counts come from. Today that is the
+// env's raw rpc.server.* metrics on every backend (sloSourceMetrics). A
+// control plane that ships the SloService (budgets recorded from a
+// per-minute rollup) is the cheaper source for a hosted env, and is read here
+// once it advertises it.
 func sloCountSource(obsbackend.Backend) func(context.Context, obsbackend.Backend, obsbackend.SloCountsRequest) (obsbackend.SloCountsResult, error) {
 	return obsbackend.SloCounts
 }
@@ -263,14 +224,11 @@ func gateOf(p *release.ShapeErrorBudget, s SloEntity) string {
 
 type obsSloListDoc struct {
 	obsout.Head
-	Scope  obsout.Scope `json:"scope"`
-	Source string       `json:"source"`
-	// SourceDetail says why the control plane's recorded status was not
-	// read, when the env's control plane could have served it.
-	SourceDetail string                 `json:"source_detail,omitempty"`
-	Slos         []sloDoc               `json:"slos"`
-	Statements   []obsbackend.Statement `json:"statements,omitempty"`
-	Suggested    []string               `json:"suggested,omitempty"`
+	Scope      obsout.Scope           `json:"scope"`
+	Source     string                 `json:"source"`
+	Slos       []sloDoc               `json:"slos"`
+	Statements []obsbackend.Statement `json:"statements,omitempty"`
+	Suggested  []string               `json:"suggested,omitempty"`
 }
 
 func newObsSloListCmd() *cobra.Command {
@@ -307,16 +265,16 @@ func runObsSloList(ctx context.Context, d obsDeps, env string, o *obsSloOpts) er
 	if err != nil {
 		return fail(err)
 	}
-	r, err := readSloBudgets(ctx, d, env, o, nil, "")
+	r, err := readSloBudgets(ctx, d, env, o, nil)
 	if err != nil {
 		return fail(err)
 	}
-	doc := obsSloListDoc{Scope: r.scope, Source: r.source, SourceDetail: r.sourceDetail, Slos: []sloDoc{}}
+	doc := obsSloListDoc{Scope: r.scope, Source: sloSourceMetrics, Slos: []sloDoc{}}
 	if o.wantExplain() {
 		doc.Statements = r.statements
 	} else {
 		for _, s := range r.slos {
-			sd := r.docs[s.Key()]
+			sd := sloDocOf(s, r.counts.Counts[s.Key()])
 			sd.Gate = gateOf(r.decl.ErrorBudget, s)
 			doc.Slos = append(doc.Slos, sd)
 		}
@@ -339,7 +297,6 @@ func runObsSloList(ctx context.Context, d obsDeps, env string, o *obsSloOpts) er
 		return nil
 	}
 	writeSloTable(d.Stdout, doc.Slos)
-	writeSloSource(d.Stdout, doc.Source, doc.SourceDetail, doc.Slos)
 	return nil
 }
 
@@ -364,13 +321,12 @@ func writeSloTable(w io.Writer, slos []sloDoc) {
 
 type obsSloShowDoc struct {
 	obsout.Head
-	Scope        obsout.Scope           `json:"scope"`
-	Source       string                 `json:"source"`
-	SourceDetail string                 `json:"source_detail,omitempty"`
-	Slo          *sloDoc                `json:"slo,omitempty"`
-	Releases     []sloRelease           `json:"releases"`
-	Statements   []obsbackend.Statement `json:"statements,omitempty"`
-	Suggested    []string               `json:"suggested,omitempty"`
+	Scope      obsout.Scope           `json:"scope"`
+	Source     string                 `json:"source"`
+	Slo        *sloDoc                `json:"slo,omitempty"`
+	Releases   []sloRelease           `json:"releases"`
+	Statements []obsbackend.Statement `json:"statements,omitempty"`
+	Suggested  []string               `json:"suggested,omitempty"`
 }
 
 func newObsSloShowCmd() *cobra.Command {
@@ -408,7 +364,7 @@ func runObsSloShow(ctx context.Context, d obsDeps, env, key string, o *obsSloOpt
 	if _, _, ok := strings.Cut(key, "/"); !ok {
 		return fail(obsbackend.Wrong("name the SLO as <workload>/<slo>, e.g. api/checkout-availability (forge obs slo list %s lists them)", env))
 	}
-	r, err := readSloBudgets(ctx, d, env, o, func(s SloEntity) bool { return s.Key() == key }, key)
+	r, err := readSloBudgets(ctx, d, env, o, func(s SloEntity) bool { return s.Key() == key })
 	if err == nil && len(r.slos) == 0 {
 		err = obsbackend.Wrong("env %s declares no SLO %s (its SLOs: %s)", env, key, sloKeys(r.decl.Slos)).With(obsbackend.Cmd("forge", "obs", "slo", "list", env))
 	}
@@ -416,16 +372,14 @@ func runObsSloShow(ctx context.Context, d obsDeps, env, key string, o *obsSloOpt
 		return fail(err)
 	}
 	s := r.slos[0]
-	doc := obsSloShowDoc{Scope: r.scope, Source: r.source, SourceDetail: r.sourceDetail, Releases: []sloRelease{}}
+	doc := obsSloShowDoc{Scope: r.scope, Source: sloSourceMetrics, Releases: []sloRelease{}}
 	if o.wantExplain() {
 		doc.Statements = r.statements
 	} else {
-		sd := r.docs[key]
+		sd := sloDocOf(s, r.counts.Counts[key])
 		sd.Gate = gateOf(r.decl.ErrorBudget, s)
 		doc.Slo = &sd
-		if rel := r.releases[key]; rel != nil {
-			doc.Releases = rel
-		}
+		doc.Releases = sloReleasesOf(s, r.counts.Counts[key])
 		if len(doc.Releases) > 0 && doc.Releases[0].Bad > 0 {
 			doc.Suggested = obsout.Suggest(obsout.Command("forge", "obs", "issues", env, "--service", s.Service))
 		}
@@ -439,7 +393,6 @@ func runObsSloShow(ctx context.Context, d obsDeps, env, key string, o *obsSloOpt
 		return nil
 	}
 	writeSloShow(d.Stdout, *doc.Slo, doc.Releases)
-	writeSloSource(d.Stdout, doc.Source, doc.SourceDetail, []sloDoc{*doc.Slo})
 	return nil
 }
 
@@ -510,9 +463,8 @@ type sloCheckDoc struct {
 
 type obsSloCheckDoc struct {
 	obsout.Head
-	Scope        obsout.Scope `json:"scope"`
-	Source       string       `json:"source"`
-	SourceDetail string       `json:"source_detail,omitempty"`
+	Scope  obsout.Scope `json:"scope"`
+	Source string       `json:"source"`
 	// Verdict is pass, fail, thin (some SLO too quiet to judge) or none
 	// (no SLO to judge).
 	Verdict    string                 `json:"verdict"`
@@ -577,7 +529,7 @@ func runObsSloCheck(ctx context.Context, d obsDeps, env string, o *obsSloOpts, o
 	var declared bool
 	r, err := readSloBudgets(ctx, d, env, o, func(s SloEntity) bool {
 		return len(only) == 0 || slices.Contains(only, s.Key())
-	}, "")
+	})
 	if err != nil {
 		return fail(err)
 	}
@@ -587,7 +539,7 @@ func runObsSloCheck(ctx context.Context, d obsDeps, env string, o *obsSloOpts, o
 			return fail(obsbackend.Wrong("--slo %s: env %s declares no such SLO (its SLOs: %s)", k, env, sloKeys(r.decl.Slos)))
 		}
 	}
-	doc := obsSloCheckDoc{Scope: r.scope, Source: r.source, SourceDetail: r.sourceDetail, Slos: []sloCheckDoc{},
+	doc := obsSloCheckDoc{Scope: r.scope, Source: sloSourceMetrics, Slos: []sloCheckDoc{},
 		Policy: sloCheckPolicyDoc{Declared: declared, Mode: string(policy.Mode), Slos: policy.Slos, MinRemaining: policy.MinRemaining, BlockOn: policy.BlockOn, OnThin: policy.OnThin}}
 	if o.wantExplain() {
 		doc.Statements = r.statements
@@ -603,7 +555,7 @@ func runObsSloCheck(ctx context.Context, d obsDeps, env string, o *obsSloOpts, o
 		if !policy.Selects(s.Key()) {
 			continue
 		}
-		c := sloCheckDoc{sloDoc: r.docs[s.Key()]}
+		c := sloCheckDoc{sloDoc: sloDocOf(s, r.counts.Counts[s.Key()])}
 		c.Gate = gateOf(r.decl.ErrorBudget, s)
 		c.Verdict, c.ReasonCode, c.Summary = sloVerdict(policy, c.sloDoc)
 		switch c.Verdict {
@@ -655,10 +607,5 @@ func runObsSloCheck(ctx context.Context, d obsDeps, env string, o *obsSloOpts, o
 		mode = "not declared: judged by the defaults"
 	}
 	fmt.Fprintf(d.Stdout, "\n%s: %s (error_budget %s)\n", env, strings.ToUpper(doc.Verdict), mode)
-	sources := make([]sloDoc, len(doc.Slos))
-	for i, c := range doc.Slos {
-		sources[i] = c.sloDoc
-	}
-	writeSloSource(d.Stdout, doc.Source, doc.SourceDetail, sources)
 	return verr
 }

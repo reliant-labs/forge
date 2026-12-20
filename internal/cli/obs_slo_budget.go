@@ -88,9 +88,6 @@ type sloDoc struct {
 	// Gate is the promotion gate the env's error_budget records this SLO
 	// under (@forge/slo/<workload>/<slo>); absent when it selects it not.
 	Gate string `json:"gate,omitempty"`
-	// ComputedAt is when the control plane's recorder computed the figures
-	// (source control_plane); absent when they were counted on this read.
-	ComputedAt *time.Time `json:"computed_at,omitempty"`
 }
 
 // sloWindowsOf is every window an SLO's budget needs counted: its own, the
@@ -238,7 +235,7 @@ const (
 )
 
 // sloReasonThin is the reason a thin SLO fails under on_thin = "fail".
-const sloReasonThin = release.RefusalSloThin
+const sloReasonThin = "slo_thin"
 
 // sloCheckPolicy is the error budget an env judges its SLOs by: its declared
 // delivery_policy.error_budget, else the defaults (every SLO, nothing
@@ -256,7 +253,7 @@ func sloCheckPolicy(p *release.ShapeErrorBudget) (release.ShapeErrorBudget, bool
 // sloVerdict is the error-budget control's verdict on one SLO: the gate the
 // control plane records at promote, computed here from the same counts.
 func sloVerdict(p release.ShapeErrorBudget, d sloDoc) (verdict, reason, summary string) {
-	if d.State == sloStateThin || d.BudgetRemaining == nil {
+	if d.State == sloStateThin {
 		why := fmt.Sprintf("%.0f eligible requests in %s, under min_requests %d", d.Requests, d.Window, d.MinRequests)
 		if p.OnThin == release.ErrorBudgetOnThinFail {
 			return sloVerdictFail, sloReasonThin, why + " (on_thin = \"fail\")"
@@ -268,17 +265,10 @@ func sloVerdict(p release.ShapeErrorBudget, d sloDoc) (verdict, reason, summary 
 			fmt.Sprintf("%s of the error budget left, at or under min_remaining %s", sloPct(*d.BudgetRemaining), sloPct(p.MinRemaining))
 	}
 	for _, b := range d.BurnWindows {
-		if !b.Firing || !p.Blocks(b.Severity) {
-			continue
-		}
-		if b.BurnRate == nil || b.ShortBurnRate == nil {
-			// The control plane records which severities fire, not every
-			// alert window's rates.
+		if b.Firing && p.Blocks(b.Severity) {
 			return sloVerdictFail, release.RefusalSloBurning,
-				fmt.Sprintf("its %s burn-rate alert is firing (%s/%s over %vx)", b.Severity, b.Long, b.Short, b.Factor)
+				fmt.Sprintf("burning %.1fx over %s (and %.1fx over %s), over the %s alert's %vx", *b.BurnRate, b.Long, *b.ShortBurnRate, b.Short, b.Severity, b.Factor)
 		}
-		return sloVerdictFail, release.RefusalSloBurning,
-			fmt.Sprintf("burning %.1fx over %s (and %.1fx over %s), over the %s alert's %vx", *b.BurnRate, b.Long, *b.ShortBurnRate, b.Short, b.Severity, b.Factor)
 	}
 	return sloVerdictPass, "", fmt.Sprintf("%s of the error budget left", sloPct(*d.BudgetRemaining))
 }

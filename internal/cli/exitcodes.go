@@ -270,14 +270,6 @@ const (
 	// an override (--override-error-budget) or the budget recovering.
 	reasonSloBudgetExhausted = release.RefusalSloBudgetExhausted
 	reasonSloBurning         = release.RefusalSloBurning
-	// reasonSloThin: a selected SLO is too quiet to judge under on_thin =
-	// "fail". exitRefused: more traffic (or a fix, override or rollback)
-	// admits it.
-	reasonSloThin = release.RefusalSloThin
-	// reasonSloStatusStale: the control plane holds no fresh budget for a
-	// selected SLO, so an enforcing error budget fails closed. exitRefused:
-	// the one error-budget refusal waiting (for its recorder) fixes.
-	reasonSloStatusStale = release.RefusalSloStatusStale
 )
 
 // exitCodeForRefusal maps a refusal REASON to its exit code — the one table
@@ -305,8 +297,7 @@ func exitCodeForRefusal(reason string) int {
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
 		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
 		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing, reasonSignatureUnverified,
-		reasonDeployFrozen, reasonPromotionSoakPending, reasonSloBudgetExhausted, reasonSloBurning,
-		reasonSloThin, reasonSloStatusStale:
+		reasonDeployFrozen, reasonPromotionSoakPending, reasonSloBudgetExhausted, reasonSloBurning:
 		return exitRefused
 	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid, reasonProvenanceInvalid:
 		return exitWrong

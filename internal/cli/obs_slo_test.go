@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -381,23 +380,11 @@ func TestObsSloListOnAHostedEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := decode(t, out)
-	slo := doc["slos"].([]any)[0].(map[string]any)
+	slo := decode(t, out)["slos"].([]any)[0].(map[string]any)
 	if slo["requests"] != 1_000_000.0 || slo["budget_remaining"] != 0.75 || slo["burn_rate_1h"] != 0.5 || slo["state"] != "ok" {
 		t.Errorf("slo = %v", slo)
 	}
-	// The control plane advertises no serves-slo-status (its capabilities
-	// answer is empty), so the metrics are counted, and the document says why.
-	if doc["source"] != sloSourceMetrics || !strings.Contains(fmt.Sprint(doc["source_detail"]), release.CapabilityServesSloStatus) {
-		t.Errorf("source = %v (%v)", doc["source"], doc["source_detail"])
-	}
-	var sqls []string
-	for _, s := range tc.sqls {
-		if s != "" {
-			sqls = append(sqls, s)
-		}
-	}
-	if len(sqls) != 1 || !strings.Contains(sqls[0], "{to:DateTime64(9)}") {
-		t.Errorf("statements = %v", sqls)
+	if len(tc.sqls) != 1 || !strings.Contains(tc.sqls[0], "{to:DateTime64(9)}") {
+		t.Errorf("statements = %v", tc.sqls)
 	}
 }

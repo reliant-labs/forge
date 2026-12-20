@@ -129,22 +129,7 @@ const (
 	// RefusalSloBurning: a selected SLO's burn-rate alert of a blocking
 	// severity is firing.
 	RefusalSloBurning = "slo_burning"
-	// RefusalSloThin: a selected SLO had fewer eligible requests in its
-	// window than its min_requests, and the control declares on_thin =
-	// "fail". More traffic (or on_thin = "pass") admits it.
-	RefusalSloThin = "slo_thin"
-	// RefusalSloStatusStale: a selected SLO has no recorded budget fresher
-	// than [SloStatusStaleAfter] (the control plane's recorder has not
-	// judged it yet, or stopped), so the budget is unknown and an enforcing
-	// control fails closed. Waiting for the recorder admits it.
-	RefusalSloStatusStale = "slo_status_stale"
 )
-
-// SloStatusStaleAfter is how old a control plane's recorded SLO status may
-// be and still stand for the budget now: the promote-time error-budget
-// control refuses an older one ([RefusalSloStatusStale]), and `forge obs
-// slo` reads the raw metrics instead of it.
-const SloStatusStaleAfter = 10 * time.Minute
 
 // What a spent budget still admits ([ShapeErrorBudget.Freeze]).
 const (

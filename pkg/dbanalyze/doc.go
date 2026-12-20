@@ -28,8 +28,9 @@
 //   - [StatsSnapshot] is a database's catalog (tables, indexes with their
 //     keys, foreign keys) and pg_stat_* counters as a plain value, read with
 //     [Source.StatsSnapshot] (a read-only connection: production, through a
-//     pg_monitor role) or [Session.StatsSnapshot] (a clone, a scratch
-//     database), or decoded from the JSON a sampler stored. [Advise] judges
+//     pg_monitor role), [ReadStatsSnapshot] (a pgx connection the caller
+//     dialled with its own TLS config) or [Session.StatsSnapshot] (a clone,
+//     a scratch database), or decoded from the JSON a sampler stored. [Advise] judges
 //     one: foreign keys no index serves, indexes another makes redundant,
 //     invalid indexes — and, over a window (since a baseline snapshot in
 //     [AdviseOptions], else since the counters' reset), indexes nothing

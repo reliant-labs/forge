@@ -3,9 +3,12 @@ package dbanalyze_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/reliant-labs/forge/pkg/dbanalyze"
 )
@@ -180,6 +183,80 @@ func TestStatsSnapshotReadsTheCatalog(t *testing.T) {
 	again, _ := json.Marshal(&back)
 	if string(again) != string(b) {
 		t.Errorf("a snapshot changes through JSON:\n%s\n%s", b, again)
+	}
+}
+
+// ReadStatsSnapshot reads the same snapshot over a connection the caller
+// dialled itself — from a pgx config, not a connection string — and inside a
+// read-only transaction the caller began, which a snapshot never writes to.
+func TestReadStatsSnapshotOverACallersConnection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn, cleanup, err := dbanalyze.PrepareScratch(ctx, adviseSchema)
+	if err != nil {
+		t.Fatalf("scratch: %v", err)
+	}
+	t.Cleanup(cleanup)
+	src, err := dbanalyze.OpenSource(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := src.StatsSnapshot(ctx)
+	_ = src.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RuntimeParams["application_name"] = "stats-sampler"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+
+	catalog := func(s *dbanalyze.StatsSnapshot) string {
+		var b strings.Builder
+		for _, tb := range s.Tables {
+			fmt.Fprintf(&b, "table %s.%s %s\n", tb.Schema, tb.Name, tb.Kind)
+		}
+		for _, ix := range s.Indexes {
+			fmt.Fprintf(&b, "index %s valid=%t\n", ix.Definition, ix.Valid)
+		}
+		for _, fk := range s.ForeignKeys {
+			fmt.Fprintf(&b, "fk %s.%s %v -> %s %v\n", fk.Schema, fk.Table, fk.Columns, fk.RefTable, fk.RefColumns)
+		}
+		for _, e := range s.Extensions {
+			fmt.Fprintf(&b, "extension %s\n", e.Name)
+		}
+		return b.String()
+	}
+
+	got, err := dbanalyze.ReadStatsSnapshot(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Schema != dbanalyze.StatsSchemaVersion || got.Database != want.Database || got.TakenAt.IsZero() {
+		t.Errorf("header = %q %q %v", got.Schema, got.Database, got.TakenAt)
+	}
+	if len(got.Indexes) == 0 || catalog(got) != catalog(want) {
+		t.Errorf("catalog over the caller's connection:\n%s\nwant (a Source's):\n%s", catalog(got), catalog(want))
+	}
+
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	inTx, err := dbanalyze.ReadStatsSnapshot(ctx, tx)
+	if err != nil {
+		t.Fatalf("a snapshot in a read-only transaction: %v", err)
+	}
+	if catalog(inTx) != catalog(want) {
+		t.Errorf("catalog in a transaction:\n%s\nwant:\n%s", catalog(inTx), catalog(want))
 	}
 }
 

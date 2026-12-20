@@ -22,6 +22,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -265,8 +266,13 @@ func (e *promoteRefusedError) Error() string {
 	// opens and what holds it are said again here from its structured
 	// fields, in this machine's zone. forge's own refusals (cause nil)
 	// already say both in their detail.
+	if e.cause != nil && e.Reason == reasonPromotionSoakPending {
+		for _, p := range soakProgressOf(e.Detail) {
+			msg += "\n  soaking   " + p
+		}
+	}
 	if e.cause != nil && !e.EligibleAt.IsZero() {
-		msg += "\n  eligible at " + formatFreezeTime(e.EligibleAt.Local())
+		msg += "\n  eligible at " + formatFreezeTime(e.EligibleAt.Local()) + eligibleIn(e.EligibleAt, time.Now())
 	}
 	if e.cause != nil && len(e.Freezes) > 0 {
 		msg += "\n  frozen by " + describeFreezes(e.Freezes)
@@ -290,6 +296,38 @@ func (e *promoteRefusedError) Error() string {
 		msg += "\n" + summarizeRecomputedPlan(*e.CurrentPlan)
 	}
 	return msg
+}
+
+// eligibleIn is how long until a refusal's eligible_at, " (in 49m)", rounded
+// up so a retry at that time is not early; "" once it has passed.
+func eligibleIn(at, now time.Time) string {
+	if d := at.Sub(now); d > 0 {
+		return " (in " + formatRetryAfter(d) + ")"
+	}
+	return ""
+}
+
+// soakClause is how a control plane's promotion_soak_pending detail states
+// one env's soak (control-plane#5513, deploystore envRefusal): "v2 has run
+// on staging for 10m0s of 1h; eligible at 2026-12-20T09:00:00Z".
+var soakClause = regexp.MustCompile(`(\S+) has run on (\S+) for (\S+) of (\S+); eligible at (\S+)`)
+
+// soakProgressOf is each env's soak a promotion_soak_pending detail states,
+// as "v2 on staging: 10m0s of 1h, until Mon 2026-12-20 04:00 EST (09:00Z)".
+// Display only: the control plane reports a soak's progress in this sentence
+// alone (eligible_at is the structured part, and decides nothing here
+// either), so a detail in another form yields no lines and the refusal still
+// renders whole.
+func soakProgressOf(detail string) []string {
+	var out []string
+	for _, m := range soakClause.FindAllStringSubmatch(detail, -1) {
+		line := fmt.Sprintf("%s on %s: %s of %s", m[1], m[2], m[3], strings.TrimSuffix(m[4], ","))
+		if at, err := time.Parse(time.RFC3339, strings.TrimRight(m[5], ".;,")); err == nil {
+			line += ", until " + formatFreezeTime(at.Local())
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // summarizeRecomputedPlan renders the plan a refusal carried: its digest, so

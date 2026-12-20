@@ -65,7 +65,12 @@ stays recorded only there, as the gate is. On an env **with a control plane**,
 the control plane judges them once it advertises `enforces-promotion-soak`, in
 the promotion's transaction on its own clock, and its `promotion_soak_pending`
 refusal reads the same as forge's: exit 4, `refusal.eligible_at` in `--json`,
-and an `eligible at <time>` line in the message in this machine's zone. Until
+one `soaking   v2 on staging: 10m0s of 1h, until <time>` line per env still
+soaking, and an `eligible at <time> (in 50m)` line, in this machine's zone.
+The refusal is the only place a control plane reports a soak in progress;
+once admitted, the promotion records each env's soak verdict as its
+`@forge/promotion_soak` gate (counted in `forge env status <env> --history`'s
+gate summary). Until
 it advertises that, `forge env deploy` refuses a gate in `enforce` that declares
 either (use `audit`, or leave them out), and an `audit` gate records them
 without effect.

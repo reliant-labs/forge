@@ -475,10 +475,42 @@ func TestHostedPromotionSoakPendingRefusal(t *testing.T) {
 	if !refused.EligibleAt.Equal(eligible) || len(refused.Freezes) != 0 {
 		t.Errorf("refusal = %+v; want eligible at %v, no freezes", refused, eligible)
 	}
-	if !strings.Contains(err.Error(), "eligible at "+formatFreezeTime(eligible.Local())) || strings.Contains(err.Error(), "frozen by") {
+	if !strings.Contains(err.Error(), "eligible at "+formatFreezeTime(eligible.Local())+" (in 50m)") || strings.Contains(err.Error(), "frozen by") {
 		t.Errorf("message:\n%s", err.Error())
+	}
+	if want := "soaking   v2 on staging: 10m0s of 1h, until " + formatFreezeTime(eligible.Local()); !strings.Contains(err.Error(), want) {
+		t.Errorf("message lacks %q:\n%s", want, err.Error())
 	}
 	if doc, _ := json.Marshal(refused.toJSON()); !strings.Contains(string(doc), `"eligible_at":"`+eligible.Format(time.RFC3339)) {
 		t.Errorf("--json %s lacks eligible_at", doc)
+	}
+}
+
+// The soak progress a control plane's promotion_soak_pending detail states
+// (control-plane#5513), one line per env; a detail in another form yields
+// none, and the time left rounds up.
+func TestSoakProgressOfAndEligibleIn(t *testing.T) {
+	at := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	detail := "prod's health gate (delivery_policy.health_gate: run in staging, canary first, and not judged FAIL there, for at least 1h) refuses v2: " +
+		"v2 has run on staging for 10m0s of 1h; eligible at 2026-12-20T09:00:00Z; v2 has run on canary for 59m59s of 1h; eligible at 2026-12-20T08:10:00Z. " +
+		"To override it for an incident (recorded on the promotion, with who and why): `forge env deploy prod v2 --override-health-gate \"<why>\"`"
+	got := soakProgressOf(detail)
+	want := []string{
+		"v2 on staging: 10m0s of 1h, until " + formatFreezeTime(at.Local()),
+		"v2 on canary: 59m59s of 1h, until " + formatFreezeTime(at.Add(-50*time.Minute).Local()),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("soak progress = %q, want %q", got, want)
+	}
+	if got := soakProgressOf("v2 is still soaking somewhere"); got != nil {
+		t.Errorf("an unrecognised detail = %q; want no lines", got)
+	}
+	for _, tc := range []struct {
+		left time.Duration
+		want string
+	}{{49*time.Minute + time.Second, " (in 50m)"}, {90 * time.Minute, " (in 1h30m)"}, {0, ""}, {-time.Minute, ""}} {
+		if got := eligibleIn(at.Add(tc.left), at); got != tc.want {
+			t.Errorf("eligibleIn(%s) = %q, want %q", tc.left, got, tc.want)
+		}
 	}
 }

@@ -12,8 +12,13 @@ package cli
 // Approvals exist only on a control plane that advertises
 // release.CapabilityEnforcesApprovals.
 //
-// Promotion soak (health_gate.min_soak) is not shown yet: the control plane
-// reports no soak progress outside a refusal (control-plane#5513).
+// Promotion soak (health_gate.min_soak, require = "ran") has no line here:
+// a control plane (control-plane#5513) reports a soak's progress only on the
+// promote it refuses — promotion_soak_pending, with eligible_at and each
+// env's "ran for D of M" in its detail, which `forge env deploy` renders —
+// and, once admitted, as the promotion's @forge/promotion_soak gate (in
+// --history's gate summary). Nothing reports a soak in progress for a
+// promotion nobody has asked for yet.
 
 import (
 	"context"

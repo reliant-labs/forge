@@ -42,6 +42,9 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procListDashboards, procGetDashboard,
 		procExportPGOProfile, procGetFlamegraph,
 		procGetDoraMetrics,
+		// GetReleaseSkew admits obs:read like every observability read
+		// (control-plane cli_login_scopes.go).
+		procGetReleaseSkew,
 		// ChangesService admits obs:read for its reads, and GetChangeReadout
 		// requires it (control-plane changes.proto, WHO MAY DO WHAT).
 		procListChanges, procGetChangeReadout,

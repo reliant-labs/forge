@@ -48,6 +48,13 @@ another service) is never refused, and neither is one on the floor release
 itself or on the service's own release. The CORS defaults admit and expose
 both headers (`middleware.DefaultCORSAllowHeaders` / `DefaultCORSExposeHeaders`).
 
+**Reading it back.** `forge obs skew <env>` is the env's callers by
+release, from these spans (the control plane's `GetReleaseSkew`; a control
+plane that does not serve it says so, exit 2), and the built-in alert
+`ReleaseSkewSustained` (`release-skew`) watches the counter: 5% or more of a
+service's attributed calls skewed or outdated, from 30 minutes after a
+promotion (`observability/alerts`).
+
 ## Declaring a floor
 
 ```kcl

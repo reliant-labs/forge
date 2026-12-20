@@ -281,6 +281,18 @@ const (
 	// dedupe_key), with every signal that moved a finding in its why payload,
 	// so a summary can quote no signal label.
 	PlatformServiceAnomaly = "service-anomaly"
+	// PlatformReleaseSkew fires when a service keeps answering pages loaded
+	// from another release well after a promotion: from 30 minutes after the
+	// env's current promotion, its skewed + outdated calls are at least 5% of
+	// the calls whose caller named a release (at least 50 of them) over the
+	// last 15 minutes, held for 15 minutes. The signal is the release
+	// handshake's forge.rpc.release_skew counter (serverkit, by
+	// forge.release.skew), never spans. The control plane evaluates it
+	// (control-plane internal/alerting/release_skew.go); its limits are not
+	// tunable params. Labels: service, env, release (the one in force);
+	// value: the mismatched percentage. `forge obs skew <env>` shows which
+	// releases the callers run.
+	PlatformReleaseSkew = "release-skew"
 )
 
 // Heartbeat is the default id of the check-in monitor (forge.Heartbeat):
@@ -550,6 +562,21 @@ var alertDefs = []alertDef{
 		annotations: map[string]string{"summary": "{{ $labels.service }} left what is usual for this hour of the week ({{ $labels.env }}). What moved and against what are in the alert's why payload; to look yourself: forge obs status {{ $labels.env }} --service {{ $labels.service }}"},
 		applies:     hasServices,
 		platform:    []platformRule{{PlatformServiceAnomaly, "ServiceAnomaly", SeverityWarning}},
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: PlatformReleaseSkew, Alert: "ReleaseSkewSustained", Title: "A service keeps answering pages loaded from another release well after a promotion",
+			// The control plane's own values (builtin.go), so a shape that
+			// records it and one it injects are one rule.
+			Severity: SeverityWarning, For: "15m", Interval: "5m", Signal: "platform",
+			Params: []AlertParam{},
+		},
+		annotations: map[string]string{"summary": "{{ $value }}% of {{ $labels.service }}'s requests ({{ $labels.env }}) come from pages loaded from another release than {{ $labels.release }}, 30 minutes or more after it was promoted: open tabs are not reloading, or a pod still runs an old release. The env's Live client releases card shows which releases browsers run"},
+		// Every forge service records the handshake (serverkit's Release
+		// slot); a caller naming no release is never skewed, so a project
+		// without browsers is silent, never wrong.
+		applies:  hasServices,
+		platform: []platformRule{{PlatformReleaseSkew, "ReleaseSkewSustained", SeverityWarning}},
 	},
 	{
 		AlertDefaultInfo: AlertDefaultInfo{

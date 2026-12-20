@@ -1,6 +1,6 @@
 ---
 name: frontend-runtime/skew
-description: Version skew in the browser — the release handshake (a tab sends the release it loaded as x-forge-release and reads the service's), what a tab does when they differ (skew.reload prompt / navigation / off; an update-available toast with a Reload button through RuntimeShell in both the Next.js and Vite scaffolds, never a silent reload), the reload on a client_outdated refusal (enforced from the release ledger on forge-deployed envs), chunk-load recovery, forge.release on spans, the runtime config keys that carry the policy, and what an app wires by hand.
+description: Version skew in the browser — the release handshake (a tab sends the release it loaded as x-forge-release and reads the service's), what a tab does when they differ (skew.reload prompt / navigation / off; an update-available toast with a Reload button through RuntimeShell in both the Next.js and Vite scaffolds, never a silent reload), the reload on a client_outdated refusal (enforced from the release ledger on forge-deployed envs), chunk-load recovery, forge.release on spans, the runtime config keys that carry the policy, what an app wires by hand, and reading it back: `forge obs skew <env>` (which releases tabs still run, the share on the live release) and the ReleaseSkewSustained default alert.
 ---
 
 # Version skew in the browser
@@ -49,6 +49,26 @@ per release, with the same guard.
 **Telemetry**: every rpc span carries `forge.release` (what the tab sent) and
 `forge.backend_release` (what the service answered), and the page's resource
 carries `forge.release` beside `service.version` (the bundle's build id).
+
+## Seeing how many tabs are behind
+
+`forge obs skew <env>` (hosted envs: the control plane computes it from the
+server spans the handshake annotates) lists the releases the callers ran over
+`--since` (default 1h, at most 7d): sessions, requests and share per release,
+how many releases behind the live one each is, the share on the live release,
+on older ones and refused `client_outdated` by a floor, and the release each
+service answered with. `--json` is `forge.obs.skew/v1`; its `state` is
+`unattributed` when no caller named a release (no handshake in the frontends)
+and `no_requests` when no service records it. A local env has no figures
+there: `forge obs traces dev --filter span.attr.forge.release.skew=skewed`
+reads the same attributes.
+
+Skew right after a deploy is expected. The default alert
+`ReleaseSkewSustained` (id `release-skew`, `observability/alerts`) fires when
+a service's mismatched share stays at 5% or more from 30 minutes after a
+promotion: tabs that never reload (`reload = "off"`) or a pod on an old
+release. Turn it off or retune its `for` like any default:
+`defaults = {"release-skew": forge.AlertDefault {enabled = False}}`.
 
 ## Declaring the policy
 

@@ -2,6 +2,7 @@ package obsbackend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -118,4 +119,115 @@ func sloErr(what string, err error) error {
 		return Undetermined("slo %s: the env's telemetry has no metric tables yet: nothing has exported rpc.server.* metrics to it", what).Cause(err)
 	}
 	return Undetermined("slo %s: reading the rpc metrics", what).Cause(err)
+}
+
+// The control plane's SloService (it advertises release.CapabilityServesSloStatus):
+// every SLO's error budget as its recorder last computed it, read without
+// touching the env's telemetry.
+const (
+	procListSlos = "controlplane.v1.SloService/ListSlos"
+	procGetSlo   = "controlplane.v1.SloService/GetSlo"
+)
+
+// The states a recorded SLO status carries (controlplane.v1.SloState).
+const (
+	SloStateUnspecified = "SLO_STATE_UNSPECIFIED"
+	SloStateOK          = "SLO_STATE_OK"
+	SloStateBurning     = "SLO_STATE_BURNING"
+	SloStateExhausted   = "SLO_STATE_EXHAUSTED"
+	SloStateThin        = "SLO_STATE_THIN"
+)
+
+// SloStatusCounts is one window's eligible and bad requests
+// (controlplane.v1.SloCounts), the window ending at the status's ComputedAt.
+type SloStatusCounts struct {
+	// WindowSeconds is an int64, which proto3 JSON writes as a string.
+	WindowSeconds json.Number `json:"windowSeconds"`
+	Total         float64     `json:"total"`
+	Bad           float64     `json:"bad"`
+}
+
+// Window is the counts' window, 0 when it does not parse.
+func (c SloStatusCounts) Window() time.Duration {
+	n, err := c.WindowSeconds.Int64()
+	if err != nil {
+		return 0
+	}
+	return time.Duration(n) * time.Second
+}
+
+// SloStatus is one SLO and its recorded error budget
+// (controlplane.v1.SloStatus in proto3 JSON). The definition is the one the
+// env's running release declares.
+type SloStatus struct {
+	Key               string            `json:"key"`
+	Workload          string            `json:"workload"`
+	Name              string            `json:"name"`
+	Service           string            `json:"service"`
+	Kind              string            `json:"kind"`
+	Target            float64           `json:"target"`
+	WindowDays        int               `json:"windowDays"`
+	LatencyThreshold  string            `json:"latencyThreshold"`
+	Procedures        []string          `json:"procedures"`
+	ExcludeProcedures []string          `json:"excludeProcedures"`
+	MinRequests       int               `json:"minRequests"`
+	State             string            `json:"state"`
+	ComputedAt        *time.Time        `json:"computedAt"`
+	Requests          float64           `json:"requests"`
+	Bad               float64           `json:"bad"`
+	SLI               *float64          `json:"sli"`
+	BudgetRemaining   *float64          `json:"budgetRemaining"`
+	BurnRate1h        *float64          `json:"burnRate1h"`
+	BurnRate6h        *float64          `json:"burnRate6h"`
+	BurningSeverities []string          `json:"burningSeverities"`
+	Counts            []SloStatusCounts `json:"counts"`
+	// Error is why the recorder's last pass could not judge the SLO; the
+	// figures are then the previous pass's.
+	Error    string `json:"error"`
+	GateName string `json:"gateName"`
+}
+
+// SloStatusRelease is one release's share of an SLO's recorded window
+// (controlplane.v1.SloRelease).
+type SloStatusRelease struct {
+	Version  string  `json:"version"`
+	Requests float64 `json:"requests"`
+	Bad      float64 `json:"bad"`
+	BadShare float64 `json:"badShare"`
+}
+
+// SloStatusList is ListSlos' answer.
+type SloStatusList struct {
+	Slos            []SloStatus `json:"slos"`
+	ErrorBudgetMode string      `json:"errorBudgetMode"`
+	// Now is the server's clock, against which ComputedAt is fresh or
+	// stale; nil from a server that did not say.
+	Now *time.Time `json:"now"`
+}
+
+// SloStatusDetail is GetSlo's answer.
+type SloStatusDetail struct {
+	Slo      SloStatus          `json:"slo"`
+	Releases []SloStatusRelease `json:"releases"`
+	Now      *time.Time         `json:"now"`
+}
+
+// ListSloStatuses reads every SLO the control plane records for the env,
+// only workload's when it is set.
+func (c Cloud) ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error) {
+	req := map[string]any{"environmentId": c.EnvID}
+	if workload != "" {
+		req["workload"] = workload
+	}
+	var out SloStatusList
+	err := c.callEnvWide(ctx, procListSlos, req, &out)
+	return out, err
+}
+
+// GetSloStatus reads one SLO's recorded status, with the releases that
+// served its window.
+func (c Cloud) GetSloStatus(ctx context.Context, key string) (SloStatusDetail, error) {
+	var out SloStatusDetail
+	err := c.callEnvWide(ctx, procGetSlo, map[string]any{"environmentId": c.EnvID, "key": key}, &out)
+	return out, err
 }

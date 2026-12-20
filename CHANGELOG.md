@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.46.1] - 2026-12-20
+
+### Changed
+
+- task lint:forge runs forge's own forge lint lane with the pinned golangci-lint ([#3855](https://github.com/reliant-labs/forge/pull/3855))
+
 ## [v1.46.0] - 2026-12-20
 
 ### Added
@@ -10905,7 +10911,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.1...HEAD
+[v1.46.1]: https://github.com/reliant-labs/forge/compare/v1.46.0...v1.46.1
 [v1.46.0]: https://github.com/reliant-labs/forge/compare/v1.45.0...v1.46.0
 [v1.45.0]: https://github.com/reliant-labs/forge/compare/v1.44.0...v1.45.0
 [v1.44.0]: https://github.com/reliant-labs/forge/compare/v1.43.0...v1.44.0

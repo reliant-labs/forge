@@ -112,6 +112,68 @@ func TestProbesTraceSharedDeps(t *testing.T) {
 	}
 }
 
+// Both reconciled compose syntax and typed hand-offs must reject aggregates
+// whose destination erases their type, including private helpers' results.
+func TestProbesTraceOpaqueAggregate(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, arg, assertion string
+		want                       probesUse
+	}{
+		{"interface parameter", `func Start(d any, serve func(any) int) int { return serve(d) }`, `shared.Deps{Probes: p}`, `v.(shared.Deps)`, probesUnknown},
+		{"pointer interface parameter", `func Start(d any, serve func(any) int) int { return serve(d) }`, `&shared.Deps{Probes: p}`, `v.(*shared.Deps)`, probesUnknown},
+		{"variadic interface parameter", `func Start(n int, ds ...any) int { return ds[1].(func(any) int)(ds[0]) }`, `0, shared.Deps{Probes: p}`, `v.(shared.Deps)`, probesUnknown},
+		{"interface result", `func box(d Deps) any { return d }
+func Start(d Deps, serve func(any) int) int { return serve(box(d)) }`, `shared.Deps{Probes: p}`, `v.(shared.Deps)`, probesUnknown},
+		{"pointer interface result", `func box(d *Deps) any { return d }
+func Start(d *Deps, serve func(any) int) int { return serve(box(d)) }`, `&shared.Deps{Probes: p}`, `v.(*shared.Deps)`, probesUnknown},
+		{"second interface result", `func box(d Deps) (int, any) { return 0, (d) }
+func Start(d Deps, serve func(any) int) int { _, v := box(d); return serve(v) }`, `shared.Deps{Probes: p}`, `v.(shared.Deps)`, probesUnknown},
+		{"concrete result", `func box(d Deps) Deps { return d }
+func Start(d Deps, serve func(any) int) int { return box(d).Probes.Drainer }`, `shared.Deps{Probes: p}`, `v.(shared.Deps)`, probesRead},
+		{"pointer concrete result", `func box(d *Deps) *Deps { return d }
+func Start(d *Deps, serve func(any) int) int { return box(d).Probes.Drainer }`, `&shared.Deps{Probes: p}`, `v.(*shared.Deps)`, probesRead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			imports := probesFixtureImports(t)
+			shared := probesFixturePackage(t, "example/shared", `package shared
+import "github.com/reliant-labs/forge/pkg/serverkit"
+type Deps struct{ Probes *serverkit.Probes }
+`+tc.body, imports)
+			imports[shared.PkgPath] = shared.Types
+			listener := probesFixturePackage(t, "example/listener", `package listener
+import "example/shared"
+func Serve(v any) int { return `+tc.assertion+`.Probes.Front() }
+`, imports)
+			imports[listener.PkgPath] = listener.Types
+			app := probesFixturePackage(t, "example/app", `package app
+import (
+"example/shared"
+"example/listener"
+"github.com/reliant-labs/forge/pkg/serverkit"
+)
+func New(p *serverkit.Probes) int { return shared.Start(`+tc.arg+`, listener.Serve) }
+`, imports)
+			tracer := newProbesTracer(&graphUniverse{app: app, byPath: map[string]*packages.Package{app.PkgPath: app, shared.PkgPath: shared, listener.PkgPath: listener}})
+			if got := tracer.trace(probeSink{pkg: app.PkgPath, fn: "New", isFuncArg: true}, 0); got != tc.want {
+				t.Errorf("typed hand-off = %v, want %v", got, tc.want)
+			}
+			compose, err := parser.ParseFile(token.NewFileSet(), "compose.go", `package app
+func (g *Graph) newListener() int { return shared.Start(`+strings.ReplaceAll(tc.arg, "Probes: p", "Probes: g.Probes")+`, listener.Serve) }
+`, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inspectWithParents(compose, func(n ast.Node, parents []ast.Node) {
+				if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Probes" {
+					if got := tracer.composeHandoff("Listener", sel, parents, map[string]string{"shared": shared.PkgPath, "listener": listener.PkgPath}); got != tc.want {
+						t.Errorf("compose hand-off = %v, want %v", got, tc.want)
+					}
+				}
+			})
+		})
+	}
+}
+
 // A node handed g.Probes serves them only when the code it hands them to
 // takes the probe routes (Front). One that only reads the surface — its
 // Drainer and ready checks, here through a helper package — leaves its root

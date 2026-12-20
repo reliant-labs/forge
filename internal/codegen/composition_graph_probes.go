@@ -129,7 +129,7 @@ func (t *probesTracer) composeHandoff(x string, e ast.Expr, parents []ast.Node, 
 	if t == nil {
 		return probesUnknown
 	}
-	sink, where, ok := composeSink(e, parents, t.appPath, imports)
+	sink, where, ok := t.composeSink(e, parents, imports)
 	use := probesUnknown
 	if ok {
 		use = t.trace(sink, 0)
@@ -143,12 +143,13 @@ func (t *probesTracer) composeHandoff(x string, e ast.Expr, parents []ast.Node, 
 	return use
 }
 
-// composeSink is where compose.go hands g.Probes at e, read off the syntax
-// alone (compose.go is the reconciled source, which the universe has not
-// typed): a Deps literal's field or a call's argument, with a phrase naming
-// it. A literal of a type another package declares is followed only as an
-// argument of a call into that package (literalStaysIn).
-func composeSink(e ast.Expr, parents []ast.Node, appPath string, imports map[string]string) (probeSink, string, bool) {
+// composeSink is where compose.go hands g.Probes at e: a Deps literal's
+// field or a call's argument, with a phrase naming it. The reconciled
+// compose.go is not typed, so syntax identifies the destination and the
+// universe resolves its parameter type. A literal from another package is
+// followed only into a concrete parameter of that package (literalStaysIn).
+func (t *probesTracer) composeSink(e ast.Expr, parents []ast.Node, imports map[string]string) (probeSink, string, bool) {
+	appPath := t.appPath
 	_, parent, grand := useSite(e, parents)
 	// qualified resolves a name compose.go writes, T or alias.T, to its
 	// package path.
@@ -173,9 +174,15 @@ func composeSink(e ast.Expr, parents []ast.Node, appPath string, imports map[str
 			break
 		}
 		if pkg, typ, ok := qualified(lit.Type); ok {
-			stays := pkg == appPath || literalStaysIn(lit, parents, func(call *ast.CallExpr) bool {
-				callee, _, ok := qualified(call.Fun)
-				return ok && callee == pkg
+			stays := pkg == appPath || literalStaysIn(lit, parents, func(call *ast.CallExpr, arg int) bool {
+				callee, name, ok := qualified(call.Fun)
+				p := t.u.pkgByPath(pkg)
+				if !ok || callee != pkg || p == nil {
+					return false
+				}
+				tn, ok := p.Types.Scope().Lookup(typ).(*types.TypeName)
+				fn, isFunc := p.Types.Scope().Lookup(name).(*types.Func)
+				return ok && isFunc && (confinement{p: p, tn: tn}).paramStays(fn, arg)
 			})
 			return probeSink{pkg: pkg, typ: typ, field: key.Name}, exprText(lit.Type) + "." + key.Name, stays
 		}
@@ -361,9 +368,9 @@ func (t *probesTracer) classify(p *packages.Package, e ast.Expr, parents []ast.N
 			return probesUnknown
 		}
 		decl := named.Obj().Pkg()
-		if decl != p.Types && !literalStaysIn(lit, parents, func(call *ast.CallExpr) bool {
+		if decl != p.Types && !literalStaysIn(lit, parents, func(call *ast.CallExpr, arg int) bool {
 			fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func)
-			return ok && fn.Pkg() == decl
+			return ok && fn.Pkg() == decl && (confinement{tn: named.Obj()}).paramStays(fn, arg)
 		}) {
 			return probesUnknown
 		}
@@ -374,10 +381,10 @@ func (t *probesTracer) classify(p *packages.Package, e ast.Expr, parents []ast.N
 
 // literalStaysIn reports whether lit — a composite literal among parents —
 // is, as it is or by address, a direct argument of a call intoDecl accepts:
-// a call into the package that declares its type, whose field selections
-// (and confined) then see where the value goes. Anywhere else (a variable, a
-// call into a third package) the value is beyond them.
-func literalStaysIn(lit *ast.CompositeLit, parents []ast.Node, intoDecl func(*ast.CallExpr) bool) bool {
+// a call into the package that declares its type, retaining that concrete
+// type in the destination parameter so field selections (and confined) see
+// where the value goes. Anywhere else the value is beyond them.
+func literalStaysIn(lit *ast.CompositeLit, parents []ast.Node, intoDecl func(*ast.CallExpr, int) bool) bool {
 	var e ast.Node = lit
 	for i := len(parents) - 1; i >= 0; i-- {
 		if parents[i] == lit {
@@ -392,7 +399,12 @@ func literalStaysIn(lit *ast.CompositeLit, parents []ast.Node, intoDecl func(*as
 						continue
 					}
 				case *ast.CallExpr:
-					return slices.ContainsFunc(p.Args, func(a ast.Expr) bool { return a == e }) && intoDecl(p)
+					for arg, a := range p.Args {
+						if a == e {
+							return intoDecl(p, arg)
+						}
+					}
+					return false
 				}
 				return false
 			}
@@ -519,7 +531,7 @@ func (c confinement) escapes(n ast.Node, parents []ast.Node) bool {
 		lit, isLit := grand.(*ast.CompositeLit)
 		return x.Value != e || !isLit || !c.fieldInP(lit, x.Key)
 	case *ast.ReturnStmt:
-		return returnsOut(parents)
+		return c.returnsOut(x, e, parents)
 	}
 	return true
 }
@@ -532,9 +544,14 @@ func (c confinement) argStays(call *ast.CallExpr, e ast.Expr) bool {
 	if i < 0 || !ok || fn.Pkg() != c.p.Types {
 		return false
 	}
+	return c.paramStays(fn, i)
+}
+
+// paramStays requires the destination to retain the concrete tracked type.
+func (c confinement) paramStays(fn *types.Func, i int) bool {
 	sig := fn.Type().(*types.Signature)
 	n := sig.Params().Len()
-	return i < n && !(sig.Variadic() && i >= n-1) && c.isT(sig.Params().At(i).Type())
+	return i >= 0 && i < n && !(sig.Variadic() && i >= n-1) && c.isT(sig.Params().At(i).Type())
 }
 
 // fieldInP reports whether lit's field key is one only p can reach.
@@ -551,15 +568,21 @@ func (c confinement) fieldInP(lit *ast.CompositeLit, key ast.Expr) bool {
 	return false
 }
 
-// returnsOut reports whether the return statement among parents returns
-// from a func literal or an exported func: its caller may be anywhere.
-func returnsOut(parents []ast.Node) bool {
+// returnsOut reports whether a return leaves the package or erases the
+// tracked type, hiding its subsequent uses from confinement.
+func (c confinement) returnsOut(ret *ast.ReturnStmt, e ast.Expr, parents []ast.Node) bool {
+	result := slices.Index(ret.Results, e)
 	for i := len(parents) - 1; i >= 0; i-- {
 		switch d := parents[i].(type) {
 		case *ast.FuncLit:
 			return true
 		case *ast.FuncDecl:
-			return d.Name.IsExported()
+			fn, ok := c.p.TypesInfo.Defs[d.Name].(*types.Func)
+			if !ok || d.Name.IsExported() {
+				return true
+			}
+			results := fn.Type().(*types.Signature).Results()
+			return result < 0 || result >= results.Len() || !c.isT(results.At(result).Type())
 		}
 	}
 	return true

@@ -105,4 +105,6 @@ software acting for a person, anyone the rule does not name and, under
 `requester_counts = False`, the requester (exit 9); forge refuses
 `approve` / `deny` under CI, `--actor` or a machine token before asking.
 Deciding a request that is no longer pending is exit 1. `forge env status
-<env>` lists the env's open requests beside its freeze.
+<env>` lists the env's open requests beside its freeze, and, from a control
+plane that serves `GetPromotionReadiness`, the approvals rule declared for the
+next promotion and whether that control plane enforces it.

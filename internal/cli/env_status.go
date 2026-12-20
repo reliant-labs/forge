@@ -92,7 +92,12 @@ WHAT ONE ENV'S REPORT CARRIES:
   * DEPLOY CONTROLS — whether the env is in a deploy freeze and the next one,
     and its open promotion approvals with the command that approves each
     (forge env approvals), as its control plane or this machine's ledger
-    judges them. They never change the exit code;
+    judges them; and, from a control plane that serves the read, the NEXT
+    PROMOTION: the release a promote would take (the newest one an env of
+    its health_gate.after runs), each of those envs' verdict and soak with
+    the time left, the freeze and approvals judged for it, READY or BLOCKED
+    with the refusal a promote now would meet, and the checks only a
+    promote judges. They never change the exit code;
   * LEDGER FRESHNESS — whether this checkout's copy of the promotion log is
     the newest one;
   * RECORDS — the PROVENANCE of the bound release (tree, commit, branch,

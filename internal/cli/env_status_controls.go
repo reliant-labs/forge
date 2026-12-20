@@ -12,16 +12,17 @@ package cli
 // Approvals exist only on a control plane that advertises
 // release.CapabilityEnforcesApprovals.
 //
-// Promotion soak (health_gate.min_soak, require = "ran") has no line here:
-// a control plane (control-plane#5513) reports a soak's progress only on the
-// promote it refuses — promotion_soak_pending, with eligible_at and each
-// env's "ran for D of M" in its detail, which `forge env deploy` renders —
-// and, once admitted, as the promotion's @forge/promotion_soak gate (in
-// --history's gate summary). Nothing reports a soak in progress for a
-// promotion nobody has asked for yet.
+// A control plane that serves GetPromotionReadiness (control-plane#5656)
+// adds the next promotion's readiness: the candidate, each upstream env's
+// verdict and soak with the time left, the freeze and approvals as judged for
+// it, and what holds it (env_readiness.go). One that predates the read
+// reports a soak's progress only on the promote it refuses
+// (promotion_soak_pending, which `forge env deploy` renders), so it gets no
+// soak line.
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -41,6 +42,10 @@ type envStatusDeployControls struct {
 	// holds none at all (no control plane, or one that does not enforce
 	// approvals), [] for none open.
 	Approvals []promotionApproval `json:"approvals"`
+	// Readiness is the next promotion into the env, judged by its control
+	// plane without promoting (env_readiness.go); absent for a ledger that
+	// cannot read it (no control plane, or one that predates the rpc).
+	Readiness *promotionReadiness `json:"readiness,omitempty"`
 	// Notes say why a half could not be read.
 	Notes []string `json:"notes,omitempty"`
 }
@@ -98,13 +103,24 @@ func statusDeployControls(ctx context.Context, bindings bindingStore, env string
 	} else if store, ok := bindings.(freezeStore); ok {
 		statusMachineFreeze(ctx, store, env, declared, now, out)
 	}
-	if out.Freeze == nil && out.Approvals == nil && len(out.Notes) == 0 {
+	if out.Freeze == nil && out.Approvals == nil && out.Readiness == nil && len(out.Notes) == 0 {
 		return nil
 	}
 	return out
 }
 
 func statusHostedControls(ctx context.Context, bindings bindingStore, caps controlPlaneCapabilities, env string, out *envStatusDeployControls) {
+	if reader, ok := bindings.(promotionReadinessReader); ok {
+		switch r, err := reader.PromotionReadiness(ctx, env); {
+		case errors.Is(err, errReadinessUnsupported):
+			// A control plane that predates the read: the lines below
+			// say what it can.
+		case err != nil:
+			out.Notes = append(out.Notes, fmt.Sprintf("could not read the next promotion's readiness: %v", err))
+		default:
+			out.Readiness = r
+		}
+	}
 	if judges, err := caps.advertises(ctx, release.CapabilityEnforcesDeployFreeze); err != nil {
 		out.Notes = append(out.Notes, fmt.Sprintf("could not ask the control plane what it enforces: %v", err))
 		return
@@ -204,6 +220,7 @@ func writeStatusDeployControls(w io.Writer, c *envStatusDeployControls) {
 			fmt.Fprintln(w, line)
 		}
 	}
+	writeStatusReadiness(w, c.Readiness, time.Now())
 	for _, n := range c.Notes {
 		fmt.Fprintf(w, "  controls      %s\n", n)
 	}

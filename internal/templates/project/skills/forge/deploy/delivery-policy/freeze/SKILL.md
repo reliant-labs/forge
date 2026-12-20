@@ -79,7 +79,10 @@ forge env freeze lift prod frz-… --reason "resolved"            # or --all; a 
 
 `forge env status <env>` shows the same in its Records block: `freeze  FROZEN
 until … by …` or `not frozen`, and the next freeze (`--json`:
-`records.deploy_controls.freeze`).
+`records.deploy_controls.freeze`). From a control plane that serves
+`GetPromotionReadiness` it also judges the freeze for the next promotion
+(`refused`, or `rollback` when `allow_rollback` admits it), under `next
+promote`.
 
 An ad-hoc freeze obeys the env's declared rules (mode, `allow_rollback`,
 `override`; the defaults when it declares no `freeze`). Each is at most 31

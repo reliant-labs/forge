@@ -67,10 +67,15 @@ the promotion's transaction on its own clock, and its `promotion_soak_pending`
 refusal reads the same as forge's: exit 4, `refusal.eligible_at` in `--json`,
 one `soaking   v2 on staging: 10m0s of 1h, until <time>` line per env still
 soaking, and an `eligible at <time> (in 50m)` line, in this machine's zone.
-The refusal is the only place a control plane reports a soak in progress;
-once admitted, the promotion records each env's soak verdict as its
-`@forge/promotion_soak` gate (counted in `forge env status <env> --history`'s
-gate summary). Until
-it advertises that, `forge env deploy` refuses a gate in `enforce` that declares
+Before you promote, `forge env status <env>` shows the same judgement from a
+control plane that serves `GetPromotionReadiness`: the next promotion's
+release, each env of `after` with its verdict and soak (`✗ staging: pending,
+soak pending (ran 42m of 1h, until … (in 18m))`), and READY or BLOCKED with
+the refusal a promote now would meet (`--json`:
+`records.deploy_controls.readiness`). A control plane that predates the read
+reports a soak in progress only on the refused promote. Once admitted, the
+promotion records each env's soak verdict as its `@forge/promotion_soak` gate.
+Until the env's control plane advertises `enforces-promotion-soak`,
+`forge env deploy` refuses a gate in `enforce` that declares
 either (use `audit`, or leave them out), and an `audit` gate records them
 without effect.

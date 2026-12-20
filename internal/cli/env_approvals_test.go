@@ -47,6 +47,11 @@ type fakeApprovalsControlPlane struct {
 	// deciding while forge waits).
 	onGet  func(n int, a *fakeApproval)
 	bodies map[string][]map[string]any
+	// readiness is GetPromotionReadiness's response; nil serves
+	// Unimplemented (a control plane that predates it), and readinessDown
+	// an internal error.
+	readiness     map[string]any
+	readinessDown bool
 }
 
 type fakeApproval struct {
@@ -132,6 +137,17 @@ func (f *fakeApprovalsControlPlane) serve(w http.ResponseWriter, proc string, bo
 	case procPromote:
 		f.bodies[proc] = append(f.bodies[proc], body)
 		return f.judgePromote(w, body, str)
+	case procGetPromotionReadiness:
+		f.bodies[proc] = append(f.bodies[proc], body)
+		switch {
+		case f.readinessDown:
+			connectErr(w, http.StatusInternalServerError, "internal", "readiness read failed")
+		case f.readiness == nil:
+			connectErr(w, http.StatusNotFound, "unimplemented", "no such procedure")
+		default:
+			reply(f.readiness)
+		}
+		return true
 	default:
 		return false
 	}

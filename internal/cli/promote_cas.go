@@ -462,33 +462,7 @@ func (e *promoteRefusedError) adoptCurrentPlan(w *wirePlan) {
 func (s *hostedStore) refusalFromWire(env string, err error) *promoteRefusedError {
 	out := &promoteRefusedError{Reason: hostedErrorReason(err), cause: err}
 	if w, ok := promoteRefusalOf(err); ok {
-		out.Reason = w.Reason
-		out.ExpectedCurrentPromotionID = w.ExpectedCurrentPromotionID
-		out.ExpectedUnbound = w.ExpectedUnbound
-		out.ActualPhase = w.ActualPhase
-		out.Detail = w.Detail
-		out.VulnScanPending = w.VulnScanPending
-		if w.EligibleAt != nil {
-			out.EligibleAt = w.EligibleAt.UTC()
-		}
-		out.Freezes = freezePeriodsFromWire(w.Freezes)
-		if w.Approval != nil {
-			a := promotionApprovalFromWire(env, *w.Approval)
-			out.Approval = &a
-		}
-		out.adoptCurrentPlan(w.CurrentPlan)
-		if len(w.Floors) > 0 {
-			out.Floors = floorsFromWire(env, w.Floors)
-		}
-		if w.ActualCurrent != nil {
-			// The actual promotion is DISPLAY data on a failure path. One
-			// the server sent that forge cannot validate must not turn a
-			// clear refusal into a decode error, so a bad one is dropped
-			// and the refusal still stands.
-			if p, perr := s.promotionFromWire(env, *w.ActualCurrent); perr == nil {
-				out.ActualCurrent = &p
-			}
-		}
+		s.adoptWireRefusal(env, out, w)
 	}
 	if out.Reason == "" {
 		return nil
@@ -502,6 +476,38 @@ func (s *hostedStore) refusalFromWire(env string, err error) *promoteRefusedErro
 		}
 	}
 	return out
+}
+
+// adoptWireRefusal fills out from a DeployPromoteRefusal: on a refused
+// promote's error detail, or on a promotion readiness read (env_readiness.go).
+func (s *hostedStore) adoptWireRefusal(env string, out *promoteRefusedError, w wirePromoteRefusal) {
+	out.Reason = w.Reason
+	out.ExpectedCurrentPromotionID = w.ExpectedCurrentPromotionID
+	out.ExpectedUnbound = w.ExpectedUnbound
+	out.ActualPhase = w.ActualPhase
+	out.Detail = w.Detail
+	out.VulnScanPending = w.VulnScanPending
+	if w.EligibleAt != nil {
+		out.EligibleAt = w.EligibleAt.UTC()
+	}
+	out.Freezes = freezePeriodsFromWire(w.Freezes)
+	if w.Approval != nil {
+		a := promotionApprovalFromWire(env, *w.Approval)
+		out.Approval = &a
+	}
+	out.adoptCurrentPlan(w.CurrentPlan)
+	if len(w.Floors) > 0 {
+		out.Floors = floorsFromWire(env, w.Floors)
+	}
+	if w.ActualCurrent != nil {
+		// The actual promotion is DISPLAY data on a failure path. One
+		// the server sent that forge cannot validate must not turn a
+		// clear refusal into a decode error, so a bad one is dropped
+		// and the refusal still stands.
+		if p, perr := s.promotionFromWire(env, *w.ActualCurrent); perr == nil {
+			out.ActualCurrent = &p
+		}
+	}
 }
 
 // guardWireFields renders the guard as PromoteReleaseRequest's tags 7–9.

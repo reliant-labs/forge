@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.42.0] - 2026-12-20
+
+### Added
+
+- **uptime:** an uptime check can be recorded without alerting (default_alerts = False) ([#3792](https://github.com/reliant-labs/forge/pull/3792))
+- **ci:** an ignored path still selects the tests that read it ([#3833](https://github.com/reliant-labs/forge/pull/3833))
+- **ci:** an affected rule can also select importers of its packages ([#3834](https://github.com/reliant-labs/forge/pull/3834))
+
+### Fixed
+
+- **generate:** keep a root's probe listener when a node hands g.Probes to code that only reads them ([#3795](https://github.com/reliant-labs/forge/pull/3795))
+
 ## [v1.41.1] - 2026-12-19
 
 No notable changes.
@@ -10853,7 +10865,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.41.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.42.0...HEAD
+[v1.42.0]: https://github.com/reliant-labs/forge/compare/v1.41.1...v1.42.0
 [v1.41.1]: https://github.com/reliant-labs/forge/compare/v1.41.0...v1.41.1
 [v1.41.0]: https://github.com/reliant-labs/forge/compare/v1.40.0...v1.41.0
 [v1.40.0]: https://github.com/reliant-labs/forge/compare/v1.39.0...v1.40.0

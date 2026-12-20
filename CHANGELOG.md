@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.43.0] - 2026-12-20
+
+### Added
+
+- **deploy:** the delivery-policy refusal lists each loosening from the control plane's structured detail ([#3838](https://github.com/reliant-labs/forge/pull/3838))
+
 ## [v1.42.1] - 2026-12-20
 
 ### Fixed
@@ -10873,7 +10879,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.42.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.43.0...HEAD
+[v1.43.0]: https://github.com/reliant-labs/forge/compare/v1.42.1...v1.43.0
 [v1.42.1]: https://github.com/reliant-labs/forge/compare/v1.42.0...v1.42.1
 [v1.42.0]: https://github.com/reliant-labs/forge/compare/v1.41.1...v1.42.0
 [v1.41.1]: https://github.com/reliant-labs/forge/compare/v1.41.0...v1.41.1

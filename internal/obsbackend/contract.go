@@ -297,3 +297,14 @@ type StatusPageWriter interface {
 	CreateStatusIncident(ctx context.Context, req CreateStatusIncidentRequest) (StatusDraftResult, error)
 	DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error)
 }
+
+// SloStatusReader reads the SLO status the control plane records for an env:
+// every SLO's budget and burn as of its last evaluation, and one SLO's with
+// the releases that served its window (`forge obs slo`). Only the cloud
+// backend implements it: a local env has no control plane to record it.
+//
+//forge:contract
+type SloStatusReader interface {
+	ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error)
+	GetSloStatus(ctx context.Context, key string) (SloStatusDetail, error)
+}

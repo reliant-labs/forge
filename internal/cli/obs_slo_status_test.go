@@ -120,6 +120,9 @@ func recordedCheckout() map[string]any {
 			{"windowSeconds": "2419200", "total": 1_000_000, "bad": 750},
 			{"windowSeconds": "3600", "total": 2000, "bad": 4},
 			{"windowSeconds": "21600", "total": 12000, "bad": 12},
+			{"windowSeconds": "300", "total": 1000, "bad": 2},
+			{"windowSeconds": "1800", "total": 6000, "bad": 6},
+			{"windowSeconds": "259200", "total": 100000, "bad": 50},
 		},
 		"gateName": "@forge/slo/api/checkout-availability",
 	}
@@ -182,10 +185,9 @@ func TestObsSloListReadsTheControlPlanesStatus(t *testing.T) {
 			t.Errorf("api.%s = %v, want %v", k, api[k], want)
 		}
 	}
-	// The 1h/5m window has its long rate from the recorded 1h counts and no
-	// short one (5m is not recorded); nothing fires.
+	// Both rates come from recorded counts; nothing fires.
 	w := api["burn_windows"].([]any)[0].(map[string]any)
-	if w["burn_rate"] != 2.0 || w["short_burn_rate"] != nil || w["requests"] != 2000.0 || w["firing"] != false {
+	if w["burn_rate"] != 2.0 || w["short_burn_rate"] != 2.0 || w["requests"] != 2000.0 || w["firing"] != false {
 		t.Errorf("burn window 1h/5m = %v", w)
 	}
 
@@ -221,15 +223,19 @@ func TestObsSloShowReadsReleasesFromTheControlPlane(t *testing.T) {
 	}
 }
 
-// check judges the recorded figures: a firing severity fails as
-// slo_burning even though the status carries no per-window rates.
+// check judges the recorded counts using this checkout's alerts.
 func TestObsSloCheckJudgesTheControlPlanesStatus(t *testing.T) {
 	burning := recordedCheckout()
 	burning["state"], burning["burningSeverities"] = "SLO_STATE_BURNING", []string{"critical"}
+	burning["counts"].([]map[string]any)[1]["bad"] = 40
+	burning["counts"].([]map[string]any)[3]["bad"] = 20
 	exhausted := recordedCheckout()
 	exhausted["state"], exhausted["budgetRemaining"] = "SLO_STATE_EXHAUSTED", -0.5
+	exhausted["counts"].([]map[string]any)[0]["bad"] = 1500
 	thin := recordedCheckout()
 	thin["state"], thin["requests"], thin["budgetRemaining"], thin["sli"] = "SLO_STATE_THIN", 40, nil, nil
+	thin["counts"].([]map[string]any)[0]["total"] = 40
+	thin["counts"].([]map[string]any)[0]["bad"] = 0
 	for _, tc := range []struct {
 		name   string
 		status map[string]any
@@ -255,9 +261,61 @@ func TestObsSloCheckJudgesTheControlPlanesStatus(t *testing.T) {
 				t.Errorf("reason_code = %q, want %q", got, tc.reason)
 			}
 			if tc.name == "burning" {
-				if s := doc["slos"].([]any)[0].(map[string]any)["summary"]; !strings.Contains(fmt.Sprint(s), "critical burn-rate alert is firing") {
+				if s := doc["slos"].([]any)[0].(map[string]any)["summary"]; fmt.Sprint(s) != "burning 20.0x over 1h (and 20.0x over 5m), over the critical alert's 14.4x" {
 					t.Errorf("summary = %v", s)
 				}
+			}
+		})
+	}
+}
+
+func TestObsSloRecordedCountsJudgeCheckoutAlerts(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		edit   func(*SloEntity)
+		firing []bool
+	}{
+		{"only first critical window", func(*SloEntity) {}, []bool{true, false, false}},
+		{"tightened factor", func(s *SloEntity) { s.Alerts[1].Factor = 0.5 }, []bool{true, true, false}},
+		{"changed severity", func(s *SloEntity) { s.Alerts[0].Severity = "warning" }, []bool{true, false, false}},
+		{"disabled alerts", func(s *SloEntity) { s.Alerts = nil }, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := recordedCheckout()
+			// The running release reports no firing alerts (for example,
+			// they are disabled there). Its counts still answer our question.
+			st["counts"].([]map[string]any)[1]["bad"] = 40
+			st["counts"].([]map[string]any)[3]["bad"] = 20
+			if tc.name == "disabled alerts" {
+				st["state"], st["burningSeverities"] = "SLO_STATE_BURNING", []string{"critical"}
+			}
+			decl := checkoutDecl()
+			tc.edit(&decl.Slos[0])
+			cp := &sloControlPlane{statuses: []map[string]any{st}}
+			out, err := runSloHosted(t, cp, decl, "list", "prod", "--json")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			doc := decode(t, out)
+			if doc["source"] != sloSourceControlPlane || cp.called(procSloMetric) != 0 {
+				t.Fatalf("expected recorded counts: %s", out)
+			}
+			s := doc["slos"].([]any)[0].(map[string]any)
+			windows := s["burn_windows"].([]any)
+			if len(windows) != len(tc.firing) {
+				t.Fatalf("windows = %v", windows)
+			}
+			for i, want := range tc.firing {
+				if windows[i].(map[string]any)["firing"] != want {
+					t.Errorf("window %d = %v, want firing %v", i, windows[i], want)
+				}
+			}
+			wantState := sloStateBurning
+			if len(tc.firing) == 0 {
+				wantState = sloStateOK
+			}
+			if s["state"] != wantState {
+				t.Errorf("state = %v, want %s", s["state"], wantState)
 			}
 		})
 	}
@@ -277,6 +335,8 @@ func TestObsSloFallsBackToTheMetrics(t *testing.T) {
 	redefined["target"] = 0.995
 	other := recordedCheckout()
 	other["key"] = "api/other"
+	missingWindow := recordedCheckout()
+	missingWindow["counts"] = missingWindow["counts"].([]map[string]any)[:3]
 	for _, tc := range []struct {
 		name     string
 		cp       *sloControlPlane
@@ -290,6 +350,7 @@ func TestObsSloFallsBackToTheMetrics(t *testing.T) {
 		{"last pass failed", &sloControlPlane{statuses: []map[string]any{failing}}, nil, "clickhouse: timeout", true},
 		{"defined differently", &sloControlPlane{statuses: []map[string]any{redefined}}, nil, "defines it differently from this checkout (target)", true},
 		{"not recorded", &sloControlPlane{statuses: []map[string]any{other}}, nil, "is not among the SLOs the control plane records", true},
+		{"missing alert counts", &sloControlPlane{statuses: []map[string]any{missingWindow}}, nil, "does not count the 5m0s window", true},
 		{"SloService fails", &sloControlPlane{errs: map[string]error{procSloList: &cloud.Error{Code: "unavailable", Message: "no database"}}}, nil, "reading the SLO status from the control plane", true},
 		{"--to", &sloControlPlane{statuses: []map[string]any{recordedCheckout()}}, []string{"--to", obsNow.Format(time.RFC3339)}, "--to judges a past moment", false},
 	} {

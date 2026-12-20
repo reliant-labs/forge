@@ -11,8 +11,10 @@ package cli
 // It is read only when it answers the question asked exactly: every SLO the
 // read selects is recorded, judged, fresh (release.SloStatusStaleAfter
 // against the server's clock), and defined as this checkout declares it (the
-// recorder counts the running release's definition). Anything less falls
-// back to counting the metrics for the whole read, so one document never
+// recorder counts the running release's definition). Every window needed
+// by the checkout's alerts must have counts; the running release's alert
+// verdicts are never reused. Anything less falls back to counting the
+// metrics for the whole read, so one document never
 // mixes sources, and source_detail says why.
 
 import (
@@ -25,6 +27,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -113,6 +116,14 @@ func sloStatusUnusable(s SloEntity, st obsbackend.SloStatus, now time.Time) stri
 	if diff := sloDefinitionDiff(s.ShapeSlo, st); len(diff) > 0 {
 		return "the release the env runs defines it differently from this checkout (" + strings.Join(diff, ", ") + ")"
 	}
+	// Severity results describe the running release's alerts, not this
+	// checkout's. Require counts for every window so we can judge the
+	// checkout's alerts ourselves, including distinct same-severity windows.
+	for _, w := range sloWindowsOf([]SloEntity{s}) {
+		if !slices.ContainsFunc(st.Counts, func(c obsbackend.SloStatusCounts) bool { return c.Window() == w }) {
+			return "the control plane's status does not count the " + w.String() + " window required by this checkout"
+		}
+	}
 	return ""
 }
 
@@ -156,33 +167,17 @@ func sloStateOf(state string) string {
 	return ""
 }
 
-// sloDocOfStatus is s judged by the control plane's figures. Its burn
-// windows are the declared ones: a window's rates are filled where the
-// status counts that window (the SLO's own, 1h and 6h), and a window fires
-// when the status names its severity among those firing.
+// sloDocOfStatus judges the checkout's alert windows from recorded counts,
+// never from the running release's state or aggregated burning severities.
+// sloStatusUnusable ensures every required window is present first.
 func sloDocOfStatus(s SloEntity, st obsbackend.SloStatus) sloDoc {
-	d := sloDocOf(s, nil)
-	d.Requests, d.Bad = st.Requests, st.Bad
-	d.SLI, d.BudgetRemaining, d.BurnRate1h, d.BurnRate6h = st.SLI, st.BudgetRemaining, st.BurnRate1h, st.BurnRate6h
-	d.State = sloStateOf(st.State)
+	counts := make([]obsquery.SloCount, 0, len(st.Counts))
+	for _, c := range st.Counts {
+		counts = append(counts, obsquery.SloCount{Window: c.Window(), Total: c.Total, Bad: c.Bad})
+	}
+	d := sloDocOf(s, counts)
 	at := st.ComputedAt.UTC()
 	d.ComputedAt = &at
-	totals := map[time.Duration][2]float64{}
-	for _, c := range st.Counts {
-		totals[c.Window()] = [2]float64{c.Total, c.Bad}
-	}
-	for i := range d.BurnWindows {
-		b := &d.BurnWindows[i]
-		long, _ := time.ParseDuration(b.Long)
-		short, _ := time.ParseDuration(b.Short)
-		if lt, ok := totals[long]; ok {
-			b.BurnRate, b.Requests = sloBurnRate(s.ShapeSlo, lt[0], lt[1]), lt[0]
-		}
-		if sh, ok := totals[short]; ok {
-			b.ShortBurnRate = sloBurnRate(s.ShapeSlo, sh[0], sh[1])
-		}
-		b.Firing = slices.Contains(st.BurningSeverities, b.Severity)
-	}
 	return d
 }
 

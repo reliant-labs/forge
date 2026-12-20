@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.46.2] - 2026-12-20
+
+### Fixed
+
+- **otelcoltest:** pull the pinned collector image with retries before docker run ([#3858](https://github.com/reliant-labs/forge/pull/3858))
+
 ## [v1.46.1] - 2026-12-20
 
 ### Changed
@@ -10911,7 +10917,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.2...HEAD
+[v1.46.2]: https://github.com/reliant-labs/forge/compare/v1.46.1...v1.46.2
 [v1.46.1]: https://github.com/reliant-labs/forge/compare/v1.46.0...v1.46.1
 [v1.46.0]: https://github.com/reliant-labs/forge/compare/v1.45.0...v1.46.0
 [v1.45.0]: https://github.com/reliant-labs/forge/compare/v1.44.0...v1.45.0

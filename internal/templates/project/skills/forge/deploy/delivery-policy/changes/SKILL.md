@@ -74,8 +74,27 @@ acts, and re-running the same command changes nothing.
 | `admin_required` | the person is below owner or admin: an owner or admin runs it |
 
 Or keep the control in the KCL, which needs nothing. `--json` carries
-`error_reason` and `policy_change` (`{"env": "prod", "changes": [...]}`), each
-change as the control plane names it.
+`error_reason` and `policy_change`:
+
+```json
+{"error_reason": "delivery_policy_change_quorum_required",
+ "policy_change": {
+   "env": "prod", "env_id": "…",
+   "changes": ["health_gate.after: removed staging", "approvals.required: 2 → 1"],
+   "loosenings": [
+     {"control": "health_gate", "field": "after", "from": "staging", "summary": "health_gate.after: removed staging"},
+     {"control": "approvals", "field": "required", "from": "2", "to": "1", "summary": "approvals.required: 2 → 1"}],
+   "required_approvals": 2}}
+```
+
+`changes` is always there: each loosening as one line, as the control plane
+names it. `loosenings` is the same list field by field (an empty `from` is
+something added, an empty `to` something removed), with `env_id` and
+`required_approvals` (how many approvers' sign-off the change needs). Those
+three come from the refusal's structured `DeliveryPolicyWeakenings` detail and
+are absent from a control plane that does not send it; forge then reads `env`
+and `changes` from the refusal's message. Branch on `loosenings[].control` and
+`.field`, never on the `changes` text.
 
 ## Never from a pipeline or an agent
 

@@ -42,6 +42,9 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procListDashboards, procGetDashboard,
 		procExportPGOProfile, procGetFlamegraph,
 		procGetDoraMetrics,
+		// SloService admits obs:read or deploy:read (control-plane
+		// slo.proto, SCOPE).
+		procListSlos, procGetSlo,
 		// ChangesService admits obs:read for its reads, and GetChangeReadout
 		// requires it (control-plane changes.proto, WHO MAY DO WHAT).
 		procListChanges, procGetChangeReadout,

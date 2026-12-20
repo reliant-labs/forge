@@ -216,7 +216,11 @@ Exit codes (release deploys):
      Also deploy_frozen (the env is in a deploy freeze: retry after
      .refusal.eligible_at, or a PERSON overrides with --override-freeze
      "<why>", recorded) and promotion_soak_pending (the release has not been
-     live long enough in an env this one follows: retry after eligible_at)
+     live long enough in an env this one follows: retry after eligible_at).
+     Also the env's delivery_policy.error_budget: slo_budget_exhausted,
+     slo_burning, slo_thin (on_thin = "fail") — roll back, --slo-fix "<why>"
+     or a person's --override-error-budget "<why>" — and slo_status_stale
+     (the control plane has no fresh budget yet: retry shortly)
   5  plan_unconfirmed — the plan was printed and nobody approved it: no
      terminal to prompt on and no --yes. NOTHING was promoted. Add --yes
   6  superseded — the env was promoted past the promotion being waited on
@@ -569,7 +573,7 @@ func registerPromoteFlags(cmd *cobra.Command, f *promoteCmdFlags) {
 	flags.StringVar(&f.overrideFreeze, "override-freeze", "",
 		"Promote even though the env is in a deploy freeze (delivery_policy.freeze, or forge env freeze set). Give the reason; it is recorded on the promotion with who overrode it. A person only: refused under CI, --actor or a machine token. For incidents; a rollback to a release the env ran needs none while allow_rollback holds")
 	flags.StringVar(&f.overrideErrorBudget, "override-error-budget", "",
-		"Promote even though the env's delivery_policy.error_budget refuses (slo_budget_exhausted, slo_burning). Give the reason; the control plane records it on the promotion with who overrode the budget. Judged, and so honoured, only by a control plane that advertises enforces-error-budget")
+		"Promote even though the env's delivery_policy.error_budget refuses (slo_budget_exhausted, slo_burning, slo_thin, slo_status_stale). Give the reason; the control plane records it on the promotion with who overrode the budget. Judged, and so honoured, only by a control plane that advertises enforces-error-budget")
 	flags.StringVar(&f.sloFix, "slo-fix", "",
 		"Declare this release a fix for a spent error budget, with the reason: under error_budget freeze = \"features\" a declared fix is admitted while feature releases are refused. Recorded on the promotion. Judged only by a control plane that advertises enforces-error-budget")
 	flags.StringVar(&f.actor, "actor", "", "Name the automation recording this (e.g. ci); default is the local user")

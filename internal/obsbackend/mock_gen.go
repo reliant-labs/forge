@@ -1441,6 +1441,53 @@ func (m *MockDoraReader) DoraCalls() []MockDoraReaderDoraCall {
 // Compile-time check.
 var _ DoraReader = (*MockDoraReader)(nil)
 
+// forge:section MockReleaseSkewReader
+// forge:hash=671c041f0520688d991ddbe62caf55d8d791b8bc70d6e3ebc34e1795cf0862c8
+
+// MockReleaseSkewReader is a test mock for the ReleaseSkewReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockReleaseSkewReader.<Method>Func not set" error.
+type MockReleaseSkewReader struct {
+	contractkit.Recorder
+	ReleaseSkewFunc func(context.Context, ReleaseSkewRequest) (ReleaseSkew, error)
+}
+
+// ReleaseSkew records the call and delegates to ReleaseSkewFunc when set.
+func (m *MockReleaseSkewReader) ReleaseSkew(ctx context.Context, req ReleaseSkewRequest) (ReleaseSkew, error) {
+	m.Recorder.Record("ReleaseSkew", ctx, req)
+	if m.ReleaseSkewFunc != nil {
+		return m.ReleaseSkewFunc(ctx, req)
+	}
+	return ReleaseSkew{}, contractkit.MockNotSet("MockReleaseSkewReader", "ReleaseSkew")
+}
+
+// MockReleaseSkewReaderReleaseSkewCall is one recorded call of MockReleaseSkewReader.ReleaseSkew, one
+// field per parameter.
+type MockReleaseSkewReaderReleaseSkewCall struct {
+	Ctx context.Context
+	Req ReleaseSkewRequest
+}
+
+// ReleaseSkewCalls returns every recorded ReleaseSkew call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ReleaseSkew").
+func (m *MockReleaseSkewReader) ReleaseSkewCalls() []MockReleaseSkewReaderReleaseSkewCall {
+	var out []MockReleaseSkewReaderReleaseSkewCall
+	for _, c := range m.Recorder.Calls("ReleaseSkew") {
+		var r MockReleaseSkewReaderReleaseSkewCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ReleaseSkewRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ ReleaseSkewReader = (*MockReleaseSkewReader)(nil)
+
 // forge:section MockPromotionGateReader
 // forge:hash=a0f939ebe45467863da0dbc6684bcead900c66e7e6822e8f1fcdef2d889589f6
 

@@ -438,8 +438,8 @@ func TestMobileFixesAreTemplateFixesKeyedToTheNextRelease(t *testing.T) {
 			t.Errorf("%s is not registered", name)
 			continue
 		}
-		if c.Version != "v1.43.0" || !c.Upgrade || !c.Advise || !c.Scoped {
-			t.Errorf("%s: %+v, want an Upgrade+Advise+Scoped template fix keyed to v1.43.0", name, c)
+		if c.Version != "v1.44.0" || !c.Upgrade || !c.Advise || !c.Scoped {
+			t.Errorf("%s: %+v, want an Upgrade+Advise+Scoped template fix keyed to v1.44.0", name, c)
 		}
 	}
 }

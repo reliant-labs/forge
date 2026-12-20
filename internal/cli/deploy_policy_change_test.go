@@ -247,3 +247,107 @@ func TestPolicyChangeReason_RefusedFromAPipelineBeforeAnything(t *testing.T) {
 		t.Errorf("the control plane was called before the refusal: %v", plane.calls)
 	}
 }
+
+// withWeakenings is refusal carrying details as a Connect JSON error body
+// lists them (`"details": [...]`), read through cloud.ErrorDetail's wire form.
+func withWeakenings(t *testing.T, refusal *cloud.Error, details string) *cloud.Error {
+	t.Helper()
+	if err := json.Unmarshal([]byte(details), &refusal.Details); err != nil {
+		t.Fatalf("details: %v", err)
+	}
+	return refusal
+}
+
+// weakeningsDetail is controlplane.v1.DeliveryPolicyWeakenings as connect-go
+// sends it: the bare type name, the proto bytes, and the protojson `debug`.
+const weakeningsDetail = `[{"type":"controlplane.v1.DeliveryPolicyWeakenings","value":"CgVlbnYtMQ","debug":{
+	"environmentId":"env-1","environmentName":"production","requiredApprovals":2,
+	"weakenings":[
+		{"control":"health_gate","field":"after","from":"staging","summary":"health_gate.after: removed staging"},
+		{"control":"approvals","field":"required","from":"2","to":"1","summary":"approvals.required: 2 → 1"},
+		{"control":"admin_actions","field":"enabled","from":"false","to":"true"}]}}]`
+
+// A control plane's DeliveryPolicyWeakenings detail is read in preference to
+// its message: the env and every loosening come from it, --json carries each
+// field by field, and the quorum refusal names how many approvers.
+func TestPolicyChangeRefusal_ReadsTheStructuredDetail(t *testing.T) {
+	t.Parallel()
+	for name, details := range map[string]string{
+		"bare type name": weakeningsDetail,
+		"type URL":       strings.Replace(weakeningsDetail, `"controlplane.v1.`, `"type.googleapis.com/controlplane.v1.`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// The message names another env and other changes: the detail wins.
+			cause := withWeakenings(t, policyRefusal(deploytarget.ProcEnsureEnvironment,
+				deploytarget.ReasonDeliveryPolicyChangeQuorumRequired, looseningProd+" needs 2 of the environment's approvers"), details)
+			err := fmt.Errorf("ensure environment: %w", asPolicyChangeRefusal(cause))
+			if got := exitCodeForError(err); got != exitNeedsHuman {
+				t.Errorf("exit %d, want %d", got, exitNeedsHuman)
+			}
+			text := err.Error()
+			for _, want := range []string{"env production", "  - health_gate.after: removed staging", "  - approvals.required: 2 → 1",
+				"  - admin_actions.enabled: false → true", "approvals by 2 people", "--policy-change-reason"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("refusal does not say %q:\n%s", want, text)
+				}
+			}
+			raw, _ := json.Marshal(errorFactsOf(err))
+			want := `"policy_change":{"env":"production","env_id":"env-1",` +
+				`"changes":["health_gate.after: removed staging","approvals.required: 2 → 1","admin_actions.enabled: false → true"],` +
+				`"loosenings":[{"control":"health_gate","field":"after","from":"staging","summary":"health_gate.after: removed staging"},` +
+				`{"control":"approvals","field":"required","from":"2","to":"1","summary":"approvals.required: 2 → 1"},` +
+				`{"control":"admin_actions","field":"enabled","from":"false","to":"true"}],"required_approvals":2}`
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("--json facts\n%s\nwant\n%s", raw, want)
+			}
+		})
+	}
+}
+
+// A detail forge cannot read falls back to the message, as from a control
+// plane that sends none: no structured fields in --json, the message's diff.
+func TestPolicyChangeRefusal_FallsBackToTheMessage(t *testing.T) {
+	t.Parallel()
+	for name, details := range map[string]string{
+		"no detail":         `[]`,
+		"another detail":    `[{"type":"google.rpc.RetryInfo","value":"","debug":{"retryDelay":"1s"}}]`,
+		"no debug member":   `[{"type":"controlplane.v1.DeliveryPolicyWeakenings","value":"CgVlbnYtMQ"}]`,
+		"a malformed debug": `[{"type":"controlplane.v1.DeliveryPolicyWeakenings","value":"","debug":{"weakenings":"not a list"}}]`,
+		"no weakenings":     `[{"type":"controlplane.v1.DeliveryPolicyWeakenings","value":"","debug":{}}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := asPolicyChangeRefusal(withWeakenings(t, policyRefusal(deploytarget.ProcEnsureEnvironment,
+				deploytarget.ReasonDeliveryPolicyChangeReasonRequired, looseningProd+" needs a reason"), details))
+			raw, _ := json.Marshal(errorFactsOf(err))
+			want := `"policy_change":{"env":"prod","changes":["health_gate.after: removed staging","approvals.required: 2 → 1"]}`
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("--json facts %s, want %s", raw, want)
+			}
+			if !strings.Contains(err.Error(), "  - approvals.required: 2 → 1") {
+				t.Errorf("refusal does not list the message's loosenings:\n%v", err)
+			}
+		})
+	}
+}
+
+// A loosening the control plane sent without a summary is named from its
+// fields.
+func TestPolicyLoosening_Summary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		l    policyLoosening
+		want string
+	}{
+		{policyLoosening{Control: "approvals", Field: "required", From: "2", To: "1", Summary: "approvals.required: 2 → 1 (sent)"}, "approvals.required: 2 → 1 (sent)"},
+		{policyLoosening{Control: "approvals", Field: "required", From: "2", To: "1"}, "approvals.required: 2 → 1"},
+		{policyLoosening{Control: "health_gate", Field: "after", From: "staging"}, "health_gate.after: removed staging"},
+		{policyLoosening{Control: "protection", Field: "/admin.modes", To: "password"}, "protection./admin.modes: added password"},
+		{policyLoosening{Control: "approval_hook"}, "approval_hook: loosened"},
+	} {
+		if got := tc.l.summary(); got != tc.want {
+			t.Errorf("summary(%+v) = %q, want %q", tc.l, got, tc.want)
+		}
+	}
+}

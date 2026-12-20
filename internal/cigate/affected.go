@@ -311,6 +311,7 @@ func affectedFromGraph(ctx context.Context, in AffectedInput, a Affected) Affect
 			sel.addRule(g, f, i, rule)
 		}
 	}
+	sel.addNestedReaders(g, changed, inRoot, in.Ignore, in.IgnoreKeepsReaders)
 	for _, f := range nested.rootFiles {
 		pkg, ok := g.owner(f)
 		if !ok {
@@ -423,6 +424,11 @@ func selectChanges(changed []string, g *packageGraph, ignore []string, keepReade
 				sel.readerLines = append(sel.readerLines, readerLine(f, readers))
 				read = true
 			}
+		}
+		// A test naming go.mod (to find the module root, usually) is not what
+		// a dependency or toolchain change reaches: it changes every build.
+		if moduleFile(f) {
+			read = false
 		}
 		switch {
 		case ok:
@@ -776,6 +782,42 @@ func matchGlobs(rel string, globs []string) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// addNestedReaders selects the root tests that name a changed file a nested
+// module took (inRoot false): a guard reading sdk/go/go.mod, say, runs as it
+// would for the same file outside the module. An affected_ignore path opts
+// out, as it does there, unless affected_ignore_keeps_readers keeps it.
+func (sel *selection) addNestedReaders(g *packageGraph, changed []string, inRoot map[string]bool, ignore []string, keepReaders bool) {
+	for _, f := range changed {
+		if inRoot[f] {
+			continue
+		}
+		ignored := matchGlobs(f, ignore)
+		if ignored && !keepReaders {
+			continue
+		}
+		if readers := g.readers.readersOf(f); len(readers) > 0 {
+			for p := range readers {
+				sel.rulePkgs[p] = true
+			}
+			line := readerLine(f, readers)
+			if ignored {
+				line += " — in ci.gate.affected_ignore, kept by affected_ignore_keeps_readers"
+			}
+			sel.readerLines = append(sel.readerLines, line)
+		}
+	}
+}
+
+// moduleFile reports whether rel is the root module's go.mod, go.sum or
+// workspace file: a change there reaches every package's build.
+func moduleFile(rel string) bool {
+	switch filepath.ToSlash(rel) {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return true
 	}
 	return false
 }

@@ -143,7 +143,9 @@ gate's selection lines say which (`ci.gate.affected_readers: deploy/kcl/main.k
 changed → ex.com/m/internal/render (names deploy/kcl)`). By default an
 `affected_ignore` path also opts out of reader selection. An unplaced Go file still
 falls back to the full suite unless a rule claims it; an unclaimed non-Go file
-that no package owns or names also falls back to the full suite.
+that no package owns or names also falls back to the full suite. The root's
+`go.mod`, `go.sum`, `go.work` and `go.work.sum` always do, even when a test names
+them (to find the module root): a dependency change reaches every build.
 
 ### Ignored files a test still reads: `ci.gate.affected_ignore_keeps_readers`
 
@@ -198,7 +200,9 @@ Then a non-test `.go` file there maps to `<module path>/<dir>`, so the root
 packages that link it are tested, and the module's own affected tests run in
 a `test-mod-sdk-go` row (`go test` in `sdk/go`). Its `go.mod`/`go.sum` runs
 that module's whole suite; the root goes full only when its own `go.mod`/`go.sum`
-changed too. Any other file there still goes through the root's rules and
+changed too. With `affected_readers`, a root test that names a file
+there (a guard reading `sdk/go/go.mod`) runs too, unless
+`affected_ignore` lists the file (and `affected_ignore_keeps_readers` is off). Any other file there still goes through the root's rules and
 also runs the module's whole suite.
 
 A matching `affected_rules` package selection adds tests to the changed

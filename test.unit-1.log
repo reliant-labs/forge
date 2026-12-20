@@ -1,0 +1,1442 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/c58f19b3b244-2439703/lanes/forge-gate.SMlXGw/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/pkg/telemetry/collector TestFragmentsValidateInThePinnedCollector/cluster (unit-1.json)
+=== RUN   TestFragmentsValidateInThePinnedCollector/cluster
+    otelcol_test.go:104: otelcol validate: exit status 127
+        Unable to find image 'ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0' locally
+        ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0: Pulling from open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib
+        d02087aebd9f: Pulling fs layer
+        02bff7603d09: Pulling fs layer
+        e6bd874f73fd: Pulling fs layer
+        d02087aebd9f: Download complete
+        02bff7603d09: Download complete
+        02bff7603d09: Pull complete
+        e6bd874f73fd: Download complete
+        docker: failed to extract layer (application/vnd.docker.image.rootfs.diff.tar.gzip sha256:e6bd874f73fdf4b0442b9b1cb7902c41021400d2431130e9b4a273640d8d49d6) to overlayfs as "extract-936763273-CwZK sha256:c38abdf79bca574e90c0254aaaa6ddfdd825387c44d59b337d0cfe41e8392b9e": failed to Lchown "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/242948/fs/otelcol-contrib" for UID 0, GID 0: lchown /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/242948/fs/otelcol-contrib: no such file or directory
+        
+        Run 'docker run --help' for more information
+        
+        config:
+        exporters:
+          otlphttp/destination:
+            endpoint: http://127.0.0.1:4318
+        extensions:
+          bearertokenauth/telemetry_openbao_0:
+            filename: /tmp/TestFragmentsValidateInThePinnedCollectorcluster676802390/001/secrets/openbao-metrics/token
+          k8s_observer/telemetry:
+            auth_type: serviceAccount
+            node: ${env:K8S_NODE_NAME}
+            observe_nodes: false
+            observe_pods: true
+            observe_services: false
+        processors:
+          batch: {}
+          k8sattributes:
+            auth_type: serviceAccount
+            extract:
+              labels:
+              - from: pod
+                key: app.kubernetes.io/component
+                tag_name: forge.telemetry.label.app.kubernetes.io/component
+              - from: pod
+                key: app.kubernetes.io/name
+                tag_name: forge.telemetry.label.app.kubernetes.io/name
+          memory_limiter:
+            check_interval: 1s
+            limit_mib: 200
+            spike_limit_mib: 50
+          transform/telemetry_identity:
+            error_mode: ignore
+            log_statements:
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "temporal") and attributes["forge.telemetry.label.app.kubernetes.io/component"]
+                == "frontend" and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+    … 423 lines elided …
+                - action: keep
+                  regex: Running
+                  source_labels:
+                  - __meta_kubernetes_pod_phase
+                - action: drop
+                  regex: "true"
+                  source_labels:
+                  - __meta_kubernetes_pod_container_init
+                - action: replace
+                  regex: ([^:]+)
+                  replacement: $${1}:8080
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  regex: (.+:.+)
+                  replacement: '[$${1}]:8080'
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_pod_name
+                  target_label: pod
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_namespace
+                  target_label: forge_k8s_namespace
+                sample_limit: 5000
+                scheme: http
+                scrape_interval: 30s
+                scrape_timeout: 10s
+          receiver_creator/telemetry_openbao_profiles:
+            receivers:
+              pprof/0_heap:
+                config:
+                  remote:
+                    auth:
+                      authenticator: bearertokenauth/telemetry_openbao_0
+                    collection_interval: 5m
+                    endpoint: 'https://`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:8200/v1/sys/pprof/heap'
+                    timeout: 30s
+                    tls:
+                      insecure_skip_verify: true
+                rule: type == "pod" && namespace in ["openbao"] && labels["app.kubernetes.io/name"]
+                  == "openbao"
+            watch_observers:
+            - k8s_observer/telemetry
+          receiver_creator/telemetry_temporal_checks:
+            receivers:
+              tcpcheck/frontend:
+                config:
+                  collection_interval: 30s
+                  targets:
+                  - endpoint: '`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:7233'
+                rule: type == "pod" && namespace in ["temporal"] && labels["app.kubernetes.io/component"]
+                  == "frontend" && labels["app.kubernetes.io/name"] == "temporal"
+            watch_observers:
+            - k8s_observer/telemetry
+          receiver_creator/telemetry_temporal_profiles:
+            receivers:
+              pprof/0_cpu:
+                config:
+                  remote:
+                    collection_interval: 5m
+                    endpoint: 'http://`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:7936/debug/pprof/profile?seconds=5'
+                    timeout: 20s
+                rule: type == "pod" && namespace in ["temporal"] && labels["app.kubernetes.io/component"]
+                  == "frontend" && labels["app.kubernetes.io/name"] == "temporal"
+              pprof/0_heap:
+                config:
+                  remote:
+                    collection_interval: 5m
+                    endpoint: 'http://`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:7936/debug/pprof/heap'
+                    timeout: 30s
+                rule: type == "pod" && namespace in ["temporal"] && labels["app.kubernetes.io/component"]
+                  == "frontend" && labels["app.kubernetes.io/name"] == "temporal"
+            watch_observers:
+            - k8s_observer/telemetry
+        service:
+          extensions:
+          - k8s_observer/telemetry
+          - bearertokenauth/telemetry_openbao_0
+          pipelines:
+            logs:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - k8sattributes
+              - transform/telemetry_identity
+              - transform/telemetry_logs
+              - batch
+              receivers:
+              - filelog
+            metrics/node:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - k8sattributes
+              - transform/telemetry_identity
+              - batch
+              receivers:
+              - otlp
+            metrics/telemetry_openbao:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/openbao
+              - batch
+              receivers:
+              - prometheus/telemetry_openbao
+            metrics/telemetry_temporal:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/temporal
+              - batch
+              receivers:
+              - prometheus/telemetry_temporal
+              - receiver_creator/telemetry_temporal_checks
+            metrics/telemetry_zitadel:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/zitadel
+              - batch
+              receivers:
+              - prometheus/telemetry_zitadel
+            profiles/telemetry_openbao:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/openbao
+              receivers:
+              - receiver_creator/telemetry_openbao_profiles
+            profiles/telemetry_temporal:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/temporal
+              receivers:
+              - receiver_creator/telemetry_temporal_profiles
+--- FAIL: TestFragmentsValidateInThePinnedCollector/cluster (5.77s)
+=== FAIL go github.com/reliant-labs/forge/pkg/telemetry/collector TestFragmentsValidateInThePinnedCollector (unit-1.json)
+=== RUN   TestFragmentsValidateInThePinnedCollector
+--- FAIL: TestFragmentsValidateInThePinnedCollector (20.74s)
+=== FAIL go github.com/reliant-labs/forge/pkg/telemetry/collector (unit-1.json)
+FAIL
+coverage: 94.8% of statements
+FAIL	github.com/reliant-labs/forge/pkg/telemetry/collector	36.094s
+### /home/workspace/.cache/main-gate/forge/logs/c58f19b3b244-2439703/lanes/forge-gate.SMlXGw/unit-1.log: its last bytes
+::group::unit shard 1 of 2: 153 packages
+github.com/reliant-labs/forge/pkg/pgtest
+github.com/reliant-labs/forge/internal/cluster
+github.com/reliant-labs/forge/internal/cli/lint
+github.com/reliant-labs/forge/internal/devidentity
+github.com/reliant-labs/forge/internal/bundle
+github.com/reliant-labs/forge/internal/generator
+github.com/reliant-labs/forge/internal/cli/scaffold
+github.com/reliant-labs/forge/internal/linter/contract
+github.com/reliant-labs/forge/pkg/migratekit
+github.com/reliant-labs/forge/internal/vacuousguard
+github.com/reliant-labs/forge/internal/deploytarget
+github.com/reliant-labs/forge/pkg/deploy
+github.com/reliant-labs/forge/internal/cloud
+github.com/reliant-labs/forge/internal/generator/contract
+github.com/reliant-labs/forge/pkg/seedplan
+github.com/reliant-labs/forge/pkg/oauth2
+github.com/reliant-labs/forge/pkg/components
+github.com/reliant-labs/forge/internal/kcleval
+github.com/reliant-labs/forge/internal/e2eshard
+github.com/reliant-labs/forge/pkg/auth
+github.com/reliant-labs/forge/internal/checksums
+github.com/reliant-labs/forge/internal/linter/migrationlint
+github.com/reliant-labs/forge/pkg/crud
+github.com/reliant-labs/forge/internal/bugreport
+github.com/reliant-labs/forge/internal/forgedelegate
+github.com/reliant-labs/forge/internal/pkgguard
+github.com/reliant-labs/forge/pkg/dbquery
+github.com/reliant-labs/forge/pkg/release
+github.com/reliant-labs/forge/internal/ciguard
+github.com/reliant-labs/forge/internal/kclmigrate
+github.com/reliant-labs/forge/internal/naming
+github.com/reliant-labs/forge/internal/repowalk
+github.com/reliant-labs/forge/internal/shadowdb
+github.com/reliant-labs/forge/pkg/diagnostics
+github.com/reliant-labs/forge/internal/contractcheck
+github.com/reliant-labs/forge/internal/npmoverlay
+github.com/reliant-labs/forge/pkg/dbquery/kubedial
+github.com/reliant-labs/forge/pkg/lifecyclekit
+github.com/reliant-labs/forge/pkg/testkit
+github.com/reliant-labs/forge/cmd/contractlint
+github.com/reliant-labs/forge/cmd/forge-ml-remediator
+github.com/reliant-labs/forge/internal/airbuild
+github.com/reliant-labs/forge/internal/atomicfile
+github.com/reliant-labs/forge/internal/buildinfo
+github.com/reliant-labs/forge/internal/buildtarget
+github.com/reliant-labs/forge/internal/claimablecaps
+github.com/reliant-labs/forge/internal/cli/audittype
+github.com/reliant-labs/forge/internal/cli/component
+github.com/reliant-labs/forge/internal/cli/factory
+github.com/reliant-labs/forge/internal/clickstack
+github.com/reliant-labs/forge/internal/closedset
+github.com/reliant-labs/forge/internal/config
+github.com/reliant-labs/forge/internal/connectmajor
+github.com/reliant-labs/forge/internal/contractsrc
+github.com/reliant-labs/forge/internal/database
+github.com/reliant-labs/forge/internal/debug/dlvapi
+github.com/reliant-labs/forge/internal/derivecontract
+github.com/reliant-labs/forge/internal/devtelemetry
+github.com/reliant-labs/forge/internal/envdoc
+github.com/reliant-labs/forge/internal/evaluatorsdecl
+github.com/reliant-labs/forge/internal/flux
+github.com/reliant-labs/forge/internal/forgepinhook
+github.com/reliant-labs/forge/internal/gocacheprog
+github.com/reliant-labs/forge/internal/hostlaunch
+github.com/reliant-labs/forge/internal/kclmod
+github.com/reliant-labs/forge/internal/kclvendor
+github.com/reliant-labs/forge/internal/ledgerfile
+github.com/reliant-labs/forge/internal/lint/secrets
+github.com/reliant-labs/forge/internal/linter/finding
+github.com/reliant-labs/forge/internal/linter/seo
+github.com/reliant-labs/forge/internal/linter/suppress
+github.com/reliant-labs/forge/internal/linter/tracinglint
+github.com/reliant-labs/forge/internal/migrationgit
+github.com/reliant-labs/forge/internal/migrationver
+github.com/reliant-labs/forge/internal/mldiscover
+github.com/reliant-labs/forge/internal/mlrecs
+github.com/reliant-labs/forge/internal/mockheaderguard
+github.com/reliant-labs/forge/internal/nodeengine
+github.com/reliant-labs/forge/internal/obsbackend/obstest
+github.com/reliant-labs/forge/internal/obsbackend/promtest
+github.com/reliant-labs/forge/internal/obssnippet
+github.com/reliant-labs/forge/internal/opindex
+github.com/reliant-labs/forge/internal/pathglob
+github.com/reliant-labs/forge/internal/phasehook
+github.com/reliant-labs/forge/internal/procguard
+github.com/reliant-labs/forge/internal/protofmt
+github.com/reliant-labs/forge/internal/releasetimeline
+github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest
+github.com/reliant-labs/forge/internal/sbom
+github.com/reliant-labs/forge/internal/sbomoci/ocitest
+github.com/reliant-labs/forge/internal/scratchmod
+github.com/reliant-labs/forge/internal/securityreport
+github.com/reliant-labs/forge/internal/shellrun
+github.com/reliant-labs/forge/internal/sitecrawl/browser
+github.com/reliant-labs/forge/internal/sqlident
+github.com/reliant-labs/forge/internal/statefile
+github.com/reliant-labs/forge/internal/testcapture
+github.com/reliant-labs/forge/internal/testdocker
+github.com/reliant-labs/forge/internal/testhost
+github.com/reliant-labs/forge/internal/testreport
+github.com/reliant-labs/forge/internal/tmplfields
+github.com/reliant-labs/forge/internal/toolfetch
+github.com/reliant-labs/forge/internal/tools/mockgen
+github.com/reliant-labs/forge/internal/vulnpatch
+github.com/reliant-labs/forge/internal/webruntimepeers
+github.com/reliant-labs/forge/pkg/activity
+github.com/reliant-labs/forge/pkg/adminaction/manifest
+github.com/reliant-labs/forge/pkg/alerting/amconfig
+github.com/reliant-labs/forge/pkg/alerting/pgstore
+github.com/reliant-labs/forge/pkg/appkit
+github.com/reliant-labs/forge/pkg/approval
+github.com/reliant-labs/forge/pkg/authn
+github.com/reliant-labs/forge/pkg/changes
+github.com/reliant-labs/forge/pkg/cmdkit
+github.com/reliant-labs/forge/pkg/config
+github.com/reliant-labs/forge/pkg/controller/controllertest
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/deploy/v1alpha1
+github.com/reliant-labs/forge/pkg/experimentstats
+github.com/reliant-labs/forge/pkg/fluxdelivery
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval
+github.com/reliant-labs/forge/pkg/forgepin
+github.com/reliant-labs/forge/pkg/graphkit
+github.com/reliant-labs/forge/pkg/imagesign
+github.com/reliant-labs/forge/pkg/kcleval
+github.com/reliant-labs/forge/pkg/llmprice
+github.com/reliant-labs/forge/pkg/mcpkit
+github.com/reliant-labs/forge/pkg/migratekit/compat
+github.com/reliant-labs/forge/pkg/money
+github.com/reliant-labs/forge/pkg/mountkit/inventory
+github.com/reliant-labs/forge/pkg/obsbuiltin
+github.com/reliant-labs/forge/pkg/observe/cliev
+github.com/reliant-labs/forge/pkg/observe/genai
+github.com/reliant-labs/forge/pkg/observe/metrics
+github.com/reliant-labs/forge/pkg/observe/observetest
+github.com/reliant-labs/forge/pkg/obsquery
+github.com/reliant-labs/forge/pkg/querycapture
+github.com/reliant-labs/forge/pkg/releasehealth
+github.com/reliant-labs/forge/pkg/retry
+github.com/reliant-labs/forge/pkg/runbook
+github.com/reliant-labs/forge/pkg/secretroll
+github.com/reliant-labs/forge/pkg/selfupdate/autoupdate
+github.com/reliant-labs/forge/pkg/serverkit/drainbudget
+github.com/reliant-labs/forge/pkg/session
+github.com/reliant-labs/forge/pkg/skills
+github.com/reliant-labs/forge/pkg/stsresize
+github.com/reliant-labs/forge/pkg/tdd
+github.com/reliant-labs/forge/pkg/telemetry/collector
+github.com/reliant-labs/forge/pkg/toolpins
+github.com/reliant-labs/forge/pkg/validate
+::endgroup::
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/c58f19b3b244-2439703/lanes/forge-gate.SMlXGw/runs/unit-1/unit-race)
+unit shard 1/2: 1168s wall (compile, link and tests)
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/scaffold	67.938s	coverage: 85.1% of statements
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/lint	192.575s	coverage: 82.2% of statements
+PASS
+coverage: 82.8% of statements
+ok  	github.com/reliant-labs/forge/internal/deploytarget	27.057s	coverage: 82.8% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	135.812s	coverage: 91.7% of statements
+PASS
+coverage: 88.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/contract	147.660s	coverage: 88.6% of statements
+PASS
+coverage: 86.2% of statements
+ok  	github.com/reliant-labs/forge/internal/cloud	33.495s	coverage: 86.2% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/internal/vacuousguard	145.819s	coverage: 91.7% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/oauth2	15.524s	coverage: 90.0% of statements
+PASS
+coverage: 86.5% of statements
+ok  	github.com/reliant-labs/forge/internal/generator/contract	126.364s	coverage: 86.5% of statements
+PASS
+PASS
+coverage: 91.3% of statements
+coverage: 85.4% of statements
+PASS
+coverage: 95.1% of statements
+ok  	github.com/reliant-labs/forge/internal/cluster	396.828s	coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/seedplan	110.941s	coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/components	54.687s	coverage: 95.1% of statements
+PASS
+coverage: 88.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/auth	11.111s	coverage: 88.2% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/migrationlint	14.566s	coverage: 91.4% of statements
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/internal/checksums	26.322s	coverage: 82.2% of statements
+PASS
+PASS
+coverage: 90.2% of statements
+coverage: 94.7% of statements
+PASS
+coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/bugreport	10.778s	coverage: 90.2% of statements
+ok  	github.com/reliant-labs/forge/internal/kcleval	45.556s	coverage: 94.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy	190.982s	coverage: 93.2% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/internal/e2eshard	49.490s	coverage: 85.3% of statements
+PASS
+coverage: 86.8% of statements
+ok  	github.com/reliant-labs/forge/internal/devidentity	424.931s	coverage: 86.8% of statements
+PASS
+coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/internal/pkgguard	18.602s	coverage: 87.2% of statements
+PASS
+coverage: 96.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery	24.249s	coverage: 96.3% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/release	15.138s	coverage: 86.6% of statements
+PASS
+ok  	github.com/reliant-labs/forge/internal/kclmigrate	8.755s	coverage: 86.0% of statements
+coverage: 94.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/crud	39.882s	coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/internal/naming	3.963s	coverage: 94.5% of statements
+PASS
+coverage: 85.1% of statements
+PASS
+coverage: 98.5% of statements
+PASS
+coverage: 77.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/diagnostics	4.080s	coverage: 98.5% of statements
+ok  	github.com/reliant-labs/forge/internal/contractcheck	3.178s	coverage: 85.1% of statements
+PASS
+coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/internal/generator	353.869s	coverage: 77.4% of statements
+ok  	github.com/reliant-labs/forge/internal/repowalk	6.135s	coverage: 84.0% of statements
+PASS
+coverage: 88.2% of statements
+PASS
+coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/lifecyclekit	2.670s	coverage: 88.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery/kubedial	4.028s	coverage: 89.0% of statements
+	github.com/reliant-labs/forge/cmd/forge-ml-remediator		coverage: 0.0% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/internal/npmoverlay	8.319s	coverage: 94.3% of statements
+PASS
+coverage: 81.5% of statements
+ok  	github.com/reliant-labs/forge/internal/atomicfile	1.108s	coverage: 81.5% of statements
+PASS
+coverage: 89.7% of statements
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/buildinfo	1.606s	coverage: 89.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	10.054s	coverage: 85.1% of statements
+	github.com/reliant-labs/forge/internal/claimablecaps		coverage: 0.0% of statements
+?   	github.com/reliant-labs/forge/internal/cli/audittype	[no test files]
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/cmd/contractlint	9.270s	coverage: 100.0% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/component	1.499s	coverage: 91.4% of statements
+	github.com/reliant-labs/forge/internal/clickstack		coverage: 0.0% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/factory	1.264s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/closedset	1.373s	coverage: 83.6% of statements
+PASS
+coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/connectmajor	1.162s	coverage: 83.3% of statements
+PASS
+coverage: 93.1% of statements
+PASS
+coverage: 81.7% of statements
+PASS
+coverage: 89.6% of statements
+ok  	github.com/reliant-labs/forge/internal/contractsrc	1.036s	coverage: 93.1% of statements
+ok  	github.com/reliant-labs/forge/internal/config	3.229s	coverage: 81.7% of statements
+	github.com/reliant-labs/forge/internal/debug/dlvapi		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/buildtarget	6.789s	coverage: 89.6% of statements
+PASS
+coverage: 87.0% of statements
+ok  	github.com/reliant-labs/forge/internal/devtelemetry	1.163s	coverage: 87.0% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+coverage: 90.0% of statements
+PASS
+coverage: 81.3% of statements
+ok  	github.com/reliant-labs/forge/internal/forgedelegate	52.842s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/internal/envdoc	2.253s	coverage: 86.0% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/database	4.458s	coverage: 90.0% of statements
+PASS
+coverage: 100.0% of statements
+	github.com/reliant-labs/forge/internal/forgepinhook		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shadowdb	26.020s	coverage: 81.3% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/internal/evaluatorsdecl	1.109s	coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/flux	1.035s	coverage: 100.0% of statements
+PASS
+coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/hostlaunch	1.224s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmod	1.271s	coverage: 85.9% of statements
+PASS
+coverage: 91.8% of statements
+PASS
+coverage: 69.6% of statements
+ok  	github.com/reliant-labs/forge/internal/lint/secrets	1.090s	coverage: 91.8% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.5% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/airbuild	21.008s	coverage: 69.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/finding	1.030s	coverage: 100.0% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/ledgerfile	2.775s	coverage: 88.5% of statements
+ok  	github.com/reliant-labs/forge/internal/kclvendor	3.606s	coverage: 83.6% of statements
+PASS
+coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/seo	1.084s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/suppress	1.050s	coverage: 95.8% of statements
+PASS
+coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/tracinglint	1.317s	coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationver	1.034s	coverage: 89.0% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 93.2% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/mldiscover	2.192s	coverage: 86.6% of statements
+PASS
+coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationgit	3.135s	coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/mockheaderguard	1.801s	coverage: [no statements]
+	github.com/reliant-labs/forge/internal/obsbackend/promtest		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/nodeengine	1.034s	coverage: 89.8% of statements
+PASS
+coverage: 87.1% of statements
+PASS
+coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/obssnippet	1.082s	coverage: 87.1% of statements
+PASS
+coverage: 94.4% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/internal/opindex	1.720s	coverage: 85.9% of statements
+PASS
+coverage: 95.7% of statements
+PASS
+coverage: 83.5% of statements
+ok  	github.com/reliant-labs/forge/internal/pathglob	1.029s	coverage: 94.4% of statements
+PASS
+coverage: 93.9% of statements
+ok  	github.com/reliant-labs/forge/internal/mlrecs	5.445s	coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/internal/phasehook	1.038s	coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/internal/gocacheprog	11.222s	coverage: 83.5% of statements
+	github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/procguard	1.035s	coverage: 93.9% of statements
+PASS
+coverage: 91.4% of statements
+PASS
+coverage: 98.9% of statements
+PASS
+coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/releasetimeline	1.426s	coverage: 91.4% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci/ocitest	1.096s	coverage: 98.9% of statements
+PASS
+coverage: 76.0% of statements
+ok  	github.com/reliant-labs/forge/internal/derivecontract	17.211s	coverage: 86.3% of statements
+PASS
+coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/internal/scratchmod	1.130s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/securityreport	1.079s	coverage: 76.0% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shellrun	1.046s	coverage: 84.0% of statements
+PASS
+coverage: 81.5% of statements
+ok  	github.com/reliant-labs/forge/internal/sqlident	1.028s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/statefile	1.048s	coverage: 81.5% of statements
+PASS
+coverage: 65.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sitecrawl/browser	3.842s	coverage: 65.4% of statements
+PASS
+coverage: 78.8% of statements
+PASS
+coverage: 74.0% of statements
+ok  	github.com/reliant-labs/forge/internal/sbom	7.402s	coverage: 78.8% of statements
+PASS
+coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/testreport	0.435s	coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/testhost	2.110s	coverage: 74.0% of statements
+PASS
+coverage: 85.4% of statements
+PASS
+coverage: 82.1% of statements
+ok  	github.com/reliant-labs/forge/internal/testcapture	6.034s	coverage: 85.4% of statements
+ok  	github.com/reliant-labs/forge/internal/toolfetch	1.470s	coverage: 82.1% of statements
+PASS
+coverage: 97.5% of statements
+PASS
+coverage: 98.0% of statements
+PASS
+coverage: 89.5% of statements
+ok  	github.com/reliant-labs/forge/internal/protofmt	13.987s	coverage: 97.5% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend/obstest	17.762s	coverage: 98.0% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/tools/mockgen	4.766s	coverage: 89.5% of statements
+ok  	github.com/reliant-labs/forge/internal/vulnpatch	2.358s	coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/webruntimepeers	1.064s	coverage: 85.6% of statements
+PASS
+coverage: 86.1% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/internal/tmplfields	8.634s	coverage: 86.1% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/pkg/adminaction/manifest	1.053s	coverage: 92.6% of statements
+PASS
+coverage: 87.9% of statements
+ok  	github.com/reliant-labs/forge/internal/ciguard	68.203s	coverage: [no statements]
+ok  	github.com/reliant-labs/forge/pkg/activity	2.450s	coverage: 87.9% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit	1.116s	coverage: 100.0% of statements
+PASS
+coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/amconfig	1.361s	coverage: 95.8% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 91.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/cmdkit	1.099s	coverage: 95.3% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	2.808s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/config	1.462s	coverage: 91.0% of statements
+PASS
+coverage: 95.5% of statements
+PASS
+coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/approval	2.822s	coverage: 91.9% of statements
+PASS
+coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller/controllertest	1.116s	coverage: 93.8% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.040s	coverage: 95.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	1.157s	coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes	2.989s	coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/authn	4.205s	coverage: 94.0% of statements
+PASS
+coverage: 64.9% of statements
+PASS
+coverage: 97.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/v1alpha1	1.298s	coverage: 64.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/experimentstats	1.041s	coverage: 97.6% of statements
+PASS
+coverage: 93.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	7.037s	coverage: 93.3% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/bundle	522.775s	coverage: 84.8% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/forgepin	1.036s	coverage: 100.0% of statements
+PASS
+coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/graphkit	1.110s	coverage: 96.4% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/imagesign	1.187s	coverage: 82.7% of statements
+PASS
+coverage: 47.2% of statements
+PASS
+coverage: 82.3% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/kcleval	1.332s	coverage: 100.0% of statements
+PASS
+coverage: 97.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/mcpkit	1.115s	coverage: 47.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery	3.616s	coverage: 82.3% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/llmprice	1.460s	coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit/compat	1.047s	coverage: 97.0% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/money	1.044s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit/inventory	1.032s	coverage: 100.0% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/genai	1.093s	coverage: 97.8% of statements
+PASS
+coverage: 91.2% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/cliev	1.603s	coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/observetest	1.065s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/metrics	1.204s	coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsbuiltin	2.600s	coverage: 91.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval	6.447s	coverage: 90.5% of statements
+PASS
+coverage: 97.3% of statements
+PASS
+coverage: 97.1% of statements
+PASS
+coverage: 95.7% of statements
+PASS
+coverage: 90.6% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/querycapture	1.113s	coverage: 97.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry	1.072s	coverage: 97.1% of statements
+PASS
+coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/releasehealth	1.349s	coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	1.909s	coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/runbook	1.087s	coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretroll	1.384s	coverage: 93.0% of statements
+PASS
+coverage: 88.8% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/autoupdate	1.147s	coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit/drainbudget	1.029s	coverage: 100.0% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+coverage: 90.5% of statements
+PASS
+coverage: 91.1% of statements
+PASS
+coverage: 98.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/toolpins	1.055s	coverage: 97.8% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/tdd	1.800s	coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/stsresize	1.879s	coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/skills	1.981s	coverage: 98.6% of statements
+PASS
+ok  	github.com/reliant-labs/forge/pkg/validate	1.134s	coverage: 94.3% of statements
+coverage: 87.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/session	3.224s	coverage: 87.6% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbanalyze	43.485s	coverage: 90.5% of statements
+FAIL
+coverage: 94.8% of statements
+FAIL	github.com/reliant-labs/forge/pkg/telemetry/collector	36.094s
+PASS
+coverage: 91.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testdocker	100.875s	coverage: 91.2% of statements
+PASS
+coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/pgtest	1132.460s	coverage: 83.3% of statements
+
+::group::output of failed tests
+=== RUN   TestFragmentsValidateInThePinnedCollector
+=== RUN   TestFragmentsValidateInThePinnedCollector/cluster
+    otelcol_test.go:104: otelcol validate: exit status 127
+        Unable to find image 'ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0' locally
+        ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0: Pulling from open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib
+        d02087aebd9f: Pulling fs layer
+        02bff7603d09: Pulling fs layer
+        e6bd874f73fd: Pulling fs layer
+        d02087aebd9f: Download complete
+        02bff7603d09: Download complete
+        02bff7603d09: Pull complete
+        e6bd874f73fd: Download complete
+        docker: failed to extract layer (application/vnd.docker.image.rootfs.diff.tar.gzip sha256:e6bd874f73fdf4b0442b9b1cb7902c41021400d2431130e9b4a273640d8d49d6) to overlayfs as "extract-936763273-CwZK sha256:c38abdf79bca574e90c0254aaaa6ddfdd825387c44d59b337d0cfe41e8392b9e": failed to Lchown "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/242948/fs/otelcol-contrib" for UID 0, GID 0: lchown /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/242948/fs/otelcol-contrib: no such file or directory
+        
+        Run 'docker run --help' for more information
+        
+        config:
+        exporters:
+          otlphttp/destination:
+            endpoint: http://127.0.0.1:4318
+        extensions:
+          bearertokenauth/telemetry_openbao_0:
+            filename: /tmp/TestFragmentsValidateInThePinnedCollectorcluster676802390/001/secrets/openbao-metrics/token
+          k8s_observer/telemetry:
+            auth_type: serviceAccount
+            node: ${env:K8S_NODE_NAME}
+            observe_nodes: false
+            observe_pods: true
+            observe_services: false
+        processors:
+          batch: {}
+          k8sattributes:
+            auth_type: serviceAccount
+            extract:
+              labels:
+              - from: pod
+                key: app.kubernetes.io/component
+                tag_name: forge.telemetry.label.app.kubernetes.io/component
+              - from: pod
+                key: app.kubernetes.io/name
+                tag_name: forge.telemetry.label.app.kubernetes.io/name
+          memory_limiter:
+            check_interval: 1s
+            limit_mib: 200
+            spike_limit_mib: 50
+          transform/telemetry_identity:
+            error_mode: ignore
+            log_statements:
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "temporal") and attributes["forge.telemetry.label.app.kubernetes.io/component"]
+                == "frontend" and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "temporal"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "temporal")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "openbao") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "openbao"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "openbao")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "env-dev") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "zitadel"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "zitadel")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - context: resource
+              statements:
+              - delete_matching_keys(attributes, "^forge\\.telemetry\\.label\\.")
+            metric_statements:
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "temporal") and attributes["forge.telemetry.label.app.kubernetes.io/component"]
+                == "frontend" and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "temporal"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "temporal")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "openbao") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "openbao"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "openbao")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "env-dev") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "zitadel"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "zitadel")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - context: resource
+              statements:
+              - delete_matching_keys(attributes, "^forge\\.telemetry\\.label\\.")
+            profile_statements:
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "temporal") and attributes["forge.telemetry.label.app.kubernetes.io/component"]
+                == "frontend" and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "temporal"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "temporal")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "openbao") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "openbao"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "openbao")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "env-dev") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "zitadel"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "zitadel")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - context: resource
+              statements:
+              - delete_matching_keys(attributes, "^forge\\.telemetry\\.label\\.")
+            trace_statements:
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "temporal") and attributes["forge.telemetry.label.app.kubernetes.io/component"]
+                == "frontend" and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "temporal"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "temporal")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "openbao") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "openbao"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "openbao")
+            - conditions:
+              - (attributes["k8s.namespace.name"] == "env-dev") and attributes["forge.telemetry.label.app.kubernetes.io/name"]
+                == "zitadel"
+              context: resource
+              statements:
+              - set(attributes["service.name"], "zitadel")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - context: resource
+              statements:
+              - delete_matching_keys(attributes, "^forge\\.telemetry\\.label\\.")
+          transform/telemetry_logs:
+            error_mode: silent
+            log_statements:
+            - conditions:
+              - resource.attributes["service.name"] == "temporal" and resource.attributes["k8s.container.name"]
+                == "temporal"
+              statements:
+              - set(log.attributes["forge.telemetry.original"], log.body) where log.attributes["forge.telemetry.original"]
+                == nil
+              - set(log.attributes["forge.telemetry.parsed"], ParseJSON(log.attributes["forge.telemetry.original"]))
+                where IsMatch(log.attributes["forge.telemetry.original"], "^\\s*\\{")
+              - set(log.time_unix_nano, Int(Double(log.attributes["forge.telemetry.parsed"]["ts"]))
+                * 1000000000 + Int((Double(log.attributes["forge.telemetry.parsed"]["ts"])
+                - Double(Int(Double(log.attributes["forge.telemetry.parsed"]["ts"])))) * 1000000000.0))
+                where log.attributes["forge.telemetry.parsed"]["ts"] != nil
+              - set(log.severity_text, String(log.attributes["forge.telemetry.parsed"]["level"]))
+                where log.attributes["forge.telemetry.parsed"]["level"] != nil
+              - set(log.severity_number, SEVERITY_NUMBER_UNSPECIFIED) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil
+              - set(log.severity_number, SEVERITY_NUMBER_TRACE) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["level"]),
+                "(?i)^(?:trace)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["level"]),
+                "(?i)^(?:debug)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["level"]),
+                "(?i)^(?:info|information)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_WARN) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["level"]),
+                "(?i)^(?:warn|warning)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["level"]),
+                "(?i)^(?:error|err)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_FATAL) where log.attributes["forge.telemetry.parsed"]["level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["level"]),
+                "(?i)^(?:fatal|critical|crit|panic)$$")
+              - set(log.body, log.attributes["forge.telemetry.parsed"]["msg"]) where log.attributes["forge.telemetry.parsed"]["msg"]
+                != nil
+              - set(log.attributes["forge.telemetry.rule"], 0) where log.attributes["forge.telemetry.rule"]
+                == nil and IsMatch(log.body, "(?i)workflow (execution )?not found") and log.severity_number
+                >= SEVERITY_NUMBER_ERROR and log.severity_number <= SEVERITY_NUMBER_ERROR4
+              - set(log.severity_number, SEVERITY_NUMBER_WARN) where log.attributes["forge.telemetry.rule"]
+                == 0
+              - set(log.severity_text, "WARN") where log.attributes["forge.telemetry.rule"]
+                == 0
+              - set(log.attributes["forge.telemetry.rule"], 1) where log.attributes["forge.telemetry.rule"]
+                == nil and log.attributes["forge.telemetry.parsed"]["error"] != nil and IsMatch(log.attributes["forge.telemetry.parsed"]["error"],
+                "^context canceled$$")
+              - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.attributes["forge.telemetry.rule"]
+                == 1
+              - set(log.severity_text, "INFO") where log.attributes["forge.telemetry.rule"]
+                == 1
+              - delete_key(log.attributes, "ts")
+              - delete_key(log.attributes, "level")
+              - delete_key(log.attributes, "msg")
+              - delete_key(log.attributes, "logging-call-at")
+            - conditions:
+              - resource.attributes["service.name"] == "openbao"
+              statements:
+              - set(log.attributes["forge.telemetry.original"], log.body) where log.attributes["forge.telemetry.original"]
+                == nil
+              - set(log.attributes["forge.telemetry.parsed"], ParseJSON(log.attributes["forge.telemetry.original"]))
+                where IsMatch(log.attributes["forge.telemetry.original"], "^\\s*\\{")
+              - set(log.time, Time(log.attributes["forge.telemetry.parsed"]["@timestamp"],
+                "%Y-%m-%dT%H:%M:%SZ", "UTC")) where log.attributes["forge.telemetry.parsed"]["@timestamp"]
+                != nil and IsMatch(log.attributes["forge.telemetry.parsed"]["@timestamp"],
+                "Z$$")
+              - set(log.time, Time(log.attributes["forge.telemetry.parsed"]["@timestamp"],
+                "%Y-%m-%dT%H:%M:%S%j")) where log.attributes["forge.telemetry.parsed"]["@timestamp"]
+                != nil and not IsMatch(log.attributes["forge.telemetry.parsed"]["@timestamp"],
+                "Z$$")
+              - set(log.severity_text, String(log.attributes["forge.telemetry.parsed"]["@level"]))
+                where log.attributes["forge.telemetry.parsed"]["@level"] != nil
+              - set(log.severity_number, SEVERITY_NUMBER_UNSPECIFIED) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil
+              - set(log.severity_number, SEVERITY_NUMBER_TRACE) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["@level"]),
+                "(?i)^(?:trace)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["@level"]),
+                "(?i)^(?:debug)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["@level"]),
+                "(?i)^(?:info|information)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_WARN) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["@level"]),
+                "(?i)^(?:warn|warning)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["@level"]),
+                "(?i)^(?:error|err)$$")
+              - set(log.severity_number, SEVERITY_NUMBER_FATAL) where log.attributes["forge.telemetry.parsed"]["@level"]
+                != nil and IsMatch(String(log.attributes["forge.telemetry.parsed"]["@level"]),
+                "(?i)^(?:fatal|critical|crit|panic)$$")
+              - set(log.body, log.attributes["forge.telemetry.parsed"]["@message"]) where
+                log.attributes["forge.telemetry.parsed"]["@message"] != nil
+              - delete_key(log.attributes, "@timestamp")
+              - delete_key(log.attributes, "@level")
+              - delete_key(log.attributes, "@message")
+            - statements:
+              - delete_key(log.attributes, "forge.telemetry.original")
+              - delete_key(log.attributes, "forge.telemetry.parsed")
+              - delete_key(log.attributes, "forge.telemetry.rule")
+          transform/telemetry_target/openbao:
+            error_mode: ignore
+            metric_statements:
+            - context: resource
+              statements:
+              - set(attributes["service.name"], "openbao")
+            - context: datapoint
+              statements:
+              - set(resource.attributes["k8s.namespace.name"], datapoint.attributes["forge_k8s_namespace"])
+                where datapoint.attributes["forge_k8s_namespace"] != nil
+              - delete_key(datapoint.attributes, "forge_k8s_namespace")
+            profile_statements:
+            - context: resource
+              statements:
+              - set(attributes["service.name"], "openbao")
+          transform/telemetry_target/temporal:
+            error_mode: ignore
+            metric_statements:
+            - context: resource
+              statements:
+              - set(attributes["service.name"], "temporal")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - context: metric
+              statements:
+              - convert_gauge_to_sum("cumulative", true) where metric.type == METRIC_DATA_TYPE_GAUGE
+                and IsMatch(metric.name, "^(?:(?:num_goroutines))$$")
+            - context: datapoint
+              statements:
+              - set(resource.attributes["k8s.namespace.name"], datapoint.attributes["forge_k8s_namespace"])
+                where datapoint.attributes["forge_k8s_namespace"] != nil
+              - delete_key(datapoint.attributes, "forge_k8s_namespace")
+            profile_statements:
+            - context: resource
+              statements:
+              - set(attributes["service.name"], "temporal")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+          transform/telemetry_target/zitadel:
+            error_mode: ignore
+            metric_statements:
+            - context: resource
+              statements:
+              - set(attributes["service.name"], "zitadel")
+              - set(attributes["deployment.environment.name"], "dev")
+              - set(attributes["service.namespace"], "acme")
+            - context: datapoint
+              statements:
+              - set(resource.attributes["k8s.namespace.name"], datapoint.attributes["forge_k8s_namespace"])
+                where datapoint.attributes["forge_k8s_namespace"] != nil
+              - delete_key(datapoint.attributes, "forge_k8s_namespace")
+        receivers:
+          filelog:
+            include:
+            - /var/log/pods/*/*/*.log
+            include_file_path: true
+            operators:
+            - id: container-parser
+              type: container
+            - from: body
+              id: forge_telemetry_original
+              if: resource["k8s.namespace.name"] in ["openbao", "temporal"]
+              to: attributes["forge.telemetry.original"]
+              type: copy
+          otlp:
+            protocols:
+              http:
+                endpoint: 127.0.0.1:4318
+          prometheus/telemetry_openbao:
+            config:
+              scrape_configs:
+              - authorization:
+                  credentials_file: /tmp/TestFragmentsValidateInThePinnedCollectorcluster676802390/001/secrets/openbao-metrics/token
+                  type: Bearer
+                fallback_scrape_protocol: PrometheusText0.0.4
+                job_name: telemetry/openbao/sys
+                kubernetes_sd_configs:
+                - namespaces:
+                    names:
+                    - openbao
+                  role: pod
+                  selectors:
+                  - field: spec.nodeName=${env:K8S_NODE_NAME}
+                    label: app.kubernetes.io/name=openbao
+                    role: pod
+                label_limit: 30
+                label_value_length_limit: 256
+                metric_relabel_configs:
+                - action: keep
+                  regex: up|(?:vault_core_(unsealed|active)|vault_token_count)
+                  source_labels:
+                  - __name__
+                metrics_path: /v1/sys/metrics
+                params:
+                  format:
+                  - prometheus
+                relabel_configs:
+                - action: keep
+                  regex: Running
+                  source_labels:
+                  - __meta_kubernetes_pod_phase
+                - action: drop
+                  regex: "true"
+                  source_labels:
+                  - __meta_kubernetes_pod_container_init
+                - action: replace
+                  regex: ([^:]+)
+                  replacement: $${1}:8200
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  regex: (.+:.+)
+                  replacement: '[$${1}]:8200'
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_pod_name
+                  target_label: pod
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_namespace
+                  target_label: forge_k8s_namespace
+                sample_limit: 5000
+                scheme: https
+                scrape_interval: 30s
+                scrape_timeout: 10s
+                tls_config:
+                  ca_file: /tmp/TestFragmentsValidateInThePinnedCollectorcluster676802390/001/secrets/openbao-ca/ca.crt
+                  server_name: openbao.openbao.svc
+          prometheus/telemetry_temporal:
+            config:
+              scrape_configs:
+              - fallback_scrape_protocol: PrometheusText0.0.4
+                job_name: telemetry/temporal/0
+                kubernetes_sd_configs:
+                - namespaces:
+                    names:
+                    - temporal
+                  role: pod
+                  selectors:
+                  - field: spec.nodeName=${env:K8S_NODE_NAME}
+                    label: app.kubernetes.io/component=frontend,app.kubernetes.io/name=temporal
+                    role: pod
+                label_limit: 30
+                label_value_length_limit: 256
+                metric_relabel_configs:
+                - action: keep
+                  regex: up|(?:service_requests|service_latency_(bucket|sum|count)|num_goroutines)
+                  source_labels:
+                  - __name__
+                - action: drop
+                  regex: service_latency_bucket
+                  source_labels:
+                  - __name__
+                - action: labeldrop
+                  regex: namespace_id|workflowType
+                metrics_path: /metrics
+                relabel_configs:
+                - action: keep
+                  regex: Running
+                  source_labels:
+                  - __meta_kubernetes_pod_phase
+                - action: drop
+                  regex: "true"
+                  source_labels:
+                  - __meta_kubernetes_pod_container_init
+                - action: replace
+                  regex: ([^:]+)
+                  replacement: $${1}:9090
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  regex: (.+:.+)
+                  replacement: '[$${1}]:9090'
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_pod_name
+                  target_label: pod
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_namespace
+                  target_label: forge_k8s_namespace
+                sample_limit: 20000
+                scheme: http
+                scrape_interval: 30s
+                scrape_timeout: 10s
+          prometheus/telemetry_zitadel:
+            config:
+              scrape_configs:
+              - fallback_scrape_protocol: PrometheusText0.0.4
+                job_name: telemetry/zitadel/0
+                kubernetes_sd_configs:
+                - namespaces:
+                    names:
+                    - env-dev
+                  role: pod
+                  selectors:
+                  - field: spec.nodeName=${env:K8S_NODE_NAME}
+                    label: app.kubernetes.io/name=zitadel
+                    role: pod
+                label_limit: 30
+                label_value_length_limit: 256
+                metric_relabel_configs:
+                - action: keep
+                  regex: up|(?:projection_events_processed_total)
+                  source_labels:
+                  - __name__
+                metrics_path: /debug/metrics
+                relabel_configs:
+                - action: keep
+                  regex: Running
+                  source_labels:
+                  - __meta_kubernetes_pod_phase
+                - action: drop
+                  regex: "true"
+                  source_labels:
+                  - __meta_kubernetes_pod_container_init
+                - action: replace
+                  regex: ([^:]+)
+                  replacement: $${1}:8080
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  regex: (.+:.+)
+                  replacement: '[$${1}]:8080'
+                  source_labels:
+                  - __meta_kubernetes_pod_ip
+                  target_label: __address__
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_pod_name
+                  target_label: pod
+                - action: replace
+                  source_labels:
+                  - __meta_kubernetes_namespace
+                  target_label: forge_k8s_namespace
+                sample_limit: 5000
+                scheme: http
+                scrape_interval: 30s
+                scrape_timeout: 10s
+          receiver_creator/telemetry_openbao_profiles:
+            receivers:
+              pprof/0_heap:
+                config:
+                  remote:
+                    auth:
+                      authenticator: bearertokenauth/telemetry_openbao_0
+                    collection_interval: 5m
+                    endpoint: 'https://`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:8200/v1/sys/pprof/heap'
+                    timeout: 30s
+                    tls:
+                      insecure_skip_verify: true
+                rule: type == "pod" && namespace in ["openbao"] && labels["app.kubernetes.io/name"]
+                  == "openbao"
+            watch_observers:
+            - k8s_observer/telemetry
+          receiver_creator/telemetry_temporal_checks:
+            receivers:
+              tcpcheck/frontend:
+                config:
+                  collection_interval: 30s
+                  targets:
+                  - endpoint: '`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:7233'
+                rule: type == "pod" && namespace in ["temporal"] && labels["app.kubernetes.io/component"]
+                  == "frontend" && labels["app.kubernetes.io/name"] == "temporal"
+            watch_observers:
+            - k8s_observer/telemetry
+          receiver_creator/telemetry_temporal_profiles:
+            receivers:
+              pprof/0_cpu:
+                config:
+                  remote:
+                    collection_interval: 5m
+                    endpoint: 'http://`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:7936/debug/pprof/profile?seconds=5'
+                    timeout: 20s
+                rule: type == "pod" && namespace in ["temporal"] && labels["app.kubernetes.io/component"]
+                  == "frontend" && labels["app.kubernetes.io/name"] == "temporal"
+              pprof/0_heap:
+                config:
+                  remote:
+                    collection_interval: 5m
+                    endpoint: 'http://`endpoint contains ":" ? "[" + endpoint + "]" : endpoint`:7936/debug/pprof/heap'
+                    timeout: 30s
+                rule: type == "pod" && namespace in ["temporal"] && labels["app.kubernetes.io/component"]
+                  == "frontend" && labels["app.kubernetes.io/name"] == "temporal"
+            watch_observers:
+            - k8s_observer/telemetry
+        service:
+          extensions:
+          - k8s_observer/telemetry
+          - bearertokenauth/telemetry_openbao_0
+          pipelines:
+            logs:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - k8sattributes
+              - transform/telemetry_identity
+              - transform/telemetry_logs
+              - batch
+              receivers:
+              - filelog
+            metrics/node:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - k8sattributes
+              - transform/telemetry_identity
+              - batch
+              receivers:
+              - otlp
+            metrics/telemetry_openbao:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/openbao
+              - batch
+              receivers:
+              - prometheus/telemetry_openbao
+            metrics/telemetry_temporal:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/temporal
+              - batch
+              receivers:
+              - prometheus/telemetry_temporal
+              - receiver_creator/telemetry_temporal_checks
+            metrics/telemetry_zitadel:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/zitadel
+              - batch
+              receivers:
+              - prometheus/telemetry_zitadel
+            profiles/telemetry_openbao:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/openbao
+              receivers:
+              - receiver_creator/telemetry_openbao_profiles
+            profiles/telemetry_temporal:
+              exporters:
+              - otlphttp/destination
+              processors:
+              - memory_limiter
+              - transform/telemetry_target/temporal
+              receivers:
+              - receiver_creator/telemetry_temporal_profiles
+--- FAIL: TestFragmentsValidateInThePinnedCollector/cluster (5.77s)
+--- FAIL: TestFragmentsValidateInThePinnedCollector (20.74s)
+::endgroup::
+::error::FAIL pkg/telemetry/collector TestFragmentsValidateInThePinnedCollector
+::error::FAIL pkg/telemetry/collector TestFragmentsValidateInThePinnedCollector/cluster
+

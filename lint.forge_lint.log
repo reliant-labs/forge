@@ -1,0 +1,16 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/8e80739bb7c2-2341700/lanes/forge-gate.9JQomJ/forge_lint.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/8e80739bb7c2-2341700/lanes/forge-gate.9JQomJ/forge_lint.log: its last bytes
+⏳ lint: golangci-lint — still running (15s elapsed)
+⏳ lint: golangci-lint — still running (1m0s elapsed)
+⏳ lint: golangci-lint — still running (1m45s elapsed)
+⏳ lint: golangci-lint — still running (2m30s elapsed)
+⏳ lint: golangci-lint — still running (3m15s elapsed)
+❌ contract linter — 2 errors
+   ✗ internal/obsbackend/slo.go:217:16 [contract] exported method ListSloStatuses on type Cloud is not declared in any of the implemented contract interfaces [AIReader, AIScoresReader, AlertHistoryReader, AlertReader, Backend, ChangesReader, DashboardReader, DeliveryReader, DoraReader, ExperimentReader, FlamegraphReader, GenAIContentReader, HealthReader, IssueCommentIDDeleter, IssueReader, OpsReader, OverviewReader, PGOExporter, PromotionGateReader, SessionReader, StatusPageWriter, TraceExtentReader, TrafficReader, UserActivityReader, WorkloadReader] (contract.go) (contract)
+      → either declare the exported method in the contract interface, or unexport it (lowercase) if it's helper-only
+   ✗ internal/obsbackend/slo.go:229:16 [contract] exported method GetSloStatus on type Cloud is not declared in any of the implemented contract interfaces [AIReader, AIScoresReader, AlertHistoryReader, AlertReader, Backend, ChangesReader, DashboardReader, DeliveryReader, DoraReader, ExperimentReader, FlamegraphReader, GenAIContentReader, HealthReader, IssueCommentIDDeleter, IssueReader, OpsReader, OverviewReader, PGOExporter, PromotionGateReader, SessionReader, StatusPageWriter, TraceExtentReader, TrafficReader, UserActivityReader, WorkloadReader] (contract.go) (contract)
+      → either declare the exported method in the contract interface, or unexport it (lowercase) if it's helper-only
+⏱  lint took 4m36s: golangci-lint 3m47s, contract linter 11s, typed-config guardrail 10s, forge convention lint 7s
+Error: forge lint: 1 gating linter(s) failed: contract linter; 336 advisory findings not shown (--quiet: typed-config-guardrail ×307, banner-unclassified ×23, banner-tier2-missing-scaffold-header ×3, and 1 more; run without --quiet to see them). Fix: address the findings above under each ❌ lane; re-run 'forge lint' to confirm.
+forge test capture: lane forge_lint: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/8e80739bb7c2-2341700/lanes/forge-gate.9JQomJ/runs/lint/forge_lint)
+

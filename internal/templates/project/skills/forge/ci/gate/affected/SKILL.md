@@ -201,7 +201,8 @@ packages that link it are tested, and the module's own affected tests run in
 a `test-mod-sdk-go` row (`go test` in `sdk/go`). Its `go.mod`/`go.sum` runs
 that module's whole suite; the root goes full only when its own `go.mod`/`go.sum`
 changed too. With `affected_readers`, a root test that names a file
-there (a guard reading `sdk/go/go.mod`) runs too. Any other file there still goes through the root's rules and
+there (a guard reading `sdk/go/go.mod`) runs too, unless
+`affected_ignore` lists the file (and `affected_ignore_keeps_readers` is off). Any other file there still goes through the root's rules and
 also runs the module's whole suite.
 
 A matching `affected_rules` package selection adds tests to the changed

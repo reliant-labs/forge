@@ -311,7 +311,7 @@ func affectedFromGraph(ctx context.Context, in AffectedInput, a Affected) Affect
 			sel.addRule(g, f, i, rule)
 		}
 	}
-	sel.addNestedReaders(g, changed, inRoot)
+	sel.addNestedReaders(g, changed, inRoot, in.Ignore, in.IgnoreKeepsReaders)
 	for _, f := range nested.rootFiles {
 		pkg, ok := g.owner(f)
 		if !ok {
@@ -788,17 +788,26 @@ func matchGlobs(rel string, globs []string) bool {
 
 // addNestedReaders selects the root tests that name a changed file a nested
 // module took (inRoot false): a guard reading sdk/go/go.mod, say, runs as it
-// would for the same file outside the module.
-func (sel *selection) addNestedReaders(g *packageGraph, changed []string, inRoot map[string]bool) {
+// would for the same file outside the module. An affected_ignore path opts
+// out, as it does there, unless affected_ignore_keeps_readers keeps it.
+func (sel *selection) addNestedReaders(g *packageGraph, changed []string, inRoot map[string]bool, ignore []string, keepReaders bool) {
 	for _, f := range changed {
 		if inRoot[f] {
+			continue
+		}
+		ignored := matchGlobs(f, ignore)
+		if ignored && !keepReaders {
 			continue
 		}
 		if readers := g.readers.readersOf(f); len(readers) > 0 {
 			for p := range readers {
 				sel.rulePkgs[p] = true
 			}
-			sel.readerLines = append(sel.readerLines, readerLine(f, readers))
+			line := readerLine(f, readers)
+			if ignored {
+				line += " — in ci.gate.affected_ignore, kept by affected_ignore_keeps_readers"
+			}
+			sel.readerLines = append(sel.readerLines, line)
 		}
 	}
 }

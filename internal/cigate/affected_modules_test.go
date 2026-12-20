@@ -299,9 +299,12 @@ func TestComputeAffected_ReadersOfModuleFiles(t *testing.T) {
 	root, list := modulesFixture(t)
 	write(t, root, "other/other_test.go", otherReadsModules)
 	tracked := []string{"go.mod", "sdk/go/go.mod", "other/other_test.go"}
+	var ignore []string
+	keep := false
 	run := func(changed ...string) Affected {
 		g := readerGit{fakeGit: fakeGit{branch: "f", changed: changed}, tracked: tracked}
-		return ComputeAffected(context.Background(), AffectedInput{Root: root, Modules: AffectedModulesAuto, Readers: true, Git: g.run, GoList: list})
+		return ComputeAffected(context.Background(), AffectedInput{Root: root, Modules: AffectedModulesAuto, Readers: true,
+			Ignore: ignore, IgnoreKeepsReaders: keep, Git: g.run, GoList: list})
 	}
 	if a := run("go.mod"); !a.Full || !strings.Contains(a.Reason, "go.mod") {
 		t.Errorf("root go.mod: Full = %v (%s), want the full suite", a.Full, a.Reason)
@@ -315,5 +318,15 @@ func TestComputeAffected_ReadersOfModuleFiles(t *testing.T) {
 	}
 	if len(a.Modules) != 1 || !a.Modules[0].Full {
 		t.Errorf("nested go.mod: Modules = %+v, want the module's full suite", a.Modules)
+	}
+	// An ignored nested file opts out of reader selection, as a root one
+	// does, unless affected_ignore_keeps_readers keeps it.
+	ignore = []string{"sdk/go/go.mod"}
+	if a := run("sdk/go/go.mod"); a.Full || len(a.Packages) != 0 {
+		t.Errorf("ignored nested go.mod: Full = %v, Packages = %v, want no root test", a.Full, a.Packages)
+	}
+	keep = true
+	if a := run("sdk/go/go.mod"); a.Full || !equal(a.Packages, []string{"ex.com/m/other"}) {
+		t.Errorf("ignored nested go.mod, keeps_readers: Full = %v, Packages = %v, want the root test naming it", a.Full, a.Packages)
 	}
 }

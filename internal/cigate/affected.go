@@ -49,7 +49,10 @@ import (
 // frontends whose tests run (a test-<name> row, WithFrontendTests), or the
 // full suite with a reason. A file a non-full rule matches is claimed: it
 // adds what the rule selects and no longer forces the full suite. Rules may
-// add packages for Go files too; a Go file keeps its own mapping besides.
+// add packages for Go files too; a Go file keeps its own mapping besides. A
+// rule with importers: true also counts the packages it names (with tests or
+// not) as changed, so their importers' tests run as for a changed Go file in
+// them: a proto whose generated package was not regenerated in the diff.
 
 // FullEnv forces the full unit suite on a branch.
 const FullEnv = "CI_FULL"
@@ -143,6 +146,10 @@ type AffectedInput struct {
 	BaseRef string
 	// Ignore are ci.gate.affected_ignore's globs: files no Go test reads.
 	Ignore []string
+	// IgnoreKeepsReaders is ci.gate.affected_ignore_keeps_readers: an
+	// ignored file still selects the test packages the reader scan finds
+	// naming it (it never selects its owner or forces the full suite).
+	IgnoreKeepsReaders bool
 	// Rules are ci.gate.affected_rules: what a changed file the package
 	// graph cannot place selects.
 	Rules []config.CIGateAffectedRule
@@ -263,7 +270,7 @@ func affectedFromGraph(ctx context.Context, in AffectedInput, a Affected) Affect
 			g.readers = scanReaders(g, tracked)
 		}
 	}
-	sel, reason := selectChanges(rootChanged, g, in.Ignore, in.Rules)
+	sel, reason := selectChanges(rootChanged, g, in.Ignore, in.IgnoreKeepsReaders, in.Rules)
 	files := explainFiles(changed, g, in.Ignore, ruleMatchers(in.Rules))
 	files = annotateModuleFiles(files, nested, modules)
 	if reason != "" {
@@ -301,10 +308,7 @@ func affectedFromGraph(ctx context.Context, in AffectedInput, a Affected) Affect
 			if rule.Full {
 				return fullAfterDiff(fmt.Sprintf("%s changed — %s (ci.gate.affected_rules[%d])", f, rule.Reason, i))
 			}
-			sel.hits[i]++
-			for _, pkg := range g.rulePackages(f, rule) {
-				sel.rulePkgs[pkg] = true
-			}
+			sel.addRule(g, f, i, rule)
 		}
 	}
 	for _, f := range nested.rootFiles {
@@ -355,9 +359,21 @@ type selection struct {
 	readerLines []string        // per file the reader scan placed, what it selected
 }
 
+// addRule records that affected rule i matched the changed file f: the test
+// packages it selects, and the packages importers: true counts as changed.
+func (sel selection) addRule(g *packageGraph, f string, i int, rule config.CIGateAffectedRule) {
+	sel.hits[i]++
+	for _, pkg := range g.rulePackages(f, rule) {
+		sel.rulePkgs[pkg] = true
+	}
+	for _, pkg := range g.ruleChanged(f, rule) {
+		sel.changedPkgs[pkg] = true
+	}
+}
+
 // selectChanges maps each changed file to what it selects, or returns why the
 // unit lane must run whole: a full rule matched, or a file nothing claims.
-func selectChanges(changed []string, g *packageGraph, ignore []string, rules []config.CIGateAffectedRule) (selection, string) {
+func selectChanges(changed []string, g *packageGraph, ignore []string, keepReaders bool, rules []config.CIGateAffectedRule) (selection, string) {
 	sel := selection{changedPkgs: map[string]bool{}, rulePkgs: map[string]bool{}, frontends: map[string]bool{}, hits: make([]int, len(rules))}
 	for _, f := range changed {
 		claimed := false
@@ -373,18 +389,25 @@ func selectChanges(changed []string, g *packageGraph, ignore []string, rules []c
 				}
 				return sel, fmt.Sprintf("%s changed — %s (ci.gate.affected_rules[%d])", f, why, i)
 			}
-			sel.hits[i]++
 			claimed = claimed || claims
-			for _, pkg := range g.rulePackages(f, rule) {
-				sel.rulePkgs[pkg] = true
-			}
+			sel.addRule(g, f, i, rule)
 			for _, fe := range rule.Frontends {
 				sel.frontends[fe] = true
 			}
 		}
 		// Explicit rules still apply, but ignored files do not select their
-		// owners or readers and cannot force the unowned-file fallback.
+		// owners and cannot force the unowned-file fallback. Nor do they
+		// select their readers, unless ci.gate.affected_ignore_keeps_readers
+		// says an ignored path is only ignored by tests that do not name it.
 		if matchGlobs(f, ignore) {
+			if keepReaders {
+				if readers := g.readers.readersOf(f); len(readers) > 0 {
+					for p := range readers {
+						sel.rulePkgs[p] = true
+					}
+					sel.readerLines = append(sel.readerLines, readerLine(f, readers)+" — in ci.gate.affected_ignore, kept by affected_ignore_keeps_readers")
+				}
+			}
 			continue
 		}
 		pkg, ok := g.owner(f)
@@ -428,6 +451,9 @@ func selectionLine(i int, rule config.CIGateAffectedRule, hits int, g *packageGr
 		default:
 			what = append(what, fmt.Sprintf("%s (%d packages)", pat, n))
 		}
+	}
+	if rule.Importers && len(rule.Packages) > 0 {
+		what = append(what, "the tests of every package importing them")
 	}
 	if len(rule.PackagesImporting) > 0 {
 		what = append(what, fmt.Sprintf("importers of %s (%d packages)", strings.Join(rule.PackagesImporting, ", "), len(g.importers(rule.PackagesImporting))))
@@ -700,22 +726,28 @@ func (g *packageGraph) owner(rel string) (string, bool) {
 // package pattern names: `./dir` (one directory), `./dir/...` (the subtree),
 // or an import path in the same two forms.
 func (g *packageGraph) resolve(pattern string) []string {
+	return g.match(pattern, true)
+}
+
+// resolveAll is resolve over every module package, with tests or not.
+func (g *packageGraph) resolveAll(pattern string) []string {
+	return g.match(pattern, false)
+}
+
+func (g *packageGraph) match(pattern string, testsOnly bool) []string {
 	p := filepath.ToSlash(strings.TrimSpace(pattern))
 	sub := p == "..." || strings.HasSuffix(p, "/...")
 	base := strings.TrimSuffix(strings.TrimSuffix(p, "..."), "/")
+	byDir := base == "." || base == "" && sub || strings.HasPrefix(p, "./")
+	dir := filepath.Join(g.root, filepath.FromSlash(strings.TrimPrefix(base, "./")))
 	var out []string
-	if base == "." || base == "" && sub || strings.HasPrefix(p, "./") {
-		dir := filepath.Join(g.root, filepath.FromSlash(strings.TrimPrefix(base, "./")))
-		for d, pkg := range g.dirPkg {
-			if _, ok := g.testDeps[pkg]; ok && (d == dir || sub && within(dir, d)) {
-				out = append(out, pkg)
-			}
+	for d, pkg := range g.dirPkg {
+		if _, ok := g.testDeps[pkg]; testsOnly && !ok {
+			continue
 		}
-	} else {
-		for pkg := range g.testDeps {
-			if pkg == base || sub && strings.HasPrefix(pkg, base+"/") {
-				out = append(out, pkg)
-			}
+		if byDir && (d == dir || sub && within(dir, d)) ||
+			!byDir && (pkg == base || sub && strings.HasPrefix(pkg, base+"/")) {
+			out = append(out, pkg)
 		}
 	}
 	sort.Strings(out)

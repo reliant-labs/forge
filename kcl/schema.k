@@ -9135,6 +9135,13 @@ schema UptimeCheck:
       * `expect_body`   — a substring the response body must contain (GET only).
       * `interval` / `timeout` — "30s" to "10m", and "1s" to "1m" below the
         interval. Defaults 60s and 10s.
+      * `default_alerts` — False keeps the check out of the uptime alert
+        defaults (UptimeCheckFailing / UptimeCheckDown, CertificateExpiring /
+        CertificateExpiringSoon): it is still probed, recorded, drawn and
+        shown on a status page, and never alerts. For a canary or a
+        third-party dependency watched but not owned. To alert at another
+        severity or reach another receiver instead, route on the alerts'
+        `check` label (AlertRoute) or tune the default (AlertDefault).
 
     Regions are not declared: v1 probes from the platform's own cluster.
     """
@@ -9148,6 +9155,7 @@ schema UptimeCheck:
     timeout: str = "10s"
     expect_status: [str] = []
     expect_body: str = ""
+    default_alerts: bool = True
 
     check:
         regex.match(name, _UPTIME_NAME_RE), \
@@ -9196,6 +9204,8 @@ schema Uptime:
 
     `checks` are yours; one named like a derived check replaces it. `skip`
     names derived checks to leave out; a name that matches none is refused.
+    To keep a derived check but stop it alerting, declare it under its own
+    name with `default_alerts = False`.
     """
     checks: [UptimeCheck] = []
     defaults: bool = True

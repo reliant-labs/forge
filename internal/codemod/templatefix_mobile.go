@@ -44,7 +44,7 @@ import (
 // mobileFoundationVersion is the release the mobile foundation ships in: the
 // NEXT_VERSION of the branch that carries these fixes. A fix keyed to a release
 // already cut never runs for a project past it (cli.upgradeCodemods).
-const mobileFoundationVersion = "v1.42.0"
+const mobileFoundationVersion = "v1.43.0"
 
 // playbook names the migration skill section a Next note points at.
 const (

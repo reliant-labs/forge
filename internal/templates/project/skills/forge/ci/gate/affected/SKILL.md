@@ -51,7 +51,7 @@ ci:
 - `packages` are Go package patterns: `./dir` (one package), `./dir/...` (the
   subtree), or an import path in either form. They are matched against the
   module's packages that have tests, and run themselves (their importers are not
-  added; name them too if you mean them).
+  added unless the rule sets `importers: true`, below).
 - `frontends` name discovered frontends (the directory under `frontends/`). For
   each selected one the gate adds a `test-<name>` row after `unit-tests` (lane
   and group `test`, heavy, after `deps-<name>`). It runs the frontend's
@@ -86,7 +86,7 @@ ci:
 
 ### Walkers, helper importers, generated code and whole rows
 
-Four optional rule fields cover what a path list cannot say:
+Five optional rule fields cover what a path list cannot say:
 
 ```yaml
 ci:
@@ -97,7 +97,8 @@ ci:
       - paths: ["db/migrations/**"]
         packages_importing: ["./internal/db/testutil"]  # tests whose test files import it
       - paths: ["proto/**"]
-        packages: ["./gen/{dir}"]            # proto/x/v1/a.proto → ./gen/x/v1
+        packages: ["./gen/{dir}/..."]        # proto/x/v1/a.proto → ./gen/x/v1/...
+        importers: true                      # and every package importing them
         full_checks: [test-web, electron]    # these rows run whole
 ```
 
@@ -109,6 +110,13 @@ ci:
   `XTestImports`); packages that only link it transitively do not.
 - `{dir}` in a `packages` pattern is the matched file's directory below the
   matching glob's literal prefix (`proto/**` → `proto/`), substituted per file.
+- `importers: true` (default off) treats the packages `packages` names, with
+  tests or not, as changed: every test package whose test binary links one
+  runs too, exactly as if a `.go` file in it had changed (and `affected_reach`
+  applies to them the same way). Use it when a path stands for Go code the diff
+  may not carry, as a proto edit before `gen/` is regenerated: without it, the
+  rule above selects only `gen/x/v1`'s own tests, not the services built on it.
+  It needs `packages`.
 - `full_checks` names gate rows: a path-gated check runs although no change is
   under its `paths`, and a `test-<frontend>` row is added if needed and runs
   the whole `test` script instead of `test:related`. `full: true` still means
@@ -132,10 +140,34 @@ An owned file (including Go source) or a non-Go file that changes also selects
 the packages that name it or a directory holding it. Reader selections add to
 package ownership and rules; they are not deferred by the transitive cap. The
 gate's selection lines say which (`ci.gate.affected_readers: deploy/kcl/main.k
-changed → ex.com/m/internal/render (names deploy/kcl)`). Explicit
-`affected_ignore` still opts out of reader selection. An unplaced Go file still
+changed → ex.com/m/internal/render (names deploy/kcl)`). By default an
+`affected_ignore` path also opts out of reader selection. An unplaced Go file still
 falls back to the full suite unless a rule claims it; an unclaimed non-Go file
 that no package owns or names also falls back to the full suite.
+
+### Ignored files a test still reads: `ci.gate.affected_ignore_keeps_readers`
+
+A broad ignore (`*.md`, `docs/**`) keeps docs edits from running the whole
+suite, but it also hides the few tests that do read such a file: a test that
+parses a `SKILL.md` or a docs data file is skipped when that file changes. Turn
+on `affected_ignore_keeps_readers` (with `affected_readers`) and an ignored
+path is ignored only by the tests that do not name it:
+
+```yaml
+ci:
+  gate:
+    affected_readers: true
+    affected_ignore: ["*.md", "docs/**"]
+    affected_ignore_keeps_readers: true
+```
+
+A changed ignored file then selects the packages whose sources name it or a
+directory holding it, with a selection line ending `in ci.gate.affected_ignore,
+kept by affected_ignore_keeps_readers`. Everything else an ignore does stays:
+the file never selects the package that owns it (embeds it, holds it in
+`testdata/`) and never forces the full suite, so an ignored file no test names
+selects nothing. Unset (the default), or without `affected_readers`, an ignored
+file selects nothing at all, as before.
 
 What counts as naming a path: a package is scanned only if its sources locate
 the repo root (`runtime.Caller`, `os.Getwd`, a `".."`, `git rev-parse`,

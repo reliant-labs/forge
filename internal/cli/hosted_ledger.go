@@ -1190,9 +1190,8 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	// a declared fix under freeze = "features", and records either reason
 	// on the @forge/error_budget gate. Sent only when set; a control plane
 	// that judges no error budget discards them as unknown fields and has
-	// nothing to relax. Its refusals (slo_budget_exhausted, slo_burning,
-	// slo_thin, slo_status_stale) come back through refusalFromWire as
-	// exitRefused.
+	// nothing to relax. Its refusals (slo_budget_exhausted, slo_burning)
+	// come back through refusalFromWire as exitRefused.
 	if guard.ErrorBudgetOverrideReason != "" {
 		req["errorBudgetOverrideReason"] = guard.ErrorBudgetOverrideReason
 	}

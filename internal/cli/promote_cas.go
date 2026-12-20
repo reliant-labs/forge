@@ -355,10 +355,6 @@ func refusalHint(reason string) string {
 		return "this release has not soaked long enough in an env this one follows (delivery_policy.health_gate.min_soak). Retry after refusal.eligible_at, or override for an incident with --override-health-gate \"<why>\" (recorded)."
 	case reasonHealthGatePending:
 		return "an env this one follows runs this release but its health verdict is not in yet. Wait with `forge obs check <that env> --release <version> --wait`, then retry."
-	case reasonSloBudgetExhausted, reasonSloBurning, reasonSloThin:
-		return "this env's delivery_policy.error_budget refuses while an SLO it selects is spent, burning or too quiet to judge (`forge obs slo check <env>`). Roll back to a release this env ran; declare a fix with --slo-fix \"<why>\" (under freeze = \"features\"); a person may override with --override-error-budget \"<why>\" (recorded); or retry once the budget recovers."
-	case reasonSloStatusStale:
-		return "the control plane holds no fresh error budget for an SLO this env's delivery_policy.error_budget selects (its recorder has not judged it in the last 10 minutes, or never has), so the control fails closed. Retry shortly; `forge obs slo list <env>` shows each SLO's status and when it was computed."
 	default:
 		return ""
 	}

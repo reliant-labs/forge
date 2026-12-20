@@ -780,25 +780,14 @@ const CapabilityEnforcesApprovals = "enforces-approvals"
 // control plane that COMPUTES the error budget of every SLO in Shape.Slos
 // (from the rpc.server.* metrics, over each one's rolling window) and whose
 // promote JUDGES an env's delivery_policy.error_budget inside the promotion
-// transaction: refused [RefusalSloBudgetExhausted], [RefusalSloBurning],
-// [RefusalSloThin] (on_thin = "fail") or [RefusalSloStatusStale] (no fresh
-// budget) under enforce (rollbacks, and with freeze = "features" a declared fix,
+// transaction: refused [RefusalSloBudgetExhausted] or [RefusalSloBurning]
+// under enforce (rollbacks, and with freeze = "features" a declared fix,
 // admitted), recorded as one [SloGateName] gate per selected SLO plus an
 // [ErrorBudgetGateName] verdict either way. Hand-advertised, as
 // [CapabilityEnforcesDeployFreeze] is; until a control plane names it, forge
 // refuses to declare an ENFORCING error budget there, and an SLO is a
 // declaration whose only live effect is its burn-rate alerts.
 const CapabilityEnforcesErrorBudget = "enforces-error-budget"
-
-// CapabilityServesSloStatus is advertised beside the bundle features by a
-// control plane that RECORDS the error budget of every SLO in Shape.Slos (a
-// recorder counting the env's rpc.server.* metrics into a rollup) and serves
-// it through controlplane.v1.SloService (ListSlos, GetSlo): each SLO's SLI,
-// budget remaining, burn rates, state, the counts behind them and when they
-// were computed. `forge obs slo list|show|check` read it in place of the raw
-// metrics while every status they need is fresh ([SloStatusStaleAfter]).
-// Hand-advertised, as [CapabilityEnforcesDeployFreeze] is.
-const CapabilityServesSloStatus = "serves-slo-status"
 
 // CapabilityServesAdminActions is advertised beside the bundle features by a
 // control plane that SERVES an env's Shape.AdminActions: it lists the

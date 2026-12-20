@@ -301,8 +301,9 @@ type StatusPageWriter interface {
 // SloStatusReader reads the SLO status the control plane records for an env
 // (its SloService, advertised as release.CapabilityServesSloStatus): every
 // SLO's budget and burn as of its recorder's last pass, and one SLO's with
-// the releases that served its window (`forge obs slo`). Only the cloud
-// backend implements it: a local env has no control plane to record it.
+// the releases that served its window (`forge obs slo list|show|check`). Only
+// the cloud backend implements it: local backends calculate budgets from
+// raw metrics.
 //
 //forge:contract
 type SloStatusReader interface {

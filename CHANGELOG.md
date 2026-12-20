@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.44.0] - 2026-12-20
+
+### Added
+
+- **obs:** forge obs slo reads the control plane's SLO status when it serves one ([#3840](https://github.com/reliant-labs/forge/pull/3840))
+
+### Changed
+
+- feat(obs): forge obs slo reads the control plane's SLO status when it serves one (#3840) ([#3845](https://github.com/reliant-labs/forge/pull/3845))
+
 ## [v1.43.0] - 2026-12-20
 
 ### Added
@@ -10879,7 +10889,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.43.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.44.0...HEAD
+[v1.44.0]: https://github.com/reliant-labs/forge/compare/v1.43.0...v1.44.0
 [v1.43.0]: https://github.com/reliant-labs/forge/compare/v1.42.1...v1.43.0
 [v1.42.1]: https://github.com/reliant-labs/forge/compare/v1.42.0...v1.42.1
 [v1.42.0]: https://github.com/reliant-labs/forge/compare/v1.41.1...v1.42.0

@@ -671,7 +671,9 @@ scanner follows the same rule, "refusing to report a pass it did not verify."
 clauses rather than padding them with `at unknown` or `Fix: see docs`.
 
 Beyond the message: a failed `forge generate` rolls back and says so
-explicitly when nothing needed reverting; failing sources are preserved under
+explicitly when nothing needed reverting (a compile failure entirely in
+hand-written code keeps the run's output instead: rolling back would remove
+the types that code was written against); failing sources are preserved under
 `.forge/failed-generate/` for inspection; and compiler output is repeated at
 the end "so it is the last thing on screen."
 

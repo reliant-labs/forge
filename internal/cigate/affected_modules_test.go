@@ -268,3 +268,52 @@ func TestComputeAffected_NestedAssetOwnershipUnknown(t *testing.T) {
 		t.Fatalf("Full = %v (%s), want the root full because embed ownership is unknown", a.Full, a.Reason)
 	}
 }
+
+// otherReadsModules is root package other's test: it locates the repo root
+// and reads the root's and the nested module's go.mod.
+const otherReadsModules = `package other
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func repoRootDir() string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..")
+}
+
+func TestModules(t *testing.T) {
+	_, _ = os.ReadFile(filepath.Join(repoRootDir(), "go.mod"))
+	_, _ = os.ReadFile(filepath.Join(repoRootDir(), "sdk", "go", "go.mod"))
+}
+`
+
+// A test naming a module file: the root's go.mod still runs the whole
+// suite (a dependency change reaches every build, not only the test that
+// finds the root by it), and a nested module's go.mod selects the root
+// test that names it as well as the module's own suite.
+func TestComputeAffected_ReadersOfModuleFiles(t *testing.T) {
+	root, list := modulesFixture(t)
+	write(t, root, "other/other_test.go", otherReadsModules)
+	tracked := []string{"go.mod", "sdk/go/go.mod", "other/other_test.go"}
+	run := func(changed ...string) Affected {
+		g := readerGit{fakeGit: fakeGit{branch: "f", changed: changed}, tracked: tracked}
+		return ComputeAffected(context.Background(), AffectedInput{Root: root, Modules: AffectedModulesAuto, Readers: true, Git: g.run, GoList: list})
+	}
+	if a := run("go.mod"); !a.Full || !strings.Contains(a.Reason, "go.mod") {
+		t.Errorf("root go.mod: Full = %v (%s), want the full suite", a.Full, a.Reason)
+	}
+	a := run("sdk/go/go.mod")
+	if a.Full {
+		t.Fatalf("nested go.mod: Full (%s), want the root narrowed", a.Reason)
+	}
+	if !equal(a.Packages, []string{"ex.com/m/other"}) {
+		t.Errorf("nested go.mod: Packages = %v, want the root test naming it", a.Packages)
+	}
+	if len(a.Modules) != 1 || !a.Modules[0].Full {
+		t.Errorf("nested go.mod: Modules = %+v, want the module's full suite", a.Modules)
+	}
+}

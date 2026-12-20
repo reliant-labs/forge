@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.42.1] - 2026-12-20
+
+### Fixed
+
+- **generate:** a pnpm frontend's tsconfig pins the web-runtime's peers to its own node_modules, so a forge linked through go.work typechecks ([#3793](https://github.com/reliant-labs/forge/pull/3793))
+- **generate:** a root keeps its probe listener when the helpers it hands g.Probes to only read them, mutually recursive or through an exported Deps ([#3835](https://github.com/reliant-labs/forge/pull/3835))
+- **ci:** affected readers never narrow a root go.mod change, and reach a nested module's files ([#3837](https://github.com/reliant-labs/forge/pull/3837))
+
 ## [v1.42.0] - 2026-12-20
 
 ### Added
@@ -10865,7 +10873,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.42.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.42.1...HEAD
+[v1.42.1]: https://github.com/reliant-labs/forge/compare/v1.42.0...v1.42.1
 [v1.42.0]: https://github.com/reliant-labs/forge/compare/v1.41.1...v1.42.0
 [v1.41.1]: https://github.com/reliant-labs/forge/compare/v1.41.0...v1.41.1
 [v1.41.0]: https://github.com/reliant-labs/forge/compare/v1.40.0...v1.41.0

@@ -64,6 +64,10 @@ type envStatusRecords struct {
 	// "unknown" are different claims. Never affects the verdict.
 	RollbackFloors          []release.Floor `json:"rollback_floors"`
 	RollbackFloorsSupported bool            `json:"rollback_floors_supported"`
+	// DeployControls is the env's deploy freeze and its open promotion
+	// approvals (env_status_controls.go); absent when its ledger holds
+	// neither. Never affects the verdict.
+	DeployControls *envStatusDeployControls `json:"deploy_controls,omitempty"`
 	// TelemetryExports is how each of a hosted env's telemetry exports is
 	// doing, from the control plane's export tier. Only for an env whose
 	// records come from a control plane, and only when there is something
@@ -598,6 +602,7 @@ func writeEnvStatusRecords(w io.Writer, r envStatusRecords) {
 	}
 	fmt.Fprintf(w, ")\n")
 	printStatusFloors(w, r.RollbackFloors, r.RollbackFloorsSupported)
+	writeStatusDeployControls(w, r.DeployControls)
 	writeStatusTelemetryExports(w, r.TelemetryExports)
 	if r.Detail != "" {
 		// Stated as a read failure, never as an empty result — the

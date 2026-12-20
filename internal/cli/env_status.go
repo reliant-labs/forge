@@ -89,6 +89,10 @@ WHAT ONE ENV'S REPORT CARRIES:
     and whether a listener is accepting right now, plus the compose infra,
     the app's /healthz + /readyz, pprof and the telemetry backends;
   * GATES — the evidence recorded for the current promotion;
+  * DEPLOY CONTROLS — whether the env is in a deploy freeze and the next one,
+    and its open promotion approvals with the command that approves each
+    (forge env approvals), as its control plane or this machine's ledger
+    judges them. They never change the exit code;
   * LEDGER FRESHNESS — whether this checkout's copy of the promotion log is
     the newest one;
   * RECORDS — the PROVENANCE of the bound release (tree, commit, branch,

@@ -290,23 +290,30 @@ func freezeStoreOf(ctx context.Context, env string, ledger envLedger, what strin
 // GitHub, GitLab or Buildkite run identity), or a machine token in the
 // environment. Exit 9: nothing happens until a person acts.
 func personOnlyRefusal(what, actor string, getenv func(string) string) error {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	var why string
-	switch {
-	case strings.TrimSpace(actor) != "":
-		why = fmt.Sprintf("--actor %q names an automation", actor)
-	case getenv("CI") != "" || getenv("GITHUB_ACTIONS") != "" || runFromEnvironment(getenv) != (release.Run{}):
-		why = "this runs in a CI job"
-	case getenv(cloud.DefaultTokenEnv) != "":
-		why = "a machine token is set (" + cloud.DefaultTokenEnv + ")"
-	default:
+	why := automationSign(actor, getenv)
+	if why == "" {
 		return nil
 	}
 	return exitCodeError{code: exitNeedsHuman, msg: fmt.Sprintf(
 		"%s is a person's act, recorded with their reason, and %s: a pipeline or agent never overrides a deploy freeze. A person runs it from their own shell, or the freeze is waited out",
 		what, why)}
+}
+
+// automationSign says why this invocation is automation (--actor, a CI job,
+// a machine token in the environment), or "" for a person at their shell.
+func automationSign(actor string, getenv func(string) string) string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	switch {
+	case strings.TrimSpace(actor) != "":
+		return fmt.Sprintf("--actor %q names an automation", actor)
+	case getenv("CI") != "" || getenv("GITHUB_ACTIONS") != "" || runFromEnvironment(getenv) != (release.Run{}):
+		return "this runs in a CI job"
+	case getenv(cloud.DefaultTokenEnv) != "":
+		return "a machine token is set (" + cloud.DefaultTokenEnv + ")"
+	}
+	return ""
 }
 
 // ─── the judgement ──────────────────────────────────────────────────────────

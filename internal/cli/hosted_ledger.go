@@ -561,6 +561,11 @@ type wirePromoteRefusal struct {
 	// Freezes are the freezes in force, sent with deploy_frozen
 	// (DeployPromoteRefusal tag 12).
 	Freezes []wireFreezePeriod `json:"freezes,omitempty"`
+	// Approval is the promotion approval the env's approvals quorum is
+	// collected on, sent with promotion_approval_pending
+	// (DeployPromoteRefusal tag 13): filed for this promotion, or already
+	// open for exactly it.
+	Approval *wirePromotionApproval `json:"approval,omitempty"`
 }
 
 // promoteRefusalType is the protobuf full name under which a refusal rides

@@ -243,6 +243,14 @@ type promoteRefusedError struct {
 	EligibleAt time.Time
 	// Freezes are the freeze periods in force (deploy_frozen).
 	Freezes []release.FreezePeriod
+	// Approval is the promotion approval the env's approvals quorum is
+	// collected on (promotion_approval_pending): the request the people its
+	// rule decide, and once approved the same promote executes
+	// (env_approvals.go). Nil for every other reason.
+	Approval *promotionApproval
+	// approvalWaited is how long `deploy --wait` waited on Approval before
+	// its budget ran out with the request still pending.
+	approvalWaited time.Duration
 	// cause is the wire error, for errors.As/Unwrap — never for display
 	// beyond what Detail already says.
 	cause error
@@ -262,6 +270,9 @@ func (e *promoteRefusedError) Error() string {
 	}
 	if e.cause != nil && len(e.Freezes) > 0 {
 		msg += "\n  frozen by " + describeFreezes(e.Freezes)
+	}
+	if e.Approval != nil {
+		msg += "\n" + describePendingApproval(*e.Approval, e.approvalWaited)
 	}
 	if hint := refusalHint(e.Reason); hint != "" {
 		msg += "\n  " + hint
@@ -351,6 +362,8 @@ func refusalHint(reason string) string {
 		return "the control plane has not verified this release's image signatures under this env's delivery_policy.signing yet (it verifies each release off the promotion path, in about a minute), or could not reach the registry or Sigstore to. Retry the same command shortly; the refusal above says which images, and why."
 	case reasonDeployFrozen:
 		return "this env is in a deploy freeze (delivery_policy.freeze, or `forge env freeze show <env>`). Retry after it clears (refusal.eligible_at); a rollback to a release this env ran is admitted while allow_rollback holds; for an incident, a person re-runs with --override-freeze \"<why>\" (recorded; never a pipeline)."
+	case reasonPromotionApprovalPending:
+		return "this env's delivery_policy.approvals needs people's approval for this promotion, and --yes never answers for them. A person the rule names approves the request (`forge env approve <env> <id>`); then the same command executes it. `forge env deploy --wait` blocks until it is decided."
 	case reasonPromotionSoakPending:
 		return "this release has not soaked long enough in an env this one follows (delivery_policy.health_gate.min_soak). Retry after refusal.eligible_at, or override for an incident with --override-health-gate \"<why>\" (recorded)."
 	case reasonHealthGatePending:
@@ -421,6 +434,10 @@ func (s *hostedStore) refusalFromWire(env string, err error) *promoteRefusedErro
 			out.EligibleAt = w.EligibleAt.UTC()
 		}
 		out.Freezes = freezePeriodsFromWire(w.Freezes)
+		if w.Approval != nil {
+			a := promotionApprovalFromWire(env, *w.Approval)
+			out.Approval = &a
+		}
 		out.adoptCurrentPlan(w.CurrentPlan)
 		if len(w.Floors) > 0 {
 			out.Floors = floorsFromWire(env, w.Floors)
@@ -493,6 +510,11 @@ type promoteRefusalJSON struct {
 	// Freezes are the freezes in force (deploy_frozen): each declared
 	// window's occurrence (window) or ad-hoc freeze (freeze_id).
 	Freezes []release.FreezePeriod `json:"freezes,omitempty"`
+	// Approval is the promotion approval request
+	// (promotion_approval_pending): its id is what `forge env approve
+	// <env> <id>` takes, and its state is the one the deploy last saw
+	// (with --wait, the state the wait ended on).
+	Approval *promotionApproval `json:"approval,omitempty"`
 }
 
 func (e *promoteRefusedError) toJSON() *promoteRefusalJSON {
@@ -506,6 +528,7 @@ func (e *promoteRefusedError) toJSON() *promoteRefusalJSON {
 		Unacknowledged:             e.Unacknowledged,
 		Floors:                     e.Floors,
 		Freezes:                    e.Freezes,
+		Approval:                   e.Approval,
 	}
 	if !e.EligibleAt.IsZero() {
 		at := e.EligibleAt.UTC()

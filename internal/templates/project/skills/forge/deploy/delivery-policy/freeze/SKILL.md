@@ -56,7 +56,10 @@ delivery_policy = forge.DeliveryPolicy {
   `--actor` or a machine token, and a control plane refuses it from a machine
   credential whatever forge sent. `"approval"` also needs the env's approvals
   quorum, so `approvals` must enforce one beyond the requester (only a control
-  plane collects it). `"none"` means the freeze is waited out or lifted.
+  plane collects it): the override's reason becomes part of the promotion
+  approval request its approvers decide (`deploy/delivery-policy/approvals`),
+  and the same deploy with the same `--override-freeze` reason executes it
+  once approved. `"none"` means the freeze is waited out or lifted.
 - **`mode`**: declaring windows is the opt-in, so the default is `enforce`;
   `audit` admits and records what enforce would refuse; `off` judges nothing.
 - The freeze clock is one definition (`release.ShapeFreeze.ActivePeriods`,
@@ -73,6 +76,10 @@ forge env freeze set prod --for 4h --reason "release night"     # --from <time> 
 forge env freeze show prod [--all] [--json]                      # what holds now, until when, what is next
 forge env freeze lift prod frz-… --reason "resolved"            # or --all; a person only
 ```
+
+`forge env status <env>` shows the same in its Records block: `freeze  FROZEN
+until … by …` or `not frozen`, and the next freeze (`--json`:
+`records.deploy_controls.freeze`).
 
 An ad-hoc freeze obeys the env's declared rules (mode, `allow_rollback`,
 `override`; the defaults when it declares no `freeze`). Each is at most 31

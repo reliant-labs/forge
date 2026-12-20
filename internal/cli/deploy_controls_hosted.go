@@ -231,7 +231,7 @@ func (s *hostedStore) deployFreezeState(ctx context.Context, env string, all boo
 		Now      *time.Time         `json:"now,omitempty"`
 	}
 	if err := s.client.Call(ctx, procListDeployFreezes, req, &resp); err != nil {
-		return hostedFreezeState{}, freezeCallError(fmt.Sprintf("read %s's deploy freezes from %s", env, s.endpoint), err)
+		return hostedFreezeState{}, controlPlaneActError(fmt.Sprintf("read %s's deploy freezes from %s", env, s.endpoint), err)
 	}
 	state := hostedFreezeState{
 		Declared: freezePolicyFromWire(resp.Declared),
@@ -283,7 +283,7 @@ func (s *hostedStore) SetDeployFreeze(ctx context.Context, f release.DeployFreez
 		Freeze wireDeployFreeze `json:"freeze"`
 	}
 	if err := s.client.Call(ctx, procSetDeployFreeze, req, &resp); err != nil {
-		return release.DeployFreeze{}, freezeCallError(fmt.Sprintf("set a deploy freeze on %s (%s)", f.Env, s.endpoint), err)
+		return release.DeployFreeze{}, controlPlaneActError(fmt.Sprintf("set a deploy freeze on %s (%s)", f.Env, s.endpoint), err)
 	}
 	return deployFreezeFromWire(f.Env, resp.Freeze), nil
 }
@@ -311,7 +311,7 @@ func (s *hostedStore) LiftDeployFreezes(ctx context.Context, env string, lift fr
 		Lifted []wireDeployFreeze `json:"lifted,omitempty"`
 	}
 	if err := s.client.Call(ctx, procLiftDeployFreeze, req, &resp); err != nil {
-		return nil, freezeCallError(fmt.Sprintf("lift %s's deploy freezes (%s)", env, s.endpoint), err)
+		return nil, controlPlaneActError(fmt.Sprintf("lift %s's deploy freezes (%s)", env, s.endpoint), err)
 	}
 	if lift.All && len(resp.Lifted) == 0 {
 		// The machine ledger's answer to the same request.
@@ -320,13 +320,14 @@ func (s *hostedStore) LiftDeployFreezes(ctx context.Context, env string, lift fr
 	return deployFreezesFromWire(env, resp.Lifted), nil
 }
 
-// freezeCallError is a failed freeze rpc. The control plane's refusals are
-// sentences it wrote for the caller, so they are shown as they are: a machine
-// credential refused a person's act (exit 9, nothing happens until a person
-// acts), and a request it will not take as sent — a span over 31 days, an id
-// that is not a standing freeze (exit 1). Anything else is a failure to
-// reach it.
-func freezeCallError(what string, err error) error {
+// controlPlaneActError is a failed freeze or promotion-approval rpc. The
+// control plane's refusals are sentences it wrote for the caller, so they are
+// shown as they are: a machine credential (or a person the rule does not
+// name) refused a person's act (exit 9, nothing happens until the right
+// person acts), and a request it will not take as sent — a span over 31
+// days, an id that is not a standing freeze, an approval no longer pending
+// (exit 1). Anything else is a failure to reach it.
+func controlPlaneActError(what string, err error) error {
 	var cerr *cloud.Error
 	if errors.As(err, &cerr) {
 		msg := strings.TrimSpace(cerr.Message)

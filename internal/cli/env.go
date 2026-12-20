@@ -45,6 +45,7 @@ func newEnvCmd() *cobra.Command {
 	cmd.AddCommand(newEnvReleasesCmd())
 	cmd.AddCommand(newEnvFloorCmd())
 	cmd.AddCommand(newEnvFreezeCmd())
+	cmd.AddCommand(newEnvApprovalsCmd(), newEnvApproveCmd(), newEnvDenyCmd())
 	cmd.AddCommand(newEnvShapeCmd())
 	cmd.AddCommand(newEnvNewCmd())
 	cmd.AddCommand(newEnvPreviewCmd())
@@ -66,7 +67,7 @@ var envCommandGroups = []struct {
 	verbs     []string
 }{
 	{"lifecycle", "Lifecycle:", []string{"new", "up", "down", "restart", "start", "stop", "status", "verify", "ps", "exec", "list", "delete", "retained", "deploy", "smoke", "devstack", "preview", "gc"}},
-	{"build", "Build and release:", []string{"build", "releases", "floor", "freeze"}},
+	{"build", "Build and release:", []string{"build", "releases", "floor", "freeze", "approvals", "approve", "deny"}},
 	{"config", "Configuration:", []string{"config", "options", "render", "validate", "diff", "shape", "kcl"}},
 	{"secrets", "Secrets:", []string{"secrets", "secret"}},
 }

@@ -436,7 +436,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		vulnRead = newDeployVulnRead(ctx, ledger, env, version, vulnGate, defaultHostedScanTiming)
 	}
 	if !opts.DryRun {
-		writeErr = applyPromotePlan(ctx, ledger.Bindings, &plan, promoteWrite{
+		write := promoteWrite{
 			By:    promoteActor(opts.Actor),
 			Note:  opts.Note,
 			Guard: guard,
@@ -456,7 +456,8 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			// is checked here and recorded on the apply gate instead.
 			PlanDigest:           serverPlanDigest(opts.DeployPlan, ledger),
 			AcknowledgedFindings: opts.Approval.AcknowledgedFindings,
-		})
+		}
+		writeErr = writePromotion(ctx, env, ledger, &plan, write, opts)
 		if writeErr == nil {
 			plan.FloorsRaised = floorsRaisedBy(ctx, ledger, env, plan.Recorded)
 			if opts.Promoted != nil {
@@ -526,6 +527,25 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	}
 	renderPromotePlanText(progressWriter(opts.JSON), plan)
 	return writeErr
+}
+
+// writePromotion is the promote's write. With --wait it also waits through
+// the env's approvals quorum: it blocks on the request a
+// promotion_approval_pending refusal named and, once approved, sends the
+// SAME write again — same scope, guard and override reasons — which executes
+// it (env_approvals.go). Without --wait the refusal stands: exit 4, naming
+// the request and the command that approves it.
+func writePromotion(ctx context.Context, env string, ledger envLedger, plan *promotePlan, write promoteWrite, opts promoteOptions) error {
+	err := applyPromotePlan(ctx, ledger.Bindings, plan, write)
+	if err == nil || opts.Follow == nil || !opts.Follow.Wait {
+		return err
+	}
+	err = awaitPromotionApproval(ctx, progressWriter(opts.JSON), env, ledger, err, opts.Follow.Timeout, approvalPollInterval, func() error {
+		plan.Refusal = nil
+		return applyPromotePlan(ctx, ledger.Bindings, plan, write)
+	})
+	plan.applyRefusal(err)
+	return err
 }
 
 // emit snapshots timings at emission, including work after the plan was computed.

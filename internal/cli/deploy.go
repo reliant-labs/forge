@@ -220,10 +220,18 @@ Exit codes (release deploys):
      Also the env's delivery_policy.error_budget: slo_budget_exhausted,
      slo_burning, slo_thin (on_thin = "fail") — roll back, --slo-fix "<why>"
      or a person's --override-error-budget "<why>" — and slo_status_stale
-     (the control plane has no fresh budget yet: retry shortly)
+     (the control plane has no fresh budget yet: retry shortly).
+     Also promotion_approval_pending (the env's delivery_policy.approvals
+     quorum is not met: the control plane filed a request, printed with the
+     command that approves it, forge env approve <env> <id>; once approved,
+     re-run the SAME command to execute it, or pass --wait to block until it
+     is decided; --json: .refusal.approval). Each of these exit-4 refusals
+     recorded nothing
   5  plan_unconfirmed — the plan was printed and nobody approved it: no
      terminal to prompt on and no --yes. NOTHING was promoted. Add --yes
-  6  superseded — the env was promoted past the promotion being waited on
+  6  superseded — the env was promoted past the promotion being waited on,
+     or (--wait) a promote of another move superseded the promotion approval
+     being waited on
   7  queued — the deploy was ACCEPTED and RECORDED and the control plane is
      holding it on a person (today: billing for the hosted workloads or
      database it runs). Nothing failed and nothing is to be re-run: it goes
@@ -607,7 +615,7 @@ func registerPromoteFlags(cmd *cobra.Command, f *promoteCmdFlags) {
 	flags.BoolVar(&f.untilServing, "until-serving", false, "Complete the hosted health gate at STABILIZING (serving), without waiting for SUCCEEDED. A later regression during the stability window will not fail this command")
 	cmd.MarkFlagsMutuallyExclusive("until-serving", "no-wait")
 	flags.BoolVar(&f.wait, "wait", false,
-		"Block until the deploy is LIVE even when the control plane queues it on a person (billing): wait for them to act, up to --timeout. Without it a queued deploy prints what it waits on and the action URL, and exits 7")
+		"Block until the deploy is LIVE even when it waits on a person: the control plane queuing it (billing), or the env's delivery_policy.approvals quorum (promotion_approval_pending: wait until the request is decided, then promote again to execute it; denied, expired or cancelled exits 4, superseded 6). Up to --timeout (an approval: until it expires when --timeout is unset). Without it a queued deploy prints what it waits on and the action URL and exits 7, and an approval pending prints the request and the approve command and exits 4")
 	cmd.MarkFlagsMutuallyExclusive("wait", "no-wait")
 
 	// Evidence.

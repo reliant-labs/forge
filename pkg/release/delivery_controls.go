@@ -76,6 +76,13 @@ const (
 	// RefusalPromotionSoakPending: the release has not been live long enough
 	// in an env the target follows. Waiting fixes it.
 	RefusalPromotionSoakPending = "promotion_soak_pending"
+	// RefusalPromotionApprovalPending: the target env's approvals quorum
+	// (forge.Approvals) is not met for this promotion. The control plane
+	// files a promotion approval request (or names the one already open for
+	// exactly this move); once the people the rule names approve it, the
+	// same promote executes it. Judged only by a control plane that
+	// advertises [CapabilityEnforcesApprovals].
+	RefusalPromotionApprovalPending = "promotion_approval_pending"
 )
 
 // ShapeFreeze is forge.Freeze: when promotions into this env are refused.

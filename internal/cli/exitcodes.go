@@ -236,6 +236,18 @@ const (
 	// reasonApprovalPending: the approval hook has not decided. exitRefused:
 	// the one of these that waiting (and a retry) fixes.
 	reasonApprovalPending = release.RefusalApprovalPending
+	// reasonPromotionApprovalPending: the env's delivery_policy.approvals
+	// quorum is not met, and the control plane filed (or named) the
+	// promotion approval the people its rule names decide (env_approvals.go).
+	// exitRefused, as the hook's approval_pending: declined, nothing
+	// recorded, nothing lost, and the SAME command executes the promotion
+	// once they approve. Not exitQueued (7): nothing was recorded, and the
+	// control plane does not ship it on its own — the requester's retry (or
+	// `forge env deploy --wait`) does. Not exitNeedsHuman (9), which means
+	// re-running is pointless: a pipeline that waits and retries on 4 is
+	// exactly what executes an approved request, and a retry before then
+	// files nothing new.
+	reasonPromotionApprovalPending = release.RefusalPromotionApprovalPending
 
 	// The image signature check (delivery_policy.signing with a customer
 	// key or keyless Sigstore), judged by forge for an env with no control
@@ -302,7 +314,7 @@ func exitCodeForRefusal(reason string) int {
 		return exitConflict
 	case reasonRolloutInFlight, reasonEnvironmentPinned, reasonPlanUnacknowledged,
 		reasonHealthGateUnproven, reasonHealthGatePending,
-		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
+		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending, reasonPromotionApprovalPending,
 		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
 		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing, reasonSignatureUnverified,
 		reasonDeployFrozen, reasonPromotionSoakPending, reasonSloBudgetExhausted, reasonSloBurning,

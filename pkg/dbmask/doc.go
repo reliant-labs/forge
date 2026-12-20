@@ -22,6 +22,9 @@
 //     the schema and none of the rows: one read-only REPEATABLE READ snapshot
 //     of the source streamed through COPY, masked in this process, into one
 //     transaction on the target.
+//     [Options.MigrationLedger] copies the migrators' ledger
+//     (schema_migrations*) verbatim beside the masked rows, so a migrator
+//     run against the copy applies only the migrations it lacks.
 //
 // # Never mask in place
 //

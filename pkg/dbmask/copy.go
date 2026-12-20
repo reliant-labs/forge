@@ -23,6 +23,20 @@ type Options struct {
 	Salt []byte
 	// OnTable, when set, is called after each table is loaded.
 	OnTable func(TableResult)
+	// MigrationLedger copies the source's migration ledger verbatim with
+	// the masked rows: golang-migrate's schema_migrations and migratekit's
+	// schema_migrations_compat and schema_migrations_applied, in every
+	// schema that has them. They hold migration versions, flags and times,
+	// never a row of the app's data, and no plan includes them. Without the
+	// ledger the copy does not record which migrations its schema already
+	// has, so a migrator run against it (a branch's release, forge db
+	// analyze --target dsn) re-applies every migration over the existing
+	// tables. Each ledger table must exist in the target and hold no rows
+	// (ErrTargetNotEmpty): build the target from the source's schema
+	// without running the migrator, which fills it (pg_dump --schema-only
+	// copies the ledger's tables, not its rows). Off by default; turn it on
+	// for every copy a migrator will later run against.
+	MigrationLedger bool
 }
 
 // TableResult is what a Copy wrote into one table.
@@ -34,9 +48,12 @@ type TableResult struct {
 // Result is what a Copy wrote.
 type Result struct {
 	Tables []TableResult
+	// Ledger is the migration ledger tables copied verbatim
+	// (Options.MigrationLedger). Rows does not count them.
+	Ledger []TableResult
 }
 
-// Rows is the total row count written.
+// Rows is the total row count written into the plan's tables.
 func (r *Result) Rows() int64 {
 	var n int64
 	for _, t := range r.Tables {
@@ -65,7 +82,10 @@ var ErrTargetNotEmpty = errors.New("dbmask: the target table already holds rows"
 // needs the role to own the tables, as the role that created the database
 // and ran its migrations does), and each identity or serial sequence is
 // moved past the largest copied key. Nothing is committed unless every table
-// loads. The loaded tables are ANALYZEd afterwards.
+// loads. The loaded tables are ANALYZEd afterwards. With
+// Options.MigrationLedger the migration ledger is copied verbatim from the
+// same snapshot in the same transaction, so the copy's ledger always
+// describes the schema its rows were loaded into.
 func Copy(ctx context.Context, source, target *pgx.Conn, plan *Plan, opts Options) (*Result, error) {
 	salt := opts.Salt
 	if salt == nil {
@@ -80,6 +100,15 @@ func Copy(ctx context.Context, source, target *pgx.Conn, plan *Plan, opts Option
 	}
 	if err := checkTarget(ctx, target, plan); err != nil {
 		return nil, err
+	}
+	var ledger []ledgerTable
+	if opts.MigrationLedger {
+		if ledger, err = sourceLedger(ctx, source); err != nil {
+			return nil, err
+		}
+		if err := checkLedgerTarget(ctx, target, ledger); err != nil {
+			return nil, err
+		}
 	}
 
 	if _, err := source.Exec(ctx, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"); err != nil {
@@ -125,6 +154,13 @@ func Copy(ctx context.Context, source, target *pgx.Conn, plan *Plan, opts Option
 		if err := advanceSequences(ctx, target, t); err != nil {
 			return nil, err
 		}
+	}
+	for _, t := range ledger {
+		n, err := copyLedgerTable(ctx, source, target, t)
+		if err != nil {
+			return nil, fmt.Errorf("dbmask: copy the migration ledger %s: %w", t.qualified(), err)
+		}
+		res.Ledger = append(res.Ledger, TableResult{Schema: t.Schema, Table: t.Name, Rows: n})
 	}
 	if _, err := target.Exec(ctx, "COMMIT"); err != nil {
 		return nil, fmt.Errorf("dbmask: commit the target load (a deferred constraint may have failed): %w", err)

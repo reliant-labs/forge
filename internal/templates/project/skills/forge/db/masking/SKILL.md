@@ -102,7 +102,10 @@ plan, err := dbmask.NewPlan(schema, dbmask.Policy{     // reads no rows
     },
 })
 err = plan.CheckPredicates(ctx, sourceDB)              // EXPLAIN every where
-res, err := dbmask.Copy(ctx, sourcePgx, targetPgx, plan, dbmask.Options{Salt: key})
+res, err := dbmask.Copy(ctx, sourcePgx, targetPgx, plan, dbmask.Options{
+    Salt:            key,
+    MigrationLedger: true, // copy schema_migrations* verbatim: a migrator runs against this copy later
+})
 ```
 
 - `NewPlan` returns a `*PlanError` listing every problem at once: an unknown
@@ -116,6 +119,20 @@ res, err := dbmask.Copy(ctx, sourcePgx, targetPgx, plan, dbmask.Options{Salt: ke
   tables' user triggers off while they load, identity and serial sequences moved
   past the copied keys, then `ANALYZE`). The target must already hold the schema
   (apply the same migrations) and **no rows** in any table it loads.
+- **The migration ledger** (golang-migrate's `schema_migrations`, migratekit's
+  `schema_migrations_compat` and `schema_migrations_applied`, in every schema
+  that has them) is never part of a plan. Set `Options.MigrationLedger: true` to
+  copy it **verbatim** — it holds migration versions, flags and times, no app
+  data — from the same snapshot, in the same transaction, reported in
+  `res.Ledger` (not counted by `res.Rows()`). Without it the copy has an empty
+  ledger, and the next migrator run against it (a branch's release,
+  `forge db analyze --target dsn`) re-applies every migration over the existing
+  tables. With it, each ledger table must exist in the target and be **empty**
+  (`ErrTargetNotEmpty` otherwise), so build the target's schema without running
+  the migrator, which fills the ledger: `pg_dump --schema-only --no-owner --no-acl`
+  of the source copies the ledger's tables and none of its rows. It defaults to
+  off so existing callers are unchanged; every copy a migrator will later run
+  against — any branch base — should turn it on.
 - `forge project libraries dbmask` prints the whole API.
 
 ## Never mask in place

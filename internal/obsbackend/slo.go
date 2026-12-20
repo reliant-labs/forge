@@ -212,6 +212,9 @@ type SloStatusDetail struct {
 	Now      *time.Time         `json:"now"`
 }
 
+// The cloud backend is the one SloStatusReader.
+var _ SloStatusReader = Cloud{}
+
 // ListSloStatuses reads every SLO the control plane records for the env,
 // only workload's when it is set.
 func (c Cloud) ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error) {

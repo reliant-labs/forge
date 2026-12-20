@@ -298,9 +298,12 @@ type StatusPageWriter interface {
 	DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error)
 }
 
-// SloStatusReader reads the env's recorded SLO budgets and their release
-// breakdown (`forge obs slo list|show|check`). Only the cloud backend
-// implements it: local backends calculate budgets from raw metrics.
+// SloStatusReader reads the SLO status the control plane records for an env
+// (its SloService, advertised as release.CapabilityServesSloStatus): every
+// SLO's budget and burn as of its recorder's last pass, and one SLO's with
+// the releases that served its window (`forge obs slo list|show|check`). Only
+// the cloud backend implements it: local backends calculate budgets from
+// raw metrics.
 //
 //forge:contract
 type SloStatusReader interface {

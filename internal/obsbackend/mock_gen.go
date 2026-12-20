@@ -1936,3 +1936,80 @@ func (m *MockStatusPageWriter) DraftStatusUpdateCalls() []MockStatusPageWriterDr
 
 // Compile-time check.
 var _ StatusPageWriter = (*MockStatusPageWriter)(nil)
+
+// forge:section MockSloStatusReader
+// forge:hash=161f1f576086816cad98f5b821149480a9ac82563b133e54f9b1b7dababc80e3
+
+// MockSloStatusReader is a test mock for the SloStatusReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockSloStatusReader.<Method>Func not set" error.
+type MockSloStatusReader struct {
+	contractkit.Recorder
+	ListSloStatusesFunc func(context.Context, string) (SloStatusList, error)
+	GetSloStatusFunc    func(context.Context, string) (SloStatusDetail, error)
+}
+
+// ListSloStatuses records the call and delegates to ListSloStatusesFunc when set.
+func (m *MockSloStatusReader) ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error) {
+	m.Recorder.Record("ListSloStatuses", ctx, workload)
+	if m.ListSloStatusesFunc != nil {
+		return m.ListSloStatusesFunc(ctx, workload)
+	}
+	return SloStatusList{}, contractkit.MockNotSet("MockSloStatusReader", "ListSloStatuses")
+}
+
+// GetSloStatus records the call and delegates to GetSloStatusFunc when set.
+func (m *MockSloStatusReader) GetSloStatus(ctx context.Context, key string) (SloStatusDetail, error) {
+	m.Recorder.Record("GetSloStatus", ctx, key)
+	if m.GetSloStatusFunc != nil {
+		return m.GetSloStatusFunc(ctx, key)
+	}
+	return SloStatusDetail{}, contractkit.MockNotSet("MockSloStatusReader", "GetSloStatus")
+}
+
+// MockSloStatusReaderListSloStatusesCall is one recorded call of MockSloStatusReader.ListSloStatuses, one
+// field per parameter.
+type MockSloStatusReaderListSloStatusesCall struct {
+	Ctx      context.Context
+	Workload string
+}
+
+// ListSloStatusesCalls returns every recorded ListSloStatuses call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ListSloStatuses").
+func (m *MockSloStatusReader) ListSloStatusesCalls() []MockSloStatusReaderListSloStatusesCall {
+	var out []MockSloStatusReaderListSloStatusesCall
+	for _, c := range m.Recorder.Calls("ListSloStatuses") {
+		var r MockSloStatusReaderListSloStatusesCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Workload, _ = c.Args[1].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockSloStatusReaderGetSloStatusCall is one recorded call of MockSloStatusReader.GetSloStatus, one
+// field per parameter.
+type MockSloStatusReaderGetSloStatusCall struct {
+	Ctx context.Context
+	Key string
+}
+
+// GetSloStatusCalls returns every recorded GetSloStatus call, oldest first, with
+// its arguments typed. It reads the same log as Calls("GetSloStatus").
+func (m *MockSloStatusReader) GetSloStatusCalls() []MockSloStatusReaderGetSloStatusCall {
+	var out []MockSloStatusReaderGetSloStatusCall
+	for _, c := range m.Recorder.Calls("GetSloStatus") {
+		var r MockSloStatusReaderGetSloStatusCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Key, _ = c.Args[1].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ SloStatusReader = (*MockSloStatusReader)(nil)

@@ -311,19 +311,7 @@ func affectedFromGraph(ctx context.Context, in AffectedInput, a Affected) Affect
 			sel.addRule(g, f, i, rule)
 		}
 	}
-	// A nested module's file a root test names (a guard reading sdk/go/go.mod,
-	// say) selects that test too, as the same file would outside the module.
-	for _, f := range changed {
-		if inRoot[f] {
-			continue
-		}
-		if readers := g.readers.readersOf(f); len(readers) > 0 {
-			for p := range readers {
-				sel.rulePkgs[p] = true
-			}
-			sel.readerLines = append(sel.readerLines, readerLine(f, readers))
-		}
-	}
+	sel.addNestedReaders(g, changed, inRoot)
 	for _, f := range nested.rootFiles {
 		pkg, ok := g.owner(f)
 		if !ok {
@@ -796,6 +784,23 @@ func matchGlobs(rel string, globs []string) bool {
 		}
 	}
 	return false
+}
+
+// addNestedReaders selects the root tests that name a changed file a nested
+// module took (inRoot false): a guard reading sdk/go/go.mod, say, runs as it
+// would for the same file outside the module.
+func (sel *selection) addNestedReaders(g *packageGraph, changed []string, inRoot map[string]bool) {
+	for _, f := range changed {
+		if inRoot[f] {
+			continue
+		}
+		if readers := g.readers.readersOf(f); len(readers) > 0 {
+			for p := range readers {
+				sel.rulePkgs[p] = true
+			}
+			sel.readerLines = append(sel.readerLines, readerLine(f, readers))
+		}
+	}
 }
 
 // moduleFile reports whether rel is the root module's go.mod, go.sum or

@@ -88,11 +88,12 @@ const goCacheFloor = gocache.Floor
 // build the process table shows, the live-build bound holds the cutoff back
 // to before its start. A process that starts after the shard is read
 // restamps any entry more than an hour stale on lookup, and every entry is
-// re-statted just before it is unlinked (streamTrimGoCache). What it does not
-// cover is a build ps cannot see (another PID namespace) that started more
-// than 5 minutes earlier and looked up an entry between 65m and 2h old: such
-// a build can fail with "could not load export data", and a rerun succeeds.
-// The trim takes that risk only to stop a disk filling, never at rest.
+// re-statted just before it is unlinked (streamTrimGoCache). A trim that runs
+// in a PID namespace of its own (a sandboxed command) cannot see the builds
+// outside it, so it assumes one goCacheLongLived old (pidNamespaceIsPartial)
+// rather than none. What it does not cover is a build hidden from a trim in
+// the initial namespace (none can be) or a hard-pressure trim, which takes
+// that risk only to stop a disk filling, never at rest.
 const goCacheMinFloor = gocache.MinFloor
 
 // goCacheWorkers bounds how many shards are read and trimmed at once. The

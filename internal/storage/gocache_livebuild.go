@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -94,10 +95,43 @@ func (r Runner) liveBuildBound(ctx context.Context, now time.Time) (bound time.T
 	return now.Add(-oldest - liveBuildMargin), oldest, true
 }
 
+// initPIDNamespace is the Linux kernel's inode number for the initial PID
+// namespace (PROC_PID_INIT_INO), what /proc/self/ns/pid reads in it.
+const initPIDNamespace = "pid:[4026531836]"
+
+// selfPIDNamespace is the readlink of /proc/self/ns/pid; a var so tests can
+// answer.
+var selfPIDNamespace = func() (string, error) { return os.Readlink("/proc/self/ns/pid") }
+
+// errPartialProcessTable is a process table that cannot show every build on
+// the machine: the trim runs in a PID namespace of its own (a sandboxed
+// command, a container), so ps lists only that namespace's processes.
+var errPartialProcessTable = errors.New("this process runs in a PID namespace of its own, so ps cannot see builds outside it")
+
+// pidNamespaceIsPartial reports whether ps here lists only a nested PID
+// namespace's processes. A trim run from a sandboxed command once saw no
+// build while reliant's release-gate lint, 17 minutes into a load in another
+// namespace, still held entries it had resolved; it treated the machine as
+// idle and removed one ("could not import … could not load export data: open
+// …/go-build-trusted/…-d: no such file or directory", v1.68.0-rc.2). A
+// namespace that cannot be read is not judged partial: that is no evidence.
+func pidNamespaceIsPartial() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	ns, err := selfPIDNamespace()
+	return err == nil && ns != initPIDNamespace
+}
+
 // psToolchainAges is how long each running Go toolchain process has lived.
+// It fails where the process table is partial (pidNamespaceIsPartial), so the
+// lease fails closed rather than reading other namespaces' builds as none.
 func psToolchainAges(ctx context.Context) ([]time.Duration, error) {
 	if runtime.GOOS == "windows" {
 		return nil, fmt.Errorf("process listing is not supported on windows")
+	}
+	if pidNamespaceIsPartial() {
+		return nil, errPartialProcessTable
 	}
 	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,etime=,comm=").Output()
 	if err != nil {

@@ -1,6 +1,6 @@
 ---
 name: api-admin
-description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the four warn-first lint rules; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). Nothing can run an action yet: no control plane serves AdminActionsService, mints operator tokens or delivers their keys.
+description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the five warn-first lint rules; `forge.processes.yaml` for a project with no `//forge:root`; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). Nothing can run an action yet: no control plane serves AdminActionsService, mints operator tokens or delivers their keys.
 ---
 
 # Admin actions from your rpcs
@@ -59,6 +59,45 @@ In the handler, `middleware.GetOperator(ctx)` names the operator,
 `adminaction.IsDryRun(ctx)` says whether to change nothing. A project
 scaffolded before `GetOperator` existed gets it from `forge fix
 middleware-get-operator` (`forge project upgrade` runs it).
+
+## Which process serves an action
+
+An env's release records, for each action, the one workload that serves it,
+and only that workload gets the admin listener's port. forge finds it by
+joining the manifest with the project's processes and their services:
+
+- **A project with `//forge:root` processes** (every scaffolded project):
+  `forge generate` derives them into `gen/forge_service_catalog.json` — each
+  root by the command path that runs it (`server`, `server api`), with the
+  services its route sets serve. Nothing to declare.
+- **A project that composes its servers by hand** (no `//forge:root`, so no
+  catalog) declares them in a committed `forge.processes.yaml` beside
+  `forge.yaml` (never in a `forge/` directory: KCL would take it for its
+  `forge` module):
+
+  ```yaml
+  # forge.processes.yaml: the processes of the module's binary (forge.yaml
+  # name) that serve admin actions, by the command path a workload runs them
+  # with (its args), and the proto services each serves, fully qualified.
+  processes:
+    - command: [admin-api]
+      services:
+        - billing_admin.v1.BillingAdminService
+        - user_admin.v1.UserAdminService
+  ```
+
+  It is decoded into the same catalog, so the render and the release shape
+  treat a declared process exactly like a root: a workload serves an action
+  when it is a forge-built `service` on a cluster or hosted runtime, runs the
+  module's binary and has the entry's `command` as its `args`. Unknown keys,
+  an entry with no `command` or no `services`, an unqualified service name
+  and a command listed twice are refused (`forge env deploy`, a release cut).
+
+If a project has both, **the roots win** and the file is ignored: the catalog
+is derived from the code that runs, and a hand list beside it could only
+drift from it. `forgeconv-admin-processes` (below) reports the ignored file,
+so delete it once the project adopts `//forge:root`. Declaring processes is
+the bridge for a project that has not; adopting roots is the long-term shape.
 
 ## Run actions from the CLI: `forge admin`
 
@@ -202,8 +241,9 @@ and one response) and a `bulk_max_rows` outside 0..1000.
 
 ## Lint (warn-first)
 
-`forge lint --conventions` runs four rules, warnings in v1.40.0 that gate from
-v1.41.0:
+`forge lint --conventions` runs five rules. The first four warned in v1.40.0
+and gate from v1.41.0; `forgeconv-admin-processes` warns in v1.49.0 and gates
+from v1.50.0:
 
 | Rule | Finds |
 |---|---|
@@ -211,6 +251,7 @@ v1.41.0:
 | `forgeconv-admin-roles` | an action naming no role, or a role that is not lower_snake |
 | `forgeconv-admin-shape` | `admin` on a streaming rpc; `from_row` without `subject`; `hidden` on a field neither prefilled nor optional; an optional reason on a mutating rpc; `dangerous` with `bulk_max_rows`; `bulk_max_rows` outside 0..1000 |
 | `forgeconv-admin-subject` | a `subject` no migration creates, or a `from_row` naming no column of it (silent when the project has no migrations) |
+| `forgeconv-admin-processes` | a `forge.processes.yaml` that does not decode, sits ignored beside `//forge:root` processes, names a service no proto defines, or serves no process for a service declaring an action; and actions in a project with neither roots nor the file |
 
 ## Choosing actions
 

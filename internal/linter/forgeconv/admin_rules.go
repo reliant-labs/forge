@@ -1,6 +1,6 @@
 // File: internal/linter/forgeconv/admin_rules.go
 //
-// The admin actions lane: four rules over the rpcs that declare
+// The admin actions lane: five rules over the rpcs that declare
 // `(forge.v1.method).admin`, an operation an operator runs against a
 // deployed env (forge skill load api-admin).
 //
@@ -16,6 +16,8 @@
 //     outside 0..1000.
 //   - forgeconv-admin-subject: the subject names no table the migrations
 //     create, or a from_row names no column of it.
+//   - forgeconv-admin-processes: which process serves each action, as a
+//     hand-composed project declares it (admin_processes.go).
 //
 // ── Source of truth ──────────────────────────────────────────────────────
 //
@@ -124,6 +126,9 @@ func checkAdmin(rootDir string, protoFiles []string) map[string][]Finding {
 			Message:     "gen/forge_descriptor/ predates admin action declarations, so they cannot be checked",
 			Remediation: "run `forge generate`",
 		})
+	}
+	for key, fs := range adminProcesses(projectDir, services) {
+		l.out[key] = append(l.out[key], fs...)
 	}
 	return l.out
 }

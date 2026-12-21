@@ -53,7 +53,15 @@ function parseLink(raw) {
   } catch {
     url = null;
   }
-  if (!url || url.protocol !== "https:" || url.search || url.hash || url.username || url.password || /[*#?]/.test(raw)) {
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.search ||
+    url.hash ||
+    url.username ||
+    url.password ||
+    /[*#?]/.test(raw)
+  ) {
     throw new Error(
       `with-forge-links: FORGE_UNIVERSAL_LINK ${JSON.stringify(raw)} must be an exact https URL (no query, fragment, wildcard or user info)`,
     );
@@ -64,7 +72,9 @@ function parseLink(raw) {
     );
   }
   if (url.pathname === "/" || url.pathname === "") {
-    throw new Error(`with-forge-links: FORGE_UNIVERSAL_LINK ${JSON.stringify(raw)} names no path: the app claims one callback path, not its whole host`);
+    throw new Error(
+      `with-forge-links: FORGE_UNIVERSAL_LINK ${JSON.stringify(raw)} names no path: the app claims one callback path, not its whole host`,
+    );
   }
   return { host: url.hostname, path: url.pathname };
 }

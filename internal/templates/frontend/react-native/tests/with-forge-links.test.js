@@ -113,7 +113,12 @@ describe("with-forge-links: resolveSettings", () => {
   });
 
   it("reads the environment, trimming it", () => {
-    expect(resolveSettings({ FORGE_UNIVERSAL_LINK: ` ${LINK} `, FORGE_APP_LINK_MODE: "developer" }, root)).toEqual({
+    expect(
+      resolveSettings(
+        { FORGE_UNIVERSAL_LINK: ` ${LINK} `, FORGE_APP_LINK_MODE: "developer" },
+        root,
+      ),
+    ).toEqual({
       link: { host: HOST, path: PATH },
       developer: true,
     });
@@ -124,16 +129,22 @@ describe("with-forge-links: resolveSettings", () => {
       path.join(root, CONFIG_FILE),
       JSON.stringify({ FORGE_UNIVERSAL_LINK: LINK, FORGE_APP_LINK_MODE: "developer" }),
     );
-    expect(resolveSettings({}, root)).toEqual({ link: { host: HOST, path: PATH }, developer: true });
+    expect(resolveSettings({}, root)).toEqual({
+      link: { host: HOST, path: PATH },
+      developer: true,
+    });
     expect(
-      resolveSettings({ FORGE_UNIVERSAL_LINK: "https://other.example/cb", FORGE_APP_LINK_MODE: "" }, root),
+      resolveSettings(
+        { FORGE_UNIVERSAL_LINK: "https://other.example/cb", FORGE_APP_LINK_MODE: "" },
+        root,
+      ),
     ).toEqual({ link: { host: "other.example", path: "/cb" }, developer: false });
   });
 
   it("refuses a link that is not an exact https URL on a bare hostname", () => {
-    expect(() => resolveSettings({ FORGE_UNIVERSAL_LINK: "https://app.acme.example:8443/cb" }, root)).toThrow(
-      /bare lowercase hostname/,
-    );
+    expect(() =>
+      resolveSettings({ FORGE_UNIVERSAL_LINK: "https://app.acme.example:8443/cb" }, root),
+    ).toThrow(/bare lowercase hostname/);
   });
 
   it("ignores a malformed file rather than failing the prebuild", () => {

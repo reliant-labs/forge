@@ -361,6 +361,11 @@
           "name": "window_minutes",
           "default": 30,
           "doc": "minutes of probes considered; keep it above failures times the check's interval"
+        },
+        {
+          "name": "min_grouped_checks",
+          "default": 2,
+          "doc": "route checks of one backend that, failing together, raise one alert for the backend (labels backend and grouped_by=backend) instead of one each; a check alone keeps its own alert"
         }
       ]
     },
@@ -391,6 +396,11 @@
           "name": "window_minutes",
           "default": 30,
           "doc": "minutes of probes considered"
+        },
+        {
+          "name": "min_grouped_checks",
+          "default": 2,
+          "doc": "route checks on one host (one certificate) that raise one alert for the host (labels host and grouped_by=host) instead of one each"
         }
       ]
     },

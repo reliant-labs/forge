@@ -97,6 +97,25 @@ func TestUptimeCheckStatusOK(t *testing.T) {
 	}
 }
 
+// backend: recorded as given, absent when empty, and bounded.
+func TestShapeUptimeCheckBackend(t *testing.T) {
+	c := uptimeCheck("route-api")
+	c.Backend = "app/api:8080"
+	e, err := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{c}}.Encode()
+	if err != nil || !strings.Contains(string(e), `"backend":"app/api:8080"`) {
+		t.Errorf("backend is not recorded: %v\n%s", err, e)
+	}
+	if e, _ := (Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{uptimeCheck("a")}}).Encode(); strings.Contains(string(e), "backend") {
+		t.Errorf("a check with no backend records one:\n%s", e)
+	}
+	for _, bad := range []string{strings.Repeat("x", MaxUptimeBackend+1), "app/api 8080", "app/a'pi:1"} {
+		c.Backend = bad
+		if err := (Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{c}}).Validate(); err == nil {
+			t.Errorf("backend %q is accepted", bad)
+		}
+	}
+}
+
 func TestShapeCanonicalSortsAndNormalizesUptimeChecks(t *testing.T) {
 	b, a := uptimeCheck("b"), uptimeCheck("a")
 	a.ExpectStatus = []string{"3xx", "2xx"} // the default, spelled out and out of order
@@ -178,5 +197,23 @@ func TestUptimeURLRefusesAWildcardHost(t *testing.T) {
 	derived.Source = UptimeSourceDefault
 	if err := derived.validate(); err != nil {
 		t.Errorf("a derived wildcard check recorded by an earlier forge no longer decodes: %v", err)
+	}
+}
+
+func TestUptimeBackendRepresentatives(t *testing.T) {
+	mk := func(name, backend string, armed bool) ShapeUptimeCheck {
+		c := uptimeCheck(name)
+		c.Backend = backend
+		if !armed {
+			c.DefaultAlerts = new(bool)
+		}
+		return c
+	}
+	got := UptimeBackendRepresentatives([]ShapeUptimeCheck{
+		mk("route-c", "app/api:8080", true), mk("route-a", "app/api:8080", false), mk("route-b", "app/api:8080", true),
+		mk("route-x", "app/web:80", true), mk("status", "", true),
+	})
+	if len(got) != 2 || got["app/api:8080"] != "route-b" || got["app/web:80"] != "route-x" {
+		t.Errorf("representatives = %v, want the first ARMED check by name of each backend", got)
 	}
 }

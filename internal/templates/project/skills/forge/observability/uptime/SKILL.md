@@ -1,6 +1,6 @@
 ---
 name: observability/uptime
-description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, a check that is recorded but never alerts (`default_alerts = False`), the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
+description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, a check that is recorded but never alerts (`default_alerts = False`), how a backend's route checks raise one alert per outage (`backend`, `min_grouped_checks`), the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
 keywords:
   - uptime monitoring
   - is my site down
@@ -72,7 +72,10 @@ A **hosted** env (one with a `control_plane`, and not `lifecycle = "local"` or
 
 Every default is 60s interval, 10s timeout, and "up" is a 2xx or 3xx. They are
 recorded in the release shape (`shape.uptime_checks`, `source: default`); the
-control plane reads them from there.
+control plane reads them from there. A route check (derived, or declared with
+`route`) also records the backend its HTTPRoute sends to,
+`backend: "<namespace>/<service>:<port>"`: routes to one Service share it, and
+the alerts group by it (see [One outage, one alert](#one-outage-one-alert)).
 
 A route no hostname names (only `localhost`) gets no check: `localhost` is not
 a public address. A local env, and an env with no control plane, derives nothing.
@@ -159,6 +162,40 @@ for turning them off per env):
 Both carry the why-fired payload: the last status (or how the probe failed),
 the latency, the certificate's expiry and when the failure began.
 
+### One outage, one alert
+
+A backend behind 30 public routes has 30 derived checks, and they all fail when
+it is down. The uptime alerts group them, in the rule itself, so the inbox,
+email, Autopilot, your Slack or PagerDuty and the alert history all see one
+alert per outage:
+
+| what fails | instance | labels |
+|---|---|---|
+| a url or target check (no backend) | one per check, as always | `check` |
+| one route check, its backend's other checks passing | one, for that check | `check` (the failing one), `backend` |
+| two or more route checks of one backend | one for the backend | `backend`, `grouped_by = "backend"`, `check` = the backend's first armed check by name |
+
+- The grouped instance's why payload lists every failing check (finding
+  `last_status`, `ref` = the check) and how many fail (`failing_checks`); its
+  `dedupe_key` is `uptime_check/backend:<backend>/-`. A lone check keeps
+  `uptime_check/<check>/-`.
+- Checks of one backend start failing a probe or more apart. A check counts
+  toward its backend's group once it fails *any* probe after the earliest
+  current run of failures among them began, so the first check never pages on
+  its own a minute before the rest join it, and one passing probe of a sibling
+  does not split the group while the outage lasts. A sibling that fails only
+  after a lone check has already alerted does move it into the group (a new
+  instance, once).
+- `CertificateExpiring` / `CertificateExpiringSoon` group route checks by the
+  host their URL names (one host, one certificate): labels `host`,
+  `grouped_by = "host"` and the representative `check`.
+- The threshold is the param `min_grouped_checks` (default 2) on
+  `uptime-check-failing` and `certificate-expiring`. Raising it above the
+  number of routes a backend has (say `1000`) gives you one alert per check
+  again; the per-check instances still carry `backend`.
+- An env with no route check renders exactly the per-check rules it always
+  did.
+
 ### A check that never alerts
 
 A canary, a third-party dependency, or a status-page component someone else
@@ -179,6 +216,9 @@ loud it is stay with routing: every uptime alert carries the label `check`, so
 "alert, but never page" is a route (`forge.AlertRoute {match = {check = "docs"},
 receiver = "slack"}` ahead of the route that sends `severity = critical` to the
 pager), and env-wide levels are the default's tuning (`observability/alerts`).
+For a route check, route or silence on `backend` instead: it is on both the
+lone and the grouped instance, while `check` on a grouped one names only the
+backend's representative.
 
 A prober that stops writing is not every check failing: `UptimeCheckFailing`
 ignores a check whose newest probe is more than 15 minutes old. The platform

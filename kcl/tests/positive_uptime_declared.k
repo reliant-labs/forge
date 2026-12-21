@@ -59,3 +59,6 @@ assert_derived_kept = _by.api.source == "default" and _by["route-billing"].sourc
 # default_alerts is recorded only when off: absent arms the uptime alerts.
 assert_default_alerts_off_recorded = _by["api-ready"].default_alerts == False
 assert_default_alerts_on_absent = all c in output.uptime_checks { "default_alerts" not in c or c.name == "api-ready" }
+# A declared route check records its route's backend; url and target checks have none.
+assert_declared_route_backend = _by["billing-health"].backend == "billing:8080"
+assert_declared_url_no_backend = "backend" not in _by.shop and "backend" not in _by["api-ready"]

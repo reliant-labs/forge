@@ -45,6 +45,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureReleaseHealthServices:           {"shape.release_health.services"},
 	BundleFeatureUptimeChecks:                    {"shape.uptime_checks"},
 	BundleFeatureUptimeCheckDefaultAlerts:        {"shape.uptime_checks[].default_alerts"},
+	BundleFeatureUptimeCheckBackend:              {"shape.uptime_checks[].backend"},
 	BundleFeatureReleaseProbes:                   {"shape.release_probes"},
 	BundleFeatureDataAccess:                      {"shape.data_access"},
 	BundleFeatureDatabaseDashboards:              {"shape.databases"},
@@ -228,7 +229,7 @@ func fullBundleDoc() BundleDoc {
 			ControlPlaneSecrets:      []ShapeControlPlaneSecret{{Name: "reliant-otel-auth", Namespace: "app", Cluster: "ctx", ConnectedCluster: "c", Kind: ControlPlaneSecretTelemetryToken, Delivery: ControlPlaneSecretDeliveryStore}},
 			DataAccess:               &ShapeDataAccess{DBQuery: DBQueryDeny, Storage: StorageAudited},
 			ReleaseHealth:            &ShapeReleaseHealth{WindowSeconds: 1800, MinRequests: 100, MaxErrorRateIncrease: 0.02, MaxP95Ratio: 2, NewIssueMinEvents: 5, FailOn: []string{HealthErrorRate}},
-			UptimeChecks:             []ShapeUptimeCheck{{Name: "web", Target: "web", Method: "GET", IntervalSeconds: 60, TimeoutSeconds: 10, DefaultAlerts: new(bool), Source: UptimeSourceDefault}},
+			UptimeChecks:             []ShapeUptimeCheck{{Name: "web", Target: "web", Method: "GET", IntervalSeconds: 60, TimeoutSeconds: 10, DefaultAlerts: new(bool), Backend: "app/web:8080", Source: UptimeSourceDefault}},
 			ReleaseProbes:            []ShapeReleaseProbe{{Target: "web", Kind: ReleaseProbeKindFrontend, Paths: []string{"/"}, Method: "GET", RatePerMin: 4, TimeoutSeconds: 10, Source: ReleaseProbeSourceDefault}},
 			Databases:                []ShapeDatabase{{Name: "orders", Dashboards: &ShapeDatabaseDashboards{Enabled: true, RowCap: 500, TimeoutMs: 3000, MaxConcurrency: 1}}},
 			ExternalDatabases:        []ShapeExternalDatabase{{Name: "ledger", Cluster: "ctx", Namespace: "app", Service: "pgbouncer", Database: "ledger", Username: "ledger_ro", PasswordSecret: "ledger-ro", PasswordKey: "password", SSLMode: ExternalDatabaseSSLRequire}},
@@ -415,6 +416,14 @@ func TestANewReaderGetsTheFullDocument(t *testing.T) {
 	quiet := (&BundleReader{Features: []string{BundleFeatureUptimeChecks, BundleFeatureUptimeCheckDefaultAlerts}}).Limit(full)
 	if len(quiet.Shape.UptimeChecks) != 1 || quiet.Shape.UptimeChecks[0].AlertsArmed() {
 		t.Errorf("a reader of default_alerts lost the opt-out: %+v", quiet.Shape.UptimeChecks)
+	}
+	// The backend is withheld the same way, and independently of default_alerts.
+	if uptime.Shape.UptimeChecks[0].Backend != "" || quiet.Shape.UptimeChecks[0].Backend != "" || full.Shape.UptimeChecks[0].Backend == "" {
+		t.Errorf("backend: sent %q / %q to readers without %s (input kept %q)", uptime.Shape.UptimeChecks[0].Backend, quiet.Shape.UptimeChecks[0].Backend, BundleFeatureUptimeCheckBackend, full.Shape.UptimeChecks[0].Backend)
+	}
+	grouped := (&BundleReader{Features: []string{BundleFeatureUptimeChecks, BundleFeatureUptimeCheckBackend}}).Limit(full)
+	if c := grouped.Shape.UptimeChecks[0]; c.Backend != "app/web:8080" || c.DefaultAlerts != nil {
+		t.Errorf("a reader of backend only: %+v", c)
 	}
 	probes := (&BundleReader{Features: []string{BundleFeatureReleaseProbes}}).Limit(full)
 	if len(probes.Shape.ReleaseProbes) != 1 || probes.Shape.UptimeChecks != nil || probes.Shape.ReleaseHealth != nil {

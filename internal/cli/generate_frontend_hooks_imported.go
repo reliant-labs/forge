@@ -144,7 +144,7 @@ func writeImportedHookFiles(tmpl *template.Template, fe config.FrontendConfig, i
 		}
 		fileName := naming.ServiceHookFile(svc.GenName())
 		outRel := filepath.Join(subRel, fileName)
-		reportHookKindFlips(projectDir, outRel, data)
+		reportHookFlips(projectDir, outRel, data)
 		if _, err := checksums.WriteGeneratedFile(projectDir, outRel, buf.Bytes(), cs, true); err != nil {
 			return n, fmt.Errorf("write hooks file %s: %w", outRel, err)
 		}

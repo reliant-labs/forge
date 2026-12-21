@@ -815,7 +815,10 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 		fmt.Fprintf(os.Stderr, "⚠️  Warning: could not clean up %s: %v\n", failedGenerateDir, err)
 	}
 	fmt.Println()
-	printGenerateOutcome(os.Stdout, summary, outside, flags, len(steps), totalSteps, runCaveatsOf(ctx))
+	// What the cache records is the whole summary; what the reader is shown
+	// leaves out the files git ignores (withoutGitIgnored).
+	shown, ignored, shownOutside := withoutGitIgnored(ctx.AbsPath, summary, outside)
+	printGenerateOutcome(os.Stdout, shown, ignored, shownOutside, flags, len(steps), totalSteps, runCaveatsOf(ctx))
 	printForeignChanges(os.Stdout, foreign)
 	printLeftAlone(os.Stdout, checksums.LeftAloneThisRun())
 	printExcludedSkips(os.Stdout, checksums.TakeExcludedSkips(), generateVerbose)
@@ -1270,7 +1273,7 @@ var pipelineSteps = generateSteps
 // Whichever it is, a run that leaves the project not compiling, or that went
 // on past a failed step, says so on the same line and never under a green
 // check (caveats). The counts keep their wording, which `project new` reads.
-func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, outside []string, flags pipelineFlags, ranSteps, totalSteps int, caveats runCaveats) {
+func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, ignored []ignoredChange, outside []string, flags pipelineFlags, ranSteps, totalSteps int, caveats runCaveats) {
 	defer caveats.explain(w)
 	mark, but := "✅", ""
 	headline := caveats.headline()
@@ -1297,6 +1300,7 @@ func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, outside []str
 	}
 	if sum.Changed() == 0 {
 		fmt.Fprintf(w, "%s Code generation complete — %d file(s) up to date, 0 changed%s.\n", mark, sum.Touched, but)
+		printIgnoredChanges(w, ignored, flags.Verbose)
 		return
 	}
 	detail := fmt.Sprintf("%d new, %d updated", len(sum.Created), len(sum.Updated))
@@ -1306,6 +1310,7 @@ func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, outside []str
 	fmt.Fprintf(w, "%s Code generation complete — %d file(s) written, %d changed (%s)%s.\n",
 		mark, sum.Touched, sum.Changed(), detail, but)
 	printChangedFiles(w, sum, flags.Verbose)
+	printIgnoredChanges(w, ignored, flags.Verbose)
 	if len(outside) > 0 {
 		// Counted above, and named here: files forge owns that no forge
 		// writer recorded, so a step most likely wrote them directly.

@@ -22,7 +22,7 @@ import (
 
 func renderOutcome(sum checksums.WriteSummary, caveats runCaveats) string {
 	var b bytes.Buffer
-	printGenerateOutcome(&b, sum, nil, pipelineFlags{}, 10, 10, caveats)
+	printGenerateOutcome(&b, sum, nil, nil, pipelineFlags{}, 10, 10, caveats)
 	return b.String()
 }
 

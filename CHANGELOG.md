@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.46.3] - 2026-12-21
+
+No notable changes.
+
 ## [v1.46.2] - 2026-12-20
 
 ### Fixed
@@ -10917,7 +10921,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.2...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.3...HEAD
+[v1.46.3]: https://github.com/reliant-labs/forge/compare/v1.46.2...v1.46.3
 [v1.46.2]: https://github.com/reliant-labs/forge/compare/v1.46.1...v1.46.2
 [v1.46.1]: https://github.com/reliant-labs/forge/compare/v1.46.0...v1.46.1
 [v1.46.0]: https://github.com/reliant-labs/forge/compare/v1.45.0...v1.46.0

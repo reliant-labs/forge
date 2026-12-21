@@ -69,6 +69,8 @@ Cheapest tier first (full rules: `docs/ci.md`, "Testing tiers"):
 2. **Before committing:** `task test -- ./internal/<pkg>/...` (full mode, `-race`). For `internal/cli` name your
    tests: `task test -- ./internal/cli/ -run '^(TestA|TestB)$'`.
 3. **Once, at the end:** `task test` plus `task test:e2e`, in the background (both exceed ~2 minutes).
+4. **Before a PR:** `task lint:forge`: `forge lint` over forge with the pinned golangci-lint (main gate's `forge_lint`
+   lane; `task lint` is golangci-lint alone). One lane while iterating: `task lint:forge -- --contract`.
 
 - A test over 2s skips under `testing.Short()` (`t.Skip("<why>; runs in task test")`): gate, never weaken the assertion.
 - A `-short` test must be cache-sound: if a child process reads repo files, skip under `-short` or stat the inputs.

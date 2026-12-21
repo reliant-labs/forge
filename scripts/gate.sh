@@ -110,7 +110,8 @@
 #   GATE_TOOLS_BIN=dir    where the tools are provisioned (THE TOOLS)
 #   GATE_FORGE_LINT=0     the lint stage skips its `forge lint` lane (forge's
 #                         own lint over itself, which it asks every project to
-#                         gate on; on by default)
+#                         gate on; on by default). That lane alone is
+#                         scripts/forge-lint.sh (`task lint:forge`)
 #
 # THE RECORD. Every lane is recorded as a lane of a `forge test` run, which
 # control-plane's main gate uploads (`forge test report <run>... --upload`).
@@ -577,11 +578,11 @@ case $mode in
       ((${#p[@]})) || { echo "no file carries the e2e build tag: this check would inspect nothing"; return 1; }
       go vet -tags e2e,ml_serving_e2e "${p[@]}"
     }
-    # Built as `task build` builds it (DevForgeRoot names this checkout).
-    forge_lint() {
-      go build -trimpath -buildvcs=true -ldflags "-X github.com/reliant-labs/forge/internal/buildinfo.DevForgeRoot=$PWD" -o "$logs/forge" ./cmd/forge &&
-        "$logs/forge" lint --quiet --no-fix
-    }
+    # scripts/forge-lint.sh (`task lint:forge`, what a contributor runs
+    # before a PR): forge built as `task build` builds it (DevForgeRoot names
+    # this checkout), then `forge lint --quiet --no-fix`. provision put the
+    # pinned golangci-lint first on PATH already.
+    forge_lint() { FORGE_LINT_PROVISION=0 FORGE_LINT_OUT="$logs/forge" scripts/forge-lint.sh; }
     gofmt_clean() { scripts/ci-gofmt.sh; }
     lanes=(golangci vet vet_e2e gofmt_clean)
     [[ ${GATE_FORGE_LINT:-1} == 0 ]] || lanes+=(forge_lint)

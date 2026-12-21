@@ -297,3 +297,31 @@ type StatusPageWriter interface {
 	CreateStatusIncident(ctx context.Context, req CreateStatusIncidentRequest) (StatusDraftResult, error)
 	DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error)
 }
+
+// SloStatusReader reads the SLO status the control plane records for an env
+// (its SloService, advertised as release.CapabilityServesSloStatus): every
+// SLO's budget and burn as of its recorder's last pass, and one SLO's with
+// the releases that served its window (`forge obs slo list|show|check`). Only
+// the cloud backend implements it: local backends calculate budgets from
+// raw metrics.
+//
+//forge:contract
+type SloStatusReader interface {
+	ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error)
+	GetSloStatus(ctx context.Context, key string) (SloStatusDetail, error)
+}
+
+// StatusMaintenanceWriter lists an env's status page maintenance windows and
+// drafts them: a new window with its first update, a change to an
+// unpublished window, its cancellation, and a new update of one (`forge obs
+// statuspage maintenance`). Only the cloud backend implements it; nothing it
+// drafts is public, and a published window is a person's to change.
+//
+//forge:contract
+type StatusMaintenanceWriter interface {
+	ListStatusMaintenance(ctx context.Context, req ListStatusMaintenanceRequest) (ListStatusMaintenanceResult, error)
+	ScheduleMaintenance(ctx context.Context, req ScheduleMaintenanceRequest) (StatusMaintenanceResult, error)
+	UpdateMaintenance(ctx context.Context, req UpdateMaintenanceRequest) (StatusMaintenanceResult, error)
+	CancelMaintenance(ctx context.Context, req CancelMaintenanceRequest) (StatusMaintenanceResult, error)
+	DraftMaintenanceUpdate(ctx context.Context, req DraftMaintenanceUpdateRequest) (StatusMaintenanceResult, error)
+}

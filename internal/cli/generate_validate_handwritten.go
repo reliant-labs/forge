@@ -57,9 +57,10 @@ type handWrittenCompile struct {
 // keepsOutput decides whether the compile failure in pkgs, with extra the
 // diagnostics of the packages it kept from compiling
 // (blockedBuildDiagnostics), is entirely in hand-written code. ok=false
-// when any of it is, or may be, in code forge generates.
-func (s *generateWriteScope) keepsOutput(projectDir string, pkgs []*listedPackage, extra string) (_ *handWrittenCompile, ok bool) {
-	if s == nil {
+// when any of it is, or may be, in code forge generates, including when the
+// supplemental source check was incomplete.
+func (s *generateWriteScope) keepsOutput(projectDir string, pkgs []*listedPackage, extra string, complete bool) (_ *handWrittenCompile, ok bool) {
+	if s == nil || !complete {
 		return nil, false
 	}
 	root, err := filepath.Abs(projectDir)

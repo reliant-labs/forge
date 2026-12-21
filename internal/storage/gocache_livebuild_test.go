@@ -301,3 +301,34 @@ func TestGoCacheLiveBuildBoundValue(t *testing.T) {
 		t.Fatal("no builds must not constrain the cutoff")
 	}
 }
+
+// A trim in a PID namespace of its own (a sandboxed command) sees only that
+// namespace's processes: it must not read the builds outside it as none, or
+// it removes entries they resolved (v1.68.0-rc.2's release-gate lint).
+func TestPsToolchainAgesRefusesAPartialProcessTable(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("PID namespaces are Linux's")
+	}
+	orig := selfPIDNamespace
+	t.Cleanup(func() { selfPIDNamespace = orig })
+
+	selfPIDNamespace = func() (string, error) { return "pid:[4026542155]", nil }
+	if _, err := psToolchainAges(context.Background()); !errors.Is(err, errPartialProcessTable) {
+		t.Fatalf("psToolchainAges in a nested PID namespace = %v, want errPartialProcessTable", err)
+	}
+	r := Runner{LiveToolchainAges: psToolchainAges, Out: &strings.Builder{}}
+	now := time.Now()
+	bound, oldest, ok := r.liveBuildBound(context.Background(), now)
+	if !ok || oldest != goCacheLongLived || !bound.Equal(now.Add(-goCacheLongLived-liveBuildMargin)) {
+		t.Fatalf("bound = %v, oldest = %v, ok = %v: a partial process table must fail closed", now.Sub(bound), oldest, ok)
+	}
+
+	selfPIDNamespace = func() (string, error) { return initPIDNamespace, nil }
+	if pidNamespaceIsPartial() {
+		t.Fatal("the initial PID namespace sees every process")
+	}
+	selfPIDNamespace = func() (string, error) { return "", errors.New("no /proc") }
+	if pidNamespaceIsPartial() {
+		t.Fatal("an unreadable namespace is no evidence of a partial table")
+	}
+}

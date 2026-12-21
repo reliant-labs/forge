@@ -1778,12 +1778,12 @@ func checkGoBuildScoped(projectDir string, scope *generateWriteScope) (validateC
 		}
 		fmt.Fprint(os.Stderr, rep.Build)
 		failure := goBuildValidateFailure(projectDir, rep.Build, errors.New("the tree does not compile"))
-		extra := blockedBuildDiagnostics(projectDir, rep.Blocked)
+		extra, complete := blockedBuildDiagnostics(projectDir, rep.Blocked)
 		if extra != "" {
 			fmt.Fprint(os.Stderr, extra)
 			failure.Output += extra // Keep the compiler's root cause and fix hint.
 		}
-		if hw, ok := scope.keepsOutput(projectDir, pkgs, extra); ok {
+		if hw, ok := scope.keepsOutput(projectDir, pkgs, extra, complete); ok {
 			failure.handWritten = hw
 		}
 		return validateCaveats{}, failure

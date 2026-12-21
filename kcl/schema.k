@@ -8383,7 +8383,9 @@ schema ErrorBudget:
         `block_on` severity firing;
       * failed — `slo_budget_exhausted`, or `slo_burning` (exit 4);
       * thin   — fewer than the SLO's min_requests in its window: counts
-        as `on_thin` ("pass" or "fail").
+        as `on_thin` ("pass" or "fail": refused `slo_thin`, exit 4);
+      * error  — no budget recorded in the last ten minutes: an enforcing
+        control fails closed, `slo_status_stale` (exit 4).
     `freeze` is what a failed budget still admits: "features" (the
     default) refuses feature releases only: a rollback (a release this env
     already ran) and a promotion that declares a fix (`--slo-fix "<why>"`)

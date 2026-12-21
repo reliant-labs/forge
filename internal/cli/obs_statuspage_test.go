@@ -173,7 +173,7 @@ func (f *fakeStatusCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var statusNow = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 
 // runStatusPage runs `forge obs statuspage <args>` against f.
-func runStatusPage(t *testing.T, f *fakeStatusCP, args ...string) (string, string, error) {
+func runStatusPage(t *testing.T, f http.Handler, args ...string) (string, string, error) {
 	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)

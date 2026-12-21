@@ -368,6 +368,31 @@ func TestObsStatusPageMaintenanceCancelAfterStartSaysEndIt(t *testing.T) {
 	}
 }
 
+// The window's other lifecycle refusals are the request's fault (exit 1),
+// each worded for what can still be done.
+func TestObsStatusPageMaintenanceWordsLifecycleRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		proc, reason, want string
+		args               []string
+	}{
+		{"UpdateMaintenance", obsbackend.ReasonMaintenanceStarted, "maintenance window sm_7 has started, so its start does not move",
+			[]string{"update", "prod", "sm_7", "--start", "2026-12-17T10:30:00Z"}},
+		{"UpdateMaintenance", obsbackend.ReasonMaintenanceCompleted, "maintenance window sm_7 has ended, so its title, times and components no longer change",
+			[]string{"update", "prod", "sm_7", "--title", "Renamed"}},
+		{"DraftStatusUpdate", obsbackend.ReasonMaintenanceCancelled, "maintenance window sm_7 is cancelled: it takes no change and no new update",
+			[]string{"update", "prod", "sm_7", "--body", "x", "--status", "scheduled"}},
+	} {
+		f := newFakeMaintenanceCP()
+		f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_IN_PROGRESS", 2, false)}
+		f.refuseProc = tc.proc
+		f.refuse.status, f.refuse.code, f.refuse.reason = http.StatusBadRequest, "failed_precondition", tc.reason
+		_, _, err := runStatusPage(t, f, append([]string{"maintenance"}, tc.args...)...)
+		if exitCodeForError(err) != 1 || !strings.Contains(fmt.Sprint(err), tc.want) {
+			t.Errorf("%s: err = %v (exit %d)", tc.reason, err, exitCodeForError(err))
+		}
+	}
+}
+
 func TestObsStatusPageMaintenanceCancelCancels(t *testing.T) {
 	f := newFakeMaintenanceCP()
 	f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_SCHEDULED", 2, false)}

@@ -30,8 +30,16 @@ const (
 	// changing or cancelling a published maintenance window.
 	ReasonConsoleSessionRequired = "console_session_required"
 	// ReasonMaintenanceStarted is the refusal to cancel a maintenance window
-	// that has started: it is ended instead (UpdateMaintenance, ends_at now).
+	// that has started (it is ended instead: UpdateMaintenance, ends_at now),
+	// or to move its start.
 	ReasonMaintenanceStarted = "maintenance_started"
+	// ReasonMaintenanceCancelled is the refusal of any change or new update
+	// of a cancelled maintenance window.
+	ReasonMaintenanceCancelled = "maintenance_cancelled"
+	// ReasonMaintenanceCompleted is the refusal to change an ended
+	// maintenance window's title, times or components; an update about it
+	// may still be drafted.
+	ReasonMaintenanceCompleted = "maintenance_completed"
 
 	// MaxMaintenanceWindow is the longest a maintenance window may be.
 	MaxMaintenanceWindow = 7 * 24 * time.Hour
@@ -215,7 +223,7 @@ func (c Cloud) ScheduleMaintenance(ctx context.Context, req ScheduleMaintenanceR
 
 // UpdateMaintenance implements StatusService.UpdateMaintenance. A stale
 // ExpectedRevision fails with an error IsStatusRevisionConflict reports; a
-// published window, with one IsConsoleSessionRequired reports.
+// published window, with ReasonConsoleSessionRequired (IsStatusRefusal).
 func (c Cloud) UpdateMaintenance(ctx context.Context, req UpdateMaintenanceRequest) (StatusMaintenanceResult, error) {
 	in := struct {
 		MaintenanceID    string     `json:"maintenanceId"`
@@ -247,7 +255,7 @@ func (c Cloud) UpdateMaintenance(ctx context.Context, req UpdateMaintenanceReque
 }
 
 // CancelMaintenance implements StatusService.CancelMaintenance. A window
-// that has started fails with an error IsMaintenanceStarted reports.
+// that has started fails with ReasonMaintenanceStarted (IsStatusRefusal).
 func (c Cloud) CancelMaintenance(ctx context.Context, req CancelMaintenanceRequest) (StatusMaintenanceResult, error) {
 	in := struct {
 		MaintenanceID    string `json:"maintenanceId"`
@@ -281,19 +289,11 @@ func (c Cloud) DraftMaintenanceUpdate(ctx context.Context, req DraftMaintenanceU
 	return StatusMaintenanceResult{Maintenance: out.Maintenance.maintenance(), UpdateID: out.UpdateID}, nil
 }
 
-// IsConsoleSessionRequired reports whether err is the control plane's
-// refusal of a change only a person in a browser session of the console may
-// make (a published window's).
-func IsConsoleSessionRequired(err error) bool {
+// IsStatusRefusal reports whether err is the control plane's refusal with
+// reason (ReasonConsoleSessionRequired, ReasonMaintenanceStarted, ...).
+func IsStatusRefusal(err error, reason string) bool {
 	var ce *cloud.Error
-	return errors.As(err, &ce) && ce.HasReason(ReasonConsoleSessionRequired)
-}
-
-// IsMaintenanceStarted reports whether err is the control plane's refusal to
-// cancel a window that has started.
-func IsMaintenanceStarted(err error) bool {
-	var ce *cloud.Error
-	return errors.As(err, &ce) && ce.HasReason(ReasonMaintenanceStarted)
+	return errors.As(err, &ce) && ce.HasReason(reason)
 }
 
 // ── wire shapes ─────────────────────────────────────────────────────────

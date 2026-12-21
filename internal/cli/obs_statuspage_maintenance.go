@@ -724,16 +724,24 @@ func findStatusMaintenance(ctx context.Context, cb obsbackend.Cloud, id string) 
 }
 
 // maintenanceRefusal words the control plane's refusals of a window's change
-// or cancellation that forge cannot work around: a published window is a
-// person's to change, and a started one is ended, not cancelled.
+// (verb "change") or cancellation ("cancel") that forge cannot work around,
+// as the request's fault (exit 1): a published window is a person's to
+// change, a started one is ended rather than cancelled and its start does
+// not move, an ended one keeps its times, and a cancelled one takes nothing.
 func maintenanceRefusal(err error, env, id, verb string) error {
 	switch {
-	case obsbackend.IsConsoleSessionRequired(err):
+	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonConsoleSessionRequired):
 		return obsbackend.Wrong("maintenance window %s is published, so only a person may %s it: in a browser session of %s, with status:publish (no CLI login or token can)",
 			id, verb, statusPublishWhere).Cause(err)
-	case obsbackend.IsMaintenanceStarted(err):
+	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceStarted) && verb == "cancel":
 		return obsbackend.Wrong("maintenance window %s has started, so it cannot be cancelled: end it now instead", id).
 			Cause(err).With(obsbackend.Cmd("forge", "obs", "statuspage", "maintenance", "update", env, id, "--end", "now"))
+	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceStarted):
+		return obsbackend.Wrong("maintenance window %s has started, so its start does not move; --end or --duration changes when it ends", id).Cause(err)
+	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceCompleted):
+		return obsbackend.Wrong("maintenance window %s has ended, so its title, times and components no longer change; --body alone drafts an update about it", id).Cause(err)
+	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceCancelled):
+		return obsbackend.Wrong("maintenance window %s is cancelled: it takes no change and no new update", id).Cause(err)
 	}
 	return err
 }

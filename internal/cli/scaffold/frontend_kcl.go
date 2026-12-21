@@ -159,11 +159,6 @@ func frontendKCLDeclaration(frontendName, kclType string, binding frontendBindin
 	switch {
 	case binding == frontendOnHost && pinnedPort > 0:
 		fmt.Fprintf(&b, "        port = %d\n", pinnedPort)
-	case binding == frontendOnHost && kclType == "rn":
-		// A declared port wins over Metro's preference for Expo's 8081 (where
-		// a Debug build looks for it), so a native frontend opts into
-		// automatic selection instead of declaring one (see pickNativeMetroPort).
-		b.WriteString("        dev_port_auto = True\n")
 	case binding == frontendOnHost:
 		fmt.Fprintf(&b, "        port = %s\n", frontendPortIdent(frontendName))
 	}
@@ -218,7 +213,7 @@ func spliceFrontendIntoEnvKCL(content, projectName, env, frontendName, kclType s
 	}
 	declaration := frontendKCLDeclaration(frontendName, kclType, binding, pinnedPort, routes)
 	if binding == frontendOnHost {
-		if pinnedPort <= 0 && kclType != "rn" {
+		if pinnedPort <= 0 {
 			declaration = frontendKCLPortDecl(projectName, env, frontendName) + declaration
 		}
 		if !strings.Contains(content, "_on_host_frontend = lambda") {
@@ -242,7 +237,7 @@ var hostedCORSOrigin = regexp.MustCompile(`CORS_ORIGINS\s*=\s*forge\.WorkloadURL
 func frontendKCLStanzaHint(projectName, env, frontendName, kclType string, binding frontendBinding, pinnedPort int, routes []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Declare frontend '%s' in deploy/kcl/%s/main.k by hand (forge could not place it unambiguously):\n\n", frontendName, env)
-	if binding == frontendOnHost && pinnedPort <= 0 && kclType != "rn" {
+	if binding == frontendOnHost && pinnedPort <= 0 {
 		b.WriteString(frontendKCLPortDecl(projectName, env, frontendName))
 	}
 	b.WriteString(frontendKCLDeclaration(frontendName, kclType, binding, pinnedPort, routes))

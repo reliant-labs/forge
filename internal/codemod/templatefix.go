@@ -65,10 +65,6 @@ type templateFix struct {
 	// says src has the old shape in a form rewrite cannot place, and the
 	// edit to make by hand.
 	rewrite func(rel string, src []byte) (out []byte, note, next string)
-	// rewriteIn is rewrite for a fix whose decision reads another file of the
-	// project (the Expo SDK a package.json pins): it is handed the project
-	// directory. Set only one rewrite callback.
-	rewriteIn func(dir, rel string, src []byte) (out []byte, note, next string)
 	// rewriteProject is for fixes that also need package declarations on disk.
 	rewriteProject func(dir, rel string, src []byte) (out []byte, note, next string)
 	// companions are project-relative paths of project templates the new
@@ -143,9 +139,7 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 		}
 		var out []byte
 		var note, next string
-		if f.rewriteIn != nil {
-			out, note, next = f.rewriteIn(root, rel, src)
-		} else if f.rewriteProject != nil {
+		if f.rewriteProject != nil {
 			out, note, next = f.rewriteProject(root, rel, src)
 		} else {
 			out, note, next = f.rewrite(rel, src)

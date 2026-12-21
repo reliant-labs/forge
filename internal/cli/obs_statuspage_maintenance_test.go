@@ -194,18 +194,20 @@ var maintScheduleArgs = []string{"maintenance", "schedule", "prod", "--title", "
 	"--component", "api", "--component", "web", "--start", "2026-12-20T02:00:00Z", "--duration", "2h",
 	"--body", "The API is read-only during the upgrade.", "--silence-alerts"}
 
-func TestObsStatusPageMaintenanceHelpExplainsPublicationUnavailable(t *testing.T) {
+// Every maintenance verb's help says where a window is published: by a
+// person, in the console's Uptime & Status page (reliant#4917).
+func TestObsStatusPageMaintenanceHelpSaysAPersonPublishesInTheConsole(t *testing.T) {
 	cmd := newObsStatusMaintenanceCmd()
 	for _, c := range append(cmd.Commands(), cmd, newObsStatusPageCmd()) {
-		if !strings.Contains(c.Long, maintenancePublicationUnavailable) || strings.Contains(c.Long, "publishes it there") {
-			t.Errorf("%s help does not explain unavailable publication: %s", c.Name(), c.Long)
+		if !strings.Contains(strings.Join(strings.Fields(c.Long), " "), statusPublishWhere) || strings.Contains(c.Long, "unavailable") {
+			t.Errorf("%s help does not say a person publishes in %s:\n%s", c.Name(), statusPublishWhere, c.Long)
 		}
 	}
 }
 
-// schedule drafts the window with its end from --duration, and explains that
-// publication is unavailable.
-func TestObsStatusPageMaintenanceScheduleDraftsAndSaysPublicationUnavailable(t *testing.T) {
+// schedule drafts the window with its end from --duration, and says it is a
+// draft a person publishes in the console.
+func TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish(t *testing.T) {
 	f := newFakeMaintenanceCP()
 	out, _, err := runStatusPage(t, f, maintScheduleArgs...)
 	if err != nil {
@@ -219,7 +221,7 @@ func TestObsStatusPageMaintenanceScheduleDraftsAndSaysPublicationUnavailable(t *
 	for _, want := range []string{
 		`Drafted maintenance window sm_1 on prod: "Database upgrade" (2026-12-20 02:00Z to 2026-12-20 04:00Z; api, web)`,
 		"uptime alerts are silenced for the window once it is published",
-		maintenancePublicationUnavailable,
+		"nothing is public until a person publishes it in " + statusPublishWhere,
 		"next: forge obs statuspage maintenance update prod sm_1",
 	} {
 		if !strings.Contains(out, want) {
@@ -227,20 +229,20 @@ func TestObsStatusPageMaintenanceScheduleDraftsAndSaysPublicationUnavailable(t *
 		}
 	}
 
-	if strings.Contains(out, statusPublishWhere) || strings.Contains(out, "https://") {
-		t.Errorf("output offers an unavailable publication destination:\n%s", out)
-	}
-
-	out, _, err = runStatusPage(t, newFakeMaintenanceCP(), append(slices.Clone(maintScheduleArgs), "--json")...)
+	// --json names the page, and links the project's console as the
+	// incident verbs do.
+	out, _, err = runStatusPage(t, newFakeMaintenanceCP(), append(slices.Clone(maintScheduleArgs), "--json", "--project", "demo")...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := decode(t, out)
+	if url, _ := doc["publish"].(map[string]any)["url"].(string); url == "" || url != obsConsole().Home("prod") || !strings.Contains(url, "demo") {
+		t.Errorf("publish.url = %q, want the project's console page %q", url, obsConsole().Home("prod"))
+	}
 	m := doc["maintenance"].(map[string]any)
 	if doc["schema"] != schemaObsStatusMaintenance || doc["action"] != "schedule" || doc["update_id"] != "su_sm_1" ||
 		m["status"] != "scheduled" || m["public"] != false || m["drafts_pending"] != 1.0 || m["silence_alerts"] != true ||
-		doc["publish"].(map[string]any)["where"] != maintenancePublicationUnavailable ||
-		doc["publish"].(map[string]any)["url"] != nil {
+		doc["publish"].(map[string]any)["where"] != statusPublishWhere {
 		t.Errorf("doc = %v", doc)
 	}
 	if u := m["updates"].([]any)[0].(map[string]any); u["status"] != "scheduled" || u["state"] != "draft" {
@@ -298,7 +300,7 @@ func TestObsStatusPageMaintenanceUpdateEndsAndDraftsAnUpdate(t *testing.T) {
 	if upd["endsAt"] != "2026-12-20T05:00:00Z" || upd["title"] != "Bigger upgrade" || upd["silenceAlerts"] != false {
 		t.Errorf("update request = %v", upd)
 	}
-	if !strings.Contains(out, "Changed title, ends_at, silence_alerts of maintenance window sm_7") || !strings.Contains(out, maintenancePublicationUnavailable) {
+	if !strings.Contains(out, "Changed title, ends_at, silence_alerts of maintenance window sm_7") || !strings.Contains(out, "The window is a DRAFT") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -357,7 +359,7 @@ func TestObsStatusPageMaintenanceRefusesToChangeAPublishedWindow(t *testing.T) {
 		f.refuseProc = tc.proc
 		f.refuse.status, f.refuse.code, f.refuse.reason = http.StatusForbidden, "permission_denied", obsbackend.ReasonConsoleSessionRequired
 		out, _, err := runStatusPage(t, f, append([]string{"maintenance"}, append(tc.args, "--json")...)...)
-		want := "maintenance window sm_7 is published, so CLI credentials cannot " + tc.verb + " it; console maintenance management is not yet available"
+		want := "maintenance window sm_7 is published, so only a person may " + tc.verb + " it: in a browser session of " + statusPublishWhere
 		if exitCodeForError(err) != 1 || !strings.Contains(fmt.Sprint(err), want) {
 			t.Errorf("%s: err = %v (exit %d)", tc.proc, err, exitCodeForError(err))
 		}

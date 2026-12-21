@@ -113,11 +113,11 @@ window with a draft first update, and nothing is public until a person
 publishes that update in the console (Observability › Uptime & Status page),
 which publishes the window.
 
-**Publishing needs the console's maintenance view**, which ships separately
-from the control plane's maintenance API: a console without it lists only
-incidents. Until a person can publish a window there, a scheduled window stays
-a draft that the page never shows, so tell the user that rather than promising
-the window is announced. `list` shows whether a window is public.
+The console's Uptime & Status page lists a window with its updates and
+publishes, edits, ends and cancels it; until a person publishes it there, a
+scheduled window stays a draft the page never shows (`list`'s PUBLIC column).
+`--json` gives the page as `publish.where` and, for a known project,
+`publish.url`.
 
 ```bash
 forge obs statuspage maintenance schedule prod --title "Database upgrade" --component api \

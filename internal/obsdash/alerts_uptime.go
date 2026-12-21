@@ -26,7 +26,9 @@ import (
 // ONE OUTAGE, ONE ALERT. forge derives a check per public route, so a backend
 // behind 30 routes has 30 checks that fail together when it is down. A route
 // check records the backend its route sends to (AlertInput.UptimeBackends),
-// and both defaults collapse on it, in the rule, so every sink (the inbox,
+// and both defaults can opt in via min_grouped_checks (0 disables grouping).
+// Per-check labels are unchanged by default. When enabled, grouping is in
+// the rule, so every sink (the inbox,
 // email, Autopilot, a customer's PagerDuty, the alert history) sees one alert:
 //
 //   - UptimeCheckFailing/Down: once min_grouped_checks checks of a backend are
@@ -121,7 +123,7 @@ func uptimeNext(env string) string {
 // its series: N in a row (warning, UptimeCheckFailing) up to M (critical,
 // UptimeCheckDown, from M in a row). `value` is the length of the run.
 func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
-	if g := uptimeGroupsOf(in, func(b AlertUptimeBackend) string { return b.Backend }); len(g.checks) > 0 {
+	if g := uptimeGroupsOf(in, func(b AlertUptimeBackend) string { return b.Backend }); p[PMinGroupedChecks] > 0 && len(g.checks) > 0 {
 		return uptimeFailingGroupedSQL(env, in, p, g)
 	}
 	band := uptimeFailingBand(p, "failures")
@@ -160,7 +162,7 @@ ORDER BY check`,
 // fewer left (critical, CertificateExpiringSoon, an expired one included), or
 // WarnDays or fewer (warning, CertificateExpiring). `value` is the days left.
 func certificateExpiringSQL(env string, in AlertInput, p map[string]float64) string {
-	if g := uptimeGroupsOf(in, func(b AlertUptimeBackend) string { return b.Host }); len(g.checks) > 0 {
+	if g := uptimeGroupsOf(in, func(b AlertUptimeBackend) string { return b.Host }); p[PMinGroupedChecks] > 0 && len(g.checks) > 0 {
 		if g = g.atLeast(int(p[PMinGroupedChecks])); len(g.checks) > 0 {
 			return certificateExpiringGroupedSQL(env, in, p, g)
 		}

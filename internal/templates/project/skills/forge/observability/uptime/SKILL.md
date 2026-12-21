@@ -164,10 +164,16 @@ the latency, the certificate's expiry and when the failure began.
 
 ### One outage, one alert
 
+By default, every uptime and certificate alert keeps its own `check` label,
+including route checks, preserving existing check-based routing and silences.
+Grouping is explicitly opt-in: set `min_grouped_checks = 2` in the tuning params
+of `uptime-check-failing` for backend grouping and of `certificate-expiring`
+for host grouping. Before enabling it, update check-based routes and silences:
+a grouped alert names only the representative check, even if it is healthy.
+
 A backend behind 30 public routes has 30 derived checks, and they all fail when
-it is down. The uptime alerts group them, in the rule itself, so the inbox,
-email, Autopilot, your Slack or PagerDuty and the alert history all see one
-alert per outage:
+it is down. With grouping enabled, the inbox, email, Autopilot, your Slack or
+PagerDuty and the alert history all see one alert per outage:
 
 | what fails | instance | labels |
 |---|---|---|
@@ -189,10 +195,10 @@ alert per outage:
 - `CertificateExpiring` / `CertificateExpiringSoon` group route checks by the
   host their URL names (one host, one certificate): labels `host`,
   `grouped_by = "host"` and the representative `check`.
-- The threshold is the param `min_grouped_checks` (default 2) on
-  `uptime-check-failing` and `certificate-expiring`. Raising it above the
-  number of routes a backend has (say `1000`) gives you one alert per check
-  again; the per-check instances still carry `backend`.
+- The threshold is the param `min_grouped_checks` (default 0, disabled) on
+  `uptime-check-failing` and `certificate-expiring`. A positive whole number
+  enables grouping at that count; set it back to `0` to restore per-check
+  alerts and their original labels.
 - An env with no route check renders exactly the per-check rules it always
   did.
 
@@ -216,7 +222,7 @@ loud it is stay with routing: every uptime alert carries the label `check`, so
 "alert, but never page" is a route (`forge.AlertRoute {match = {check = "docs"},
 receiver = "slack"}` ahead of the route that sends `severity = critical` to the
 pager), and env-wide levels are the default's tuning (`observability/alerts`).
-For a route check, route or silence on `backend` instead: it is on both the
+If you opt in to backend grouping, route or silence on `backend` instead: it is on both the
 lone and the grouped instance, while `check` on a grouped one names only the
 backend's representative.
 

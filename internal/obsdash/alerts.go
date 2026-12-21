@@ -265,7 +265,7 @@ const (
 	// PMinGroupedChecks is the uptime defaults' grouping threshold: when at
 	// least this many checks of one backend (UptimeCheckFailing) or one
 	// host (CertificateExpiring) are failing, they raise one alert, not one
-	// each. A very large value alerts per check again.
+	// each. Zero (the default) disables grouping, preserving check matchers.
 	PMinGroupedChecks = "min_grouped_checks"
 )
 
@@ -608,7 +608,7 @@ var alertDefs = []alertDef{
 				{pFailures, 3, "consecutive failed probes that raise UptimeCheckFailing (warning)"},
 				{pCriticalFailures, 10, "consecutive failed probes that raise UptimeCheckDown (critical) instead"},
 				{pWindow, 30, "minutes of probes considered; keep it above failures times the check's interval"},
-				{PMinGroupedChecks, 2, "route checks of one backend that, failing together, raise one alert for the backend (labels backend and grouped_by=backend) instead of one each; a check alone keeps its own alert"},
+				{PMinGroupedChecks, 0, "opt-in grouping: 0 keeps one alert per check; a positive whole number groups this many failing route checks of one backend (labels backend and grouped_by=backend); grouped check labels name only the representative, so update check-based routes and silences before enabling"},
 			},
 		},
 		annotations: map[string]string{"summary": "{{ if $labels.grouped_by }}The route checks of {{ $labels.backend }} are failing, the longest for {{ $value }} probes in a row; the alert's findings name each failing check{{ else }}{{ $labels.check }} has failed {{ $value }} probes in a row{{ end }}"},
@@ -627,7 +627,7 @@ var alertDefs = []alertDef{
 				{pWarnDays, 14, "days to expiry at or below which CertificateExpiring (warning) fires"},
 				{pCriticalDays, 3, "days to expiry at or below which CertificateExpiringSoon (critical) fires instead, an expired certificate included"},
 				{pWindow, 30, "minutes of probes considered"},
-				{PMinGroupedChecks, 2, "route checks on one host (one certificate) that raise one alert for the host (labels host and grouped_by=host) instead of one each"},
+				{PMinGroupedChecks, 0, "opt-in grouping: 0 keeps one alert per check; a positive whole number groups this many route checks on one certificate host (labels host and grouped_by=host); grouped check labels name only the representative, so update check-based routes and silences before enabling"},
 			},
 		},
 		annotations: map[string]string{"summary": "{{ if $labels.grouped_by }}The certificate {{ $labels.host }} serves expires in {{ $value }} days{{ else }}The certificate {{ $labels.check }} serves expires in {{ $value }} days{{ end }}"},
@@ -843,7 +843,7 @@ func ValidateAlertTuning(tuning map[string]AlertTuning) error {
 				return fmt.Errorf("alerts.defaults[%q].params has %q, which %s does not take (params: %s)", id, name, d.ID, strings.Join(names, ", "))
 			}
 			v := tuning[id].Params[name]
-			if v <= 0 {
+			if v <= 0 && !(name == PMinGroupedChecks && v == 0) {
 				return fmt.Errorf("alerts.defaults[%q].params[%q] = %v: a threshold or window must be positive", id, name, v)
 			}
 			if name == PMinGroupedChecks && v != math.Trunc(v) {

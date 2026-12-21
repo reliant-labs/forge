@@ -49,8 +49,43 @@ func TestUptimeAlertsWithoutBackendsAreUnchanged(t *testing.T) {
 	}
 }
 
+func groupedUptimeTuning() map[string]AlertTuning {
+	return map[string]AlertTuning{
+		"uptime-check-failing": {Enabled: true, Params: map[string]float64{PMinGroupedChecks: 2}},
+		"certificate-expiring": {Enabled: true, Params: map[string]float64{PMinGroupedChecks: 2}},
+	}
+}
+
+// Backend metadata must not change existing check-based routes or silences.
+// In particular route-b must still match check=route-b, not check=route-a.
+func TestUptimeGroupingIsOptIn(t *testing.T) {
+	in := groupedUptimeInput()
+	plain := in
+	plain.UptimeBackends = nil
+	want := rulesByAlert(t, plain, "prod", nil)
+	for _, tuning := range []map[string]AlertTuning{nil, {
+		"uptime-check-failing": {Enabled: true, Params: map[string]float64{PMinGroupedChecks: 0}},
+		"certificate-expiring": {Enabled: true, Params: map[string]float64{PMinGroupedChecks: 0}},
+	}} {
+		if err := ValidateAlertTuning(tuning); err != nil {
+			t.Fatal(err)
+		}
+		got := rulesByAlert(t, in, "prod", tuning)
+		for _, a := range []string{"UptimeCheckFailing", "UptimeCheckDown", "CertificateExpiring", "CertificateExpiringSoon"} {
+			if got[a].Expr != want[a].Expr || !strings.Contains(got[a].Expr, "SELECT check,") {
+				t.Errorf("%s no longer returns each check's own label by default", a)
+			}
+		}
+	}
+	for _, id := range []string{"uptime-check-failing", "certificate-expiring"} {
+		if err := ValidateAlertTuning(map[string]AlertTuning{id: {Enabled: true, Params: map[string]float64{PMinGroupedChecks: -1}}}); err == nil {
+			t.Errorf("%s accepts a negative grouping threshold", id)
+		}
+	}
+}
+
 func TestGroupedUptimeAlertSQLIsValid(t *testing.T) {
-	r := rulesByAlert(t, groupedUptimeInput(), "prod", nil)
+	r := rulesByAlert(t, groupedUptimeInput(), "prod", groupedUptimeTuning())
 	for _, a := range []string{"UptimeCheckFailing", "UptimeCheckDown", "CertificateExpiring", "CertificateExpiringSoon"} {
 		expr := r[a].Expr
 		if err := alerting.ValidateExpr(expr); err != nil {
@@ -122,7 +157,7 @@ func TestUptimeAlertsGroupByBackendOnClickHouse(t *testing.T) {
 	}
 	const ticks = 14 // minute 0..13: past UptimeCheckDown's 10 failures
 
-	rules, err := ResolveAlertDefaults(groupedUptimeInput(), "prod", nil)
+	rules, err := ResolveAlertDefaults(groupedUptimeInput(), "prod", groupedUptimeTuning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +298,27 @@ func TestUptimeAlertsGroupByBackendOnClickHouse(t *testing.T) {
 	if len(w.Context.Findings) != 2 || firstFinding(w, "last_status").Ref != "route-a" || firstFinding(w, "failing_checks").Value != 1 {
 		t.Errorf("findings = %+v, want failing_checks 1 and route-a's last status only", w.Context.Findings)
 	}
+
+	// Without opt-in, a non-representative check retains its routing and
+	// silence label, even when its backend's representative is healthy.
+	run(`TRUNCATE TABLE otel_metrics_gauge`)
+	rows = nil
+	for ago := 0; ago < 12; ago++ {
+		probe("route-a", ago, 1)
+		probe("route-b", ago, 0)
+	}
+	run("INSERT INTO otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES\n" + strings.Join(rows, ",\n"))
+	run(`INSERT INTO otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES
+		(map('deployment.environment.name','prod'), 'uptime-prober', 'tls.cert.expiry_seconds', map('check','route-a'), now(), 6912000),
+		(map('deployment.environment.name','prod'), 'uptime-prober', 'tls.cert.expiry_seconds', map('check','route-b'), now(), 86400)`)
+	defaults := rulesByAlert(t, groupedUptimeInput(), "prod", nil)
+	for _, a := range []string{"UptimeCheckDown", "CertificateExpiringSoon"} {
+		out := run(defaults[a].Expr)
+		var row map[string]any
+		if err := json.Unmarshal([]byte(out), &row); err != nil || labelIdentity(row) != "check=route-b" {
+			t.Errorf("%s = %s (%v): must match check=route-b routes and silences, never check=route-a", a, out, err)
+		}
+	}
 }
 
 // labelIdentity is a row's label set as the evaluator builds it: every
@@ -291,7 +347,7 @@ func keys(m map[string]bool) []string {
 }
 
 func TestGoldenGroupedUptimeAlertSQL(t *testing.T) {
-	rules, err := ResolveAlertDefaults(groupedUptimeInput(), "prod", nil)
+	rules, err := ResolveAlertDefaults(groupedUptimeInput(), "prod", groupedUptimeTuning())
 	if err != nil {
 		t.Fatal(err)
 	}

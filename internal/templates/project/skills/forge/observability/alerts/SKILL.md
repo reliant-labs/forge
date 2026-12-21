@@ -158,6 +158,12 @@ Quota and deploy alerts go through the same routes, receivers, silences and aler
 
 The hosted gateway tail-samples traces: **every error trace is kept, healthy traces are sampled**, and it writes no sample-rate attribute. So a count of non-error spans reports a fraction of the traffic, and an errors-over-spans ratio over-states the error rate. The defaults therefore read the **rpc server metrics** (`rpc.server.*`, not sampled) for rate, errors and latency. The one span-based default counts only error spans and compares them with themselves, so sampling cancels. In your own rules, count metrics, or error spans; do not divide by a count of healthy spans.
 
+Uptime and certificate alerts remain per check by default. To opt in to backend
+or host grouping, set `min_grouped_checks = 2` on `uptime-check-failing` or
+`certificate-expiring`, respectively (`0` disables grouping). Before enabling,
+update check-based receiver routes and silences: a group's `check` label names
+only its representative, not every member. See `observability/uptime`.
+
 Counters are cumulative, so a rule that sums `Value` over a window is wrong; difference per series (grouped by `ResourceAttributes, Attributes`), treating a drop as a restart. `error-rate`'s SQL is the worked example.
 
 ## What is recorded

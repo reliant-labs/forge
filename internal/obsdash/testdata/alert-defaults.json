@@ -364,8 +364,8 @@
         },
         {
           "name": "min_grouped_checks",
-          "default": 2,
-          "doc": "route checks of one backend that, failing together, raise one alert for the backend (labels backend and grouped_by=backend) instead of one each; a check alone keeps its own alert"
+          "default": 0,
+          "doc": "opt-in grouping: 0 keeps one alert per check; a positive whole number groups this many failing route checks of one backend (labels backend and grouped_by=backend); grouped check labels name only the representative, so update check-based routes and silences before enabling"
         }
       ]
     },
@@ -399,8 +399,8 @@
         },
         {
           "name": "min_grouped_checks",
-          "default": 2,
-          "doc": "route checks on one host (one certificate) that raise one alert for the host (labels host and grouped_by=host) instead of one each"
+          "default": 0,
+          "doc": "opt-in grouping: 0 keeps one alert per check; a positive whole number groups this many route checks on one certificate host (labels host and grouped_by=host); grouped check labels name only the representative, so update check-based routes and silences before enabling"
         }
       ]
     },

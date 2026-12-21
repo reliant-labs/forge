@@ -225,6 +225,44 @@ func TestUptimeAlertsGroupByBackendOnClickHouse(t *testing.T) {
 	if w := lastWhy["CertificateExpiring "+apiCert]; w.DedupeKey != "certificate_expiring/host:api.example.com/-" || w.Observed == nil || *w.Observed != 10 {
 		t.Errorf("grouped certificate why = %+v", w)
 	}
+
+	// A stale member never sets the severity (review B2). route-a probes
+	// every 10 minutes and has failed its last 3 (from 20 minutes ago, so a
+	// warning); route-b failed 13 in a row from 28 minutes ago, but the
+	// prober stopped writing it 16 minutes ago. route-b failed after
+	// route-a's run began, so it is a member and the backend is grouped,
+	// but only route-a, the fresh one, is judged: UptimeCheckFailing at 3,
+	// no UptimeCheckDown, and the findings name route-a alone.
+	run(`TRUNCATE TABLE otel_metrics_gauge`)
+	var rows []string
+	probe := func(check string, agoMin, up int) {
+		status, errType := "200", ""
+		if up == 0 {
+			status, errType = "503", "status"
+		}
+		rows = append(rows, fmt.Sprintf("(map('deployment.environment.name','prod'), 'uptime-prober', 'uptime.check.up', map('check','%s','http.response.status_code','%s','error.type','%s'), now() - INTERVAL %d SECOND, %d)",
+			check, status, errType, agoMin*60+5, up))
+	}
+	probe("route-a", 29, 1)
+	for _, ago := range []int{20, 10, 0} {
+		probe("route-a", ago, 0)
+	}
+	for ago := 28; ago >= 16; ago-- {
+		probe("route-b", ago, 0)
+	}
+	run("INSERT INTO otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES\n" + strings.Join(rows, ",\n"))
+	if out := run(by["UptimeCheckDown"].Expr); out != "" {
+		t.Errorf("a stale member's 13-probe run raised UptimeCheckDown:\n%s", out)
+	}
+	out := run(by["UptimeCheckFailing"].Expr)
+	var row map[string]any
+	if err := json.Unmarshal([]byte(out), &row); err != nil || labelIdentity(row) != apiGroup || row["value"] != float64(3) {
+		t.Fatalf("UptimeCheckFailing = %s (%v), want the api group at 3, the fresh member's run", out, err)
+	}
+	w = whyOf(t, row)
+	if len(w.Context.Findings) != 2 || firstFinding(w, "last_status").Ref != "route-a" || firstFinding(w, "failing_checks").Value != 1 {
+		t.Errorf("findings = %+v, want failing_checks 1 and route-a's last status only", w.Context.Findings)
+	}
 }
 
 // labelIdentity is a row's label set as the evaluator builds it: every

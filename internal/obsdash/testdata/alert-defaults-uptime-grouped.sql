@@ -177,27 +177,26 @@ WHERE NOT grouped AND n > 0 AND failures >= 10
   AND ups[n].2 >= now() - INTERVAL 15 MINUTE
 UNION ALL
 SELECT transform(backend, ['app/api:8080', 'app/billing:8443', 'app/web:80'], ['route-a', 'route-billing-x', 'route-web-a'], '') AS check, backend, 'backend' AS grouped_by,
-       max(failures) AS value,
+       maxIf(failures, failing) AS value,
        toJSONString(CAST(tuple(
            'uptime_check', 'consecutive_failures', concat('uptime_check/backend:', backend, '/-'),
-           toFloat64(max(failures)), 'probes',
+           toFloat64(maxIf(failures, failing)), 'probes',
            'the longest run of failed probes among the failing checks of the backend, read from the up gauge',
            tuple(toFloat64(3), toFloat64(10)),
            '30m',
            formatDateTime(min(b_start), '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
            tuple(arrayConcat(
-               [tuple('failing_checks', backend, toFloat64(countIf(failures > 0)), toFloat64(2),
-                      concat(toString(countIf(failures > 0)), ' checks of ', backend, ' are failing'))],
+               [tuple('failing_checks', backend, toFloat64(countIf(failing)), toFloat64(2),
+                      concat(toString(countIf(failing)), ' checks of ', backend, ' are failing'))],
                arraySlice(arraySort(f -> f.2, groupArrayIf(tuple('last_status', member_check, toFloat64OrZero(ups[n].4), toFloat64(0),
                    concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
-                          ', ', toString(failures), ' failed probes in a row')), failures > 0)), 1, 25))),
+                          ', ', toString(failures), ' failed probes in a row')), failing)), 1, 25))),
            ['forge obs metrics query prod uptime.check.up --group-by check --since 3h', 'forge obs metrics query prod uptime.check.duration --group-by check --since 3h']
        ), 'Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(failures Float64, critical_failures Float64), window String, since String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
 FROM keyed
 WHERE grouped
 GROUP BY backend
-HAVING max(failures) >= 10
-  AND max(ups[n].2) >= now() - INTERVAL 15 MINUTE
+HAVING countIf(failing) > 0 AND maxIf(failures, failing) >= 10
 
 -- UptimeCheckFailing (uptime-check-failing) severity=warning for=0s interval=1m
 -- summary: {{ if $labels.grouped_by }}The route checks of {{ $labels.backend }} are failing, the longest for {{ $value }} probes in a row; the alert's findings name each failing check{{ else }}{{ $labels.check }} has failed {{ $value }} probes in a row{{ end }}
@@ -260,25 +259,24 @@ WHERE NOT grouped AND n > 0 AND failures >= 3 AND failures < 10
   AND ups[n].2 >= now() - INTERVAL 15 MINUTE
 UNION ALL
 SELECT transform(backend, ['app/api:8080', 'app/billing:8443', 'app/web:80'], ['route-a', 'route-billing-x', 'route-web-a'], '') AS check, backend, 'backend' AS grouped_by,
-       max(failures) AS value,
+       maxIf(failures, failing) AS value,
        toJSONString(CAST(tuple(
            'uptime_check', 'consecutive_failures', concat('uptime_check/backend:', backend, '/-'),
-           toFloat64(max(failures)), 'probes',
+           toFloat64(maxIf(failures, failing)), 'probes',
            'the longest run of failed probes among the failing checks of the backend, read from the up gauge',
            tuple(toFloat64(3), toFloat64(10)),
            '30m',
            formatDateTime(min(b_start), '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
            tuple(arrayConcat(
-               [tuple('failing_checks', backend, toFloat64(countIf(failures > 0)), toFloat64(2),
-                      concat(toString(countIf(failures > 0)), ' checks of ', backend, ' are failing'))],
+               [tuple('failing_checks', backend, toFloat64(countIf(failing)), toFloat64(2),
+                      concat(toString(countIf(failing)), ' checks of ', backend, ' are failing'))],
                arraySlice(arraySort(f -> f.2, groupArrayIf(tuple('last_status', member_check, toFloat64OrZero(ups[n].4), toFloat64(0),
                    concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
-                          ', ', toString(failures), ' failed probes in a row')), failures > 0)), 1, 25))),
+                          ', ', toString(failures), ' failed probes in a row')), failing)), 1, 25))),
            ['forge obs metrics query prod uptime.check.up --group-by check --since 3h', 'forge obs metrics query prod uptime.check.duration --group-by check --since 3h']
        ), 'Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(failures Float64, critical_failures Float64), window String, since String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
 FROM keyed
 WHERE grouped
 GROUP BY backend
-HAVING max(failures) >= 3 AND max(failures) < 10
-  AND max(ups[n].2) >= now() - INTERVAL 15 MINUTE
+HAVING countIf(failing) > 0 AND maxIf(failures, failing) >= 3 AND maxIf(failures, failing) < 10
 

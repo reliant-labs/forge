@@ -43,6 +43,10 @@ import (
 //     alone while its siblings are a probe or two behind (it needs `failures`
 //     probes to alert; they need one to join), and one passing probe of a
 //     sibling does not split the group again while the run lasts.
+//   - Membership is history, judgement is now: a member whose newest probe is
+//     older than uptimeStaleMinutes (a prober that stopped writing it) keeps
+//     the group together but never sets its severity, its value or its
+//     findings; only the fresh failing members are judged, as a lone check is.
 //   - CertificateExpiring/Soon: route checks on one host see one certificate,
 //     so when min_grouped_checks of them share a host they are one instance
 //     per host (labels host, grouped_by = "host", check = the representative).
@@ -323,32 +327,31 @@ WHERE NOT grouped AND n > 0 AND %[12]s
   AND ups[n].2 >= now() - INTERVAL %[3]d MINUTE
 UNION ALL
 SELECT %[13]s AS check, backend, 'backend' AS grouped_by,
-       max(failures) AS value,
+       maxIf(failures, failing) AS value,
        toJSONString(CAST(tuple(
            '%[5]s', 'consecutive_failures', concat('%[5]s/backend:', backend, '/-'),
-           toFloat64(max(failures)), 'probes',
+           toFloat64(maxIf(failures, failing)), 'probes',
            'the longest run of failed probes among the failing checks of the backend, read from the up gauge',
            %[6]s,
            '%[7]sm',
            formatDateTime(min(b_start), %[8]s, 'UTC'),
            tuple(arrayConcat(
-               [tuple('failing_checks', backend, toFloat64(countIf(failures > 0)), toFloat64(%[4]s),
-                      concat(toString(countIf(failures > 0)), ' checks of ', backend, ' are failing'))],
+               [tuple('failing_checks', backend, toFloat64(countIf(failing)), toFloat64(%[4]s),
+                      concat(toString(countIf(failing)), ' checks of ', backend, ' are failing'))],
                arraySlice(arraySort(f -> f.2, groupArrayIf(tuple('last_status', member_check, toFloat64OrZero(ups[n].4), toFloat64(0),
                    concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
-                          ', ', toString(failures), ' failed probes in a row')), failures > 0)), 1, %[14]d))),
+                          ', ', toString(failures), ' failed probes in a row')), failing)), 1, %[14]d))),
            %[10]s
        ), '%[11]s')) AS why
 FROM keyed
 WHERE grouped
 GROUP BY backend
-HAVING %[15]s
-  AND max(ups[n].2) >= now() - INTERVAL %[3]d MINUTE`,
+HAVING countIf(failing) > 0 AND %[15]s`,
 		uptimeSeries(env, in, p[pWindow]),
 		g.keyOf("check"), uptimeStaleMinutes, num(p[PMinGroupedChecks]),
 		alerting.DetectorUptimeCheck, thresholds, num(p[pWindow]), ts,
 		uptimeFindings(0), uptimeNext(env), whyType, uptimeFailingBand(p, "failures"),
-		g.repOf("backend"), uptimeGroupFindings, uptimeFailingBand(p, "max(failures)"))
+		g.repOf("backend"), uptimeGroupFindings, uptimeFailingBand(p, "maxIf(failures, failing)"))
 }
 
 // certificateExpiringGroupedSQL is certificateExpiringSQL for an env whose

@@ -298,7 +298,11 @@ describe("app transport over an injected fetch", () => {
     setSessionToken(null);
     await echo.say({ text: "c" });
 
-    expect(calls.map((c) => c.headers.get("authorization"))).toEqual([null, "Bearer fs_" + "c".repeat(43), null]);
+    expect(calls.map((c) => c.headers.get("authorization"))).toEqual([
+      null,
+      "Bearer fs_" + "c".repeat(43),
+      null,
+    ]);
   });
 
   it("emits auth:expired when the server refuses a call as Unauthenticated", async () => {
@@ -310,7 +314,10 @@ describe("app transport over an injected fetch", () => {
         status: 401,
         headers: new Headers({ "content-type": "application/json" }),
         json: async () => ({ code: "unauthenticated", message: "no session" }),
-        arrayBuffer: async () => new TextEncoder().encode(JSON.stringify({ code: "unauthenticated", message: "no session" })).buffer,
+        arrayBuffer: async () =>
+          new TextEncoder().encode(
+            JSON.stringify({ code: "unauthenticated", message: "no session" }),
+          ).buffer,
         body: null,
       })),
     );

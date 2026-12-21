@@ -18,7 +18,10 @@ const PUBLIC_ROUTES = new Set<string>([SIGN_IN_ROUTE, AUTH_ROUTE]);
 
 export type GuardDecision = "stay" | "to-sign-in" | "to-home";
 
-export function guardDecision(segments: readonly string[], opts: { isLoading: boolean; isAuthenticated: boolean }): GuardDecision {
+export function guardDecision(
+  segments: readonly string[],
+  opts: { isLoading: boolean; isAuthenticated: boolean },
+): GuardDecision {
   if (opts.isLoading) return "stay";
   const onPublic = segments.length > 0 && PUBLIC_ROUTES.has(segments[0]);
   if (!opts.isAuthenticated && !onPublic) return "to-sign-in";
@@ -37,7 +40,11 @@ export type CallbackDestination = "wait" | "back" | "/" | "/sign-in";
  * nothing to go back to (a link that opened the app cold) it goes home or to
  * sign-in.
  */
-export function callbackDestination(opts: { isLoading: boolean; isAuthenticated: boolean; canGoBack: boolean }): CallbackDestination {
+export function callbackDestination(opts: {
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  canGoBack: boolean;
+}): CallbackDestination {
   if (opts.canGoBack) return "back";
   if (opts.isLoading) return "wait";
   return opts.isAuthenticated ? "/" : "/sign-in";

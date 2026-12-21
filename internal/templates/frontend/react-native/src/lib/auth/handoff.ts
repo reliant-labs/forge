@@ -80,7 +80,10 @@ async function postJSON(
       body: JSON.stringify(body),
     });
   } catch {
-    throw new HandoffError("unavailable", "Could not reach the server. Check your connection and try again.");
+    throw new HandoffError(
+      "unavailable",
+      "Could not reach the server. Check your connection and try again.",
+    );
   }
   let parsed: Record<string, unknown> = {};
   try {
@@ -155,13 +158,25 @@ export async function signInWithHandoff(deps: HandoffDeps): Promise<HandoffSessi
     redirect_uri: deps.redirectUri,
   });
   const session = redeem.body.session;
-  if (redeem.status !== 200 || redeem.body.kind !== "native" || typeof session !== "string" || !session.startsWith("fs_")) {
+  if (
+    redeem.status !== 200 ||
+    redeem.body.kind !== "native" ||
+    typeof session !== "string" ||
+    !session.startsWith("fs_")
+  ) {
     throw new HandoffError(
-      redeem.body.code === "reauth_required" ? "reauth_required" : redeem.status >= 500 ? "unavailable" : "invalid",
+      redeem.body.code === "reauth_required"
+        ? "reauth_required"
+        : redeem.status >= 500
+          ? "unavailable"
+          : "invalid",
       "Sign-in could not be completed. Try again.",
     );
   }
-  return { session, expiresAt: typeof redeem.body.expires_at === "string" ? redeem.body.expires_at : "" };
+  return {
+    session,
+    expiresAt: typeof redeem.body.expires_at === "string" ? redeem.body.expires_at : "",
+  };
 }
 
 /**
@@ -206,7 +221,9 @@ export async function fetchSessionIdentity(
 ): Promise<SessionIdentity | null | undefined> {
   let res: Response;
   try {
-    res = await fetchImpl(join(apiUrl, "/auth/session"), { headers: { Authorization: `Bearer ${session}` } });
+    res = await fetchImpl(join(apiUrl, "/auth/session"), {
+      headers: { Authorization: `Bearer ${session}` },
+    });
   } catch {
     return undefined;
   }

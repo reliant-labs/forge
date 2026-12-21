@@ -21,7 +21,10 @@ const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 
-export async function loadSession(apiUrl: string, now: Date = new Date()): Promise<StoredSession | null> {
+export async function loadSession(
+  apiUrl: string,
+  now: Date = new Date(),
+): Promise<StoredSession | null> {
   let raw: string | null;
   try {
     raw = await SecureStore.getItemAsync(sessionKey(apiUrl), OPTIONS);
@@ -31,7 +34,8 @@ export async function loadSession(apiUrl: string, now: Date = new Date()): Promi
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as Partial<StoredSession>;
-    if (typeof v.session !== "string" || !v.session.startsWith("fs_")) throw new Error("not a session");
+    if (typeof v.session !== "string" || !v.session.startsWith("fs_"))
+      throw new Error("not a session");
     if (v.expiresAt && new Date(v.expiresAt).getTime() <= now.getTime()) throw new Error("expired");
     return { session: v.session, expiresAt: v.expiresAt ?? "" };
   } catch {

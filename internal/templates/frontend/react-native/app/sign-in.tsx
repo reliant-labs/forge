@@ -44,7 +44,11 @@ export default function SignIn() {
       <Text style={styles.title}>Sign in</Text>
       <Text style={styles.hint}>You will sign in in your browser and come back here.</Text>
       <Pressable accessibilityRole="button" disabled={busy} onPress={onPress} style={styles.button}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Continue</Text>}
+        {busy ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.buttonText}>Continue</Text>
+        )}
       </Pressable>
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -59,7 +63,13 @@ const styles = StyleSheet.create({
   container: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   title: { fontSize: 28, fontWeight: "bold", marginBottom: 8 },
   hint: { fontSize: 14, color: "#666", textAlign: "center", marginBottom: 24 },
-  button: { minWidth: 200, alignItems: "center", paddingVertical: 14, borderRadius: 8, backgroundColor: "#111" },
+  button: {
+    minWidth: 200,
+    alignItems: "center",
+    paddingVertical: 14,
+    borderRadius: 8,
+    backgroundColor: "#111",
+  },
   buttonText: { color: "#fff", fontWeight: "600", fontSize: 16 },
   error: { marginTop: 16, color: "#b3261e", textAlign: "center" },
 });

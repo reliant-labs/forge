@@ -17,7 +17,11 @@ import { useAuth } from "../../../src/lib/auth/use-auth";
 export default function SignInCallback() {
   const { isLoading, isAuthenticated } = useAuth();
   const router = useRouter();
-  const destination = callbackDestination({ isLoading, isAuthenticated, canGoBack: router.canGoBack() });
+  const destination = callbackDestination({
+    isLoading,
+    isAuthenticated,
+    canGoBack: router.canGoBack(),
+  });
   useEffect(() => {
     if (destination === "back") router.back();
     else if (destination !== "wait") router.replace(destination);

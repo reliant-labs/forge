@@ -31,10 +31,13 @@ function iosAtLeast(version: string | number, major: number, minor: number): boo
 
 export function chooseRedirect(i: RedirectInputs): string {
   if (i.explicit) return i.explicit;
-  const universal = i.universalLink && (i.os === "android" || (i.os === "ios" && iosAtLeast(i.osVersion, 17, 4)));
+  const universal =
+    i.universalLink && (i.os === "android" || (i.os === "ios" && iosAtLeast(i.osVersion, 17, 4)));
   if (universal && i.universalLink) return i.universalLink;
   if (!i.scheme) {
-    throw new Error("app.json declares no expo.scheme, so the browser has nowhere to return to after sign-in");
+    throw new Error(
+      "app.json declares no expo.scheme, so the browser has nowhere to return to after sign-in",
+    );
   }
   return `${i.scheme}:${DEFAULT_REDIRECT_PATH}`;
 }

@@ -5,7 +5,12 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 import { guardDecision } from "../src/lib/auth/guard";
 import { chooseRedirect } from "../src/lib/auth/redirect";
-import { getIdentityEpoch, getSessionToken, onSessionTokenChange, setSessionToken } from "../src/lib/auth/session-token";
+import {
+  getIdentityEpoch,
+  getSessionToken,
+  onSessionTokenChange,
+  setSessionToken,
+} from "../src/lib/auth/session-token";
 
 const mockKeychain = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -16,7 +21,8 @@ jest.mock("expo-secure-store", () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- after jest.mock
-const store = require("../src/lib/auth/session-store") as typeof import("../src/lib/auth/session-store");
+const store =
+  require("../src/lib/auth/session-store") as typeof import("../src/lib/auth/session-store");
 
 const SESSION = "fs_" + "b".repeat(43);
 
@@ -27,12 +33,25 @@ describe("chooseRedirect", () => {
     const link = "https://links.demo.dev/auth/handoff/callback";
     expect(chooseRedirect({ ...base, universalLink: link })).toBe(link);
     expect(chooseRedirect({ ...base, universalLink: link, osVersion: "17.4" })).toBe(link);
-    expect(chooseRedirect({ ...base, universalLink: link, osVersion: "17.3" })).toBe("com.demo.mobile:/auth/handoff/callback");
-    expect(chooseRedirect({ ...base, universalLink: link, os: "android", osVersion: 34 })).toBe(link);
-    expect(chooseRedirect({ ...base, universalLink: link, os: "web" })).toBe("com.demo.mobile:/auth/handoff/callback");
+    expect(chooseRedirect({ ...base, universalLink: link, osVersion: "17.3" })).toBe(
+      "com.demo.mobile:/auth/handoff/callback",
+    );
+    expect(chooseRedirect({ ...base, universalLink: link, os: "android", osVersion: 34 })).toBe(
+      link,
+    );
+    expect(chooseRedirect({ ...base, universalLink: link, os: "web" })).toBe(
+      "com.demo.mobile:/auth/handoff/callback",
+    );
   });
   it("lets forge env up's explicit redirect win, and needs a scheme otherwise", () => {
-    expect(chooseRedirect({ ...base, explicit: "http://127.0.0.1:9/cb", universalLink: "https://x.dev/cb", os: "android" })).toBe("http://127.0.0.1:9/cb");
+    expect(
+      chooseRedirect({
+        ...base,
+        explicit: "http://127.0.0.1:9/cb",
+        universalLink: "https://x.dev/cb",
+        os: "android",
+      }),
+    ).toBe("http://127.0.0.1:9/cb");
     expect(() => chooseRedirect({ ...base, scheme: undefined })).toThrow(/expo\.scheme/);
   });
 });
@@ -41,7 +60,9 @@ describe("guardDecision", () => {
   it("waits while loading, then sends each person to the side they belong on", () => {
     expect(guardDecision([], { isLoading: true, isAuthenticated: false })).toBe("stay");
     expect(guardDecision([], { isLoading: false, isAuthenticated: false })).toBe("to-sign-in");
-    expect(guardDecision(["index"], { isLoading: false, isAuthenticated: false })).toBe("to-sign-in");
+    expect(guardDecision(["index"], { isLoading: false, isAuthenticated: false })).toBe(
+      "to-sign-in",
+    );
     expect(guardDecision(["sign-in"], { isLoading: false, isAuthenticated: false })).toBe("stay");
     expect(guardDecision(["sign-in"], { isLoading: false, isAuthenticated: true })).toBe("to-home");
     expect(guardDecision(["index"], { isLoading: false, isAuthenticated: true })).toBe("stay");
@@ -53,7 +74,10 @@ describe("session storage", () => {
 
   it("keeps one session per API origin", async () => {
     await store.saveSession("http://a.test:8080", { session: SESSION, expiresAt: "" });
-    expect(await store.loadSession("http://a.test:8080")).toEqual({ session: SESSION, expiresAt: "" });
+    expect(await store.loadSession("http://a.test:8080")).toEqual({
+      session: SESSION,
+      expiresAt: "",
+    });
     expect(await store.loadSession("http://b.test:8080")).toBeNull();
     expect(store.sessionKey("http://a.test:8080/")).toBe(store.sessionKey("http://a.test:8080"));
     expect(store.sessionKey("http://a.test:8080")).toMatch(/^[A-Za-z0-9._-]+$/);

@@ -17,14 +17,21 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: "Screen" },
 }));
 jest.mock("../src/lib/auth/use-auth", () => ({ useAuth: () => mockAuth }));
-jest.mock("../src/lib/auth/handoff", () => ({ signInWithHandoff: (...args: unknown[]) => mockRedeem(...args) }));
+jest.mock("../src/lib/auth/handoff", () => ({
+  signInWithHandoff: (...args: unknown[]) => mockRedeem(...args),
+}));
 // The route's effect runs at once, in place of a render.
-jest.mock("react", () => ({ ...jest.requireActual<object>("react"), useEffect: (fn: () => void) => fn() }));
+jest.mock("react", () => ({
+  ...jest.requireActual<object>("react"),
+  useEffect: (fn: () => void) => fn(),
+}));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- after jest.mock
 const SignInCallback = require("../app/auth/handoff/callback").default as () => null;
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- after jest.mock
-const NotFound = require("../app/+not-found").default as () => { props: { children: { props: { children: unknown[] } }[] } };
+const NotFound = require("../app/+not-found").default as () => {
+  props: { children: { props: { children: unknown[] } }[] };
+};
 
 describe("callbackDestination", () => {
   const settled = { isLoading: false, isAuthenticated: false, canGoBack: false };
@@ -35,7 +42,9 @@ describe("callbackDestination", () => {
   });
   it("returns to the sign-in screen that is waiting during a live sign-in", () => {
     expect(callbackDestination({ ...settled, canGoBack: true })).toBe("back");
-    expect(callbackDestination({ isLoading: true, isAuthenticated: false, canGoBack: true })).toBe("back");
+    expect(callbackDestination({ isLoading: true, isAuthenticated: false, canGoBack: true })).toBe(
+      "back",
+    );
   });
 });
 
@@ -86,7 +95,9 @@ describe("app/auth/handoff/callback", () => {
 describe("app/+not-found", () => {
   it("offers a way home", () => {
     const screen = NotFound();
-    const link = JSON.stringify(screen, (_key, value: unknown) => (typeof value === "function" ? undefined : value));
+    const link = JSON.stringify(screen, (_key, value: unknown) =>
+      typeof value === "function" ? undefined : value,
+    );
     expect(link).toContain('"href":"/"');
   });
 });

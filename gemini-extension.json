@@ -1,6 +1,6 @@
 {
   "name": "forge",
-  "version": "1.46.5",
+  "version": "1.47.0",
   "description": "Deploy what your coding agent built, and let it prove the release works. Deploys need no account.",
   "mcpServers": {
     "forge": {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.47.0] - 2026-12-21
+
+### Added
+
+- **obs:** forge obs statuspage maintenance schedule, update, cancel and list draft status page maintenance ([#3864](https://github.com/reliant-labs/forge/pull/3864))
+
 ## [v1.46.5] - 2026-12-21
 
 No notable changes.
@@ -10932,7 +10938,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.5...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.47.0...HEAD
+[v1.47.0]: https://github.com/reliant-labs/forge/compare/v1.46.5...v1.47.0
 [v1.46.5]: https://github.com/reliant-labs/forge/compare/v1.46.4...v1.46.5
 [v1.46.4]: https://github.com/reliant-labs/forge/compare/v1.46.3...v1.46.4
 [v1.46.3]: https://github.com/reliant-labs/forge/compare/v1.46.2...v1.46.3

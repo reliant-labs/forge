@@ -243,9 +243,15 @@ func IsStatusRevisionConflict(err error) bool {
 	return errors.As(err, &ce) && ce.HasReason(ReasonStatusRevisionConflict)
 }
 
-// callStatus calls one StatusService procedure and names the refusals a
-// status page has of its own.
+// callStatus calls one StatusService procedure about an incident and names
+// the refusals a status page has of its own.
 func (c Cloud) callStatus(ctx context.Context, procedure string, req, out any) error {
+	return c.callStatusOf(ctx, "incident", procedure, req, out)
+}
+
+// callStatusOf is callStatus for a call about subject ("incident",
+// "maintenance window"), which the refusals name.
+func (c Cloud) callStatusOf(ctx context.Context, subject, procedure string, req, out any) error {
 	err := c.callEnvWide(ctx, procedure, req, out)
 	if err == nil {
 		return nil
@@ -260,12 +266,12 @@ func (c Cloud) callStatus(ctx context.Context, procedure string, req, out any) e
 		(ce.HTTPStatus == http.StatusNotFound && ce.Code == ""):
 		// An older control plane: no StatusService, or no route for it at
 		// all (a 404 that is no Connect answer).
-		return Undetermined("this control plane does not serve status incidents yet (StatusService/%s is unimplemented there)", name).Cause(ce)
+		return Undetermined("this control plane does not serve status %ss yet (StatusService/%s is unimplemented there)", subject, name).Cause(ce)
 	case ce.HasReason(ReasonStatusPageNotDeclared):
 		return Wrong("env %s has no status page: the release deployed to it declares no forge.StatusPage, and a status page is opt-in", c.Env).
 			Cause(ce).With(Cmd("forge", "skill", "load", "observability/status-page"))
 	case ce.HasReason(ReasonStatusRevisionConflict):
-		return Wrong("the incident changed since it was read").Cause(ce)
+		return Wrong("the %s changed since it was read", subject).Cause(ce)
 	}
 	return err
 }
@@ -304,6 +310,18 @@ type wireStatusUpdate struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	PublishedAt time.Time `json:"publishedAt"`
 	HiddenAt    time.Time `json:"hiddenAt"`
+	// MaintenanceStatus is the step a window's update announces; Status is
+	// unset on one.
+	MaintenanceStatus string `json:"maintenanceStatus"`
+}
+
+// update is u, announcing step status.
+func (u wireStatusUpdate) update(status string) StatusUpdate {
+	return StatusUpdate{
+		ID: u.ID, Status: status, Body: u.Body,
+		State: statusEnumWord(stateEnumPrefix, u.State, []string{"draft", "published", "discarded"}), AuthorKind: u.AuthorKind, AuthorEmail: u.AuthorEmail,
+		CreatedAt: unsetEpoch(u.CreatedAt), PublishedAt: unsetEpoch(u.PublishedAt), HiddenAt: unsetEpoch(u.HiddenAt),
+	}
 }
 
 func (w wireStatusIncident) incident() StatusIncident {
@@ -320,11 +338,7 @@ func (w wireStatusIncident) incident() StatusIncident {
 		})
 	}
 	for _, u := range w.Updates {
-		i.Updates = append(i.Updates, StatusUpdate{
-			ID: u.ID, Status: statusEnumWord(statusEnumPrefix, u.Status, StatusSteps), Body: u.Body,
-			State: statusEnumWord(stateEnumPrefix, u.State, []string{"draft", "published", "discarded"}), AuthorKind: u.AuthorKind, AuthorEmail: u.AuthorEmail,
-			CreatedAt: unsetEpoch(u.CreatedAt), PublishedAt: unsetEpoch(u.PublishedAt), HiddenAt: unsetEpoch(u.HiddenAt),
-		})
+		i.Updates = append(i.Updates, u.update(statusEnumWord(statusEnumPrefix, u.Status, StatusSteps)))
 	}
 	return i
 }

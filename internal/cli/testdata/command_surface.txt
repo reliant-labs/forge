@@ -353,6 +353,11 @@ forge obs statuspage incident list	cmd	all:bool allow-version-skew:bool control-
 forge obs statuspage incident open	cmd	allow-version-skew:bool body:string component:stringArray control-plane:string fields:string impact:string json:bool project-dir/C:string project:string started-at:string status:string title:string
 forge obs statuspage incident resolve	cmd	allow-version-skew:bool body:string control-plane:string fields:string json:bool project-dir/C:string project:string
 forge obs statuspage incident update	cmd	allow-version-skew:bool body:string control-plane:string fields:string json:bool project-dir/C:string project:string status:string
+forge obs statuspage maintenance	group	allow-version-skew:bool control-plane:string project-dir/C:string project:string
+forge obs statuspage maintenance cancel	cmd	allow-version-skew:bool control-plane:string fields:string json:bool project-dir/C:string project:string
+forge obs statuspage maintenance list	cmd	all:bool allow-version-skew:bool control-plane:string fields:string json:bool limit:int project-dir/C:string project:string
+forge obs statuspage maintenance schedule	cmd	allow-version-skew:bool body:string component:stringArray control-plane:string duration:duration end:string fields:string json:bool project-dir/C:string project:string silence-alerts:bool start:string title:string
+forge obs statuspage maintenance update	cmd	allow-version-skew:bool body:string component:stringArray control-plane:string duration:duration end:string fields:string json:bool project-dir/C:string project:string silence-alerts:bool start:string status:string title:string
 forge obs telemetry	cmd	all-instances:bool allow-version-skew:bool backend:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
 forge obs tokens	group	allow-version-skew:bool control-plane:string project-dir/C:string project:string
 forge obs tokens create	cmd	allow-version-skew:bool control-plane:string json:bool name:string project-dir/C:string project:string ttl:duration

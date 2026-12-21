@@ -18,8 +18,10 @@ Declaring a page does not publish it either (see below).
 `status_page` field of the release shape, and the `forge/pkg/statuspage`
 document and renderer. From v1.37.0, `forge obs statuspage incident open|update|resolve|list`
 drafts an env's status incidents on a control plane that serves them (see
-"Drafting incidents" below). **Not built:** hosting a public page for a
-customer's own app, maintenance windows, and serving it from a hostname. The
+"Drafting incidents" below), and from v1.47.0 `forge obs statuspage maintenance
+schedule|update|cancel|list` drafts its maintenance windows ("Drafting
+maintenance windows"). **Not built:** hosting a public page for a customer's
+own app, and serving it from a hostname. The
 "going public" paragraph below describes the design; do not promise it to a
 user. Reliant's own page (status.reliantlabs.io) uses the same
 document format from its own control-plane endpoint.
@@ -102,6 +104,60 @@ forge obs statuspage incident resolve prod si_123  # drafts the resolving update
   release declares no `forge.StatusPage` (no page, so no incidents). Exit 2:
   forge could not look, including a control plane that does not serve status
   incidents yet.
+
+## Drafting maintenance windows
+
+A maintenance window is planned downtime of some components, from a start to
+an end. Forge drafts it the way it drafts an incident: `schedule` writes the
+window with a draft first update, and nothing is public until a person
+publishes that update in the console (Observability › Uptime & Status page),
+which publishes the window.
+
+**Publishing needs the console's maintenance view**, which ships separately
+from the control plane's maintenance API: a console without it lists only
+incidents. Until a person can publish a window there, a scheduled window stays
+a draft that the page never shows, so tell the user that rather than promising
+the window is announced. `list` shows whether a window is public.
+
+```bash
+forge obs statuspage maintenance schedule prod --title "Database upgrade" --component api \
+    --start 2026-12-20T02:00:00Z --duration 2h \
+    --body "The API is read-only while we upgrade its database." --silence-alerts
+forge obs statuspage maintenance list prod          # current ones, drafts included; --all adds past and cancelled
+forge obs statuspage maintenance update prod sm_123 --body "Halfway there." --status in_progress
+forge obs statuspage maintenance update prod sm_123 --end now   # end it early (a draft window)
+forge obs statuspage maintenance cancel prod sm_123             # only before it starts
+```
+
+- A window's status is read from the clock: `scheduled` before `--start`,
+  `in_progress` until its end, `completed` after; or `cancelled`. It is at
+  most 7 days long, starts at most a year ahead, and must end in the future.
+  `--start`/`--end` take RFC 3339 or `now`; `--duration` sets the end from the
+  start.
+- `--silence-alerts` silences the covered components' uptime alerts for the
+  window, from when a person publishes it.
+- `update` changes a window's `--title`, `--start` (before it starts),
+  `--end`/`--duration`, `--component` (replacing them) or
+  `--silence-alerts=true|false`, and with `--body` drafts its next update
+  (`--status` scheduled, in_progress or completed; default the window's
+  status). **Once a person has published a window, only a person changes or
+  cancels it, in the console**: forge is refused (`console_session_required`)
+  and exits 1 saying so. Its next update is still drafted from the CLI.
+- `cancel` works only before the window starts; a started window is ended
+  with `update <env> <id> --end now` (the refusal names that command).
+- Every write reads the window's revision and sends it; when the window
+  changed in between, it reads it again and retries once.
+- Scheduling, changing and cancelling need `status:write`; `list` needs
+  `obs:read`.
+- `--json` prints `forge.obs.statuspage.maintenance/v1` (schedule, update,
+  cancel: the window, `changed`, the drafted `update_id`, and
+  `publish.where`/`publish.url`) or `forge.obs.statuspage.maintenances/v1`
+  (list). `public` says whether the page shows a window, `drafts_pending`
+  counts the updates waiting for a person, and an update's `status` is the
+  step it announces.
+- Exit 1: a wrong flag, an unknown window or component, a published or started
+  window, or an env with no `forge.StatusPage`. Exit 2: forge could not look,
+  including a control plane that does not serve maintenance windows yet.
 
 ## States
 

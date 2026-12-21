@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.47.1] - 2026-12-21
+
+### Fixed
+
+- **obs:** forge obs statuspage maintenance says a person publishes the window in the console again ([#3867](https://github.com/reliant-labs/forge/pull/3867))
+
 ## [v1.47.0] - 2026-12-21
 
 ### Added
@@ -10938,7 +10944,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.47.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.47.1...HEAD
+[v1.47.1]: https://github.com/reliant-labs/forge/compare/v1.47.0...v1.47.1
 [v1.47.0]: https://github.com/reliant-labs/forge/compare/v1.46.5...v1.47.0
 [v1.46.5]: https://github.com/reliant-labs/forge/compare/v1.46.4...v1.46.5
 [v1.46.4]: https://github.com/reliant-labs/forge/compare/v1.46.3...v1.46.4

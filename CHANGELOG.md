@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.48.0] - 2026-12-21
+
+### Added
+
+- **mobile:** Expo SDK 58 native scaffold and device dev loop ([#3659](https://github.com/reliant-labs/forge/pull/3659))
+
+### Changed
+
+- feat(mobile): Expo SDK 58 native scaffold and device dev loop (#3659) ([#3870](https://github.com/reliant-labs/forge/pull/3870))
+
+### Fixed
+
+- **storage:** a Go cache trim in its own PID namespace no longer reads the machines builds as none ([#3869](https://github.com/reliant-labs/forge/pull/3869))
+
 ## [v1.47.1] - 2026-12-21
 
 ### Fixed
@@ -10944,7 +10958,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.47.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.48.0...HEAD
+[v1.48.0]: https://github.com/reliant-labs/forge/compare/v1.47.1...v1.48.0
 [v1.47.1]: https://github.com/reliant-labs/forge/compare/v1.47.0...v1.47.1
 [v1.47.0]: https://github.com/reliant-labs/forge/compare/v1.46.5...v1.47.0
 [v1.46.5]: https://github.com/reliant-labs/forge/compare/v1.46.4...v1.46.5

@@ -1,6 +1,6 @@
 ---
 name: api-admin
-description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the five warn-first lint rules; `forge.processes.yaml` for a project with no `//forge:root`; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). Nothing can run an action yet: no control plane serves AdminActionsService, mints operator tokens or delivers their keys.
+description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the five warn-first lint rules; `forge.processes.yaml` for a project with no `//forge:root`; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). What runs actions: the control plane's AdminActionsService (it calls hosted envs itself), `forge admin call` (port-forwards to cluster envs) and reliant's console Actions area (off by default, `ADMIN_ACTIONS_UI`); until the control plane delivers operator keys and advertises admin actions, every run is refused `admin_keys_unavailable` and `forge env deploy` refuses an env enabling them.
 ---
 
 # Admin actions from your rpcs
@@ -13,7 +13,7 @@ is its own decision.
 
 ## What works today, and what does not yet
 
-The app half is shipped; the control plane that runs actions is not:
+The app half is shipped; the control plane's half is mounted but cannot run an action yet:
 
 | Piece | State |
 |---|---|
@@ -24,11 +24,12 @@ The app half is shipped; the control plane that runs actions is not:
 | the app's internal admin listener (`internal/app/admin_listener.go`, port `forge-admin`) | shipped: serves actions to verified operator tokens only |
 | the per-env `forge.AdminActions` switch and its render (port, env, keys Secret, NetworkPolicy) on the workloads whose process serves an action | shipped: `forge skill load deploy/admin-actions` |
 | each env's release shape records every action's manifest entry and the one workload serving it | shipped: refused at projection when an enabled action has no single serving workload |
-| the control plane that authorizes, audits, mints tokens and delivers keys | **not shipped**: `forge env deploy` refuses an env enabling actions until it advertises them |
-| `forge admin list/call/runs/approve/decline` (below) | shipped in the CLI; answers exit 2 "this control plane does not serve admin actions yet" until the control plane does |
-| the Forge console's Actions area, workflow steps | not shipped |
+| the control plane's AdminActionsService, which authorizes, audits, mints tokens and calls hosted envs | mounted, but operator keys are not delivered yet: every run is refused `admin_keys_unavailable`, and it does not advertise admin actions, so `forge env deploy` refuses an env enabling them |
+| `forge admin list/call/runs/approve/decline` (below) | shipped in the CLI; a run exits 2 (keys not delivered) until the control plane delivers keys, and exit 2 "this control plane does not serve admin actions yet" against one without the service |
+| reliant's console Actions area (list, form, confirm, approvals, runs) | shipped behind the web config's `ADMIN_ACTIONS_UI = "true"`, off in every deployment |
+| workflow steps | not shipped |
 
-So today no operator can run an action, but **declaring `admin` already
+So today no operator can complete a run, but **declaring `admin` already
 changes who can call the rpc**: an admin-only rpc (no `user_callable`) is no
 longer served to end users. Every listener but the admin one answers 404 for
 it — Connect, gRPC, a REST URL and an MCP tool alike — and lists no MCP tool for

@@ -210,7 +210,9 @@ type pipelineContext struct {
 	// pipelineFlags.KeepOnBuildFailure.
 	KeepOnBuildFailure bool
 	// keptBuildFailure is the compile check's error when KeepOnBuildFailure
-	// kept the run's writes despite it, for the report the run ends with.
+	// kept the run's writes despite it, or when every error was in
+	// hand-written code (keptHandWrittenFailure), for the report the run
+	// ends with.
 	keptBuildFailure error
 	// keptTidyFailure is the root tidy's unresolved-import error when
 	// KeepOnBuildFailure kept the run's writes despite it
@@ -3315,11 +3317,14 @@ func stepPostGenValidate(ctx *pipelineContext) error {
 // A compile error the run did not cause — in a package it did not write,
 // failing the same way against the pre-run tree — fails nothing: the run
 // keeps its files, exits 0 and names it as a caveat
-// (generate_validate_scope.go). --strict turns that attribution off.
+// (generate_validate_scope.go). A failure whose every error is in
+// hand-written code is kept as the flag keeps it, without the flag: a
+// rollback would remove the very types that code is written against
+// (generate_validate_handwritten.go). --strict turns both off.
 func stepGoBuildValidate(ctx *pipelineContext) error {
 	caveats, err := goBuildValidate(ctx.ProjectDir, writeScopeOf(ctx))
 	ctx.validateCaveats = caveats
-	if err == nil || !ctx.KeepOnBuildFailure {
+	if err == nil || (!ctx.KeepOnBuildFailure && !keptHandWrittenFailure(err)) {
 		return err
 	}
 	ctx.keptBuildFailure = err

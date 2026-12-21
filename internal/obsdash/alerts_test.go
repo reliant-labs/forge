@@ -33,8 +33,8 @@ func TestGoldenDefaultAlertSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rules) != 24 {
-		t.Fatalf("got %d default rules, want the 5 telemetry rules (error rate, latency, silent, JS errors, LCP), the 4 AI rules (error rate, tool errors, latency, cost spike), the 5 customer-metadata rules, the 2 cron rules (run failed, missed schedule), the three issue markers (new, regressed, spike), ReleaseRegressed, ServiceAnomaly, DeployFailed and the two quota levels", len(rules))
+	if len(rules) != 25 {
+		t.Fatalf("got %d default rules, want the 5 telemetry rules (error rate, latency, silent, JS errors, LCP), the 4 AI rules (error rate, tool errors, latency, cost spike), the 5 customer-metadata rules, the 2 cron rules (run failed, missed schedule), the three issue markers (new, regressed, spike), ReleaseRegressed, ServiceAnomaly, ReleaseSkewSustained, DeployFailed and the two quota levels", len(rules))
 	}
 	var b strings.Builder
 	for _, r := range rules {
@@ -314,7 +314,7 @@ func TestOptingOutOfMetadataSkipsTheMetadataDefaults(t *testing.T) {
 	}
 	// A different category changes nothing here.
 	rules, skipped, _ = ResolveAlertDefaultsFor(in, "dev", nil, []string{"logs", "profiles"})
-	if len(skipped) != 0 || len(rules) != 24 {
+	if len(skipped) != 0 || len(rules) != 25 {
 		t.Errorf("opting out of logs skipped %v and left %d rules", skipped, len(rules))
 	}
 }
@@ -455,6 +455,10 @@ func TestPlatformDefaultsAreExactlyWhatTheControlPlaneInjects(t *testing.T) {
 		"ReleaseRegressed": {"warning", "0s", "1m",
 			"SELECT 1 AS value WHERE 0 /* reliant:platform release-regressed env:{reliant_env_id:String} */",
 			"Release {{ $labels.release }} regressed {{ $labels.env }}: {{ $value }} failing release-health findings after its window closed. Check it: forge obs check {{ $labels.env }} --release {{ $labels.release }}"},
+		// control-plane internal/alerting/builtin.go, release_skew.go.
+		"ReleaseSkewSustained": {"warning", "15m", "5m",
+			"SELECT 1 AS value WHERE 0 /* reliant:platform release-skew env:{reliant_env_id:String} */",
+			"{{ $value }}% of {{ $labels.service }}'s requests ({{ $labels.env }}) come from pages loaded from another release than {{ $labels.release }}, 30 minutes or more after it was promoted: open tabs are not reloading, or a pod still runs an old release. The env's Live client releases card shows which releases browsers run"},
 	}
 	by := byAlert(rules)
 	for name, w := range want {
@@ -485,6 +489,9 @@ func TestIssueAlertsArePlatformMarkers(t *testing.T) {
 		// rpc.server.* metrics; the baseline is not expressible as the SQL a
 		// rule records.
 		"ServiceAnomaly": "service-anomaly",
+		// Evaluated by the control plane over the release handshake's
+		// forge.rpc.release_skew counter, from 30 minutes after a promotion.
+		"ReleaseSkewSustained": "release-skew",
 	} {
 		r, ok := by[name]
 		if !ok {
@@ -652,7 +659,7 @@ func TestFrontendDefaultsTakeNoneOfTheNamesAUserRuleMayUse(t *testing.T) {
 	for _, n := range AlertDefaultAlertNames() {
 		names[n] = true
 	}
-	for _, n := range []string{"NewIssue", "IssueRegressed", "IssueSpike", "ReleaseRegressed", "ServiceAnomaly", "FrontendLCPPoor", "FrontendJSErrorSpike"} {
+	for _, n := range []string{"NewIssue", "IssueRegressed", "IssueSpike", "ReleaseRegressed", "ServiceAnomaly", "ReleaseSkewSustained", "FrontendLCPPoor", "FrontendJSErrorSpike"} {
 		if !names[n] {
 			t.Errorf("%s is not reserved", n)
 		}
@@ -753,5 +760,40 @@ func TestAIDefaultsFollowServicesAndTraces(t *testing.T) {
 	}
 	if _, ok := ids(rules)["ai-latency"]; ok {
 		t.Error("a disabled ai-latency is recorded")
+	}
+}
+
+// release-skew is tuned and silenced by its id like any platform default:
+// its hold and severity follow the env's AlertDefault, a disabled one is
+// recorded off (so the control plane, which injects ReleaseSkewSustained into
+// a shape that does not name it, leaves it out), and it takes no params.
+func TestReleaseSkewIsTunedAndDisabledByID(t *testing.T) {
+	in := AlertInputOf(fixture())
+	rules, err := ResolveAlertDefaults(in, "prod", map[string]AlertTuning{
+		PlatformReleaseSkew: {Enabled: true, For: "1h", Labels: map[string]string{"severity": "info"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := byAlert(rules)["ReleaseSkewSustained"]
+	if r.ID != PlatformReleaseSkew || r.For != "1h" || r.Interval != "5m" || r.Labels["severity"] != "info" || strings.Contains(r.Expr, " off") {
+		t.Errorf("tuned ReleaseSkewSustained = %+v", r)
+	}
+	rules, err = ResolveAlertDefaults(in, "prod", map[string]AlertTuning{PlatformReleaseSkew: {Enabled: false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := byAlert(rules)["ReleaseSkewSustained"]; r.Expr != "SELECT 1 AS value WHERE 0 /* reliant:platform release-skew env:{reliant_env_id:String} off */" {
+		t.Errorf("disabled ReleaseSkewSustained = %q, want it recorded as off", r.Expr)
+	}
+	if err := ValidateAlertTuning(map[string]AlertTuning{PlatformReleaseSkew: {Enabled: true, Params: map[string]float64{"ratio": 0.1}}}); err == nil {
+		t.Error("release-skew takes no params: a typo must be refused")
+	}
+	// A project with no service records no handshake: nothing to watch.
+	noSvc := in
+	noSvc.Services = nil
+	rules, _ = ResolveAlertDefaults(noSvc, "prod", nil)
+	if _, ok := byAlert(rules)["ReleaseSkewSustained"]; ok {
+		t.Error("ReleaseSkewSustained is recorded for a project with no service")
 	}
 }

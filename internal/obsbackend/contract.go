@@ -215,6 +215,17 @@ type DoraReader interface {
 	Dora(ctx context.Context, req DoraRequest) (DoraResult, error)
 }
 
+// ReleaseSkewReader reads which releases the callers of an env's services
+// run over a range, and the release each service answered with: the release
+// handshake's server spans as the control plane's GetReleaseSkew reads them,
+// joined to its promotion ledger (`forge obs skew`). Only the cloud backend
+// implements it: the figures are the control plane's.
+//
+//forge:contract
+type ReleaseSkewReader interface {
+	ReleaseSkew(ctx context.Context, req ReleaseSkewRequest) (ReleaseSkew, error)
+}
+
 // PromotionGateReader reads every gate recorded on a promotion, the
 // pre-promote ones and those appended after it: what says when an attempt of
 // it shipped (`forge obs check`, releasehealth.LiveAt). Only the cloud backend

@@ -14,7 +14,14 @@ export interface StoredSession {
 
 /** Keychain keys allow letters, digits, '.', '-' and '_'. */
 export function sessionKey(apiUrl: string): string {
-  return "forge.session." + apiUrl.replace(/\/+$/, "").replace(/[^A-Za-z0-9.-]/g, "_");
+  // Fixed-width UTF-16 code units are reversible and use only keychain-safe
+  // characters. Never restore the old lossy keys: their origin is ambiguous.
+  const normalized = apiUrl.replace(/\/+$/, "");
+  let encoded = "";
+  for (let i = 0; i < normalized.length; i++) {
+    encoded += normalized.charCodeAt(i).toString(16).padStart(4, "0");
+  }
+  return "forge.session.v2." + encoded;
 }
 
 const OPTIONS: SecureStore.SecureStoreOptions = {

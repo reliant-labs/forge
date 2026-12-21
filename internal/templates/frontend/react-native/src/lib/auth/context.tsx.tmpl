@@ -61,6 +61,17 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     setIdentity(next);
   }, []);
 
+  // Reset presentation and cache at the credential boundary, not after the
+  // identity request: an unavailable server must not retain another account.
+  const installSession = useCallback((token: string) => {
+    if (token !== getSessionToken()) {
+      queryClient.clear();
+      subject.current = undefined;
+      setIdentity(SIGNED_OUT);
+    }
+    setSessionToken(token);
+  }, []);
+
   const drop = useCallback(async () => {
     setSessionToken(null);
     await clearSession(apiBaseUrl);
@@ -99,11 +110,11 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     void (async () => {
       if (!mock) {
         const stored = await loadSession(apiBaseUrl);
-        if (stored) setSessionToken(stored.session);
+        if (stored) installSession(stored.session);
       }
       await refresh();
     })();
-  }, [mock, refresh]);
+  }, [mock, refresh, installSession]);
 
   const signIn = useCallback(async () => {
     if (mock) {
@@ -127,10 +138,9 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     });
     await saveSession(apiBaseUrl, { session: result.session, expiresAt: result.expiresAt });
     // A new session is a new account until the server says otherwise.
-    subject.current = undefined;
-    setSessionToken(result.session);
+    installSession(result.session);
     await refresh();
-  }, [mock, refresh]);
+  }, [mock, refresh, installSession]);
 
   const logout = useCallback(async () => {
     if (mock) {

@@ -81,6 +81,9 @@ func TestReactNativeManifestMatchesVendoredExpoMatrix(t *testing.T) {
 				t.Errorf("workspace=%v: %s is Expo-managed but is neither in expo@%s bundledNativeModules.json nor an expo dependency; Expo Doctor will flag it", workspace, name, release.Version)
 			}
 		}
+		if got, want := pins["react-test-renderer"], matrix["react"]; got != want {
+			t.Errorf("workspace=%v: react-test-renderer = %q, want %q (it must match the matrix's react)", workspace, got, want)
+		}
 		if got, want := pins["@react-native/jest-preset"], "~"+matrix["react-native"]; got != want {
 			t.Errorf("workspace=%v: @react-native/jest-preset = %q, want %q (tracks react-native %s)", workspace, got, want, matrix["react-native"])
 		}

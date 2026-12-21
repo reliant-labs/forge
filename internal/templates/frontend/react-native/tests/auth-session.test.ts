@@ -20,9 +20,10 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: async (k: string) => void mockKeychain.delete(k),
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- after jest.mock
+/* eslint-disable @typescript-eslint/no-require-imports -- after jest.mock */
 const store =
   require("../src/lib/auth/session-store") as typeof import("../src/lib/auth/session-store");
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 const SESSION = "fs_" + "b".repeat(43);
 
@@ -81,6 +82,32 @@ describe("session storage", () => {
     expect(await store.loadSession("http://b.test:8080")).toBeNull();
     expect(store.sessionKey("http://a.test:8080/")).toBe(store.sessionKey("http://a.test:8080"));
     expect(store.sessionKey("http://a.test:8080")).toMatch(/^[A-Za-z0-9._-]+$/);
+  });
+
+  it("never aliases ports, paths or escaped punctuation", async () => {
+    const urls = [
+      "https://api.test:8443",
+      "https://api.test/8443",
+      "https://api.test_8443",
+      "https://api.test/%8443",
+    ];
+    expect(new Set(urls.map(store.sessionKey)).size).toBe(urls.length);
+    for (const url of urls) {
+      mockKeychain.clear();
+      await store.saveSession(url, { session: SESSION, expiresAt: "" });
+      for (const other of urls.filter((candidate) => candidate !== url)) {
+        expect(await store.loadSession(other)).toBeNull();
+        await store.clearSession(other);
+      }
+      expect((await store.loadSession(url))?.session).toBe(SESSION);
+    }
+    mockKeychain.clear();
+    mockKeychain.set(
+      "forge.session.https___api.test_8443",
+      JSON.stringify({ session: SESSION, expiresAt: "" }),
+    );
+    expect(await store.loadSession(urls[0])).toBeNull();
+    expect(await store.loadSession(urls[1])).toBeNull();
   });
 
   it("drops a session that is expired, malformed or not an fs_ session", async () => {

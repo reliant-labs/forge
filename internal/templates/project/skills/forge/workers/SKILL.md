@@ -23,11 +23,14 @@ Worker names canonicalize to lowercase **snake_case**: hyphens become underscore
 ```bash
 forge scaffold worker <name>
 forge scaffold worker <name> --kind cron --schedule "*/5 * * * *"
+forge scaffold worker <name> --dry-run   # print every write and edit, write nothing
 ```
+
+`--dry-run` makes the checks a real run makes (a taken name fails it too) and prints each file it would write or edit: the worker's package, `go.mod` for a cron worker, the `forge generate` run, and on a pre-graph project the owned `cmd/<bin>/cmd/workers/<name>.go` subcommand, its accessor binding and the exact `cmd/<bin>/main.go` edit. The `deploy/kcl` step is described, not predicted exactly: the real run decides it from the worker it has just written.
 
 This creates:
 - `internal/workers/<name>/worker.go` — Worker implementation with `Start(ctx)` / `Stop(ctx)`
-- `internal/workers/<name>/worker_test.go` — Basic lifecycle test
+- `internal/workers/<name>/worker_test.go` — Lifecycle test, run in a `testing/synctest` bubble (fake clock, no sleeps)
 - Its constructor method in `internal/app/compose.go`, `func (g *Graph) new<Name>() (*<name>.Worker, error)`: the next `forge generate` adds it when it discovers the worker. The default `server` root supervises every worker nothing else depends on, so there is nothing to append and nothing to register. forge.yaml is not touched.
 
 When you add a field to the worker's `Deps`, forge adds the key to its constructor method; a field another node produces is resolved by type, and the values stay yours — see [Wiring](#wiring) below.
@@ -86,7 +89,12 @@ func (w *Worker) Start(ctx context.Context) error {
         default:
             msg, err := w.deps.Queue.Receive(ctx)
             if err != nil {
-                time.Sleep(time.Second)
+                // Back off without ignoring shutdown: never time.Sleep in a worker.
+                select {
+                case <-ctx.Done():
+                    return nil
+                case <-time.After(time.Second):
+                }
                 continue
             }
             w.process(ctx, msg)
@@ -299,20 +307,21 @@ This is the canonical seam for near-diamonds and producer/consumer pairs. Don't 
 
 ## Testing
 
-The generated test verifies basic start/stop lifecycle. For workers that process messages, inject a mock dependency and verify behavior:
+The generated test verifies the start/stop lifecycle inside `synctest.Test`: `synctest.Wait()` returns once every goroutine in the bubble is blocked, so the test asserts that `Start` is idle in its loop (not returned), cancels, and requires `Start` to return. A `Start` that ignores `ctx` fails it as a deadlocked bubble; nothing waits on the wall clock. Keep it when you replace the body.
+
+For workers that process messages, inject a mock dependency and wait for the effect, never for a fixed time (`testkit.Receive` from `forge/pkg/testkit`, or `synctest`):
 
 ```go
 func TestWorkerProcessesMessage(t *testing.T) {
-    mockQueue := &MockQueue{messages: []Message{{ID: "1", Body: "test"}}}
+    mockQueue := &MockQueue{messages: []Message{{ID: "1", Body: "test"}}, processed: make(chan string, 1)}
     w := New(Deps{Logger: slog.Default(), Queue: mockQueue})
 
-    ctx, cancel := context.WithCancel(context.Background())
-    go w.Start(ctx)
-    time.Sleep(100 * time.Millisecond)
-    cancel()
+    ctx, cancel := context.WithCancel(t.Context())
+    defer cancel()
+    go func() { _ = w.Start(ctx) }()
 
-    if mockQueue.processed != 1 {
-        t.Fatalf("expected 1 processed message, got %d", mockQueue.processed)
+    if id := testkit.Receive(t, "the processed message", mockQueue.processed); id != "1" {
+        t.Fatalf("processed %q, want 1", id)
     }
 }
 ```

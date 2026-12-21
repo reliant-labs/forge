@@ -1,0 +1,3 @@
+--- FAIL: TestCollectExitCodes/unreachable_and_nothing_collected
+--- FAIL: TestCollectExitCodes
+FAIL github.com/reliant-labs/forge/internal/testcollect

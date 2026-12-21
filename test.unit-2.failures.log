@@ -1,0 +1,12 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/00c758c95ca6-2819133/lanes/forge-gate.ZnJAoA/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/testcollect TestCollectExitCodes/unreachable_and_nothing_collected (unit-2.json)
+=== RUN   TestCollectExitCodes/unreachable_and_nothing_collected
+    collect_test.go:740: api {Name:api Runtime:host State:failed Coverage: Reason:127.0.0.1:34555: answered 404: the running binary was not built with -cover, or does not serve /debug/coverage (restart it so it runs the instrumented build) Sources:[{Kind:pull From:127.0.0.1:34555 Status:failed Files:0 Error:answered 404: the running binary was not built with -cover, or does not serve /debug/coverage (restart it so it runs the instrumented build)} {Kind:exit-flush From:none Status:empty Files:0 Error:}] Build:<nil> Stale:[] Notes:[]}
+--- FAIL: TestCollectExitCodes/unreachable_and_nothing_collected (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/testcollect TestCollectExitCodes (unit-2.json)
+=== RUN   TestCollectExitCodes
+--- FAIL: TestCollectExitCodes (0.06s)
+=== FAIL go github.com/reliant-labs/forge/internal/testcollect (unit-2.json)
+FAIL
+coverage: 85.6% of statements
+FAIL	github.com/reliant-labs/forge/internal/testcollect	12.605s

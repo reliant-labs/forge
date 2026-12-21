@@ -1,6 +1,6 @@
 // File: internal/linter/forgeconv/admin_rules.go
 //
-// The admin actions lane: four rules over the rpcs that declare
+// The admin actions lane: five rules over the rpcs that declare
 // `(forge.v1.method).admin`, an operation an operator runs against a
 // deployed env (forge skill load api-admin).
 //
@@ -16,6 +16,10 @@
 //     outside 0..1000.
 //   - forgeconv-admin-subject: the subject names no table the migrations
 //     create, or a from_row names no column of it.
+//   - forgeconv-admin-row-subject: a (forge.v1.admin_field).row_subject
+//     names a subject no action declares (so its rows offer nothing), sits
+//     on a response field that is not a repeated message (so there are no
+//     rows), or on a request field (where it means nothing).
 //
 // ── Source of truth ──────────────────────────────────────────────────────
 //
@@ -54,6 +58,8 @@ const (
 	ruleAdminRoles     = "forgeconv-admin-roles"
 	ruleAdminShape     = "forgeconv-admin-shape"
 	ruleAdminSubject   = "forgeconv-admin-subject"
+	// ruleAdminRowSubject judges (forge.v1.admin_field).row_subject.
+	ruleAdminRowSubject = "forgeconv-admin-row-subject"
 )
 
 const adminSkill = " (forge skill load api-admin)"
@@ -104,7 +110,15 @@ func checkAdmin(rootDir string, protoFiles []string) map[string][]Finding {
 		}
 	}
 
-	l := &adminLint{absRoot: absRoot, projectDir: projectDir, sources: sources, out: map[string][]Finding{}}
+	l := &adminLint{absRoot: absRoot, projectDir: projectDir, sources: sources, out: map[string][]Finding{},
+		subjects: map[string]bool{}, rowSeen: map[string]bool{}}
+	for _, svc := range services {
+		for _, m := range svc.Methods {
+			if m.Admin != nil && m.Admin.Subject != "" && !m.ClientStreaming && !m.ServerStreaming {
+				l.subjects[m.Admin.Subject] = true
+			}
+		}
+	}
 	recorded := false
 	for _, svc := range services {
 		file := filepath.ToSlash(svc.ProtoFile)
@@ -135,7 +149,12 @@ type adminLint struct {
 	sources             map[string]string
 	tables              map[string]map[string]bool
 	tablesRead          bool
-	out                 map[string][]Finding
+	// subjects are the subjects the project's actions declare; rowSeen the
+	// row_subject fields already judged ("<message>.<field>"), so a message
+	// two actions return is reported once.
+	subjects map[string]bool
+	rowSeen  map[string]bool
+	out      map[string][]Finding
 }
 
 // adminAt reports one finding of an action, on its rpc's line.
@@ -163,6 +182,59 @@ func (l *adminLint) judge(svc codegen.ServiceDef, m codegen.Method, file string,
 	adminRoles(at, rpc, m.Admin.Roles)
 	adminShape(at, rpc, m, fields)
 	l.subject(at, rpc, m.Admin.Subject, fields)
+	l.rowSubjects(at, rpc, svc, m, fields)
+}
+
+// rowSubjects is forgeconv-admin-row-subject over one action: row_subject
+// on its request fields, and on the fields of its response and of every
+// message the response reaches.
+func (l *adminLint) rowSubjects(at adminAt, rpc string, svc codegen.ServiceDef, m codegen.Method, request []codegen.SchemaFieldDef) {
+	for _, f := range request {
+		if f.Admin != nil && f.Admin.RowSubject != "" {
+			at(ruleAdminRowSubject,
+				fmt.Sprintf("admin action %s: request field %s declares row_subject %q, which only a repeated message field of a response can carry", rpc, f.Name, f.Admin.RowSubject),
+				"remove row_subject from the request field")
+		}
+	}
+	out := m.OutputTypeFQ
+	if out != "" {
+		out = strings.TrimPrefix(out, ".")
+	} else {
+		out = svc.Package + "." + m.OutputType
+	}
+	visited := map[string]bool{}
+	var walk func(msg string)
+	walk = func(msg string) {
+		if visited[msg] {
+			return
+		}
+		visited[msg] = true
+		var nested []string
+		for _, f := range svc.Schemas[msg] {
+			if f.Kind == "message" && f.TypeName != "" {
+				nested = append(nested, strings.TrimPrefix(f.TypeName, "."))
+			}
+			if f.Admin == nil || f.Admin.RowSubject == "" || l.rowSeen[msg+"."+f.Name] {
+				continue
+			}
+			l.rowSeen[msg+"."+f.Name] = true
+			subject := f.Admin.RowSubject
+			switch {
+			case !f.Repeated || f.Kind != "message":
+				at(ruleAdminRowSubject,
+					fmt.Sprintf("admin action %s: response field %s.%s declares row_subject %q but is not a repeated message, so it has no rows to offer actions on", rpc, msg, f.Name, subject),
+					"put row_subject on a repeated message field (each item a row), or remove it")
+			case !l.subjects[subject]:
+				at(ruleAdminRowSubject,
+					fmt.Sprintf("admin action %s: response field %s.%s declares row_subject %q, but no admin action declares subject %q, so its rows offer no action", rpc, msg, f.Name, subject, subject),
+					fmt.Sprintf("declare subject: %q on the actions its rows should offer, or name the subject those actions declare", subject))
+			}
+		}
+		for _, n := range nested {
+			walk(n)
+		}
+	}
+	walk(out)
 }
 
 // described is forgeconv-admin-described: the rpc's comment and each

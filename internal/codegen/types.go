@@ -253,6 +253,10 @@ type AdminFieldDef struct {
 	Hidden   bool   `json:"hidden,omitempty"`
 	Label    string `json:"label,omitempty"`
 	Redact   bool   `json:"redact,omitempty"`
+	// RowSubject is the subject (table) each item of a repeated message
+	// response field is a row of: the manifest marks the field's schema
+	// adminaction.RowSubjectKeyword.
+	RowSubject string `json:"row_subject,omitempty"`
 }
 
 // MethodMCP is one rpc's MCP declaration as the descriptor records it. It

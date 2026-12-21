@@ -346,11 +346,12 @@ func fieldAdmin(f *protogen.Field) *codegen.AdminFieldDef {
 	}
 	fo, _ := proto.GetExtension(opts, forgev1.E_AdminField).(*forgev1.AdminFieldOptions)
 	return &codegen.AdminFieldDef{
-		JSONName: f.Desc.JSONName(),
-		FromRow:  fo.GetFromRow(),
-		Hidden:   fo.GetHidden(),
-		Label:    fo.GetLabel(),
-		Redact:   fo.GetRedact(),
+		JSONName:   f.Desc.JSONName(),
+		FromRow:    fo.GetFromRow(),
+		Hidden:     fo.GetHidden(),
+		Label:      fo.GetLabel(),
+		Redact:     fo.GetRedact(),
+		RowSubject: fo.GetRowSubject(),
 	}
 }
 

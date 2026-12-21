@@ -35,6 +35,9 @@ const (
 // RedactKeyword is manifest.RedactKeyword.
 const RedactKeyword = manifest.RedactKeyword
 
+// RowSubjectKeyword is manifest.RowSubjectKeyword.
+const RowSubjectKeyword = manifest.RowSubjectKeyword
+
 // Manifest is manifest.Manifest: a project's (or one service's) actions.
 type Manifest = manifest.Manifest
 

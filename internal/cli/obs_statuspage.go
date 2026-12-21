@@ -193,9 +193,10 @@ the env's release (forge.StatusPage, opt-in; ` + Name() + ` skill load
 observability/status-page) and its component states are measured by the
 uptime checks.
 
-Forge drafts and never publishes. An incident or maintenance window written
-here is a DRAFT: nothing is public until a person publishes it in
-` + statusPublishWhere + `. A cloud env only (its control plane
+Forge drafts and never publishes. An incident written here is a DRAFT:
+nothing is public until a person publishes it in ` + statusPublishWhere + `.
+` + maintenancePublicationUnavailable + `
+A cloud env only (its control plane
 holds them).
 
   ` + Name() + ` obs statuspage incident open prod --title "Deploys are queued" --impact major \

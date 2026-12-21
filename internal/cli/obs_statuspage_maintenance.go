@@ -4,8 +4,8 @@ package cli
 // planned downtime on its status page, over control-plane StatusService
 // (forge docs/proposals/status-page.md §3, §4 "Maintenance" and §8). As with
 // incidents, forge DRAFTS: a window scheduled here is a draft with a draft
-// first update, and nothing is public until a person publishes that update in
-// the console. While a window is unpublished, its title, times and
+// first update. Publication is unavailable until console support lands;
+// drafts remain unpublished. While a window is unpublished, its title, times and
 // components are changed or it is cancelled from here; once published, only a
 // person in a browser session of the console may (the control plane refuses
 // any CLI credential, reason "console_session_required"). Updates of a
@@ -130,6 +130,8 @@ func statusMaintenanceDoc(m obsbackend.StatusMaintenance) obsStatusMaintenanceDo
 	return d
 }
 
+const maintenancePublicationUnavailable = "Maintenance publication is unavailable until console support lands; drafts remain unpublished."
+
 func newObsStatusMaintenanceCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "maintenance",
@@ -139,14 +141,14 @@ downtime of some components, from a start to an end.
 
 schedule writes a DRAFT window and its draft first update (status:write; a
 person's ` + "`forge login`" + ` is elevated for it, a CI or agent token must carry
-it). Nothing is public until a person publishes that update in
-` + statusPublishWhere + `. A window's status is read from the
-clock: scheduled before its start, in_progress until its end, completed after.
+it). ` + maintenancePublicationUnavailable + `
+A window's status is read from the clock: scheduled before its start,
+in_progress until its end, completed after.
 
 update changes an unpublished window's title, times, components or alert
 silencing, and with --body drafts its next update; cancel cancels a window
-that has not started. Once a person has published a window, only a person in
-the console may change or cancel it; its updates are still drafted here. A
+that has not started. Published windows cannot be changed or cancelled with
+CLI credentials; their updates are still drafted here. A
 started window is ended, never cancelled: update --end now. list reads
 (obs:read).
 
@@ -179,8 +181,8 @@ func newObsStatusMaintenanceScheduleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "schedule <env>",
 		Short: "Draft a maintenance window and its first update",
-		Long: `Draft a maintenance window and its first update (step scheduled). Nothing is
-public: a person publishes the draft in ` + statusPublishWhere + `.
+		Long: `Draft a maintenance window and its first update (step scheduled).
+` + maintenancePublicationUnavailable + `
 
 --start and --end are RFC 3339 times or now; --duration instead of --end
 makes the window that long. A window is at most 7 days long, starts at most a
@@ -302,9 +304,8 @@ func newObsStatusMaintenanceUpdateCmd() *cobra.Command {
 		Long: `Change a maintenance window's title, times, components or alert silencing,
 and with --body draft its next update. Only flags given change anything.
 
-A window a person has published is changed only by a person, in
-` + statusPublishWhere + `: forge is refused, and says so. Its
-next update is still drafted here (--body), and a person publishes it there.
+Published windows cannot be changed with CLI credentials. Their next update
+is still drafted here (--body). ` + maintenancePublicationUnavailable + `
 
 --end now ends a window early; a later --end extends it. --duration sets the
 end from the window's start (or --start). --start moves a window that has not
@@ -522,8 +523,8 @@ func newObsStatusMaintenanceCancelCmd() *cobra.Command {
 		Use:   "cancel <env> <maintenance-id>",
 		Short: "Cancel a draft maintenance window that has not started",
 		Long: `Cancel a maintenance window that has not started; the page stops showing it.
-A started window is ended instead (update --end now). A window a person has
-published is cancelled only by a person, in ` + statusPublishWhere + `.
+A started window is ended instead (update --end now). Published windows cannot
+be cancelled with CLI credentials. ` + maintenancePublicationUnavailable + `
 
   ` + Name() + ` obs statuspage maintenance cancel prod sm_123
 
@@ -577,8 +578,8 @@ func newObsStatusMaintenanceListCmd() *cobra.Command {
 		Long: `List an env's maintenance windows, newest start first: the ones not completed
 and not cancelled (drafts included), and with --all every other too. STATUS
 is read from the clock (scheduled, in_progress, completed) or cancelled;
-PUBLIC says whether the page shows it; DRAFTS counts updates waiting for a
-person to publish them.
+PUBLIC says whether the page shows it; DRAFTS counts unpublished updates.
+` + maintenancePublicationUnavailable + `
 
   ` + Name() + ` obs statuspage maintenance list prod
   ` + Name() + ` obs statuspage maintenance list prod --all --json
@@ -731,8 +732,8 @@ func findStatusMaintenance(ctx context.Context, cb obsbackend.Cloud, id string) 
 func maintenanceRefusal(err error, env, id, verb string) error {
 	switch {
 	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonConsoleSessionRequired):
-		return obsbackend.Wrong("maintenance window %s is published, so only a person may %s it: in a browser session of %s, with status:publish (no CLI login or token can)",
-			id, verb, statusPublishWhere).Cause(err)
+		return obsbackend.Wrong("maintenance window %s is published, so CLI credentials cannot %s it; console maintenance management is not yet available",
+			id, verb).Cause(err)
 	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceStarted) && verb == "cancel":
 		return obsbackend.Wrong("maintenance window %s has started, so it cannot be cancelled: end it now instead", id).
 			Cause(err).With(obsbackend.Cmd("forge", "obs", "statuspage", "maintenance", "update", env, id, "--end", "now"))
@@ -746,11 +747,11 @@ func maintenanceRefusal(err error, env, id, verb string) error {
 	return err
 }
 
-// emitStatusMaintenance renders the window a write left, and where to
-// publish it.
+// emitStatusMaintenance renders the window a write left and explains that
+// publication is unavailable.
 func emitStatusMaintenance(d obsDeps, cb obsbackend.Cloud, env, action string, res obsbackend.StatusMaintenanceResult, changed []string, out obsout.Flags, fields []string) error {
 	m := statusMaintenanceDoc(res.Maintenance)
-	publish := obsStatusPublishDoc{Where: statusPublishWhere, URL: obsConsole().Home(env)}
+	publish := obsStatusPublishDoc{Where: maintenancePublicationUnavailable}
 	doc := obsStatusMaintenanceWriteDoc{
 		Scope: statusScope(d, cb), QueryMode: QueryModeStructured, Action: action, Maintenance: m,
 		Changed: changed, UpdateID: res.UpdateID, Publish: publish,
@@ -776,6 +777,7 @@ func emitStatusMaintenance(d obsDeps, cb obsbackend.Cloud, env, action string, r
 		}
 	case "cancel":
 		fmt.Fprintf(w, "Cancelled maintenance window %s on %s: %q (%s)\n", m.ID, env, m.Title, window)
+		fmt.Fprintln(w, maintenancePublicationUnavailable)
 		return nil
 	default:
 		if len(changed) > 0 {
@@ -785,15 +787,7 @@ func emitStatusMaintenance(d obsDeps, cb obsbackend.Cloud, env, action string, r
 			fmt.Fprintf(w, "Drafted update %s (%s) of maintenance window %s on %s\n", res.UpdateID, maintenanceStepOf(res), m.ID, env)
 		}
 	}
-	switch {
-	case res.UpdateID != "":
-		fmt.Fprintf(w, "It is a DRAFT: nothing is public until a person publishes it in %s.\n", statusPublishWhere)
-	case m.PublishedAt.IsZero():
-		fmt.Fprintf(w, "The window is a DRAFT: nothing is public until a person publishes its first update in %s.\n", statusPublishWhere)
-	}
-	if publish.URL != "" && (res.UpdateID != "" || m.PublishedAt.IsZero()) {
-		fmt.Fprintf(w, "  %s\n", publish.URL)
-	}
+	fmt.Fprintln(w, maintenancePublicationUnavailable)
 	fmt.Fprintf(w, "next: forge obs statuspage maintenance update %s %s --body <text> --status <step>\n", env, m.ID)
 	return nil
 }

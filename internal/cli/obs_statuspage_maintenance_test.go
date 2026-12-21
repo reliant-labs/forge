@@ -194,9 +194,18 @@ var maintScheduleArgs = []string{"maintenance", "schedule", "prod", "--title", "
 	"--component", "api", "--component", "web", "--start", "2026-12-20T02:00:00Z", "--duration", "2h",
 	"--body", "The API is read-only during the upgrade.", "--silence-alerts"}
 
-// schedule drafts the window with its end from --duration, and says it is a
-// draft a person publishes in the console.
-func TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish(t *testing.T) {
+func TestObsStatusPageMaintenanceHelpExplainsPublicationUnavailable(t *testing.T) {
+	cmd := newObsStatusMaintenanceCmd()
+	for _, c := range append(cmd.Commands(), cmd, newObsStatusPageCmd()) {
+		if !strings.Contains(c.Long, maintenancePublicationUnavailable) || strings.Contains(c.Long, "publishes it there") {
+			t.Errorf("%s help does not explain unavailable publication: %s", c.Name(), c.Long)
+		}
+	}
+}
+
+// schedule drafts the window with its end from --duration, and explains that
+// publication is unavailable.
+func TestObsStatusPageMaintenanceScheduleDraftsAndSaysPublicationUnavailable(t *testing.T) {
 	f := newFakeMaintenanceCP()
 	out, _, err := runStatusPage(t, f, maintScheduleArgs...)
 	if err != nil {
@@ -210,12 +219,16 @@ func TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish(t *testing.
 	for _, want := range []string{
 		`Drafted maintenance window sm_1 on prod: "Database upgrade" (2026-12-20 02:00Z to 2026-12-20 04:00Z; api, web)`,
 		"uptime alerts are silenced for the window once it is published",
-		"nothing is public until a person publishes it in " + statusPublishWhere,
+		maintenancePublicationUnavailable,
 		"next: forge obs statuspage maintenance update prod sm_1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+
+	if strings.Contains(out, statusPublishWhere) || strings.Contains(out, "https://") {
+		t.Errorf("output offers an unavailable publication destination:\n%s", out)
 	}
 
 	out, _, err = runStatusPage(t, newFakeMaintenanceCP(), append(slices.Clone(maintScheduleArgs), "--json")...)
@@ -226,7 +239,8 @@ func TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish(t *testing.
 	m := doc["maintenance"].(map[string]any)
 	if doc["schema"] != schemaObsStatusMaintenance || doc["action"] != "schedule" || doc["update_id"] != "su_sm_1" ||
 		m["status"] != "scheduled" || m["public"] != false || m["drafts_pending"] != 1.0 || m["silence_alerts"] != true ||
-		doc["publish"].(map[string]any)["where"] != statusPublishWhere {
+		doc["publish"].(map[string]any)["where"] != maintenancePublicationUnavailable ||
+		doc["publish"].(map[string]any)["url"] != nil {
 		t.Errorf("doc = %v", doc)
 	}
 	if u := m["updates"].([]any)[0].(map[string]any); u["status"] != "scheduled" || u["state"] != "draft" {
@@ -284,7 +298,7 @@ func TestObsStatusPageMaintenanceUpdateEndsAndDraftsAnUpdate(t *testing.T) {
 	if upd["endsAt"] != "2026-12-20T05:00:00Z" || upd["title"] != "Bigger upgrade" || upd["silenceAlerts"] != false {
 		t.Errorf("update request = %v", upd)
 	}
-	if !strings.Contains(out, "Changed title, ends_at, silence_alerts of maintenance window sm_7") || !strings.Contains(out, "The window is a DRAFT") {
+	if !strings.Contains(out, "Changed title, ends_at, silence_alerts of maintenance window sm_7") || !strings.Contains(out, maintenancePublicationUnavailable) {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -343,7 +357,7 @@ func TestObsStatusPageMaintenanceRefusesToChangeAPublishedWindow(t *testing.T) {
 		f.refuseProc = tc.proc
 		f.refuse.status, f.refuse.code, f.refuse.reason = http.StatusForbidden, "permission_denied", obsbackend.ReasonConsoleSessionRequired
 		out, _, err := runStatusPage(t, f, append([]string{"maintenance"}, append(tc.args, "--json")...)...)
-		want := "maintenance window sm_7 is published, so only a person may " + tc.verb + " it: in a browser session of " + statusPublishWhere
+		want := "maintenance window sm_7 is published, so CLI credentials cannot " + tc.verb + " it; console maintenance management is not yet available"
 		if exitCodeForError(err) != 1 || !strings.Contains(fmt.Sprint(err), want) {
 			t.Errorf("%s: err = %v (exit %d)", tc.proc, err, exitCodeForError(err))
 		}

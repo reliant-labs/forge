@@ -49,8 +49,8 @@ What a control-plane credential needs (a person's ` + "`forge login`" + ` is ele
 needed; a CI or agent token must carry the scope):
   reads                    obs:read
   issue triage             obs:triage (obs:read does not imply it)
-  status page drafts       status:write (a published maintenance window is a
-                           person's to change, in the console)
+  status page drafts       status:write (maintenance publication is unavailable;
+                           drafts remain unpublished)
   init, tokens, receivers  a person who is a member of the org holding the
                            obs:write permission; never a machine credential
                            for init and tokens`,

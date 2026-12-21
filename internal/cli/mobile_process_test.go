@@ -3,7 +3,8 @@ package cli
 import (
 	"errors"
 	"testing"
-	"time"
+
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 // Closing done publishes err and lets readiness and cleanup both observe exit.
@@ -28,13 +29,9 @@ func TestMobileProcessEarlyExit(t *testing.T) {
 		// Readiness observes an early exit, then deferred cleanup observes it
 		// again. Neither observer may consume the other's notification.
 		for _, observer := range []string{"readiness", "cleanup"} {
-			select {
-			case <-exit.done:
-				if !errors.Is(exit.err, want) {
-					t.Fatalf("%s: exit error = %v, want %v", observer, exit.err, want)
-				}
-			case <-time.After(time.Second):
-				t.Fatalf("%s blocked after early process exit", observer)
+			testkit.Receive(t, observer+" observing the early exit", exit.done)
+			if !errors.Is(exit.err, want) {
+				t.Fatalf("%s: exit error = %v, want %v", observer, exit.err, want)
 			}
 		}
 	}

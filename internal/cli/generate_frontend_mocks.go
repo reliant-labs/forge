@@ -57,11 +57,7 @@ func generateFrontendMocks(cfg *config.ProjectConfig, services []codegen.Service
 			continue
 		}
 
-		apiImportBase := "@/gen"
-		if cfg.IsFrontendWorkspacesEnabled() {
-			apiImportBase = generator.NewFrontendWorkspaceLayout(cfg.Name).APIPackage
-		}
-		count, err := generator.EmitFrontendMockSurface(projectDir, feDir, services, entities, seed, cs, apiImportBase)
+		count, err := generator.EmitFrontendMockSurface(projectDir, feDir, services, entities, seed, cs)
 		if err != nil {
 			return err
 		}

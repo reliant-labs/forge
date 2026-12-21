@@ -1,10 +1,10 @@
 ---
-name: migration-v1.42.0-native-sign-in
+name: migration-v1.48.0-native-sign-in
 description: Give an existing Expo app native sign-in through the login broker's PKCE handoff — declare the app once as a forge.ClientApp, add the new broker config fields and the three owned-file changes (mountHandoff, the bearer branch of accessToken and logout), then the Expo side (handoff client, secure storage, a sign-in screen and guard, a transport that presents the session), the app.json scheme and bundle id, and the checks that prove each step.
 relevance: migration
 ---
 
-# v1.42.0 — Native sign-in for an Expo app
+# v1.48.0 — Native sign-in for an Expo app
 
 **Use when** an Expo frontend still ships the mock session (`src/lib/auth/session-provider.ts`
 holding a fixture user) and the project's API has the login broker
@@ -47,7 +47,7 @@ client_apps = [
 
 A frontend scaffolded as `--kind mobile` writes this declaration itself, in every env
 (`_<frontend>_app`, `app_id` = `com.<project>.<frontend>`, the id its `app.json` carries,
-`sign_in = True`). An Expo app scaffolded before v1.42.0 has none: add it by hand, with the
+`sign_in = True`). An Expo app scaffolded before v1.48.0 has none: add it by hand, with the
 `app_id` equal to the `scheme` in `app.json`, or the handoff answers 404.
 
 A `ClientApp` without `sign_in = True` is telemetry-only (and a deep-link target, with

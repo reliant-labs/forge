@@ -59,8 +59,14 @@ var statusIncidentFields = []string{
 var obsStatusCommonFields = []string{"scope", "scope.env", "scope.backend", "scope.env_id", "scope.from", "scope.to", "query_mode"}
 
 func statusSchemaFields(parent string, extra ...string) []string {
+	return statusSchemaFieldsOf(parent, statusIncidentFields, extra...)
+}
+
+// statusSchemaFieldsOf is a status document's selectable paths: the common
+// ones, parent and each of rows under it, and extra.
+func statusSchemaFieldsOf(parent string, rows []string, extra ...string) []string {
 	fs := append(append([]string(nil), obsStatusCommonFields...), parent)
-	for _, f := range statusIncidentFields {
+	for _, f := range rows {
 		fs = append(fs, parent+"."+f)
 	}
 	return append(fs, extra...)
@@ -180,23 +186,28 @@ func statusLabel(status string) string {
 func newObsStatusPageCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "statuspage",
-		Short: "Draft the incidents an env's status page shows",
-		Long: `The written half of an env's status page: the incidents people post about it.
-The page itself is declared by the env's release (forge.StatusPage, opt-in;
-` + Name() + ` skill load observability/status-page) and its component states are
-measured by the uptime checks.
+		Short: "Draft the incidents and maintenance windows an env's status page shows",
+		Long: `The written half of an env's status page: the incidents people post about it,
+and its maintenance windows (planned downtime). The page itself is declared by
+the env's release (forge.StatusPage, opt-in; ` + Name() + ` skill load
+observability/status-page) and its component states are measured by the
+uptime checks.
 
-Forge drafts and never publishes. An incident opened or updated here is a
-DRAFT: nothing is public until a person publishes it in ` + statusPublishWhere + `.
-A cloud env only (its control plane holds the incidents).
+Forge drafts and never publishes. An incident or maintenance window written
+here is a DRAFT: nothing is public until a person publishes it in
+` + statusPublishWhere + `. A cloud env only (its control plane
+holds them).
 
   ` + Name() + ` obs statuspage incident open prod --title "Deploys are queued" --impact major \
       --component hosted-deploys --body "Deploys are waiting longer than usual; we are looking into it."
   ` + Name() + ` obs statuspage incident list prod
   ` + Name() + ` obs statuspage incident update prod si_123 --status identified --body "A stuck worker; restarting it."
-  ` + Name() + ` obs statuspage incident resolve prod si_123`,
+  ` + Name() + ` obs statuspage incident resolve prod si_123
+  ` + Name() + ` obs statuspage maintenance schedule prod --title "Database upgrade" --component api \
+      --start 2026-12-20T02:00:00Z --duration 2h --body "The API is read-only during the upgrade."
+  ` + Name() + ` obs statuspage maintenance list prod`,
 	}
-	cmd.AddCommand(newObsStatusIncidentCmd())
+	cmd.AddCommand(newObsStatusIncidentCmd(), newObsStatusMaintenanceCmd())
 	return cmdutil.StrictGroup(cmd)
 }
 
@@ -285,21 +296,11 @@ func (o obsStatusOpenOpts) request(now time.Time) (obsbackend.CreateStatusIncide
 	if len(o.components) == 0 {
 		return req, obsbackend.Wrong("--component names at least one affected component (the declared component's name slugged)")
 	}
-	if len(o.components) > maxStatusComponents {
-		return req, obsbackend.Wrong("--component is given %d times; at most %d", len(o.components), maxStatusComponents)
+	comps, err := statusComponentIDs(o.components)
+	if err != nil {
+		return req, err
 	}
-	for _, c := range o.components {
-		c = strings.TrimSpace(c)
-		switch {
-		case c == "":
-			return req, obsbackend.Wrong("--component is empty")
-		case len(c) > maxStatusComponent:
-			return req, obsbackend.Wrong("--component %q is longer than %d characters", c, maxStatusComponent)
-		case slices.Contains(req.Components, c):
-			return req, obsbackend.Wrong("--component %s is given twice", c)
-		}
-		req.Components = append(req.Components, c)
-	}
+	req.Components = comps
 	if err := statusText("--body", req.Body, maxStatusBody); err != nil {
 		return req, err
 	}

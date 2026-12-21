@@ -137,7 +137,8 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
   through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus but `TestE2ENightly*`, then main's Lint job exactly
   (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`), `forge lint` over forge itself
-  (`GATE_FORGE_LINT=0` skips it), and
+  (`GATE_FORGE_LINT=0` skips it; that lane alone, which every contributor runs before a PR, is `task lint:forge`:
+  `scripts/forge-lint.sh`, which provisions the pinned golangci-lint itself and passes `-- <lint args>` through), and
   the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
   push to main. Before a lane, `scripts/gate-tools.sh` provisions what the lanes need at forge's own pins into
   `.forge/tools/bin` (`GATE_TOOLS_BIN`), first on PATH: kcl, pre-commit, golangci-lint, buf, task, dlv and migrate

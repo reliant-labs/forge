@@ -343,9 +343,9 @@ func parseCause(err error) error {
 	return err
 }
 
-// pgxQuerier adapts a pgx connection to the reads readInfo and
-// readMigrationState make.
-type pgxQuerier struct{ conn *pgx.Conn }
+// pgxQuerier adapts a pgx connection to the reads readInfo,
+// readMigrationState and readStatsSnapshot make.
+type pgxQuerier struct{ conn PgxQuerier }
 
 func (q pgxQuerier) QueryRowContext(ctx context.Context, query string, args ...any) rowScanner {
 	return q.conn.QueryRow(ctx, query, args...)

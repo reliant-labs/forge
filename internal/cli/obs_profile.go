@@ -43,12 +43,14 @@ Every verb reads, except these, which change state:
   obs dashboards add-panel                    writes a dashboard file in this checkout
   obs checkin                                 sends a heartbeat's check-in on the env's telemetry
   obs statuspage incident open|update|resolve drafts status page incidents (a person publishes)
+  obs statuspage maintenance schedule|update|cancel  drafts status page maintenance windows
 
 What a control-plane credential needs (a person's ` + "`forge login`" + ` is elevated as
 needed; a CI or agent token must carry the scope):
   reads                    obs:read
   issue triage             obs:triage (obs:read does not imply it)
-  status page drafts       status:write
+  status page drafts       status:write (a published maintenance window is a
+                           person's to change, in the console)
   init, tokens, receivers  a person who is a member of the org holding the
                            obs:write permission; never a machine credential
                            for init and tokens`,

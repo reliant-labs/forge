@@ -1983,3 +1983,247 @@ func (m *MockStatusPageWriter) DraftStatusUpdateCalls() []MockStatusPageWriterDr
 
 // Compile-time check.
 var _ StatusPageWriter = (*MockStatusPageWriter)(nil)
+
+// forge:section MockSloStatusReader
+// forge:hash=161f1f576086816cad98f5b821149480a9ac82563b133e54f9b1b7dababc80e3
+
+// MockSloStatusReader is a test mock for the SloStatusReader interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockSloStatusReader.<Method>Func not set" error.
+type MockSloStatusReader struct {
+	contractkit.Recorder
+	ListSloStatusesFunc func(context.Context, string) (SloStatusList, error)
+	GetSloStatusFunc    func(context.Context, string) (SloStatusDetail, error)
+}
+
+// ListSloStatuses records the call and delegates to ListSloStatusesFunc when set.
+func (m *MockSloStatusReader) ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error) {
+	m.Recorder.Record("ListSloStatuses", ctx, workload)
+	if m.ListSloStatusesFunc != nil {
+		return m.ListSloStatusesFunc(ctx, workload)
+	}
+	return SloStatusList{}, contractkit.MockNotSet("MockSloStatusReader", "ListSloStatuses")
+}
+
+// GetSloStatus records the call and delegates to GetSloStatusFunc when set.
+func (m *MockSloStatusReader) GetSloStatus(ctx context.Context, key string) (SloStatusDetail, error) {
+	m.Recorder.Record("GetSloStatus", ctx, key)
+	if m.GetSloStatusFunc != nil {
+		return m.GetSloStatusFunc(ctx, key)
+	}
+	return SloStatusDetail{}, contractkit.MockNotSet("MockSloStatusReader", "GetSloStatus")
+}
+
+// MockSloStatusReaderListSloStatusesCall is one recorded call of MockSloStatusReader.ListSloStatuses, one
+// field per parameter.
+type MockSloStatusReaderListSloStatusesCall struct {
+	Ctx      context.Context
+	Workload string
+}
+
+// ListSloStatusesCalls returns every recorded ListSloStatuses call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ListSloStatuses").
+func (m *MockSloStatusReader) ListSloStatusesCalls() []MockSloStatusReaderListSloStatusesCall {
+	var out []MockSloStatusReaderListSloStatusesCall
+	for _, c := range m.Recorder.Calls("ListSloStatuses") {
+		var r MockSloStatusReaderListSloStatusesCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Workload, _ = c.Args[1].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockSloStatusReaderGetSloStatusCall is one recorded call of MockSloStatusReader.GetSloStatus, one
+// field per parameter.
+type MockSloStatusReaderGetSloStatusCall struct {
+	Ctx context.Context
+	Key string
+}
+
+// GetSloStatusCalls returns every recorded GetSloStatus call, oldest first, with
+// its arguments typed. It reads the same log as Calls("GetSloStatus").
+func (m *MockSloStatusReader) GetSloStatusCalls() []MockSloStatusReaderGetSloStatusCall {
+	var out []MockSloStatusReaderGetSloStatusCall
+	for _, c := range m.Recorder.Calls("GetSloStatus") {
+		var r MockSloStatusReaderGetSloStatusCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Key, _ = c.Args[1].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ SloStatusReader = (*MockSloStatusReader)(nil)
+
+// forge:section MockStatusMaintenanceWriter
+// forge:hash=95aee4c4839e87ac5f620f229eb35998e9dd3fedf600e7a83b1bd85beb52a33d
+
+// MockStatusMaintenanceWriter is a test mock for the StatusMaintenanceWriter interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockStatusMaintenanceWriter.<Method>Func not set" error.
+type MockStatusMaintenanceWriter struct {
+	contractkit.Recorder
+	ListStatusMaintenanceFunc  func(context.Context, ListStatusMaintenanceRequest) (ListStatusMaintenanceResult, error)
+	ScheduleMaintenanceFunc    func(context.Context, ScheduleMaintenanceRequest) (StatusMaintenanceResult, error)
+	UpdateMaintenanceFunc      func(context.Context, UpdateMaintenanceRequest) (StatusMaintenanceResult, error)
+	CancelMaintenanceFunc      func(context.Context, CancelMaintenanceRequest) (StatusMaintenanceResult, error)
+	DraftMaintenanceUpdateFunc func(context.Context, DraftMaintenanceUpdateRequest) (StatusMaintenanceResult, error)
+}
+
+// ListStatusMaintenance records the call and delegates to ListStatusMaintenanceFunc when set.
+func (m *MockStatusMaintenanceWriter) ListStatusMaintenance(ctx context.Context, req ListStatusMaintenanceRequest) (ListStatusMaintenanceResult, error) {
+	m.Recorder.Record("ListStatusMaintenance", ctx, req)
+	if m.ListStatusMaintenanceFunc != nil {
+		return m.ListStatusMaintenanceFunc(ctx, req)
+	}
+	return ListStatusMaintenanceResult{}, contractkit.MockNotSet("MockStatusMaintenanceWriter", "ListStatusMaintenance")
+}
+
+// ScheduleMaintenance records the call and delegates to ScheduleMaintenanceFunc when set.
+func (m *MockStatusMaintenanceWriter) ScheduleMaintenance(ctx context.Context, req ScheduleMaintenanceRequest) (StatusMaintenanceResult, error) {
+	m.Recorder.Record("ScheduleMaintenance", ctx, req)
+	if m.ScheduleMaintenanceFunc != nil {
+		return m.ScheduleMaintenanceFunc(ctx, req)
+	}
+	return StatusMaintenanceResult{}, contractkit.MockNotSet("MockStatusMaintenanceWriter", "ScheduleMaintenance")
+}
+
+// UpdateMaintenance records the call and delegates to UpdateMaintenanceFunc when set.
+func (m *MockStatusMaintenanceWriter) UpdateMaintenance(ctx context.Context, req UpdateMaintenanceRequest) (StatusMaintenanceResult, error) {
+	m.Recorder.Record("UpdateMaintenance", ctx, req)
+	if m.UpdateMaintenanceFunc != nil {
+		return m.UpdateMaintenanceFunc(ctx, req)
+	}
+	return StatusMaintenanceResult{}, contractkit.MockNotSet("MockStatusMaintenanceWriter", "UpdateMaintenance")
+}
+
+// CancelMaintenance records the call and delegates to CancelMaintenanceFunc when set.
+func (m *MockStatusMaintenanceWriter) CancelMaintenance(ctx context.Context, req CancelMaintenanceRequest) (StatusMaintenanceResult, error) {
+	m.Recorder.Record("CancelMaintenance", ctx, req)
+	if m.CancelMaintenanceFunc != nil {
+		return m.CancelMaintenanceFunc(ctx, req)
+	}
+	return StatusMaintenanceResult{}, contractkit.MockNotSet("MockStatusMaintenanceWriter", "CancelMaintenance")
+}
+
+// DraftMaintenanceUpdate records the call and delegates to DraftMaintenanceUpdateFunc when set.
+func (m *MockStatusMaintenanceWriter) DraftMaintenanceUpdate(ctx context.Context, req DraftMaintenanceUpdateRequest) (StatusMaintenanceResult, error) {
+	m.Recorder.Record("DraftMaintenanceUpdate", ctx, req)
+	if m.DraftMaintenanceUpdateFunc != nil {
+		return m.DraftMaintenanceUpdateFunc(ctx, req)
+	}
+	return StatusMaintenanceResult{}, contractkit.MockNotSet("MockStatusMaintenanceWriter", "DraftMaintenanceUpdate")
+}
+
+// MockStatusMaintenanceWriterListStatusMaintenanceCall is one recorded call of MockStatusMaintenanceWriter.ListStatusMaintenance, one
+// field per parameter.
+type MockStatusMaintenanceWriterListStatusMaintenanceCall struct {
+	Ctx context.Context
+	Req ListStatusMaintenanceRequest
+}
+
+// ListStatusMaintenanceCalls returns every recorded ListStatusMaintenance call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ListStatusMaintenance").
+func (m *MockStatusMaintenanceWriter) ListStatusMaintenanceCalls() []MockStatusMaintenanceWriterListStatusMaintenanceCall {
+	var out []MockStatusMaintenanceWriterListStatusMaintenanceCall
+	for _, c := range m.Recorder.Calls("ListStatusMaintenance") {
+		var r MockStatusMaintenanceWriterListStatusMaintenanceCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ListStatusMaintenanceRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusMaintenanceWriterScheduleMaintenanceCall is one recorded call of MockStatusMaintenanceWriter.ScheduleMaintenance, one
+// field per parameter.
+type MockStatusMaintenanceWriterScheduleMaintenanceCall struct {
+	Ctx context.Context
+	Req ScheduleMaintenanceRequest
+}
+
+// ScheduleMaintenanceCalls returns every recorded ScheduleMaintenance call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ScheduleMaintenance").
+func (m *MockStatusMaintenanceWriter) ScheduleMaintenanceCalls() []MockStatusMaintenanceWriterScheduleMaintenanceCall {
+	var out []MockStatusMaintenanceWriterScheduleMaintenanceCall
+	for _, c := range m.Recorder.Calls("ScheduleMaintenance") {
+		var r MockStatusMaintenanceWriterScheduleMaintenanceCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ScheduleMaintenanceRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusMaintenanceWriterUpdateMaintenanceCall is one recorded call of MockStatusMaintenanceWriter.UpdateMaintenance, one
+// field per parameter.
+type MockStatusMaintenanceWriterUpdateMaintenanceCall struct {
+	Ctx context.Context
+	Req UpdateMaintenanceRequest
+}
+
+// UpdateMaintenanceCalls returns every recorded UpdateMaintenance call, oldest first, with
+// its arguments typed. It reads the same log as Calls("UpdateMaintenance").
+func (m *MockStatusMaintenanceWriter) UpdateMaintenanceCalls() []MockStatusMaintenanceWriterUpdateMaintenanceCall {
+	var out []MockStatusMaintenanceWriterUpdateMaintenanceCall
+	for _, c := range m.Recorder.Calls("UpdateMaintenance") {
+		var r MockStatusMaintenanceWriterUpdateMaintenanceCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(UpdateMaintenanceRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusMaintenanceWriterCancelMaintenanceCall is one recorded call of MockStatusMaintenanceWriter.CancelMaintenance, one
+// field per parameter.
+type MockStatusMaintenanceWriterCancelMaintenanceCall struct {
+	Ctx context.Context
+	Req CancelMaintenanceRequest
+}
+
+// CancelMaintenanceCalls returns every recorded CancelMaintenance call, oldest first, with
+// its arguments typed. It reads the same log as Calls("CancelMaintenance").
+func (m *MockStatusMaintenanceWriter) CancelMaintenanceCalls() []MockStatusMaintenanceWriterCancelMaintenanceCall {
+	var out []MockStatusMaintenanceWriterCancelMaintenanceCall
+	for _, c := range m.Recorder.Calls("CancelMaintenance") {
+		var r MockStatusMaintenanceWriterCancelMaintenanceCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(CancelMaintenanceRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusMaintenanceWriterDraftMaintenanceUpdateCall is one recorded call of MockStatusMaintenanceWriter.DraftMaintenanceUpdate, one
+// field per parameter.
+type MockStatusMaintenanceWriterDraftMaintenanceUpdateCall struct {
+	Ctx context.Context
+	Req DraftMaintenanceUpdateRequest
+}
+
+// DraftMaintenanceUpdateCalls returns every recorded DraftMaintenanceUpdate call, oldest first, with
+// its arguments typed. It reads the same log as Calls("DraftMaintenanceUpdate").
+func (m *MockStatusMaintenanceWriter) DraftMaintenanceUpdateCalls() []MockStatusMaintenanceWriterDraftMaintenanceUpdateCall {
+	var out []MockStatusMaintenanceWriterDraftMaintenanceUpdateCall
+	for _, c := range m.Recorder.Calls("DraftMaintenanceUpdate") {
+		var r MockStatusMaintenanceWriterDraftMaintenanceUpdateCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(DraftMaintenanceUpdateRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ StatusMaintenanceWriter = (*MockStatusMaintenanceWriter)(nil)

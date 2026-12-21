@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // Image is the collector forge pins (kcl/base.k OTEL_COLLECTOR_IMAGE).
@@ -40,6 +41,10 @@ func Find(t *testing.T) Collector {
 	if dockerErr := dockerUsable(); dockerErr != nil {
 		t.Skipf("no collector to run: put an otelcol-contrib 0.167.0 binary on PATH (%v), or make docker usable (%v)", lookErr, dockerErr)
 	}
+	// Pulled up front with retries: a `docker run` left to pull Image itself
+	// makes one attempt, which loses to this harness's other packages pulling
+	// it at once (`failed to extract layer … failed to Lchown`).
+	testhost.RequireImages(t, Image)
 	return Collector{}
 }
 

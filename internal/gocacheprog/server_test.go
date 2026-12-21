@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/gocache"
 )
 
 // client drives a server over io.Pipe the way cmd/go does.
@@ -209,6 +211,55 @@ func TestTrustedHitRestampsStaleEntry(t *testing.T) {
 		}
 		if time.Since(info.ModTime()) > time.Minute {
 			t.Errorf("%s was not restamped (mtime %s)", p, info.ModTime())
+		}
+	}
+}
+
+// TestHitRestampsWithinTheTrimFloor is the v1.65.2-rc.2 release-gate red: an
+// entry used 59 minutes ago was not restamped on a hit (cmd/go's hour), so a
+// trim at gocache.MinFloor removed it while golangci-lint, which had resolved
+// it minutes before, was still to read it. Every way a hit is served (trusted
+// in place, overlay, an overlay index over trusted bytes) restamps an entry
+// that is restampInterval stale, and that interval leaves a reader at least an
+// hour before the trim's floor.
+func TestHitRestampsWithinTheTrimFloor(t *testing.T) {
+	if gocache.MinFloor-restampInterval < time.Hour {
+		t.Fatalf("restampInterval %s leaves a reader %s before gocache.MinFloor %s removes what it resolved; want at least 1h",
+			restampInterval, gocache.MinFloor-restampInterval, gocache.MinFloor)
+	}
+	overlay, trusted := t.TempDir(), t.TempDir()
+	td := seed(t, trusted, actionID("trusted"), []byte("main's bytes"))
+	od := seed(t, overlay, actionID("overlay"), []byte("overlay bytes"))
+	dedup := []byte("deduplicated bytes")
+	dd := seed(t, trusted, actionID("main"), dedup)
+	c := startServer(t, Config{Overlay: overlay, Trusted: trusted})
+	if res := c.put(actionID("pr"), dedup); res.DiskPath != dd {
+		t.Fatalf("put = %+v, want a deduplicated put onto %s", res, dd)
+	}
+	used := time.Now().Add(-59 * time.Minute)
+	stamped := []string{
+		td, fileName(trusted, actionID("trusted"), "a"),
+		od, fileName(overlay, actionID("overlay"), "a"),
+		dd, fileName(overlay, actionID("pr"), "a"),
+	}
+	for _, p := range stamped {
+		if err := os.Chtimes(p, used, used); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, aid := range [][]byte{actionID("trusted"), actionID("overlay"), actionID("pr")} {
+		if res := c.get(aid); res.Miss || res.Err != "" {
+			t.Fatalf("get %s = %+v, want a hit", aid, res)
+		}
+	}
+	c.close()
+	for _, p := range stamped {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(info.ModTime()) > time.Minute {
+			t.Errorf("%s, used 59 minutes ago, was not restamped by a hit (mtime %s)", p, info.ModTime())
 		}
 	}
 }

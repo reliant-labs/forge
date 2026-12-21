@@ -7,6 +7,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.48.0] - 2026-12-21
+
+### Added
+
+- **mobile:** Expo SDK 58 native scaffold and device dev loop ([#3659](https://github.com/reliant-labs/forge/pull/3659))
+
+### Changed
+
+- feat(mobile): Expo SDK 58 native scaffold and device dev loop (#3659) ([#3870](https://github.com/reliant-labs/forge/pull/3870))
+
+### Fixed
+
+- **storage:** a Go cache trim in its own PID namespace no longer reads the machines builds as none ([#3869](https://github.com/reliant-labs/forge/pull/3869))
+
+## [v1.47.1] - 2026-12-21
+
+### Fixed
+
+- **obs:** forge obs statuspage maintenance says a person publishes the window in the console again ([#3867](https://github.com/reliant-labs/forge/pull/3867))
+
+## [v1.47.0] - 2026-12-21
+
+### Added
+
+- **obs:** forge obs statuspage maintenance schedule, update, cancel and list draft status page maintenance ([#3864](https://github.com/reliant-labs/forge/pull/3864))
+
+## [v1.46.5] - 2026-12-21
+
+No notable changes.
+
+## [v1.46.4] - 2026-12-21
+
+### Fixed
+
+- **gocacheprog:** restamp cache hits every 5 minutes so a pressure trim keeps entries a long lint is still reading ([#3861](https://github.com/reliant-labs/forge/pull/3861))
+- **test:** retry an image pull whose layer containerd lost committing it from ingest ([#3862](https://github.com/reliant-labs/forge/pull/3862))
+
+## [v1.46.3] - 2026-12-21
+
+No notable changes.
+
+## [v1.46.2] - 2026-12-20
+
+### Fixed
+
+- **otelcoltest:** pull the pinned collector image with retries before docker run ([#3858](https://github.com/reliant-labs/forge/pull/3858))
+
+## [v1.46.1] - 2026-12-20
+
+### Changed
+
+- task lint:forge runs forge's own forge lint lane with the pinned golangci-lint ([#3855](https://github.com/reliant-labs/forge/pull/3855))
+
+## [v1.46.0] - 2026-12-20
+
+### Added
+
+- **obs:** re-land forge obs slo reads the control plane's SLO status (with the SloStatusReader contract) ([#3850](https://github.com/reliant-labs/forge/pull/3850))
+
+### Changed
+
+- feat(obs): forge obs slo reads the control plane's SLO status when it serves one (#3840) ([#3846](https://github.com/reliant-labs/forge/pull/3846))
+
+## [v1.45.0] - 2026-12-20
+
+### Added
+
+- **dbanalyze:** read a stats snapshot over a connection the caller opened ([#3842](https://github.com/reliant-labs/forge/pull/3842))
+
+## [v1.44.0] - 2026-12-20
+
+### Added
+
+- **obs:** forge obs slo reads the control plane's SLO status when it serves one ([#3840](https://github.com/reliant-labs/forge/pull/3840))
+
+### Changed
+
+- feat(obs): forge obs slo reads the control plane's SLO status when it serves one (#3840) ([#3845](https://github.com/reliant-labs/forge/pull/3845))
+
 ## [v1.43.0] - 2026-12-20
 
 ### Added
@@ -10879,7 +10958,18 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.43.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.48.0...HEAD
+[v1.48.0]: https://github.com/reliant-labs/forge/compare/v1.47.1...v1.48.0
+[v1.47.1]: https://github.com/reliant-labs/forge/compare/v1.47.0...v1.47.1
+[v1.47.0]: https://github.com/reliant-labs/forge/compare/v1.46.5...v1.47.0
+[v1.46.5]: https://github.com/reliant-labs/forge/compare/v1.46.4...v1.46.5
+[v1.46.4]: https://github.com/reliant-labs/forge/compare/v1.46.3...v1.46.4
+[v1.46.3]: https://github.com/reliant-labs/forge/compare/v1.46.2...v1.46.3
+[v1.46.2]: https://github.com/reliant-labs/forge/compare/v1.46.1...v1.46.2
+[v1.46.1]: https://github.com/reliant-labs/forge/compare/v1.46.0...v1.46.1
+[v1.46.0]: https://github.com/reliant-labs/forge/compare/v1.45.0...v1.46.0
+[v1.45.0]: https://github.com/reliant-labs/forge/compare/v1.44.0...v1.45.0
+[v1.44.0]: https://github.com/reliant-labs/forge/compare/v1.43.0...v1.44.0
 [v1.43.0]: https://github.com/reliant-labs/forge/compare/v1.42.1...v1.43.0
 [v1.42.1]: https://github.com/reliant-labs/forge/compare/v1.42.0...v1.42.1
 [v1.42.0]: https://github.com/reliant-labs/forge/compare/v1.41.1...v1.42.0

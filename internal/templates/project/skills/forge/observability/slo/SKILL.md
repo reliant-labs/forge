@@ -19,7 +19,7 @@ thousand).
 |---|---|
 | `forge.Slo` on a workload, recorded in the release shape (`shape.slos`) | **live**: validated at render, recorded on every cut |
 | The burn-rate alerts each SLO generates | **live everywhere** alert rules run: the control plane evaluates them for a hosted env, `forge env up`'s evaluator locally (`forge obs alerts run`). They route, silence and page like any rule |
-| `forge obs slo list\|show\|check\|suggest`: SLI, remaining budget, burn rates, the error-budget verdict, suggested targets | **live everywhere**: computed by forge from the env's raw `rpc.server.*` metrics, through the same sql path as `forge obs query --sql` (the local ClickStack, or the control plane's QueryPanel). A control plane that records budgets itself (its `SloService`) will be the cheaper source for a hosted env; it does not ship one yet |
+| `forge obs slo list\|show\|check\|suggest`: SLI, remaining budget, burn rates, the error-budget verdict, suggested targets | **live everywhere**: computed by forge from the env's raw `rpc.server.*` metrics, through the same sql path as `forge obs query --sql` (the local ClickStack, or the control plane's QueryPanel). A hosted env whose control plane advertises `serves-slo-status` is read from the budgets it records (its `SloService`) instead, while they are fresh (`source` says which) |
 | `DeliveryPolicy.error_budget` (gates, the freeze, the floor) | **declared only** until the env's control plane advertises `enforces-error-budget`. forge refuses `mode = "enforce"` to one that does not, and on an env with no control plane; `audit` is recorded and refuses nothing. `forge obs slo check` computes the same verdict anywhere |
 | `forge env deploy --slo-fix "<why>"`, `--override-error-budget "<why>"` | **sent** on every hosted promotion; **honoured** only by a control plane that advertises `enforces-error-budget` (one that does not discards them: it refuses nothing to get past). On an env with no control plane they change nothing and the deploy says so |
 
@@ -155,8 +155,11 @@ delivery_policy = forge.DeliveryPolicy {
 Once the control plane judges it, each selected SLO is recorded on the
 promotion as the gate `@forge/slo/<workload>/<slo>` (passed, failed or
 skipped, with the remaining budget and burn), and the control's verdict as
-`@forge/error_budget`. A refusal is `slo_budget_exhausted` or `slo_burning`
-(exit 4). The `@forge/` names are the ledger's own, like
+`@forge/error_budget`. A refusal (exit 4, retry later) is
+`slo_budget_exhausted`, `slo_burning`, `slo_thin` (too quiet to judge under
+`on_thin = "fail"`) or `slo_status_stale` (the control plane has no budget
+computed in the last ten minutes, so an enforcing control fails closed: wait
+for its recorder and retry). The `@forge/` names are the ledger's own, like
 `@forge/deploy_freeze`: `@` is not a gate name a caller may use
 (`release.ValidateRequiredGateName`), so a CI step cannot forge an SLO pass,
 and `required_gates` cannot name one. **Until the control plane advertises
@@ -173,11 +176,27 @@ forge obs slo check prod                      # the error-budget verdict, as an 
 forge obs slo suggest prod --workload api     # targets from 28 days of traffic, as KCL
 ```
 
-The objectives are the env's declaration **in this checkout**; the counts are
-its `rpc.server.*` metrics over each SLO's window ending now (`--to` moves
-"now"), read with exactly the burn alerts' rules. `--explain` prints the SQL,
-`--json` the documents below. A 28-day window reads 28 days of raw metrics, so
-expect a hosted read to take seconds.
+The objectives are the env's declaration **in this checkout**. Where the
+budgets come from is the document's `source`:
+
+- **`control_plane`**: a hosted env whose control plane advertises
+  `serves-slo-status` records every SLO's budget itself (`SloService`,
+  from a rollup of the same metrics with the same rules) — the figures its
+  promote-time gate judges, read in milliseconds. Used only when every SLO
+  the read selects is recorded, judged, computed in the last ten minutes,
+  and defined as this checkout declares it (target, window, selector,
+  `min_requests`); each SLO then carries `computed_at`. Its burn windows
+  fire per severity (the control plane records which severities fire), and
+  a window it does not count (5m, 30m, 72h) has no rates.
+- **`rpc_metrics`**: otherwise, the env's `rpc.server.*` metrics over each
+  SLO's window ending now, read with exactly the burn alerts' rules. A 28-day
+  window reads 28 days of raw metrics, so expect a hosted read to take
+  seconds. When the control plane could have answered and did not,
+  `source_detail` says why (not advertised, stale, unjudged, defined
+  differently from this checkout, `--to`, instance narrowing).
+
+`--to` moves "now" (and so always counts the metrics); `--explain` prints the
+metrics SQL, `--json` the documents below.
 
 - **Budget left** is `1 - (bad / requests) / (1 - target)` over the window: 1
   untouched, 0 spent, below 0 overspent. A **burn rate** of 1 spends exactly
@@ -206,7 +225,7 @@ expect a hosted read to take seconds.
 
 | Document | Holds |
 |---|---|
-| `forge.obs.slo.list/v1` | `scope`, `source` (`rpc_metrics`), `slos[]` |
+| `forge.obs.slo.list/v1` | `scope`, `source` (`control_plane` or `rpc_metrics`), `source_detail`, `slos[]` |
 | `forge.obs.slo.show/v1` | `slo`, `releases[]` (`version`, `requests`, `bad`, `bad_share`) |
 | `forge.obs.slo.check/v1` | `verdict` (`pass`, `fail`, `thin`, `none`), `reason_code`, `policy` (`declared`, `mode`, `slos`, `min_remaining`, `block_on`, `on_thin`), `slos[]` each with `verdict`, `reason_code`, `summary` |
 | `forge.obs.slo.suggest/v1` | `rpcs[]` (`service`, `workload`, `procedure`, `requests`, `bad`, `covered_by`, `skipped`, `suggestions[]`), `kcl` |
@@ -215,13 +234,16 @@ Each SLO in `slos[]` / `slo` carries `key`, `kind`, `target`, `window`,
 `requests`, `bad`, `sli`, `budget_remaining`, `burn_rate_1h`, `burn_rate_6h`
 (null with no request), `state`, `gate` (absent when the error budget selects
 it not) and `burn_windows[]` (`long`, `short`, `factor`, `severity`,
-`burn_rate`, `short_burn_rate`, `requests`, `firing`). `--help` lists every
-`--fields` path.
+`burn_rate`, `short_burn_rate`, `requests`, `firing`), plus `computed_at` from
+the control plane. Every document carries `source` and `source_detail`.
+`--help` lists every `--fields` path.
 
 ## Past a spent budget: `--slo-fix`, `--override-error-budget`
 
-When the control plane refuses a promotion `slo_budget_exhausted` or
-`slo_burning` (exit 4), three ways through, each recorded:
+When the control plane refuses a promotion `slo_budget_exhausted`,
+`slo_burning` or `slo_thin` (exit 4), three ways through, each recorded
+(`slo_status_stale` is the recorder's lag, not the budget: retry shortly, or
+override):
 
 - **Roll back**: a release this env already ran always passes.
 - **Declare a fix**: `forge env deploy prod v1.4.1 --slo-fix "reverts the slow query"`.

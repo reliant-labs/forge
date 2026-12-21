@@ -122,6 +122,15 @@ the releases and activity in it, the top issues, and the commands to run
 next). ` + "`forge obs status <env> --service <service>`" + ` shows it now;
 ` + "`forge obs traces <env> --service <service> --errors`" + ` lists the failing
 requests.`},
+	"release-skew": {scopeServices,
+		`A service keeps answering pages loaded from another release than the one
+it runs, well after a promotion: from 30 minutes after it, at least 5% of the
+calls whose caller named its release were skewed (another release) or
+outdated (refused by the service's ` + "`skew.min_client_release`" + ` floor), held
+for 15 minutes. Open tabs are not reloading (a frontend whose ` + "`skew.reload`" + `
+is ` + "`off`" + `, or a runtime without the handshake), or a pod still runs an old
+release. A warning that never pages.`,
+		"`forge obs skew <env>` lists the releases the callers run, with their sessions\nand share; `forge env status <env>` shows whether every workload runs the\nlive release; `forge obs traces <env> --filter span.attr.forge.release.skew=skewed`\nlists the mismatched requests."},
 	"uptime-check-failing": {scopeProject,
 		`The platform's prober requested the check's address several times in a
 row and got no acceptable answer: no response, a status the check does not

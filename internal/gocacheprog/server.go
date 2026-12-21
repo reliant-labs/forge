@@ -166,7 +166,9 @@ func (s *server) get(actionID []byte) *response {
 		} else if s.cfg.Trusted != "" {
 			// A deduplicated put: the overlay indexes trusted bytes.
 			path = fileName(s.cfg.Trusted, e.outputID, "d")
-			_, ok = outputOK(path, e.size)
+			if info, ok = outputOK(path, e.size); ok {
+				markUsed(path, info, now)
+			}
 		}
 		if ok {
 			markUsed(fileName(s.cfg.Overlay, actionID, "a"), nil, now)

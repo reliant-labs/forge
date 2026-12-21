@@ -1,0 +1,2 @@
+--- FAIL: TestS3AgainstMinIO
+FAIL github.com/reliant-labs/forge/pkg/blobstore

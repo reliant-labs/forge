@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.46.4] - 2026-12-21
+
+### Fixed
+
+- **gocacheprog:** restamp cache hits every 5 minutes so a pressure trim keeps entries a long lint is still reading ([#3861](https://github.com/reliant-labs/forge/pull/3861))
+- **test:** retry an image pull whose layer containerd lost committing it from ingest ([#3862](https://github.com/reliant-labs/forge/pull/3862))
+
 ## [v1.46.3] - 2026-12-21
 
 No notable changes.
@@ -10921,7 +10928,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.3...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.46.4...HEAD
+[v1.46.4]: https://github.com/reliant-labs/forge/compare/v1.46.3...v1.46.4
 [v1.46.3]: https://github.com/reliant-labs/forge/compare/v1.46.2...v1.46.3
 [v1.46.2]: https://github.com/reliant-labs/forge/compare/v1.46.1...v1.46.2
 [v1.46.1]: https://github.com/reliant-labs/forge/compare/v1.46.0...v1.46.1

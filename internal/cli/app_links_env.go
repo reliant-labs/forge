@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // What a native frontend needs to know about its https universal link, and how
@@ -122,7 +124,7 @@ func writeAppLinkConfig(frontendDir string, c appLinkConfig) error {
 	if err := os.MkdirAll(frontendDir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, body, 0o644)
+	return atomicfile.WriteFile(path, body, 0o644)
 }
 
 // frontendDirOf is a native frontend's directory on disk.

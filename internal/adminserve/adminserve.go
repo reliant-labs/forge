@@ -5,7 +5,10 @@
 //
 // An action names its proto service. The catalog names, for each process of
 // the module's binary (a `//forge:root`, run by its command path: `server`,
-// `server api`), the services its route sets serve. A workload runs a
+// `server api`), the services its route sets serve. A project that composes
+// its servers by hand has no roots and so no generated catalog; it declares
+// its processes in forge.processes.yaml ([DeclaredPath]), decoded into the
+// same catalog. A workload runs a
 // process when it runs the module's binary with that command path as its
 // args, the rule the dashboards join processes to workloads by
 // (internal/cli processesForWorkloads).
@@ -73,9 +76,14 @@ type Project struct {
 }
 
 // Load reads projectDir's manifest and, when it declares an action, its
-// service catalog. A manifest that does not decode, and a project that
-// declares actions but has no catalog (generate composes one for a project
-// whose processes are `//forge:root`s), are errors naming the file.
+// service catalog: the generated one (`forge generate` composes it for a
+// project whose processes are `//forge:root`s), else the processes the
+// project declares by hand in [DeclaredPath]. When both exist the roots win:
+// the generated catalog is derived from the code that runs, so a declaration
+// beside it can only drift from it (forgeconv-admin-processes reports it as
+// ignored). A manifest or a catalog that does not decode, and a project that
+// declares actions but neither has a catalog nor declares its processes, are
+// errors naming the file.
 func Load(projectDir string) (Project, error) {
 	m, found, err := adminaction.ReadManifest(os.DirFS(projectDir))
 	if err != nil {
@@ -86,14 +94,22 @@ func Load(projectDir string) (Project, error) {
 		return p, nil
 	}
 	raw, err := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(servicecatalog.GeneratedPath)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return Project{}, fmt.Errorf("the project declares admin actions but has no %s, which says which process serves each: run `forge generate` (it writes the catalog for a project whose processes are //forge:root structs)", servicecatalog.GeneratedPath)
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		c, declared, derr := ReadDeclared(projectDir)
+		if derr != nil {
+			return Project{}, derr
+		}
+		if !declared {
+			return Project{}, fmt.Errorf("the project declares admin actions but nothing says which process serves each: it has no %s (`forge generate` writes it for a project whose processes are //forge:root structs) and no %s (where a project that composes its servers by hand declares them; forge skill load api-admin)", servicecatalog.GeneratedPath, DeclaredPath)
+		}
+		p.Catalog = c
+	case err != nil:
 		return Project{}, err
-	}
-	if p.Catalog, err = servicecatalog.Decode(raw); err != nil {
-		return Project{}, fmt.Errorf("%s: %w", servicecatalog.GeneratedPath, err)
+	default:
+		if p.Catalog, err = servicecatalog.Decode(raw); err != nil {
+			return Project{}, fmt.Errorf("%s: %w", servicecatalog.GeneratedPath, err)
+		}
 	}
 	p.Binary = BinaryName(projectDir)
 	return p, nil

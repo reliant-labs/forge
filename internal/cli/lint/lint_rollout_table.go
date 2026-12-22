@@ -288,6 +288,14 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// (forge.v1.admin_field).row_subject (forge skill load api-admin): a
+	// row list naming a subject no admin action declares, on a field that
+	// is not a repeated message, or on a request field.
+	{
+		IntroducedIn: "v1.50.0",
+		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "row_subject is new; a project that marks response lists needs a release to declare the matching action subjects before the rule gates"},
+		Rules:        []string{"forgeconv-admin-row-subject"},
+	},
 	// The admin actions lane (forge skill load api-admin): the rpcs a project
 	// offers operators with (forge.v1.method).admin, judged for help text,
 	// roles, declaration shape and the subject table. Every rule warns for a
@@ -297,6 +305,15 @@ var newRules = []rolloutGroup{
 		IntroducedIn: "v1.40.0",
 		Grace:        &rolloutGrace{Until: "v1.41.0", Reason: "Admin action declarations are new; a project that declares actions needs a release to write help text, name roles and fix subjects before the admin rules gate"},
 		Rules:        []string{"forgeconv-admin-described", "forgeconv-admin-roles", "forgeconv-admin-shape", "forgeconv-admin-subject"},
+	},
+	// Which process serves each admin action in a project that composes its
+	// servers by hand and declares them in forge.processes.yaml (forge skill
+	// load api-admin): a declaration that does not decode, is ignored beside
+	// //forge:roots, names an unknown service, or leaves an action unserved.
+	{
+		IntroducedIn: "v1.49.0",
+		Grace:        &rolloutGrace{Until: "v1.50.0", Reason: "Declared processes are new; a hand-composed project that declares admin actions needs a release to write forge.processes.yaml before the rule gates"},
+		Rules:        []string{"forgeconv-admin-processes"},
 	},
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project
 	// opts in to serving as MCP tools, judged for description, the

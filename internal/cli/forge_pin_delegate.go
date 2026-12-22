@@ -609,7 +609,7 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 		// the version, so today's stamp silenced every rebuild after the
 		// first.
 		_, _ = fmt.Fprint(w, localBuildHandOffNotice(t, res))
-	} else if pinNoticeDue("handoff", projectRoot, t.String(), t.binary, inv.quiet) {
+	} else if handOffNoticeDue(res, t.String(), t.binary, inv.quiet) {
 		_, _ = fmt.Fprint(w, handOffNotice(t, res))
 	}
 	return true, execPinned(t, res, args, rewritten, resolved)

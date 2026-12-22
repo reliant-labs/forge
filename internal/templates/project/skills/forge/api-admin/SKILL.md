@@ -1,6 +1,6 @@
 ---
 name: api-admin
-description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the four warn-first lint rules; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). Nothing can run an action yet: no control plane serves AdminActionsService, mints operator tokens or delivers their keys.
+description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, result-list row subjects (`row_subject`), typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the six warn-first lint rules; `forge.processes.yaml` for a project with no `//forge:root`; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). What runs actions: the control plane's AdminActionsService (it calls hosted envs itself), `forge admin call` (port-forwards to cluster envs) and reliant's console Actions area (off by default, `ADMIN_ACTIONS_UI`); until the control plane delivers operator keys and advertises admin actions, every run is refused `admin_keys_unavailable` and `forge env deploy` refuses an env enabling them.
 ---
 
 # Admin actions from your rpcs
@@ -13,7 +13,7 @@ is its own decision.
 
 ## What works today, and what does not yet
 
-The app half is shipped; the control plane that runs actions is not:
+The app half is shipped; the control plane's half is mounted but cannot run an action yet:
 
 | Piece | State |
 |---|---|
@@ -24,11 +24,12 @@ The app half is shipped; the control plane that runs actions is not:
 | the app's internal admin listener (`internal/app/admin_listener.go`, port `forge-admin`) | shipped: serves actions to verified operator tokens only |
 | the per-env `forge.AdminActions` switch and its render (port, env, keys Secret, NetworkPolicy) on the workloads whose process serves an action | shipped: `forge skill load deploy/admin-actions` |
 | each env's release shape records every action's manifest entry and the one workload serving it | shipped: refused at projection when an enabled action has no single serving workload |
-| the control plane that authorizes, audits, mints tokens and delivers keys | **not shipped**: `forge env deploy` refuses an env enabling actions until it advertises them |
-| `forge admin list/call/runs/approve/decline` (below) | shipped in the CLI; answers exit 2 "this control plane does not serve admin actions yet" until the control plane does |
-| the Forge console's Actions area, workflow steps | not shipped |
+| the control plane's AdminActionsService, which authorizes, audits, mints tokens and calls hosted envs | mounted, but operator keys are not delivered yet: every run is refused `admin_keys_unavailable`, and it does not advertise admin actions, so `forge env deploy` refuses an env enabling them |
+| `forge admin list/call/runs/approve/decline` (below) | shipped in the CLI; a run exits 2 (keys not delivered) until the control plane delivers keys, and exit 2 "this control plane does not serve admin actions yet" against one without the service |
+| reliant's console Actions area (list, form, confirm, approvals, runs) | shipped behind the web config's `ADMIN_ACTIONS_UI = "true"`, off in every deployment |
+| workflow steps | not shipped |
 
-So today no operator can run an action, but **declaring `admin` already
+So today no operator can complete a run, but **declaring `admin` already
 changes who can call the rpc**: an admin-only rpc (no `user_callable`) is no
 longer served to end users. Every listener but the admin one answers 404 for
 it — Connect, gRPC, a REST URL and an MCP tool alike — and lists no MCP tool for
@@ -59,6 +60,76 @@ In the handler, `middleware.GetOperator(ctx)` names the operator,
 `adminaction.IsDryRun(ctx)` says whether to change nothing. A project
 scaffolded before `GetOperator` existed gets it from `forge fix
 middleware-get-operator` (`forge project upgrade` runs it).
+
+### A hand-composed root (`serverkit.Run`)
+
+A project whose `serve.go` composes a `serverkit.Server` itself gets no
+scaffolded `admin_listener.go`: build the listener with
+`serverkit.NewAdminListener` over the same mount as the API listener and hand
+it to `Server.AdminListener`. A nil result (no `FORGE_ADMIN_ADDR`, the kill
+switch, or no mounted admin action) is assigned as is and binds nothing.
+
+```go
+admin, err := serverkit.NewAdminListener(serverkit.AdminListenerDeps{
+    Config:   serverkit.AdminConfigFromEnv(),
+    Listener: skCfg.Listener(),
+    Routes:   routes, // the API listener's mount, as serverkit.Routes
+    Chain:    serverkit.ChainDeps{Logger: logger, ReadMaxBytes: skCfg.ReadMaxBytes, SendMaxBytes: skCfg.SendMaxBytes},
+    Logger:   logger,
+})
+if err != nil {
+    return err
+}
+srv.AdminListener = admin
+```
+
+`serverkit.Run` binds it with the API listener (a bind failure fails boot)
+and, on shutdown, drains both together inside `SHUTDOWN_TIMEOUT`: the admin
+address stops accepting, in-flight admin calls finish, and only then do
+workers stop and `OnShutdown` close the DB. Never run it as a
+`serverkit.Worker` — a worker's context ends after the API drain, with no
+shutdown budget, while every other worker stops. A root on
+`lifecyclekit.Supervise` passes a non-nil one as `lifecyclekit.Component("admin", admin)`:
+the same `Run`/`Drain`/`Close` either way (`services/shutdown`).
+
+## Which process serves an action
+
+An env's release records, for each action, the one workload that serves it,
+and only that workload gets the admin listener's port. forge finds it by
+joining the manifest with the project's processes and their services:
+
+- **A project with `//forge:root` processes** (every scaffolded project):
+  `forge generate` derives them into `gen/forge_service_catalog.json` — each
+  root by the command path that runs it (`server`, `server api`), with the
+  services its route sets serve. Nothing to declare.
+- **A project that composes its servers by hand** (no `//forge:root`, so no
+  catalog) declares them in a committed `forge.processes.yaml` beside
+  `forge.yaml` (never in a `forge/` directory: KCL would take it for its
+  `forge` module):
+
+  ```yaml
+  # forge.processes.yaml: the processes of the module's binary (forge.yaml
+  # name) that serve admin actions, by the command path a workload runs them
+  # with (its args), and the proto services each serves, fully qualified.
+  processes:
+    - command: [admin-api]
+      services:
+        - billing_admin.v1.BillingAdminService
+        - user_admin.v1.UserAdminService
+  ```
+
+  It is decoded into the same catalog, so the render and the release shape
+  treat a declared process exactly like a root: a workload serves an action
+  when it is a forge-built `service` on a cluster or hosted runtime, runs the
+  module's binary and has the entry's `command` as its `args`. Unknown keys,
+  an entry with no `command` or no `services`, an unqualified service name
+  and a command listed twice are refused (`forge env deploy`, a release cut).
+
+If a project has both, **the roots win** and the file is ignored: the catalog
+is derived from the code that runs, and a hand list beside it could only
+drift from it. `forgeconv-admin-processes` (below) reports the ignored file,
+so delete it once the project adopts `//forge:root`. Declaring processes is
+the bridge for a project that has not; adopting roots is the long-term shape.
 
 ## Run actions from the CLI: `forge admin`
 
@@ -166,9 +237,34 @@ app re-checks them on the wire, as for any caller).
 | `hidden` | request field | not shown in the form: prefilled by `from_row`, or optional and left unset |
 | `label` | request field | the form label (default: the field name, spaced) |
 | `redact` | response field | cleared before an operator sees it, like `debug_redact` |
+| `row_subject` | repeated message field of a response | each item is a row of this subject (a table, as an action's `subject` names it), so a result table can offer that subject's actions on every row |
 
 `[debug_redact = true]` on a response field is honoured the same way as
 `redact`.
+
+### Row actions on a result list: `row_subject`
+
+A read action that returns a list (a customer's machines, a page of
+coupons) can mark the list as rows of a subject, so each row offers the
+actions declaring that subject, prefilled by their `from_row` fields from
+the item, the way a data-browser row does:
+
+```proto
+message GetCustomerResponse {
+  // The customer's machines; each row offers the daemons actions.
+  repeated Daemon daemons = 3 [(forge.v1.admin_field) = {row_subject: "daemons"}];
+}
+```
+
+An action declaring `subject: "daemons"` (say `SuspendDaemon`, whose
+`daemon_id` takes `from_row: "id"`) is then offered on each item, its
+`daemon_id` prefilled from the item's `id` field. It works at any depth (a list inside a nested
+message), and only on a repeated message field: on any other field the
+manifest records nothing and lint reports it. `forge generate` marks the
+field's schema in the response schema `x-forge-row-subject: "daemons"`
+(`adminaction.RowSubjectKeyword`). **Declared only today**: the manifest
+carries it, but the Forge console does not yet render result lists as
+tables with row actions, so nothing offers the rows until it does.
 
 ## What `forge generate` writes
 
@@ -185,7 +281,7 @@ app re-checks them on the wire, as for any caller).
   `impersonate`, `dangerous`, `user_callable`, `dry_run`, `bulk_max_rows`,
   `mutating`, `request_schema` and `response_schema` (self-contained JSON
   Schemas with field help and validation; redacted response properties carry
-  `x-forge-redact: true`), and `schema_digest`. The defaults above are
+  `x-forge-redact: true`, and row lists `x-forge-row-subject: "<subject>"`), and `schema_digest`. The defaults above are
   applied, so a reader needs no proto knowledge. A project with no action has
   no such directory. An env enabling admin actions records each entry in its
   release shape (`shape.admin_actions.actions`, with `manifest_digest`), so the
@@ -202,8 +298,9 @@ and one response) and a `bulk_max_rows` outside 0..1000.
 
 ## Lint (warn-first)
 
-`forge lint --conventions` runs four rules, warnings in v1.40.0 that gate from
-v1.41.0:
+`forge lint --conventions` runs six rules. The first four warned in v1.40.0
+and gate from v1.41.0; `forgeconv-admin-processes` and
+`forgeconv-admin-row-subject` warn in v1.49.0 and gate from v1.50.0:
 
 | Rule | Finds |
 |---|---|
@@ -211,6 +308,8 @@ v1.41.0:
 | `forgeconv-admin-roles` | an action naming no role, or a role that is not lower_snake |
 | `forgeconv-admin-shape` | `admin` on a streaming rpc; `from_row` without `subject`; `hidden` on a field neither prefilled nor optional; an optional reason on a mutating rpc; `dangerous` with `bulk_max_rows`; `bulk_max_rows` outside 0..1000 |
 | `forgeconv-admin-subject` | a `subject` no migration creates, or a `from_row` naming no column of it (silent when the project has no migrations) |
+| `forgeconv-admin-row-subject` | a `row_subject` naming a subject no action declares; on a response field that is not a repeated message; on a request field (warns in v1.49.0, gates from v1.50.0) |
+| `forgeconv-admin-processes` | a `forge.processes.yaml` that does not decode, sits ignored beside `//forge:root` processes, names a service no proto defines, or serves no process for a service declaring an action; and actions in a project with neither roots nor the file |
 
 ## Choosing actions
 

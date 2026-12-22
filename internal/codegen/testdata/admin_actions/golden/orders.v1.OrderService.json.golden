@@ -149,7 +149,8 @@
               "$ref": "#/$defs/orders.v1.Line"
             },
             "title": "lines",
-            "type": "array"
+            "type": "array",
+            "x-forge-row-subject": "order_lines"
           },
           "refundId": {
             "description": "The refund's id.",
@@ -160,7 +161,7 @@
         "title": "RefundOrderResponse",
         "type": "object"
       },
-      "schema_digest": "sha256:137df004a93c1dd75ae2e219ff8da64e8e98ed50de85d3cbfa9895e20514e01d"
+      "schema_digest": "sha256:23149e0e607ea14cf89fb51d9681e97d0a2958fc342a366d5e818f9343cceab7"
     }
   ]
 }

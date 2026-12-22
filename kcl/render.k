@@ -1958,10 +1958,10 @@ _idn_client_apps_rendered = lambda apps: [any] -> [any] {
     } for a in _idn_signing_apps(apps)]
 }
 
-# The comma-separated list a workload's own env sets for k, trimmed; empty
-# when it sets none (or sets it by reference).
+# Match the broker's comma-or-whitespace list separators; empty when the
+# workload sets none (or sets it by reference).
 _idn_authored_list = lambda w: any, k: str -> [str] {
-    [x for x in str(w.env[k]).replace(" ", "").split(",") if x] if w.env and k in w.env and typeof(w.env[k]) == "str" and w.env[k] else []
+    [x for x in regex.split(str(w.env[k]), r"[,\s]+") if x] if w.env and k in w.env and typeof(w.env[k]) == "str" and w.env[k] else []
 }
 
 # What keeps a declared mobile app from signing in through a hosted identity,
@@ -3478,6 +3478,15 @@ _uptime_wildcard_routes = lambda b: Bundle -> [str] {
     [_uptime_route_name(r) for r in b.http_routes if _uptime_wildcard(wurl_lib.route_public_url(r, b))]
 }
 
+# The backend a route check's HTTPRoute sends to, recorded on the check as
+# "<namespace>/<service>:<port>" (the routes render into the primary
+# namespace; "<service>:<port>" when the env has none). The uptime alert
+# defaults raise one alert for the checks of one backend that fail together.
+_uptime_backend = lambda r: any, b: Bundle -> str {
+    _pt = _primary_target(b)
+    (_pt.namespace + "/" if _pt and _pt.namespace else "") + gw_lib.route_backend(r, b)
+}
+
 # Every check forge derives, as {name: check}. A hosted frontend or a hosted
 # workload with an exposed port is checked at its platform hostname; a route
 # is checked at its public URL when some hostname names it, unless that
@@ -3490,6 +3499,7 @@ _uptime_derived = lambda b: Bundle -> {str: any} {
         | {_uptime_route_name(r): _uptime_default(_uptime_route_name(r)) | {
             "url": wurl_lib.route_public_url(r, b)
             "expect_status": ["2xx", "3xx", "4xx"]
+            "backend": _uptime_backend(r, b)
         } for r in _routes}) if _uptime_derives(b) else {}
 }
 
@@ -3521,6 +3531,9 @@ _uptime_declared = lambda c: any, b: Bundle -> any {
         # Recorded only when off: an absent key arms the alerts, as it did
         # before the field existed.
         "default_alerts": False if not c.default_alerts else None
+        # A route check records the backend its route sends to, like a
+        # derived one; a url or target check has none.
+        "backend": _uptime_backend(_routes[0], b) if c.route else None
         "source": "user"
     }
 }

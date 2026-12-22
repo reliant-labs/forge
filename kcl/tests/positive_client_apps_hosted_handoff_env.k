@@ -38,5 +38,13 @@ assert_hosted_broker_gets_the_scheme = _plain.HANDOFF_REDIRECTS == "com.acme.mob
 assert_no_link_no_native_list = "HANDOFF_NATIVE_REDIRECTS" not in _plain
 assert_universal_link = _with_link.HANDOFF_NATIVE_REDIRECTS == "https://links.acme.dev/auth/handoff/callback"
 assert_author_wins = _authored.HANDOFF_REDIRECTS == "com.acme.other:/cb,com.acme.mobile-app:/auth/handoff/callback" and _authored.HANDOFF_BASE_URL == "https://api.acme.dev"
+_separators = [" ", "\t", "\n", ", \t\n"]
+_separator_envs = [_env(_render([_link], {
+    HANDOFF_REDIRECTS = "com.acme.other:/cb${s}com.acme.mobile-app:/auth/handoff/callback"
+    HANDOFF_NATIVE_REDIRECTS = "https://links.acme.dev/other${s}https://links.acme.dev/auth/handoff/callback"
+})) for s in _separators]
+assert_authored_whitespace_lists = all e in _separator_envs {
+    "com.acme.mobile-app:/auth/handoff/callback" in e.HANDOFF_REDIRECTS and "https://links.acme.dev/auth/handoff/callback" in e.HANDOFF_NATIVE_REDIRECTS
+}
 assert_no_apps_no_handoff_env = "HANDOFF_REDIRECTS" not in _none
 assert_telemetry_only_app_gets_no_handoff_env = "HANDOFF_REDIRECTS" not in _telemetry_only and "HANDOFF_NATIVE_REDIRECTS" not in _telemetry_only

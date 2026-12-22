@@ -1030,10 +1030,11 @@ var adminActionOptionMeta = map[string]optionMeta{
 
 // Source: internal/assets/proto/forge/v1/forge.proto (AdminFieldOptions).
 var adminFieldOptionMeta = map[string]optionMeta{
-	"from_row": {"On a request field of an admin action: the subject row's column that prefills it (\"id\"). Needs admin.subject.", "\"\""},
-	"hidden":   {"On a request field: not shown in the action's form (prefilled from the row, or optional and left unset).", "false"},
-	"label":    {"On a request field: its label in the action's form.", "the field name, spaced"},
-	"redact":   {"On a response field: cleared before an operator sees the response, like debug_redact; the manifest marks it x-forge-redact.", "false"},
+	"from_row":    {"On a request field of an admin action: the subject row's column that prefills it (\"id\"). Needs admin.subject.", "\"\""},
+	"hidden":      {"On a request field: not shown in the action's form (prefilled from the row, or optional and left unset).", "false"},
+	"label":       {"On a request field: its label in the action's form.", "the field name, spaced"},
+	"redact":      {"On a response field: cleared before an operator sees the response, like debug_redact; the manifest marks it x-forge-redact.", "false"},
+	"row_subject": {"On a repeated message field of an admin action's response: the subject (table) each item is a row of, so a result table offers that subject's actions per row; the manifest marks it x-forge-row-subject.", "\"\" (no row actions)"},
 }
 
 // Source: internal/assets/proto/forge/v1/forge.proto (ServiceOptions) +

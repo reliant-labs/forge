@@ -83,6 +83,8 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 		"duplicate name":           "client_apps: [" + valid + ", " + valid + "]\n",
 		"bad universal link":       "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'http://x.com/cb'}]\n",
 		"query in link":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb?a=1'}]\n",
+		"comma in redirect":        "client_apps: [{name: mobile, platform: ios, app_id: com.a, sign_in: true, redirect_path: '/cb,extra'}]\n",
+		"comma in universal link":  "client_apps: [{name: mobile, platform: ios, app_id: com.a, sign_in: true, universal_link: 'https://x.com/cb,extra'}]\n",
 		"relative path":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
 		"bad team id":              "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
 		"bad fingerprint":          "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",

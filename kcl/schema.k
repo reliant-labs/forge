@@ -9143,7 +9143,8 @@ schema UptimeCheck:
         shown on a status page, and never alerts. For a canary or a
         third-party dependency watched but not owned. To alert at another
         severity or reach another receiver instead, route on the alerts'
-        `check` label (AlertRoute) or tune the default (AlertDefault).
+        `check` label (AlertRoute), or `backend` for a route check, or tune
+        the default (AlertDefault).
 
     Regions are not declared: v1 probes from the platform's own cluster.
     """
@@ -9203,6 +9204,11 @@ schema Uptime:
         uptime = forge.Uptime {defaults = False}                       # no derived checks
         uptime = forge.Uptime {skip = ["route-admin"]}                 # all but one
         uptime = forge.Uptime {checks = [forge.UptimeCheck {...}]}     # derived + yours
+
+    A route check (derived, or declared with `route`) records the backend
+    its HTTPRoute sends to, and the uptime alerts raise one alert for a
+    backend's route checks that fail together instead of one each (one
+    outage, one alert; skill observability/uptime).
 
     `checks` are yours; one named like a derived check replaces it. `skip`
     names derived checks to leave out; a name that matches none is refused.
@@ -10731,8 +10737,8 @@ _client_apps_bad_frontend = lambda apps: [any], frontends: [any] -> [str] {
 _client_app_conflicts = lambda top: [any], legacy: [any] -> [str] {
     [a.name for a in top for l in legacy if l.name == a.name and (l.platform != a.platform or l.app_id != a.app_id)]
 }
-_CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+,;=:@%/-]{0,254}$"
-_CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+,;=:@%/-]*)?$"
+_CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+;=:@%/-]{0,254}$"
+_CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+;=:@%/-]*)?$"
 
 schema ClientAppReleaseHealth:
     """How `forge obs check <env> --client <app>` judges a build of a

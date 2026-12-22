@@ -123,6 +123,14 @@ const (
 	// the key and still never alerts on it; its prober decodes checks
 	// strictly, which is why the key is withheld.
 	BundleFeatureUptimeCheckDefaultAlerts = "shape-uptime-check-default-alerts"
+	// BundleFeatureUptimeCheckBackend is ShapeUptimeCheck.Backend: the
+	// Service a route check's HTTPRoute sends to. The alert grouping it
+	// enables is already in the shape's alerts (forge renders the check ->
+	// backend map into the rule), so a control plane that predates it is
+	// sent the check without the key and still raises one alert per
+	// backend; its prober decodes checks strictly, which is why the key is
+	// withheld.
+	BundleFeatureUptimeCheckBackend = "shape-uptime-check-backend"
 	// BundleFeatureDatabaseDashboards is Shape.Databases: whether live
 	// dashboard panels may query each managed database, and the row cap,
 	// timeout and concurrency they run under. A control plane that predates it
@@ -848,7 +856,7 @@ const CapabilityConvergesIdentityClientApps = "converges-identity-client-apps"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1030,13 +1038,22 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	}
 	if !r.Supports(BundleFeatureUptimeChecks) {
 		s.UptimeChecks = nil
-	} else if !r.Supports(BundleFeatureUptimeCheckDefaultAlerts) && slices.ContainsFunc(s.UptimeChecks, func(c ShapeUptimeCheck) bool { return c.DefaultAlerts != nil }) {
-		// Copy before clearing: limiting must not mutate the full declaration.
-		checks := slices.Clone(s.UptimeChecks)
-		for i := range checks {
-			checks[i].DefaultAlerts = nil
+	} else {
+		quiet := !r.Supports(BundleFeatureUptimeCheckDefaultAlerts) && slices.ContainsFunc(s.UptimeChecks, func(c ShapeUptimeCheck) bool { return c.DefaultAlerts != nil })
+		backend := !r.Supports(BundleFeatureUptimeCheckBackend) && slices.ContainsFunc(s.UptimeChecks, func(c ShapeUptimeCheck) bool { return c.Backend != "" })
+		if quiet || backend {
+			// Copy before clearing: limiting must not mutate the full declaration.
+			checks := slices.Clone(s.UptimeChecks)
+			for i := range checks {
+				if quiet {
+					checks[i].DefaultAlerts = nil
+				}
+				if backend {
+					checks[i].Backend = ""
+				}
+			}
+			s.UptimeChecks = checks
 		}
-		s.UptimeChecks = checks
 	}
 	if !r.Supports(BundleFeatureReleaseProbes) {
 		// A probed env that keeps the default policy records none, and the

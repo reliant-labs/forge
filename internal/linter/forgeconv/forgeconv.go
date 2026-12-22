@@ -24,6 +24,9 @@
 //	forgeconv-mcp-shape                 mcp on a streaming rpc, a tool name
 //	                                    collision, too many tools on one
 //	                                    listener (see mcp_rules.go)
+//	forgeconv-admin-row-subject         a row_subject naming a subject no
+//	                                    action declares, or on a field that
+//	                                    is not a repeated response message
 //	forgeconv-admin-described           an admin action rpc, or a field of
 //	                                    its request, without a comment
 //	forgeconv-admin-roles               an admin action naming no role, or a
@@ -35,6 +38,11 @@
 //	forgeconv-admin-subject             a subject naming no migrated table,
 //	                                    or a from_row naming no column of it
 //	                                    (see admin_rules.go)
+//	forgeconv-admin-processes           forge.processes.yaml that does not
+//	                                    decode, is ignored beside roots,
+//	                                    names an unknown service or leaves
+//	                                    an action's service unserved
+//	                                    (see admin_processes.go)
 //	forgeconv-allocate-port-spacing     two allocate_port() base literals
 //	                                    congruent mod BlockSize collide at
 //	                                    a block reachable within MaxStacks

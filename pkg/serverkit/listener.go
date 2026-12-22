@@ -645,14 +645,23 @@ func (l *Listener) Drain(ctx context.Context) error {
 
 // Close ends everything the listener still holds, now: every bound stream,
 // every hijacked connection, every open connection. After a completed Drain
-// there is nothing left and it returns at once.
+// there is nothing left and it returns at once. A listener that Listen bound
+// but Run never served lets go of its address too.
 func (l *Listener) Close(context.Context) error {
 	l.mu.Lock()
 	l.draining = true
+	ln := l.ln
 	l.mu.Unlock()
 	l.streams.End()
 	l.streams.CloseHijacked()
-	return l.srv.Close()
+	err := l.srv.Close()
+	// Run may have started without handing the bound listener to http.Server.
+	if ln != nil {
+		if cerr := ln.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			err = errors.Join(err, cerr)
+		}
+	}
+	return err
 }
 
 // Ready reports nil while the listener is bound and not draining — its half

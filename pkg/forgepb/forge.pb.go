@@ -1450,7 +1450,19 @@ type AdminFieldOptions struct {
 	Label string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
 	// On a response field: cleared before an operator sees the response,
 	// as debug_redact fields are.
-	Redact        bool `protobuf:"varint,4,opt,name=redact,proto3" json:"redact,omitempty"`
+	Redact bool `protobuf:"varint,4,opt,name=redact,proto3" json:"redact,omitempty"`
+	// On a repeated message field of an admin action's response: each item
+	// is a row of this subject (a table, as db/migrations creates it, and
+	// as an action's (forge.v1.method).admin.subject names it), so a result
+	// table offers that subject's actions on every row, prefilled by their
+	// from_row columns from the item's fields. Recorded in the manifest as
+	// x-forge-row-subject on the field's schema.
+	//
+	//   message GetCustomerResponse {
+	//     // The customer's machines.
+	//     repeated Daemon daemons = 3 [(forge.v1.admin_field) = { row_subject: "daemons" }];
+	//   }
+	RowSubject    string `protobuf:"bytes,5,opt,name=row_subject,json=rowSubject,proto3" json:"row_subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1511,6 +1523,13 @@ func (x *AdminFieldOptions) GetRedact() bool {
 		return x.Redact
 	}
 	return false
+}
+
+func (x *AdminFieldOptions) GetRowSubject() string {
+	if x != nil {
+		return x.RowSubject
+	}
+	return ""
 }
 
 // ActivityOptions declares the activity event an rpc records, or that it
@@ -2700,12 +2719,14 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\ruser_callable\x18\t \x01(\bR\fuserCallable\x12\x17\n" +
 	"\adry_run\x18\n" +
 	" \x01(\bR\x06dryRun\x12\"\n" +
-	"\rbulk_max_rows\x18\v \x01(\x05R\vbulkMaxRows\"t\n" +
+	"\rbulk_max_rows\x18\v \x01(\x05R\vbulkMaxRows\"\x95\x01\n" +
 	"\x11AdminFieldOptions\x12\x19\n" +
 	"\bfrom_row\x18\x01 \x01(\tR\afromRow\x12\x16\n" +
 	"\x06hidden\x18\x02 \x01(\bR\x06hidden\x12\x14\n" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x16\n" +
-	"\x06redact\x18\x04 \x01(\bR\x06redact\"\xdd\x01\n" +
+	"\x06redact\x18\x04 \x01(\bR\x06redact\x12\x1f\n" +
+	"\vrow_subject\x18\x05 \x01(\tR\n" +
+	"rowSubject\"\xdd\x01\n" +
 	"\x0fActivityOptions\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x120\n" +
 	"\x06target\x18\x02 \x01(\v2\x18.forge.v1.ActivityTargetR\x06target\x12\x10\n" +

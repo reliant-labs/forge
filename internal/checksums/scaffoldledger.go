@@ -156,11 +156,15 @@ type ScaffoldEntry struct {
 	// it (nothing went missing), and `forge project rescaffold <path>`
 	// re-adopts the path by dropping the entry, exactly as for a deletion.
 	Declined string `json:"declined,omitempty"`
-	// AbsentReported marks a path that was absent at the last run that
-	// reported the absent set (AbsentScaffoldsIfChanged): what turns the
-	// absent-scaffolds notice from a standing banner into an EVENT. It lives
-	// on the path's own entry so that two branches deleting different
-	// scaffolds change different entry files.
+	// AbsentReported is a LEGACY mark, written by forges before v1.49.0 on
+	// a path that was absent at the last run that reported the absent set.
+	// Writing it made the first `forge generate` after a deletion rewrite the
+	// committed entry file — bookkeeping churn the developer then had to
+	// commit — so this forge never sets it: what a checkout has been told
+	// lives in the untracked AbsentNoticedFile (scaffold_absent_noticed.go).
+	// An entry that carries the mark keeps it byte for byte (rewriting it
+	// away would be the same churn), and it still seeds that file in a
+	// checkout outside git.
 	AbsentReported bool `json:"absent_reported,omitempty"`
 }
 
@@ -183,16 +187,6 @@ func IsLocalOnlyScaffold(relPath string) bool {
 	return dir == "secrets/" && strings.HasSuffix(name, ".yaml") && len(name) > len(".yaml")
 }
 
-func withoutLocalOnly(paths []string) []string {
-	var out []string
-	for _, p := range paths {
-		if !IsLocalOnlyScaffold(p) {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 // PersistLedgerMigrations rewrites root's ledger when the copy on disk is
 // in a shape this forge no longer writes: the legacy one-file ledger
 // (LegacyScaffoldedFile), or entries IsLocalOnlyScaffold forbids. Every save
@@ -209,8 +203,8 @@ func PersistLedgerMigrations(root string) {
 	if err != nil {
 		abs = root
 	}
-	led, reported, _ := readScaffoldLedger(abs)
-	dirty := len(withoutLocalOnly(reported)) != len(reported)
+	led, _ := readScaffoldLedger(abs)
+	dirty := false
 	if _, serr := os.Stat(filepath.Join(abs, filepath.FromSlash(LegacyScaffoldedFile))); serr == nil {
 		dirty = true
 	}
@@ -232,16 +226,8 @@ type scaffoldedJSON struct {
 	ForgeVersion string                   `json:"forge_version,omitempty"`
 	Files        map[string]ScaffoldEntry `json:"files"`
 	// AbsentReported is the absent set as of the last run that reported
-	// it. It is what turns the absent-scaffolds notice from a standing
-	// banner into an EVENT — see AbsentScaffoldsIfChanged.
-	//
-	// It lives here rather than in a sibling file because it is a fact
-	// about the same decisions this ledger already records, and because a
-	// second state file is a second thing to gitignore, migrate and
-	// explain. It is committed for the same reason the ledger is: the
-	// deletion belongs to the repository, so a teammate who clones after
-	// the notice was shown should not be shown it again for a set nobody
-	// changed.
+	// it. The migration to per-path entries carries it onto each entry's
+	// legacy ScaffoldEntry.AbsentReported mark.
 	AbsentReported []string `json:"absent_reported,omitempty"`
 }
 
@@ -251,11 +237,6 @@ type scaffoldedJSON struct {
 // absolute path, so the load has to be lazy and cached rather than threaded
 // through every signature.
 var scaffoldLedgers = map[string]map[string]ScaffoldEntry{}
-
-// scaffoldAbsentReported memoizes the per-root "absent set as last
-// reported" list, loaded and saved alongside the ledger it lives in.
-// Guarded by scaffoldMu, like scaffoldLedgers.
-var scaffoldAbsentReported = map[string][]string{}
 
 // scaffoldMu guards scaffoldLedgers AND the per-root ledger maps it hands
 // out. loadScaffoldLedger returns the live map rather than a copy, so the
@@ -273,7 +254,6 @@ func ResetScaffoldLedgerCache() {
 	scaffoldMu.Lock()
 	defer scaffoldMu.Unlock()
 	scaffoldLedgers = map[string]map[string]ScaffoldEntry{}
-	scaffoldAbsentReported = map[string][]string{}
 	scaffoldOnDisk = map[string]map[string][]byte{}
 }
 
@@ -290,7 +270,7 @@ func loadScaffoldLedgerLocked(root string) map[string]ScaffoldEntry {
 	if led, ok := scaffoldLedgers[abs]; ok {
 		return led
 	}
-	led, reported, onDisk := readScaffoldLedger(abs)
+	led, onDisk := readScaffoldLedger(abs)
 	// Entries an older forge committed for local-only paths are dropped in
 	// memory here and leave the ledger at the next save (PersistLedgerMigrations
 	// forces one), so a project converges on its next generate.
@@ -299,7 +279,6 @@ func loadScaffoldLedgerLocked(root string) map[string]ScaffoldEntry {
 			delete(led, p)
 		}
 	}
-	scaffoldAbsentReported[abs] = withoutLocalOnly(reported)
 	scaffoldOnDisk[abs] = onDisk
 	scaffoldLedgers[abs] = led
 	return led
@@ -318,10 +297,9 @@ var scaffoldOnDisk = map[string]map[string][]byte{}
 // error: the ledger's only job is to suppress a re-write, so the failure
 // mode of an unreadable ledger must be forge's historical behavior (scaffold
 // it), never a refusal to scaffold a project that has no ledger.
-func readScaffoldLedger(abs string) (led map[string]ScaffoldEntry, reported []string, onDisk map[string][]byte) {
+func readScaffoldLedger(abs string) (led map[string]ScaffoldEntry, onDisk map[string][]byte) {
 	led = map[string]ScaffoldEntry{}
 	onDisk = map[string][]byte{}
-	reportedSet := map[string]bool{}
 	if data, rerr := os.ReadFile(filepath.Join(abs, filepath.FromSlash(LegacyScaffoldedFile))); rerr == nil {
 		var s scaffoldedJSON
 		if json.Unmarshal(data, &s) == nil {
@@ -329,7 +307,10 @@ func readScaffoldLedger(abs string) (led map[string]ScaffoldEntry, reported []st
 				led[slashKey(p)] = e
 			}
 			for _, p := range s.AbsentReported {
-				reportedSet[slashKey(p)] = true
+				if e, ok := led[slashKey(p)]; ok {
+					e.AbsentReported = true
+					led[slashKey(p)] = e
+				}
 			}
 		}
 	}
@@ -355,25 +336,17 @@ func readScaffoldLedger(abs string) (led map[string]ScaffoldEntry, reported []st
 			return nil
 		}
 		onDisk[filepath.ToSlash(rel)] = data
-		reportedSet[target] = e.AbsentReported
-		e.AbsentReported = false
 		led[target] = e
 		return nil
 	})
-	for p, on := range reportedSet {
-		if on {
-			reported = append(reported, p)
-		}
-	}
-	sort.Strings(reported)
-	return led, reported, onDisk
+	return led, onDisk
 }
 
 // saveScaffoldLedger persists root's ledger: it makes ScaffoldedDir hold
 // exactly one entry file per recorded path, rewriting only the entries that
 // changed, removing those of paths no longer recorded (and the directories
 // that empties), and deleting the legacy one-file ledger once — and only
-// once — every entry and every reported absence is persisted and the
+// once — every entry is persisted and the
 // .gitignore line moved: until then the legacy file is the only complete
 // copy of the project's scaffold history, so any failure keeps it. An
 // empty ledger leaves no files at all (the same no-bookkeeping-churn rule
@@ -389,20 +362,15 @@ func saveScaffoldLedgerLocked(root string) {
 		return
 	}
 	led := scaffoldLedgers[abs]
-	reported := map[string]bool{}
-	for _, p := range scaffoldAbsentReported[abs] {
-		reported[p] = true
-	}
 	onDisk := scaffoldOnDisk[abs]
 	if onDisk == nil {
-		_, _, onDisk = readScaffoldLedger(abs)
+		_, onDisk = readScaffoldLedger(abs)
 	}
 	want := make(map[string][]byte, len(led))
 	// persisted stays true only while every write and removal this save
 	// makes succeeds; the legacy ledger is deleted only then.
 	persisted := true
 	for p, e := range led {
-		e.AbsentReported = reported[p]
 		data, merr := json.Marshal(e)
 		if merr != nil {
 			persisted = false
@@ -782,64 +750,6 @@ func AbsentScaffolds(root string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// AbsentScaffoldsIfChanged returns the absent set only when it DIFFERS from
-// the set the last run reported, and records the new set as reported.
-// Returns nil (and writes nothing) when the set is unchanged.
-//
-// AbsentScaffolds answers "which scaffolds are deleted?", which is a
-// standing fact and therefore a standing banner: control-plane printed the
-// same 38-path list, plus five lines of explanation, on EVERY run. The
-// notice exists for the moment a scaffold GOES missing — the run that
-// deleted one and got a silent success. That is an event, and an event
-// reported unconditionally is indistinguishable from wallpaper by the third
-// run.
-//
-// Both directions count as a change. A path appearing is the original case.
-// A path DISAPPEARING from the set (the user rescaffolded it, or restored it
-// from git) is also worth one line, because the previous notice is now
-// stale, and because silently continuing to suppress would mean the next
-// deletion of that same path never reports.
-//
-// The standing fact remains available on demand — `forge project scaffolded`
-// lists it whenever the user asks, which is the right shape for a fact that
-// does not change.
-func AbsentScaffoldsIfChanged(root string) []string {
-	absent := AbsentScaffolds(root)
-
-	scaffoldMu.Lock()
-	defer scaffoldMu.Unlock()
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		abs = root
-	}
-	// Populate the memo (and scaffoldAbsentReported) from disk if this is
-	// the first touch of this root in the process.
-	loadScaffoldLedgerLocked(abs)
-
-	if sameStringSet(scaffoldAbsentReported[abs], absent) {
-		return nil
-	}
-	scaffoldAbsentReported[abs] = absent
-	saveScaffoldLedgerLocked(abs)
-	return absent
-}
-
-// sameStringSet compares two SORTED string slices for equality. Both
-// callers produce sorted input (AbsentScaffolds sorts; the persisted list
-// was sorted when it was written), so this is a cheap element-wise compare
-// rather than a set build.
-func sameStringSet(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // SplitScaffoldPath resolves an absolute destination path into the

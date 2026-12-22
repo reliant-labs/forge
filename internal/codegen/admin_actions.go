@@ -99,8 +99,9 @@ func isAllUpper(w string) bool {
 
 // BuildAdminManifest projects the actions AdminActions decided onto the
 // manifest, with each request and response schema bundled from doc (the
-// protoc-gen-connect-openapi jsonschema document the MCP tools use) and the
-// redacted response properties marked with adminaction.RedactKeyword.
+// protoc-gen-connect-openapi jsonschema document the MCP tools use), the
+// redacted response properties marked with adminaction.RedactKeyword and
+// the row lists with adminaction.RowSubjectKeyword.
 func BuildAdminManifest(actions []AdminActionDef, doc MCPSchemaDoc) (adminaction.Manifest, error) {
 	m := adminaction.Manifest{Schema: adminaction.ManifestSchema, Actions: []adminaction.Action{}}
 	for _, a := range actions {
@@ -212,12 +213,14 @@ func adminFields(a AdminActionDef) []adminaction.Field {
 
 // adminBundle bundles message fq's schema from doc and, for a response,
 // marks each property whose field declares debug_redact or
-// (forge.v1.admin_field).redact with adminaction.RedactKeyword, in the root
-// and in every bundled definition. The output is compact JSON with sorted
-// keys, so a regenerate is byte-identical.
-func adminBundle(doc MCPSchemaDoc, svc ServiceDef, fq string, redact bool) (json.RawMessage, error) {
+// (forge.v1.admin_field).redact with adminaction.RedactKeyword, and each
+// repeated message property declaring (forge.v1.admin_field).row_subject
+// with adminaction.RowSubjectKeyword, in the root and in every bundled
+// definition. The output is compact JSON with sorted keys, so a regenerate
+// is byte-identical.
+func adminBundle(doc MCPSchemaDoc, svc ServiceDef, fq string, response bool) (json.RawMessage, error) {
 	raw, err := doc.Bundle(fq)
-	if err != nil || !redact {
+	if err != nil || !response {
 		return raw, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -226,11 +229,11 @@ func adminBundle(doc MCPSchemaDoc, svc ServiceDef, fq string, redact bool) (json
 	if err := dec.Decode(&root); err != nil {
 		return nil, err
 	}
-	markRedacted(root, svc.Schemas[fq])
+	markResponse(root, svc.Schemas[fq])
 	if defs, ok := root["$defs"].(map[string]any); ok {
 		for name, def := range defs {
 			if obj, ok := def.(map[string]any); ok {
-				markRedacted(obj, svc.Schemas[name])
+				markResponse(obj, svc.Schemas[name])
 			}
 		}
 	}
@@ -243,16 +246,24 @@ func adminBundle(doc MCPSchemaDoc, svc ServiceDef, fq string, redact bool) (json
 	return json.RawMessage(bytes.TrimSpace(buf.Bytes())), nil
 }
 
-// markRedacted sets adminaction.RedactKeyword on schema's properties for
-// the redacted fields. The plugin keys a property by its protojson name and
-// titles it with the proto field name, so either identifies the field.
-func markRedacted(schema map[string]any, fields []SchemaFieldDef) {
+// markResponse sets adminaction.RedactKeyword on schema's properties for
+// the redacted fields, and adminaction.RowSubjectKeyword, to the subject,
+// for the repeated message fields declaring row_subject (on any other field
+// it marks nothing: there are no rows, and forgeconv-admin-row-subject
+// reports it). The plugin keys a property by its protojson name and titles
+// it with the proto field name, so either identifies the field.
+func markResponse(schema map[string]any, fields []SchemaFieldDef) {
 	props, ok := schema["properties"].(map[string]any)
 	if !ok {
 		return
 	}
 	for _, f := range fields {
-		if !f.Redacted && (f.Admin == nil || !f.Admin.Redact) {
+		redact := f.Redacted || (f.Admin != nil && f.Admin.Redact)
+		rowSubject := ""
+		if f.Admin != nil && f.Repeated && f.Kind == "message" {
+			rowSubject = f.Admin.RowSubject
+		}
+		if !redact && rowSubject == "" {
 			continue
 		}
 		jsonName := naming.ProtoCamelCase(f.Name)
@@ -265,7 +276,12 @@ func markRedacted(schema map[string]any, fields []SchemaFieldDef) {
 				continue
 			}
 			if key == jsonName || key == f.Name || prop["title"] == f.Name {
-				prop[adminaction.RedactKeyword] = true
+				if redact {
+					prop[adminaction.RedactKeyword] = true
+				}
+				if rowSubject != "" {
+					prop[adminaction.RowSubjectKeyword] = rowSubject
+				}
 			}
 		}
 	}

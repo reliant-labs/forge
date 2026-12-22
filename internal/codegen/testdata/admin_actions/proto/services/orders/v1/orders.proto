@@ -29,7 +29,7 @@ message RefundOrderResponse {
   // The last four digits of the card refunded.
   string card_last4 = 2 [(forge.v1.admin_field) = {redact: true}];
   // The order's lines.
-  repeated Line lines = 3;
+  repeated Line lines = 3 [(forge.v1.admin_field) = {row_subject: "order_lines"}];
 }
 
 // LookupCustomerRequest finds a customer by email.

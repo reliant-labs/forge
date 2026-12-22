@@ -2295,6 +2295,12 @@ benefits:
         bug_class: >-
           `mcp` on a streaming rpc, two rpcs projecting to one tool name, or
           more than 40 tools on one listener
+      - id: forgeconv-admin-row-subject
+        lane: --conventions
+        bug_class: >-
+          An admin action's response list marked as rows of a subject no
+          action declares, so its result table offers nothing, or a
+          `row_subject` on a field with no rows
       - id: forgeconv-admin-described
         lane: --conventions
         bug_class: >-
@@ -2316,6 +2322,12 @@ benefits:
         bug_class: >-
           An admin action offered on rows of a table no migration creates, or
           prefilled from a column that table lacks
+      - id: forgeconv-admin-processes
+        lane: --conventions
+        bug_class: >-
+          A hand-composed project's `forge.processes.yaml` that leaves an admin
+          action's service served by no process, names a service no proto
+          defines, or sits ignored beside `//forge:root` processes
       - id: forge-proto-markers
         lane: --proto-markers
         bug_class: >-

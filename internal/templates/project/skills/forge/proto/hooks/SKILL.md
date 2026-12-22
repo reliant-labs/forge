@@ -8,6 +8,12 @@ description: The React Query hooks forge generates from a service proto — read
 `forge generate` writes one hooks file per service (`src/hooks/<svc>-service-hooks_gen.ts`).
 Every rpc gets a hook; how it is classified and keyed is decided by the proto.
 
+**`<svc>Implemented` is read off the handler package, not the proto.** An rpc's
+entry is `false` while its handler is still forge's unwired stub (`// forge:gen
+unwired-stub`); gate the UI on it. It turns `true` on the first generate after
+you write the handler, so that run rewrites the hooks file with no proto
+change, and says why: `↻ …Implemented.<rpc> is now true`.
+
 **Reads get `useQuery`.** An rpc is a read when it declares protobuf's
 `option idempotency_level = NO_SIDE_EFFECTS;`, else when its name opens with a
 read verb (Get, List, Search, Find, Check, Has, Is, Count, Exists). Declare it

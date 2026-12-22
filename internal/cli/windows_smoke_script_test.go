@@ -26,7 +26,12 @@ func TestWindowsSmokeScriptForwardsCheckoutRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
+	// Resolved: bash reports the physical directory, and macOS's temp
+	// directory is reached through a symlink.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	checkout := filepath.Join(root, "forge checkout")
 	bin := filepath.Join(root, "bin")
 	work := filepath.Join(root, "smoke work")

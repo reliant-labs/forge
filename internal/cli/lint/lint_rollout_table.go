@@ -311,8 +311,8 @@ var newRules = []rolloutGroup{
 	// load api-admin): a declaration that does not decode, is ignored beside
 	// //forge:roots, names an unknown service, or leaves an action unserved.
 	{
-		IntroducedIn: "v1.49.0",
-		Grace:        &rolloutGrace{Until: "v1.50.0", Reason: "Declared processes are new; a hand-composed project that declares admin actions needs a release to write forge.processes.yaml before the rule gates"},
+		IntroducedIn: "v1.50.0",
+		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "Declared processes are new; a hand-composed project that declares admin actions needs a release to write forge.processes.yaml before the rule gates"},
 		Rules:        []string{"forgeconv-admin-processes"},
 	},
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project

@@ -3,7 +3,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +16,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +50,87 @@ func TestE2EMobileConsumerConformance(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A project born with no frontend and no service that scaffolds an Expo app
+// grows the login broker; its dev env must then RUN the api that hosts it. The
+// test brings the stack up with `forge env up dev` and starts a handoff against
+// the live broker, which an env that binds no `_api` answers 404 (or never
+// answers at all).
+func TestE2EMobileOnlyEnvUpServesTheLoginBroker(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("host-process dev stack is unix-only here")
+	}
+	requireTool(t, "go")
+	bin := buildforgeBinary(t)
+	r := newMobileConsumerRunner(t)
+	dir := t.TempDir()
+	r.run(t, dir, bin, "project", "new", "mobileonly", "--mod", "example.com/mobileonly", "--envs", "dev", "--skip-tools")
+	project := filepath.Join(dir, "mobileonly")
+	addCorpusForgePkgReplace(t, project)
+	r.run(t, project, "go", "work", "edit", "-dropuse", findRepoRoot(t))
+	r.run(t, project, bin, "scaffold", "frontend", "mobile", "--kind", "mobile", "--no-generate")
+	r.run(t, project, bin, "generate")
+
+	dev := readFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"))
+	if !strings.Contains(dev, "_on_host(_api)") {
+		t.Fatalf("scaffolding the mobile frontend grew the broker but left the dev env without the api that hosts it:\n%s", dev)
+	}
+
+	t.Cleanup(func() {
+		if out, _, err := r.runExit(t, project, bin, "env", "down", "dev"); err != nil {
+			t.Errorf("cleanup own dev stack: %v\n%s", err, out)
+		}
+	})
+	r.run(t, project, bin, "env", "up", "dev", "--background", "--no-seed", "--no-install", "--target", "api")
+
+	var status struct {
+		Runtime struct {
+			Services []struct {
+				Name string `json:"name"`
+				Port int    `json:"port"`
+			} `json:"services"`
+		} `json:"runtime"`
+	}
+	statusOut := r.run(t, project, bin, "env", "status", "dev", "--json")
+	if err := json.Unmarshal([]byte(statusOut[strings.Index(statusOut, "{"):]), &status); err != nil {
+		t.Fatalf("env status --json: %v\n%s", err, statusOut)
+	}
+	apiPort := 0
+	for _, svc := range status.Runtime.Services {
+		if svc.Name == "api" {
+			apiPort = svc.Port
+		}
+	}
+	if apiPort == 0 {
+		t.Fatalf("forge env up dev ran no api:\n%s", statusOut)
+	}
+
+	sum := sha256.Sum256([]byte("verifier"))
+	body, _ := json.Marshal(map[string]string{
+		"code_challenge":        base64.RawURLEncoding.EncodeToString(sum[:]),
+		"code_challenge_method": "S256",
+		"redirect_uri":          "com.mobileonly.mobile:/auth/handoff/callback",
+		"state":                 "state-1",
+	})
+	base := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
+	client := &http.Client{Timeout: 5 * time.Second}
+	var last string
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		resp, err := client.Post(base+"/auth/handoff/start", "application/json", bytes.NewReader(body))
+		if err != nil {
+			last = err.Error()
+			continue
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		last = fmt.Sprintf("%d %s", resp.StatusCode, raw)
+		if resp.StatusCode == http.StatusOK && strings.Contains(string(raw), "authorize_url") {
+			return
+		}
+	}
+	t.Fatalf("the dev api on :%d did not start a handoff: %s", apiPort, last)
 }
 
 const mobileConsumerProto = `syntax = "proto3";
@@ -200,6 +286,20 @@ func mobileConsumerFixture(t *testing.T, bin, shape, source string) {
 		r.run(t, project, bin, "scaffold", "frontend", "web", "--kind", "vite-spa", "--no-generate")
 	}
 	r.run(t, project, bin, "scaffold", "frontend", "mobile", "--kind", "mobile", "--no-generate")
+	// The scaffold declares the app itself: native sign-in's handoff allowlist
+	// is derived from this forge.ClientApp, so a fresh app signs in with no
+	// hand edit. Its app_id is the one id app.json carries.
+	for _, env := range []string{"dev", "staging", "prod"} {
+		kcl := readFileE2E(t, filepath.Join(project, "deploy", "kcl", env, "main.k"))
+		for _, want := range []string{`forge.ClientApp {`, `platform = "react-native"`, `app_id = "com.consumer.mobile"`, `frontend = "mobile"`, `sign_in = True`, `client_apps += [_mobile_app]`} {
+			if !strings.Contains(kcl, want) {
+				t.Fatalf("deploy/kcl/%s/main.k lacks %q after scaffolding the mobile frontend:\n%s", env, want, kcl)
+			}
+		}
+	}
+	if appJSON := readFileE2E(t, filepath.Join(mobile, "app.json")); !strings.Contains(appJSON, `"scheme": "com.consumer.mobile"`) || !strings.Contains(appJSON, `"package": "com.consumer.mobile"`) {
+		t.Fatalf("app.json does not carry the ClientApp's app_id:\n%s", appJSON)
+	}
 	// Upgrade preservation for a customized scaffold (not adoption ingress).
 	// Retain executable customizations, not only an unrelated sentinel file.
 	owned := map[string]string{}
@@ -343,9 +443,67 @@ export default function GeneratedClient() {
 		}
 	}
 	r.run(t, mobile, "pnpm", "run", "typecheck")
+	assertMobileOnlyProjectGrewLoginBroker(t, r, bin, project, shape)
 	if expoSkip != "" {
 		t.Skip(expoSkip + " (every other step of this case passed)")
 	}
+}
+
+// assertMobileOnlyProjectGrewLoginBroker proves a project born with no
+// frontend is given the login broker by scaffolding its Expo frontend: the
+// broker, its Sessions wiring and the auth_sessions migration exist after
+// generate, the tree builds, and `forge env config dev` shows the handoff
+// allowlist derived from the app's forge.ClientApp (and, when no web frontend
+// can serve sign-in, the built-in pages) with no hand edit. The shape with a
+// web frontend serves its own pages, so it must not turn the built-in ones on.
+func assertMobileOnlyProjectGrewLoginBroker(t *testing.T, r mobileConsumerRunner, bin, project, shape string) {
+	t.Helper()
+	for _, rel := range []string{"internal/app/login_broker.go", "deploy/kcl/identity.k", "idp-steps.yaml"} {
+		assertPathExistsE2E(t, filepath.Join(project, filepath.FromSlash(rel)))
+	}
+	providers := readFileE2E(t, filepath.Join(project, "internal", "app", "providers.go"))
+	for _, s := range []string{"NewSessions", "RegisterLoginBroker"} {
+		if !strings.Contains(providers, s) {
+			t.Errorf("providers.go of a mobile project must wire %s:\n%s", s, providers)
+		}
+	}
+	if migs, _ := filepath.Glob(filepath.Join(project, "db", "migrations", "*_create_auth_sessions.up.sql")); len(migs) != 1 {
+		t.Errorf("want exactly one auth_sessions migration, got %v", migs)
+	}
+	r.run(t, project, "go", "build", "./...")
+	out := r.run(t, project, bin, "env", "config", "dev")
+	api := out[strings.Index(out, "api (service)"):]
+	if !strings.Contains(api, "HANDOFF_REDIRECTS") || !strings.Contains(api, "com.consumer.mobile:/auth/handoff/callback") {
+		t.Errorf("the api's dev config lacks the handoff allowlist derived from the ClientApp:\n%s", api)
+	}
+	builtin := regexp.MustCompile(`(?m)^\s*BUILTIN_AUTH_PAGES\s+true\s*$`).MatchString(api)
+	if want := shape == "standalone" || shape == "customized"; builtin != want {
+		t.Errorf("BUILTIN_AUTH_PAGES=true is %v, want %v (shape %s: only a project with no web frontend needs the built-in pages)\n%s", builtin, want, shape, api)
+	}
+	// Idempotent: a second pass over the same project changes nothing.
+	r.run(t, project, bin, "generate")
+	// The env was never launched, so no .forge/ports-dev.json pins its ports:
+	// a read-only render re-probes the machine (resolve_port is
+	// availability-checked), and a stack another parallel test brings up
+	// between the two renders moves the dev DSN, the ClickStack ports and the
+	// like to the next free port. The ports are the allocator's pick, not
+	// generate's output, so compare everything else.
+	again := r.run(t, project, bin, "env", "config", "dev")
+	if a, b := normalizeAllocatedHostPorts(out), normalizeAllocatedHostPorts(again); a != b {
+		t.Errorf("`forge env config dev` changed across a second generate (host ports ignored):\n--- first\n%s\n--- second\n%s", a, b)
+	}
+}
+
+var (
+	allocatedHostAddr = regexp.MustCompile(`\b(localhost|127\.0\.0\.1):\d+`)
+	allocatedPortVar  = regexp.MustCompile(`(?m)^(\s*[A-Z0-9_]*PORT\s+)\d+\s*$`)
+)
+
+// normalizeAllocatedHostPorts blanks every host port an `env config` document
+// prints: the port of a localhost address and the value of a *_PORT variable.
+func normalizeAllocatedHostPorts(doc string) string {
+	doc = allocatedHostAddr.ReplaceAllString(doc, "$1:<port>")
+	return allocatedPortVar.ReplaceAllString(doc, "${1}<port>")
 }
 
 // assertNoDevlogInExport proves the production bundle carries no dev-log

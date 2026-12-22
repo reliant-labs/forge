@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { createFileRegistry, fromJson, type DescService } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { getEventBus, initEventBus } from "../src/lib/events";
+import { getSessionToken, setSessionToken } from "../src/lib/auth/session-token";
 import { createTransport, setAuthTokenGetter, transport } from "../src/lib/connect";
 
 // The production default must be expo/fetch, not the global. The suite-wide
@@ -147,6 +149,7 @@ function client(fetchImpl: typeof globalThis.fetch): Echo {
 
 afterEach(() => {
   setAuthTokenGetter(async () => null);
+  setSessionToken(null);
 });
 
 describe("app transport over an injected fetch", () => {
@@ -276,5 +279,50 @@ describe("app transport over an injected fetch", () => {
     } finally {
       globalFetch.mockRestore();
     }
+  });
+
+  it("presents the handoff session, resolved on every call", async () => {
+    // What src/lib/connect installs by default: the in-memory session.
+    setAuthTokenGetter(async () => getSessionToken());
+    const calls: Call[] = [];
+    const echo = client(
+      fakeFetch(async (call) => {
+        calls.push(call);
+        return jsonResponse({ text: "pong" });
+      }),
+    );
+
+    await echo.say({ text: "a" });
+    setSessionToken("fs_" + "c".repeat(43));
+    await echo.say({ text: "b" });
+    setSessionToken(null);
+    await echo.say({ text: "c" });
+
+    expect(calls.map((c) => c.headers.get("authorization"))).toEqual([
+      null,
+      "Bearer fs_" + "c".repeat(43),
+      null,
+    ]);
+  });
+
+  it("emits auth:expired when the server refuses a call as Unauthenticated", async () => {
+    initEventBus();
+    const expired = jest.fn();
+    const off = getEventBus().on("auth:expired", expired);
+    const echo = client(
+      fakeFetch(async () => ({
+        status: 401,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ code: "unauthenticated", message: "no session" }),
+        arrayBuffer: async () =>
+          new TextEncoder().encode(
+            JSON.stringify({ code: "unauthenticated", message: "no session" }),
+          ).buffer,
+        body: null,
+      })),
+    );
+    await expect(echo.say({ text: "x" })).rejects.toBeDefined();
+    expect(expired).toHaveBeenCalledTimes(1);
+    off();
   });
 });

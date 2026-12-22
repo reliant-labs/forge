@@ -228,7 +228,24 @@ func forgeLoadsPackages(p psProc, argv func(string) ([]string, bool)) bool {
 		}
 		args = args[1:]
 	}
-	return forgeLoaders[goSubcommand(args)]
+	return forgeLoaders[forgeSubcommand(args)]
+}
+
+// forgeSubcommand skips forge's global flags, including the directory value
+// accepted by --project-dir / -C (internal/cli.addGlobalFlags).
+func forgeSubcommand(args []string) string {
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		if a == "--project-dir" || a == "-C" {
+			i++ // the directory is not the command
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return a
+	}
+	return ""
 }
 
 // goRunsProgram reports whether p is a `go run` or `go tool` that has built

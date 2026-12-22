@@ -133,6 +133,35 @@ func TestParsePsToolchainAgesCountsForgeLoadingPackages(t *testing.T) {
 	}
 }
 
+func TestForgeLoadsPackagesWithGlobalFlags(t *testing.T) {
+	for _, name := range []string{"forge", "reliant"} {
+		for _, flags := range [][]string{
+			{"--project-dir", "/src"},
+			{"--project-dir=/src"},
+			{"-C", "/src"},
+			{"-C=/src"},
+			{"-C/src"},
+			{"--project-dir", "lint"}, // a directory named like a loader
+		} {
+			for _, command := range []string{"lint", "generate", "env"} {
+				t.Run(name+"/"+strings.Join(flags, " ")+"/"+command, func(t *testing.T) {
+					args := []string{name}
+					if name == "reliant" {
+						args = append(args, "forge")
+					}
+					args = append(args, flags...)
+					args = append(args, command)
+					argv := func(string) ([]string, bool) { return args, true }
+					want := command != "env"
+					if got := forgeLoadsPackages(psProc{name: name}, argv); got != want {
+						t.Fatalf("forgeLoadsPackages(%q) = %v, want %v", args, got, want)
+					}
+				})
+			}
+		}
+	}
+}
+
 // The classification reads argv with its boundaries (/proc/<pid>/cmdline),
 // never ps's rendered command line: an argument holding a space cannot make a
 // build read as a `go run`, and a comm holding a space stays one name.

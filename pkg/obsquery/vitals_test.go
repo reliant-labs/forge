@@ -3,6 +3,7 @@ package obsquery
 import (
 	"errors"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -255,5 +256,34 @@ func TestVitalsColumnsMatchTheStatements(t *testing.T) {
 			}
 			at += i
 		}
+	}
+}
+
+// A User-Agent is a bot's only when it names itself one: every crawler here
+// matches, and a phone whose brand ends in "bot" (CUBOT) or a plain Linux
+// desktop does not.
+func TestBotUserAgentPattern(t *testing.T) {
+	re := regexp.MustCompile(botUserAgentPattern)
+	for ua, bot := range map[string]bool{
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                                                                     true,
+		"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)":                                                                      true,
+		"AdsBot-Google (+http://www.google.com/adsbot.html)":                                                                                           true,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot":                             true,
+		"Mozilla/5.0 (compatible; ExaSearchBot)":                                                                                                       true,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot":                                       true,
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1.1 Safari/605.1.15 (Applebot/0.1)":       true,
+		"Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; Bytespider)":                        true,
+		"Mozilla/5.0 (compatible; Baiduspider-render/2.0; +http://www.baidu.com/search/spider.html)":                                                   true,
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36":                                true,
+		"Mozilla/5.0 (Linux; Android 13; CUBOT X70) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36":                      false,
+		"Chrome Mobile Mozilla/5.0 (Linux; Android 13; CUBOT KINGKONG 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36": false,
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36":                                        false,
+	} {
+		if got := re.MatchString(ua); got != bot {
+			t.Errorf("bot = %v, want %v: %s", got, bot, ua)
+		}
+	}
+	if !strings.Contains(BotClientSQL(), "'"+botUserAgentPattern+"'") {
+		t.Errorf("BotClientSQL does not use the pattern: %s", BotClientSQL())
 	}
 }

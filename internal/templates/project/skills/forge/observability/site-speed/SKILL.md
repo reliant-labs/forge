@@ -71,7 +71,8 @@ nearly doubled its p75. A measurement is a bot's when Reliant Cloud's ingest
 typed its User-Agent a bot (`ResourceAttributes['reliant.device.type'] =
 'bot'`) or the User-Agent (`user_agent.name`, `user_agent.original`) names a
 bot, crawler, spider or headless browser: the second half catches
-HeadlessChrome, which the ingest types a desktop. Only such a clear signal
+HeadlessChrome, which the ingest types a desktop (the pattern spells out
+"bot" so a CUBOT phone is not one). Only such a clear signal
 counts; nothing is inferred from the platform, so a plain Linux desktop stays
 a person. A measurement with neither (the local ClickStack, another backend)
 counts as a person. The text says what it left out (`bots left out: shop-web 162 LCP,
@@ -108,7 +109,7 @@ SELECT path(SpanAttributes['location.href']) AS route,
 FROM otel_traces
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
   AND SpanName = 'webvitals' AND ResourceAttributes['rum.sessionId'] != ''
-  AND NOT (ResourceAttributes['reliant.device.type'] = 'bot' OR match(concat(ResourceAttributes['user_agent.name'], ' ', ResourceAttributes['user_agent.original']), '(?i)bot|crawl|spider|headless'))
+  AND NOT (ResourceAttributes['reliant.device.type'] = 'bot' OR match(concat(ResourceAttributes['user_agent.name'], ' ', ResourceAttributes['user_agent.original']), '(?i)(^|[^u])bot|(^|[^c])ubot|crawl|spider|headless'))
   AND (empty({services:Array(String)}) OR has({services:Array(String)}, ServiceName))
   AND (empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, ResourceAttributes['reliant.env.id']))
   AND (ResourceAttributes['reliant.env.id'] != '' OR empty({envs:Array(String)}) OR has({envs:Array(String)}, ResourceAttributes['deployment.environment.name']))

@@ -42,6 +42,9 @@ func TestVitalsAgainstClickHouse(t *testing.T) {
 	if tot.LCP.Samples != 5 || tot.LCP.P75 == nil || *tot.LCP.P75 != 4000 || tot.LCP.Grade != obsquery.VitalNeedsImprovement || tot.LCP.BotSamples != 4 {
 		t.Errorf("total lcp = %+v (p75 %v), want the people's 5 samples, p75 4000, 4 bots left out", tot.LCP, deref(tot.LCP.P75))
 	}
+	if tot.FCP.Samples != 1 || tot.FCP.BotSamples != 0 || tot.FCP.P75 == nil || *tot.FCP.P75 != 1500 {
+		t.Errorf("total fcp = %+v, want the CUBOT phone's one measurement, counted as a person", tot.FCP)
+	}
 	if c := got.Totals[1]; c.LCP.Samples != 0 || c.LCP.P75 != nil || c.LCP.BotSamples != 1 {
 		t.Errorf("crawled-web = %+v, want no people's sample, no p75, 1 bot sample", c.LCP)
 	}
@@ -127,6 +130,8 @@ SELECT toDateTime64('%s', 9), 't%d', 's%d', '%s', 'Internal', '%s', %s, map(%s),
 		bot        = ",'reliant.device.type','bot','user_agent.original','Mozilla/5.0 (compatible; ExaSearchBot)'"
 		headless   = ",'reliant.device.type','desktop','user_agent.original','Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/120.0'"
 		bytespider = ",'reliant.device.type','mobile','user_agent.original','Mozilla/5.0 (Linux; Android 5.0) Mobile Safari/537.36 (compatible; Bytespider)'"
+		// A person on a phone whose brand ends in "bot".
+		cubot = ",'reliant.device.type','mobile','user_agent.original','Mozilla/5.0 (Linux; Android 13; CUBOT X70) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'"
 	)
 	return []string{
 		vital(90, "v1", "/", "lcp", "1000"),
@@ -135,6 +140,7 @@ SELECT toDateTime64('%s', 9), 't%d', 's%d', '%s', 'Internal', '%s', %s, map(%s),
 		vitalAs(20, "v2", "/", "lcp", "4000", untyped),
 		vital(10, "v2", "/pricing", "lcp", "5000"),
 		vital(10, "v2", "/", "cls", "0.3"),
+		vitalAs(10, "v2", "/", "fcp", "1500", cubot),
 		// Bots: typed one by the ingest, or mislabelled a desktop (a headless
 		// browser) or a mobile (Bytespider, before the ingest knew it); a route
 		// and a release only bots loaded; a frontend only a bot measured.

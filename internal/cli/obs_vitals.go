@@ -95,9 +95,10 @@ defaults to 7d (at most 30d).
 Bots are left out. A crawler that renders a page runs the browser SDK like a
 visitor, and a slow one can own a frontend's p75. A measurement is a bot's
 when Reliant Cloud's ingest typed its User-Agent a bot
-(reliant.device.type) or the User-Agent names a bot, crawler, headless
-browser, lab tool or monitor; one with no device type and no User-Agent (the
-local ClickStack, another backend) counts as a person. The output says how
+(reliant.device.type) or the User-Agent names a bot, crawler, spider or
+headless browser; nothing is inferred from the platform, and one with no
+device type and no User-Agent (the local ClickStack, another backend) counts
+as a person. The output says how
 many bot measurements each frontend had ("bots left out", and bot_samples on
 every reading in --json); a frontend only bots measured keeps its row with no
 p75. --class bot reads only the bots, --class all everyone.

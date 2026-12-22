@@ -11,7 +11,11 @@ package obsquery
 // that it is a bot, crawler, spider or headless browser. Only such a clear
 // signal counts: nothing is inferred from the platform, so a plain Linux
 // desktop that looks automated is still a person.
-const botUserAgentPattern = `(?i)bot|crawl|spider|headless`
+//
+// "bot" matches unless it ends "cubot", a phone brand ("Android 13; CUBOT
+// X70"): RE2 has no lookbehind, so the pattern spells it out, "bot" after
+// anything but a "u", or "ubot" after anything but a "c".
+const botUserAgentPattern = `(?i)(^|[^u])bot|(^|[^c])ubot|crawl|spider|headless`
 
 // BotClientSQL is a ClickHouse condition over one otel_traces span, true when
 // its client is a bot: Reliant Cloud's ingest typed the request's User-Agent a

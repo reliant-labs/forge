@@ -2,6 +2,7 @@ package checksums
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -124,5 +125,174 @@ func TestAbsentScaffolds_StillAnswersTheStandingFact(t *testing.T) {
 	if len(got) != 1 || got[0] != "b.go" {
 		t.Fatalf("AbsentScaffolds must keep reporting the standing fact regardless of what has "+
 			"been NOTICED; got %v want [b.go]", got)
+	}
+}
+
+// entryFileBytes is every committed ledger entry file under root, by path.
+func entryFileBytes(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	dir := filepath.Join(root, filepath.FromSlash(ScaffoldedDir))
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		data, rerr := os.ReadFile(p)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		rel, _ := filepath.Rel(root, p)
+		out[filepath.ToSlash(rel)] = string(data)
+		return nil
+	})
+	return out
+}
+
+// control-plane#5761: replacing the scaffolded per-rpc tests with real ones
+// and committing that was followed, on the next `forge generate`, by a
+// rewrite of each test's committed ledger entry to
+// {"absent_reported":true} — a second commit of pure bookkeeping. Noticing a
+// deletion must write nothing the repository tracks; the baseline is the
+// checkout's own, in AbsentNoticedFile.
+func TestAbsentScaffoldsIfChanged_WritesNoCommittedFile(t *testing.T) {
+	const rpcTest = "internal/handlers/billing/handlers_scaffold_charge_test.go"
+	root := absentChangeProject(t, []string{"a.go", rpcTest}, []string{"a.go", rpcTest})
+	before := entryFileBytes(t, root)
+	if len(before) != 2 {
+		t.Fatalf("precondition: want two entry files, got %v", before)
+	}
+
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(rpcTest))); err != nil {
+		t.Fatal(err)
+	}
+	if got := AbsentScaffoldsIfChanged(root); len(got) != 1 || got[0] != rpcTest {
+		t.Fatalf("the deletion must report once: got %v", got)
+	}
+	ResetScaffoldLedgerCache()
+	if got := AbsentScaffoldsIfChanged(root); got != nil {
+		t.Fatalf("a later run re-reported %v", got)
+	}
+	after := entryFileBytes(t, root)
+	for rel, b := range before {
+		if after[rel] != b {
+			t.Errorf("noticing a deletion rewrote the committed %s: %q -> %q", rel, b, after[rel])
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("entry files changed: %v -> %v", before, after)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(AbsentNoticedFile))); err != nil {
+		t.Errorf("the baseline must persist in %s: %v", AbsentNoticedFile, err)
+	}
+}
+
+// An entry an older forge marked `absent_reported` keeps its bytes through
+// every save: dropping the mark would be the same churn the move to
+// AbsentNoticedFile removes. Outside git the mark still seeds the baseline,
+// so a checkout upgrading forge is not re-told what it was already told.
+func TestAbsentScaffoldsIfChanged_LegacyMarkKeptAndSeeds(t *testing.T) {
+	root := absentChangeProject(t, nil, nil)
+	prev := gitCommittedPaths
+	t.Cleanup(func() { gitCommittedPaths = prev })
+	gitCommittedPaths = func(string, []string) (map[string]bool, error) { return nil, os.ErrNotExist }
+
+	entry := filepath.Join(root, filepath.FromSlash(ScaffoldEntryPath("gone.go")))
+	if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const marked = "{\"absent_reported\":true}\n"
+	if err := os.WriteFile(entry, []byte(marked), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ResetScaffoldLedgerCache()
+
+	if got := AbsentScaffoldsIfChanged(root); got != nil {
+		t.Errorf("a set the legacy marks already reported was reported again: %v", got)
+	}
+	RecordScaffold(root, "b.go") // any save
+	DeclineScaffold(root, "c.go", "not wanted")
+	ResetScaffoldLedgerCache()
+	if data, _ := os.ReadFile(entry); string(data) != marked {
+		t.Errorf("a save rewrote the legacy-marked entry: %q, want %q", data, marked)
+	}
+}
+
+// gitT runs git in dir with an identity, failing the test on error.
+func gitT(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(withoutGitLocationEnv(os.Environ()), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// A checkout with no baseline yet — a fresh clone, a new worktree, the
+// first run of this forge — seeds it from git rather than reporting every
+// deletion the repository already settled: a deletion committed in HEAD is
+// silent, one still in the working tree (or of a scaffold born since the
+// last commit) reports. The project sits below the repository's top, as
+// control-plane's does in a monorepo-shaped checkout.
+func TestAbsentScaffoldsIfChanged_FreshCheckoutSeedsFromGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	ResetScaffoldLedgerCache()
+	t.Cleanup(ResetScaffoldLedgerCache)
+	repo := t.TempDir()
+	root := filepath.Join(repo, "proj")
+	files := []string{"kept.go", "settled.go", "pending.go"}
+	for _, rel := range append([]string{"forge.yaml"}, files...) {
+		writeT(t, root, rel, "x\n")
+	}
+	for _, rel := range files {
+		RecordScaffold(root, rel)
+	}
+	gitT(t, repo, "init", "-q")
+	gitT(t, repo, "add", "-A")
+	gitT(t, repo, "commit", "-q", "-m", "birth")
+	// settled.go's deletion is committed; pending.go's is not.
+	gitT(t, repo, "rm", "-q", "proj/settled.go")
+	gitT(t, repo, "commit", "-q", "-m", "drop settled")
+	if err := os.Remove(filepath.Join(root, "pending.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	noticed := filepath.Join(root, filepath.FromSlash(AbsentNoticedFile))
+	_ = os.Remove(noticed)
+	got := AbsentScaffoldsIfChanged(root)
+	if len(got) != 2 || got[0] != "pending.go" || got[1] != "settled.go" {
+		t.Fatalf("an uncommitted deletion must report (with the set): got %v", got)
+	}
+	if again := AbsentScaffoldsIfChanged(root); again != nil {
+		t.Errorf("reported again: %v", again)
+	}
+
+	// Commit pending.go's deletion and start a fresh checkout's baseline:
+	// every deletion is settled, nothing reports.
+	gitT(t, repo, "add", "-A", "proj/pending.go")
+	gitT(t, repo, "commit", "-q", "-m", "drop pending")
+	if err := os.Remove(noticed); err != nil {
+		t.Fatal(err)
+	}
+	if got := AbsentScaffoldsIfChanged(root); got != nil {
+		t.Errorf("a fresh checkout whose deletions are all committed reported %v", got)
+	}
+	if _, err := os.Stat(noticed); err != nil {
+		t.Errorf("the seeded baseline must be written: %v", err)
+	}
+
+	// A scaffold born and deleted since the last commit is news too.
+	writeT(t, root, "born.go", "x\n")
+	RecordScaffold(root, "born.go")
+	if err := os.Remove(filepath.Join(root, "born.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(noticed); err != nil {
+		t.Fatal(err)
+	}
+	if got := AbsentScaffoldsIfChanged(root); len(got) != 3 {
+		t.Errorf("a birth deleted before any commit must report: got %v", got)
 	}
 }

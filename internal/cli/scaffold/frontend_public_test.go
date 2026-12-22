@@ -211,6 +211,9 @@ func TestRunAddFrontend_PublicMobileProviderSuite(t *testing.T) {
 	if testing.Short() {
 		t.Skip("installs mobile dependencies and runs generated Jest tests; runs in full mode")
 	}
+	if _, err := exec.LookPath("pnpm"); err != nil {
+		t.Skip("pnpm not on PATH")
+	}
 	for _, scenario := range []string{"auth none", "sign_in disabled", "app without sign_in"} {
 		t.Run(scenario, func(t *testing.T) {
 			skipNpmInstall(t)

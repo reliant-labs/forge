@@ -300,7 +300,7 @@ and one response) and a `bulk_max_rows` outside 0..1000.
 
 `forge lint --conventions` runs six rules. The first four warned in v1.40.0
 and gate from v1.41.0; `forgeconv-admin-processes` and
-`forgeconv-admin-row-subject` warn in v1.49.0 and gate from v1.50.0:
+`forgeconv-admin-row-subject` warn in v1.50.0 and gate from v1.51.0:
 
 | Rule | Finds |
 |---|---|
@@ -308,7 +308,7 @@ and gate from v1.41.0; `forgeconv-admin-processes` and
 | `forgeconv-admin-roles` | an action naming no role, or a role that is not lower_snake |
 | `forgeconv-admin-shape` | `admin` on a streaming rpc; `from_row` without `subject`; `hidden` on a field neither prefilled nor optional; an optional reason on a mutating rpc; `dangerous` with `bulk_max_rows`; `bulk_max_rows` outside 0..1000 |
 | `forgeconv-admin-subject` | a `subject` no migration creates, or a `from_row` naming no column of it (silent when the project has no migrations) |
-| `forgeconv-admin-row-subject` | a `row_subject` naming a subject no action declares; on a response field that is not a repeated message; on a request field (warns in v1.49.0, gates from v1.50.0) |
+| `forgeconv-admin-row-subject` | a `row_subject` naming a subject no action declares; on a response field that is not a repeated message; on a request field (warns in v1.50.0, gates from v1.51.0) |
 | `forgeconv-admin-processes` | a `forge.processes.yaml` that does not decode, sits ignored beside `//forge:root` processes, names a service no proto defines, or serves no process for a service declaring an action; and actions in a project with neither roots nor the file |
 
 ## Choosing actions

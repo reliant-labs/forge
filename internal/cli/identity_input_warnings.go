@@ -8,12 +8,12 @@ import (
 )
 
 // identityInputWarnings are the render's warnings for the env's hosted
-// identity inputs (release.IdentityInputWarnings): an input named under
-// RELIANT_IDENTITY_ but outside the reserved RELIANT_IDENTITY_INPUT_, each
-// naming the reserved name to move it to. A warning only: the control plane
-// reads such a name today, so semver at major 1 keeps it rendering. The names
-// that cannot work are refused by the KCL render before this runs
-// (_idn_input_errors).
+// identity inputs (release.IdentityInputWarnings): an input named outside the
+// reserved RELIANT_IDENTITY_INPUT_, each naming the reserved name to move it
+// to. A warning only: such a name can be read today, so semver at major 1
+// keeps it rendering. For an env on Reliant Cloud the names that cannot work
+// are refused by the KCL render before this runs (_idn_input_errors); on
+// another control plane they are warned about here.
 func identityInputWarnings(e *KCLEntities) []string {
 	if e == nil {
 		return nil

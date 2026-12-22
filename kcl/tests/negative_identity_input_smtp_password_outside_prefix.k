@@ -1,7 +1,7 @@
 """
 Negative test — a HOSTED identity's bring-your-own SMTP relay reads its
-password from a managed secret named outside RELIANT_IDENTITY_. The
-reconciler cannot read it, and a failed read fails the whole identity.
+password from a managed secret named outside RELIANT_IDENTITY_, on Reliant
+Cloud, whose reconciler cannot read it.
 """
 
 # expect: Bundle.identity.smtp.password is the managed secret 'SMTP_PASSWORD'

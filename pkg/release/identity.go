@@ -115,15 +115,16 @@ const (
 	// IdentityInputSecretPrefix is where a HOSTED identity's inputs live:
 	// the managed secrets the env's author sets and only the control plane's
 	// identity reconciler reads ([ShapeIdentity.InputSecrets]: a social
-	// provider's client secret and secret client id, the smtp password). The
-	// reconciler may read only names under [IdentityManagedSecretPrefix], and
-	// it writes each identity's outputs under
+	// provider's client secret and secret client id, the smtp password). On
+	// Reliant Cloud the reconciler may read only names under
+	// [IdentityManagedSecretPrefix], and it writes each identity's outputs under
 	// RELIANT_IDENTITY_<token>_, so INPUT_ is the part of that space no
 	// output of a well-named identity reaches. A name elsewhere under
 	// RELIANT_IDENTITY_ is read too and still accepted, with a warning
-	// ([IdentityInputWarnings]); any other name is unreadable, so KCL
-	// refuses it at render. Host-run identities read the env's own store and
-	// accept any name.
+	// ([IdentityInputWarnings]); any other name is unreadable there, so KCL
+	// refuses it at render. Another control plane's secret policy is its
+	// operator's, so there it is a warning. Host-run identities read the env's
+	// own store and accept any name.
 	IdentityInputSecretPrefix = "RELIANT_IDENTITY_INPUT_"
 	// DefaultIdentityName is ManagedIdentity.name when a declaration names
 	// none: the instance every env had before an env could declare several,
@@ -595,15 +596,16 @@ func IdentityInputSecretName(name string) string {
 // at most one per input, each naming the fix: an input inside a hosted
 // identity's own output names (RELIANT_IDENTITY_<token>_*), which the control
 // plane writes and, when that identity is removed, deletes; an input outside
-// [IdentityManagedSecretPrefix], which the control plane cannot read; and an
-// input elsewhere under it than [IdentityInputSecretPrefix], which it reads
-// today but which belongs under the reserved prefix.
+// [IdentityManagedSecretPrefix], which Reliant Cloud cannot read and another
+// control plane reads only if its secret policy allows it; and an input
+// elsewhere under it than [IdentityInputSecretPrefix], which is read today but
+// which belongs under the reserved prefix.
 //
 // They are warnings, never a validation error: a shape is stored forever and
 // re-validated by every later reader, and a legacy name under
-// RELIANT_IDENTITY_ converges today. KCL refuses at render the cases that
-// cannot work: a name outside RELIANT_IDENTITY_, and a name under
-// RELIANT_IDENTITY_INPUT_ inside an identity's outputs.
+// RELIANT_IDENTITY_ converges today. For an env on Reliant Cloud KCL refuses
+// at render the cases that cannot work: a name outside RELIANT_IDENTITY_, and
+// a name under RELIANT_IDENTITY_INPUT_ inside an identity's outputs.
 func IdentityInputWarnings(ids []ShapeIdentity) []string {
 	var hosted []ShapeIdentity
 	for _, i := range ids {
@@ -628,7 +630,7 @@ func IdentityInputWarnings(ids []ShapeIdentity) []string {
 			switch {
 			case strings.HasPrefix(in.Name, IdentityInputSecretPrefix):
 			case !strings.HasPrefix(in.Name, IdentityManagedSecretPrefix):
-				out = append(out, fmt.Sprintf("%s is unreadable on the control plane, which reads a hosted identity's inputs only under %s, so the identity cannot converge. Store it as %s and name that in the declaration",
+				out = append(out, fmt.Sprintf("%s is outside %s, the only names Reliant Cloud reads a hosted identity's inputs under; a control plane you run reads it only if its secret policy allows it. Store it as %s and name that in the declaration",
 					what, IdentityManagedSecretPrefix, want))
 			default:
 				out = append(out, fmt.Sprintf("%s is read, but a hosted identity's inputs belong under the reserved %s. Store it as %s and name that in the declaration",

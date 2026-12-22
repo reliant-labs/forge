@@ -62,9 +62,9 @@ func TestIdentityInputWarnings(t *testing.T) {
 			want: []string{`identity "identity" social google client_secret RELIANT_IDENTITY_CANARY_GOOGLE_SECRET is read`, "Store it as RELIANT_IDENTITY_INPUT_CANARY_GOOGLE_SECRET"},
 		},
 		{
-			name: "unreadable name",
+			name: "name outside RELIANT_IDENTITY_",
 			ids:  []ShapeIdentity{hosted("identity", google("GOOGLE_CLIENT_SECRET"))},
-			want: []string{"GOOGLE_CLIENT_SECRET is unreadable", "Store it as RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"},
+			want: []string{"GOOGLE_CLIENT_SECRET is outside RELIANT_IDENTITY_, the only names Reliant Cloud reads", "only if its secret policy allows it", "Store it as RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"},
 		},
 		{
 			name: "legacy name inside an identity's outputs",

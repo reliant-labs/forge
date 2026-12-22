@@ -173,7 +173,7 @@ func TestRenderContract_IdentityShapeRoundTrips(t *testing.T) {
 // identity-hosted's SMTP password was SMTP_PASSWORD when the pin was taken. A
 // hosted identity's input must now be named under
 // release.IdentityInputSecretPrefix (a name outside RELIANT_IDENTITY_ was
-// never readable by the control plane, so the KCL render refuses it), so the
+// never readable on Reliant Cloud, so the KCL render refuses it there), so the
 // fixture names RELIANT_IDENTITY_INPUT_SMTP_PASSWORD, and the test puts the
 // old name back before hashing: the pin still proves the PROJECTION is
 // unchanged, and only the author's own name moved.

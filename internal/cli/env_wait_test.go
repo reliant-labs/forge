@@ -262,6 +262,31 @@ func TestEnvWait_UntilServingStillFailsFastOnDegraded(t *testing.T) {
 	}
 }
 
+// TestEnvWait_TransientDegradedIsTolerated is the Q4 default, and the reason
+// it is the default: a pod that crash-loops once on a cold start and then
+// settles is ordinary, and failing on the first degraded observation would
+// make this gate flaky in exactly the way that gets a gate switched off.
+//
+// Mutation check: making DEGRADED terminal (the --fail-fast behaviour) turns
+// this case red while the next one still passes, so the two pin opposite
+// halves of the ruling.
+//
+// The budget is a minute because this wait ends on the third scripted answer,
+// never on the clock: waitOpts' 40ms ran out on a loaded host before it.
+func TestEnvWait_TransientDegradedIsTolerated(t *testing.T) {
+	fake := newFakeRollout(wireRolloutPhaseDegraded, wireRolloutPhaseProgressing, wireRolloutPhaseSucceeded)
+	opts := waitOpts(fake)
+	opts.Timeout = time.Minute
+	var err error
+	captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
+	if err != nil {
+		t.Fatalf("a degraded observation that then settles must still succeed by default, got %v", err)
+	}
+	if got := fake.callCount(); got != 3 {
+		t.Fatalf("the wait read the rollout %d times, want 3 (degraded, progressing, succeeded)", got)
+	}
+}
+
 // --fail-fast is the opposite trade: exit on the FIRST degraded observation,
 // without waiting out the budget, for a pipeline that prefers speed to
 // tolerance.

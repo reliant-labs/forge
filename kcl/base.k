@@ -215,10 +215,11 @@ IDENTITY_SECRET_PREFIX: str = "forge-identity-"
 IDENTITY_MANAGED_PREFIX: str = "RELIANT_IDENTITY_"
 # The one part of RELIANT_IDENTITY_* a person sets: a HOSTED identity's
 # INPUTS (a social provider's client secret and secret client id, the smtp
-# password). The control plane's identity reconciler reads them, and it may
-# read only names under IDENTITY_MANAGED_PREFIX, so an input named anything
-# else is refused at render (_idn_input_errors). A host-run identity reads the
-# env's own store and takes any name. pkg/release.IdentityInputSecretPrefix.
+# password). The control plane's identity reconciler reads them, and on
+# Reliant Cloud it may read only names under IDENTITY_MANAGED_PREFIX, so an
+# input named anything else is refused at render there (_idn_input_errors) and
+# warned about on another control plane. A host-run identity reads the env's
+# own store and takes any name. pkg/release.IdentityInputSecretPrefix.
 IDENTITY_INPUT_PREFIX: str = "RELIANT_IDENTITY_INPUT_"
 IDENTITY_DOMAIN: str = "reliantidentity.com"
 

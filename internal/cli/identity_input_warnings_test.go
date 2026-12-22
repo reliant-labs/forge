@@ -10,9 +10,10 @@ import (
 
 // TestIdentityInputWarningsAtRender: forge env render's notes (and the shape
 // projection a deploy passes through) warn for a hosted identity input named
-// under RELIANT_IDENTITY_ but outside the reserved RELIANT_IDENTITY_INPUT_,
-// naming the reserved name; a reserved name and a host-run identity print
-// nothing.
+// outside the reserved RELIANT_IDENTITY_INPUT_, naming the reserved name; a
+// reserved name and a host-run identity print nothing. A name outside
+// RELIANT_IDENTITY_ altogether gets here only on a self-run control plane:
+// the render refuses it on Reliant Cloud.
 func TestIdentityInputWarningsAtRender(t *testing.T) {
 	social := func(secret string) []release.ShapeIdentitySocial {
 		return []release.ShapeIdentitySocial{{Type: release.IdentitySocialGoogle, ClientID: "1234.apps.example.test", ClientSecretSecret: secret, Scopes: []string{"openid"}}}
@@ -30,6 +31,11 @@ func TestIdentityInputWarningsAtRender(t *testing.T) {
 			"legacy name",
 			&KCLEntities{Identities: []release.ShapeIdentity{{Name: "users", Runtime: release.IdentityRuntimeHosted, Social: social("RELIANT_IDENTITY_CANARY_GOOGLE_SECRET")}}},
 			`warning: identity "users" social google client_secret RELIANT_IDENTITY_CANARY_GOOGLE_SECRET is read, but a hosted identity's inputs belong under the reserved RELIANT_IDENTITY_INPUT_. Store it as RELIANT_IDENTITY_INPUT_CANARY_GOOGLE_SECRET`,
+		},
+		{
+			"name outside RELIANT_IDENTITY_, on a self-run control plane",
+			&KCLEntities{Identity: &release.ShapeIdentity{Name: "identity", Runtime: release.IdentityRuntimeHosted, Social: social("GOOGLE_CLIENT_SECRET")}},
+			`warning: identity "identity" social google client_secret GOOGLE_CLIENT_SECRET is outside RELIANT_IDENTITY_, the only names Reliant Cloud reads`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -2853,6 +2853,12 @@ schema HostedSecrets:
 # (TestControlPlaneDefault_KCLMatchesGo).
 RELIANT_CLOUD_ENDPOINT: str = "https://admin.reliantapi.com"
 
+# Whether cp (a Bundle's control_plane) is Reliant Cloud rather than a control
+# plane the author runs. No control plane is not Reliant Cloud.
+_on_reliant_cloud = lambda cp: any -> bool {
+    True if cp and cp.endpoint.rstrip("/") == RELIANT_CLOUD_ENDPOINT else False
+}
+
 # RELIANT_REGISTRY_HOST is Reliant's hosted container registry — the host
 # `forge.ControlPlane {}` means when it names none. It is a SEPARATE origin
 # from RELIANT_CLOUD_ENDPOINT: the control plane serves RPCs, the registry
@@ -11491,9 +11497,11 @@ schema IdentitySMTP:
     NO mail (no invitation, no password-reset link): there is no platform
     relay.
 
-    On a HOSTED identity the control plane reads the password, and it reads
-    an identity's inputs only under RELIANT_IDENTITY_: name it under the
-    reserved RELIANT_IDENTITY_INPUT_ (any other name is refused at render).
+    On a HOSTED identity the control plane reads the password, and Reliant
+    Cloud reads an identity's inputs only under RELIANT_IDENTITY_: name it
+    under the reserved RELIANT_IDENTITY_INPUT_ (a name outside
+    RELIANT_IDENTITY_ is refused at render there, and warned about on a
+    control plane you run).
     A host-run identity (forge.IdentityOnHost) reads the env's own store and
     takes any name.
 
@@ -11553,10 +11561,12 @@ schema IdentityGoogle:
     works too.
 
     NAME THEM UNDER RELIANT_IDENTITY_INPUT_. On a hosted identity the control
-    plane's reconciler reads these secrets, and it may read an identity's
-    inputs only under RELIANT_IDENTITY_; RELIANT_IDENTITY_INPUT_ is the part
-    reserved for them. Any other name is refused at render, naming the one
-    to use (GOOGLE_CLIENT_SECRET: RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET).
+    plane's reconciler reads these secrets, and Reliant Cloud's may read an
+    identity's inputs only under RELIANT_IDENTITY_; RELIANT_IDENTITY_INPUT_
+    is the part reserved for them. A name outside RELIANT_IDENTITY_ is
+    refused at render there, naming the one to use (GOOGLE_CLIENT_SECRET:
+    RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET), and warned about on a
+    control plane you run.
     A host-run identity (forge.IdentityOnHost) takes any name, so the
     reserved names serve one declaration in every env:
 
@@ -11766,13 +11776,14 @@ schema ManagedIdentity:
         }
 
     THE INPUTS a hosted identity reads (a social client secret, a secret
-    client id, the smtp password) are read by the control plane, which reads
-    them only under RELIANT_IDENTITY_: name them under the reserved
-    RELIANT_IDENTITY_INPUT_. Any other name is refused at render; a name
-    elsewhere under RELIANT_IDENTITY_ still works, with a warning. The
-    instance's OUTPUTS go to RELIANT_IDENTITY_<NAME>_*, so an identity named
-    `input` or `input-...` and an input inside its outputs are refused
-    together.
+    client id, the smtp password) are read by the control plane, and Reliant
+    Cloud reads them only under RELIANT_IDENTITY_: name them under the
+    reserved RELIANT_IDENTITY_INPUT_. A name outside RELIANT_IDENTITY_ is
+    refused at render there; a name elsewhere under it still works, with a
+    warning. The instance's OUTPUTS go to RELIANT_IDENTITY_<NAME>_*, so an
+    identity named `input` or `input-...` and an input inside its outputs are
+    refused together. On a control plane you run (`endpoint` names it) forge
+    does not know the secret policy, so all of these render with a warning.
 
     Leaving `methods`, `signup` and `social` at their defaults leaves the
     instance's login policy exactly as it is, and the app's sign-in broker
@@ -12878,11 +12889,13 @@ schema Bundle:
         len(_idn_sender_errors(_idn_all(identity, identities), emails, infra)) == 0, \
             _idn_first_error(_idn_sender_errors(_idn_all(identity, identities), emails, infra))
         # A hosted identity's inputs (social client secrets, the smtp
-        # password) are named where the control plane can read them, under
+        # password) are named where Reliant Cloud can read them, under
         # RELIANT_IDENTITY_ (RELIANT_IDENTITY_INPUT_ reserved for them), and
         # never inside an identity's own output names (_idn_input_errors).
-        len(_idn_input_errors(_idn_all(identity, identities), emails)) == 0, \
-            _idn_first_error(_idn_input_errors(_idn_all(identity, identities), emails))
+        # Another control plane's secret policy is its operator's, so there
+        # the render only warns.
+        len(_idn_input_errors(_idn_all(identity, identities), emails, _on_reliant_cloud(control_plane))) == 0, \
+            _idn_first_error(_idn_input_errors(_idn_all(identity, identities), emails, _on_reliant_cloud(control_plane)))
         # THE DESTINATION'S HEADERS MUST RESOLVE. The node agent reads them
         # through a secretKeyRef in its own namespace, and a Secret nothing
         # supplies leaves the DaemonSet in CreateContainerConfigError with

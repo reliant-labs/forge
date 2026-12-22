@@ -163,15 +163,14 @@ to its low-water mark. There are two lines:
   `DISK PRESSURE (soft line)` and records `pressure: true`.
 - **Hard line**: `go_cache_pressure_free_gib`, or `host_reserve_gib` when
   unset: the disk nearly full, where a heavy build is no longer admitted.
-  Under it the trim also reaches past the live-build lease, down to 1h05
+  Under it the trim takes enough to clear that line, down to 1h05
   (`gocache.PressureFloor`, the same as `gocache.MinFloor`: cmd/go restamps
   an entry only once it is an hour stale, so anything younger may be in use
-  this minute by every running build). It prints
-  `DISK PRESSURE (hard line)` and records `pressure: true, hard_pressure: true`.
-  A build that loses an entry it resolved then fails with
-  `could not import … no such file or directory` (or
-  `could not load export data`) and succeeds on a rerun: the price of not
-  filling the disk, which stops every build and service on the machine.
+  this minute by every running build), and **never past the live-build lease**.
+  It prints `DISK PRESSURE (hard line)` and records
+  `pressure: true, hard_pressure: true`. Until 2026-12-22 it passed the lease,
+  and builds it caught failed with `could not import … no such file or
+  directory` or `could not load export data`.
 
 A cache under its low-water mark is never trimmed for pressure: something else
 is filling the disk.
@@ -183,10 +182,13 @@ budget while the only pressure line (twice `host_reserve_gib`, there 120 GiB,
 86% used) waited for a nearly full disk. Raising that line to 350 GiB (40% of
 the disk) took 63 GiB in one pass, but the disk then stayed under it, so every
 10-minute pass reached past the lease and deleted entries running builds were
-reading, failing them (2026-12-01). The soft line acts early, before full, and
-is safe under running builds; only the hard line, near full, pays in failed
-builds. Do not set `go_cache_pressure_free_gib` high: it is the hard line. Use
-`go_cache_soft_pressure_free_percent` to move the early line.
+reading, failing them (2026-12-01). The soft line acts early, before full. Use
+`go_cache_soft_pressure_free_percent` to move it.
+
+**When the lease holds the trim back** and the disk is nearly full, this cache
+cannot free it: the pass says `leaving ~N GiB that running Go builds may
+hold`. Free space elsewhere, or wait for the build; a build stops counting
+after 3 hours.
 
 The hard line's default fell from twice `host_reserve_gib` to `host_reserve_gib`,
 and its floor from 15 minutes to 1h05, on 2026-12-18. The same 878 GiB box

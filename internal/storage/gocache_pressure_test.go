@@ -45,8 +45,8 @@ func pressureSample(now time.Time, ages ...time.Duration) goCacheSample {
 }
 
 // (c) Under the hard line (go_cache_pressure_free_gib, or host_reserve_gib)
-// the trim reaches past any live-build lease down to the pressure floor: the
-// behaviour before the soft line existed.
+// the trim reaches down to the pressure floor for what clears that line, and
+// never past a live-build lease.
 func TestGoCachePressureCutoff(t *testing.T) {
 	const mib = 1 << 20
 	now := pressureNow
@@ -54,7 +54,7 @@ func TestGoCachePressureCutoff(t *testing.T) {
 	total := sample.bytes
 	r := Runner{Policy: Policy{GoCachePressureFreeGiB: 1}}
 	line := GiB
-	lease := now.Add(-6 * time.Hour) // a running build the hard line passes
+	lease := now.Add(-10*time.Minute - liveBuildMargin) // a build 10 minutes in
 
 	// Just under the line: the deficit to a quarter above it is 256 MiB+1,
 	// so the two oldest entries (400 MiB) go and nothing younger.
@@ -68,11 +68,18 @@ func TestGoCachePressureCutoff(t *testing.T) {
 	}
 
 	// Far under a line beyond the whole cache: everything past the pressure
-	// floor, never inside it, whatever build runs.
+	// floor with no build running, never inside it.
 	pressureDisk(t, 1)
-	cut, _, hard, ok = Runner{Policy: Policy{GoCachePressureFreeGiB: 4}}.goCachePressureCutoff("/c", sample, 1, now, 0, total, lease)
+	far := Runner{Policy: Policy{GoCachePressureFreeGiB: 4}}
+	cut, _, hard, ok = far.goCachePressureCutoff("/c", sample, 1, now, 0, total, time.Time{})
 	if !ok || !hard || !cut.Equal(now.Add(-gocache.PressureFloor)) {
 		t.Fatalf("cutoff %s ago (hard=%v), want the pressure floor %s", now.Sub(cut), hard, gocache.PressureFloor)
+	}
+	// With one running, its lease, however short the disk is: ovh-build-1 on
+	// 2026-12-22 cut 65 minutes back under a build 39 minutes old.
+	cut, why, hard, ok = far.goCachePressureCutoff("/c", sample, 1, now, 0, total, lease)
+	if !ok || !hard || !cut.Equal(lease) || !strings.Contains(why, "held back by a running Go build") {
+		t.Fatalf("cutoff %s ago (hard=%v) %q, want the running build's lease %s ago", now.Sub(cut), hard, why, now.Sub(lease))
 	}
 
 	// The cache's own low-water mark bounds the need: a cache 300 MiB over
@@ -203,7 +210,7 @@ func TestValidateGoCacheSoftPressureFreePercent(t *testing.T) {
 }
 
 // Under the soft line a whole trim pass keeps what a running build's lease
-// protects; the same cache under the hard line loses it (below).
+// protects, as it does under the hard line (below).
 func TestGoCacheTrimUnderSoftPressureKeepsTheLease(t *testing.T) {
 	r, root, out := overFloorCache(t, ageOf(150*time.Minute))
 	for sh := 0; sh < 16; sh++ {
@@ -223,10 +230,10 @@ func TestGoCacheTrimUnderSoftPressureKeepsTheLease(t *testing.T) {
 	}
 }
 
-// Under disk pressure the trim reaches past the live-build lease and the
-// floor, down to the pressure floor, and says so; without pressure the same
-// cache keeps what the lease protects.
-func TestGoCacheTrimUnderDiskPressureReachesInsideTheLease(t *testing.T) {
+// With the disk nearly full a whole trim pass still keeps what a running
+// build's lease protects, and says how much; with no build running it reaches
+// inside the floor, down to the pressure floor.
+func TestGoCacheTrimUnderDiskPressureKeepsTheLease(t *testing.T) {
 	r, root, out := overFloorCache(t, ageOf(150*time.Minute))
 	// Ten entries a shard used 5 minutes ago (inside the pressure floor),
 	// on top of overFloorCache's 3h and 5h ones.
@@ -235,8 +242,7 @@ func TestGoCacheTrimUnderDiskPressureReachesInsideTheLease(t *testing.T) {
 			putEntry(t, root, fmt.Sprintf("%02x", sh), fmt.Sprintf("f%062x%d-a", sh*1000+i, i%10), 100, 5*time.Minute)
 		}
 	}
-	// And ten used 30 minutes ago: inside cmd/go's restamp hour, so a
-	// running build may be reading them now; the hard line leaves them too.
+	// And ten used 30 minutes ago: inside cmd/go's restamp hour.
 	for sh := 0; sh < 16; sh++ {
 		for i := 0; i < 10; i++ {
 			putEntry(t, root, fmt.Sprintf("%02x", sh), fmt.Sprintf("e%062x%d-a", sh*1000+i, i%10), 100, 30*time.Minute)
@@ -244,11 +250,17 @@ func TestGoCacheTrimUnderDiskPressureReachesInsideTheLease(t *testing.T) {
 	}
 	pressureDisk(t, 1)
 	_ = r.SharedGoCache(true)
+	// overFloorCache's 3h entries are inside the 150m build's lease.
+	if got := countEntries(root); got != 16*20+16*20 {
+		t.Fatalf("%d entries left, want the %d inside the lease\n%s", got, 16*20+16*20, out)
+	}
+	if !strings.Contains(out.String(), "GiB that running Go builds may hold") {
+		t.Fatalf("the pass does not say what it left for the running build:\n%s", out)
+	}
+	r.LiveToolchainAges = ageOf()
+	_ = r.SharedGoCache(true)
 	if got := countEntries(root); got != 16*20 {
 		t.Fatalf("%d entries left, want only the %d used inside the pressure floor\n%s", got, 16*20, out)
-	}
-	if !strings.Contains(out.String(), "DISK PRESSURE") {
-		t.Fatalf("the pass does not say disk pressure took it inside the floor:\n%s", out)
 	}
 }
 

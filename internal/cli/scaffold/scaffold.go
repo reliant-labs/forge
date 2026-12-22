@@ -1918,7 +1918,7 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	if kind == "mobile" {
 		// Declare first so an existing ClientApp without sign_in remains public.
 		declareFrontendInKCL(root, cfg.Name, name, kclFrontendType("react-native"), port, routes)
-		if codegen.ProjectDeclaredAuthNone(root) || !frontendSignsIn(root, cfg.Name, name) {
+		if codegen.ProjectDeclaredAuthNone(root) || (cfg.Features.Pinned(config.FeatureSignIn) && !cfg.Features.SignInEnabled()) || !frontendSignsIn(root, cfg.Name, name) {
 			authMode = authModeNone
 		} else if authMode == "" {
 			// Unlike web, mobile can grow the broker into a backend-only project.

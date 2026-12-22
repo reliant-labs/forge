@@ -300,9 +300,28 @@ type identityStatusDocument struct {
 	// request named it: set by forge (never read from the response), and
 	// only when the request named one.
 	Identity string `json:"identity,omitempty"`
+	// ClientApps are the mobile apps the control plane records for this
+	// identity's broker (the forge.ClientApps the env declared), as it holds
+	// them, and ClientAppSignInURL the broker's sign-in page it resolved for
+	// them. Both are empty from a control plane that predates them, and
+	// that is not a verdict: forge refuses to declare apps to one
+	// (release.CapabilityConvergesIdentityClientApps).
+	ClientApps         []identityClientAppWire `json:"clientApps,omitempty"`
+	ClientAppSignInURL string                  `json:"clientAppSignInUrl,omitempty"`
 	// SocialChecks is --check-social's verdict per provider; absent without
 	// the flag.
 	SocialChecks []socialCheck `json:"socialChecks,omitempty"`
+}
+
+// identityClientAppWire is controlplane.v1.IdentityClientApp: one mobile app
+// as the control plane records it. Redirects are the allowlist entries the
+// broker was given for it; Problem says why the control plane could not honour
+// the app (empty when it can).
+type identityClientAppWire struct {
+	Name            string   `json:"name"`
+	Redirects       []string `json:"redirects,omitempty"`
+	NativeRedirects []string `json:"nativeRedirects,omitempty"`
+	Problem         string   `json:"problem,omitempty"`
 }
 
 // identitySocialStatusWire is controlplane.v1.IdentitySocialStatus.
@@ -559,6 +578,7 @@ func writeIdentityStatus(out io.Writer, doc identityStatusDocument, envID string
 		for _, app := range doc.Apps {
 			fmt.Fprintf(out, "App: %s (client %s)\n", app.Name, app.ClientID)
 		}
+		writeClientApps(out, doc)
 		for _, d := range doc.Deliveries {
 			written := ""
 			if d.LastWrittenAt != "" {
@@ -796,4 +816,32 @@ that is not ready. A refusal is an error, never a fallback to a seeded password.
 	_ = cmd.MarkFlagRequired("email")
 	_ = cmd.MarkFlagRequired("role")
 	return cmd
+}
+
+// writeClientApps prints the mobile apps a hosted identity's broker signs in.
+func writeClientApps(out io.Writer, doc identityStatusDocument) {
+	for _, a := range doc.ClientApps {
+		fmt.Fprintf(out, "Mobile app: %s%s\n", a.Name, clientAppDetail(a))
+	}
+	if doc.ClientAppSignInURL != "" {
+		fmt.Fprintf(out, "Mobile sign-in page: %s\n", doc.ClientAppSignInURL)
+	}
+}
+
+// clientAppDetail is the redirects and problem of one mobile app, for a line.
+func clientAppDetail(a identityClientAppWire) string {
+	var parts []string
+	if len(a.Redirects) > 0 {
+		parts = append(parts, "redirects "+strings.Join(a.Redirects, ", "))
+	}
+	if len(a.NativeRedirects) > 0 {
+		parts = append(parts, "universal links "+strings.Join(a.NativeRedirects, ", "))
+	}
+	if a.Problem != "" {
+		parts = append(parts, "PROBLEM: "+a.Problem)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, "; ") + ")"
 }

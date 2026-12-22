@@ -183,6 +183,17 @@ type ShapeIdentity struct {
 	// secrets: nobody sets them.
 	ManagedSecrets []string `json:"managed_secrets,omitempty"`
 
+	// ClientApps are the mobile apps (forge.ClientApp) whose sign-in this
+	// identity's broker hands sessions to, with the redirects forge resolved
+	// for each. Only a HOSTED identity carries them. Nothing is registered at
+	// the identity provider for one: the allowlist is the broker's own
+	// (handoff_redirects, which forge delivers as workload env), so this list
+	// is what the control plane RECORDS and REPORTS through GetIdentityStatus.
+	// Sorted by name. A [BundleFeatureIdentityClientApps] part, honoured only
+	// by a control plane that advertises [CapabilityConvergesIdentityClientApps]
+	// ([BundleReader.CheckIdentityClientApps]).
+	ClientApps []ShapeIdentityClientApp `json:"client_apps,omitempty"`
+
 	// The v2 sign-in fields below are all omitempty and nil or empty by
 	// default, so every shape recorded before them encodes and hashes exactly
 	// as it did.
@@ -379,7 +390,42 @@ type ShapeIdentityApplication struct {
 	// LoginURI is the declared literal override. Empty means the control plane
 	// derives it from the env's frontend.
 	LoginURI string `json:"login_uri,omitempty"`
+	// LoginOriginWorkload names the HOSTED workload whose public origin is
+	// the sign-in origin, when the env has no web frontend to derive one from
+	// and no LoginURI is declared: the broker serves its own sign-in pages
+	// (a mobile-only env), so the origin is the broker's. The control plane
+	// resolves it, because only it knows the hostname it allocated. It is
+	// never a workload env reference: a workload that names its own URL waits
+	// for a hostname that is allocated only after its first apply. Empty for
+	// every other application. A [BundleFeatureIdentityClientApps] part.
+	LoginOriginWorkload string `json:"login_origin_workload,omitempty"`
 }
+
+// ShapeIdentityClientApp is one mobile app a hosted identity's broker signs
+// in, as forge resolved it from the forge.ClientApp.
+type ShapeIdentityClientApp struct {
+	// Name is the forge.ClientApp's name.
+	Name string `json:"name"`
+	// Frontend is the `rn` frontend the app is built from, when it names one.
+	Frontend string `json:"frontend,omitempty"`
+	// Redirects are the private-use redirects the app hands the broker's
+	// one-time code to (`com.acme.app:/auth/handoff/callback`): each exact,
+	// with a reverse-domain scheme.
+	Redirects []string `json:"redirects,omitempty"`
+	// NativeRedirects are the https universal links or App Links the app
+	// claims, each exact.
+	NativeRedirects []string `json:"native_redirects,omitempty"`
+}
+
+var (
+	identityClientAppNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	// A private-use redirect: <reverse-domain scheme>:/<path>, no query,
+	// fragment, wildcard or whitespace (pkg/devidp's rule, which this package
+	// cannot import).
+	identityClientRedirectRE = regexp.MustCompile(`^[a-z][a-z0-9+.-]*\.[a-z0-9+.-]+:/[^/?#*\s][^?#*\s]*$`)
+	// A universal link: an exact https URL.
+	identityClientLinkRE = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[^?#*\s@]*)?$`)
+)
 
 // ShapeIdentityConsumer is one workload whose typed config the identity's
 // outputs fill.
@@ -641,6 +687,7 @@ func (i ShapeIdentity) canonical() ShapeIdentity {
 		out.Deliveries = nil
 	}
 	out.ManagedSecrets = sortedNonEmpty(i.ManagedSecrets)
+	out.ClientApps = canonicalClientApps(i.ClientApps)
 	if len(i.Owners) > 0 {
 		lower := make([]string, len(i.Owners))
 		for n, o := range i.Owners {
@@ -670,6 +717,60 @@ func (i ShapeIdentity) canonical() ShapeIdentity {
 		e := *i.Email
 		out.Email = &e
 	}
+	return out
+}
+
+// validateClientApps re-checks the mobile apps structurally. KCL refuses the
+// same cases at render, and says how to fix each.
+func (i ShapeIdentity) validateClientApps() error {
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("%w: shape identity %q: %s", ErrInvalid, i.Name, fmt.Sprintf(format, args...))
+	}
+	if len(i.ClientApps) == 0 {
+		return nil
+	}
+	if i.Runtime != IdentityRuntimeHosted {
+		return bad("client_apps belong to a hosted identity: a host-run one (the dev loop) reads its apps from the env's forge.ClientApps")
+	}
+	seen := map[string]bool{}
+	for _, a := range i.ClientApps {
+		switch {
+		case !identityClientAppNameRE.MatchString(a.Name):
+			return bad("client app name %q must be 1..63 lowercase letters, digits, '_', '.' or '-'", a.Name)
+		case seen[a.Name]:
+			return bad("client app %q declared twice", a.Name)
+		case len(a.Redirects)+len(a.NativeRedirects) == 0:
+			return bad("client app %q has no redirect: an app that signs in hands the broker's code to one", a.Name)
+		case a.Frontend != "" && !identityClientAppNameRE.MatchString(a.Frontend):
+			return bad("client app %q: frontend %q must name a frontend", a.Name, a.Frontend)
+		}
+		seen[a.Name] = true
+		for _, r := range a.Redirects {
+			if len(r) > 2048 || !identityClientRedirectRE.MatchString(r) {
+				return bad("client app %q: redirect %q must be an exact private-use redirect with a reverse-domain scheme (com.acme.app:/auth/handoff/callback)", a.Name, r)
+			}
+		}
+		for _, l := range a.NativeRedirects {
+			if len(l) > 2048 || !identityClientLinkRE.MatchString(l) {
+				return bad("client app %q: native redirect %q must be an exact https URL (no query, fragment, wildcard or user info)", a.Name, l)
+			}
+		}
+	}
+	return nil
+}
+
+// canonicalClientApps sorts the apps by name and each app's lists.
+func canonicalClientApps(in []ShapeIdentityClientApp) []ShapeIdentityClientApp {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ShapeIdentityClientApp, len(in))
+	for n, a := range in {
+		a.Redirects = sortedNonEmpty(a.Redirects)
+		a.NativeRedirects = sortedNonEmpty(a.NativeRedirects)
+		out[n] = a
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 	return out
 }
 
@@ -758,6 +859,17 @@ func (i ShapeIdentity) validate(controlPlaneSecrets []ShapeControlPlaneSecret) e
 			return bad("application %q declared twice", a.Name)
 		}
 		apps[a.Name] = true
+		if a.LoginOriginWorkload != "" {
+			if a.Kind != IdentityAppNativeBroker {
+				return bad("application %q: login_origin_workload applies only to a %s application", a.Name, IdentityAppNativeBroker)
+			}
+			if a.LoginURI != "" {
+				return bad("application %q: login_origin_workload and login_uri both name the sign-in origin: one or the other", a.Name)
+			}
+		}
+	}
+	if err := i.validateClientApps(); err != nil {
+		return err
 	}
 
 	consumers := map[string]bool{}

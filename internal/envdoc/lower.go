@@ -300,8 +300,8 @@ var (
 	clientAppNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	clientAppIDRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
 
-	clientAppRedirectPathRE  = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()+,;=:@%/-]{0,254}$`)
-	clientAppUniversalLinkRE = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+,;=:@%/-]*)?$`)
+	clientAppRedirectPathRE  = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()+;=:@%/-]{0,254}$`)
+	clientAppUniversalLinkRE = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+;=:@%/-]*)?$`)
 	clientAppTeamIDRE        = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 	clientAppFingerprintRE   = regexp.MustCompile(`^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$`)
 )

@@ -104,7 +104,7 @@ func TestRunAddFrontend_WithIdPKeepsTheSignInGate(t *testing.T) {
 }
 
 func TestRunAddFrontend_PublicMobile(t *testing.T) {
-	for _, scenario := range []string{"auth none", "app without sign_in"} {
+	for _, scenario := range []string{"auth none", "sign_in disabled", "app without sign_in"} {
 		t.Run(scenario, func(t *testing.T) {
 			skipNpmInstall(t)
 			dir := withTempProject(t, freshServiceForgeYAML)
@@ -116,6 +116,12 @@ func TestRunAddFrontend_PublicMobile(t *testing.T) {
 				t.Fatal(err)
 			}
 			extra := codegen.AuthNoneDeclaration
+			if scenario == "sign_in disabled" {
+				extra = ""
+				if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte(freshServiceForgeYAML+"features:\n  sign_in: false\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if scenario == "app without sign_in" {
 				extra = `_mobile_app = forge.ClientApp { name = "demo-mobile", platform = "react-native", app_id = "com.demo.mobile", frontend = "mobile" }`
 			}
@@ -205,7 +211,7 @@ func TestRunAddFrontend_PublicMobileProviderSuite(t *testing.T) {
 	if testing.Short() {
 		t.Skip("installs mobile dependencies and runs generated Jest tests; runs in full mode")
 	}
-	for _, scenario := range []string{"auth none", "app without sign_in"} {
+	for _, scenario := range []string{"auth none", "sign_in disabled", "app without sign_in"} {
 		t.Run(scenario, func(t *testing.T) {
 			skipNpmInstall(t)
 			dir := withTempProject(t, freshServiceForgeYAML)
@@ -217,6 +223,12 @@ func TestRunAddFrontend_PublicMobileProviderSuite(t *testing.T) {
 				t.Fatal(err)
 			}
 			extra := codegen.AuthNoneDeclaration
+			if scenario == "sign_in disabled" {
+				extra = ""
+				if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte(freshServiceForgeYAML+"features:\n  sign_in: false\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if scenario == "app without sign_in" {
 				extra = `_mobile_app = forge.ClientApp { name = "demo-mobile", platform = "react-native", app_id = "com.demo.mobile", frontend = "mobile" }`
 			}

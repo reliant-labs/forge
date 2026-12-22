@@ -10737,8 +10737,8 @@ _client_apps_bad_frontend = lambda apps: [any], frontends: [any] -> [str] {
 _client_app_conflicts = lambda top: [any], legacy: [any] -> [str] {
     [a.name for a in top for l in legacy if l.name == a.name and (l.platform != a.platform or l.app_id != a.app_id)]
 }
-_CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+,;=:@%/-]{0,254}$"
-_CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+,;=:@%/-]*)?$"
+_CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+;=:@%/-]{0,254}$"
+_CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+;=:@%/-]*)?$"
 
 schema ClientAppReleaseHealth:
     """How `forge obs check <env> --client <app>` judges a build of a
@@ -12803,6 +12803,10 @@ schema Bundle:
             "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind in IDENTITY_SECRET_KINDS]} have an identity kind. Those are DERIVED from Bundle.identity (forge.ManagedIdentity) and never declared by hand: declare the identity and forge lists its Secrets"
         len(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane)) == 0, \
             _idn_first_error(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane))
+        # A mobile app (forge.ClientApp) that signs in through a hosted
+        # identity's broker and cannot be honoured is refused, never skipped.
+        len(_idn_client_app_errors(_idn_all(identity, identities), workloads, frontends, _all_apps(client_apps, _legacy_client_apps(observability)), env, project)) == 0, \
+            _idn_first_error(_idn_client_app_errors(_idn_all(identity, identities), workloads, frontends, _all_apps(client_apps, _legacy_client_apps(observability)), env, project))
         # An identity's email.sender names a forge.Email this env can send
         # the identity's mail through (_idn_sender_errors).
         len(_idn_sender_errors(_idn_all(identity, identities), emails, infra)) == 0, \

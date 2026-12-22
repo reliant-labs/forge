@@ -197,14 +197,14 @@ func (s *server) put(actionID, outputID, body []byte) (*response, error) {
 
 	path := ""
 	if s.cfg.Trusted != "" {
-		if p := fileName(s.cfg.Trusted, outputID, "d"); fileHasSize(p, size) {
+		if p := fileName(s.cfg.Trusted, outputID, "d"); s.reuseOutput(p, size) {
 			path = p
 			s.stats.DedupedPuts.Add(1)
 		}
 	}
 	if path == "" {
 		path = fileName(s.cfg.Overlay, outputID, "d")
-		if !fileHasSize(path, size) {
+		if !s.reuseOutput(path, size) {
 			if err := writeAtomic(path, body); err != nil {
 				return nil, fmt.Errorf("put: write output: %w", err)
 			}
@@ -216,8 +216,15 @@ func (s *server) put(actionID, outputID, body []byte) (*response, error) {
 	return &response{DiskPath: path}, nil
 }
 
-func fileHasSize(path string, size int64) bool {
-	_, ok := outputOK(path, size)
+// reuseOutput reports whether path already holds an output of size bytes, and
+// restamps it like a hit: cmd/go opens the path a put answers with later in the
+// build, and the file can be hours past its last use, where the storage trim
+// removes it.
+func (s *server) reuseOutput(path string, size int64) bool {
+	info, ok := outputOK(path, size)
+	if ok {
+		markUsed(path, info, s.now())
+	}
 	return ok
 }
 

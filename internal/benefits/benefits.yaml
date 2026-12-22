@@ -2316,6 +2316,12 @@ benefits:
         bug_class: >-
           An admin action offered on rows of a table no migration creates, or
           prefilled from a column that table lacks
+      - id: forgeconv-admin-processes
+        lane: --conventions
+        bug_class: >-
+          A hand-composed project's `forge.processes.yaml` that leaves an admin
+          action's service served by no process, names a service no proto
+          defines, or sits ignored beside `//forge:root` processes
       - id: forge-proto-markers
         lane: --proto-markers
         bug_class: >-

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -142,7 +143,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	if e.Observability.Policy != nil {
 		disabled = e.Observability.Policy.Disabled
 	}
-	uptimeChecks := uptimeCheckNames(e)
+	uptimeChecks, uptimeBackends := uptimeCheckNames(e), uptimeCheckBackends(e)
 	telemetryTargets := obsdash.AlertTelemetryTargetsOf(e.Telemetry)
 	heartbeats, err := alertHeartbeats(decl)
 	if err != nil {
@@ -170,6 +171,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		}
 		in.Services = obsdash.ComposeAlertServices(in.Services, composed...)
 		in.UptimeChecks = uptimeChecks
+		in.UptimeBackends = uptimeBackends
 		in.TelemetryTargets = telemetryTargets
 		in.Remediation = remediation
 		in.RemediationClusters = clusters
@@ -181,7 +183,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		// No generated defaults (a static site, an app forge only monitors),
 		// but the uptime, declared-telemetry, remediation and heartbeat
 		// defaults read only the env's own render.
-		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters, Heartbeats: heartbeats}, envName, tuning, disabled); err != nil {
+		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, UptimeBackends: uptimeBackends, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters, Heartbeats: heartbeats}, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -353,6 +355,27 @@ func uptimeCheckNames(e *KCLEntities) []string {
 		if c.AlertsArmed() {
 			out = append(out, c.Name)
 		}
+	}
+	return out
+}
+
+// uptimeCheckBackends are the backend and host of each armed check that
+// records a backend (a route check), by name: what the uptime defaults group
+// a backend's failing checks, and a host's certificate, by.
+func uptimeCheckBackends(e *KCLEntities) map[string]obsdash.AlertUptimeBackend {
+	var out map[string]obsdash.AlertUptimeBackend
+	for _, c := range e.UptimeChecks {
+		if !c.AlertsArmed() || c.Backend == "" {
+			continue
+		}
+		var host string
+		if u, err := url.Parse(c.URL); err == nil {
+			host = u.Hostname()
+		}
+		if out == nil {
+			out = map[string]obsdash.AlertUptimeBackend{}
+		}
+		out[c.Name] = obsdash.AlertUptimeBackend{Backend: c.Backend, Host: host}
 	}
 	return out
 }

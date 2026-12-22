@@ -57,7 +57,7 @@ const (
 func init() {
 	registerTemplateFix(templateFix{
 		name:       "native-public-auth-gate",
-		version:    mobileFoundationVersion,
+		version:    "v1.50.0",
 		short:      "Review a native sign-in gate when the app is public",
 		long:       "Older native scaffolds gated public apps too. If the project chose --auth-mode none or the ClientApp omits sign_in, remove the gate and use the public no-op auth context. Owned files are never overwritten; follow forge skill load migrations/v1.49.0/native-sign-in (Checks).",
 		candidates: frontendFileCandidates([]string{"react-native"}, "app/_layout.tsx"),

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.49.0] - 2026-12-22
+
+### Added
+
+- **scaffold:** preview forge scaffold worker with --dry-run ([#3843](https://github.com/reliant-labs/forge/pull/3843))
+- **obs:** see which releases browsers still run with forge obs skew, and tune or silence the ReleaseSkewSustained default alert ([#3849](https://github.com/reliant-labs/forge/pull/3849))
+
+### Changed
+
+- **testcollect:** refuse the unreachable workloads dial instead of racing for a freed port ([#3877](https://github.com/reliant-labs/forge/pull/3877))
+- feat(mobile): Expo SDK 58 native scaffold and device dev loop (#3659) ([#3871](https://github.com/reliant-labs/forge/pull/3871))
+
+### Fixed
+
+- **build:** sanitize git-derived image tags into valid docker tags ([#3873](https://github.com/reliant-labs/forge/pull/3873))
+- **generate:** keep generated output when every compile error is in hand-written code ([#3844](https://github.com/reliant-labs/forge/pull/3844))
+
 ## [v1.48.0] - 2026-12-21
 
 ### Added
@@ -10958,7 +10975,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.48.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.49.0...HEAD
+[v1.49.0]: https://github.com/reliant-labs/forge/compare/v1.48.0...v1.49.0
 [v1.48.0]: https://github.com/reliant-labs/forge/compare/v1.47.1...v1.48.0
 [v1.47.1]: https://github.com/reliant-labs/forge/compare/v1.47.0...v1.47.1
 [v1.47.0]: https://github.com/reliant-labs/forge/compare/v1.46.5...v1.47.0

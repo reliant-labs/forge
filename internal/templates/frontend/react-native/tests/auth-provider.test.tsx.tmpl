@@ -1,4 +1,46 @@
 // Scaffolded by forge. Yours to own — forge will not overwrite this file.
+{{if .Public}}
+import { expect, it, jest } from "@jest/globals";
+import { act, create } from "react-test-renderer";
+import { AuthContextProvider } from "../src/lib/auth/context";
+import { useAuth, type AuthContextValue } from "../src/lib/auth/use-auth";
+
+// Even mounting or invoking an action must not touch credentials or the broker.
+jest.mock("../src/lib/auth/session-store", () => {
+  throw new Error("public provider accessed credential storage");
+});
+jest.mock("../src/lib/auth/handoff", () => {
+  throw new Error("public provider accessed the broker");
+});
+
+it("stays signed out without storage or broker calls", async () => {
+  let auth!: AuthContextValue;
+  function Probe() {
+    auth = useAuth();
+    return null;
+  }
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <AuthContextProvider>
+        <Probe />
+      </AuthContextProvider>,
+    );
+  });
+  try {
+    await act(async () => {
+      await auth.refresh();
+      await auth.signIn();
+      await auth.logout();
+    });
+    expect(auth.identity).toEqual({ authenticated: false });
+    expect(auth.isAuthenticated).toBe(false);
+    expect(auth.isLoading).toBe(false);
+  } finally {
+    act(() => tree.unmount());
+  }
+});
+{{else}}
 import { expect, it, jest } from "@jest/globals";
 import { act, create } from "react-test-renderer";
 import { AuthContextProvider } from "../src/lib/auth/context";
@@ -77,3 +119,4 @@ it("clears the previous account before a new session's unavailable identity look
     setSessionToken(null);
   }
 });
+{{end}}

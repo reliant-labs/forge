@@ -122,7 +122,7 @@ func checkAdminPortsAgree(e *KCLEntities, serving map[string]bool) error {
 	}
 	return fmt.Errorf("admin actions: the render and the admin-action join disagree on which workloads serve an action "+
 		"(given the %s port but serving none: [%s]; serving one but not given the port: [%s]). "+
-		"Both read gen/forge_admin_actions and gen/forge_service_catalog.json by one rule, so this is a forge defect: report it with `forge report-bug`",
+		"Both read gen/forge_admin_actions and gen/forge_service_catalog.json (or forge.processes.yaml) by one rule, so this is a forge defect: report it with `forge report-bug`",
 		release.AdminPortName, strings.Join(extra, ", "), strings.Join(missing, ", "))
 }
 

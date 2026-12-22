@@ -79,7 +79,7 @@ var Reserved = map[string]string{
 	// whose process serves an admin action (kclrender.withAdminServeDArg);
 	// a caller-supplied value would open the port where nothing serves it,
 	// or close it where the release shape says an action is served.
-	"forge_admin_serves": "which processes serve the project's admin actions — read from gen/forge_admin_actions and gen/forge_service_catalog.json",
+	"forge_admin_serves": "which processes serve the project's admin actions — read from gen/forge_admin_actions and gen/forge_service_catalog.json (forge.processes.yaml in a project with no //forge:root)",
 	// An immutable release render binds both from the release snapshot
 	// (kclrender.WithSnapshot / SnapshotDArgs). A caller-supplied pin map
 	// would deploy images the release never recorded.

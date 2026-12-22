@@ -24,8 +24,9 @@ import (
 // project scaffolded before the fix keeps the old shape forever, and before
 // these codemods nothing told it.
 //
-// A template fix therefore ships as a codemod here, keyed to the release the
-// fix ships in. It reaches existing projects three ways:
+// A template fix therefore ships as a codemod here, its version releasekey.Next:
+// the release that ships it fills in which one that is. It reaches existing
+// projects three ways:
 //
 //   - `forge project upgrade` runs it on the crossing (Upgrade), and `forge
 //     generate` holds the pin back until it has (pinHopNeedsUpgrade);

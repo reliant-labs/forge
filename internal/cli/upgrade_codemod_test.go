@@ -188,8 +188,10 @@ func TestRunCodemodChain_V139DevLogReceivers(t *testing.T) {
 	}
 }
 
-// Codemods and migration playbooks are keyed to a release that shipped (at or
-// before VERSION), to the minor NEXT_VERSION names, or to a patch release
+// A codemod names a release that shipped (at or before VERSION) or declares
+// releasekey.Next: a release not cut yet can be tagged before the change that
+// names it merges. Migration playbooks, whose directory is their key, are keyed
+// to a release that shipped, to the minor NEXT_VERSION names, or to a patch release
 // between them: the version is computed (scripts/semver-next.sh), so a
 // fix-only release can ship before the next minor, and one already cut (an RC
 // set in flight) carries its own playbooks. One keyed past NEXT_VERSION names
@@ -203,6 +205,10 @@ func TestReleaseKeyedUpgradesNameTheNextRelease(t *testing.T) {
 		return strings.TrimSpace(string(b))
 	}
 	last, next := read("VERSION"), read("NEXT_VERSION")
+	// The last release codemods were keyed to by hand before it was cut. A new
+	// one keyed to it is still refused
+	// (TestTemplateFixesThisChangeAddsAreKeyedToAReleaseNotYetCut).
+	const lastHandKeyed = "v1.50.0"
 	check := func(what, version string) {
 		if semver.Compare(version, next) > 0 {
 			t.Errorf("%s is keyed to %s, past the next feature release (VERSION is %s, NEXT_VERSION is %s)",
@@ -210,7 +216,9 @@ func TestReleaseKeyedUpgradesNameTheNextRelease(t *testing.T) {
 		}
 	}
 	for _, c := range codemod.All() {
-		check("codemod "+c.Name, c.Version)
+		if !c.Unreleased() && semver.Compare(c.Version, last) > 0 && semver.Compare(c.Version, lastHandKeyed) > 0 {
+			t.Errorf("codemod %s is keyed to %s, which is not cut yet (VERSION is %s): declare its version releasekey.Next", c.Name, c.Version, last)
+		}
 	}
 	metas, err := loadMigrationMetas()
 	if err != nil {

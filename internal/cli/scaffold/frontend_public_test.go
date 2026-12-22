@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
@@ -94,6 +95,48 @@ func TestRunAddFrontend_WithIdPKeepsTheSignInGate(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "frontends", "web", "src", "app", "auth", "sign-in", "page.tsx")); err != nil {
 		t.Errorf("gated frontend must ship its sign-in screen: %v", err)
+	}
+}
+
+func TestRunAddFrontend_PublicMobile(t *testing.T) {
+	for _, scenario := range []string{"auth none", "app without sign_in"} {
+		t.Run(scenario, func(t *testing.T) {
+			skipNpmInstall(t)
+			dir := withTempProject(t, freshServiceForgeYAML)
+			markServiceProject(t, dir)
+			writeDevMainK(t, dir, false)
+			path := filepath.Join(dir, "deploy", "kcl", "dev", "main.k")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			extra := codegen.AuthNoneDeclaration
+			if scenario == "app without sign_in" {
+				extra = `_mobile_app = forge.ClientApp { name = "demo-mobile", platform = "react-native", app_id = "com.demo.mobile", frontend = "mobile" }`
+			}
+			if err := os.WriteFile(path, append(raw, []byte("\n"+extra+"\n")...), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := runFrontend(context.Background(), testFactory(), frontendArgs{name: "mobile", kind: "mobile"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range []string{"app/_layout.tsx", "src/lib/auth/context.tsx"} {
+				b, err := os.ReadFile(filepath.Join(dir, "frontends", "mobile", rel))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, forbidden := range []string{"AuthGate", "signInWithHandoff", "fetchSessionIdentity", "signOutOfBroker", "loadSession"} {
+					if strings.Contains(string(b), forbidden) {
+						t.Errorf("%s contains %s in public app", rel, forbidden)
+					}
+				}
+			}
+			for _, rel := range []string{"frontends/mobile/app/sign-in.tsx", "deploy/kcl/identity.k", "internal/app/login_broker.go"} {
+				if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+					t.Errorf("public app unexpectedly has %s: %v", rel, err)
+				}
+			}
+		})
 	}
 }
 

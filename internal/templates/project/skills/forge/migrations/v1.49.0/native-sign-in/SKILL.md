@@ -138,6 +138,31 @@ when it prints the Release-build hint for an `http://` origin.
 - `forge env up --device-host <lan-ip>`, then open the app: it opens the browser on
   `http://<lan-ip>:<port>/auth/sign-in`, then the consent page; **Continue** returns to
   the app signed in. Sign out, and the browser is signed out too.
+- On physical iOS and Android devices, repeat against the deployed HTTPS API with
+  a development build and the release build: start sign-in, consent, verify the OS
+  opens this app and an authenticated API call succeeds. Sign out and repeat with
+  another account; the previous account's data must disappear.
+- On Android, abandon the Custom Tab via the launcher, retry sign-in, then repeat
+  after killing/relaunching the app with a tab open. Also return via recents. A
+  cancelled attempt must not install a session; the next attempt must open a fresh
+  request and complete without a stale-tab/state mismatch.
+- If either device check fails, stop distributing the affected build. Keep the API
+  and broker running; do not widen the callback allowlist or disable state/PKCE
+  checks. Confirm the installed build's scheme/app id (or verified universal link)
+  matches its ClientApp and redirect allowlist; fix the app config, rebuild with
+  `npx expo prebuild` and distribute a corrected binary (native link changes cannot
+  be repaired by an OTA JS update). For Android stale tabs, retain
+  `createTask: false` and `MainActivity`'s `singleTask`, close the abandoned tab,
+  force-stop/relaunch the app and start a new attempt, never reuse the old callback.
+  Re-run every device check before resuming distribution. Existing users can keep
+  using the last verified build while the replacement rolls forward.
+- Public apps must have no AuthGate or sign-in screen and use a no-op auth context:
+  remove the gate and its imports from `app/_layout.tsx`, delete `app/sign-in.tsx`,
+  and replace the provider in `src/lib/auth/context.tsx` with an AuthContext value
+  whose identity is `{ authenticated: false }`, `isAuthenticated` and `isLoading`
+  are false, and `refresh`, `signIn`, and `logout` are async no-ops. Remove its
+  broker/storage imports and effects. Do not add a broker
+  merely to make a public screen reachable.
 - `pnpm typecheck && pnpm lint && pnpm test` in the frontend.
 - A start the broker refuses (`redirect_uri is not allowed`) means the app id is not
   declared or `forge env up` has not been re-run since declaring it.

@@ -1,4 +1,23 @@
 // yours: scaffolded once, never touched again — forge will not overwrite this file
+{{if .Public}}
+// Public app: no broker, stored credentials, or sign-in requests.
+import { type ReactNode } from "react";
+import { AuthContext, type AuthContextValue } from "./use-auth";
+
+const noop = async () => {};
+const value: AuthContextValue = {
+  identity: { authenticated: false },
+  isAuthenticated: false,
+  isLoading: false,
+  refresh: noop,
+  signIn: noop,
+  logout: noop,
+};
+
+export function AuthContextProvider({ children }: { children: ReactNode }) {
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+{{else}}
 //
 // The app's session. A native app cannot use the browsers' HttpOnly cookie, so
 // it signs in through the login broker's handoff (./handoff) and holds the
@@ -173,4 +192,4 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
-
+{{end}}

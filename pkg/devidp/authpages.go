@@ -165,7 +165,7 @@ const consentScript = pageCommon + `
 var req=new URLSearchParams(location.search).get("req")||"";
 function toSignIn(url){
   var u="";
-  try{var t=new URL(url,location.href);if(t.origin===location.origin)u=t.href}catch(e){}
+  try{if(url && url.trim()){var t=new URL(url,location.href);if(t.origin===location.origin)u=t.href}}catch(e){}
   location.assign(u||(BASE+"/auth/sign-in?returnTo="+encodeURIComponent("/auth/handoff?req="+encodeURIComponent(req))));
 }
 if(!req){$("who").textContent="This link is not valid. Start again from the app.";}

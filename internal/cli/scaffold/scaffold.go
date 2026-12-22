@@ -1901,8 +1901,7 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	if err := requireServiceKind(root, "frontend"); err != nil {
 		return err
 	}
-	// React Native has no browser route guard to omit — it ships the mock
-	// auth provider either way — so the public/gated choice is web-only.
+	// Native sign-in also depends on the app's ClientApp declaration, resolved below.
 	if kind != "mobile" {
 		authMode = resolveFrontendAuthMode(root, authMode)
 	}
@@ -1914,6 +1913,18 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 
 	if err := checkFrontendNameConflict(ctxLabel, name, cfg.Frontends); err != nil {
 		return err
+	}
+
+	if kind == "mobile" {
+		// Declare first so an existing ClientApp without sign_in remains public.
+		declareFrontendInKCL(root, cfg.Name, name, "react-native", port, routes)
+		if codegen.ProjectDeclaredAuthNone(root) || !frontendSignsIn(root, cfg.Name, name) {
+			authMode = authModeNone
+		} else if authMode == "" {
+			// Unlike web, mobile can grow the broker into a backend-only project.
+			authMode = authModeNative
+		}
+		authMode = resolveFrontendAuthMode(root, authMode)
 	}
 
 	// Port 0 = EPHEMERAL, and it stays that way. `forge project new` already
@@ -2050,7 +2061,7 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	// `forge project new --frontend` does: without this the dev loop has no
 	// KCL-resolved port for it and `forge env up` falls back to a literal.
 	declareFrontendInKCL(root, cfg.Name, name, kclFrontendType(frontendType), port, routes)
-	if kind == "mobile" {
+	if kind == "mobile" && authMode != authModeNone {
 		if err := growSignInForNativeFrontend(root, cfg, inv, name); err != nil {
 			return err
 		}

@@ -23,6 +23,7 @@ func TestRenderTestsPlan(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-render-tests.sh with real git over a throwaway repository; runs in task test")
 	}
+	requireBash4(t)
 	for _, tool := range []string{"bash", "git"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s not on PATH", tool)

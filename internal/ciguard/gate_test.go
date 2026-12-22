@@ -21,6 +21,7 @@ func gateFixture(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux gate uses bash and Unix tools")
 	}
+	requireBash4(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not installed")
 	}

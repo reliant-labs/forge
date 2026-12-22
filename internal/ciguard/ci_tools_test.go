@@ -117,6 +117,7 @@ func newCIToolsFixture(t *testing.T) ciToolsFixture {
 	for name, body := range fakeToolsBin {
 		writeExec(t, filepath.Join(fake, name), body)
 	}
+	linkHostTools(t, fake, "bash", "flock", "sha256sum")
 	f.path = fake + ":/usr/bin:/bin"
 	f.kclKey = "kcl@" + strings.TrimPrefix(templates.KCLCLIVersion, "v") + "-linux-amd64"
 	f.golangciKey = "golangci-lint@" + templates.GolangciLintVersion + "-linux-amd64"
@@ -489,6 +490,7 @@ func TestCIToolsUsage(t *testing.T) {
 // lint without a Go toolchain.
 func golangciFixture(t *testing.T) (ciToolsFixture, string) {
 	t.Helper()
+	requireBash4(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -563,7 +565,9 @@ func TestGolangciChangedExits127WhenItCannotInstall(t *testing.T) {
 		t.Fatalf("ci-golangci-changed.sh: %v, want exit 127; stderr:\n%s", err, stderr)
 	}
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	if len(lines) != 1 || !strings.Contains(lines[0], "could not install") || !strings.Contains(lines[0], "FAILED") {
+	// GNU sha256sum's verdict comes first in the log, or macOS's summary does.
+	checksum := strings.Contains(stderr, "FAILED") || strings.Contains(stderr, "did NOT match")
+	if len(lines) != 1 || !strings.Contains(lines[0], "could not install") || !checksum {
 		t.Errorf("want one stderr line naming the failed checksum, got:\n%s", stderr)
 	}
 	if l := logOf(filepath.Join(filepath.Dir(f.repo), "lint.log")); l != "" {

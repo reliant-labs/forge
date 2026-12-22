@@ -8,6 +8,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/pkg/alerting"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
 func TestAlertInputFollowsTheDashboardInput(t *testing.T) {
@@ -623,6 +624,8 @@ func TestFrontendLCPPoorDefault(t *testing.T) {
 		"ServiceName IN ('shop-web')",
 		"ResourceAttributes['deployment.environment.name'] = 'dev'",
 		"HAVING samples >= 100 AND value > 4000",
+		// The people's measurements: bots, as `forge obs vitals` names them, are left out.
+		"AND NOT " + obsquery.BotClientSQL(),
 	} {
 		if !strings.Contains(r.Expr, want) {
 			t.Errorf("FrontendLCPPoor expr lacks %q:\n%s", want, r.Expr)

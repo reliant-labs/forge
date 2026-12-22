@@ -36,7 +36,7 @@ func TestVitalsStatementsAreScopedSQLPanels(t *testing.T) {
 				"has({envs:Array(String)}, ResourceAttributes['deployment.environment.name'])",
 				"has({services:Array(String)}, ServiceName)",
 				"quantileIf(0.75)(toFloat64OrZero(SpanAttributes['lcp'])",
-				"countIf(SpanAttributes['ttfb'] != '') AS ttfb_samples",
+				"countIf(SpanAttributes['ttfb'] != '' AND NOT " + BotClientSQL() + ") AS ttfb_samples",
 			} {
 				if !strings.Contains(st.SQL, w) {
 					t.Errorf("by %q %s: missing %q\n%s", by, st.Purpose, w, st.SQL)
@@ -49,11 +49,11 @@ func TestVitalsStatementsAreScopedSQLPanels(t *testing.T) {
 	}
 	route, _ := VitalsQuery{}.Statements()
 	release, _ := VitalsQuery{By: VitalsByRelease}.Statements()
-	if !strings.Contains(route[1].SQL, "path(SpanAttributes['location.href'])") || !strings.Contains(route[1].SQL, "ORDER BY count() DESC") {
-		t.Errorf("route table groups by the page's path, busiest first:\n%s", route[1].SQL)
+	if !strings.Contains(route[1].SQL, "path(SpanAttributes['location.href'])") || !strings.Contains(route[1].SQL, "ORDER BY countIf(NOT "+BotClientSQL()+") DESC") {
+		t.Errorf("route table groups by the page's path, most measured by people first:\n%s", route[1].SQL)
 	}
-	if !strings.Contains(release[1].SQL, "ResourceAttributes['service.version']") || !strings.Contains(release[1].SQL, "ORDER BY max(Timestamp) DESC") {
-		t.Errorf("release table groups by service.version, last observed first:\n%s", release[1].SQL)
+	if !strings.Contains(release[1].SQL, "ResourceAttributes['service.version']") || !strings.Contains(release[1].SQL, "ORDER BY maxIf(Timestamp, NOT "+BotClientSQL()+") DESC") {
+		t.Errorf("release table groups by service.version, last observed by people first:\n%s", release[1].SQL)
 	}
 	if !strings.HasSuffix(route[1].SQL, "LIMIT 21") {
 		t.Errorf("the default limit is %d:\n%s", DefaultVitalsLimit, route[1].SQL)
@@ -104,7 +104,9 @@ func TestVitalGrades(t *testing.T) {
 // graded before its display value is rounded.
 func TestParseVitals(t *testing.T) {
 	// samples then p75, in Vitals' order: lcp, inp, cls, fcp, ttfb.
-	vals := []any{uint64(120), 2500.4, uint64(0), 0.0, uint64(118), 0.10049, uint64(121), 3200.6, uint64(121), math.NaN()}
+	// then each metric's bot samples.
+	vals := []any{uint64(120), 2500.4, uint64(0), 0.0, uint64(118), 0.10049, uint64(121), 3200.6, uint64(121), math.NaN(),
+		uint64(162), uint64(0), uint64(3), uint64(0), uint64(7)}
 	totals, err := ParseVitalsTotals(&fakeRows{rows: [][]any{append([]any{"shop-web"}, vals...)}})
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +133,59 @@ func TestParseVitals(t *testing.T) {
 	}
 	if r.TTFB.P75 != nil || r.TTFB.Samples != 121 {
 		t.Errorf("ttfb with a nan p75 = %+v, want no p75", r.TTFB)
+	}
+	if r.LCP.BotSamples != 162 || r.INP.BotSamples != 0 || r.CLS.BotSamples != 3 || r.TTFB.BotSamples != 7 || totals[0].LCP.BotSamples != 162 {
+		t.Errorf("bot samples = %+v, want each metric's own count", r)
+	}
+}
+
+// A vitals read speaks for the people using a frontend: by default every
+// sample count and p75 leaves bots out (and keeps a client of no known type),
+// while each metric's bot count is read beside them whatever the class, and
+// no row is dropped for having only bots: the scope never names them.
+func TestVitalsLeaveBotsOutByDefault(t *testing.T) {
+	bot := BotClientSQL()
+	for _, w := range []string{"ResourceAttributes['reliant.device.type'] = 'bot'", "ResourceAttributes['user_agent.original']", "headless"} {
+		if !strings.Contains(bot, w) {
+			t.Errorf("BotClientSQL lacks %q: %s", w, bot)
+		}
+	}
+	for _, class := range []VitalsClass{"", VitalsHuman, VitalsBot, VitalsAll} {
+		for _, by := range VitalsBys {
+			sts, err := VitalsQuery{By: by, Class: class}.Statements()
+			if err != nil {
+				t.Fatalf("class %q: %v", class, err)
+			}
+			for _, st := range sts {
+				compileTraffic(t, st.SQL) // still a guarded, scoped sql panel
+				lcp := "countIf(SpanAttributes['lcp'] != ''"
+				var want string
+				switch class {
+				case "", VitalsHuman:
+					want = lcp + " AND NOT " + bot + ") AS lcp_samples"
+				case VitalsBot:
+					want = lcp + " AND " + bot + ") AS lcp_samples"
+				case VitalsAll:
+					want = lcp + ") AS lcp_samples"
+				}
+				if !strings.Contains(st.SQL, want) {
+					t.Errorf("class %q %s: samples not %q:\n%s", class, st.Purpose, want, st.SQL)
+				}
+				if !strings.Contains(st.SQL, lcp+" AND "+bot+") AS lcp_bot_samples") {
+					t.Errorf("class %q %s: no bot count:\n%s", class, st.Purpose, st.SQL)
+				}
+				where := st.SQL[strings.Index(st.SQL, "WHERE"):strings.Index(st.SQL, "GROUP BY")]
+				if strings.Contains(where, "reliant.device.type") {
+					t.Errorf("class %q %s: the scope drops bot rows, so a frontend only bots measured vanishes:\n%s", class, st.Purpose, where)
+				}
+			}
+		}
+	}
+	if !strings.Contains(VitalsTotalsSQL(), "AND NOT "+bot+") AS lcp_samples") || !strings.Contains(VitalsByRouteSQL(), "AND NOT "+bot+") AS lcp_samples") {
+		t.Error("the exported statements read the people's measurements")
+	}
+	if _, err := (VitalsQuery{Class: "crawler"}).Statements(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("class crawler: err = %v, want ErrInvalid", err)
 	}
 }
 

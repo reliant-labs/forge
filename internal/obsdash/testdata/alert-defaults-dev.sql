@@ -116,6 +116,7 @@ WHERE ServiceName IN ('shop-web')
   AND ResourceAttributes['rum.sessionId'] != ''
   AND SpanName = 'webvitals'
   AND SpanAttributes['lcp'] != ''
+  AND NOT (ResourceAttributes['reliant.device.type'] = 'bot' OR match(concat(ResourceAttributes['user_agent.name'], ' ', ResourceAttributes['user_agent.original']), '(?i)bot|crawl|spider|headless'))
 GROUP BY ServiceName
 HAVING samples >= 100 AND value > 4000
 ORDER BY service

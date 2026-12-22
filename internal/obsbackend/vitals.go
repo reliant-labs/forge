@@ -13,6 +13,9 @@ type VitalsRequest struct {
 	Narrow
 	By    obsquery.VitalsBy
 	Limit int
+	// Class is whose measurements count; "" is obsquery.VitalsHuman (bots
+	// left out, and counted in each reading's BotSamples).
+	Class obsquery.VitalsClass
 }
 
 // VitalsResult is what a vitals read found: Totals per frontend, Rows per
@@ -37,7 +40,7 @@ func Vitals(ctx context.Context, b Backend, req VitalsRequest) (VitalsResult, er
 	if limit == 0 {
 		limit = obsquery.DefaultVitalsLimit
 	}
-	sts, err := obsquery.VitalsQuery{By: req.By, Limit: limit, Range: req.Range.To.Sub(req.Range.From)}.Statements()
+	sts, err := obsquery.VitalsQuery{By: req.By, Limit: limit, Class: req.Class, Range: req.Range.To.Sub(req.Range.From)}.Statements()
 	if err != nil {
 		return VitalsResult{}, compileErr(err)
 	}

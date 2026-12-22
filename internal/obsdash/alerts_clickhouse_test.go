@@ -108,8 +108,9 @@ func TestDefaultAlertSQLOnClickHouse(t *testing.T) {
 		}
 	}
 	// FrontendLCPPoor: the p75 of LCP measurements, with a minimum sample, and
-	// other web-vitals spans (INP) do not enter the percentile.
-	for service, want := range map[string]bool{"shop-slow": true, "shop-fast": false, "shop-few": false, "shop-mixed": false} {
+	// other web-vitals spans (INP) do not enter the percentile, nor do bots'
+	// measurements (shop-crawled), while a client of no known type counts.
+	for service, want := range map[string]bool{"shop-slow": true, "shop-fast": false, "shop-few": false, "shop-mixed": false, "shop-crawled": false} {
 		if got := frontendFired(service, "frontend-lcp-poor"); got != want {
 			t.Errorf("frontend-lcp-poor for %s = %v, want %v", service, got, want)
 		}

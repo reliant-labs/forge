@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/pkg/obsbuiltin"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
 // AlertDefaultsVersion identifies the serialized shape of AlertDefaultsFile.
@@ -1303,7 +1304,10 @@ ORDER BY service`, num(p[pWindow]), frontendServiceList(in), num(p["baseline_min
 // (the SDK emits one `webvitals` span per measurement, with the metric as an
 // attribute named for it) is over the poor threshold. It reads the p75 the
 // Core Web Vitals program grades by, not an average, and needs a minimum
-// sample so a handful of slow loads never fires it.
+// sample so a handful of slow loads never fires it. It reads the people's
+// measurements only: a crawler that renders the page measures it too, and a
+// slow one would fire it for nobody (obsquery.BotClientSQL, the same rule
+// `forge obs vitals` leaves bots out by).
 func frontendLCPSQL(env string, in AlertInput, p map[string]float64) string {
 	return fmt.Sprintf(`SELECT ServiceName AS service,
        quantile(0.75)(toFloat64OrZero(SpanAttributes['lcp'])) AS value,
@@ -1315,9 +1319,10 @@ WHERE ServiceName IN (%[1]s)
   AND ResourceAttributes['rum.sessionId'] != ''
   AND SpanName = 'webvitals'
   AND SpanAttributes['lcp'] != ''
+  AND NOT %[6]s
 GROUP BY ServiceName
 HAVING samples >= %[4]s AND value > %[5]s
-ORDER BY service`, frontendServiceList(in), num(p[pWindow]), sqlQuote(env), num(p[pMinSamples]), num(p["threshold_ms"]))
+ORDER BY service`, frontendServiceList(in), num(p[pWindow]), sqlQuote(env), num(p[pMinSamples]), num(p["threshold_ms"]), obsquery.BotClientSQL())
 }
 
 // ── customer metadata ────────────────────────────────────────────────────────

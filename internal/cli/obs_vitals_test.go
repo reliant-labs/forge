@@ -20,8 +20,11 @@ func vitalsReply(keyed bool) string {
 	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
 		cols += `{"name":"` + m + `_samples","numeric":true},{"name":"` + m + `_p75","numeric":true},`
 	}
+	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
+		cols += `{"name":"` + m + `_bot_samples","numeric":true},`
+	}
 	cols = strings.TrimSuffix(cols, ",")
-	return `{"sqlColumns":[` + cols + `],"rows":[{"group":` + group + `,"values":[412,2100.4,0,0,398,0.18,415,1500,415,1900]}]}`
+	return `{"sqlColumns":[` + cols + `],"rows":[{"group":` + group + `,"values":[412,2100.4,0,0,398,0.18,415,1500,415,1900,162,0,0,150,160]}]}`
 }
 
 func runVitalsCloud(t *testing.T, args ...string) (string, *trafficCaller, error) {
@@ -170,8 +173,49 @@ func TestObsVitalsFieldsSelectsOneMetric(t *testing.T) {
 	}
 }
 
+// The default read leaves bots out and says so: how many measurements of each
+// metric bots made, per frontend, in the text and on every --json reading;
+// --class picks whose measurements count.
+func TestObsVitalsSaysWhatBotsItLeftOut(t *testing.T) {
+	out, tc, err := runVitalsCloud(t, "vitals", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "bots left out (--class all counts them): shop-web 162 LCP, 150 FCP, 160 TTFB measurements"; !strings.Contains(out, want) {
+		t.Errorf("missing %q:\n%s", want, out)
+	}
+	if !strings.Contains(tc.sqls[0], "AND NOT (ResourceAttributes['reliant.device.type'] = 'bot'") {
+		t.Errorf("the default read counts bots:\n%s", tc.sqls[0])
+	}
+	all, tc, err := runVitalsCloud(t, "vitals", "prod", "--class", "all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(all, "bots counted in: shop-web 162 LCP") || strings.Contains(tc.sqls[0], "AND NOT (ResourceAttributes['reliant.device.type']") {
+		t.Errorf("--class all:\n%s\n%s", all, tc.sqls[0])
+	}
+	js, _, err := runVitalsCloud(t, "vitals", "prod", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := decode(t, js)
+	if doc["class"] != "human" {
+		t.Errorf("class = %v, want human", doc["class"])
+	}
+	for _, section := range []string{"totals", "rows"} {
+		r := doc[section].([]any)[0].(map[string]any)
+		if b := r["lcp"].(map[string]any)["bot_samples"]; b != float64(162) {
+			t.Errorf("%s lcp.bot_samples = %v, want 162", section, b)
+		}
+		if b := r["inp"].(map[string]any)["bot_samples"]; b != float64(0) {
+			t.Errorf("%s inp.bot_samples = %v, want 0 (present, not omitted)", section, b)
+		}
+	}
+}
+
 func TestObsVitalsRefusesBadFlags(t *testing.T) {
 	for _, args := range [][]string{
+		{"--class", "crawler"},
 		{"--by", "page"},
 		{"--filter", "a=b"},
 		{"--limit", "0"},
@@ -192,6 +236,10 @@ func TestObsVitalsLocalRunsTheStatementsOnClickStack(t *testing.T) {
 	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
 		cols = append(cols, obsbackend.Column{Name: m + "_samples"}, obsbackend.Column{Name: m + "_p75"})
 		vals = append(vals, jn("0"), jn("0"))
+	}
+	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
+		cols = append(cols, obsbackend.Column{Name: m + "_bot_samples"})
+		vals = append(vals, jn("0"))
 	}
 	vals[1], vals[2] = jn("9"), jn("4500")
 	runner := &scriptedRunner{answers: []scriptedAnswer{{contains: "GROUP BY service ORDER", res: obsbackend.Result{Columns: cols, Rows: [][]any{vals}}}}}

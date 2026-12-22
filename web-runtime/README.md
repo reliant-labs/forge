@@ -196,6 +196,11 @@ come from the browser's buffered timeline. Console output from before the
 start isn't captured. `start: "eager"` starts as soon as the page is visible,
 as before.
 
+The LCP span also says what the largest paint was: `webvitals.lcp.kind` (`text`
+or `image`), `webvitals.lcp.element` (its tag name) and
+`webvitals.lcp.component` (the nearest `data-slot`, when it is a plain lowercase
+name). Its text, URL and id are never read into telemetry.
+
 Frame stalls are recorded in every browser, iPhones included. WebKit has no
 Long Tasks API, so the runtime uses `requestAnimationFrame` instead: any frame
 the page took 50 ms or more to paint becomes a `frame.stall` span with

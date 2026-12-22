@@ -72,7 +72,7 @@ func lintAdmin(t *testing.T, migration string, services ...codegen.ServiceDef) [
 		t.Fatalf("LintProtoTree: %v", err)
 	}
 	var out []Finding
-	for _, r := range []string{ruleAdminDescribed, ruleAdminRoles, ruleAdminShape, ruleAdminSubject} {
+	for _, r := range []string{ruleAdminDescribed, ruleAdminRoles, ruleAdminShape, ruleAdminSubject, ruleAdminRowSubject} {
 		out = append(out, findingsForRule(res.Findings, r)...)
 	}
 	return out
@@ -235,5 +235,72 @@ func TestAdminStaleDescriptor(t *testing.T) {
 	got := findingsForRule(res.Findings, ruleAdminShape)
 	if len(got) != 1 || !strings.Contains(got[0].Message, "predates admin action declarations") {
 		t.Fatalf("stale descriptor findings = %+v", got)
+	}
+}
+
+// rowSubjectService is BillingService with RefundOrder (subject orders)
+// returning RefundOrderResponse, whose fields are resp, and a Batch message
+// it reaches holding batch; the request's are req.
+func rowSubjectService(req, resp, batch []codegen.SchemaFieldDef) codegen.ServiceDef {
+	m := billingMethod("RefundOrder", "RefundOrderRequest", refundDesc, &codegen.MethodAdmin{Roles: []string{"billing"}, Subject: "orders"}, true)
+	m.OutputType, m.OutputTypeFQ = "RefundOrderResponse", "billing.v1.RefundOrderResponse"
+	svc := billingService(append(refundFields(), req...), m)
+	svc.Schemas["billing.v1.RefundOrderResponse"] = resp
+	svc.Schemas["billing.v1.Batch"] = batch
+	return svc
+}
+
+func TestAdminRowSubject(t *testing.T) {
+	rows := func(name, subject string) codegen.SchemaFieldDef {
+		return codegen.SchemaFieldDef{Name: name, Kind: "message", TypeName: "billing.v1.Order", Repeated: true,
+			Admin: &codegen.AdminFieldDef{JSONName: name, RowSubject: subject}}
+	}
+	batch := codegen.SchemaFieldDef{Name: "batch", Kind: "message", TypeName: "billing.v1.Batch"}
+	for name, tc := range map[string]struct {
+		req, resp, batch []codegen.SchemaFieldDef
+		want             []string
+	}{
+		"a list of a declared subject": {resp: []codegen.SchemaFieldDef{rows("orders", "orders")}},
+		"nested, declared":             {resp: []codegen.SchemaFieldDef{batch}, batch: []codegen.SchemaFieldDef{rows("orders", "orders")}},
+		"no action declares the subject": {resp: []codegen.SchemaFieldDef{rows("daemons", "daemons")},
+			want: []string{`response field billing.v1.RefundOrderResponse.daemons declares row_subject "daemons", but no admin action declares subject "daemons"`}},
+		"nested, undeclared": {resp: []codegen.SchemaFieldDef{batch}, batch: []codegen.SchemaFieldDef{rows("daemons", "daemons")},
+			want: []string{`billing.v1.Batch.daemons declares row_subject "daemons", but no admin action`}},
+		"map value, undeclared": {resp: []codegen.SchemaFieldDef{{Name: "batches", Kind: "map", MapValueKind: "message", MapValueTypeName: ".billing.v1.Batch"}},
+			batch: []codegen.SchemaFieldDef{rows("daemons", "daemons")},
+			want:  []string{`billing.v1.Batch.daemons declares row_subject "daemons", but no admin action`}},
+		"map value, scalar annotation": {resp: []codegen.SchemaFieldDef{{Name: "batches", Kind: "map", MapValueKind: "message", MapValueTypeName: "billing.v1.Batch"}},
+			batch: []codegen.SchemaFieldDef{{Name: "id", Kind: "string", Admin: &codegen.AdminFieldDef{RowSubject: "orders"}}},
+			want:  []string{`response field billing.v1.Batch.id declares row_subject "orders" but is not a repeated message`}},
+		"not repeated": {resp: []codegen.SchemaFieldDef{{Name: "order", Kind: "message", TypeName: "billing.v1.Order", Admin: &codegen.AdminFieldDef{RowSubject: "orders"}}},
+			want: []string{"is not a repeated message, so it has no rows"}},
+		"a repeated scalar": {resp: []codegen.SchemaFieldDef{{Name: "ids", Kind: "string", Repeated: true, Admin: &codegen.AdminFieldDef{RowSubject: "orders"}}},
+			want: []string{"response field billing.v1.RefundOrderResponse.ids declares row_subject \"orders\" but is not a repeated message"}},
+		"on a request field": {req: []codegen.SchemaFieldDef{{Name: "lines", Kind: "message", Repeated: true, Admin: &codegen.AdminFieldDef{RowSubject: "orders"}}},
+			want: []string{"request field lines declares row_subject \"orders\", which only a repeated message field of a response can carry"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := byRule(lintAdmin(t, billingMigration, rowSubjectService(tc.req, tc.resp, tc.batch)))[ruleAdminRowSubject]
+			if len(got) != len(tc.want) {
+				t.Fatalf("row-subject findings = %+v, want %d", got, len(tc.want))
+			}
+			for i, w := range tc.want {
+				if !strings.Contains(got[i].Message, w) || got[i].Line != 7 || got[i].Severity != SeverityError {
+					t.Errorf("finding %+v: want an error on RefundOrder's line 7 containing %q", got[i], w)
+				}
+			}
+		})
+	}
+}
+
+// A message two actions return is judged once.
+func TestAdminRowSubjectReportsAMessageOnce(t *testing.T) {
+	svc := rowSubjectService(nil, []codegen.SchemaFieldDef{{Name: "daemons", Kind: "message", TypeName: "billing.v1.D", Repeated: true,
+		Admin: &codegen.AdminFieldDef{RowSubject: "daemons"}}}, nil)
+	second := svc.Methods[0]
+	second.Name, second.InputType, second.InputTypeFQ = "CloseAccount", "CloseAccountRequest", "billing.v1.CloseAccountRequest"
+	svc.Methods = append(svc.Methods, second)
+	if got := byRule(lintAdmin(t, billingMigration, svc))[ruleAdminRowSubject]; len(got) != 1 {
+		t.Errorf("findings = %+v, want one", got)
 	}
 }

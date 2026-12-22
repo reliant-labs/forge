@@ -1,6 +1,6 @@
 ---
 name: api-admin
-description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the five warn-first lint rules; `forge.processes.yaml` for a project with no `//forge:root`; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). What runs actions: the control plane's AdminActionsService (it calls hosted envs itself), `forge admin call` (port-forwards to cluster envs) and reliant's console Actions area (off by default, `ADMIN_ACTIONS_UI`); until the control plane delivers operator keys and advertises admin actions, every run is refused `admin_keys_unavailable` and `forge env deploy` refuses an env enabling them.
+description: Offer your app's rpcs as admin actions (refund an order, reset a user's MFA, replay an event) with `(forge.v1.method).admin` and per-field `(forge.v1.admin_field)` — roles, row subject, result-list row subjects (`row_subject`), typed confirmation, required reason, impersonation, dry run and bulk limits; what `forge generate` writes (gen/forge_admin_actions/, AdminProcedures in procedures_gen.go, internal/app/admin_listener.go); the internal admin listener that serves actions to operator tokens and the public listener's 404 for admin-only rpcs; the six warn-first lint rules; `forge.processes.yaml` for a project with no `//forge:root`; `forge admin list|call|runs|approve|decline` (hosted envs through the control plane, cluster envs over a port-forward). What runs actions: the control plane's AdminActionsService (it calls hosted envs itself), `forge admin call` (port-forwards to cluster envs) and reliant's console Actions area (off by default, `ADMIN_ACTIONS_UI`); until the control plane delivers operator keys and advertises admin actions, every run is refused `admin_keys_unavailable` and `forge env deploy` refuses an env enabling them.
 ---
 
 # Admin actions from your rpcs
@@ -237,9 +237,34 @@ app re-checks them on the wire, as for any caller).
 | `hidden` | request field | not shown in the form: prefilled by `from_row`, or optional and left unset |
 | `label` | request field | the form label (default: the field name, spaced) |
 | `redact` | response field | cleared before an operator sees it, like `debug_redact` |
+| `row_subject` | repeated message field of a response | each item is a row of this subject (a table, as an action's `subject` names it), so a result table can offer that subject's actions on every row |
 
 `[debug_redact = true]` on a response field is honoured the same way as
 `redact`.
+
+### Row actions on a result list: `row_subject`
+
+A read action that returns a list (a customer's machines, a page of
+coupons) can mark the list as rows of a subject, so each row offers the
+actions declaring that subject, prefilled by their `from_row` fields from
+the item, the way a data-browser row does:
+
+```proto
+message GetCustomerResponse {
+  // The customer's machines; each row offers the daemons actions.
+  repeated Daemon daemons = 3 [(forge.v1.admin_field) = {row_subject: "daemons"}];
+}
+```
+
+An action declaring `subject: "daemons"` (say `SuspendDaemon`, whose
+`daemon_id` takes `from_row: "id"`) is then offered on each item, its
+`daemon_id` prefilled from the item's `id` field. It works at any depth (a list inside a nested
+message), and only on a repeated message field: on any other field the
+manifest records nothing and lint reports it. `forge generate` marks the
+field's schema in the response schema `x-forge-row-subject: "daemons"`
+(`adminaction.RowSubjectKeyword`). **Declared only today**: the manifest
+carries it, but the Forge console does not yet render result lists as
+tables with row actions, so nothing offers the rows until it does.
 
 ## What `forge generate` writes
 
@@ -256,7 +281,7 @@ app re-checks them on the wire, as for any caller).
   `impersonate`, `dangerous`, `user_callable`, `dry_run`, `bulk_max_rows`,
   `mutating`, `request_schema` and `response_schema` (self-contained JSON
   Schemas with field help and validation; redacted response properties carry
-  `x-forge-redact: true`), and `schema_digest`. The defaults above are
+  `x-forge-redact: true`, and row lists `x-forge-row-subject: "<subject>"`), and `schema_digest`. The defaults above are
   applied, so a reader needs no proto knowledge. A project with no action has
   no such directory. An env enabling admin actions records each entry in its
   release shape (`shape.admin_actions.actions`, with `manifest_digest`), so the
@@ -273,9 +298,9 @@ and one response) and a `bulk_max_rows` outside 0..1000.
 
 ## Lint (warn-first)
 
-`forge lint --conventions` runs five rules. The first four warned in v1.40.0
-and gate from v1.41.0; `forgeconv-admin-processes` warns in v1.49.0 and gates
-from v1.50.0:
+`forge lint --conventions` runs six rules. The first four warned in v1.40.0
+and gate from v1.41.0; `forgeconv-admin-processes` and
+`forgeconv-admin-row-subject` warn in v1.49.0 and gate from v1.50.0:
 
 | Rule | Finds |
 |---|---|
@@ -283,6 +308,7 @@ from v1.50.0:
 | `forgeconv-admin-roles` | an action naming no role, or a role that is not lower_snake |
 | `forgeconv-admin-shape` | `admin` on a streaming rpc; `from_row` without `subject`; `hidden` on a field neither prefilled nor optional; an optional reason on a mutating rpc; `dangerous` with `bulk_max_rows`; `bulk_max_rows` outside 0..1000 |
 | `forgeconv-admin-subject` | a `subject` no migration creates, or a `from_row` naming no column of it (silent when the project has no migrations) |
+| `forgeconv-admin-row-subject` | a `row_subject` naming a subject no action declares; on a response field that is not a repeated message; on a request field (warns in v1.49.0, gates from v1.50.0) |
 | `forgeconv-admin-processes` | a `forge.processes.yaml` that does not decode, sits ignored beside `//forge:root` processes, names a service no proto defines, or serves no process for a service declaring an action; and actions in a project with neither roots nor the file |
 
 ## Choosing actions

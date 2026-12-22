@@ -19,8 +19,8 @@ var updateAdminActionsGolden = flag.Bool("update-admin-actions-golden", false, "
 // adminFixtureServices is testdata/admin_actions/proto as the descriptor
 // records it (TestStepAdminActions_EndToEnd in internal/cli proves the
 // real extraction agrees): OrderService's RefundOrder (bulk, dry-run,
-// idempotent, a from_row field, a labelled field, a redacted response field
-// and a debug_redact one in a nested message), LookupCustomer (a read with
+// idempotent, a from_row field, a labelled field, a redacted response field,
+// a debug_redact one in a nested message and a list of order_lines rows), LookupCustomer (a read with
 // an optional reason, user_callable, its own label) and ListOrders (no
 // action); UserService's ResetMFA (impersonate, dangerous, an operator
 // audience).
@@ -61,7 +61,7 @@ func adminFixtureServices() []ServiceDef {
 				"orders.v1.RefundOrderResponse": {
 					{Name: "refund_id", Kind: "string"},
 					{Name: "card_last4", Kind: "string", Admin: &AdminFieldDef{JSONName: "cardLast4", Redact: true}},
-					{Name: "lines", Kind: "message", TypeName: "orders.v1.Line", Repeated: true},
+					{Name: "lines", Kind: "message", TypeName: "orders.v1.Line", Repeated: true, Admin: &AdminFieldDef{JSONName: "lines", RowSubject: "order_lines"}},
 				},
 				"orders.v1.LookupCustomerRequest":  {{Name: "email", Kind: "string"}},
 				"orders.v1.LookupCustomerResponse": {{Name: "customer_id", Kind: "string"}},
@@ -201,6 +201,12 @@ func TestBuildAdminManifest_AppliesDefaultsAndMarksRedaction(t *testing.T) {
 	}
 	if strings.Contains(string(refund.RequestSchema), adminaction.RedactKeyword) {
 		t.Error("the request schema carries redaction marks")
+	}
+	if props["lines"].(map[string]any)[adminaction.RowSubjectKeyword] != "order_lines" {
+		t.Errorf("row_subject list not marked: %v", props["lines"])
+	}
+	if _, marked := props["cardLast4"].(map[string]any)[adminaction.RowSubjectKeyword]; marked {
+		t.Error("a field declaring no row_subject is marked")
 	}
 
 	lookup := byID["orders.v1.OrderService.LookupCustomer"]

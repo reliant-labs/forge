@@ -288,6 +288,14 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// (forge.v1.admin_field).row_subject (forge skill load api-admin): a
+	// row list naming a subject no admin action declares, on a field that
+	// is not a repeated message, or on a request field.
+	{
+		IntroducedIn: "v1.50.0",
+		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "row_subject is new; a project that marks response lists needs a release to declare the matching action subjects before the rule gates"},
+		Rules:        []string{"forgeconv-admin-row-subject"},
+	},
 	// The admin actions lane (forge skill load api-admin): the rpcs a project
 	// offers operators with (forge.v1.method).admin, judged for help text,
 	// roles, declaration shape and the subject table. Every rule warns for a

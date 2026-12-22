@@ -68,6 +68,14 @@ const (
 // the response, and a reader showing a response clears it again.
 const RedactKeyword = "x-forge-redact"
 
+// RowSubjectKeyword is the JSON Schema keyword `forge generate` sets on a
+// response property whose repeated message field declares
+// (forge.v1.admin_field).row_subject, to that subject: each item of the
+// list is a row of it, so a reader showing the response as a table offers
+// the actions declaring that subject on each row, prefilling their from_row
+// fields from the item.
+const RowSubjectKeyword = "x-forge-row-subject"
+
 // Manifest is admin actions a project's protos declare: one Action per rpc
 // declaring (forge.v1.method).admin, sorted by ID. A file in ManifestDir is
 // the Manifest of one service; ReadManifest's is the whole project's.

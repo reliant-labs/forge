@@ -24,6 +24,9 @@
 //	forgeconv-mcp-shape                 mcp on a streaming rpc, a tool name
 //	                                    collision, too many tools on one
 //	                                    listener (see mcp_rules.go)
+//	forgeconv-admin-row-subject         a row_subject naming a subject no
+//	                                    action declares, or on a field that
+//	                                    is not a repeated response message
 //	forgeconv-admin-described           an admin action rpc, or a field of
 //	                                    its request, without a comment
 //	forgeconv-admin-roles               an admin action naming no role, or a

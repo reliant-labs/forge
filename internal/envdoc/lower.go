@@ -296,10 +296,8 @@ func checkClientAppList(field string, apps []any) (map[string]map[string]any, er
 		if site != "" && !clientAppNameRE.MatchString(site) {
 			return nil, fmt.Errorf("%s[%d].associated_site must name a frontend", field, i)
 		}
-		team, _ := app["apple_team_id"].(string)
-		link, _ := app["universal_link"].(string)
-		if (team != "" || len(fps) > 0 || site != "") && link == "" {
-			return nil, fmt.Errorf("%s[%d]: apple_team_id, android_cert_fingerprints and associated_site bind the app to the host of its universal_link, so set universal_link", field, i)
+		if link, _ := app["universal_link"].(string); site != "" && link == "" {
+			return nil, fmt.Errorf("%s[%d]: associated_site serves the association files of the app's universal_link, so set universal_link", field, i)
 		}
 	}
 	return byName, nil

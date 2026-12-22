@@ -141,6 +141,17 @@ describe("with-forge-links: resolveSettings", () => {
     ).toEqual({ link: { host: "other.example", path: "/cb" }, developer: false });
   });
 
+  it("never takes the file's developer mode for a link from the environment", () => {
+    fs.writeFileSync(
+      path.join(root, CONFIG_FILE),
+      JSON.stringify({ FORGE_UNIVERSAL_LINK: LINK, FORGE_APP_LINK_MODE: "developer" }),
+    );
+    expect(resolveSettings({ FORGE_UNIVERSAL_LINK: LINK }, root)).toEqual({
+      link: parseLink(LINK),
+      developer: false,
+    });
+  });
+
   it("refuses a link that is not an exact https URL on a bare hostname", () => {
     expect(() =>
       resolveSettings({ FORGE_UNIVERSAL_LINK: "https://app.acme.example:8443/cb" }, root),

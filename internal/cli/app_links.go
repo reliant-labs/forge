@@ -55,8 +55,9 @@ type associatedApp struct {
 
 // associatedApps are the env's apps that declare association inputs, with
 // the host and path of their link. An app with a link and no inputs is not
-// among them (nothing to render); inputs with no link are refused by KCL and
-// again here.
+// among them (nothing to render), nor is one with signing identities and no
+// link: those opt into nothing until universal_link is set. associated_site
+// with no link is refused by KCL and again here.
 func (s appLinkSource) associatedApps() ([]associatedApp, error) {
 	if s.Entities == nil {
 		return nil, nil
@@ -67,7 +68,10 @@ func (s appLinkSource) associatedApps() ([]associatedApp, error) {
 			continue
 		}
 		if a.UniversalLink == "" {
-			return nil, fmt.Errorf("client app %s: apple_team_id, android_cert_fingerprints and associated_site bind the app to the host of its universal_link, so set universal_link", a.Name)
+			if a.AssociatedSite == "" {
+				continue
+			}
+			return nil, fmt.Errorf("client app %s: associated_site serves the association files of the app's universal_link, so set universal_link", a.Name)
 		}
 		host, path, err := release.ParseUniversalLink(a.UniversalLink)
 		if err != nil {
@@ -288,7 +292,7 @@ func checkAppLinks(env string, e *KCLEntities) error {
 	}
 	// "debug" needs the app's frontend: checkable without reading the disk.
 	for _, a := range e.AllClientApps() {
-		if slices.ContainsFunc(a.AndroidCertFingerprints, applinks.IsDebugFingerprint) && a.Frontend == "" {
+		if a.UniversalLink != "" && slices.ContainsFunc(a.AndroidCertFingerprints, applinks.IsDebugFingerprint) && a.Frontend == "" {
 			return fmt.Errorf("client app %s: android_cert_fingerprints lists \"debug\", which is the debug keystore of the app's frontend, but the app names no frontend. "+
 				"Set frontend on the ClientApp, or list the SHA-256 fingerprint yourself", a.Name)
 		}

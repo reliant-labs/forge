@@ -28,7 +28,7 @@ client_apps = [forge.ClientApp {
 | dev | `["debug"]` | the machine's `<frontend>/android/app/debug.keystore` (a prebuild signs with it; it is per checkout). forge reads it with the real `keytool` when it renders the files, so run `expo prebuild` once first. `"debug"` needs `frontend` |
 | release | the SHA-256 fingerprint of the **Play App Signing** key | Play Console → App integrity (or `eas credentials`). Not the upload key; add the upload key as well only if you sideload upload-signed builds |
 
-A fingerprint is 32 colon-separated hex bytes. `apple_team_id` is ten upper-case letters and digits. Either one needs `universal_link`; a `universal_link` with neither is still allowlisted by the broker and used by the app, and the files are then yours to serve.
+A fingerprint is 32 colon-separated hex bytes. `apple_team_id` is ten upper-case letters and digits. Neither does anything until `universal_link` is set; a `universal_link` with neither is still allowlisted by the broker and used by the app, and the files are then yours to serve.
 
 **Validation** (the render fails, naming the fix): the link is an exact https URL with **no port, wildcard or IP address** (the platforms fetch `https://<host>/.well-known/…` on the default port; a wildcard host cannot serve `webcredentials`), and **names a path** (the app claims one callback path, never its whole host); `apple_team_id`/`android_cert_fingerprints` need a link and a platform that has that side (`ios`/`react-native`, `android`/`react-native`).
 

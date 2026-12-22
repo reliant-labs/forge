@@ -106,7 +106,9 @@ func TestAttachAppLinkFiles_RefusesWhatItCannotBind(t *testing.T) {
 		mut  func(e *KCLEntities)
 		want string
 	}{
-		{"inputs with no link", func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "" }, "set universal_link"},
+		{"a site with no link", func(e *KCLEntities) {
+			e.ClientApps[0].UniversalLink, e.ClientApps[0].AssociatedSite = "", "web"
+		}, "set universal_link"},
 		{"a link with a port", func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "https://links.acme.example:8443/cb" }, "has a port"},
 		{"a link on localhost", func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "https://localhost/cb" }, "bare lowercase hostname"},
 		{"no static site", func(e *KCLEntities) { e.Frontends = e.Frontends[:1] }, "no static site in this env"},
@@ -129,6 +131,32 @@ func TestAttachAppLinkFiles_RefusesWhatItCannotBind(t *testing.T) {
 				t.Fatalf("err = %v, want one containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// Signing identities were accepted on their own before universal links
+// existed, on any platform: they stay inactive until universal_link is set.
+func TestAttachAppLinkFiles_SigningIdentitiesWithNoLinkAreInactive(t *testing.T) {
+	e := appLinkEntities(func(e *KCLEntities) {
+		linked := e.ClientApps[0]
+		legacy := linked
+		legacy.Name, legacy.UniversalLink, legacy.Frontend = "legacy", "", ""
+		e.ClientApps = append(e.ClientApps, legacy)
+	})
+	if err := checkAppLinks("dev", e); err != nil {
+		t.Fatalf("beside a linked app: %v", err)
+	}
+	e.ClientApps = e.ClientApps[1:]
+	if err := checkAppLinks("dev", e); err != nil {
+		t.Fatalf("alone: %v", err)
+	}
+	if err := attachAppLinkFiles(context.Background(), appLinkSourceFor("dev", e)); err != nil {
+		t.Fatal(err)
+	}
+	for _, fe := range e.Frontends {
+		if len(fe.WellKnown) != 0 {
+			t.Errorf("%s serves %v for an app with no link", fe.Name, fe.WellKnown)
+		}
 	}
 }
 
@@ -281,7 +309,9 @@ func TestCheckAppLinks(t *testing.T) {
 		mut  func(e *KCLEntities)
 		want string
 	}{
-		"no link":        {func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "" }, "set universal_link"},
+		"site, no link": {func(e *KCLEntities) {
+			e.ClientApps[0].UniversalLink, e.ClientApps[0].AssociatedSite = "", "web"
+		}, "set universal_link"},
 		"debug no front": {func(e *KCLEntities) { e.ClientApps[0].Frontend = "" }, "names no frontend"},
 		"port":           {func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "https://links.acme.example:1/cb" }, "has a port"},
 	} {

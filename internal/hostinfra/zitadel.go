@@ -745,16 +745,8 @@ func (s Spec) zitadelEnv(patPath string) []string {
 		"ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED=false",
 		"ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_PASSWORDLESSTYPE=0",
 		"ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_MFAINITSKIPLIFETIME=0s",
-		// Host-run Zitadel is a dev IdP, not a place to defend a stolen
-		// hash: its default (bcrypt cost 14, ~1s on a laptop) takes tens of
-		// seconds on a loaded 3-core CI runner, past the broker's 15s request
-		// timeout, and a timed-out check keeps running, so a retry queues behind it.
-		"ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_ALGORITHM=bcrypt",
-		"ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_COST=" + devPasswordHashCost,
 	}
 }
-
-const devPasswordHashCost = "8"
 
 // zitadelDSNBase is the MAINTENANCE connection to the postgres server the
 // IdP's database lives on — the always-present `postgres` database, which

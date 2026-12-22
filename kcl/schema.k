@@ -10846,7 +10846,8 @@ schema ClientApp:
     #     (<frontend>/android/app/debug.keystore, read when the files are
     #     rendered), a SHA-256 fingerprint is a literal (release: the Play App
     #     Signing key, not the upload key). `app_id` is the bundle identifier
-    #     AND the package: one id per app. Either needs `universal_link`.
+    #     AND the package: one id per app. Without `universal_link` both are
+    #     accepted and do nothing.
     #   * `associated_site` — the static-site Frontend that serves those two
     #     files at the root of the link's host. Unset: the env's only static
     #     site.
@@ -10879,13 +10880,13 @@ schema ClientApp:
             "ClientApp '${name}': android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\" for this machine's debug keystore)"
         not associated_site or regex.match(associated_site, _CLIENT_APP_NAME_RE), \
             "ClientApp '${name}': associated_site '${associated_site}' must name a Frontend (lowercase letters, digits, '_', '.' and '-')"
-        not (apple_team_id or android_cert_fingerprints or associated_site) or universal_link, \
-            "ClientApp '${name}': apple_team_id, android_cert_fingerprints and associated_site bind the app to the host of its universal_link, so set universal_link (an exact https URL such as https://links.example.com/auth/handoff/callback)"
-        not (apple_team_id or android_cert_fingerprints) or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
+        not associated_site or universal_link, \
+            "ClientApp '${name}': associated_site serves the association files of the app's universal_link, so set universal_link (an exact https URL such as https://links.example.com/auth/handoff/callback)"
+        not universal_link or not (apple_team_id or android_cert_fingerprints) or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
             "ClientApp '${name}': universal_link '${universal_link}' cannot be bound to an app: an association file is fetched from the host's default https port, so it must be a bare lowercase hostname (no port, wildcard or IP address) and name the callback path the app claims, e.g. https://links.example.com/auth/handoff/callback"
-        not apple_team_id or platform in ["ios", "react-native"], \
+        not universal_link or not apple_team_id or platform in ["ios", "react-native"], \
             "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
-        not android_cert_fingerprints or platform in ["android", "react-native"], \
+        not universal_link or not android_cert_fingerprints or platform in ["android", "react-native"], \
             "ClientApp '${name}': android_cert_fingerprints name Android signing certificates, but platform is '${platform}'"
 
 schema Observability:

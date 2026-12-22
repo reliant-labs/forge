@@ -87,6 +87,16 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 			t.Fatalf("app = %v", got)
 		}
 	})
+	// Signing identities were accepted on their own before association files
+	// existed: they stay accepted, and do nothing until universal_link is set.
+	t.Run("signing identities with no link", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDoc(t, dir, "prod.yaml", noObservability+"client_apps:\n  - {name: mobile, platform: android, app_id: com.example.app, \n"+
+			"    apple_team_id: ABCDE12345, android_cert_fingerprints: ['"+strings.Repeat("AB:", 31)+"AB']}\n")
+		if got := loadOutput(t, dir, "prod")["client_apps"].([]any); len(got) != 1 {
+			t.Fatalf("client_apps = %v", got)
+		}
+	})
 	valid := "{name: mobile, platform: react-native, app_id: com.example.app}"
 	signing := "{name: mobile, platform: react-native, sign_in: true, app_id: com.example.app}"
 	for name, declaration := range map[string]string{
@@ -98,8 +108,7 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 		"relative path":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
 		"bad team id":              "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
 		"bad fingerprint":          "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",
-		"team without link":        "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: ABCDE12345}]\n",
-		"fingerprint no link":      "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [debug]}]\n",
+		"site without link":        "client_apps: [{name: mobile, platform: ios, app_id: com.a, associated_site: web}]\n",
 		"bad associated site":      "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb', associated_site: Not_A_Site}]\n",
 		"undeclared frontend":      "client_apps: [{name: mobile, platform: react-native, app_id: com.a, frontend: nope}]\n",
 		"shared rn app id":         "client_apps: [" + signing + ", {name: other, platform: react-native, sign_in: true, app_id: com.example.app}]\n",

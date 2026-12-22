@@ -79,9 +79,13 @@ function parseLink(raw) {
   return { host: url.hostname, path: url.pathname };
 }
 
-/** The plugin's settings: environment first, then the file forge writes. */
+/**
+ * The plugin's settings: environment first, then the file forge writes. The
+ * two are never mixed: a link from the environment (a store build) must not
+ * pick up the developer mode a local `forge env up` left in the file.
+ */
 function resolveSettings(env = process.env, root = process.cwd()) {
-  const file = readFileConfig(root);
+  const file = env.FORGE_UNIVERSAL_LINK === undefined ? readFileConfig(root) : {};
   const raw = (env.FORGE_UNIVERSAL_LINK ?? file.FORGE_UNIVERSAL_LINK ?? "").trim();
   const mode = env.FORGE_APP_LINK_MODE ?? file.FORGE_APP_LINK_MODE ?? "";
   return { link: raw ? parseLink(raw) : null, developer: mode === "developer" };

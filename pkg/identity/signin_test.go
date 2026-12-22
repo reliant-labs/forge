@@ -260,7 +260,7 @@ func TestIdPSecretRotationAndRemoval(t *testing.T) {
 	quiet(t, f, r, spec)
 
 	// A lost digest re-applies the secret once, then is quiet again.
-	keys.Delete(keyIdPPrefix + "forge:google")
+	keys.Delete(IdPSecretDigestEntry(IdPName(IdPGoogle)))
 	if _, err := r.Reconcile(ctx, spec); err != nil {
 		t.Fatal(err)
 	}

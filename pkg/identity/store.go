@@ -57,6 +57,12 @@ func BrokerTokenEntry(username string) string { return keyBrokerPrefix + usernam
 // ClientSecretEntry is the KeyStore name of a web application's client secret.
 func ClientSecretEntry(app string) string { return keySecretPrefix + app }
 
+// IdPSecretDigestEntry is the KeyStore name of the digest of the client
+// secret a social identity provider was last converged with. idp is the
+// provider's name ([IdPName]): deleting the entry makes the next pass
+// re-apply the secret.
+func IdPSecretDigestEntry(idp string) string { return keyIdPPrefix + idp }
+
 // MemKeyStore is an in-memory KeyStore for tests and one-shot tools.
 type MemKeyStore struct {
 	mu sync.Mutex

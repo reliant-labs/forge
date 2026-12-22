@@ -310,6 +310,8 @@ var newRules = []rolloutGroup{
 	// servers by hand and declares them in forge.processes.yaml (forge skill
 	// load api-admin): a declaration that does not decode, is ignored beside
 	// //forge:roots, names an unknown service, or leaves an action unserved.
+	// #3874 merged after the v1.49.0 tag, while NEXT_VERSION still named
+	// v1.49.0, so it first ships in v1.50.0 and is keyed there.
 	{
 		IntroducedIn: "v1.50.0",
 		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "Declared processes are new; a hand-composed project that declares admin actions needs a release to write forge.processes.yaml before the rule gates"},

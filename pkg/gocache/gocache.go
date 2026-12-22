@@ -50,10 +50,8 @@ const (
 
 	// PressureFloor is the youngest last use a trim removes when the disk
 	// itself is running out (the volume's free space under the machine's hard
-	// pressure line): then a build that fails on a vanished entry, and
-	// succeeds on a rerun, is the lesser harm, because a full disk fails every
-	// build and every service on the machine. It removes from the oldest up,
-	// only as much as brings the free space back.
+	// pressure line). It removes from the oldest up, only as much as brings the
+	// free space back, and never an entry a running build may hold.
 	//
 	// It is MinFloor, never less. cmd/go restamps an entry only once its mtime
 	// is more than an hour stale, so an entry every running build is reading
@@ -72,8 +70,7 @@ const (
 	// share of the cache's volume: while the volume has less than this share
 	// free, a trim of a cache over its LowWater mark reaches inside Floor
 	// down to MinFloor, but never past a running build's entries. A share, so
-	// the line sits well before full on any disk size. Only the hard line
-	// (the disk nearly full) reaches past a running build's entries.
+	// the line sits well before full on any disk size.
 	DefaultSoftPressureFreePercent = 35
 
 	// DefaultUnused is the age rule: an entry unused this long is removed

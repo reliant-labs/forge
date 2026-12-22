@@ -77,6 +77,15 @@ func TestE2EMobileOnlyEnvUpServesTheLoginBroker(t *testing.T) {
 	if !strings.Contains(dev, "_on_host(_api)") {
 		t.Fatalf("scaffolding the mobile frontend grew the broker but left the dev env without the api that hosts it:\n%s", dev)
 	}
+	// Parallel e2e tests bring up their own api on the scaffolded default
+	// (8085), and resolve_port's reservations are per project, not per
+	// machine: this api binds a fixed free port instead, so it never holds
+	// another test's.
+	apiPortOf := regexp.MustCompile(`plugin\.resolve_port\([^\n]*, 8085\)`)
+	if !apiPortOf.MatchString(dev) {
+		t.Fatalf("dev main.k no longer resolves the api port from 8085; update this test's port override:\n%s", dev)
+	}
+	writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortE2E(t))))
 
 	t.Cleanup(func() {
 		if out, _, err := r.runExit(t, project, bin, "env", "down", "dev"); err != nil {

@@ -292,8 +292,8 @@ var newRules = []rolloutGroup{
 	// row list naming a subject no admin action declares, on a field that
 	// is not a repeated message, or on a request field.
 	{
-		IntroducedIn: "v1.49.0",
-		Grace:        &rolloutGrace{Until: "v1.50.0", Reason: "row_subject is new; a project that marks response lists needs a release to declare the matching action subjects before the rule gates"},
+		IntroducedIn: "v1.50.0",
+		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "row_subject is new; a project that marks response lists needs a release to declare the matching action subjects before the rule gates"},
 		Rules:        []string{"forgeconv-admin-row-subject"},
 	},
 	// The admin actions lane (forge skill load api-admin): the rpcs a project

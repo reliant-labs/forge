@@ -214,6 +214,9 @@ func (l *adminLint) rowSubjects(at adminAt, rpc string, svc codegen.ServiceDef, 
 			if f.Kind == "message" && f.TypeName != "" {
 				nested = append(nested, strings.TrimPrefix(f.TypeName, "."))
 			}
+			if f.Kind == "map" && f.MapValueKind == "message" && f.MapValueTypeName != "" {
+				nested = append(nested, strings.TrimPrefix(f.MapValueTypeName, "."))
+			}
 			if f.Admin == nil || f.Admin.RowSubject == "" || l.rowSeen[msg+"."+f.Name] {
 				continue
 			}

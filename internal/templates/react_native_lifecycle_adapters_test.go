@@ -75,7 +75,7 @@ func TestNativeQueryLifecycleAdapters(t *testing.T) {
 		}
 	}
 
-	// expo-network ~58.0.6 is the published expo@58.1.4 bundledNativeModules.json pin.
+	// expo-network ~58.0.6 is the published expo@58.1.5 bundledNativeModules.json pin.
 	for _, workspace := range []bool{false, true} {
 		m := nativeLifecycleManifest(t, "react-native", workspace)
 		if got, want := m.Dependencies["expo-network"], "~58.0.6"; got != want {

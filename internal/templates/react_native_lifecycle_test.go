@@ -45,11 +45,11 @@ func TestNativeLifecycleManifest(t *testing.T) {
 				t.Errorf("runtime range %s != %s %s", got, web, want)
 			}
 		}
-		// Expo SDK 58 bundledNativeModules.json (the published expo@58.1.4 tarball).
+		// Expo SDK 58 bundledNativeModules.json (the published expo@58.1.5 tarball).
 		// react-dom stays direct: expo declares it only as an optional peer.
 		for name, want := range map[string]string{
-			"expo": "58.1.4", "expo-asset": "~58.0.21", "expo-constants": "~58.0.16", "expo-linking": "~58.0.17",
-			"expo-router": "~58.1.1", "expo-status-bar": "~58.0.6", "react": "19.3.0", "react-dom": "19.3.0",
+			"expo": "58.1.5", "expo-asset": "~58.0.21", "expo-constants": "~58.0.16", "expo-linking": "~58.0.18",
+			"expo-router": "~58.1.2", "expo-status-bar": "~58.0.6", "react": "19.3.0", "react-dom": "19.3.0",
 			"react-native": "0.88.2", "react-native-web": "~0.21.4", "react-native-safe-area-context": "~5.11.1",
 			"react-native-screens": "~4.31.0",
 		} {

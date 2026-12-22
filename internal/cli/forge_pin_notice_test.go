@@ -67,11 +67,15 @@ func TestPinNoticeDue_ConcurrentClaim(t *testing.T) {
 
 const handOffNoticeLead = "forge: running forge_version " + skewTestPin + ", which forge.yaml pins ("
 
-// Friction item #49 (Ranger build): the hand-off notice printed before every
-// command. It is news once a day per (project, pin, this forge); every run is
-// still handed over. A new day, another forge or another project prints it
-// again, and FORGE_PIN_NOTICE=always prints it every time.
-func TestHandOffNotice_PrintsOnceADayPerProjectPinAndForge(t *testing.T) {
+// Friction item #49 (Ranger build), then control-plane 2026-12-21: the
+// hand-off notice printed before every command, and its daily, per-project
+// throttle still printed it on nearly every run where agents work in git
+// worktrees, each its own project root. The pinned forge running is news on
+// the first hand-off from this forge to that pin on this machine; after that
+// every run is handed over in silence, in any project or worktree and on any
+// day. Another forge is news again, and FORGE_PIN_NOTICE=always prints it
+// every time.
+func TestHandOffNotice_PrintsOncePerPinAndForge(t *testing.T) {
 	skewedProject(t)
 	t.Setenv(forgedelegate.MarkerEnv, "")
 	h, _ := armPin(t, pinCached)
@@ -91,32 +95,60 @@ func TestHandOffNotice_PrintsOnceADayPerProjectPinAndForge(t *testing.T) {
 			t.Errorf("%s: printed %q, want nothing", what, out)
 		}
 	}
-	run("first run today", true)
-	run("second run today", false)
+	run("first hand-off to the pin", true)
+	run("second run", false)
 	advance(24 * time.Hour)
-	run("first run the next day", true)
-	run("second run the next day", false)
+	run("the next day", false)
 
-	prevVersion, prevCommit := buildinfo.Version(), buildinfo.GitCommit()
-	buildinfo.Set("v0.1.44-0.20261001000000-aaaaaaaaaaaa", "", "")
-	run("another forge", true)
-	buildinfo.Set(prevVersion, "", prevCommit)
-
-	t.Setenv(pinNoticeEnv, "always")
-	run(pinNoticeEnv+"=always", true)
-	run(pinNoticeEnv+"=always, again", true)
-	t.Setenv(pinNoticeEnv, "")
-
-	// Another project with the same pin is another notice.
+	// Another project — a git worktree of the same repository is one — with
+	// the same pin runs the same cached forge: nothing new to say.
 	project, _ := os.Getwd()
 	other := t.TempDir()
 	writeForgeYAML(t, other, "name: other\nmodule_path: github.com/example/other\nforge_version: "+skewTestPin+"\n")
 	t.Chdir(other)
 	h, _ = armPin(t, pinCached)
-	run("another project", true)
+	run("another project, same pin", false)
 	t.Chdir(project)
 	h, _ = armPin(t, pinCached)
-	run("back in the first project, the same day", false)
+
+	prevVersion, prevCommit := buildinfo.Version(), buildinfo.GitCommit()
+	buildinfo.Set("v0.1.44-0.20261001000000-aaaaaaaaaaaa", "", "")
+	run("another forge", true)
+	run("another forge, again", false)
+	buildinfo.Set(prevVersion, "", prevCommit)
+
+	t.Setenv(pinNoticeEnv, "always")
+	run(pinNoticeEnv+"=always", true)
+	run(pinNoticeEnv+"=always, again", true)
+}
+
+// The run that builds (or downloads) the pinned forge says so, however often
+// this forge has handed that pin over before: the command took a build
+// longer, and this is why.
+func TestHandOffNotice_PrintsWhenThePinIsFetched(t *testing.T) {
+	skewedProject(t)
+	t.Setenv(forgedelegate.MarkerEnv, "")
+	h, _ := armPin(t, pinCached)
+	noticeStore(t)
+	if _, out, _ := handOffForTest(t, "skill", "load", "forge"); !strings.Contains(out, handOffNoticeLead) {
+		t.Fatalf("first hand-off printed no notice: %q", out)
+	}
+	if _, out, _ := handOffForTest(t, "skill", "load", "forge"); out != "" {
+		t.Fatalf("a cached hand-off printed %q", out)
+	}
+
+	// The cache is emptied (evicted, or a new machine image): this run builds.
+	h, installs := armDelegation(t)
+	handed, out, err := handOffForTest(t, "skill", "load", "forge")
+	if err != nil || !handed || h.path == "" || len(*installs) != 1 {
+		t.Fatalf("handed %v, err %v, installs %v: want one build, then the hand-off", handed, err, *installs)
+	}
+	if want := handOffNoticeLead + "just built — "; !strings.Contains(out, want) {
+		t.Errorf("the run that built the pin must say so (%q):\n%q", want, out)
+	}
+	if _, out, _ := handOffForTest(t, "skill", "load", "forge"); out != "" {
+		t.Errorf("the run after the build printed %q", out)
+	}
 }
 
 // The notice leads with what runs: the command did run, under the forge the

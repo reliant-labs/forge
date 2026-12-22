@@ -16,9 +16,9 @@ import (
 
 // https universal links / App Links for a mobile app (forge.ClientApp).
 //
-// A ClientApp that declares a universal_link AND the signing identities that
-// make it verifiable (apple_team_id and/or android_cert_fingerprints) is bound
-// to the link's host by two association files. Their CONTENT is facts about
+// A ClientApp that explicitly sets associated_site opts into forge-managed
+// publication: its universal_link and signing identities (apple_team_id and/or
+// android_cert_fingerprints) bind it to the link's host by association files. Their CONTENT is facts about
 // the binary (bundle id, package, signing team and certificates), so they are
 // per env, rendered at deploy and served from the project's static site on that
 // host as a /.well-known/ overlay: a promoted site release stays
@@ -27,9 +27,9 @@ import (
 // link names the host and the one callback path claimed, and nothing is read
 // from app.json.
 //
-// A universal_link with no signing identity is still allowlisted by the broker
-// (kcl/render.k) and still used by the app; its association files are then
-// yours to serve.
+// Without associated_site, universal_link keeps its existing broker allowlisting
+// (kcl/render.k) and native callback behavior; association files are yours to
+// serve, regardless of signing metadata.
 
 const applinksWellKnownPrefix = ".well-known/"
 
@@ -53,24 +53,20 @@ type associatedApp struct {
 	Path string
 }
 
-// associatedApps are the env's apps that declare association inputs, with
-// the host and path of their link. An app with a link and no inputs is not
-// among them (nothing to render), nor is one with signing identities and no
-// link: those opt into nothing until universal_link is set. associated_site
-// with no link is refused by KCL and again here.
+// associatedApps are the env's apps that explicitly opt into managed publication
+// with associated_site, with the host and path of their link. Legacy link and
+// signing declarations are skipped before association-specific parsing.
+// associated_site with no link is refused by KCL and again here.
 func (s appLinkSource) associatedApps() ([]associatedApp, error) {
 	if s.Entities == nil {
 		return nil, nil
 	}
 	var out []associatedApp
 	for _, a := range s.Entities.AllClientApps() {
-		if a.AppleTeamID == "" && len(a.AndroidCertFingerprints) == 0 && a.AssociatedSite == "" {
+		if a.AssociatedSite == "" {
 			continue
 		}
 		if a.UniversalLink == "" {
-			if a.AssociatedSite == "" {
-				continue
-			}
 			return nil, fmt.Errorf("client app %s: associated_site serves the association files of the app's universal_link, so set universal_link", a.Name)
 		}
 		host, path, err := release.ParseUniversalLink(a.UniversalLink)
@@ -292,7 +288,7 @@ func checkAppLinks(env string, e *KCLEntities) error {
 	}
 	// "debug" needs the app's frontend: checkable without reading the disk.
 	for _, a := range e.AllClientApps() {
-		if a.UniversalLink != "" && slices.ContainsFunc(a.AndroidCertFingerprints, applinks.IsDebugFingerprint) && a.Frontend == "" {
+		if a.AssociatedSite != "" && slices.ContainsFunc(a.AndroidCertFingerprints, applinks.IsDebugFingerprint) && a.Frontend == "" {
 			return fmt.Errorf("client app %s: android_cert_fingerprints lists \"debug\", which is the debug keystore of the app's frontend, but the app names no frontend. "+
 				"Set frontend on the ClientApp, or list the SHA-256 fingerprint yourself", a.Name)
 		}

@@ -17,7 +17,7 @@ client_apps = [forge.ClientApp {
     universal_link = "https://links.acme.dev/auth/handoff/callback"   # the host the files are served from + the ONE path claimed
     apple_team_id = "23P64LQTZD"                                      # the team that signs the iOS build
     android_cert_fingerprints = ["debug"]                             # dev: this machine's debug keystore
-    associated_site = "web"                                           # optional: the static site that serves the host
+    associated_site = "web"                                           # opt into forge-managed publication on this site
 }]
 ```
 
@@ -28,9 +28,9 @@ client_apps = [forge.ClientApp {
 | dev | `["debug"]` | the machine's `<frontend>/android/app/debug.keystore` (a prebuild signs with it; it is per checkout). forge reads it with the real `keytool` when it renders the files, so run `expo prebuild` once first. `"debug"` needs `frontend` |
 | release | the SHA-256 fingerprint of the **Play App Signing** key | Play Console → App integrity (or `eas credentials`). Not the upload key; add the upload key as well only if you sideload upload-signed builds |
 
-A fingerprint is 32 colon-separated hex bytes. `apple_team_id` is ten upper-case letters and digits. Neither does anything until `universal_link` is set; a `universal_link` with neither is still allowlisted by the broker and used by the app, and the files are then yours to serve.
+A fingerprint is 32 colon-separated hex bytes. `apple_team_id` is ten upper-case letters and digits. **`associated_site` explicitly enables forge-managed publication**, not just site selection. Without it, existing links and signing metadata remain accepted; the broker allowlist and native callback selection are unchanged, no keystore is read, and association files are yours to serve.
 
-**Validation** (the render fails, naming the fix): the link is an exact https URL with **no port, wildcard or IP address** (the platforms fetch `https://<host>/.well-known/…` on the default port; a wildcard host cannot serve `webcredentials`), and **names a path** (the app claims one callback path, never its whole host); `apple_team_id`/`android_cert_fingerprints` need a link and a platform that has that side (`ios`/`react-native`, `android`/`react-native`).
+**Managed-publication validation** (only with `associated_site` set; the render fails, naming the fix): the link is an exact https URL with **no port, wildcard or IP address** (the platforms fetch `https://<host>/.well-known/…` on the default port; a wildcard host cannot serve `webcredentials`), and **names a path** (the app claims one callback path, never its whole host); `apple_team_id`/`android_cert_fingerprints` need a link and a platform that has that side (`ios`/`react-native`, `android`/`react-native`).
 
 ## What forge renders
 
@@ -44,7 +44,7 @@ Two files, at the **host root**, per env:
 - AASA: `applinks` (a `details` entry per claimed **path**, listing the app ids that claim it: an app is never listed under another app's path) and `webcredentials` (what the auth-session callback and password AutoFill are checked against; both are declared so either reading of Apple's requirement holds), with `<apple_team_id>.<app_id>`.
 - assetlinks: `delegate_permission/common.handle_all_urls` for package `<app_id>` with every fingerprint of the **current env** (an env that lists no fingerprint renders only the AASA, one with no team only assetlinks).
 
-The bytes are sorted and de-duplicated, so a re-render is identical. They are facts about the binary, so they are **per env and never baked into the build**: a promoted site release stays byte-identical and each env serves its own fingerprints. They are attached at deploy to the static site that serves the host (`associated_site`, or the env's only site), and apps on one host share one AASA. Apps on **different hosts cannot share a site** (a site serves the same files on every host bound to it), and one host cannot be served by two sites: both are refused, naming the fix (give the other host its own site).
+The bytes are sorted and de-duplicated, so a re-render is identical. They are facts about the binary, so they are **per env and never baked into the build**: a promoted site release stays byte-identical and each env serves its own fingerprints. They are attached at deploy to the static site that serves the host (the explicit `associated_site` opt-in), and apps on one host share one AASA. Apps on **different hosts cannot share a site** (a site serves the same files on every host bound to it), and one host cannot be served by two sites: both are refused, naming the fix (give the other host its own site).
 
 ## Serving requirements, on every target
 

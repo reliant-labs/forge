@@ -17,8 +17,8 @@ func appLinkEntities(mut func(e *KCLEntities)) *KCLEntities {
 	e := &KCLEntities{
 		ClientApps: []ClientAppEntity{{
 			Name: "acme-mobile", Platform: "react-native", AppID: "com.acme.mobile", Frontend: "mobile",
-			UniversalLink: "https://links.acme.example/auth/handoff/callback",
-			AppleTeamID:   "23P64LQTZD", AndroidCertFingerprints: []string{"debug"},
+			UniversalLink: "https://links.acme.example/auth/handoff/callback", AssociatedSite: "web",
+			AppleTeamID: "23P64LQTZD", AndroidCertFingerprints: []string{"debug"},
 		}},
 		Frontends: []FrontendEntity{
 			{Name: "mobile", Type: "rn", Path: "frontends/mobile"},
@@ -83,8 +83,10 @@ func TestAttachAppLinkFiles_NoAssociationInputsChangesNothing(t *testing.T) {
 		"no link": func(e *KCLEntities) {
 			e.ClientApps = []ClientAppEntity{{Name: "m", Platform: "react-native", AppID: "com.acme.mobile"}}
 		},
-		"a link, no identities": func(e *KCLEntities) { e.ClientApps[0].AppleTeamID, e.ClientApps[0].AndroidCertFingerprints = "", nil },
-		"no apps":               func(e *KCLEntities) { e.ClientApps = nil },
+		"a link, no identities": func(e *KCLEntities) {
+			e.ClientApps[0].AppleTeamID, e.ClientApps[0].AndroidCertFingerprints, e.ClientApps[0].AssociatedSite = "", nil, ""
+		},
+		"no apps": func(e *KCLEntities) { e.ClientApps = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := appLinkEntities(mut)
@@ -111,10 +113,10 @@ func TestAttachAppLinkFiles_RefusesWhatItCannotBind(t *testing.T) {
 		}, "set universal_link"},
 		{"a link with a port", func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "https://links.acme.example:8443/cb" }, "has a port"},
 		{"a link on localhost", func(e *KCLEntities) { e.ClientApps[0].UniversalLink = "https://localhost/cb" }, "bare lowercase hostname"},
-		{"no static site", func(e *KCLEntities) { e.Frontends = e.Frontends[:1] }, "no static site in this env"},
-		{"two candidate sites", func(e *KCLEntities) {
-			e.Frontends = append(e.Frontends, FrontendEntity{Name: "docs", Type: "vite", Runtime: FrontendRuntime{Type: FrontendRuntimeBucket}})
-		}, "set associated_site"},
+		{"no declared site", func(e *KCLEntities) { e.Frontends = e.Frontends[:1] }, "is not a frontend of this env"},
+		{"no signing identities", func(e *KCLEntities) {
+			e.ClientApps[0].AppleTeamID, e.ClientApps[0].AndroidCertFingerprints = "", nil
+		}, "nothing binds the app"},
 		{"associated_site names the native app", func(e *KCLEntities) { e.ClientApps[0].AssociatedSite = "mobile" }, "is a native frontend"},
 		{"associated_site names nothing", func(e *KCLEntities) { e.ClientApps[0].AssociatedSite = "nope" }, "is not a frontend of this env"},
 		{"associated_site serves nothing", func(e *KCLEntities) {
@@ -134,13 +136,13 @@ func TestAttachAppLinkFiles_RefusesWhatItCannotBind(t *testing.T) {
 	}
 }
 
-// Signing identities were accepted on their own before universal links
-// existed, on any platform: they stay inactive until universal_link is set.
+// Signing identities remain accepted on any platform without managed
+// publication: associated_site, not universal_link, enables it.
 func TestAttachAppLinkFiles_SigningIdentitiesWithNoLinkAreInactive(t *testing.T) {
 	e := appLinkEntities(func(e *KCLEntities) {
 		linked := e.ClientApps[0]
 		legacy := linked
-		legacy.Name, legacy.UniversalLink, legacy.Frontend = "legacy", "", ""
+		legacy.Name, legacy.UniversalLink, legacy.Frontend, legacy.AssociatedSite = "legacy", "", "", ""
 		e.ClientApps = append(e.ClientApps, legacy)
 	})
 	if err := checkAppLinks("dev", e); err != nil {
@@ -221,7 +223,7 @@ func TestAttachAppLinkFiles_HostsAndSites(t *testing.T) {
 	second := func(host, path string) ClientAppEntity {
 		return ClientAppEntity{
 			Name: "other", Platform: "react-native", AppID: "com.acme.other", Frontend: "mobile",
-			UniversalLink: "https://" + host + path, AppleTeamID: "23P64LQTZD", AndroidCertFingerprints: []string{appLinkTestFP},
+			UniversalLink: "https://" + host + path, AssociatedSite: "web", AppleTeamID: "23P64LQTZD", AndroidCertFingerprints: []string{appLinkTestFP},
 		}
 	}
 	t.Run("same host, one site, each app under its own path", func(t *testing.T) {
@@ -294,6 +296,59 @@ func TestAttachAppLinkFiles_HostsAndSites(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+}
+
+func TestAttachAppLinkFiles_LegacyLinkedDeclarationsAreInactive(t *testing.T) {
+	for name, legacy := range map[string]ClientAppEntity{
+		"android with Apple metadata": {Platform: "android", AppleTeamID: "23P64LQTZD"},
+		"ios with Android metadata":   {Platform: "ios", AndroidCertFingerprints: []string{"debug"}},
+		"port with signing metadata":  {Platform: "react-native", UniversalLink: "https://legacy.example:8443/cb", AppleTeamID: "23P64LQTZD", AndroidCertFingerprints: []string{"debug"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			legacy.Name, legacy.AppID = "legacy", "com.acme.legacy"
+			if legacy.UniversalLink == "" {
+				legacy.UniversalLink = "https://legacy.example/cb"
+			}
+			for _, withSite := range []bool{false, true} {
+				e := &KCLEntities{ClientApps: []ClientAppEntity{legacy}}
+				if withSite {
+					e.Frontends = []FrontendEntity{{Name: "unmanaged", Type: "vite", WellKnown: map[string]string{"existing": "untouched"}}}
+				}
+				before := e.Frontends
+				if err := checkAppLinks("dev", e); err != nil {
+					t.Fatal(err)
+				}
+				src := appLinkSourceFor("dev", e)
+				src.DebugPrint = func(string) (string, error) { t.Fatal("legacy app read a keystore"); return "", nil }
+				if err := attachAppLinkFiles(context.Background(), src); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(e.Frontends, before) || (withSite && e.Frontends[0].WellKnown["existing"] != "untouched") {
+					t.Fatalf("legacy app changed frontends: %v", e.Frontends)
+				}
+			}
+			// A legacy debug fingerprint without a frontend must also be skipped
+			// when an opted-in app makes checkAppLinks perform validation.
+			e := appLinkEntities(func(e *KCLEntities) {
+				e.ClientApps[0].AndroidCertFingerprints = []string{appLinkTestFP}
+				e.ClientApps = append(e.ClientApps, legacy)
+			})
+			if err := checkAppLinks("dev", e); err != nil {
+				t.Fatal(err)
+			}
+			src := appLinkSourceFor("dev", e)
+			src.DebugPrint = func(string) (string, error) { t.Fatal("legacy app read a keystore"); return "", nil }
+			if err := attachAppLinkFiles(context.Background(), src); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.Frontends[1].WellKnown; len(got) != 2 || strings.Contains(got["apple-app-site-association"]+got["assetlinks.json"], legacy.AppID) {
+				t.Fatalf("legacy app affected managed files: %v", got)
+			}
+			if e.ClientApps[1].UniversalLink != legacy.UniversalLink || !reflect.DeepEqual(e.ClientApps[1], legacy) {
+				t.Fatal("legacy declaration changed")
+			}
+		})
+	}
 }
 
 // checkAppLinks runs at every render: it must refuse what needs no keystore,

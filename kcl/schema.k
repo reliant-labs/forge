@@ -10846,11 +10846,11 @@ schema ClientApp:
     #     (<frontend>/android/app/debug.keystore, read when the files are
     #     rendered), a SHA-256 fingerprint is a literal (release: the Play App
     #     Signing key, not the upload key). `app_id` is the bundle identifier
-    #     AND the package: one id per app. Without `universal_link` both are
-    #     accepted and do nothing.
-    #   * `associated_site` — the static-site Frontend that serves those two
-    #     files at the root of the link's host. Unset: the env's only static
-    #     site.
+    #     AND the package: one id per app. Without `associated_site` both are
+    #     accepted without enabling managed association publication.
+    #   * `associated_site` — explicitly enables forge-managed publication of
+    #     those files on the named static-site Frontend at the link's host.
+    #     Unset: association files remain yours to serve.
     sign_in: bool = False
     redirect_path: str = ""
     universal_link: str = ""
@@ -10882,11 +10882,11 @@ schema ClientApp:
             "ClientApp '${name}': associated_site '${associated_site}' must name a Frontend (lowercase letters, digits, '_', '.' and '-')"
         not associated_site or universal_link, \
             "ClientApp '${name}': associated_site serves the association files of the app's universal_link, so set universal_link (an exact https URL such as https://links.example.com/auth/handoff/callback)"
-        not universal_link or not (apple_team_id or android_cert_fingerprints) or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
+        not associated_site or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
             "ClientApp '${name}': universal_link '${universal_link}' cannot be bound to an app: an association file is fetched from the host's default https port, so it must be a bare lowercase hostname (no port, wildcard or IP address) and name the callback path the app claims, e.g. https://links.example.com/auth/handoff/callback"
-        not universal_link or not apple_team_id or platform in ["ios", "react-native"], \
+        not associated_site or not apple_team_id or platform in ["ios", "react-native"], \
             "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
-        not universal_link or not android_cert_fingerprints or platform in ["android", "react-native"], \
+        not associated_site or not android_cert_fingerprints or platform in ["android", "react-native"], \
             "ClientApp '${name}': android_cert_fingerprints name Android signing certificates, but platform is '${platform}'"
 
 schema Observability:

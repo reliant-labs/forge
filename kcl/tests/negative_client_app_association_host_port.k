@@ -10,5 +10,5 @@ import forge
 output = forge.render(forge.Bundle {
     project = "demo"
     env = "prod"
-    client_apps = [forge.ClientApp {name = "corewake", platform = "react-native", app_id = "com.corewake.app", universal_link = "https://links.corewake.dev:8443/auth/handoff/callback", apple_team_id = "23P64LQTZD"}]
+    client_apps = [forge.ClientApp {name = "corewake", platform = "react-native", app_id = "com.corewake.app", universal_link = "https://links.corewake.dev:8443/auth/handoff/callback", apple_team_id = "23P64LQTZD", associated_site = "web"}]
 })

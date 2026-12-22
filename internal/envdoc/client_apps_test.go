@@ -88,7 +88,7 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 		}
 	})
 	// Signing identities were accepted on their own before association files
-	// existed: they stay accepted, and do nothing until universal_link is set.
+	// existed: they stay accepted without opting into managed publication.
 	t.Run("signing identities with no link", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDoc(t, dir, "prod.yaml", noObservability+"client_apps:\n  - {name: mobile, platform: android, app_id: com.example.app, \n"+
@@ -97,6 +97,20 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 			t.Fatalf("client_apps = %v", got)
 		}
 	})
+	for name, fields := range map[string]string{
+		"legacy android with Apple metadata": "platform: android, apple_team_id: ABCDE12345, universal_link: 'https://links.example.com/cb'",
+		"legacy ios with Android metadata":   "platform: ios, android_cert_fingerprints: [debug], universal_link: 'https://links.example.com/cb'",
+		"legacy port with signing metadata":  "platform: react-native, apple_team_id: ABCDE12345, android_cert_fingerprints: [debug], universal_link: 'https://links.example.com:8443/cb'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDoc(t, dir, "prod.yaml", noObservability+"client_apps: [{name: mobile, app_id: com.example.app, "+fields+"}]\n")
+			got := loadOutput(t, dir, "prod")["client_apps"].([]any)[0].(map[string]any)
+			if got["universal_link"] == "" || (got["apple_team_id"] == nil && got["android_cert_fingerprints"] == nil) {
+				t.Fatalf("legacy metadata lost: %v", got)
+			}
+		})
+	}
 	valid := "{name: mobile, platform: react-native, app_id: com.example.app}"
 	signing := "{name: mobile, platform: react-native, sign_in: true, app_id: com.example.app}"
 	for name, declaration := range map[string]string{

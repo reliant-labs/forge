@@ -170,7 +170,7 @@ to its low-water mark. There are two lines:
   It prints `DISK PRESSURE (hard line)` and records
   `pressure: true, hard_pressure: true`. Until 2026-12-22 it passed the lease,
   and builds it caught failed with `could not import … no such file or
-  directory` or `could not load export data`.
+directory` or `could not load export data`.
 
 A cache under its low-water mark is never trimmed for pressure: something else
 is filling the disk.

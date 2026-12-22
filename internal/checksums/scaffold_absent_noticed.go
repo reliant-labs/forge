@@ -145,15 +145,14 @@ func readAbsentNoticed(abs string) (absent []string, ok bool) {
 }
 
 // writeAbsentNoticed records absent as the set this checkout was told
-// about. An empty set removes the file instead, so a project that never
-// deleted a scaffold never gets one: with no file the next run seeds, and a
-// seed of an empty absent set is empty. Best-effort: a baseline that cannot
-// be written costs one repeated notice, never the run.
+// about. Persist even an empty set: removing it would let a later deletion
+// seed from HEAD or legacy marks again, forgetting an observed restoration.
+// Best-effort: a baseline that cannot be written costs one repeated notice,
+// never the run.
 func writeAbsentNoticed(abs string, absent []string) {
 	full := filepath.Join(abs, filepath.FromSlash(AbsentNoticedFile))
-	if len(absent) == 0 {
-		_ = os.Remove(full)
-		return
+	if absent == nil {
+		absent = []string{}
 	}
 	data, err := json.MarshalIndent(absentNoticed{Absent: absent}, "", "  ")
 	if err != nil {

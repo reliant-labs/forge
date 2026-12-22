@@ -275,3 +275,37 @@ func TestAdminServeBindingOfTheFixture(t *testing.T) {
 		t.Errorf("DArg from a directory below the project = %q, want %q", got, adminserve.BindingDArg(b))
 	}
 }
+
+// A project that composes its servers by hand has no //forge:root and so no
+// generated catalog: it declares its processes in forge.processes.yaml, and
+// the join — render and shape alike — reads them as it reads roots. Here the
+// `admin-api` process serves OrderService, so the admin-api workload, not
+// api (`server`, a process the declaration does not list), gets the port
+// and records the action.
+func TestAdminActionsFromDeclaredProcesses(t *testing.T) {
+	adminAPI := `fw.Workload {name = "admin-api", image = "ghcr.io/acme/acme", build = _build, args = ["admin-api"], ports = [fw.Port {name = "http", port = 8090}], runtime = _on}`
+	dir := adminFixtureProject(t, []adminaction.Action{fixtureAdminAction(refundOrder, "Refund order", "support")}, "",
+		strings.Join([]string{apiWorkload, adminAPI}, "\n        "))
+	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(servicecatalog.GeneratedPath))); err != nil {
+		t.Fatal(err)
+	}
+	declared := filepath.Join(dir, filepath.FromSlash(adminserve.DeclaredPath))
+	if err := os.MkdirAll(filepath.Dir(declared), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(declared, []byte("processes:\n  - command: [admin-api]\n    services: [acme.orders.v1.OrderService]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e, got, err := renderAdminProject(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"admin-api": true, "api": false} {
+		if hasAdminPort(e, name) != want {
+			t.Errorf("workload %s has the admin port: %v, want %v", name, !want, want)
+		}
+	}
+	if a, ok := got.Action(refundOrder); !ok || a.Workload != "admin-api" {
+		t.Errorf("refund = %+v, want it served by admin-api", a)
+	}
+}

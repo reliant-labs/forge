@@ -217,6 +217,63 @@ func TestAbsentScaffoldsIfChanged_LegacyMarkKeptAndSeeds(t *testing.T) {
 	}
 }
 
+// A restoration must replace a settled deletion with an explicit empty
+// baseline, not return the checkout to its uninitialized (seedable) state.
+func TestAbsentScaffoldsIfChanged_SettledDeletionRestoredThenDeleted(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		name := "committed deletion"
+		if legacy {
+			name = "legacy mark outside git"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := absentChangeProject(t, []string{"gone.go"}, []string{"gone.go"})
+			t.Cleanup(ResetScaffoldLedgerCache)
+			if legacy {
+				prev := gitCommittedPaths
+				t.Cleanup(func() { gitCommittedPaths = prev })
+				gitCommittedPaths = func(string, []string) (map[string]bool, error) { return nil, os.ErrNotExist }
+				writeT(t, root, ScaffoldEntryPath("gone.go"), "{\"absent_reported\":true}\n")
+				ResetScaffoldLedgerCache()
+				if err := os.Remove(filepath.Join(root, "gone.go")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := exec.LookPath("git"); err != nil {
+					t.Skip("git not installed")
+				}
+				gitT(t, root, "init", "-q")
+				gitT(t, root, "add", "-A")
+				gitT(t, root, "commit", "-q", "-m", "birth")
+				gitT(t, root, "rm", "-q", "gone.go")
+				gitT(t, root, "commit", "-q", "-m", "drop scaffold")
+			}
+			if got := AbsentScaffoldsIfChanged(root); got != nil {
+				t.Fatalf("settled deletion must seed silently: %v", got)
+			}
+			writeT(t, root, "gone.go", "restored\n")
+			if got := AbsentScaffoldsIfChanged(root); got == nil || len(got) != 0 {
+				t.Fatalf("restoration must report an empty set: %#v", got)
+			}
+			ResetScaffoldLedgerCache()
+			if baseline, ok := readAbsentNoticed(root); !ok || len(baseline) != 0 {
+				t.Fatalf("restoration must persist an empty baseline: %v, ok=%v", baseline, ok)
+			}
+			if got := AbsentScaffoldsIfChanged(root); got != nil {
+				t.Fatalf("unchanged restoration must be silent: %v", got)
+			}
+			if err := os.Remove(filepath.Join(root, "gone.go")); err != nil {
+				t.Fatal(err)
+			}
+			if got := AbsentScaffoldsIfChanged(root); len(got) != 1 || got[0] != "gone.go" {
+				t.Fatalf("re-deletion must report once: %v", got)
+			}
+			if got := AbsentScaffoldsIfChanged(root); got != nil {
+				t.Fatalf("unchanged re-deletion must be silent: %v", got)
+			}
+		})
+	}
+}
+
 // gitT runs git in dir with an identity, failing the test on error.
 func gitT(t *testing.T, dir string, args ...string) {
 	t.Helper()

@@ -98,7 +98,10 @@ project that declares no action.
 (one file per proto service) and its processes to
 `gen/forge_service_catalog.json`: each `//forge:root` process, by the command
 path that runs it (`server`, `server api`), with the services its route sets
-serve. An action is served by the env's workloads that are forge-built
+serve. A project that composes its servers by hand (no `//forge:root`, so no
+catalog) declares its processes and their services in `forge.processes.yaml`
+instead (`forge skill load api-admin`, "Which process serves an action"); when
+both exist the roots win. An action is served by the env's workloads that are forge-built
 `service`s on `forge.OnCluster` or `forge.OnHosted`, run the module's binary
 (the workload's `command`, else its `forge.GoBuild` `cmd`, is the binary
 `forge.yaml` names) and run a process serving the action's service (the

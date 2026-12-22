@@ -1,0 +1,36 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/18a9bdf8de37-177907/lanes/forge-gate.uNbz2v/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold TestRunAddFrontend_PublicMobileProviderSuite/auth_none (unit-1.json)
+=== RUN   TestRunAddFrontend_PublicMobileProviderSuite/auth_none
+   - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+Adding mobile frontend 'mobile' (dev port allocated at launch)...
+
+🔧 Running generation pipeline...
+
+✅ Frontend 'mobile' added successfully!
+
+🌐 'mobile' is a PUBLIC frontend (--auth-mode none): this project's dev environment declares no
+   identity provider, so no sign-in gate was scaffolded — every page renders for every visitor.
+   The API's own auth is unchanged. To gate it later: `forge skill load auth/frontend`.
+    frontend_public_test.go:238: pnpm [install --ignore-scripts]: exec: "pnpm": executable file not found in $PATH
+--- FAIL: TestRunAddFrontend_PublicMobileProviderSuite/auth_none (0.80s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold TestRunAddFrontend_PublicMobileProviderSuite/app_without_sign_in (unit-1.json)
+=== RUN   TestRunAddFrontend_PublicMobileProviderSuite/app_without_sign_in
+   - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+Adding mobile frontend 'mobile' (dev port allocated at launch)...
+
+🔧 Running generation pipeline...
+
+✅ Frontend 'mobile' added successfully!
+
+🌐 'mobile' is a PUBLIC frontend (--auth-mode none): this project's dev environment declares no
+   identity provider, so no sign-in gate was scaffolded — every page renders for every visitor.
+   The API's own auth is unchanged. To gate it later: `forge skill load auth/frontend`.
+    frontend_public_test.go:238: pnpm [install --ignore-scripts]: exec: "pnpm": executable file not found in $PATH
+--- FAIL: TestRunAddFrontend_PublicMobileProviderSuite/app_without_sign_in (1.04s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold TestRunAddFrontend_PublicMobileProviderSuite (unit-1.json)
+=== RUN   TestRunAddFrontend_PublicMobileProviderSuite
+--- FAIL: TestRunAddFrontend_PublicMobileProviderSuite (1.84s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold (unit-1.json)
+FAIL
+coverage: 85.2% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli/scaffold	103.231s

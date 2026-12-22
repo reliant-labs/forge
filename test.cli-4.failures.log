@@ -1,0 +1,11 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/18a9bdf8de37-177907/lanes/forge-gate.uNbz2v/cli-4.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestGenerate_ChangeCountIncludesTheScaffoldLedger (cli-4.json)
+=== RUN   TestGenerate_ChangeCountIncludesTheScaffoldLedger
+    generate_change_count_test.go:76: precondition: the run must rewrite /tmp/TestGenerate_ChangeCountIncludesTheScaffoldLedger3961408542/001/.forge/scaffolded/internal/gone.go.json:
+        {}
+--- FAIL: TestGenerate_ChangeCountIncludesTheScaffoldLedger (0.09s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-4.json)
+FAIL
+coverage: 58.4% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-3903169789
+FAIL	github.com/reliant-labs/forge/internal/cli	937.152s

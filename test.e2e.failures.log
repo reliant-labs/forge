@@ -1,0 +1,90 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/18a9bdf8de37-177907/lanes/forge-gate.uNbz2v/e2e.log
+=== FAIL go TestE2EDebugEnvUpAttachAndStart (e2e.log)
+--- FAIL: TestE2EDebugEnvUpAttachAndStart (67.78s)
+    debug_e2e_test.go:145: forge [env up dev --background --no-seed --target api]: exit status 1
+        [up] env=dev
+        [up] session recording: unavailable without an enabled local collector; capture is off
+        
+        [up] shared infra for --target api:
+        [up]   starting: postgres (host process)
+        [up]   not starting: clickstack, otel-profiles, alertmanager (optional, and no target selects or requires it; add --target <name> to include one)
+        [up]   effect: local telemetry (clickstack, HyperDX) is off for this run
+        [build]   Host (skip docker):        api
+        
+        [up] build phase
+        
+        [up] infra phase (concurrent with build)
+        [build] Building project: dbgdemo
+        [build]   Output:   bin
+        [build]   Target:   all
+        [build]   Docker:   true
+        [build]   Env:      dev
+        [build]   Tag:      latest (env "dev" image_tag (deploy ref))
+        [build]   Host (skip docker):        api
+        [build]   pgo:      none for cmd/dbgdemo (forge pgo pull writes one)
+        
+        [build]   Memory:   memory limit 125.7GiB (system); parallel build
+        [build] dbgdemo: go build ./cmd/dbgdemo -> bin/dbgdemo
+          postgres: postgres serving on :5433 (host process, data .forge/hostinfra/postgres)
+        [build] metrics schema: bin/observability/metrics-schema.json
+        
+        --------------------------------------------------
+        [build] Summary (7.571s)
+        --------------------------------------------------
+          OK   dbgdemo              service  (7.521s)
+        [render] wrote nothing: 200 path(s) unchanged across the render
+        [bundle] Note: deploy/observability/dashboards/dbgdemo-overview.json is a HyperDX dashboard: it stays in the local stack and is not shipped to the console
+        [bundle] Note: the service catalog was not uploaded: this control plane does not accept it yet, so the RPC explorer will lack env dev's declared routes. The deploy is unaffected.
+        [bundle] env dev: sha256:28b4d02336ca (2 object(s)), locally, recorded
+        [bundle]   oci-layout:/tmp/forge-test-ledger-3205633025/dbgdemo/oci@sha256:28b4d02336caef1a78dcced3dc22b3406049ded1e1d46266600f36f6428d486d
+        
+        [build] All 1 builds succeeded.
+        [build] Binaries available in bin/
+        [up] job migrate: running to completion (gates: every workload in this environment)
+        no migrations embedded — nothing to apply (write one with `forge db migration new <name>`)
+        [up] job migrate: completed in 3.966s
+        [up] host api: air ignores benchmarks/, tools/ (no package ./cmd/dbgdemo imports; a [build] include_dir in its air config chooses the watch set instead)
+        [up] api: detached (pid=2568547, log=/tmp/TestE2EDebugEnvUpAttachAndStart195084093/001/dbgdemo/.forge/logs/dev/api.log)
+        
+        [up] timings — failed in 30.2s (record: .forge/logs/dev/up-timings.jsonl)
+          render            @   0.1s      2.1s
+          secrets           @   3.0s      0.0s
+          preflight         @   3.0s      0.3s
+            go-mod-tidy     @   3.0s      0.2s
+            air             @   3.3s      0.0s
+            host-runners    @   3.3s      0.0s
+          build             @   3.3s     17.7s
+            generate        @   3.3s      0.0s
+            render          @   3.3s      1.8s
+            go              @   5.1s      7.5s
+              dbgdemo       @   5.1s      7.5s
+            metrics-schema  @  12.7s      0.0s
+            record          @  12.7s      8.2s
+              static-sites  @  12.7s      0.0s
+              bundle        @  12.7s      8.2s
+          infra             @   3.3s      5.1s
+          replace-stack     @  20.9s      0.1s
+          host              @  21.0s      8.9s
+            database        @  21.0s      1.2s
+            identity        @  22.3s      0.0s
+            jobs            @  22.3s      5.2s
+            launch          @  27.5s      2.5s
+          readiness         @  30.0s      0.2s  failed
+            api             @  30.0s      0.2s  failed
+        Error: [up] host service(s) not ready (env=dev):
+               api            :8085  held by another process — not the child this run started (stale/foreign holder)
+                                log: .forge/logs/dev/api.log
+                                holder: pid 2563771  /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker2165446634/002/mobileonly/tmp/mobileonly server
+             inspect the log under .forge/logs/dev/ (lsof -i :<port> for the holder),
+             stop what this run started with: forge env down dev
+        RESULT: failed stage=readiness env=dev reason="[up] host service(s) not ready (env=dev): api :8085 held by another process — not the child this run started (stale/foreign holder)" next: fix the error above, then forge env up dev
+=== FAIL go TestE2EFixtureCorpusFrontendBasePath (e2e.log)
+--- FAIL: TestE2EFixtureCorpusFrontendBasePath (72.23s)
+    fixture_corpus_e2e_test.go:730: second `forge generate` is not idempotent — 1 file(s) changed:
+          frontends/console/public/config.js
+        
+        --- frontends/console/public/config.js (run1 → run2) ---
+        - // forge:hash=464d4037e682122a18ceaab993d7067ae56ef4a24b3e0c5c64c8f98a3ec2d8eb
+        -   "API_URL": "http://localhost:8086",
+        + // forge:hash=f54f65543255ed3e178c61d28e265bac69ed4014382c08fe120595e521c644a4
+        +   "API_URL": "http://localhost:8085",

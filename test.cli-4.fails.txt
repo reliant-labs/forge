@@ -1,0 +1,2 @@
+--- FAIL: TestGenerate_ChangeCountIncludesTheScaffoldLedger
+FAIL github.com/reliant-labs/forge/internal/cli

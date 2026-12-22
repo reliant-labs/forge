@@ -1,0 +1,4 @@
+--- FAIL: TestRunAddFrontend_PublicMobileProviderSuite/auth_none
+--- FAIL: TestRunAddFrontend_PublicMobileProviderSuite/app_without_sign_in
+--- FAIL: TestRunAddFrontend_PublicMobileProviderSuite
+FAIL github.com/reliant-labs/forge/internal/cli/scaffold

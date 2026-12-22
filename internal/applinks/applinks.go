@@ -11,6 +11,8 @@
 //
 // Both files must be served at the host root over https with a valid
 // certificate, as `Content-Type: application/json`, and with NO redirect.
+//
+//forge:exclude-contract: pure renderers over a data vocabulary (App's methods are value accessors); the one external call is injected as a CommandRunner func
 package applinks
 
 import (

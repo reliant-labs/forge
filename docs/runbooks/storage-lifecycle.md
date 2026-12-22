@@ -243,7 +243,9 @@ room. The Reliant daemon's disk guard runs it this way. It prunes each builder
 toward half of `build_cache_gib` (halved in bytes, so a 1 GiB budget targets 512 MiB),
 with a 10-minute floor (or `build_cache_unused` if shorter), even when
 `build_cache_floor` is `off` in the policy or environment. BuildKit still protects
-records in use by active builds. Every other layer is unchanged.
+records in use by active builds. Cache mounts (`RUN --mount=type=cache`, the compiler and
+module caches image builds share) are left out of that prune, and kept beside the target,
+while they hold at most 40 GB together. Every other layer is unchanged.
 
 To opt out, set `"build_cache_floor": "off"` in the policy, or
 `FORGE_STORAGE_BUILD_CACHE_FLOOR=off` for one run. Outside pressure mode, that

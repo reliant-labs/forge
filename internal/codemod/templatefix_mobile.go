@@ -59,14 +59,14 @@ func init() {
 		name:       "native-public-auth-gate",
 		version:    "v1.50.0",
 		short:      "Review a native sign-in gate when the app is public",
-		long:       "Older native scaffolds gated public apps too. If the project chose --auth-mode none or the ClientApp omits sign_in, remove the gate and use the public no-op auth context. Owned files are never overwritten; follow forge skill load migrations/v1.49.0/native-sign-in (Checks).",
+		long:       "Older native scaffolds gated public apps too. If the project chose --auth-mode none or the ClientApp omits sign_in, remove the gate and use the public no-op auth context. Owned files are never overwritten; follow forge skill load migrations/v1.50.0/native-sign-in (Checks).",
 		candidates: frontendFileCandidates([]string{"react-native"}, "app/_layout.tsx"),
 		ready:      templateContains(templates.FrontendTemplates(), "react-native/app/_layout.tsx.tmpl", ".Public"),
 		rewrite: func(_ string, src []byte) ([]byte, string, string) {
 			if !bytes.Contains(src, []byte("<AuthGate")) {
 				return nil, "", ""
 			}
-			return nil, "", "If this app is public (--auth-mode none or ClientApp without sign_in), remove AuthGate and the sign-in route and adopt the no-op auth context; forge skill load migrations/v1.49.0/native-sign-in (Checks). Keep the gate for apps that sign in."
+			return nil, "", "If this app is public (--auth-mode none or ClientApp without sign_in), remove AuthGate and the sign-in route and adopt the no-op auth context; forge skill load migrations/v1.50.0/native-sign-in (Checks). Keep the gate for apps that sign in."
 		},
 	})
 	registerTemplateFix(templateFix{

@@ -52,13 +52,14 @@ lines and fails the Checks job (`CONTRIBUTING.md`).
 ## New lint rules warn before they gate
 
 A new rule or lane, or a severity raised to error, gets a row in `internal/cli/lint/lint_rollout_table.go`
-(`IntroducedIn` = next release, `GatesFrom` = the one after; tightening moves its ID from `shippedRules` to
-`newRules`). A rule that must gate on arrival is the owner's call: ask first. Detail: `docs/working-on-forge.md`.
+(`IntroducedIn: nextRelease` plus a `Grace` reason, never a version: the release that ships it fills that in;
+tightening moves its ID from `shippedRules` to `newRules`). A rule that must gate on arrival is the owner's call: ask first. Detail:
+`docs/working-on-forge.md`.
 
 ## A fix to a template a project owns ships a codemod
 
 Changing a scaffold-once file's or an edited Tier-2 starter's template reaches only new projects, so it ships a
-template-fix codemod (`registerTemplateFix` in `internal/codemod/templatefix.go`, keyed to `NEXT_VERSION`) in the
+template-fix codemod (`registerTemplateFix` in `internal/codemod/templatefix.go`, version `releasekey.Next`) in the
 same PR or right after; a cosmetic change needs none. Detail: `docs/working-on-forge.md`.
 
 ## Testing tiers

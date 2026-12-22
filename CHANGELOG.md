@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.50.0] - 2026-12-22
+
+### Added
+
+- **serverkit:** run the admin listener from a hand-composed serverkit.Run root via Server.AdminListener ([#3878](https://github.com/reliant-labs/forge/pull/3878))
+- **admin:** declare which process serves admin actions in a project with no //forge:root ([#3874](https://github.com/reliant-labs/forge/pull/3874))
+- **uptime:** one alert per backend when its route checks fail together ([#3875](https://github.com/reliant-labs/forge/pull/3875))
+- **mobile:** native sign-in through the login broker's PKCE handoff ([#3676](https://github.com/reliant-labs/forge/pull/3676))
+- **admin:** offer an admin action's response lists as rows of a subject with (forge.v1.admin_field).row_subject ([#3876](https://github.com/reliant-labs/forge/pull/3876))
+- **mobile:** hosted environments accept declared native client apps ([#3687](https://github.com/reliant-labs/forge/pull/3687))
+- **mobile:** universal-link sign-in callbacks with per-env association files ([#3691](https://github.com/reliant-labs/forge/pull/3691))
+
+### Changed
+
+- **cli:** fix the ledger change-count, pnpm-less provider suite and e2e api port tests ([#3883](https://github.com/reliant-labs/forge/pull/3883))
+- the CI-script, gate-log, smoke and protofmt tests pass on macOS ([#3887](https://github.com/reliant-labs/forge/pull/3887))
+
+### Fixed
+
+- **cli:** the pinned-forge hand-off notice prints once per pin and forge, not on every worktree's first run each day ([#3880](https://github.com/reliant-labs/forge/pull/3880))
+- **generate:** name the written handler behind a hooks-file rewrite, and stop listing gitignored files as changes ([#3879](https://github.com/reliant-labs/forge/pull/3879))
+- **generate:** noticing a deleted scaffold no longer rewrites its committed ledger entry ([#3881](https://github.com/reliant-labs/forge/pull/3881))
+- **skills:** the native sign-in upgrade guide is keyed to v1.50.0, the release that ships it ([#3884](https://github.com/reliant-labs/forge/pull/3884))
+- **install:** a download curl wrongly reports as a success no longer stops forge.sh and install.sh ([#3885](https://github.com/reliant-labs/forge/pull/3885))
+- **applinks:** opt the pure-renderer package out of requirecontract ([#3886](https://github.com/reliant-labs/forge/pull/3886))
+- **lint:** forgeconv-admin-processes is keyed to v1.50.0, the release that ships it ([#3888](https://github.com/reliant-labs/forge/pull/3888))
+- **lint:** forgeconv-admin-processes warns in v1.50.0, the release that first carries it, and gates from v1.51.0 ([#3889](https://github.com/reliant-labs/forge/pull/3889))
+
 ## [v1.49.0] - 2026-12-22
 
 ### Added
@@ -10975,7 +11003,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.49.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.50.0...HEAD
+[v1.50.0]: https://github.com/reliant-labs/forge/compare/v1.49.0...v1.50.0
 [v1.49.0]: https://github.com/reliant-labs/forge/compare/v1.48.0...v1.49.0
 [v1.48.0]: https://github.com/reliant-labs/forge/compare/v1.47.1...v1.48.0
 [v1.47.1]: https://github.com/reliant-labs/forge/compare/v1.47.0...v1.47.1

@@ -3,6 +3,7 @@ package serverkit_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -227,6 +228,35 @@ func TestListener_DrainEndsOnlyItsOwnStreams(t *testing.T) {
 	if r := a.Streams().Report(); r.Ended != 1 {
 		t.Fatalf("listener a report = %+v, want one stream ended", r)
 	}
+}
+
+// Draining before Run starts leaves http.Server unaware of the bound socket.
+// Close must still release it, even though Run has marked the listener serving.
+func TestListener_CloseAfterDrainBeforeRunReleasesAddress(t *testing.T) {
+	ctx := context.Background()
+	l, err := serverkit.NewListener(serverkit.ListenerDeps{Config: loopback(), Chain: chainFor(t, serverkit.AudienceUser, "t"), Routes: pingRoutes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close(ctx) })
+	if err := l.Listen(ctx); err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	addr := l.Addr().String()
+	if err := l.Drain(ctx); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	if err := l.Run(ctx); err != nil {
+		t.Fatalf("Run after Drain: %v", err)
+	}
+	if err := l.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		t.Fatalf("rebind after Close: %v", err)
+	}
+	_ = ln.Close()
 }
 
 // Cancelling Run's context without a Drain stops the listener hard: Run

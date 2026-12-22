@@ -319,7 +319,7 @@ func adminActionWorkload(d AdminActionDecl, disabled bool) (string, error) {
 		return "", nil
 	case len(d.Workloads) == 0:
 		return "", fmt.Errorf("%w: admin action %s is served by no workload of this env: no forge-built service on a cluster or hosted runtime runs a process serving %s "+
-			"(gen/forge_service_catalog.json lists which processes serve it). Run that process in a workload here, "+
+			"(gen/forge_service_catalog.json, or forge.processes.yaml in a project with no //forge:root, lists which processes serve it). Run that process in a workload here, "+
 			"or disable the action in this env: admin_actions.actions = {%q = forge.AdminActionPolicy {enabled = False}}",
 			ErrInvalid, d.Procedure, d.Service, strings.TrimPrefix(d.Procedure, "/"))
 	}

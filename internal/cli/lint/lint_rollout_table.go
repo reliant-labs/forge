@@ -306,6 +306,15 @@ var newRules = []rolloutGroup{
 		Grace:        &rolloutGrace{Until: "v1.41.0", Reason: "Admin action declarations are new; a project that declares actions needs a release to write help text, name roles and fix subjects before the admin rules gate"},
 		Rules:        []string{"forgeconv-admin-described", "forgeconv-admin-roles", "forgeconv-admin-shape", "forgeconv-admin-subject"},
 	},
+	// Which process serves each admin action in a project that composes its
+	// servers by hand and declares them in forge.processes.yaml (forge skill
+	// load api-admin): a declaration that does not decode, is ignored beside
+	// //forge:roots, names an unknown service, or leaves an action unserved.
+	{
+		IntroducedIn: "v1.49.0",
+		Grace:        &rolloutGrace{Until: "v1.50.0", Reason: "Declared processes are new; a hand-composed project that declares admin actions needs a release to write forge.processes.yaml before the rule gates"},
+		Rules:        []string{"forgeconv-admin-processes"},
+	},
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project
 	// opts in to serving as MCP tools, judged for description, the
 	// mutating acknowledgement and shape. Tool count stays a warning. The

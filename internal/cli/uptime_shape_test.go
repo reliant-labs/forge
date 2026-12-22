@@ -180,3 +180,21 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 		t.Error("a check with default_alerts = False left the shape")
 	}
 }
+
+// Only armed checks that record a backend feed the uptime grouping, with the
+// host their URL names.
+func TestUptimeCheckBackends(t *testing.T) {
+	e := &KCLEntities{UptimeChecks: []release.ShapeUptimeCheck{
+		{Name: "route-a", URL: "https://api.example.com/v1", Backend: "app/api:8080"},
+		{Name: "route-quiet", URL: "https://api.example.com/q", Backend: "app/api:8080", DefaultAlerts: new(bool)},
+		{Name: "status", URL: "https://api.example.com/health"},
+		{Name: "site", Target: "site"},
+	}}
+	got := uptimeCheckBackends(e)
+	if len(got) != 1 || got["route-a"].Backend != "app/api:8080" || got["route-a"].Host != "api.example.com" {
+		t.Errorf("uptimeCheckBackends = %+v, want only route-a with its backend and host", got)
+	}
+	if uptimeCheckBackends(&KCLEntities{}) != nil {
+		t.Error("an env with no route check has backends")
+	}
+}

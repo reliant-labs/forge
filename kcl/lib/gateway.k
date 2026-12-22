@@ -584,6 +584,19 @@ _backend_ref = lambda route: any, gw: any, bundle: any -> any {
     _service_ref if not _wl_name else _workload_ref
 }
 
+# The backend a route sends to, as "<service>:<port>": the Service it names,
+# or the workload it targets (its Service on a cluster, its process on the
+# host), at the port _backend_ref resolves. Routes to one backend share it,
+# which is what the uptime alert defaults group a backend's checks by.
+route_backend = lambda route: any, bundle: any -> str {
+    _gw = _lookup_gateway(bundle.gateways, route.gateway)
+    _ref = _backend_ref(route, _gw, bundle)
+    _w = _lookup_workload(bundle, route.workload) if route.workload else None
+    _listen = _host_listen_ports(_w.runtime) if _w and _w.runtime and _w.runtime.type == "host" else []
+    _port = _ref.port if "port" in _ref else (route.port if route.port != Undefined else (_listen[0] if _listen else 0))
+    (route.workload if route.workload else route.service) + ":" + str(_port)
+}
+
 # True when this route's backend is the host process — the case that needs
 # a Backend object rendered beside the route.
 _needs_host_backend = lambda route: any, gw: any, bundle: any -> bool {

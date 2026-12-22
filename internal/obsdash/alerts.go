@@ -64,6 +64,14 @@ type AlertInput struct {
 	// checks, and read only those checks' series, so a check an env opts out
 	// of, or keeps out of its alerts, cannot alert.
 	UptimeChecks []string `json:"-"`
+	// UptimeBackends are the armed checks of UptimeChecks that route to a
+	// backend (release.ShapeUptimeCheck.Backend), by check name: route
+	// checks, derived or declared. The uptime defaults raise one alert for
+	// the checks of one backend that fail together (and the certificate
+	// defaults one per host), so one outage is one alert. A check absent
+	// here (a url or target check) alerts on its own. An env's fact like
+	// UptimeChecks: the resolver sets it.
+	UptimeBackends map[string]AlertUptimeBackend `json:"-"`
 	// TelemetryTargets are the declared telemetry systems (forge.Telemetry)
 	// that arm the default alerts. Like UptimeChecks they are an env's: the
 	// resolver sets them from the env's render (AlertTelemetryTargetsOf), and
@@ -86,6 +94,14 @@ type AlertInput struct {
 	// an env's fact like UptimeChecks, set by the resolver and never recorded
 	// in the generated file. They arm the heartbeat default.
 	Heartbeats []AlertHeartbeat `json:"-"`
+}
+
+// AlertUptimeBackend is where a route check sends: its HTTPRoute's backend
+// ("<namespace>/<service>:<port>") and the hostname of its URL, which names
+// the certificate it is served.
+type AlertUptimeBackend struct {
+	Backend string
+	Host    string
 }
 
 // AlertHeartbeat is one forge.Heartbeat: a job that must check in with an
@@ -246,6 +262,11 @@ const (
 	pCriticalFailures = "critical_failures"
 	pWarnDays         = "warn_days"
 	pCriticalDays     = "critical_days"
+	// PMinGroupedChecks is the uptime defaults' grouping threshold: when at
+	// least this many checks of one backend (UptimeCheckFailing) or one
+	// host (CertificateExpiring) are failing, they raise one alert, not one
+	// each. Zero (the default) disables grouping, preserving check matchers.
+	PMinGroupedChecks = "min_grouped_checks"
 )
 
 // Platform default ids: alerts the control plane raises from events it owns (a
@@ -587,9 +608,10 @@ var alertDefs = []alertDef{
 				{pFailures, 3, "consecutive failed probes that raise UptimeCheckFailing (warning)"},
 				{pCriticalFailures, 10, "consecutive failed probes that raise UptimeCheckDown (critical) instead"},
 				{pWindow, 30, "minutes of probes considered; keep it above failures times the check's interval"},
+				{PMinGroupedChecks, 0, "opt-in grouping: 0 keeps one alert per check; a positive whole number groups this many failing route checks of one backend (labels backend and grouped_by=backend); grouped check labels name only the representative, so update check-based routes and silences before enabling"},
 			},
 		},
-		annotations: map[string]string{"summary": "{{ $labels.check }} has failed {{ $value }} probes in a row"},
+		annotations: map[string]string{"summary": "{{ if $labels.grouped_by }}The route checks of {{ $labels.backend }} are failing, the longest for {{ $value }} probes in a row; the alert's findings name each failing check{{ else }}{{ $labels.check }} has failed {{ $value }} probes in a row{{ end }}"},
 		applies:     func(AlertInput) bool { return true },
 		needs:       hasUptimeChecks,
 		levels:      []alertLevel{{"UptimeCheckFailing", SeverityWarning, false}, {"UptimeCheckDown", SeverityCritical, true}},
@@ -605,9 +627,10 @@ var alertDefs = []alertDef{
 				{pWarnDays, 14, "days to expiry at or below which CertificateExpiring (warning) fires"},
 				{pCriticalDays, 3, "days to expiry at or below which CertificateExpiringSoon (critical) fires instead, an expired certificate included"},
 				{pWindow, 30, "minutes of probes considered"},
+				{PMinGroupedChecks, 0, "opt-in grouping: 0 keeps one alert per check; a positive whole number groups this many route checks on one certificate host (labels host and grouped_by=host); grouped check labels name only the representative, so update check-based routes and silences before enabling"},
 			},
 		},
-		annotations: map[string]string{"summary": "The certificate {{ $labels.check }} serves expires in {{ $value }} days"},
+		annotations: map[string]string{"summary": "{{ if $labels.grouped_by }}The certificate {{ $labels.host }} serves expires in {{ $value }} days{{ else }}The certificate {{ $labels.check }} serves expires in {{ $value }} days{{ end }}"},
 		applies:     func(AlertInput) bool { return true },
 		needs:       hasUptimeChecks,
 		levels:      []alertLevel{{"CertificateExpiring", SeverityWarning, false}, {"CertificateExpiringSoon", SeverityCritical, true}},
@@ -820,8 +843,11 @@ func ValidateAlertTuning(tuning map[string]AlertTuning) error {
 				return fmt.Errorf("alerts.defaults[%q].params has %q, which %s does not take (params: %s)", id, name, d.ID, strings.Join(names, ", "))
 			}
 			v := tuning[id].Params[name]
-			if v <= 0 {
+			if v <= 0 && !(name == PMinGroupedChecks && v == 0) {
 				return fmt.Errorf("alerts.defaults[%q].params[%q] = %v: a threshold or window must be positive", id, name, v)
+			}
+			if name == PMinGroupedChecks && v != math.Trunc(v) {
+				return fmt.Errorf("alerts.defaults[%q].params[%q] = %v: a number of checks must be a whole number", id, name, v)
 			}
 			if name == PClientTimeoutMinSessions && v != math.Trunc(v) {
 				return fmt.Errorf("alerts.defaults[%q].params[%q] = %v: a number of sessions must be a whole number", id, name, v)

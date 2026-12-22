@@ -61,6 +61,37 @@ In the handler, `middleware.GetOperator(ctx)` names the operator,
 scaffolded before `GetOperator` existed gets it from `forge fix
 middleware-get-operator` (`forge project upgrade` runs it).
 
+### A hand-composed root (`serverkit.Run`)
+
+A project whose `serve.go` composes a `serverkit.Server` itself gets no
+scaffolded `admin_listener.go`: build the listener with
+`serverkit.NewAdminListener` over the same mount as the API listener and hand
+it to `Server.AdminListener`. A nil result (no `FORGE_ADMIN_ADDR`, the kill
+switch, or no mounted admin action) is assigned as is and binds nothing.
+
+```go
+admin, err := serverkit.NewAdminListener(serverkit.AdminListenerDeps{
+    Config:   serverkit.AdminConfigFromEnv(),
+    Listener: skCfg.Listener(),
+    Routes:   routes, // the API listener's mount, as serverkit.Routes
+    Chain:    serverkit.ChainDeps{Logger: logger, ReadMaxBytes: skCfg.ReadMaxBytes, SendMaxBytes: skCfg.SendMaxBytes},
+    Logger:   logger,
+})
+if err != nil {
+    return err
+}
+srv.AdminListener = admin
+```
+
+`serverkit.Run` binds it with the API listener (a bind failure fails boot)
+and, on shutdown, drains both together inside `SHUTDOWN_TIMEOUT`: the admin
+address stops accepting, in-flight admin calls finish, and only then do
+workers stop and `OnShutdown` close the DB. Never run it as a
+`serverkit.Worker` — a worker's context ends after the API drain, with no
+shutdown budget, while every other worker stops. A root on
+`lifecyclekit.Supervise` passes a non-nil one as `lifecyclekit.Component("admin", admin)`:
+the same `Run`/`Drain`/`Close` either way (`services/shutdown`).
+
 ## Which process serves an action
 
 An env's release records, for each action, the one workload that serves it,

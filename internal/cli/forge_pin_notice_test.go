@@ -128,7 +128,7 @@ func TestHandOffNotice_PrintsOncePerPinAndForge(t *testing.T) {
 func TestHandOffNotice_PrintsWhenThePinIsFetched(t *testing.T) {
 	skewedProject(t)
 	t.Setenv(forgedelegate.MarkerEnv, "")
-	h, _ := armPin(t, pinCached)
+	armPin(t, pinCached)
 	noticeStore(t)
 	if _, out, _ := handOffForTest(t, "skill", "load", "forge"); !strings.Contains(out, handOffNoticeLead) {
 		t.Fatalf("first hand-off printed no notice: %q", out)

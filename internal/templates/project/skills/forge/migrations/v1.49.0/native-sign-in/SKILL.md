@@ -58,11 +58,8 @@ had (telemetry only, unless the app sets `sign_in = True`); move it to `Bundle.c
 which does not depend on telemetry being on. Moving an app between the two lists never
 changes whether it signs in.
 Optional fields: `redirect_path` (default `/auth/handoff/callback`), `universal_link` (an
-exact https URL the app claims; independent of `sign_in`: with it the app is a deep-link target and
-forge renders its association files, and with `sign_in = True` sign-in returns through it),
-`apple_team_id`, `android_cert_fingerprints`, `associated_site` (an app that opts into https
-sign-in: `forge skill load deploy/managed-identity/mobile/app-links`, which also covers adding
-`./plugins/with-forge-links` to an existing app's `app.json` plugins).
+exact https URL the app claims; independent of `sign_in`), `apple_team_id`,
+`android_cert_fingerprints`.
 
 For an app with `sign_in = True`, `forge env up` then derives, for the identity's broker workload, `HANDOFF_REDIRECTS`
 (`<app_id lower-cased, '_' as '-'>:<redirect_path>`), `HANDOFF_NATIVE_REDIRECTS` (the
@@ -126,22 +123,6 @@ request". In the app's task the redirect clears the tab (`MainActivity` is `sing
 and each sign-in gets a fresh one. Trade-off: reopening the app from its launcher icon
 mid-sign-in closes the tab and the sign-in reports cancelled; the recents screen keeps it
 open. An existing app passes `{ createTask: false }` where it calls `openAuthSessionAsync`.
-
-### Opt in to https universal links
-
-An existing app opts in per app, and nothing changes until it does:
-
-1. Declare `universal_link`, `apple_team_id` and the env's `android_cert_fingerprints` on its
-   `ClientApp` (`deploy/managed-identity/mobile/app-links` names each and the debug and
-   release keys).
-2. Copy `plugins/with-forge-links.js` and `tests/with-forge-links.test.js` from a freshly
-   scaffolded Expo frontend, and add `"./plugins/with-forge-links"` to `plugins` in `app.json`.
-3. `redirect.ts` takes the link (`EXPO_PUBLIC_FORGE_UNIVERSAL_LINK`, injected by
-   `forge env up`) and picks it on Android and iOS 17.4+; `browser.ts` passes
-   `preferUniversalLinks: true` for an https redirect beside `createTask: false`:
-   `openAuthSessionAsync(url, redirect, { createTask: false, preferUniversalLinks: redirect.startsWith("https://") })`.
-4. Serve the association files on the link's host, per env (`forge env deploy`), then rebuild
-   the dev client: the entitlement and intent filter are native config.
 
 ### Android: cleartext is Debug-only
 

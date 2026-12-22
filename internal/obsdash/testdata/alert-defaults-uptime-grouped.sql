@@ -36,6 +36,7 @@ WITH probes AS (
 )
 SELECT alone AS check,
        subject AS host,
+       if(host = '', '', 'host') AS grouped_by,
        min(days) AS value,
        toJSONString(CAST(tuple(
            'certificate_expiring', 'tls_expiry', concat('certificate_expiring/', if(host = '', check, concat('host:', host)), '/-'),
@@ -89,6 +90,7 @@ WITH probes AS (
 )
 SELECT alone AS check,
        subject AS host,
+       if(host = '', '', 'host') AS grouped_by,
        min(days) AS value,
        toJSONString(CAST(tuple(
            'certificate_expiring', 'tls_expiry', concat('certificate_expiring/', if(host = '', check, concat('host:', host)), '/-'),
@@ -153,6 +155,7 @@ WITH probes AS (
 )
 SELECT alone AS check,
        subject AS backend,
+       if(backend = '', '', 'backend') AS grouped_by,
        multiIf(backend = '', '', countIf(fresh AND NOT (passed_since > failed_since AND failed_since < 3)) * 2 > countIf(fresh), 'backend', 'route') AS scope,
        maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
@@ -230,6 +233,7 @@ WITH probes AS (
 )
 SELECT alone AS check,
        subject AS backend,
+       if(backend = '', '', 'backend') AS grouped_by,
        maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
            'uptime_check', 'consecutive_failures',

@@ -177,6 +177,18 @@ func replayUptime(t *testing.T, run func(string) string, by map[string]AlertRule
 		a, tick := row["replay_alert"].(string), int(row["replay_minute"].(float64))
 		delete(row, "replay_alert")
 		delete(row, "replay_minute")
+		// grouped_by is a constant of the subject, so it is checked here and
+		// left out of the identities the cases compare.
+		want := ""
+		if row["backend"] != nil && row["backend"] != "" {
+			want = "backend"
+		} else if row["host"] != nil && row["host"] != "" {
+			want = "host"
+		}
+		if row["grouped_by"] != want {
+			t.Errorf("minute %d: %s labels %v grouped_by=%v, want %q", tick, a, row, row["grouped_by"], want)
+		}
+		delete(row, "grouped_by")
 		id := labelIdentity(row)
 		key := a + " " + id
 		if last, seen := out.until[key]; !seen {

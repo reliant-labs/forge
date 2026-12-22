@@ -72,6 +72,10 @@ import (
 //
 // CertificateExpiring/Soon follow the same rule with the host of a route
 // check's URL for the backend: one host serves one certificate (label `host`).
+//
+// `grouped_by` ("backend", "host") is DEPRECATED (removal: v2): v1.50.0 set it on
+// the alerts it grouped. It says nothing `backend` and `host` do not, and is
+// still written so that a route or silence matching it keeps matching.
 
 // uptimeStaleMinutes is how old the newest probe may be before UptimeCheckFailing
 // stops judging: a prober that died is the heartbeat's alert, not every check's.
@@ -203,7 +207,8 @@ func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
     FROM counted
 )
 SELECT alone AS check,
-       subject AS backend,%[4]s
+       subject AS backend,
+       if(backend = '', '', 'backend') AS grouped_by,%[4]s
        maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
            '%[5]s', 'consecutive_failures',
@@ -267,6 +272,7 @@ func certificateExpiringSQL(env string, in AlertInput, p map[string]float64) str
 )
 SELECT alone AS check,
        subject AS host,
+       if(host = '', '', 'host') AS grouped_by,
        min(days) AS value,
        toJSONString(CAST(tuple(
            '%[3]s', 'tls_expiry', concat('%[3]s/', if(host = '', check, concat('host:', host)), '/-'),

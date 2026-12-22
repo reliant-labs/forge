@@ -195,7 +195,9 @@ alert:
   route has recovered, whichever recovers first.
 - `min_grouped_checks`, the v1.50.0 opt-in to grouping, is deprecated and does
   nothing. No value gives one alert per check: 0 no longer does, nor does a
-  large number. An env that sets it still renders, with a warning.
+  large number. An env that sets it still renders, with a warning. Its label
+  `grouped_by` (`backend` or `host`) is deprecated too: match `backend` or
+  `host` themselves.
 
 ### A check that never alerts
 

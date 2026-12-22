@@ -138,7 +138,7 @@ defaults = {
 }
 ```
 
-`params` per default: `uptime-check-failing` `failures`, `critical_failures`, `window_minutes`, `min_grouped_checks`; `certificate-expiring` `warn_days`, `critical_days`, `window_minutes`, `min_grouped_checks`; `error-rate` `threshold`, `window_minutes`, `min_requests`; `p95-latency` `threshold_seconds`, `window_minutes`, `min_requests`; `service-silent` `silent_minutes`, `min_active_hours`, `max_prior_silences`; `frontend-js-errors` `spike_factor`, `window_minutes`, `baseline_minutes`, `min_errors`; `crash-loop` `min_restarts`, `window_minutes`; `oom-killed` `window_minutes`; `memory-near-limit` `threshold`, `window_minutes`; `image-pull-failed` and `evicted` `min_events`, `window_minutes`; the cron ids `window_minutes`; `new-issue` `client_timeout_min_sessions` (a whole number; 1 pages a client-side timeout on first sight like any other issue). The other platform ids take `enabled`, `labels` and `for` and no params. A tuned platform param travels after the rule's marker as `/* reliant:params name=value */`; an untuned one is not recorded, and the control plane applies the same default. To write a variant, copy a default's SQL from `forge env shape <env> --json` into your own rule (under another name).
+`params` per default: `uptime-check-failing` `failures`, `critical_failures`, `window_minutes`; `certificate-expiring` `warn_days`, `critical_days`, `window_minutes`; `error-rate` `threshold`, `window_minutes`, `min_requests`; `p95-latency` `threshold_seconds`, `window_minutes`, `min_requests`; `service-silent` `silent_minutes`, `min_active_hours`, `max_prior_silences`; `frontend-js-errors` `spike_factor`, `window_minutes`, `baseline_minutes`, `min_errors`; `crash-loop` `min_restarts`, `window_minutes`; `oom-killed` `window_minutes`; `memory-near-limit` `threshold`, `window_minutes`; `image-pull-failed` and `evicted` `min_events`, `window_minutes`; the cron ids `window_minutes`; `new-issue` `client_timeout_min_sessions` (a whole number; 1 pages a client-side timeout on first sight like any other issue). The other platform ids take `enabled`, `labels` and `for` and no params. A tuned platform param travels after the rule's marker as `/* reliant:params name=value */`; an untuned one is not recorded, and the control plane applies the same default. To write a variant, copy a default's SQL from `forge env shape <env> --json` into your own rule (under another name).
 
 ### Static sites: the uptime defaults
 
@@ -158,11 +158,10 @@ Quota and deploy alerts go through the same routes, receivers, silences and aler
 
 The hosted gateway tail-samples traces: **every error trace is kept, healthy traces are sampled**, and it writes no sample-rate attribute. So a count of non-error spans reports a fraction of the traffic, and an errors-over-spans ratio over-states the error rate. The defaults therefore read the **rpc server metrics** (`rpc.server.*`, not sampled) for rate, errors and latency. The one span-based default counts only error spans and compares them with themselves, so sampling cancels. In your own rules, count metrics, or error spans; do not divide by a count of healthy spans.
 
-Uptime and certificate alerts remain per check by default. To opt in to backend
-or host grouping, set `min_grouped_checks = 2` on `uptime-check-failing` or
-`certificate-expiring`, respectively (`0` disables grouping). Before enabling,
-update check-based receiver routes and silences: a group's `check` label names
-only its representative, not every member. See `observability/uptime`.
+Uptime alerts are one per backend, not one per route check (label `backend`;
+certificates one per `host`), and name the failing routes in their summary. A
+url or target check keeps its own alert, labelled `check`:
+`observability/uptime`, "One outage, one alert".
 
 Counters are cumulative, so a rule that sums `Value` over a window is wrong; difference per series (grouped by `ResourceAttributes, Attributes`), treating a drop as a restart. `error-rate`'s SQL is the worked example.
 

@@ -9143,7 +9143,7 @@ schema UptimeCheck:
         shown on a status page, and never alerts. For a canary or a
         third-party dependency watched but not owned. To alert at another
         severity or reach another receiver instead, route on the alerts'
-        `check` label (AlertRoute), or `backend` for a route check, or tune
+        label (AlertRoute): `check`, or `backend` for a route check, or tune
         the default (AlertDefault).
 
     Regions are not declared: v1 probes from the platform's own cluster.
@@ -9206,9 +9206,9 @@ schema Uptime:
         uptime = forge.Uptime {checks = [forge.UptimeCheck {...}]}     # derived + yours
 
     A route check (derived, or declared with `route`) records the backend
-    its HTTPRoute sends to, and the uptime alerts raise one alert for a
-    backend's route checks that fail together instead of one each (one
-    outage, one alert; skill observability/uptime).
+    its HTTPRoute sends to, and the uptime alerts raise one alert per
+    backend, naming its failing routes, instead of one per route check
+    (skill observability/uptime).
 
     `checks` are yours; one named like a derived check replaces it. `skip`
     names derived checks to leave out; a name that matches none is refused.

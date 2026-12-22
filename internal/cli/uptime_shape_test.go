@@ -135,7 +135,7 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 			t.Errorf("%s missing for an env with checks", name)
 			continue
 		}
-		if a.Source != release.AlertSourceDefault || !strings.Contains(a.Expr, "IN ('api', 'site')") {
+		if a.Source != release.AlertSourceDefault || !strings.Contains(a.Expr, "['api', 'site']") {
 			t.Errorf("%s = source %q, expr scoped wrong:\n%s", name, a.Source, a.Expr)
 		}
 	}
@@ -143,7 +143,7 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	if by := rules(renderUptime(t, "forge.Uptime {defaults = False}")); by["UptimeCheckFailing"].Alert != "" || by["CertificateExpiring"].Alert != "" {
 		t.Error("an env with no uptime checks still carries uptime alerts")
 	}
-	if by := rules(renderUptime(t, `forge.Uptime {skip = ["site"]}`)); !strings.Contains(by["UptimeCheckFailing"].Expr, "IN ('api')") || strings.Contains(by["UptimeCheckFailing"].Expr, "'site'") {
+	if by := rules(renderUptime(t, `forge.Uptime {skip = ["site"]}`)); !strings.Contains(by["UptimeCheckFailing"].Expr, "['api']") || strings.Contains(by["UptimeCheckFailing"].Expr, "'site'") {
 		t.Errorf("a skipped check is still read by the alert:\n%s", by["UptimeCheckFailing"].Expr)
 	}
 
@@ -168,7 +168,7 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	}
 	by = rules(e)
 	for _, name := range []string{"UptimeCheckFailing", "UptimeCheckDown", "CertificateExpiring", "CertificateExpiringSoon"} {
-		if expr := by[name].Expr; !strings.Contains(expr, "IN ('api')") || strings.Contains(expr, "'site'") || strings.Contains(expr, "'canary'") {
+		if expr := by[name].Expr; !strings.Contains(expr, "['api']") || strings.Contains(expr, "'site'") || strings.Contains(expr, "'canary'") {
 			t.Errorf("%s reads a check declared with default_alerts = False:\n%s", name, expr)
 		}
 	}

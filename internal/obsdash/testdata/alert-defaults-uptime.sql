@@ -1,168 +1,253 @@
 -- CertificateExpiring (certificate-expiring) severity=warning for=10m interval=5m
-WITH series AS (
-    SELECT Attributes['check'] AS check,
-           arraySort(x -> x.2, groupArray((MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type']))) AS pts
+WITH probes AS (
+    SELECT Attributes['check'] AS name,
+           indexOf(['checkout', 'web'], name) AS k,
+           (MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type'], Attributes['uptime.maintenance']) AS sample
     FROM otel_metrics_gauge
     WHERE MetricName IN ('uptime.check.up', 'uptime.check.duration', 'tls.cert.expiry_seconds')
       AND TimeUnix >= now() - INTERVAL 30 MINUTE
       AND ResourceAttributes['deployment.environment.name'] = 'prod'
-      AND Attributes['check'] IN ('checkout', 'web')
-    GROUP BY check
+      AND k > 0
+), series AS (
+    SELECT name,
+           any([''][[1, 1][k]]) AS subject,
+           arraySort(x -> x.2, groupArray(sample)) AS pts
+    FROM probes
+    GROUP BY name
 ), judged AS (
-    SELECT check,
-           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS ups,
+    SELECT name, subject,
+           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS probed,
+           arraySlice(probed, arrayLastIndex(p -> p.6 = 'true', probed) + 1) AS ups,
            arrayFilter(p -> p.1 = 'uptime.check.duration', pts) AS durs,
-           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs
+           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs,
+           length(ups) AS n
     FROM series
 ), expiring AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
-           round(certs[length(certs)].3 / 86400, 1) AS days
+    SELECT *,
+           if(subject = '', name, '') AS alone,
+           round(certs[length(certs)].3 / 86400, 1) AS days,
+           arrayConcat(
+                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
+                   if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
+                   if(length(certs) > 0, [tuple('tls_expiry_days', name, round(certs[length(certs)].3 / 86400, 1), toFloat64(14), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], [])) AS findings
     FROM judged
     WHERE length(certs) > 0
 )
-SELECT check,
-       days AS value,
+SELECT alone AS check,
+       subject AS host,
+       min(days) AS value,
        toJSONString(CAST(tuple(
-           'certificate_expiring', 'tls_expiry', concat('certificate_expiring/', check, '/-'),
-           days, 'days',
+           'certificate_expiring', 'tls_expiry', concat('certificate_expiring/', if(host = '', check, concat('host:', host)), '/-'),
+           value, 'days',
            'days until the certificate the last probe saw expires',
            tuple(toFloat64(14), toFloat64(3)),
            '30m',
-           tuple(arrayConcat(
-                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', check, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
-                   if(length(durs) > 0, [tuple('latency_seconds', check, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
-                   if(length(certs) > 0, [tuple('tls_expiry_days', check, round(certs[length(certs)].3 / 86400, 1), toFloat64(14), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], []))),
+           tuple(argMin(findings, (days, name))),
            ['forge obs metrics query prod uptime.check.up --group-by check --since 3h', 'forge obs metrics query prod uptime.check.duration --group-by check --since 3h']
        ), 'Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(warn_days Float64, critical_days Float64), window String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
 FROM expiring
-WHERE days <= 14 AND days > 3
-ORDER BY check
+GROUP BY subject, alone
+HAVING value <= 14 AND value > 3
+ORDER BY host, check
 
 -- CertificateExpiringSoon (certificate-expiring) severity=critical for=10m interval=5m
-WITH series AS (
-    SELECT Attributes['check'] AS check,
-           arraySort(x -> x.2, groupArray((MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type']))) AS pts
+WITH probes AS (
+    SELECT Attributes['check'] AS name,
+           indexOf(['checkout', 'web'], name) AS k,
+           (MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type'], Attributes['uptime.maintenance']) AS sample
     FROM otel_metrics_gauge
     WHERE MetricName IN ('uptime.check.up', 'uptime.check.duration', 'tls.cert.expiry_seconds')
       AND TimeUnix >= now() - INTERVAL 30 MINUTE
       AND ResourceAttributes['deployment.environment.name'] = 'prod'
-      AND Attributes['check'] IN ('checkout', 'web')
-    GROUP BY check
+      AND k > 0
+), series AS (
+    SELECT name,
+           any([''][[1, 1][k]]) AS subject,
+           arraySort(x -> x.2, groupArray(sample)) AS pts
+    FROM probes
+    GROUP BY name
 ), judged AS (
-    SELECT check,
-           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS ups,
+    SELECT name, subject,
+           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS probed,
+           arraySlice(probed, arrayLastIndex(p -> p.6 = 'true', probed) + 1) AS ups,
            arrayFilter(p -> p.1 = 'uptime.check.duration', pts) AS durs,
-           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs
+           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs,
+           length(ups) AS n
     FROM series
 ), expiring AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
-           round(certs[length(certs)].3 / 86400, 1) AS days
+    SELECT *,
+           if(subject = '', name, '') AS alone,
+           round(certs[length(certs)].3 / 86400, 1) AS days,
+           arrayConcat(
+                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
+                   if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
+                   if(length(certs) > 0, [tuple('tls_expiry_days', name, round(certs[length(certs)].3 / 86400, 1), toFloat64(14), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], [])) AS findings
     FROM judged
     WHERE length(certs) > 0
 )
-SELECT check,
-       days AS value,
+SELECT alone AS check,
+       subject AS host,
+       min(days) AS value,
        toJSONString(CAST(tuple(
-           'certificate_expiring', 'tls_expiry', concat('certificate_expiring/', check, '/-'),
-           days, 'days',
+           'certificate_expiring', 'tls_expiry', concat('certificate_expiring/', if(host = '', check, concat('host:', host)), '/-'),
+           value, 'days',
            'days until the certificate the last probe saw expires',
            tuple(toFloat64(14), toFloat64(3)),
            '30m',
-           tuple(arrayConcat(
-                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', check, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
-                   if(length(durs) > 0, [tuple('latency_seconds', check, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
-                   if(length(certs) > 0, [tuple('tls_expiry_days', check, round(certs[length(certs)].3 / 86400, 1), toFloat64(14), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], []))),
+           tuple(argMin(findings, (days, name))),
            ['forge obs metrics query prod uptime.check.up --group-by check --since 3h', 'forge obs metrics query prod uptime.check.duration --group-by check --since 3h']
        ), 'Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(warn_days Float64, critical_days Float64), window String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
 FROM expiring
-WHERE days <= 3
-ORDER BY check
+GROUP BY subject, alone
+HAVING value <= 3
+ORDER BY host, check
 
 -- UptimeCheckDown (uptime-check-failing) severity=critical for=0s interval=1m
-WITH series AS (
-    SELECT Attributes['check'] AS check,
-           arraySort(x -> x.2, groupArray((MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type']))) AS pts
+WITH probes AS (
+    SELECT Attributes['check'] AS name,
+           indexOf(['checkout', 'web'], name) AS k,
+           (MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type'], Attributes['uptime.maintenance']) AS sample
     FROM otel_metrics_gauge
     WHERE MetricName IN ('uptime.check.up', 'uptime.check.duration', 'tls.cert.expiry_seconds')
       AND TimeUnix >= now() - INTERVAL 30 MINUTE
       AND ResourceAttributes['deployment.environment.name'] = 'prod'
-      AND Attributes['check'] IN ('checkout', 'web')
-    GROUP BY check
+      AND k > 0
+), series AS (
+    SELECT name,
+           any([''][[1, 1][k]]) AS subject,
+           arraySort(x -> x.2, groupArray(sample)) AS pts
+    FROM probes
+    GROUP BY name
 ), judged AS (
-    SELECT check,
-           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS ups,
+    SELECT name, subject,
+           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS probed,
+           arraySlice(probed, arrayLastIndex(p -> p.6 = 'true', probed) + 1) AS ups,
            arrayFilter(p -> p.1 = 'uptime.check.duration', pts) AS durs,
-           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs
+           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs,
+           length(ups) AS n
     FROM series
 ), counted AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
+    SELECT *,
+           if(subject = '', name, '') AS alone,
            arrayLastIndex(p -> p.3 > 0, ups) AS last_up,
-           n - last_up AS failures
+           n - last_up AS failures,
+           n > 0 AND ups[n].2 >= now() - INTERVAL 15 MINUTE AS fresh,
+           fresh AND failures > 0 AS failing,
+           minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone) AS began
     FROM judged
+), found AS (
+    SELECT *,
+           arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
+           arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
+           if(subject = '', arrayConcat(
+                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
+                   if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
+                   if(length(certs) > 0, [tuple('tls_expiry_days', name, round(certs[length(certs)].3 / 86400, 1), toFloat64(0), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], [])), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0),
+                   concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
+                          ', ', toString(failures), ' failed probes in a row'))]) AS findings
+    FROM counted
 )
-SELECT check,
-       failures AS value,
+SELECT alone AS check,
+       subject AS backend,
+       multiIf(backend = '', '', countIf(fresh AND passed_since > 0 AND failed_since < 3) = 0, 'backend', 'route') AS scope,
+       maxIf(failures, failing) AS value,
        toJSONString(CAST(tuple(
-           'uptime_check', 'consecutive_failures', concat('uptime_check/', check, '/-'),
-           toFloat64(failures), 'probes',
-           'probes since the last passing one, read from the up gauge',
+           'uptime_check', 'consecutive_failures',
+           if(backend = '', '', concat(
+               if(length(worst) = 1,
+                  concat(worst[1].2, ' has failed ', toString(value), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
+                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(value), ' probes in a row: ',
+                         arrayStringConcat(arrayMap(w -> w.2, arraySlice(worst, 1, 3)), ', '),
+                         if(length(worst) > 3, concat(' and ', toString(length(worst) - 3), ' more'), ''))))),
+           concat('uptime_check/', if(backend = '', check, concat('backend:', backend)), '/-'),
+           toFloat64(value), 'probes',
+           'the longest run of probes since the last passing one, read from the up gauge',
            tuple(toFloat64(3), toFloat64(10)),
            '30m',
-           formatDateTime(ups[last_up + 1].2, '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
-           tuple(arrayConcat(
-                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', check, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
-                   if(length(durs) > 0, [tuple('latency_seconds', check, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
-                   if(length(certs) > 0, [tuple('tls_expiry_days', check, round(certs[length(certs)].3 / 86400, 1), toFloat64(0), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], []))),
+           formatDateTime(min(began), '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
+           tuple(arrayFlatten(arrayMap(w -> w.3, arraySlice(worst, 1, 25)))),
            ['forge obs metrics query prod uptime.check.up --group-by check --since 3h', 'forge obs metrics query prod uptime.check.duration --group-by check --since 3h']
-       ), 'Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(failures Float64, critical_failures Float64), window String, since String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
-FROM counted
-WHERE n > 0 AND failures >= 10
-  AND ups[n].2 >= now() - INTERVAL 15 MINUTE
-ORDER BY check
+       ), 'Tuple(detector String, signal String, summary String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(failures Float64, critical_failures Float64), window String, since String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
+FROM (
+    SELECT *,
+           arraySort(w -> (-w.1, w.2), groupArrayIf((failures, name, findings), failing) OVER (PARTITION BY subject, alone)) AS worst
+    FROM found
+)
+GROUP BY subject, alone, worst
+HAVING countIf(failing) > 0 AND value >= 10
+ORDER BY backend, check
 
 -- UptimeCheckFailing (uptime-check-failing) severity=warning for=0s interval=1m
-WITH series AS (
-    SELECT Attributes['check'] AS check,
-           arraySort(x -> x.2, groupArray((MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type']))) AS pts
+WITH probes AS (
+    SELECT Attributes['check'] AS name,
+           indexOf(['checkout', 'web'], name) AS k,
+           (MetricName, TimeUnix, Value, Attributes['http.response.status_code'], Attributes['error.type'], Attributes['uptime.maintenance']) AS sample
     FROM otel_metrics_gauge
     WHERE MetricName IN ('uptime.check.up', 'uptime.check.duration', 'tls.cert.expiry_seconds')
       AND TimeUnix >= now() - INTERVAL 30 MINUTE
       AND ResourceAttributes['deployment.environment.name'] = 'prod'
-      AND Attributes['check'] IN ('checkout', 'web')
-    GROUP BY check
+      AND k > 0
+), series AS (
+    SELECT name,
+           any([''][[1, 1][k]]) AS subject,
+           arraySort(x -> x.2, groupArray(sample)) AS pts
+    FROM probes
+    GROUP BY name
 ), judged AS (
-    SELECT check,
-           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS ups,
+    SELECT name, subject,
+           arrayFilter(p -> p.1 = 'uptime.check.up', pts) AS probed,
+           arraySlice(probed, arrayLastIndex(p -> p.6 = 'true', probed) + 1) AS ups,
            arrayFilter(p -> p.1 = 'uptime.check.duration', pts) AS durs,
-           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs
+           arrayFilter(p -> p.1 = 'tls.cert.expiry_seconds', pts) AS certs,
+           length(ups) AS n
     FROM series
 ), counted AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
+    SELECT *,
+           if(subject = '', name, '') AS alone,
            arrayLastIndex(p -> p.3 > 0, ups) AS last_up,
-           n - last_up AS failures
+           n - last_up AS failures,
+           n > 0 AND ups[n].2 >= now() - INTERVAL 15 MINUTE AS fresh,
+           fresh AND failures > 0 AS failing,
+           minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone) AS began
     FROM judged
+), found AS (
+    SELECT *,
+           arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
+           arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
+           if(subject = '', arrayConcat(
+                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
+                   if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
+                   if(length(certs) > 0, [tuple('tls_expiry_days', name, round(certs[length(certs)].3 / 86400, 1), toFloat64(0), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], [])), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0),
+                   concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
+                          ', ', toString(failures), ' failed probes in a row'))]) AS findings
+    FROM counted
 )
-SELECT check,
-       failures AS value,
+SELECT alone AS check,
+       subject AS backend,
+       maxIf(failures, failing) AS value,
        toJSONString(CAST(tuple(
-           'uptime_check', 'consecutive_failures', concat('uptime_check/', check, '/-'),
-           toFloat64(failures), 'probes',
-           'probes since the last passing one, read from the up gauge',
+           'uptime_check', 'consecutive_failures',
+           if(backend = '', '', concat(
+               if(length(worst) = 1,
+                  concat(worst[1].2, ' has failed ', toString(value), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
+                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(value), ' probes in a row: ',
+                         arrayStringConcat(arrayMap(w -> w.2, arraySlice(worst, 1, 3)), ', '),
+                         if(length(worst) > 3, concat(' and ', toString(length(worst) - 3), ' more'), ''))))),
+           concat('uptime_check/', if(backend = '', check, concat('backend:', backend)), '/-'),
+           toFloat64(value), 'probes',
+           'the longest run of probes since the last passing one, read from the up gauge',
            tuple(toFloat64(3), toFloat64(10)),
            '30m',
-           formatDateTime(ups[last_up + 1].2, '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
-           tuple(arrayConcat(
-                   if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', check, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
-                   if(length(durs) > 0, [tuple('latency_seconds', check, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
-                   if(length(certs) > 0, [tuple('tls_expiry_days', check, round(certs[length(certs)].3 / 86400, 1), toFloat64(0), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], []))),
+           formatDateTime(min(began), '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
+           tuple(arrayFlatten(arrayMap(w -> w.3, arraySlice(worst, 1, 25)))),
            ['forge obs metrics query prod uptime.check.up --group-by check --since 3h', 'forge obs metrics query prod uptime.check.duration --group-by check --since 3h']
-       ), 'Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(failures Float64, critical_failures Float64), window String, since String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
-FROM counted
-WHERE n > 0 AND failures >= 3 AND failures < 10
-  AND ups[n].2 >= now() - INTERVAL 15 MINUTE
-ORDER BY check
+       ), 'Tuple(detector String, signal String, summary String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(failures Float64, critical_failures Float64), window String, since String, context Tuple(findings Array(Tuple(code String, ref String, value Float64, `limit` Float64, message String))), next Array(String))')) AS why
+FROM (
+    SELECT *,
+           arraySort(w -> (-w.1, w.2), groupArrayIf((failures, name, findings), failing) OVER (PARTITION BY subject, alone)) AS worst
+    FROM found
+)
+GROUP BY subject, alone, worst
+HAVING countIf(failing) > 0 AND value >= 3 AND value < 10
+ORDER BY backend, check
 

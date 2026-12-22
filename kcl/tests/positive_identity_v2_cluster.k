@@ -18,7 +18,7 @@ output = forge.render(forge.Bundle {
     cluster_target = _prod
     identity = forge.ManagedIdentity {
         methods = []
-        social = [forge.IdentityGitHub {client_id = "Iv1.abc", client_secret = forge.ManagedSecret {name = "GITHUB_CLIENT_SECRET"}, scopes = ["user:email"]}]
+        social = [forge.IdentityGitHub {client_id = "Iv1.abc", client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET"}, scopes = ["user:email"]}]
     }
     workloads = [
         fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _prod}}

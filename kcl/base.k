@@ -210,9 +210,16 @@ ADMIN_DIR: str = "/var/run/secrets/forge/admin"
 # `forge-identity-<name>` (+ `-jwks` for the signing-key snapshot); a HOSTED
 # consumer reads managed secrets named `RELIANT_IDENTITY_<NAME>_<KEY>`. Both
 # prefixes are reserved: only the control plane writes them, so forge never
-# asks a person to set one.
+# asks a person to set one (IDENTITY_INPUT_PREFIX below aside).
 IDENTITY_SECRET_PREFIX: str = "forge-identity-"
 IDENTITY_MANAGED_PREFIX: str = "RELIANT_IDENTITY_"
+# The one part of RELIANT_IDENTITY_* a person sets: a HOSTED identity's
+# INPUTS (a social provider's client secret and secret client id, the smtp
+# password). The control plane's identity reconciler reads them, and it may
+# read only names under IDENTITY_MANAGED_PREFIX, so an input named anything
+# else is refused at render (_idn_input_errors). A host-run identity reads the
+# env's own store and takes any name. pkg/release.IdentityInputSecretPrefix.
+IDENTITY_INPUT_PREFIX: str = "RELIANT_IDENTITY_INPUT_"
 IDENTITY_DOMAIN: str = "reliantidentity.com"
 
 # Where a cluster consumer finds the files it re-reads (the broker token and the

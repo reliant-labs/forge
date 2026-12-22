@@ -1813,6 +1813,54 @@ _idn_social_secret_readers = lambda workloads: [any], id: any -> [str] {
     [w.name for w in workloads if _names and w.env and any _, v in w.env { (typeof(v) == "ManagedSecret" and v.name in _names) or (typeof(v) == "SecretRef" and v.store_key and v.store_key in _names) }]
 }
 
+# --- a hosted identity's inputs ---------------------------------------------
+#
+# The managed secrets a HOSTED identity READS (each social provider's client
+# secret, and its client id when that is a secret; the smtp password, its own
+# or an email.sender's on forge.EmailOnSMTP) are read by the control plane's
+# identity reconciler, which may read only names under
+# IDENTITY_MANAGED_PREFIX: any other name is a denied read, and the whole
+# identity fails to converge. They belong under IDENTITY_INPUT_PREFIX, the
+# part of RELIANT_IDENTITY_* no well-named identity writes its outputs to. A
+# name elsewhere under RELIANT_IDENTITY_ is read today and still accepted,
+# with a warning (pkg/release.IdentityInputWarnings). A host-run identity
+# reads the env's own store, so it takes any name.
+
+# [[field, name]] of every managed secret id reads as an input.
+_idn_inputs = lambda id: any, emails: [any] -> [[str]] {
+    _snd = _idn_sender(id, emails)
+    _pw = _snd.runtime.password if _snd and _email_rt(_snd) == "smtp" else None
+    [["social[${s.type}].client_id", s.client_id.name] for s in id.social if typeof(s.client_id) != "str"] \
+    + [["social[${s.type}].client_secret", s.client_secret.name] for s in id.social] \
+    + ([["smtp.password", id.smtp.password.name]] if id.smtp else []) \
+    + ([["email.sender '${_snd.name}' password", _pw.name]] if _pw and typeof(_pw) == "ManagedSecret" else [])
+}
+
+# The reserved name of a hosted identity input now named n: n under
+# IDENTITY_INPUT_PREFIX, else that prefix before n with any
+# IDENTITY_MANAGED_PREFIX dropped (pkg/release.IdentityInputSecretName).
+_idn_input_name = lambda n: str -> str {
+    n if n.startswith(IDENTITY_INPUT_PREFIX) else IDENTITY_INPUT_PREFIX + (n[len(IDENTITY_MANAGED_PREFIX):] if n.startswith(IDENTITY_MANAGED_PREFIX) else n)
+}
+
+# Every hosted identity input rule, as messages (empty = fine):
+#
+#   readable  an input is named under IDENTITY_MANAGED_PREFIX, the only names
+#             the reconciler may read
+#   apart     an input under IDENTITY_INPUT_PREFIX is not inside a hosted
+#             identity's own output names, RELIANT_IDENTITY_<token>_*: an
+#             identity named `input` or `input-...` writes there, and the
+#             control plane deletes everything under it when that identity
+#             is removed, the author's client secret included. The name
+#             alone is legal; only the two together in one env are refused.
+_idn_input_errors = lambda ids: [any], emails: [any] -> [str] {
+    _hosted = [i for i in ids if _idn_rt(i) == "hosted"]
+    _ins = [["${_idn_label(ids, i)}.${x[0]}", x[1]] for i in _hosted for x in _idn_inputs(i, emails)]
+    _outs = [[IDENTITY_MANAGED_PREFIX + _idn_tok(i.name) + "_", i.name] for i in _hosted]
+    ["${x[0]} is the managed secret '${x[1]}', which the control plane cannot read: it reads a hosted identity's inputs only under ${IDENTITY_MANAGED_PREFIX}, so the whole identity would fail to converge. Name it ${_idn_input_name(x[1])}: store the value with `forge secret set --env <env> ${_idn_input_name(x[1])}` and declare forge.ManagedSecret {name = \"${_idn_input_name(x[1])}\"}" for x in _ins if not x[1].startswith(IDENTITY_MANAGED_PREFIX)] \
+    + ["${x[0]} is the managed secret '${x[1]}', inside the names identity '${o[1]}' writes its outputs under (${o[0]}*): the control plane deletes all of them when that identity is removed, this input included. Rename identity '${o[1]}' (its name is its output prefix), or name the input outside ${o[0]}" for x in _ins if x[1].startswith(IDENTITY_INPUT_PREFIX) for o in _outs if x[1].startswith(o[0])]
+}
+
 # --- the Bundle's rules over its identities ---------------------------------
 
 # The Bundle-level rules of one identity, as the messages of those it breaks

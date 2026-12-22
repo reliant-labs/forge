@@ -1983,7 +1983,13 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) (err err
 		return err
 	}
 	// Before the environment is ensured or the bundle recorded: a control
-	// plane that predates autoscale would run the workload at one replica.
+	// plane that predates a static site's well-known files would prune them,
+	// and the app's association would fail to verify with nothing saying so.
+	if err := RequireHostedResourceFeatures(ctx, c, RequiredHostedResourceFeatures(group)); err != nil {
+		return err
+	}
+	// Likewise a control plane that predates autoscale would run the
+	// workload at one replica.
 	if err := checkAutoscaleApplied(ctx, c, plan); err != nil {
 		return err
 	}

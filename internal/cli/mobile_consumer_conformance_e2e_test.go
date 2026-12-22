@@ -309,6 +309,18 @@ func mobileConsumerFixture(t *testing.T, bin, shape, source string) {
 	if appJSON := readFileE2E(t, filepath.Join(mobile, "app.json")); !strings.Contains(appJSON, `"scheme": "com.consumer.mobile"`) || !strings.Contains(appJSON, `"package": "com.consumer.mobile"`) {
 		t.Fatalf("app.json does not carry the ClientApp's app_id:\n%s", appJSON)
 	}
+	// Universal links are opt-in, but the plugin that applies one at prebuild
+	// ships with every app and does nothing without a link: it is in app.json's
+	// plugins, its Jest suite runs with the rest (pnpm run test below), and
+	// `expo config` shows it adds nothing to a link-less app.
+	if appJSON := readFileE2E(t, filepath.Join(mobile, "app.json")); !strings.Contains(appJSON, "./plugins/with-forge-links") {
+		t.Fatalf("app.json does not list the universal-link plugin:\n%s", appJSON)
+	}
+	for _, rel := range []string{"plugins/with-forge-links.js", "tests/with-forge-links.test.js", "tests/browser.test.ts"} {
+		if _, err := os.Stat(filepath.Join(mobile, rel)); err != nil {
+			t.Fatalf("the scaffold lacks %s: %v", rel, err)
+		}
+	}
 	// Upgrade preservation for a customized scaffold (not adoption ingress).
 	// Retain executable customizations, not only an unrelated sentinel file.
 	owned := map[string]string{}

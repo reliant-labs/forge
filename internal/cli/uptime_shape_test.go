@@ -181,6 +181,42 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	}
 }
 
+// An env tuned with v1.50.0's min_grouped_checks still renders, and is told the
+// param does nothing.
+func TestMinGroupedChecksWarnsAtRender(t *testing.T) {
+	dir := writeAlertDefaults(t, alertProject())
+	resolve := func(params map[string]float64) (string, map[string]string) {
+		t.Helper()
+		e := &KCLEntities{
+			UptimeChecks:  []release.ShapeUptimeCheck{{Name: "route-a", URL: "https://api.example.com/v1", Backend: "app/api:8080"}},
+			Observability: &ObservabilityEntity{Enabled: true, Alerts: &AlertsEntity{Defaults: map[string]AlertDefaultEntity{"uptime-check-failing": {Enabled: true, Params: params}}}},
+		}
+		var warn strings.Builder
+		got, _, err := resolveShapeAlerts(context.Background(), &warn, dir, "prod", e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exprs := map[string]string{}
+		for _, a := range got {
+			exprs[a.Alert] = a.Expr
+		}
+		return warn.String(), exprs
+	}
+	quiet, plain := resolve(nil)
+	if strings.Contains(quiet, "deprecated") {
+		t.Errorf("an env that does not set it is warned: %q", quiet)
+	}
+	for _, v := range []float64{0, 1000} {
+		warn, exprs := resolve(map[string]float64{"min_grouped_checks": v})
+		if !strings.Contains(warn, "Warning (deprecated): env prod: ") || !strings.Contains(warn, "min_grouped_checks") {
+			t.Errorf("min_grouped_checks = %v: warned %q", v, warn)
+		}
+		if exprs["UptimeCheckDown"] == "" || exprs["UptimeCheckDown"] != plain["UptimeCheckDown"] {
+			t.Errorf("min_grouped_checks = %v changed the rule", v)
+		}
+	}
+}
+
 // Only armed checks that record a backend feed the uptime grouping, with the
 // host their URL names.
 func TestUptimeCheckBackends(t *testing.T) {

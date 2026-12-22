@@ -361,6 +361,11 @@
           "name": "window_minutes",
           "default": 30,
           "doc": "minutes of probes considered; keep it above failures times the check's interval"
+        },
+        {
+          "name": "min_grouped_checks",
+          "default": 0,
+          "doc": "deprecated, no effect at any value: route checks always raise one alert per backend (certificates one per host), so neither 0 nor a large number gives one alert per check"
         }
       ]
     },
@@ -391,6 +396,11 @@
           "name": "window_minutes",
           "default": 30,
           "doc": "minutes of probes considered"
+        },
+        {
+          "name": "min_grouped_checks",
+          "default": 0,
+          "doc": "deprecated, no effect at any value: route checks always raise one alert per backend (certificates one per host), so neither 0 nor a large number gives one alert per check"
         }
       ]
     },

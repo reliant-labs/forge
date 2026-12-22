@@ -193,6 +193,9 @@ alert:
   window, it goes back to `route`, a new alert.
 - **An outage keeps its worst level**: it stays `UptimeCheckDown` until every
   route has recovered, whichever recovers first.
+- `min_grouped_checks`, the v1.50.0 opt-in to grouping, is deprecated and does
+  nothing. No value gives one alert per check: 0 no longer does, nor does a
+  large number. An env that sets it still renders, with a warning.
 
 ### A check that never alerts
 

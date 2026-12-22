@@ -139,6 +139,11 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	if err := obsdash.ValidateAlertTuning(tuning); err != nil {
 		return nil, nil, err
 	}
+	if warn != nil {
+		for _, d := range obsdash.AlertTuningDeprecations(tuning) {
+			fmt.Fprintf(warn, "Warning (deprecated): env %s: %s\n", envName, d)
+		}
+	}
 	var disabled []string
 	if e.Observability.Policy != nil {
 		disabled = e.Observability.Policy.Disabled

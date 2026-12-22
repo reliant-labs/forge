@@ -69,6 +69,35 @@ func TestUptimeAlertSQLFitsAnEnvWithHundredsOfRoutes(t *testing.T) {
 	}
 }
 
+// min_grouped_checks, which v1.50.0 took to turn grouping on, is accepted at
+// every value it was, says it does nothing, and changes no rule.
+func TestMinGroupedChecksIsADeprecatedNoOp(t *testing.T) {
+	plain := rulesByAlert(t, groupedUptimeInput(), "prod", nil)
+	if got := AlertTuningDeprecations(map[string]AlertTuning{"uptime-check-failing": {Enabled: true, Params: map[string]float64{pFailures: 5}}}); got != nil {
+		t.Errorf("a live param is reported deprecated: %v", got)
+	}
+	for _, v := range []float64{0, 2, 1000} {
+		tuning := map[string]AlertTuning{}
+		for _, id := range []string{"uptime-check-failing", "certificate-expiring"} {
+			tuning[id] = AlertTuning{Enabled: true, Params: map[string]float64{pMinGroupedChecks: v}}
+		}
+		got := rulesByAlert(t, groupedUptimeInput(), "prod", tuning)
+		for _, a := range uptimeAlertNames {
+			if got[a].Expr != plain[a].Expr {
+				t.Errorf("min_grouped_checks = %v changed %s", v, a)
+			}
+		}
+		if notes := AlertTuningDeprecations(tuning); len(notes) != 2 || !strings.Contains(notes[1], `"uptime-check-failing"`) || !strings.Contains(notes[1], "no value gives one alert per check") {
+			t.Errorf("min_grouped_checks = %v: deprecations = %q", v, notes)
+		}
+	}
+	for _, v := range []float64{-1, 2.5} {
+		if err := ValidateAlertTuning(map[string]AlertTuning{"certificate-expiring": {Enabled: true, Params: map[string]float64{pMinGroupedChecks: v}}}); err == nil {
+			t.Errorf("min_grouped_checks = %v is accepted; v1.50.0 refused it", v)
+		}
+	}
+}
+
 // probe is one check's outcome at a minute of a replay.
 type probe int
 

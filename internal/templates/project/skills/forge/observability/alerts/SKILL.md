@@ -160,8 +160,9 @@ The hosted gateway tail-samples traces: **every error trace is kept, healthy tra
 
 Uptime alerts are one per backend, not one per route check (label `backend`;
 certificates one per `host`), and name the failing routes in their summary. A
-url or target check keeps its own alert, labelled `check`:
-`observability/uptime`, "One outage, one alert".
+url or target check keeps its own alert, labelled `check`. The v1.50.0 param
+`min_grouped_checks` is deprecated and does nothing: `observability/uptime`,
+"One outage, one alert".
 
 Counters are cumulative, so a rule that sums `Value` over a window is wrong; difference per series (grouped by `ResourceAttributes, Attributes`), treating a drop as a restart. `error-rate`'s SQL is the worked example.
 

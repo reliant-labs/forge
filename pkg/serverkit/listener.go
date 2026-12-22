@@ -650,16 +650,14 @@ func (l *Listener) Drain(ctx context.Context) error {
 func (l *Listener) Close(context.Context) error {
 	l.mu.Lock()
 	l.draining = true
-	var unserved net.Listener
-	if !l.serving {
-		unserved = l.ln
-	}
+	ln := l.ln
 	l.mu.Unlock()
 	l.streams.End()
 	l.streams.CloseHijacked()
 	err := l.srv.Close()
-	if unserved != nil {
-		if cerr := unserved.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+	// Run may have started without handing the bound listener to http.Server.
+	if ln != nil {
+		if cerr := ln.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
 			err = errors.Join(err, cerr)
 		}
 	}

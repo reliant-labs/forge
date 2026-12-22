@@ -222,7 +222,15 @@ func label(s State) string {
 
 // The page's colours. Every text colour meets WCAG AA (4.5:1) on the
 // background it is drawn on; state colours are drawn as text on white and
-// as white text on the banner.
+// as white text on the banner. The banner carries an s-* class too, so the
+// state text colours are scoped to .state: unscoped, they would override
+// the banner's white text with its own background colour
+// (TestStateTextContrast).
+//
+// The page fits a 320px phone without sideways scrolling: 90 bars at their
+// minimum width, with the gaps a narrow screen gets, fit the narrowest
+// component (TestBarsFitAPhone), and a state too long to sit beside its
+// component's name drops below it.
 const css = `:root{--accent:%s;--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--maint:#0969da;--none:#59636e}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:#fff}
@@ -241,13 +249,15 @@ h3{font-size:1rem;margin:0}
 .components{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:6px}
 .component{padding:1rem 1.25rem}
 .component+.component{border-top:1px solid var(--line)}
-.row{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.25rem 1rem}
+.row>div{flex:1}
 .desc{margin:.1rem 0 0;color:var(--muted);font-size:.9rem}
-.state{margin:0;font-weight:600;white-space:nowrap}
-.s-operational{color:var(--ok)}.s-degraded{color:var(--warn)}.s-outage{color:var(--bad)}.s-maintenance{color:var(--maint)}.s-no_data{color:var(--none)}
+.state{margin:0;font-weight:600}
+.state.s-operational{color:var(--ok)}.state.s-degraded{color:var(--warn)}.state.s-outage{color:var(--bad)}.state.s-maintenance{color:var(--maint)}.state.s-no_data{color:var(--none)}
 .note{font-weight:400;color:var(--muted)}
 .bars{display:flex;gap:2px;list-style:none;margin:.75rem 0 0;padding:0;height:2rem}
-.bar{flex:1;border-radius:2px;min-width:2px}
+.bar{flex:1;border-radius:2px;min-width:1px}
+@media (max-width:27rem){.bars{gap:1px}}
 .b-ok{background:var(--ok)}.b-warn{background:#bf8700}.b-bad{background:var(--bad)}.b-none{background:#d1d9e0}
 .b-maint{box-shadow:inset 0 -6px 0 var(--maint)}
 .summary{display:flex;justify-content:space-between;margin:.25rem 0 0;color:var(--muted);font-size:.8rem}

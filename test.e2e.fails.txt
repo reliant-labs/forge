@@ -1,0 +1,7 @@
+--- FAIL: TestE2EMobileConsumerConformance/customized/registry
+--- FAIL: TestE2EMobileConsumerConformance/standalone/registry
+--- FAIL: TestE2EMobileConsumerConformance/workspace/registry
+--- FAIL: TestE2EMobileConsumerConformance/standalone/packed
+--- FAIL: TestE2EMobileConsumerConformance/workspace/packed
+--- FAIL: TestE2EMobileConsumerConformance
+FAIL github.com/reliant-labs/forge/internal/cli

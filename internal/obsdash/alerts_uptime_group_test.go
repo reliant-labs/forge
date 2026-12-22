@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -78,89 +79,100 @@ const (
 	none // the prober wrote nothing
 )
 
-// replay runs the uptime defaults on a real ClickHouse once per minute of a
-// scripted outage, as the evaluator would, and returns each alert's distinct
-// identities (its labels) in the order they first fired, with each one's last
-// row and every summary it carried. An identity that stops firing and fires
-// again is a second notification, and fails the test. Minute 0 is the replay's
-// first evaluation; the script also gives the history before it. A sample
-// lands 5 seconds before its evaluation.
+// replayed is what the uptime defaults raised, evaluated once per minute of a
+// scripted outage on a real ClickHouse, as the evaluator would: each alert's
+// distinct identities (its labels) in the order they first fired, and for each
+// its last row, the minutes it first and last fired, and every summary it
+// carried. An identity that stops firing and fires again is a second
+// notification, and fails the test. Minute 0 is the first evaluation; the
+// script also gives the history before it. A sample lands 5 seconds before its
+// evaluation.
 type replayed struct {
 	ids       map[string][]string
 	last      map[string]map[string]any
+	first     map[string]int
+	until     map[string]int
 	summaries map[string][]string
 }
 
 func replayUptime(t *testing.T, run func(string) string, by map[string]AlertRule, checks []string, history, ticks int, script func(check string, m int) probe, certDays func(check string) float64) replayed {
 	t.Helper()
-	out := replayed{ids: map[string][]string{}, last: map[string]map[string]any{}, summaries: map[string][]string{}}
-	firedAt := map[string]int{}
-	for tick := range ticks {
-		run(`TRUNCATE TABLE otel_metrics_gauge`)
+	// The whole replay is one session: each minute inserts its own samples and
+	// evaluates every rule with now() bound to that minute.
+	start := time.Now().UTC().Truncate(time.Hour).Unix()
+	var sql strings.Builder
+	sql.WriteString("TRUNCATE TABLE otel_metrics_gauge;\n")
+	for m := -history; m < ticks; m++ {
+		at := fmt.Sprintf("toDateTime(%d)", start+int64(m)*60-5)
 		var rows []string
 		for _, c := range checks {
-			for m := -history; m <= tick; m++ {
-				p := script(c, m)
-				if p == none {
-					continue
-				}
-				status, errType, mark, v := "200", "", "", 1
-				if p != up {
-					status, errType, v = "503", "status", 0
-				}
-				if p == downInMaintenance {
-					mark = "true"
-				}
-				at := fmt.Sprintf("now() - INTERVAL %d SECOND", (tick-m)*60+5)
-				const row = "(map('deployment.environment.name','prod'), 'uptime-prober', '%s', %s, %s, %g)"
-				attrs := fmt.Sprintf("map('check','%s','http.response.status_code','%s','error.type','%s','%s','%s')", c, status, errType, release.UptimeAttrMaintenance, mark)
-				plain := fmt.Sprintf("map('check','%s')", c)
-				rows = append(rows, fmt.Sprintf(row, release.UptimeMetricUp, attrs, at, float64(v)),
-					fmt.Sprintf(row, release.UptimeMetricDuration, plain, at, 0.2),
-					fmt.Sprintf(row, release.UptimeMetricCertExpiry, plain, at, certDays(c)*86400))
+			p := script(c, m)
+			if p == none {
+				continue
 			}
+			status, errType, mark, v := "200", "", "", 1
+			if p != up {
+				status, errType, v = "503", "status", 0
+			}
+			if p == downInMaintenance {
+				mark = "true"
+			}
+			const row = "(map('deployment.environment.name','prod'), 'uptime-prober', '%s', %s, %s, %g)"
+			attrs := fmt.Sprintf("map('check','%s','http.response.status_code','%s','error.type','%s','%s','%s')", c, status, errType, release.UptimeAttrMaintenance, mark)
+			plain := fmt.Sprintf("map('check','%s')", c)
+			rows = append(rows, fmt.Sprintf(row, release.UptimeMetricUp, attrs, at, float64(v)),
+				fmt.Sprintf(row, release.UptimeMetricDuration, plain, at, 0.2),
+				fmt.Sprintf(row, release.UptimeMetricCertExpiry, plain, at, certDays(c)*86400))
 		}
-		run("INSERT INTO otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES\n" + strings.Join(rows, ",\n"))
+		if len(rows) > 0 {
+			sql.WriteString("INSERT INTO otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES\n" + strings.Join(rows, ",\n") + ";\n")
+		}
+		if m < 0 {
+			continue
+		}
 		for _, a := range uptimeAlertNames {
-			seen := map[string]bool{}
-			for _, line := range strings.Split(run(by[a].Expr), "\n") {
-				if line == "" {
-					continue
-				}
-				var row map[string]any
-				if err := json.Unmarshal([]byte(line), &row); err != nil {
-					t.Fatalf("%s: %v\n%s", a, err, line)
-				}
-				id := labelIdentity(row)
-				if seen[id] {
-					t.Errorf("minute %d: %s returned two rows labelled %s: the evaluator refuses that", tick, a, id)
-				}
-				seen[id] = true
-				key := a + " " + id
-				if !slices.Contains(out.ids[a], id) {
-					out.ids[a] = append(out.ids[a], id)
-				} else if firedAt[key] != tick-1 {
-					t.Errorf("%s stopped firing at minute %d and fired again at %d", key, firedAt[key]+1, tick)
-				}
-				firedAt[key], out.last[key] = tick, row
-				out.summaries[key] = append(out.summaries[key], whyOf(t, row).Summary)
-			}
+			now := fmt.Sprintf("toDateTime(%d)", start+int64(m)*60)
+			fmt.Fprintf(&sql, "SELECT '%s' AS replay_alert, %d AS replay_minute, * FROM (%s);\n", a, m, strings.ReplaceAll(by[a].Expr, "now()", now))
 		}
+	}
+
+	out := replayed{ids: map[string][]string{}, last: map[string]map[string]any{}, first: map[string]int{}, until: map[string]int{}, summaries: map[string][]string{}}
+	for _, line := range strings.Split(run(sql.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var row map[string]any
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatalf("%v\n%s", err, line)
+		}
+		a, tick := row["replay_alert"].(string), int(row["replay_minute"].(float64))
+		delete(row, "replay_alert")
+		delete(row, "replay_minute")
+		id := labelIdentity(row)
+		key := a + " " + id
+		if last, seen := out.until[key]; !seen {
+			out.ids[a] = append(out.ids[a], id)
+			out.first[key] = tick
+		} else if last == tick {
+			t.Errorf("minute %d: %s returned two rows labelled %s: the evaluator refuses that", tick, a, id)
+		} else if last != tick-1 {
+			t.Errorf("%s stopped firing at minute %d and fired again at %d", key, last+1, tick)
+		}
+		out.until[key], out.last[key] = tick, row
+		out.summaries[key] = append(out.summaries[key], whyOf(t, row).Summary)
 	}
 	return out
 }
 
-// TestUptimeAlertsPerBackendOnClickHouse replays outages minute by minute. An
-// identity is a notification, so what each case pins is how often a person is
-// paged, and for what.
-//
-// Set FORGE_ALERT_CLICKHOUSE as for TestUptimeAlertsOnClickHouse.
-func TestUptimeAlertsPerBackendOnClickHouse(t *testing.T) {
+// uptimeClickHouse runs SQL on the FORGE_ALERT_CLICKHOUSE container, rows as
+// JSON lines, or skips the test without one.
+func uptimeClickHouse(t *testing.T) func(string) string {
+	t.Helper()
 	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
 	if testing.Short() || container == "" {
 		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
 	}
-	run := func(sql string) string {
+	return func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "JSONEachRow", "--output_format_json_quote_64bit_integers=0")
 		cmd.Stdin = strings.NewReader(sql)
@@ -170,6 +182,15 @@ func TestUptimeAlertsPerBackendOnClickHouse(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
+}
+
+// TestUptimeAlertsPerBackendOnClickHouse replays outages minute by minute. An
+// identity is a notification, so what each case pins is how often a person is
+// paged, and for what.
+//
+// Set FORGE_ALERT_CLICKHOUSE as for TestUptimeAlertsOnClickHouse.
+func TestUptimeAlertsPerBackendOnClickHouse(t *testing.T) {
+	run := uptimeClickHouse(t)
 	in := groupedUptimeInput()
 	by := rulesByAlert(t, in, "prod", nil)
 	far := func(string) float64 { return 80 }
@@ -349,6 +370,142 @@ func TestUptimeAlertsPerBackendOnClickHouse(t *testing.T) {
 			expect(t, r, a)
 		}
 	})
+}
+
+// TestUptimeCheckDownScopeOnClickHouse pins that `scope`, a label and so part of
+// UptimeCheckDown's identity, pages again only for an outage that got worse, and
+// that an outage keeps its level until it is over.
+// Each case is one backend of one replay, 75 minutes long, and lists every
+// identity its UptimeCheckDown ever had, with the minute it first fired.
+func TestUptimeCheckDownScopeOnClickHouse(t *testing.T) {
+	run := uptimeClickHouse(t)
+	const ticks, history = 75, 32
+	between := func(from, to int) func(int) probe { // down in [from, to)
+		return func(m int) probe {
+			if m >= from && m < to {
+				return down
+			}
+			return up
+		}
+	}
+	every := func(minutes int, f func(int) probe) func(int) probe {
+		return func(m int) probe {
+			if (m+history)%minutes != 0 {
+				return none
+			}
+			return f(m)
+		}
+	}
+	const forever = ticks + 1
+	cases := []struct {
+		name   string
+		routes int
+		script func(route int) func(m int) probe
+		want   []string // "<scope>@<minute it first fired>"
+	}{
+		{"onset one probe apart", 5, func(i int) func(int) probe { return between(i, forever) }, []string{"backend@9"}},
+		{"onset one probe apart, some routes still up when it pages", 15, func(i int) func(int) probe { return between(i, forever) }, []string{"backend@9"}},
+		{"recovery one probe apart", 5, func(i int) func(int) probe { return between(0, 20+i) }, []string{"backend@9"}},
+		{"recovery one probe apart, longest last", 5, func(i int) func(int) probe { return between(i, 24-i) }, []string{"backend@9"}},
+		{"recovery from an outage longer than the window", 5, func(i int) func(int) probe { return between(0, 45+i) }, []string{"backend@9"}},
+		{"each route passes one probe in the middle", 5, func(i int) func(int) probe {
+			return func(m int) probe {
+				if m == 11+4*i {
+					return up
+				}
+				return between(0, 40)(m)
+			}
+		}, []string{"backend@9"}},
+		{"a slowly probed route passes one probe in the middle", 2, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, 40)
+			}
+			return every(5, func(m int) probe {
+				if m >= 10 && m < 15 {
+					return up
+				}
+				return between(0, 40)(m)
+			})
+		}, []string{"backend@9"}},
+		{"the first route to fail recovers first", 5, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, 20)
+			}
+			return between(15, 24)
+		}, []string{"route@9", "backend@17"}},
+		{"a broken route, then the whole backend", 5, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, forever)
+			}
+			return between(20, forever)
+		}, []string{"route@9", "backend@22"}},
+		{"a broken route, then the backend, with one route the gateway answers", 5, func(i int) func(int) probe {
+			switch i {
+			case 0:
+				return between(0, forever)
+			case 1:
+				return between(forever, forever)
+			}
+			return between(20, forever)
+		}, []string{"route@9", "backend@22"}},
+		{"29 of 30 routes", 30, func(i int) func(int) probe {
+			if i == 29 {
+				return between(forever, forever)
+			}
+			return between(0, forever)
+		}, []string{"backend@9"}},
+		{"every route but one under maintenance", 2, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, forever)
+			}
+			return func(int) probe { return downInMaintenance }
+		}, []string{"backend@9"}},
+		{"one of two routes", 2, func(i int) func(int) probe { return between(i*forever, forever) }, []string{"route@9"}},
+		{"a second broken route", 5, func(i int) func(int) probe {
+			if i < 2 {
+				return between(15*i, forever)
+			}
+			return between(forever, forever)
+		}, []string{"route@9"}},
+		// The routes recover at 20 and one stays broken. While their failures
+		// are in the 30 minute window this is the same outage; after it, a
+		// route left broken is its own alert, and the next outage can page.
+		{"one route stays broken after an outage", 5, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, forever)
+			}
+			return between(0, 20)
+		}, []string{"backend@9", "route@47"}},
+	}
+	in := AlertInputOf(fixture())
+	in.UptimeBackends = map[string]AlertUptimeBackend{}
+	scripts := map[string]func(int) probe{}
+	for n, c := range cases {
+		for i := range c.routes {
+			check := fmt.Sprintf("route-%02d-%02d", n, i)
+			in.UptimeChecks = append(in.UptimeChecks, check)
+			in.UptimeBackends[check] = AlertUptimeBackend{Backend: fmt.Sprintf("app/case-%02d:80", n), Host: "a.example.com"}
+			scripts[check] = c.script(i)
+		}
+	}
+	r := replayUptime(t, run, rulesByAlert(t, in, "prod", nil), in.UptimeChecks, history, ticks,
+		func(c string, m int) probe { return scripts[c](m) }, func(string) float64 { return 80 })
+	for n, c := range cases {
+		var got []string
+		for _, id := range r.ids["UptimeCheckDown"] {
+			if scope, ok := strings.CutPrefix(id, fmt.Sprintf("backend=app/case-%02d:80 scope=", n)); ok {
+				got = append(got, fmt.Sprintf("%s@%d", scope, r.first["UptimeCheckDown "+id]))
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: UptimeCheckDown fired as %v, want %v", c.name, got, c.want)
+		}
+		// Every outage here is Down from minute 9: the warning before it is
+		// one alert, and never comes back while the outage ends.
+		if key := fmt.Sprintf("UptimeCheckFailing backend=app/case-%02d:80", n); r.first[key] != 2 || r.until[key] != 8 {
+			t.Errorf("%s: UptimeCheckFailing fired from minute %d to %d, want 2 to 8", c.name, r.first[key], r.until[key])
+		}
+	}
 }
 
 // labelIdentity is a row's label set as the evaluator builds it: every

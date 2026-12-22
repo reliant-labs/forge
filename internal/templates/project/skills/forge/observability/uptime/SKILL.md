@@ -182,11 +182,17 @@ alert:
   changed as routes fail and recover would page each time. A control plane that
   predates `why.summary` posts a summary naming the backend alone.
 - **More routes failing is the same alert**: its summary and findings change,
-  and nobody is paged again, until the whole backend is down.
-- **`scope` on `UptimeCheckDown`** is `route` while some check of the backend
-  holds up and `backend` when none does. A backend going down behind a route
-  that was already broken is therefore a new alert. Silence a route you know is
-  broken with `backend` and `scope = "route"`, and an outage still pages.
+  and nobody is paged again, until most of the backend is down.
+- **`scope` on `UptimeCheckDown`** is `backend` when more than half of the
+  backend's judged checks are down and `route` when fewer are. A backend going
+  down behind a route that was already broken is therefore a new alert. Silence
+  a route you know is broken with `backend` and `scope = "route"`, and an outage
+  still pages. Checks kept out of the alerts or under maintenance are not
+  judged. The scope does not move while routes fail or recover one by one; if
+  one route is still broken when the outage's failures leave the 30 minute
+  window, it goes back to `route`, a new alert.
+- **An outage keeps its worst level**: it stays `UptimeCheckDown` until every
+  route has recovered, whichever recovers first.
 
 ### A check that never alerts
 

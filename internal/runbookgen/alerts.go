@@ -138,8 +138,8 @@ accept, or a body without the expected text. Three failures in a row is a
 warning (UptimeCheckFailing), ten a critical UptimeCheckDown. The route checks
 of one backend are one alert (label ` + "`backend`" + `); any other check has its own
 (label ` + "`check`" + `). The summary names what fails.`,
-		`Every route of the backend failing (` + "`scope=backend`" + ` on UptimeCheckDown)
-points at the service; a few of them (` + "`scope=route`" + `) at those routes.
+		`Most routes of the backend failing (` + "`scope=backend`" + ` on UptimeCheckDown)
+points at the service; fewer (` + "`scope=route`" + `) at those routes.
 The ` + "`why`" + ` payload names each one's last status (or how the probe failed: ` + "`timeout`" + `,
 ` + "`dns`, `connect`, `tls`, `status`, `body`" + `), the latency and when the failures
 began. ` + "`forge obs metrics query <env> uptime.check.up --group-by check --since 3h`" + `

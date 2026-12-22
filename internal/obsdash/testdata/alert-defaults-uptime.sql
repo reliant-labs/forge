@@ -139,6 +139,7 @@ WITH probes AS (
     SELECT *,
            arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
            arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
+           arrayMax(r -> if(r[-1].3 = 0 AND r[-1].2 >= began, arrayCount(p -> p.3 = 0, r), 0), arraySplit(p -> p.3 > 0, ups)) AS longest,
            if(subject = '', arrayConcat(
                    if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
                    if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
@@ -149,19 +150,19 @@ WITH probes AS (
 )
 SELECT alone AS check,
        subject AS backend,
-       multiIf(backend = '', '', countIf(fresh AND passed_since > 0 AND failed_since < 3) = 0, 'backend', 'route') AS scope,
-       maxIf(failures, failing) AS value,
+       multiIf(backend = '', '', countIf(fresh AND NOT (passed_since > failed_since AND failed_since < 3)) * 2 > countIf(fresh), 'backend', 'route') AS scope,
+       maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
            'uptime_check', 'consecutive_failures',
            if(backend = '', '', concat(
                if(length(worst) = 1,
-                  concat(worst[1].2, ' has failed ', toString(value), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
-                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(value), ' probes in a row: ',
+                  concat(worst[1].2, ' has failed ', toString(worst[1].1), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
+                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(worst[1].1), ' probes in a row: ',
                          arrayStringConcat(arrayMap(w -> w.2, arraySlice(worst, 1, 3)), ', '),
                          if(length(worst) > 3, concat(' and ', toString(length(worst) - 3), ' more'), ''))))),
            concat('uptime_check/', if(backend = '', check, concat('backend:', backend)), '/-'),
            toFloat64(value), 'probes',
-           'the longest run of probes since the last passing one, read from the up gauge',
+           'the longest run of failed probes in the outage, read from the up gauge',
            tuple(toFloat64(3), toFloat64(10)),
            '30m',
            formatDateTime(min(began), '%Y-%m-%dT%H:%i:%SZ', 'UTC'),
@@ -214,6 +215,7 @@ WITH probes AS (
     SELECT *,
            arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
            arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
+           arrayMax(r -> if(r[-1].3 = 0 AND r[-1].2 >= began, arrayCount(p -> p.3 = 0, r), 0), arraySplit(p -> p.3 > 0, ups)) AS longest,
            if(subject = '', arrayConcat(
                    if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
                    if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
@@ -224,18 +226,18 @@ WITH probes AS (
 )
 SELECT alone AS check,
        subject AS backend,
-       maxIf(failures, failing) AS value,
+       maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
            'uptime_check', 'consecutive_failures',
            if(backend = '', '', concat(
                if(length(worst) = 1,
-                  concat(worst[1].2, ' has failed ', toString(value), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
-                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(value), ' probes in a row: ',
+                  concat(worst[1].2, ' has failed ', toString(worst[1].1), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
+                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(worst[1].1), ' probes in a row: ',
                          arrayStringConcat(arrayMap(w -> w.2, arraySlice(worst, 1, 3)), ', '),
                          if(length(worst) > 3, concat(' and ', toString(length(worst) - 3), ' more'), ''))))),
            concat('uptime_check/', if(backend = '', check, concat('backend:', backend)), '/-'),
            toFloat64(value), 'probes',
-           'the longest run of probes since the last passing one, read from the up gauge',
+           'the longest run of failed probes in the outage, read from the up gauge',
            tuple(toFloat64(3), toFloat64(10)),
            '30m',
            formatDateTime(min(began), '%Y-%m-%dT%H:%i:%SZ', 'UTC'),

@@ -42,16 +42,28 @@ import (
 //
 // A STANDING FAILURE MUST NOT HIDE AN OUTAGE. A route left broken keeps its
 // backend's UptimeCheckDown firing, and an alert that already fires does not
-// page again. So UptimeCheckDown also carries `scope`: "route" while some check
-// of the backend holds up, "backend" when none does. A check holds up when it
-// has passed since the longest current run began and failed fewer than
-// `failures` probes since. A whole backend going down behind a standing broken
-// route is then a new alert, and a silence of the broken route (scope =
-// "route") leaves the backend watched. Counting since the run began, not only
-// the current run, keeps the scope still while a backend's checks fail or
-// recover one by one, and a check probed every 10 minutes, which has not
-// passed since, does not count as holding up. UptimeCheckFailing needs no
-// scope: its band is too short for a failure to be standing.
+// page again. So UptimeCheckDown also carries `scope`: "backend" when most of
+// the backend's judged checks are down, "route" when fewer are. A backend going
+// down behind a standing broken route is then a new alert, and a silence of the
+// broken route (scope = "route") leaves the backend watched. Most, not all: one
+// route the gateway answers itself would otherwise hold the scope at "route"
+// through every outage.
+//
+// The scope is part of the identity, so it must move only when the outage does.
+// A check counts as down until it holds up: since the longest current run began
+// it has passed more probes than it failed, and failed fewer than `failures`.
+// Judging since the run began, not the newest probes, is what keeps the scope
+// still while checks start failing apart, recover apart, or pass one probe in
+// the middle. It moves back to "route" once the outage's failures have left the
+// window, if a route is still broken: half an hour on, that is news, and the
+// next outage must be able to page. UptimeCheckFailing needs no scope: its band
+// is too short for a failure to be standing.
+//
+// AN OUTAGE KEEPS ITS WORST LEVEL. The level is read from the longest run of
+// failures of any of the backend's checks that overlaps one still going, not
+// only from the runs still going: when the first check to fail is the first to
+// recover, the others' shorter runs would otherwise turn UptimeCheckDown back
+// into a new UptimeCheckFailing, a page for an outage that is ending.
 //
 // PROBES UNDER MAINTENANCE ARE SKIPPED (release.UptimeAttrMaintenance): a check
 // is judged on the probes since its last marked one, so a covered check neither
@@ -159,16 +171,17 @@ const (
 )
 
 // uptimeFailingSQL fires per backend, and per check that has none, on the
-// longest run of failed probes at the end of its checks' series: N in a row
+// longest run of failed probes in the outage its checks are having: N in a row
 // (warning, UptimeCheckFailing) up to M (critical, UptimeCheckDown, from M in a
-// row). `value` is the length of that run. Only a check probed within
-// uptimeStaleMinutes is judged. See the file comment for what is one instance.
+// row). `value` is the length of that run; for a check alerting alone it is the
+// run at the end of its series. Only a check probed within uptimeStaleMinutes is
+// judged. See the file comment for what is one instance.
 func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
 	band, scope := fmt.Sprintf("value >= %s AND value < %s", num(p[pFailures]), num(p[pCriticalFailures])), ""
 	if p[pCritical] == 1 {
 		band = fmt.Sprintf("value >= %s", num(p[pCriticalFailures]))
 		scope = fmt.Sprintf(`
-       multiIf(backend = '', '', countIf(fresh AND passed_since > 0 AND failed_since < %s) = 0, 'backend', 'route') AS scope,`, num(p[pFailures]))
+       multiIf(backend = '', '', countIf(fresh AND NOT (passed_since > failed_since AND failed_since < %s)) * 2 > countIf(fresh), 'backend', 'route') AS scope,`, num(p[pFailures]))
 	}
 	whyType := fmt.Sprintf("Tuple(detector String, signal String, summary String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, since String, context Tuple(findings %s), next Array(String))",
 		pFailures, pCriticalFailures, uptimeFindingType)
@@ -185,23 +198,24 @@ func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
     SELECT *,
            arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
            arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
+           arrayMax(r -> if(r[-1].3 = 0 AND r[-1].2 >= began, arrayCount(p -> p.3 = 0, r), 0), arraySplit(p -> p.3 > 0, ups)) AS longest,
            %[3]s AS findings
     FROM counted
 )
 SELECT alone AS check,
        subject AS backend,%[4]s
-       maxIf(failures, failing) AS value,
+       maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
            '%[5]s', 'consecutive_failures',
            if(backend = '', '', concat(
                if(length(worst) = 1,
-                  concat(worst[1].2, ' has failed ', toString(value), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
-                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(value), ' probes in a row: ',
+                  concat(worst[1].2, ' has failed ', toString(worst[1].1), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
+                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(worst[1].1), ' probes in a row: ',
                          arrayStringConcat(arrayMap(w -> w.2, arraySlice(worst, 1, %[6]d)), ', '),
                          if(length(worst) > %[6]d, concat(' and ', toString(length(worst) - %[6]d), ' more'), ''))))),
            concat('%[5]s/', if(backend = '', check, concat('backend:', backend)), '/-'),
            toFloat64(value), 'probes',
-           'the longest run of probes since the last passing one, read from the up gauge',
+           'the longest run of failed probes in the outage, read from the up gauge',
            tuple(toFloat64(%[7]s), toFloat64(%[8]s)),
            '%[9]sm',
            formatDateTime(min(began), '%%Y-%%m-%%dT%%H:%%i:%%SZ', 'UTC'),

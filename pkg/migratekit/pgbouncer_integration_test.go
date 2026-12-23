@@ -27,7 +27,8 @@ import (
 // sessions_pg_test.go pins the same invariant without docker.
 
 const (
-	pgbouncerImage = "edoburu/pgbouncer:latest"
+	// Pinned: `latest` let a PgBouncer release decide main's gate.
+	pgbouncerImage = "edoburu/pgbouncer:v1.26.2-p0"
 	pgbouncerPG    = "postgres:16-alpine"
 	// pgbouncerWait is PgBouncer's query_wait_timeout. The test's own
 	// deadline is shorter, so a regression fails here instead of being

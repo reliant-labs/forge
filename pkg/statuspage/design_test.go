@@ -114,7 +114,9 @@ func checkContrast(t *testing.T, css sheet, doc *html.Node, low lowest) {
 			t.Errorf("text %q in <%s class=%q> is %s on %s: %.2f:1, want 4.5:1", strings.TrimSpace(txt.Data), el.Data, classes(el), fgv, bgv, r)
 		}
 	}
-	for _, ic := range findAll(body, byClass("icon")) {
+	for _, ic := range findAll(body, func(n *html.Node) bool {
+		return n.Type == html.ElementNode && (slices.Contains(classes(n), "icon") || slices.Contains(classes(n), "clock"))
+	}) {
 		if !once("icon", ic) {
 			continue
 		}
@@ -517,8 +519,14 @@ func TestNoLayoutMoves(t *testing.T) {
 					t.Errorf(".%s's %s changes as the page ages (%q to %q): the text under it moves", class, prop, fresh, now)
 				}
 			}
-			if v, _ := css.cascaded(el, "display"); v == "none" {
-				t.Errorf(".%s is display:none, so it takes its space only when shown", class)
+			// Hidden, it must still be laid out at its full size.
+			for prop, collapsed := range map[string][]string{
+				"display": {"none"}, "max-height": {"0", "0px", "0rem"}, "height": {"0", "0px", "0rem"},
+				"font-size": {"0", "0px", "0rem"}, "position": {"absolute", "fixed"}, "overflow": {"hidden"},
+			} {
+				if v, ok := css.cascaded(el, prop); ok && slices.Contains(collapsed, v) {
+					t.Errorf(".%s has %s:%s, so it takes its space only when shown and the text under it moves", class, prop, v)
+				}
 			}
 		}
 	}

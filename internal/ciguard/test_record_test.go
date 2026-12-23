@@ -301,7 +301,8 @@ func TestUploadNeverDecides(t *testing.T) {
 // quarantine skip-regex go` prints (through scripts/ci-quarantine-skip.sh), so
 // a ci/quarantine/ entry (forge.yaml's tests.flakes.quarantine: pr writes
 // them) takes effect, and pass no -skip at all when it prints nothing, so the
-// command, and the test cache key, is unchanged with an empty list.
+// command, and the test cache key, is unchanged with an empty list. It also
+// pins the storage lane's timeout budget and race/coverage flags.
 func TestShardsSkipQuarantinedTests(t *testing.T) {
 	testkit.Slow(t, "execs bash")
 	for _, tc := range []struct {
@@ -353,6 +354,26 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 					t.Errorf("%s must ask forge for the quarantine's -skip pattern, got:\n%s", tc.script, calls)
 				}
 				args := readText(t, filepath.Join(root, "go-args"))
+				if tc.script == "ci-test-integration.sh" {
+					flags := strings.Fields(args)
+					var timeouts []string
+					for _, flag := range flags {
+						if flag == "-timeout" || strings.HasPrefix(flag, "-timeout=") {
+							timeouts = append(timeouts, flag)
+						}
+					}
+					if !slices.Equal(timeouts, []string{"-timeout=15m"}) {
+						t.Errorf("integration-storage must pass exactly one -timeout=15m, got %q:\n%s", timeouts, args)
+					}
+					for _, want := range []string{
+						"test", "-race", "-tags=integration", "-json", "-covermode=atomic",
+						"-coverprofile=" + filepath.Join(root, "run", "integration-storage", "cover.out"), tc.pkg,
+					} {
+						if !slices.Contains(flags, want) {
+							t.Errorf("integration-storage go test lacks %q:\n%s", want, args)
+						}
+					}
+				}
 				switch {
 				case quarantined != "" && !strings.Contains(args, " -skip "+quarantined+" "+tc.pkg):
 					t.Errorf("go test must skip the quarantined tests (-skip %s):\n%s", quarantined, args)

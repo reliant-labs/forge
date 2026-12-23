@@ -357,9 +357,11 @@ func TestNoReliantBranding(t *testing.T) {
 }
 
 // TestStaleNotice: with no script, a tab left open says so after ten
-// minutes: the line is hidden at first and an animation shows it, a
-// keyframe that moves nothing (so reduced motion keeps it), and print
-// leaves it out.
+// minutes: the line is hidden at first (visibility, so a screen reader
+// skips it too) and an animation shows it, a keyframe that moves nothing
+// (so reduced motion keeps it), and print leaves it out. Its words are true
+// whenever they are read (CSS off, reader mode, a crawler), and its reveal
+// is never announced as an alert.
 func TestStaleNotice(t *testing.T) {
 	out, err := Render(fullDoc())
 	if err != nil {
@@ -367,8 +369,15 @@ func TestStaleNotice(t *testing.T) {
 	}
 	p := parsePage(t, out.Index)
 	stale := findAll(p.doc, byClass("stale"))
-	if len(stale) != 1 || !strings.Contains(texts(stale[0])[0].Data, "Reload it for the current status") {
-		t.Fatal("want one stale notice telling the reader to reload")
+	if len(stale) != 1 || texts(stale[0])[0].Data != "If this page has been open for a while, reload it for the current status." {
+		t.Fatal("want one stale notice, conditional so it is true on a fresh page too")
+	}
+	for e := stale[0]; e != nil; e = parentElement(e) {
+		for _, a := range e.Attr {
+			if a.Key == "aria-live" || (a.Key == "role" && (a.Val == "alert" || a.Val == "status" || a.Val == "log")) {
+				t.Errorf("<%s %s=%q> announces the stale notice when it appears", e.Data, a.Key, a.Val)
+			}
+		}
 	}
 	css := p.at(t, 1280)
 	if v, _ := css.cascaded(stale[0], "visibility"); v != "hidden" {

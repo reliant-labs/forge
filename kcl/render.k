@@ -2522,6 +2522,7 @@ _spec = lambda w: any, rt: any, bundle: Bundle -> any {
         deployPhase = w.deployPhase
         namespacedRBAC = w.namespacedRBAC
         clusterRBAC = w.clusterRBAC
+        configRead = w.configRead
         crds = w.crds
         group = w.group
         version = w.version
@@ -2747,6 +2748,7 @@ _LOCAL_REFUSED: {str:str} = {
     "storageGiB": "a local process has no volume to provision; use a host path in its config"
     "namespacedRBAC": "a local process has no Kubernetes identity to grant it to"
     "clusterRBAC": "a local process has no Kubernetes identity to grant it to"
+    "configRead": "a local process has no Kubernetes identity to scope"
     "serviceAccount": "a local process has no Kubernetes identity"
     "serviceAccountAnnotations": "a local process has no Kubernetes identity to annotate"
     "sidecars": "a local process has no pod to add a container to"

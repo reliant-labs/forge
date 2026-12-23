@@ -171,6 +171,7 @@ var FieldProfiles = map[string]Profile{
 
 	"namespacedRBAC":            ProfileFull,
 	"clusterRBAC":               ProfileFull,
+	"configRead":                ProfileFull,
 	"crds":                      ProfileFull,
 	"group":                     ProfileFull,
 	"version":                   ProfileFull,
@@ -295,6 +296,7 @@ var fullOnlyReasons = map[string]string{
 	"env.fieldRef":                  "the Downward API exposes pod and node placement, which the hosted platform owns",
 	"namespacedRBAC":                "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)",
 	"clusterRBAC":                   "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)",
+	"configRead":                    "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster), so there is no Role to scope",
 	"crds":                          "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"group":                         "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"version":                       "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",

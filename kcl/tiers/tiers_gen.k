@@ -29,6 +29,7 @@ schema Workload:
     clusterRBAC?: [PolicyRule]
     command?: [str]
     concurrencyPolicy?: str
+    configRead?: ConfigRead
     crds?: [str]
     deployPhase?: str
     enableServiceLinks?: bool
@@ -123,6 +124,7 @@ workload_json = lambda v: Workload -> {str:} {
         "clusterRBAC": [policy_rule_json(_i) for _i in v.clusterRBAC] if v.clusterRBAC else Undefined
         "command": v.command
         "concurrencyPolicy": v.concurrencyPolicy
+        "configRead": config_read_json(v.configRead) if v.configRead else Undefined
         "crds": v.crds
         "deployPhase": v.deployPhase
         "enableServiceLinks": v.enableServiceLinks
@@ -383,6 +385,25 @@ config_map_volume_source_json = lambda v: ConfigMapVolumeSource -> {str:} {
     _d = {
         "items": [key_to_path_json(_i) for _i in v.items] if v.items else Undefined
         "name": v.name
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema ConfigRead:
+    """ConfigRead scopes a workload's default read of its namespace's ConfigMaps and Secrets (WorkloadSpec.ConfigRead)."""
+    configMaps?: [str]
+    scope: str
+    secrets?: [str]
+
+    check:
+        configMaps == Undefined or len(configMaps) <= 64, "ConfigRead.configMaps allows at most 64 entries"
+        secrets == Undefined or len(secrets) <= 64, "ConfigRead.secrets allows at most 64 entries"
+
+config_read_json = lambda v: ConfigRead -> {str:} {
+    _d = {
+        "configMaps": v.configMaps
+        "scope": v.scope
+        "secrets": v.secrets
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -1150,6 +1171,7 @@ workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
 # reason means admitted, not refused. Test the reason, not key membership.
 RESTRICTED_FIELD_REASONS: {str:str} = {
     "clusterRBAC" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
+    "configRead" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster), so there is no Role to scope"
     "crds" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "enableServiceLinks" = "service links inject an env var per Service in the namespace; a hosted namespace is platform-owned, and its Services are not the author's to read. Address your own workloads by DNS name"
     "env.configMapRef" = "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential"

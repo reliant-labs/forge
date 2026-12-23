@@ -113,6 +113,20 @@ func goldenCases() []goldenCase {
 			ClusterRBAC:               []v1alpha1.PolicyRule{{APIGroups: []string{"example.com"}, Resources: []string{"widgets"}, Verbs: []string{"get", "list", "watch", "update"}}},
 			ServiceAccountAnnotations: map[string]string{"iam.gke.io/gcp-service-account": "manager@p.iam.gserviceaccount.com"},
 		})}},
+		// configRead Named: the operator's Role reads only the named objects
+		// and keeps its lease; the worker names none, so its Role carries
+		// only what it declared.
+		{name: "config_read_named", ws: []v1alpha1.Workload{
+			gw("manager", v1alpha1.WorkloadSpec{
+				Kind: v1alpha1.KindOperator, Group: "example.com", Version: "v1", CRDs: []string{"Widget"},
+				ConfigRead: &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed, Secrets: []string{"manager-webhook-tls"}, ConfigMaps: []string{"manager-config"}},
+			}),
+			gw("reconciler", v1alpha1.WorkloadSpec{
+				Kind: v1alpha1.KindWorker, Command: []string{"/app/demo", "reconcile"},
+				NamespacedRBAC: []v1alpha1.PolicyRule{{APIGroups: []string{"example.com"}, Resources: []string{"widgets"}, Verbs: []string{"list", "watch"}}},
+				ConfigRead:     &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed},
+			}),
+		}},
 		{name: "storage", ws: []v1alpha1.Workload{gw("store", v1alpha1.WorkloadSpec{
 			Kind: v1alpha1.KindService, Ports: []v1alpha1.Port{{Name: "http", Port: 8080}}, StorageGiB: 20,
 			Resources: v1alpha1.Resources{CPURequestMillicores: 500, MemoryRequestBytes: 2 << 30},

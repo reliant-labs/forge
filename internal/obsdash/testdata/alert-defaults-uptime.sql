@@ -135,25 +135,35 @@ WITH probes AS (
            n - last_up AS failures,
            n > 0 AND ups[n].2 >= now() - INTERVAL 15 MINUTE AS fresh,
            fresh AND failures > 0 AS failing,
-           minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone) AS began
+           arrayMap(i -> (ups[i].2,
+                          arrayFirstIndex((p, k) -> k > i AND p.3 > 0, ups, arrayEnumerate(ups)) AS up_again,
+                          if(up_again = 0, now(), ups[up_again].2),
+                          toInt64(if(up_again = 0, n + 1, up_again)) - i),
+                    arrayFilter(i -> ups[i].3 = 0 AND (i = 1 OR ups[i - 1].3 > 0), arrayEnumerate(ups))) AS runs
     FROM judged
+), outage AS (
+    SELECT *,
+           arrayFold((b, r) -> if(r.3 >= b, least(b, r.1), b),
+                     arrayReverseSort(r -> r.3, groupArrayArrayIf(runs, fresh) OVER (PARTITION BY subject, alone)),
+                     minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone)) AS began
+    FROM counted
 ), found AS (
     SELECT *,
            arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
            arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
-           arrayMax(r -> if(r[-1].3 = 0 AND r[-1].2 >= began, arrayCount(p -> p.3 = 0, r), 0), arraySplit(p -> p.3 > 0, ups)) AS longest,
+           arrayMax(arrayPushBack(arrayMap(r -> if(r.3 >= began, r.4, 0), runs), 0)) AS longest,
            if(subject = '', arrayConcat(
                    if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
                    if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
                    if(length(certs) > 0, [tuple('tls_expiry_days', name, round(certs[length(certs)].3 / 86400, 1), toFloat64(0), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], [])), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0),
                    concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
                           ', ', toString(failures), ' failed probes in a row'))]) AS findings
-    FROM counted
+    FROM outage
 )
 SELECT alone AS check,
        subject AS backend,
        if(backend = '', '', 'backend') AS grouped_by,
-       multiIf(backend = '', '', countIf(fresh AND NOT (passed_since > failed_since AND failed_since < 3)) * 2 > countIf(fresh), 'backend', 'route') AS scope,
+       multiIf(backend = '', '', countIf(fresh AND failed_since > 0 AND (failed_since >= passed_since OR failed_since >= 3)) * 2 > countIf(fresh), 'backend', 'route') AS scope,
        maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
            'uptime_check', 'consecutive_failures',
@@ -212,20 +222,30 @@ WITH probes AS (
            n - last_up AS failures,
            n > 0 AND ups[n].2 >= now() - INTERVAL 15 MINUTE AS fresh,
            fresh AND failures > 0 AS failing,
-           minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone) AS began
+           arrayMap(i -> (ups[i].2,
+                          arrayFirstIndex((p, k) -> k > i AND p.3 > 0, ups, arrayEnumerate(ups)) AS up_again,
+                          if(up_again = 0, now(), ups[up_again].2),
+                          toInt64(if(up_again = 0, n + 1, up_again)) - i),
+                    arrayFilter(i -> ups[i].3 = 0 AND (i = 1 OR ups[i - 1].3 > 0), arrayEnumerate(ups))) AS runs
     FROM judged
+), outage AS (
+    SELECT *,
+           arrayFold((b, r) -> if(r.3 >= b, least(b, r.1), b),
+                     arrayReverseSort(r -> r.3, groupArrayArrayIf(runs, fresh) OVER (PARTITION BY subject, alone)),
+                     minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone)) AS began
+    FROM counted
 ), found AS (
     SELECT *,
            arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
            arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
-           arrayMax(r -> if(r[-1].3 = 0 AND r[-1].2 >= began, arrayCount(p -> p.3 = 0, r), 0), arraySplit(p -> p.3 > 0, ups)) AS longest,
+           arrayMax(arrayPushBack(arrayMap(r -> if(r.3 >= began, r.4, 0), runs), 0)) AS longest,
            if(subject = '', arrayConcat(
                    if(n > 0 AND (ups[n].4 != '' OR ups[n].5 != ''), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0), if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)))], []),
                    if(length(durs) > 0, [tuple('latency_seconds', name, durs[length(durs)].3, toFloat64(0), concat('the last probe took ', toString(round(durs[length(durs)].3, 3)), 's'))], []),
                    if(length(certs) > 0, [tuple('tls_expiry_days', name, round(certs[length(certs)].3 / 86400, 1), toFloat64(0), concat('the certificate expires in ', toString(round(certs[length(certs)].3 / 86400, 1)), ' days'))], [])), [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0),
                    concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
                           ', ', toString(failures), ' failed probes in a row'))]) AS findings
-    FROM counted
+    FROM outage
 )
 SELECT alone AS check,
        subject AS backend,

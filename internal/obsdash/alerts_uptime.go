@@ -50,20 +50,33 @@ import (
 // through every outage.
 //
 // The scope is part of the identity, so it must move only when the outage does.
-// A check counts as down until it holds up: since the longest current run began
-// it has passed more probes than it failed, and failed fewer than `failures`.
-// Judging since the run began, not the newest probes, is what keeps the scope
-// still while checks start failing apart, recover apart, or pass one probe in
-// the middle. It moves back to "route" once the outage's failures have left the
+// It is judged over the whole outage (`began` on), not on the newest probes: a
+// check is down once it has failed since then, until it has passed more probes
+// than it failed, having failed fewer than `failures`. So the scope holds still
+// while checks start failing apart, recover apart, or pass one probe in the
+// middle. The outage begins at the earliest run of failures connected to one
+// still going: when the first checks to fail recover first, a slowly probed one
+// still failing must not make the outage look as if it began with it.
+//
+// A check with no probe since the outage began keeps its last answer, a pass (a
+// failing one's run would be part of the outage). Counting it down instead would
+// page the whole backend for one broken route whose siblings are probed every 10
+// minutes, and again as "route" when they next pass. The other side of that: in
+// a real outage, a route probed every 30 seconds can be down before most of its
+// siblings have been probed, which fires "route" and then "backend" when they
+// fail. Until they are probed the two cases have the same samples, so only
+// delaying the first page could tell them apart.
+//
+// The scope goes back to "route" once the outage's failures have left the
 // window, if a route is still broken: half an hour on, that is news, and the
 // next outage must be able to page. UptimeCheckFailing needs no scope: its band
 // is too short for a failure to be standing.
 //
 // AN OUTAGE KEEPS ITS WORST LEVEL. The level is read from the longest run of
-// failures of any of the backend's checks that overlaps one still going, not
-// only from the runs still going: when the first check to fail is the first to
-// recover, the others' shorter runs would otherwise turn UptimeCheckDown back
-// into a new UptimeCheckFailing, a page for an outage that is ending.
+// failures in the outage, not only from the runs still going: when the first
+// check to fail is the first to recover, the others' shorter runs would
+// otherwise turn UptimeCheckDown back into a new UptimeCheckFailing, a page for
+// an outage that is ending.
 //
 // PROBES UNDER MAINTENANCE ARE SKIPPED (release.UptimeAttrMaintenance): a check
 // is judged on the probes since its last marked one, so a covered check neither
@@ -185,7 +198,7 @@ func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
 	if p[pCritical] == 1 {
 		band = fmt.Sprintf("value >= %s", num(p[pCriticalFailures]))
 		scope = fmt.Sprintf(`
-       multiIf(backend = '', '', countIf(fresh AND NOT (passed_since > failed_since AND failed_since < %s)) * 2 > countIf(fresh), 'backend', 'route') AS scope,`, num(p[pFailures]))
+       multiIf(backend = '', '', countIf(fresh AND failed_since > 0 AND (failed_since >= passed_since OR failed_since >= %s)) * 2 > countIf(fresh), 'backend', 'route') AS scope,`, num(p[pFailures]))
 	}
 	whyType := fmt.Sprintf("Tuple(detector String, signal String, summary String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, since String, context Tuple(findings %s), next Array(String))",
 		pFailures, pCriticalFailures, uptimeFindingType)
@@ -196,15 +209,25 @@ func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
            n - last_up AS failures,
            n > 0 AND ups[n].2 >= now() - INTERVAL %[2]d MINUTE AS fresh,
            fresh AND failures > 0 AS failing,
-           minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone) AS began
+           arrayMap(i -> (ups[i].2,
+                          arrayFirstIndex((p, k) -> k > i AND p.3 > 0, ups, arrayEnumerate(ups)) AS up_again,
+                          if(up_again = 0, now(), ups[up_again].2),
+                          toInt64(if(up_again = 0, n + 1, up_again)) - i),
+                    arrayFilter(i -> ups[i].3 = 0 AND (i = 1 OR ups[i - 1].3 > 0), arrayEnumerate(ups))) AS runs
     FROM judged
+), outage AS (
+    SELECT *,
+           arrayFold((b, r) -> if(r.3 >= b, least(b, r.1), b),
+                     arrayReverseSort(r -> r.3, groupArrayArrayIf(runs, fresh) OVER (PARTITION BY subject, alone)),
+                     minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone)) AS began
+    FROM counted
 ), found AS (
     SELECT *,
            arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
            arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
-           arrayMax(r -> if(r[-1].3 = 0 AND r[-1].2 >= began, arrayCount(p -> p.3 = 0, r), 0), arraySplit(p -> p.3 > 0, ups)) AS longest,
+           arrayMax(arrayPushBack(arrayMap(r -> if(r.3 >= began, r.4, 0), runs), 0)) AS longest,
            %[3]s AS findings
-    FROM counted
+    FROM outage
 )
 SELECT alone AS check,
        subject AS backend,

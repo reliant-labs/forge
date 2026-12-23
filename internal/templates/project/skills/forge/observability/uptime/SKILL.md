@@ -191,8 +191,14 @@ alert:
   judged. The scope does not move while routes fail or recover one by one; if
   one route is still broken when the outage's failures leave the 30 minute
   window, it goes back to `route`, a new alert.
-- **An outage keeps its worst level**: it stays `UptimeCheckDown` until every
-  route has recovered, whichever recovers first.
+- **Mixed intervals**: a check counts as passing until a probe says otherwise.
+  When one route is probed every 30 seconds and the others every 10 minutes, an
+  outage can page as `route` first and as `backend` when the others are probed.
+  Give a backend's routes one interval to be paged once.
+- **An outage keeps its worst level** while its routes recover, whichever
+  recovers first. One still broken when the outage's failures leave the window
+  is judged on its own failures: probed every 10 minutes it has only 3 in 30
+  minutes, so it is `UptimeCheckFailing`.
 - `min_grouped_checks`, the v1.50.0 opt-in to grouping, is deprecated and does
   nothing. No value gives one alert per check: 0 no longer does, nor does a
   large number. An env that sets it still renders, with a warning. Its label

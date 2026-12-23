@@ -115,7 +115,7 @@ const (
 // carried. An identity that stops firing and fires again is a second
 // notification, and fails the test. Minute 0 is the first evaluation; the
 // script also gives the history before it. A sample lands 5 seconds before its
-// evaluation.
+// evaluation, and a check in twice has another, the same, 30 seconds earlier.
 type replayed struct {
 	ids       map[string][]string
 	last      map[string]map[string]any
@@ -124,7 +124,7 @@ type replayed struct {
 	summaries map[string][]string
 }
 
-func replayUptime(t *testing.T, run func(string) string, by map[string]AlertRule, checks []string, history, ticks int, script func(check string, m int) probe, certDays func(check string) float64) replayed {
+func replayUptime(t *testing.T, run func(string) string, by map[string]AlertRule, checks []string, history, ticks int, script func(check string, m int) probe, certDays func(check string) float64, twice ...string) replayed {
 	t.Helper()
 	// The whole replay is one session: each minute inserts its own samples and
 	// evaluates every rule with now() bound to that minute.
@@ -149,6 +149,9 @@ func replayUptime(t *testing.T, run func(string) string, by map[string]AlertRule
 			const row = "(map('deployment.environment.name','prod'), 'uptime-prober', '%s', %s, %s, %g)"
 			attrs := fmt.Sprintf("map('check','%s','http.response.status_code','%s','error.type','%s','%s','%s')", c, status, errType, release.UptimeAttrMaintenance, mark)
 			plain := fmt.Sprintf("map('check','%s')", c)
+			if slices.Contains(twice, c) {
+				rows = append(rows, fmt.Sprintf(row, release.UptimeMetricUp, attrs, at+" - INTERVAL 30 SECOND", float64(v)))
+			}
 			rows = append(rows, fmt.Sprintf(row, release.UptimeMetricUp, attrs, at, float64(v)),
 				fmt.Sprintf(row, release.UptimeMetricDuration, plain, at, 0.2),
 				fmt.Sprintf(row, release.UptimeMetricCertExpiry, plain, at, certDays(c)*86400))
@@ -437,6 +440,15 @@ func TestUptimeCheckDownScopeOnClickHouse(t *testing.T) {
 			return f(m)
 		}
 	}
+	// slow is a check probed at phase and every `minutes` after it.
+	slow := func(minutes, phase int, f func(int) probe) func(int) probe {
+		return func(m int) probe {
+			if (m+100*minutes-phase)%minutes != 0 {
+				return none
+			}
+			return f(m)
+		}
+	}
 	const forever = ticks + 1
 	cases := []struct {
 		name   string
@@ -511,6 +523,35 @@ func TestUptimeCheckDownScopeOnClickHouse(t *testing.T) {
 		// The routes recover at 20 and one stays broken. While their failures
 		// are in the 30 minute window this is the same outage; after it, a
 		// route left broken is its own alert, and the next outage can page.
+		// Mixed intervals: "30s" routes are probed twice a minute, so one is down
+		// after 10 failures at minute 4.
+		{"30s: one broken route, its siblings probed every 10 minutes", 3, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, forever)
+			}
+			return slow(10, 5+2*i, between(forever, forever))
+		}, []string{"route@4"}},
+		{"30s: the whole backend, its siblings probed every 10 minutes and not yet", 3, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, 40)
+			}
+			return slow(10, 5+2*i, between(0, 40))
+		}, []string{"route@4", "backend@7"}},
+		{"30s: the whole backend, one sibling probed before it pages", 3, func(i int) func(int) probe {
+			if i == 0 {
+				return between(0, 40)
+			}
+			return slow(10, 2+7*(i-1), between(0, 40))
+		}, []string{"backend@4"}},
+		{"the slowest probed route recovers last", 3, func(i int) func(int) probe {
+			switch i {
+			case 1:
+				return slow(5, 3, between(0, 12))
+			case 2:
+				return slow(10, 0, between(1, 12))
+			}
+			return between(0, 12)
+		}, []string{"backend@9"}},
 		{"one route stays broken after an outage", 5, func(i int) func(int) probe {
 			if i == 0 {
 				return between(0, forever)
@@ -521,16 +562,20 @@ func TestUptimeCheckDownScopeOnClickHouse(t *testing.T) {
 	in := AlertInputOf(fixture())
 	in.UptimeBackends = map[string]AlertUptimeBackend{}
 	scripts := map[string]func(int) probe{}
+	var twice []string
 	for n, c := range cases {
 		for i := range c.routes {
 			check := fmt.Sprintf("route-%02d-%02d", n, i)
 			in.UptimeChecks = append(in.UptimeChecks, check)
 			in.UptimeBackends[check] = AlertUptimeBackend{Backend: fmt.Sprintf("app/case-%02d:80", n), Host: "a.example.com"}
 			scripts[check] = c.script(i)
+			if i == 0 && strings.HasPrefix(c.name, "30s: ") {
+				twice = append(twice, check)
+			}
 		}
 	}
 	r := replayUptime(t, run, rulesByAlert(t, in, "prod", nil), in.UptimeChecks, history, ticks,
-		func(c string, m int) probe { return scripts[c](m) }, func(string) float64 { return 80 })
+		func(c string, m int) probe { return scripts[c](m) }, func(string) float64 { return 80 }, twice...)
 	for n, c := range cases {
 		var got []string
 		for _, id := range r.ids["UptimeCheckDown"] {
@@ -541,10 +586,14 @@ func TestUptimeCheckDownScopeOnClickHouse(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: UptimeCheckDown fired as %v, want %v", c.name, got, c.want)
 		}
-		// Every outage here is Down from minute 9: the warning before it is
-		// one alert, and never comes back while the outage ends.
-		if key := fmt.Sprintf("UptimeCheckFailing backend=app/case-%02d:80", n); r.first[key] != 2 || r.until[key] != 8 {
-			t.Errorf("%s: UptimeCheckFailing fired from minute %d to %d, want 2 to 8", c.name, r.first[key], r.until[key])
+		// The warning before each outage is Down is one alert, and never comes
+		// back while the outage ends.
+		first, until := 2, 8
+		if strings.HasPrefix(c.name, "30s: ") {
+			first, until = 1, 3
+		}
+		if key := fmt.Sprintf("UptimeCheckFailing backend=app/case-%02d:80", n); r.first[key] != first || r.until[key] != until {
+			t.Errorf("%s: UptimeCheckFailing fired from minute %d to %d, want %d to %d", c.name, r.first[key], r.until[key], first, until)
 		}
 	}
 }

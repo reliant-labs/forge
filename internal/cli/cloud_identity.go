@@ -329,6 +329,24 @@ type identitySocialStatusWire struct {
 	Type      string `json:"type"`
 	State     string `json:"state,omitempty"`
 	AppliedAt string `json:"appliedAt,omitempty"`
+	// Reason says, in one sentence, why the provider is not applied (a
+	// secret the control plane may not read names the reserved
+	// RELIANT_IDENTITY_INPUT_ prefix). Empty from a control plane that
+	// predates it, and when there is nothing to explain.
+	Reason string `json:"reason,omitempty"`
+}
+
+// line is the provider's `status` line: its state, when it was applied, and
+// why it is not, each only when the control plane reported it.
+func (s identitySocialStatusWire) line() string {
+	l := "Social: " + s.Type + " " + s.State
+	if s.AppliedAt != "" {
+		l += " applied " + s.AppliedAt
+	}
+	if s.Reason != "" {
+		l += ": " + s.Reason
+	}
+	return l
 }
 
 // mailDeliveryText says what an invitation or a reset does on this instance.
@@ -590,11 +608,7 @@ func writeIdentityStatus(out io.Writer, doc identityStatusDocument, envID string
 			fmt.Fprintf(out, "Social callback: %s (register it as the redirect URI of each OAuth client)\n", doc.SocialCallbackURL)
 		}
 		for _, s := range doc.Social {
-			applied := ""
-			if s.AppliedAt != "" {
-				applied = " applied " + s.AppliedAt
-			}
-			fmt.Fprintf(out, "Social: %s %s%s\n", s.Type, s.State, applied)
+			fmt.Fprintln(out, s.line())
 		}
 		if len(doc.OwnersPending) > 0 {
 			fmt.Fprintf(out, "Owners pending: %s (no credential yet and not invited on the last pass)\n", strings.Join(doc.OwnersPending, ", "))

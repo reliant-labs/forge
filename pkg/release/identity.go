@@ -98,7 +98,9 @@ const IdentityLoginPolicyKey = "LOGIN_POLICY"
 
 // The names a managed identity reserves. A consumer reads its outputs from a
 // Secret or a managed secret whose name starts with one of these, and the
-// control plane is the only writer, so neither prefix is an env's own secret.
+// control plane is the only writer, so neither prefix is an env's own secret,
+// except IdentityInputSecretPrefix inside the managed one: the hosted
+// identity's inputs, which the author sets and the control plane only reads.
 const (
 	// IdentityDomain is the registrable domain every managed instance's
 	// issuer lives under: https://<slug>.reliantidentity.com.
@@ -110,6 +112,20 @@ const (
 	// IdentityManagedSecretPrefix starts the name of every managed secret a
 	// HOSTED consumer reads an identity output from.
 	IdentityManagedSecretPrefix = "RELIANT_IDENTITY_"
+	// IdentityInputSecretPrefix is where a HOSTED identity's inputs live:
+	// the managed secrets the env's author sets and only the control plane's
+	// identity reconciler reads ([ShapeIdentity.InputSecrets]: a social
+	// provider's client secret and secret client id, the smtp password). On
+	// Reliant Cloud the reconciler may read only names under
+	// [IdentityManagedSecretPrefix], and it writes each identity's outputs under
+	// RELIANT_IDENTITY_<token>_, so INPUT_ is the part of that space no
+	// output of a well-named identity reaches. A name elsewhere under
+	// RELIANT_IDENTITY_ is read too and still accepted, with a warning
+	// ([IdentityInputWarnings]); any other name is unreadable there, so KCL
+	// refuses it at render. Another control plane's secret policy is its
+	// operator's, so there it is a warning. Host-run identities read the env's
+	// own store and accept any name.
+	IdentityInputSecretPrefix = "RELIANT_IDENTITY_INPUT_"
 	// DefaultIdentityName is ManagedIdentity.name when a declaration names
 	// none: the instance every env had before an env could declare several,
 	// whose slug and Secrets never carry a name ([IdentitySlugFor]).
@@ -537,6 +553,119 @@ func identityManagedToken(name string) string {
 }
 
 var identityTokenRunRE = regexp.MustCompile(`[^A-Z0-9]+`)
+
+// identityOutputPrefix is the managed-secret prefix a hosted identity writes
+// its outputs under, RELIANT_IDENTITY_<token>_. The control plane deletes
+// everything under it when the identity is removed.
+func identityOutputPrefix(name string) string {
+	return IdentityManagedSecretPrefix + identityManagedToken(name) + "_"
+}
+
+// ShapeIdentityInput is one managed secret an identity READS: a value the
+// env's author sets, which only the identity reconciler sees.
+type ShapeIdentityInput struct {
+	// Field is where the declaration names it: "social google
+	// client_secret", "social github client_id" or "smtp password".
+	Field string
+	// Name is the managed secret's name.
+	Name string
+}
+
+// InputSecrets is every managed secret the identity reads as an input, in
+// declaration order: each social provider's client id (when it is a secret)
+// and client secret, then the smtp password (an email.sender on an SMTP
+// server is lowered to smtp, so its password is here too). A seed user's
+// password is not one: seed users exist only in a local or ephemeral env,
+// and the hosted reconciler never reads them.
+func (i ShapeIdentity) InputSecrets() []ShapeIdentityInput {
+	var out []ShapeIdentityInput
+	for _, s := range i.Social {
+		if s.ClientIDSecret != "" {
+			out = append(out, ShapeIdentityInput{Field: "social " + s.Type + " client_id", Name: s.ClientIDSecret})
+		}
+		if s.ClientSecretSecret != "" {
+			out = append(out, ShapeIdentityInput{Field: "social " + s.Type + " client_secret", Name: s.ClientSecretSecret})
+		}
+	}
+	if i.SMTP != nil && i.SMTP.PasswordSecret != "" {
+		out = append(out, ShapeIdentityInput{Field: "smtp password", Name: i.SMTP.PasswordSecret})
+	}
+	return out
+}
+
+// IdentityInputSecretName is the reserved name of a hosted identity input
+// now named name: name itself when it is under [IdentityInputSecretPrefix],
+// else that prefix before name with any [IdentityManagedSecretPrefix]
+// dropped (GOOGLE_CLIENT_SECRET and RELIANT_IDENTITY_GOOGLE_CLIENT_SECRET
+// both become RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET). KCL's
+// _idn_input_name is the same function.
+func IdentityInputSecretName(name string) string {
+	if strings.HasPrefix(name, IdentityInputSecretPrefix) {
+		return name
+	}
+	return IdentityInputSecretPrefix + strings.TrimPrefix(name, IdentityManagedSecretPrefix)
+}
+
+// IdentityInputWarnings are the warnings for the inputs of the HOSTED
+// identities among ids (every identity of one env, [Shape.AllIdentities]),
+// at most one per input, each naming the fix: an input inside a hosted
+// identity's own output names (RELIANT_IDENTITY_<token>_*), which the control
+// plane writes and, when that identity is removed, deletes; an input outside
+// [IdentityManagedSecretPrefix], which Reliant Cloud cannot read and another
+// control plane reads only if its secret policy allows it; and an input
+// elsewhere under it than [IdentityInputSecretPrefix], which is read today but
+// which belongs under the reserved prefix.
+//
+// They are warnings, never a validation error: a shape is stored forever and
+// re-validated by every later reader, and a legacy name under
+// RELIANT_IDENTITY_ converges today. For an env on Reliant Cloud KCL refuses
+// at render the cases that cannot work: a name outside RELIANT_IDENTITY_, and
+// a name under RELIANT_IDENTITY_INPUT_ inside an identity's outputs.
+func IdentityInputWarnings(ids []ShapeIdentity) []string {
+	var hosted []ShapeIdentity
+	for _, i := range ids {
+		if i.Runtime == IdentityRuntimeHosted {
+			hosted = append(hosted, i)
+		}
+	}
+	var out []string
+	for _, i := range hosted {
+		for _, in := range i.InputSecrets() {
+			what := fmt.Sprintf("identity %q %s %s", i.Name, in.Field, in.Name)
+			want := IdentityInputSecretName(in.Name)
+			if owner, ok := identityOutputOwner(hosted, in.Name); ok {
+				fix := "Store it as " + want + " and name that in the declaration"
+				if want == in.Name {
+					fix = fmt.Sprintf("Rename identity %q, whose name puts its outputs under %s", owner, IdentityInputSecretPrefix)
+				}
+				out = append(out, fmt.Sprintf("%s is inside identity %q's output names (%s*): the control plane writes that identity's outputs there and deletes them all when it is removed, this input included. %s",
+					what, owner, identityOutputPrefix(owner), fix))
+				continue
+			}
+			switch {
+			case strings.HasPrefix(in.Name, IdentityInputSecretPrefix):
+			case !strings.HasPrefix(in.Name, IdentityManagedSecretPrefix):
+				out = append(out, fmt.Sprintf("%s is outside %s, the only names Reliant Cloud reads a hosted identity's inputs under; a control plane you run reads it only if its secret policy allows it. Store it as %s and name that in the declaration",
+					what, IdentityManagedSecretPrefix, want))
+			default:
+				out = append(out, fmt.Sprintf("%s is read, but a hosted identity's inputs belong under the reserved %s. Store it as %s and name that in the declaration",
+					what, IdentityInputSecretPrefix, want))
+			}
+		}
+	}
+	return out
+}
+
+// identityOutputOwner is the identity among ids whose output names
+// ([identityOutputPrefix]) cover the managed secret name.
+func identityOutputOwner(ids []ShapeIdentity, name string) (string, bool) {
+	for _, i := range ids {
+		if strings.HasPrefix(name, identityOutputPrefix(i.Name)) {
+			return i.Name, true
+		}
+	}
+	return "", false
+}
 
 // AllIdentities is every managed identity the shape declares, keyed by
 // ShapeIdentity.Name: Shape.Identities when the env declares several, else

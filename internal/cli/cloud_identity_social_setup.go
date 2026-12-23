@@ -98,8 +98,16 @@ func writeIdentitySocialSetup(out io.Writer, env string, id release.ShapeIdentit
 			fmt.Fprintln(out, "Client ID is declared as a public literal in KCL; no client-ID store key is needed.")
 		}
 		for _, key := range []string{provider.ClientIDSecret, provider.ClientSecretSecret} {
-			if key != "" {
-				fmt.Fprintf(out, "  %s secret set --env %s -- %s\n", Name(), shellQuote(env), shellQuote(key))
+			if key == "" {
+				continue
+			}
+			fmt.Fprintf(out, "  %s secret set --env %s -- %s\n", Name(), shellQuote(env), shellQuote(key))
+			// A hosted identity's inputs belong under the reserved prefix,
+			// the names the control plane's reconciler reads. A name
+			// elsewhere under RELIANT_IDENTITY_ still works; say where it
+			// belongs before anyone stores a value under it.
+			if want := release.IdentityInputSecretName(key); want != key {
+				fmt.Fprintf(out, "  (rename %s to %s in the declaration first: a hosted identity's inputs belong under %s; then set that name)\n", key, want, release.IdentityInputSecretPrefix)
 			}
 		}
 	}

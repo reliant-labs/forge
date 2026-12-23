@@ -375,6 +375,10 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		}
 		entities = rendered
 	}
+	// The shape is what a deploy records, so a hosted identity input the
+	// control plane reads but that sits outside the reserved prefix is
+	// warned here too, where `forge env deploy` passes.
+	writeIdentityInputWarnings(errOut, entities)
 
 	namespace := k8sClusterFieldFromEntities(entities, "namespace")
 	if namespace == "" {

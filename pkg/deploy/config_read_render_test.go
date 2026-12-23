@@ -98,7 +98,7 @@ func TestConfigReadNamedGrantsOnlyTheNamedObjects(t *testing.T) {
 
 // Named with nothing named drops the read: a workload keeps its declared
 // rules, an operator with no namespaced rule left renders an empty Role to
-// revoke old grants, and a workload with no other RBAC gets no Role or token.
+// revoke old grants, and a workload with no other RBAC gets an empty Role but no token.
 func TestConfigReadNamedNoneReadsNothing(t *testing.T) {
 	none := &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed}
 	declared := v1alpha1.PolicyRule{APIGroups: []string{"example.com"}, Resources: []string{"widgets"}, Verbs: []string{"list"}}
@@ -122,14 +122,28 @@ func TestConfigReadNamedNoneReadsNothing(t *testing.T) {
 		t.Errorf("operator Role rules = %v, want an explicit empty list", got)
 	}
 
-	o = objects(t, render(t, v1alpha1.ProfileFull, wl("api", v1alpha1.WorkloadSpec{Kind: v1alpha1.KindService, ConfigRead: none})))
-	for _, k := range keysOf(o) {
-		if strings.HasPrefix(k, "Role") || strings.HasPrefix(k, "ClusterRole") {
-			t.Errorf("service reading nothing renders %s; want no RBAC object", k)
+	for _, kind := range []v1alpha1.WorkloadKind{v1alpha1.KindService, v1alpha1.KindWorker, v1alpha1.KindJob} {
+		o = objects(t, render(t, v1alpha1.ProfileFull, wl("api", v1alpha1.WorkloadSpec{Kind: kind, ConfigRead: none, Args: []string{"run"}})))
+		if got := get(o["Role/api-role"], "rules"); !reflect.DeepEqual(got, []any{}) {
+			t.Errorf("%s Role rules = %v, want an explicit empty list", kind, got)
 		}
-	}
-	if get(podOf(o["Deployment/api"]), "automountServiceAccountToken") != false {
-		t.Error("a workload with no RBAC must not mount a token")
+		if o["RoleBinding/api-rolebinding"] == nil {
+			t.Errorf("%s is missing its RoleBinding", kind)
+		}
+		if get(o["ServiceAccount/api"], "automountServiceAccountToken") != false {
+			t.Errorf("%s with no RBAC must not mount a service account token", kind)
+		}
+		controller := o["Deployment/api"]
+		if kind == v1alpha1.KindJob {
+			for key, obj := range o {
+				if strings.HasPrefix(key, "Job/api-") {
+					controller = obj
+				}
+			}
+		}
+		if get(podOf(controller), "automountServiceAccountToken") != false {
+			t.Errorf("%s with no RBAC must not mount a pod token", kind)
+		}
 	}
 }
 

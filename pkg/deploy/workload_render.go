@@ -1344,7 +1344,8 @@ func configReadRules(c *v1alpha1.ConfigRead) []rbacv1.PolicyRule {
 // hasRBAC ports expand.k:370-380: an operator always has RBAC (a manager
 // cannot start without its lease); any other kind only when it declares
 // rules in either tier, or names objects for a Named ConfigRead to read. A
-// workload with RBAC gets its namespaced Role and its token mounted.
+// workload with RBAC gets its token mounted. Named-empty still renders an
+// empty Role to revoke previous grants without enabling token automount.
 func hasRBAC(w *workload) bool {
 	return w.kind == v1alpha1.KindOperator || len(w.spec.ClusterRBAC) > 0 || len(w.spec.NamespacedRBAC) > 0 || w.spec.ConfigRead.NamesAny()
 }
@@ -1391,9 +1392,12 @@ func identity(w *workload, ctx Context) []runtime.Object {
 	// named by each image, so one SA's secrets can cover several registries.
 	sa.ImagePullSecrets = pullSecrets(ctx.ImagePullSecrets)
 	if !hasRBAC(w) {
-		// lib/rbac.k:69-99: identity without permission, and no token.
+		// Identity without permission has no token, but explicit Named-empty
+		// must still clear any previously applied Role, including on targets.
 		sa.AutomountServiceAccountToken = new(false)
-		return []runtime.Object{sa}
+		if s.ConfigRead == nil || s.ConfigRead.Scope != v1alpha1.ConfigReadNamed {
+			return []runtime.Object{sa}
+		}
 	}
 	subject := []rbacv1.Subject{{Kind: "ServiceAccount", Name: w.name, Namespace: ctx.Namespace}}
 	// Keep the Role even when Named ConfigRead removes its last rule: apply

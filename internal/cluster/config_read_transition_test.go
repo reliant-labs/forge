@@ -17,9 +17,18 @@ import (
 // must lose its broad config read on both full and targeted deploys.
 func TestApply_ConfigReadNamedEmptyRevokesPreviousRole(t *testing.T) {
 	testkit.Slow(t, "drives a fake kubectl through shell subprocesses")
-	for _, kind := range []v1alpha1.WorkloadKind{v1alpha1.KindWorker, v1alpha1.KindOperator} {
+	for _, tc := range []struct {
+		name       string
+		kind       v1alpha1.WorkloadKind
+		configRead *v1alpha1.ConfigRead
+	}{
+		{name: "worker", kind: v1alpha1.KindWorker},
+		{name: "operator", kind: v1alpha1.KindOperator},
+		{name: "worker-secret-only", kind: v1alpha1.KindWorker, configRead: &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed, Secrets: []string{"credentials"}}},
+		{name: "worker-configmap-only", kind: v1alpha1.KindWorker, configRead: &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed, ConfigMaps: []string{"settings"}}},
+	} {
 		for _, targeted := range []bool{false, true} {
-			name := string(kind)
+			name := tc.name
 			if targeted {
 				name += "-targeted"
 			}
@@ -27,11 +36,13 @@ func TestApply_ConfigReadNamedEmptyRevokesPreviousRole(t *testing.T) {
 				calls := fakeGateKubectl(t, jobCompletes, "reader")
 				f := false
 				w := v1alpha1.Workload{Spec: v1alpha1.WorkloadSpec{
-					Kind: kind, Image: "example.com/reader:v1",
-					ClusterRBAC: []v1alpha1.PolicyRule{{APIGroups: []string{"example.com"}, Resources: []string{"widgets"}, Verbs: []string{"list"}}},
+					Kind: tc.kind, Image: "example.com/reader:v1", ConfigRead: tc.configRead,
 				}}
+				if tc.configRead == nil {
+					w.Spec.ClusterRBAC = []v1alpha1.PolicyRule{{APIGroups: []string{"example.com"}, Resources: []string{"widgets"}, Verbs: []string{"list"}}}
+				}
 				w.Name = "reader"
-				if kind == v1alpha1.KindOperator {
+				if tc.kind == v1alpha1.KindOperator {
 					w.Spec.LeaderElection = &f
 				}
 				opts := gateOpts(RolloutWait)
@@ -85,9 +96,18 @@ func TestApply_ConfigReadNamedEmptyRevokesPreviousRole(t *testing.T) {
 				}
 				apply()
 				replay()
-				broad := []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"configmaps", "secrets"}, "verbs": []any{"get", "list", "watch"}}}
-				if !reflect.DeepEqual(rules, broad) {
-					t.Fatalf("initial applied Role rules = %v, want namespace-wide config read", rules)
+				initial := map[string]any{"apiGroups": []any{""}, "resources": []any{"configmaps", "secrets"}, "verbs": []any{"get", "list", "watch"}}
+				if tc.configRead != nil {
+					if len(tc.configRead.Secrets) > 0 {
+						initial["resources"] = []any{"secrets"}
+						initial["resourceNames"] = []any{"credentials"}
+					} else {
+						initial["resources"] = []any{"configmaps"}
+						initial["resourceNames"] = []any{"settings"}
+					}
+				}
+				if !reflect.DeepEqual(rules, []any{initial}) {
+					t.Fatalf("initial applied Role rules = %v, want %v", rules, initial)
 				}
 				w.Spec.ConfigRead = &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed}
 				apply()

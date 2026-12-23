@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -207,11 +208,14 @@ func newMobileConsumerRunner(t *testing.T) mobileConsumerRunner {
 	}
 	env = append(env, "npm_config_globalconfig="+config, "npm_config_userconfig="+userConfig, "pnpm_config_userconfig="+userConfig,
 		"npm_config_registry=https://registry.npmjs.org", "npm_config_lockfile_include_tarball_url=true", "pnpm_config_lockfile_include_tarball_url=true", "CI=1", "EXPO_NO_TELEMETRY=1",
-		// expo-doctor validates dependencies against live React Native
-		// Directory metadata, so a Directory change could redden the e2e with no
-		// change here (the unreachable classifier only covers an outage). Turn
-		// that one check off; the other checks still run and are counted.
-		"EXPO_DOCTOR_ENABLE_DIRECTORY_CHECK=0")
+		// Two of expo-doctor's checks compare the scaffold with what a service
+		// publishes today, so a release elsewhere reddened main with no change
+		// here (control-plane#5845): the React Native Directory metadata, and
+		// the versions Expo recommends for the SDK. Turn those two off; the
+		// other checks still run and are counted. The versions are checked
+		// against the pinned expo's own table below (expo install --check), and
+		// scripts/expo-versions.sh watches Expo's recommendation daily.
+		"EXPO_DOCTOR_ENABLE_DIRECTORY_CHECK=0", "EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK=1")
 	return mobileConsumerRunner{env: env}
 }
 
@@ -376,12 +380,16 @@ func mobileConsumerFixture(t *testing.T, bin, shape, source string) {
 	// Node resolves the installed artifact, never a source checkout or dev link.
 	r.run(t, mobile, "node", "-e", `const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p);`, project)
 	// Expo's own project checks, in the frontend dir with the case's package
-	// manager. Both reach Expo's API; an unreachable API skips at the end of the
-	// case (see runExpoCheck), a real finding fails now.
+	// manager. expo-doctor reads the app config's schema from Expo; an
+	// unreachable API skips at the end of the case (see runExpoCheck), a real
+	// finding fails now. EXPO_OFFLINE makes `expo install --check` judge the
+	// installed packages by the bundledNativeModules.json of the exact expo the
+	// scaffold pins, not by today's recommendation.
+	pinned := mobileConsumerRunner{env: append(slices.Clone(r.env), "EXPO_OFFLINE=1")}
 	var expoSkip string
 	for _, reason := range []string{
 		r.runExpoCheck(t, mobile, classifyExpoDoctor, "pnpm", "dlx", "expo-doctor@"+expoDoctorVersion),
-		r.runExpoCheck(t, mobile, classifyExpoInstallCheck, "pnpm", "exec", "expo", "install", "--check"),
+		pinned.runExpoCheck(t, mobile, classifyExpoInstallCheck, "pnpm", "exec", "expo", "install", "--check"),
 	} {
 		if reason != "" {
 			expoSkip = reason

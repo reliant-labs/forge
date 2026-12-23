@@ -1396,25 +1396,27 @@ func identity(w *workload, ctx Context) []runtime.Object {
 		return []runtime.Object{sa}
 	}
 	subject := []rbacv1.Subject{{Kind: "ServiceAccount", Name: w.name, Namespace: ctx.Namespace}}
-	// lib/rbac.k:149-191. With no namespaced rule at all (a Named ConfigRead
-	// naming nothing, beside only cluster-scoped intent), there is no Role:
-	// an empty one would bind nothing.
-	objs := []runtime.Object{sa}
-	if rules := namespacedRules(s); len(rules) > 0 {
-		roleName := w.name + "-role"
-		objs = append(objs,
-			&rbacv1.Role{
-				TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role"},
-				ObjectMeta: objectMeta(roleName, ctx.Namespace, labels),
-				Rules:      rules,
-			},
-			&rbacv1.RoleBinding{
-				TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding"},
-				ObjectMeta: objectMeta(w.name+"-rolebinding", ctx.Namespace, labels),
-				Subjects:   subject,
-				RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: roleName},
-			},
-		)
+	// Keep the Role even when Named ConfigRead removes its last rule: apply
+	// must revoke the previous grant without relying on pruning (which skips
+	// targeted deploys and unstamped objects). Serialize an explicit empty list.
+	rules := namespacedRules(s)
+	if rules == nil {
+		rules = []rbacv1.PolicyRule{}
+	}
+	roleName := w.name + "-role"
+	objs := []runtime.Object{
+		sa,
+		&rbacv1.Role{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role"},
+			ObjectMeta: objectMeta(roleName, ctx.Namespace, labels),
+			Rules:      rules,
+		},
+		&rbacv1.RoleBinding{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding"},
+			ObjectMeta: objectMeta(w.name+"-rolebinding", ctx.Namespace, labels),
+			Subjects:   subject,
+			RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: roleName},
+		},
 	}
 	clusterRules := clusterRules(s)
 	if len(clusterRules) == 0 {

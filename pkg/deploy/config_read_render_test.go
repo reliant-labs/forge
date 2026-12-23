@@ -97,8 +97,8 @@ func TestConfigReadNamedGrantsOnlyTheNamedObjects(t *testing.T) {
 }
 
 // Named with nothing named drops the read: a workload keeps its declared
-// rules, an operator with no namespaced rule left renders no empty Role, and
-// a workload with no other RBAC gets no Role and no token at all.
+// rules, an operator with no namespaced rule left renders an empty Role to
+// revoke old grants, and a workload with no other RBAC gets no Role or token.
 func TestConfigReadNamedNoneReadsNothing(t *testing.T) {
 	none := &v1alpha1.ConfigRead{Scope: v1alpha1.ConfigReadNamed}
 	declared := v1alpha1.PolicyRule{APIGroups: []string{"example.com"}, Resources: []string{"widgets"}, Verbs: []string{"list"}}
@@ -114,9 +114,12 @@ func TestConfigReadNamedNoneReadsNothing(t *testing.T) {
 	o = objects(t, render(t, v1alpha1.ProfileFull, wl("manager", v1alpha1.WorkloadSpec{
 		Kind: v1alpha1.KindOperator, Group: "example.com", CRDs: []string{"Widget"}, LeaderElection: &f, ConfigRead: none,
 	})))
-	want := []string{"ClusterRole/manager-acme-prod-clusterrole", "ClusterRoleBinding/manager-acme-prod-clusterrolebinding", "Deployment/manager", "ServiceAccount/manager"}
+	want := []string{"ClusterRole/manager-acme-prod-clusterrole", "ClusterRoleBinding/manager-acme-prod-clusterrolebinding", "Deployment/manager", "Role/manager-role", "RoleBinding/manager-rolebinding", "ServiceAccount/manager"}
 	if got := keysOf(o); !reflect.DeepEqual(got, want) {
 		t.Errorf("operator with no namespaced rule: objects = %v\nwant %v", got, want)
+	}
+	if got := get(o["Role/manager-role"], "rules"); !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("operator Role rules = %v, want an explicit empty list", got)
 	}
 
 	o = objects(t, render(t, v1alpha1.ProfileFull, wl("api", v1alpha1.WorkloadSpec{Kind: v1alpha1.KindService, ConfigRead: none})))

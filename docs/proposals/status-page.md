@@ -121,6 +121,19 @@ a person or an agent and published only by a person.
    ignores `stale-if-error`, so a status page on Reliant static hosting goes
    down when that hosting does. The page stays always fresh and the docs say
    so; independent hosting remains decision 10 (b).
+8. **An old page never claims the present** (owner, 2026-12-22). No meta
+   refresh: WCAG failure F41 is exactly a timed refresh, a page with no
+   script can offer no way to stop it, and it restarts a screen reader at the
+   top. Measured in Chrome, it keeps scroll position but loses keyboard focus,
+   and a refresh that meets a 503 leaves the tab on the error page after the
+   origin recovers, in the outages the page exists to report. Instead, after
+   `statuspage.AgesAfter` (two minutes) an open page's stylesheet turns its
+   headline into "Last known: …" with the state's words muted, a neutral
+   border and icon, and every component's state grey (the bars and posted
+   notices keep their colours); a plain "Reload for the latest" link sits
+   beside "As of" from the start; and when the publisher stops, the serving side serves
+   `RenderUnavailable`'s "Status unavailable" page in place of `index.html`
+   (see "Serving, hostnames and domains").
 
 ## 1. Problem and experience
 
@@ -371,6 +384,19 @@ an ETag, the treatment `ChangesPath` already gets
 **Google Cloud CDN ignores `stale-if-error`**, so it keeps nothing through an
 origin error: the page is always fresh, and down when the origin is (settled
 item 7).
+
+**When the publisher stops.** The files freeze at their last version, and a
+frozen `index.html` would go on saying "All systems operational". The
+publisher therefore also writes the page `statuspage.RenderUnavailable`
+renders from the same document, and the static origin serves it in place of
+`index.html` once `index.html` is older than its limit (12 minutes, the
+origin's setting, not forge's). It says "Status unavailable" with the time of
+the last update, shows each component as "No data" with its history labelled
+as history, keeps the posted incidents and maintenance "as of the last
+update", and has no relative time. `status.json` and `feed.atom` are served
+unchanged; their readers judge age by `generated_at`. An open tab does not
+wait for that: its headline reads "Last known: …" after two minutes (settled
+item 8).
 
 - **Platform hostname.** It is allocated by the same `hostname.Request`
   allocator static sites use, on the static-site base domain.

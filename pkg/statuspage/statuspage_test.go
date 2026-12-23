@@ -151,6 +151,11 @@ func TestRenderGolden(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		golden(t, name+".index.html", out.Index)
+		un, err := RenderUnavailable(d)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		golden(t, name+".unavailable.html", un)
 		golden(t, name+".feed.atom", out.Feed)
 		golden(t, name+".status.json", out.JSON)
 	}

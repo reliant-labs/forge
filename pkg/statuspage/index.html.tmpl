@@ -33,19 +33,32 @@
 {{- end}}
 </header>
 <main class="wrap page">
-<section class="banner s-{{.Overall.State}}" aria-labelledby="overall-h">
-{{icon .Overall.State}}
+{{- if .Unavailable}}
+<section class="banner unavailable" aria-labelledby="overall-h">
+<span class="mark" aria-hidden="true"><span class="clock"></span></span>
 <div>
 <h2 id="overall-h">{{.Overall.Message}}</h2>
+<p class="detail">Last updated <time datetime="{{.GeneratedISO}}">{{.Generated}}</time>. Nothing newer has reached this page, so it can't say whether systems are up now.</p>
+<p class="reload"><a href="">Reload</a> to check for a newer update.</p>
+</div>
+</section>
+{{- else}}
+<section class="banner s-{{.Overall.State}}" aria-labelledby="overall-h">
+<span class="mark" aria-hidden="true">{{icon .Overall.State}}<span class="clock"></span></span>
+<div>
+<h2 id="overall-h"><span class="known">Last known: </span><span class="said">{{.Overall.Message}}</span></h2>
 {{- if .Detail}}
 <p class="detail">{{range .Detail}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</p>
 {{- end}}
-<p class="asof">As of <time datetime="{{.GeneratedISO}}">{{.Generated}}</time></p>
-<p class="stale">If this page has been open for a while, reload it for the current status.</p>
+<p class="asof">As of <time datetime="{{.GeneratedISO}}">{{.Generated}}</time><span class="again"> · <a href="">Reload</a> for the latest</span></p>
 </div>
 </section>
+{{- end}}
 <section class="section" aria-labelledby="components-h">
 <h2 id="components-h" class="sr">Components</h2>
+{{- if .Unavailable}}
+<p class="empty">Each component's current state is unknown. The bars and uptime below are history up to the last update, <time datetime="{{.GeneratedISO}}">{{.Generated}}</time>.</p>
+{{- end}}
 <ul class="components">
 {{- range .Components}}
 <li class="component">
@@ -59,7 +72,7 @@
 <li class="bar b-{{.Class}}{{if .Maintenance}} b-maint{{end}}" title="{{.Title}}"><span class="sr">{{.Title}}</span></li>
 {{- end}}
 </ol>
-<p class="summary"><span>{{.Span}}</span><span class="uptime">{{.Summary}}</span><span>Today</span></p>
+<p class="summary"><span>{{.Span}}</span><span class="uptime">{{.Summary}}</span><span>{{.SpanEnd}}</span></p>
 {{- end}}
 </li>
 {{- end}}
@@ -70,23 +83,26 @@
 {{- end}}
 </ul>
 </section>
+{{- if .Unavailable}}
+<p class="empty">The incidents and maintenance below are as of the last update, <time datetime="{{.GeneratedISO}}">{{.Generated}}</time>.</p>
+{{- end}}
 {{- if .InProgress}}
 <section class="section" aria-labelledby="in-progress-h">
-<h2 id="in-progress-h">Maintenance in progress</h2>
+<h2 id="in-progress-h">Maintenance in progress{{if .Unavailable}} at the last update{{end}}</h2>
 {{- range .InProgress}}{{template "maintenance" .}}{{end}}
 </section>
 {{- end}}
 <section class="section" aria-labelledby="current-h">
-<h2 id="current-h">Current incidents</h2>
+<h2 id="current-h">{{if .Unavailable}}Open incidents at the last update{{else}}Current incidents{{end}}</h2>
 {{- range .Active}}{{template "incident" .}}{{end}}
 {{- range .Measured}}
-<article class="notice">
+<article class="notice measured">
 <h3>{{.Name}}: <span class="tone s-{{.State}}">{{icon .State}} {{label .State | lower}}</span></h3>
 <p class="meta">{{if .Overridden}}<span title="Our team set this status by hand; it is not a measurement by our monitors.">Status set by our team</span>{{else}}Detected automatically by our monitors{{end}}{{if .Since}} · since <time datetime="{{.SinceISO}}">{{.Since}}</time> ({{.For}}){{end}}</p>
 </article>
 {{- end}}
 {{- if not (or .Active .Measured)}}
-<p class="empty">No incidents reported.</p>
+<p class="empty">{{if .Unavailable}}None were open.{{else}}No incidents reported.{{end}}</p>
 {{- end}}
 </section>
 {{- if .Scheduled}}

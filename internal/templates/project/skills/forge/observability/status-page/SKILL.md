@@ -220,9 +220,44 @@ began; the page says "since" only then, never inventing a time) and
 page shows it as "uptime", and without it shows the mean of the daily figures,
 labelled "average daily uptime"). Relative times ("about 25 minutes") are
 measured from the document's `generated_at`, so the same document still gives
-the same bytes; they say "about" and sit beside the absolute UTC time. A tab
-left open for ten minutes says so and asks the reader to reload, with no
-script.
+the same bytes; they say "about" and sit beside the absolute UTC time.
+
+### An old page never claims the present
+
+**A tab left open.** The banner always ends "As of <time> · Reload for the
+latest", where "Reload" is a plain link to the page itself, reachable by the
+keyboard from the start. After two minutes (`statuspage.AgesAfter`) the
+page's own stylesheet, with no script, swaps the emphasis by colour alone:
+"Last known:" appears above the headline in the normal text colour and the
+headline's words turn muted ("Last known: All systems operational"), the
+banner's border and icon turn neutral, and every component's state word and
+icon, and each measured-problem card's state, turn grey. The words stay:
+they were the last known states. The daily bars and the posted incidents
+and maintenance keep their colours, because they are dated history. Before
+then "Last known:" is neither shown nor read by a screen reader, but it takes
+its space from the start, so nothing the reader is on moves. It works with
+reduced motion, and print shows the aged page without the reload link. There is no meta refresh: it fails WCAG (F41), loses keyboard focus
+and the screen reader's place, and a refresh that meets an error page during
+an outage stays on the error page.
+
+The clock is the browser's CSS animation clock, which starts at the page's
+first rendered frame. A page opened in a tab the browser freezes before it
+first paints (a background tab on a phone) starts counting only when shown,
+so it can look current for up to two minutes after it is resumed. "As of",
+under the headline, always says when the page is from. In Chrome, a page
+that has rendered keeps counting while frozen, in the background or in the
+back/forward cache; other browsers and a computer's sleep are untested.
+
+**The publisher stops.** The files then stop changing, so the serving side
+(control-plane's static origin, after 12 minutes without a new `index.html`)
+serves a second page instead: `statuspage.RenderUnavailable(doc)`, rendered
+beside `index.html` from the same document. It reads "Status unavailable"
+with the time of the last update, shows every component as "No data" with its
+bars and uptime labelled as history up to then, keeps the posted incidents
+and maintenance labelled "as of the last update", has no relative time and
+no "since", and shows the reload link at once. `status.json` and `feed.atom`
+are not changed: a consumer judges their age by `generated_at`. The age
+limit is the serving side's choice; forge only renders the page.
 
 Probes run from one region (the platform's cluster), and the page is served by
 the same platform as a hosted app. A status page on Reliant static hosting goes

@@ -2358,6 +2358,9 @@ _render_identity = lambda b: Bundle, _id: any -> any {
         # A Go duration, so the control plane parses it as it is.
         if _id.code_lifetime:
             "code_lifetime": str(_idn_code_lifetime_minutes(_id.code_lifetime)) + "m"
+        # Only when declared, so a shape without it is unchanged.
+        if _id.user_id_format:
+            "user_id_format": _id.user_id_format
     }
 }
 

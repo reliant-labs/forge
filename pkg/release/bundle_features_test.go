@@ -77,6 +77,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureChangePrompts:               {"shape.changes{}.prompts"},
 	BundleFeatureAccessTokenSecrets:          {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
 	BundleFeatureStatusPage:                  {"shape.status_page"},
+	BundleFeatureStatusPageTheme:             {"shape.status_page.theme"},
 	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
 	BundleFeatureAgentEvents:                 {"shape.agent_events"},
 	BundleFeatureProtection:                  {"shape.protection"},

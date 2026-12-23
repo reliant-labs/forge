@@ -7,10 +7,12 @@ package statuspage
 // headline is readable or whether the page fits a phone; these can.
 //
 // The resolver is deliberately small: it understands the CSS this package
-// writes (type, class and :root compound selectors joined by descendant or
-// child combinators; width media queries; px, rem and hex colours). A rule
-// it cannot read fails the test when that rule declares a property being
-// resolved, so a new construct is never silently skipped.
+// writes (type, class, :root, :hover and :focus-visible compound selectors
+// joined by descendant, child or next-sibling combinators; width,
+// prefers-color-scheme and print media queries; px, rem and hex colours).
+// A rule it cannot read fails the test when that rule declares a property
+// being resolved, and so does a @keyframes rule, so a new construct is never
+// silently skipped.
 
 import (
 	"bytes"
@@ -35,6 +37,7 @@ type cssDecl struct{ prop, value string }
 
 type cssRule struct {
 	media     string // the @media condition, "" for none
+	keyframes string // the @keyframes name, for a keyframe's own rule
 	selectors []string
 	decls     []cssDecl
 	order     int
@@ -44,8 +47,8 @@ type cssRule struct {
 // @media, or strings containing braces: the shape this package writes.
 func parseCSS(src string) ([]cssRule, error) {
 	var rules []cssRule
-	var parse func(s, media string) error
-	parse = func(s, media string) error {
+	var parse func(s, media, keyframes string) error
+	parse = func(s, media, keyframes string) error {
 		for {
 			s = strings.TrimSpace(s)
 			if s == "" {
@@ -56,7 +59,7 @@ func parseCSS(src string) ([]cssRule, error) {
 				return fmt.Errorf("stray text %q", s)
 			}
 			prelude := strings.TrimSpace(s[:open])
-			if strings.HasPrefix(prelude, "@media") {
+			if strings.HasPrefix(prelude, "@media") || strings.HasPrefix(prelude, "@keyframes") {
 				depth, end := 0, -1
 				for i := open; i < len(s) && end < 0; i++ {
 					switch s[i] {
@@ -71,7 +74,13 @@ func parseCSS(src string) ([]cssRule, error) {
 				if end < 0 {
 					return fmt.Errorf("unclosed %q", prelude)
 				}
-				if err := parse(s[open+1:end], strings.TrimSpace(strings.TrimPrefix(prelude, "@media"))); err != nil {
+				inner, kf := media, keyframes
+				if name, ok := strings.CutPrefix(prelude, "@keyframes"); ok {
+					kf = strings.TrimSpace(name)
+				} else {
+					inner = strings.TrimSpace(strings.TrimPrefix(prelude, "@media"))
+				}
+				if err := parse(s[open+1:end], inner, kf); err != nil {
 					return err
 				}
 				s = s[end+1:]
@@ -84,7 +93,7 @@ func parseCSS(src string) ([]cssRule, error) {
 			if end < open {
 				return fmt.Errorf("unclosed rule %q", prelude)
 			}
-			r := cssRule{media: media, order: len(rules)}
+			r := cssRule{media: media, keyframes: keyframes, order: len(rules)}
 			for _, sel := range strings.Split(prelude, ",") {
 				r.selectors = append(r.selectors, strings.TrimSpace(sel))
 			}
@@ -102,19 +111,20 @@ func parseCSS(src string) ([]cssRule, error) {
 			s = s[end+1:]
 		}
 	}
-	return rules, parse(src, "")
+	return rules, parse(src, "", "")
 }
 
-var compoundRE = regexp.MustCompile(`^(\*|[a-z][a-z0-9]*)?((?:\.[A-Za-z0-9_-]+)*)(:root)?$`)
+var compoundRE = regexp.MustCompile(`^(\*|[a-z][a-z0-9]*)?((?:\.[A-Za-z0-9_-]+)*)((?::root|:hover|:focus-visible)*)$`)
 
 type compound struct {
 	tag     string // "" or "*" for any
 	classes []string
 	root    bool
+	pseudo  []string // hover, focus-visible: matched only when the sheet is in that state
 }
 
 // selector is compounds right to left, each with the combinator that joins
-// it to the next one leftward (' ' descendant, '>' child).
+// it to the next one leftward (' ' descendant, '>' child, '+' next sibling).
 type selector struct {
 	parts       []compound
 	combinators []byte
@@ -122,22 +132,30 @@ type selector struct {
 }
 
 func parseSelector(s string) (selector, error) {
-	fields := strings.Fields(strings.ReplaceAll(s, ">", " > "))
+	fields := strings.Fields(strings.NewReplacer(">", " > ", "+", " + ").Replace(s))
 	var sel selector
 	comb := byte(' ')
 	for i := len(fields) - 1; i >= 0; i-- {
 		f := fields[i]
-		if f == ">" {
-			comb = '>'
+		if f == ">" || f == "+" {
+			comb = f[0]
 			continue
 		}
 		m := compoundRE.FindStringSubmatch(f)
 		if m == nil {
 			return selector{}, fmt.Errorf("unsupported selector %q", s)
 		}
-		c := compound{tag: m[1], root: m[3] != ""}
+		c := compound{tag: m[1]}
 		if m[2] != "" {
 			c.classes = strings.Split(m[2][1:], ".")
+		}
+		for _, ps := range strings.Split(m[3], ":")[1:] {
+			if ps == "root" {
+				c.root = true
+			} else {
+				c.pseudo = append(c.pseudo, ps)
+				sel.specificity[1]++
+			}
 		}
 		if len(sel.parts) > 0 {
 			sel.combinators = append(sel.combinators, comb)
@@ -176,9 +194,23 @@ func parentElement(n *html.Node) *html.Node {
 	return nil
 }
 
-func (c compound) matches(n *html.Node) bool {
+func previousElement(n *html.Node) *html.Node {
+	for p := n.PrevSibling; p != nil; p = p.PrevSibling {
+		if p.Type == html.ElementNode {
+			return p
+		}
+	}
+	return nil
+}
+
+func (c compound) matches(n *html.Node, pseudo map[string]bool) bool {
 	if c.tag != "" && c.tag != "*" && c.tag != n.Data {
 		return false
+	}
+	for _, ps := range c.pseudo {
+		if !pseudo[ps] {
+			return false
+		}
 	}
 	if c.root && parentElement(n) != nil {
 		return false
@@ -192,19 +224,23 @@ func (c compound) matches(n *html.Node) bool {
 	return true
 }
 
-func (s selector) matchFrom(i int, n *html.Node) bool {
-	if !s.parts[i].matches(n) {
+func (s selector) matchFrom(i int, n *html.Node, pseudo map[string]bool) bool {
+	if !s.parts[i].matches(n, pseudo) {
 		return false
 	}
 	if i == len(s.parts)-1 {
 		return true
 	}
-	if s.combinators[i] == '>' {
+	switch s.combinators[i] {
+	case '>':
 		p := parentElement(n)
-		return p != nil && s.matchFrom(i+1, p)
+		return p != nil && s.matchFrom(i+1, p, pseudo)
+	case '+':
+		p := previousElement(n)
+		return p != nil && s.matchFrom(i+1, p, pseudo)
 	}
 	for p := parentElement(n); p != nil; p = parentElement(p) {
-		if s.matchFrom(i+1, p) {
+		if s.matchFrom(i+1, p, pseudo) {
 			return true
 		}
 	}
@@ -213,10 +249,18 @@ func (s selector) matchFrom(i int, n *html.Node) bool {
 
 var mediaRE = regexp.MustCompile(`^\((max|min)-width:\s*([0-9.]+)(px|rem)\)$`)
 
-func mediaMatches(cond string, viewport float64) (bool, error) {
-	if cond == "" {
+// mediaMatches evaluates a media condition for the sheet's viewport width,
+// colour scheme and medium.
+func (s sheet) mediaMatches(cond string) (bool, error) {
+	switch cond {
+	case "":
 		return true, nil
+	case "print":
+		return s.print, nil
+	case "(prefers-color-scheme:dark)", "(prefers-color-scheme:light)":
+		return cond == "(prefers-color-scheme:"+s.scheme+")", nil
 	}
+	viewport := s.viewport
 	m := mediaRE.FindStringSubmatch(cond)
 	if m == nil {
 		return false, fmt.Errorf("unsupported media query %q", cond)
@@ -231,11 +275,16 @@ func mediaMatches(cond string, viewport float64) (bool, error) {
 	return viewport >= v, nil
 }
 
-// sheet is a parsed stylesheet seen at one viewport width.
+// sheet is a parsed stylesheet seen at one viewport width, by a visitor
+// who prefers one colour scheme ("light" or "dark"), on screen or in print,
+// with the pseudo-classes in pseudo in force on every element.
 type sheet struct {
 	t        *testing.T
 	rules    []cssRule
 	viewport float64
+	scheme   string
+	print    bool
+	pseudo   map[string]bool
 }
 
 // cascaded is the winning declared value of any of props on n, by media,
@@ -255,10 +304,19 @@ func (s sheet) cascaded(n *html.Node, props ...string) (value string, ok bool) {
 		if hit == nil {
 			continue
 		}
+		if r.keyframes != "" {
+			switch s.animatedBy(n, r.keyframes) {
+			case animNone:
+				continue
+			case animAfterDelay: // the at-rest value shows until the delay ends
+				continue
+			}
+			s.t.Fatalf("@keyframes %s declares %s on <%s class=%q>, which the cascade does not model", r.keyframes, hit.prop, n.Data, classes(n))
+		}
 		if strings.Contains(hit.value, "!important") {
 			s.t.Fatalf("%s{%s:%s}: !important is not modelled", strings.Join(r.selectors, ","), hit.prop, hit.value)
 		}
-		in, err := mediaMatches(r.media, s.viewport)
+		in, err := s.mediaMatches(r.media)
 		if err != nil {
 			s.t.Fatal(err)
 		}
@@ -270,7 +328,7 @@ func (s sheet) cascaded(n *html.Node, props ...string) (value string, ok bool) {
 			if err != nil {
 				s.t.Fatalf("%v (it declares %s, so the test cannot ignore it)", err, hit.prop)
 			}
-			if !sel.matchFrom(0, n) {
+			if !sel.matchFrom(0, n, s.pseudo) {
 				continue
 			}
 			if bestOrder < 0 || slices.Compare(sel.specificity[:], best[:]) > 0 ||
@@ -280,6 +338,39 @@ func (s sheet) cascaded(n *html.Node, props ...string) (value string, ok bool) {
 		}
 	}
 	return value, ok
+}
+
+const (
+	animNone       = iota // n does not run the keyframes
+	animAfterDelay        // n runs them after a delay, holding its own values until then
+	animRunning           // n runs them now: not modelled
+)
+
+// animatedBy says whether n's animation runs the named keyframes, and
+// whether its own (at-rest) values show first: a delay with no backwards
+// fill leaves them in place until it ends.
+func (s sheet) animatedBy(n *html.Node, keyframes string) int {
+	v, ok := s.cascaded(n, "animation")
+	if name, _ := s.cascaded(n, "animation-name"); name != "" {
+		s.t.Fatalf("<%s> sets animation-name, which the test does not model", n.Data)
+	}
+	f := strings.Fields(v)
+	if !ok || !slices.Contains(f, keyframes) {
+		return animNone
+	}
+	var times int
+	for _, x := range f {
+		if x == "backwards" || x == "both" {
+			return animRunning
+		}
+		if regexp.MustCompile(`^[0-9.]+m?s$`).MatchString(x) {
+			times++
+			if times == 2 && strings.TrimLeft(x, "0.") != "s" && strings.TrimLeft(x, "0.") != "ms" {
+				return animAfterDelay
+			}
+		}
+	}
+	return animRunning
 }
 
 // inherited is prop's value on n, inherited from its ancestors when n
@@ -403,7 +494,17 @@ func parsePage(t *testing.T, index []byte) parsedPage {
 }
 
 func (p parsedPage) at(t *testing.T, viewport float64) sheet {
-	return sheet{t: t, rules: p.rules, viewport: viewport}
+	return sheet{t: t, rules: p.rules, viewport: viewport, scheme: "light"}
+}
+
+// as is the page seen in a colour scheme, on screen or in print, with
+// pseudo-classes in force.
+func (p parsedPage) as(t *testing.T, scheme string, print bool, pseudo ...string) sheet {
+	s := sheet{t: t, rules: p.rules, viewport: 1280, scheme: scheme, print: print, pseudo: map[string]bool{}}
+	for _, ps := range pseudo {
+		s.pseudo[ps] = true
+	}
+	return s
 }
 
 func findAll(n *html.Node, keep func(*html.Node) bool) []*html.Node {
@@ -435,46 +536,50 @@ func texts(n *html.Node) []*html.Node {
 // on, as the cascade resolves them. Both use the s-* classes, which once
 // coloured the banner's text with its own background.
 func TestStateTextContrast(t *testing.T) {
-	for _, s := range States {
-		for _, overridden := range []bool{false, true} {
-			name := string(s)
-			if overridden {
-				name += "/set manually"
-			}
-			t.Run(name, func(t *testing.T) {
-				d := minimalDoc()
-				d.Components[0].State = s
-				d.Components[0].Overridden = overridden
-				out, err := Render(d)
-				if err != nil {
-					t.Fatal(err)
+	for _, theme := range Themes {
+		for _, s := range States {
+			for _, overridden := range []bool{false, true} {
+				name := string(theme) + "/" + string(s)
+				if overridden {
+					name += "/set manually"
 				}
-				p := parsePage(t, out.Index)
-				css := p.at(t, 1280)
-
-				banners := findAll(p.doc, byClass("banner"))
-				if len(banners) != 1 || !slices.Contains(classes(banners[0]), "s-"+string(s)) {
-					t.Fatalf("want one banner with class s-%s", s)
-				}
-				states := findAll(p.doc, byClass("state"))
-				if len(states) != 1 || !slices.Contains(classes(states[0]), "s-"+string(s)) {
-					t.Fatalf("want one component state with class s-%s", s)
-				}
-				for _, box := range []*html.Node{banners[0], states[0]} {
-					ts := texts(box)
-					if len(ts) == 0 {
-						t.Fatalf("%s has no text", classes(box))
+				t.Run(name, func(t *testing.T) {
+					d := minimalDoc()
+					d.Page.Theme = theme
+					d.Components[0].State = s
+					d.Components[0].Overridden = overridden
+					out, err := Render(d)
+					if err != nil {
+						t.Fatal(err)
 					}
-					for _, txt := range ts {
-						el := parentElement(txt)
-						fg, fgv := css.textColour(el)
-						bg, bgv := css.backdrop(el)
-						if r := contrast(fg, bg); r < 4.5 {
-							t.Errorf("%v text %q is %s on %s: contrast %.2f:1, want at least 4.5:1", classes(box), strings.TrimSpace(txt.Data), fgv, bgv, r)
+					p := parsePage(t, out.Index)
+					banners := findAll(p.doc, byClass("banner"))
+					if len(banners) != 1 || !slices.Contains(classes(banners[0]), "s-"+string(s)) {
+						t.Fatalf("want one banner with class s-%s", s)
+					}
+					states := findAll(p.doc, byClass("state"))
+					if len(states) != 1 || !slices.Contains(classes(states[0]), "s-"+string(s)) {
+						t.Fatalf("want one component state with class s-%s", s)
+					}
+					for _, m := range modes {
+						css := p.as(t, m.scheme, m.print)
+						for _, box := range []*html.Node{banners[0], states[0]} {
+							ts := texts(box)
+							if len(ts) == 0 {
+								t.Fatalf("%s has no text", classes(box))
+							}
+							for _, txt := range ts {
+								el := parentElement(txt)
+								fg, fgv := css.textColour(el)
+								bg, bgv := css.backdrop(el)
+								if r := contrast(fg, bg); r < 4.5 {
+									t.Errorf("%s: %v text %q is %s on %s: contrast %.2f:1, want at least 4.5:1", m.name, classes(box), strings.TrimSpace(txt.Data), fgv, bgv, r)
+								}
+							}
 						}
 					}
-				}
-			})
+				})
+			}
 		}
 	}
 }
@@ -629,11 +734,22 @@ func TestLongStateWrapsBelowTheName(t *testing.T) {
 		for name != nil && name.Type != html.ElementNode {
 			name = name.NextSibling
 		}
-		// flex:1 starts the name at zero width, so the state keeps its whole
-		// width beside it whenever it fits, and leaves the line only when not.
-		if v, _ := css.cascaded(name, "flex"); v != "1" {
-			t.Errorf("the row's name block has flex %q, want 1", v)
+		// The name grows into the line and keeps at least 8rem: a state that
+		// does not fit beside that much name moves to its own line, so a name
+		// is never squeezed to a letter per line (as flex:1 did with a
+		// "Set by our team" state at 320px). min-width:0 lets a word longer
+		// than the line break inside the name rather than push the row out.
+		if v, _ := css.cascaded(name, "flex"); v != "1 1 8rem" {
+			t.Errorf("the row's name block has flex %q, want 1 1 8rem", v)
 		}
+		if v, _ := css.cascaded(name, "min-width"); v != "0" {
+			t.Errorf("the row's name block has min-width %q, want 0", v)
+		}
+	}
+	body := findAll(p.doc, func(n *html.Node) bool { return n.Type == html.ElementNode && n.Data == "body" })[0]
+	if v, _ := css.cascaded(body, "overflow-wrap"); v != "break-word" {
+		// anywhere also shrinks a flex item's min-content to one letter.
+		t.Errorf("body has overflow-wrap %q, want break-word", v)
 	}
 	for _, st := range findAll(p.doc, byClass("state")) {
 		if v := css.inherited(st, "white-space"); v == "nowrap" {

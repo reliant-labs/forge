@@ -732,23 +732,24 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 }
 
 // applyStaticSiteCapabilities refuses the plan's static sites that ask for
-// Markdown negotiation or EXPLICITLY opt out of edge logs unless the control
+// Markdown negotiation, name a workload on the control plane's own cluster as
+// a same-origin API, or EXPLICITLY opt out of edge logs unless the control
 // plane honours each, and resolves the IMPLICIT opt-out
 // (EdgeLogsOffIfHonoured) in place: `edgeLogs: false` where it is honoured,
 // the spec unchanged where it is not (never refused). It asks the control
 // plane only when a site declares one of them, so every other deploy costs
 // no call.
 func applyStaticSiteCapabilities(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
-	markdown, edgeOff, keepAssets := staticSitesNeedingCapabilities(plan)
+	markdown, clusterAPIs, edgeOff, keepAssets := staticSitesNeedingCapabilities(plan)
 	implicit := slices.ContainsFunc(plan, func(i hostedPlanItem) bool { return i.EdgeLogsOffIfHonoured })
-	if len(markdown) == 0 && len(edgeOff) == 0 && len(keepAssets) == 0 && !implicit {
+	if len(markdown) == 0 && len(clusterAPIs) == 0 && len(edgeOff) == 0 && len(keepAssets) == 0 && !implicit {
 		return nil
 	}
 	reader, err := HostedBundleReader(ctx, c)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckEdgeLogOptOut(edgeOff), reader.CheckKeepAssetReleases(keepAssets)); err != nil {
+	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckClusterSiteAPIs(clusterAPIs), reader.CheckEdgeLogOptOut(edgeOff), reader.CheckKeepAssetReleases(keepAssets)); err != nil {
 		return err
 	}
 	applyImplicitEdgeLogOptOut(plan, reader.Supports(release.CapabilityHonorsEdgeLogOptOut))
@@ -773,9 +774,10 @@ func applyImplicitEdgeLogOptOut(plan []hostedPlanItem, honoured bool) {
 }
 
 // staticSitesNeedingCapabilities names the plan's static sites that ask for
-// Markdown negotiation, those that explicitly opt out of edge logs, and those
+// Markdown negotiation, those that name a same-origin API on the control
+// plane's own cluster, those that explicitly opt out of edge logs, and those
 // that declare their asset retention depth, in plan order.
-func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff, keepAssets []string) {
+func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, clusterAPIs, edgeOff, keepAssets []string) {
 	for _, item := range plan {
 		spec, ok := item.Spec.(v1alpha1.StaticSiteSpec)
 		if !ok {
@@ -784,6 +786,9 @@ func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff, k
 		if spec.MarkdownNegotiation {
 			markdown = append(markdown, item.Name)
 		}
+		if len(spec.ClusterAPIs) > 0 {
+			clusterAPIs = append(clusterAPIs, item.Name)
+		}
 		if spec.EdgeLogs != nil && !*spec.EdgeLogs {
 			edgeOff = append(edgeOff, item.Name)
 		}
@@ -791,7 +796,7 @@ func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff, k
 			keepAssets = append(keepAssets, item.Name)
 		}
 	}
-	return markdown, edgeOff, keepAssets
+	return markdown, clusterAPIs, edgeOff, keepAssets
 }
 
 // checkAutoscaleApplied refuses the plan's autoscaled workloads unless the

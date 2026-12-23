@@ -608,6 +608,17 @@ const CapabilityCollectsTelemetry = "collects-telemetry"
 // /_api/@<name> calls 404.
 const CapabilityServesNamedSiteAPIs = "serves-named-site-apis"
 
+// CapabilityServesClusterSiteAPIs is advertised beside the bundle features by
+// a control plane that serves a hosted static site's named same-origin APIs
+// from workloads of its OWN cluster (StaticSiteSpec.ClusterAPIs, KCL
+// forge.ClusterWorkload), and only to an organization its operator listed an
+// environment of: for everyone else the route does not exist, so neither does
+// the claim. The operator's (environment, workload) list still decides each
+// route. Like [CapabilityServesNamedSiteAPIs] it is added by hand, never in
+// [BundleDocFeatures]. Without it forge refuses to record a site that declares
+// one ([BundleReader.CheckClusterSiteAPIs]).
+const CapabilityServesClusterSiteAPIs = "serves-cluster-site-apis"
+
 // CapabilityServesMarkdownNegotiation is advertised beside the bundle
 // features by a control plane that NEGOTIATES a hosted static site's Markdown
 // twins (StaticSiteSpec.MarkdownNegotiation): its origin serves a page's
@@ -1455,6 +1466,22 @@ func (r *BundleReader) CheckNamedSiteAPIs(sites []string) error {
 		"does not serve them (it does not advertise %q), so every call to one would 404. Upgrade the control plane, or call those "+
 		"backends by URL (a literal in runtime_config) until it is",
 		strings.Join(sites, ", "), CapabilityServesNamedSiteAPIs)
+}
+
+// CheckClusterSiteAPIs refuses static sites that name a workload on the
+// control plane's own cluster as a same-origin API (sites names them) to a
+// reader that does not serve such routes for the caller's organization: one
+// that does not advertise [CapabilityServesClusterSiteAPIs]. No such site, and
+// the nil reader (this forge's own machine ledger), always pass. Callers run
+// it before anything is written.
+func (r *BundleReader) CheckClusterSiteAPIs(sites []string) error {
+	if len(sites) == 0 || r.Supports(CapabilityServesClusterSiteAPIs) {
+		return nil
+	}
+	return fmt.Errorf("static site %s names a workload on a cluster as a same-origin API (forge.ClusterWorkload in Frontend.apis), and this "+
+		"control plane does not serve that for your organization (it does not advertise %q): it is for the platform's own environments, whose "+
+		"cluster the control plane runs on. Bind the workload to forge.OnHosted {} and name it plainly, or call it by URL (a literal in runtime_config)",
+		strings.Join(sites, ", "), CapabilityServesClusterSiteAPIs)
 }
 
 // CheckMarkdownNegotiation refuses static sites that ask for Markdown

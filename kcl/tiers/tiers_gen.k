@@ -168,6 +168,7 @@ schema StaticSite:
     basePath?: str
     bucket?: str
     cdn?: StaticSiteCDN
+    clusterAPIs?: {str:WorkloadURLRef}
     domains?: [str]
     edgeLogs?: bool
     entrypoints?: [str]
@@ -186,6 +187,7 @@ schema StaticSite:
         assetDir == Undefined or len(assetDir) <= 255, "StaticSite.assetDir must be at most 255 characters"
         basePath == Undefined or regex.match(basePath, "^/.*$"), "StaticSite.basePath must match ^/.*$"
         bucket == Undefined or len(bucket) <= 222, "StaticSite.bucket must be at most 222 characters"
+        clusterAPIs == Undefined or len(clusterAPIs) <= 16, "StaticSite.clusterAPIs allows at most 16 entries"
         domains == Undefined or len(domains) <= 8, "StaticSite.domains allows at most 8 entries"
         keepAssetReleases == Undefined or keepAssetReleases >= 2, "StaticSite.keepAssetReleases must be at least 2"
         keepAssetReleases == Undefined or keepAssetReleases <= 16, "StaticSite.keepAssetReleases must be at most 16"
@@ -203,6 +205,7 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "basePath": v.basePath
         "bucket": v.bucket
         "cdn": static_site_cdn_json(v.cdn) if v.cdn else Undefined
+        "clusterAPIs": {_k: workload_url_ref_json(_i) for _k, _i in v.clusterAPIs} if v.clusterAPIs else Undefined
         "domains": v.domains
         "edgeLogs": v.edgeLogs
         "entrypoints": v.entrypoints

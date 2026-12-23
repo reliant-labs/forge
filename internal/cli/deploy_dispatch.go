@@ -906,12 +906,11 @@ func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 	// routes /_api/@<name> to it and publishes the paths in config.js; one
 	// that does not serve them is refused before anything is recorded
 	// (release.CapabilityServesNamedSiteAPIs).
-	if len(f.APIs) > 0 {
-		spec.APIs = make(map[string]v1alpha1.WorkloadURLRef, len(f.APIs))
-		for name, workload := range f.APIs {
-			spec.APIs[name] = v1alpha1.WorkloadURLRef{Name: workload}
-		}
-	}
+	spec.APIs = workloadRefs(f.APIs)
+	// The same, for workloads on the control plane's own cluster: refused by
+	// one that does not serve them for this org
+	// (release.CapabilityServesClusterSiteAPIs).
+	spec.ClusterAPIs = workloadRefs(f.ClusterAPIs)
 	// Both written only when they say something: a frontend that declares
 	// neither publishes the spec it published before the fields existed. A
 	// control plane that does not honour one is refused before anything is
@@ -930,6 +929,19 @@ func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 		spec.WellKnown = maps.Clone(f.WellKnown)
 	}
 	return spec
+}
+
+// workloadRefs is a rendered {name: workload} table as the spec's references;
+// nil for an empty one, so a site that declares none publishes no key.
+func workloadRefs(apis map[string]string) map[string]v1alpha1.WorkloadURLRef {
+	if len(apis) == 0 {
+		return nil
+	}
+	refs := make(map[string]v1alpha1.WorkloadURLRef, len(apis))
+	for name, workload := range apis {
+		refs[name] = v1alpha1.WorkloadURLRef{Name: workload}
+	}
+	return refs
 }
 
 // edgeLogsOffIfHonoured reports the IMPLICIT edge-log opt-out: the env

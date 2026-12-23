@@ -420,7 +420,7 @@ func Spec(in Input) (identity.Spec, []string, error) {
 	}
 
 	if id.DeclaresLoginPolicy() {
-		si := identity.SignIn{Signup: identity.SignupMode(id.SignupMode())}
+		si := identity.SignIn{Signup: identity.SignupMode(id.SignupMode()), UserIDFormat: id.UserIDFormat}
 		if s := id.Signup; s != nil {
 			si.SignupDomains, si.SignupRole = s.Domains, s.Role
 		}

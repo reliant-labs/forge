@@ -211,6 +211,16 @@ const (
 	// ([BundleReader.CheckIdentityClientApps]), never sent with them stripped.
 	// An env that declares no app carries neither key and needs nothing.
 	BundleFeatureIdentityClientApps = "shape-identity-client-apps"
+	// BundleFeatureIdentityUserIDFormat is ShapeIdentity.UserIDFormat: the
+	// id format of the accounts a hosted identity's broker, invitations and
+	// owner seeds create. A control plane that predates it refuses the key,
+	// and one that decodes it without carrying it into the login policy and
+	// its own creates ([CapabilityConvergesIdentityUserIDFormat]) would let
+	// accounts get the provider's ids while the declaration read as
+	// satisfied: so a declaration that carries it is REFUSED to a reader that
+	// does not name both ([BundleReader.CheckIdentityUserIDFormat]), never
+	// sent with it stripped. An identity that declares none carries no key.
+	BundleFeatureIdentityUserIDFormat = "shape-identity-user-id-format"
 	// BundleFeatureExternalDatabases is Shape.ExternalDatabases: the
 	// databases the env uses but forge does not run, as routes (Service,
 	// database, role, password Secret name). A control plane that predates it
@@ -857,6 +867,15 @@ const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 // in the change that implements it.
 const CapabilityConvergesIdentityClientApps = "converges-identity-client-apps"
 
+// CapabilityConvergesIdentityUserIDFormat is advertised beside the bundle
+// features by a control plane that HONOURS ShapeIdentity.UserIDFormat: it
+// delivers it in the identity's login policy (devidp LoginPolicy.UserIDFormat,
+// so the broker creates accounts with that id) and creates the accounts it
+// makes itself (invitations, owners) with it. Like
+// [CapabilityConvergesIdentityClientApps] it is not in [BundleDocFeatures]: a
+// control plane adds it by hand, in the change that implements it.
+const CapabilityConvergesIdentityUserIDFormat = "converges-identity-user-id-format"
+
 // ResourceFeatureStaticSiteWellKnown is named in a control plane's
 // DeployService/GetCapabilities `resourceFeatures` (NOT its
 // bundleDocumentFeatures) when it accepts StaticSite.spec.wellKnown AND serves
@@ -874,7 +893,7 @@ const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1256,6 +1275,11 @@ func (r *BundleReader) limitIdentity(id ShapeIdentity) ShapeIdentity {
 	if !r.Supports(BundleFeatureIdentityCodeLifetime) && id.CodeLifetime != "" {
 		id.CodeLifetime = ""
 	}
+	if !r.Supports(BundleFeatureIdentityUserIDFormat) {
+		// Reached only by a caller that skipped CheckIdentityUserIDFormat
+		// (or a browse-only reader).
+		id.UserIDFormat = ""
+	}
 	if !r.Supports(BundleFeatureIdentityClientApps) {
 		// Reached only by a caller that skipped CheckIdentityClientApps (or
 		// a browse-only reader): every producer refuses the declaration
@@ -1439,6 +1463,37 @@ func (r *BundleReader) CheckIdentityClientApps(s Shape) error {
 		"(it does not advertise %q), so the apps would be recorded without being converged or reported and nobody could tell. "+
 		"Nothing was sent. Upgrade the control plane, or drop sign_in = True from the forge.ClientApp(s) of this env until it is",
 		strings.Join(apps, ", "), missing)
+}
+
+// CheckIdentityUserIDFormat refuses a shape whose identity declares a
+// UserIDFormat to a reader that does not both decode it
+// ([BundleFeatureIdentityUserIDFormat]) and honour it
+// ([CapabilityConvergesIdentityUserIDFormat]). Stripped or ignored, accounts
+// would be created with the provider's ids while the declaration read as
+// converged, and ids a second store cannot key would be minted for good: fail
+// closed, naming the fix. A shape with none, and the nil reader (this forge's
+// own machine ledger), always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckIdentityUserIDFormat(s Shape) error {
+	if r.Supports(BundleFeatureIdentityUserIDFormat) && r.Supports(CapabilityConvergesIdentityUserIDFormat) {
+		return nil
+	}
+	var names []string
+	for _, i := range s.AllIdentities() {
+		if i.UserIDFormat != "" {
+			names = append(names, i.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	missing := CapabilityConvergesIdentityUserIDFormat
+	if !r.Supports(BundleFeatureIdentityUserIDFormat) {
+		missing = BundleFeatureIdentityUserIDFormat
+	}
+	return fmt.Errorf("this env's identity %s declares user_id_format, and this control plane cannot honour it "+
+		"(it does not advertise %q), so accounts would be created with the identity provider's own ids. "+
+		"Nothing was sent. Upgrade the control plane, or drop user_id_format until it is",
+		strings.Join(names, ", "), missing)
 }
 
 // CheckNamedSiteAPIs refuses static sites that declare named same-origin

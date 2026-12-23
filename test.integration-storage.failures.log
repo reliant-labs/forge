@@ -1,0 +1,85 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/142de9bc4e20-844519/lanes/forge-gate.rmzksJ/integration-storage.log
+=== FAIL go package github.com/reliant-labs/forge/internal/storage (integration-storage.log)
+FAIL	github.com/reliant-labs/forge/internal/storage	300.227s
+=== FAIL go panic (integration-storage.log)
+panic: test timed out after 5m0s
+	running tests:
+		TestMaintenanceMountsSurviveRegistryRemoval (27s)
+
+goroutine 1083 [running]:
+testing.(*M).startAlarm.func1()
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2961 +0x605
+created by time.goFunc
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/time/sleep.go:182 +0x45
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0xc0005aefc8, {0x1dc6042, 0x2b}, 0x317f490)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2268 +0xb3e
+testing.runTests.func1(0xc0005aefc8)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2744 +0x85
+testing.tRunner(0xc0005aefc8, 0xc0004d1a08)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2195 +0x21d
+testing.runTests({0x1dab623, 0x1d}, {0x1dcad4e, 0x2e}, 0xc0005884f8, {0x32496f0, 0x12b, 0x12b}, {0xc2c2f0ce2d23f84c, 0x45ddb73d37, ...})
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2742 +0x9ea
+testing.(*M).Run(0xc0002dd180)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2602 +0xf45
+github.com/reliant-labs/forge/internal/storage.TestMain(0xc0002dd180)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/main_test.go:21 +0x95
+main.main()
+	_testmain.go:654 +0x172
+
+goroutine 1064 [IO wait]:
+internal/poll.runtime_pollWait(0x7c7e0ad86600, 0x72)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0xc0002448c0, 0x72, 0x1)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0xb1
+internal/poll.(*pollDesc).waitRead(...)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xc0002448a0, {0xc000540000, 0x1000, 0x1000})
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/internal/poll/fd_unix.go:170 +0x499
+os.(*File).read(...)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/file_posix.go:30
+os.(*File).Read(0xc0005021d0, {0xc000540000, 0x1000, 0x1000})
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/file.go:144 +0xad
+bufio.(*Scanner).Scan(0xc00055af38)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/bufio/scan.go:219 +0xbeb
+github.com/reliant-labs/forge/internal/storage.(*dockerScope).Watch.func2()
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/daemon_scope_test.go:125 +0x12e
+created by github.com/reliant-labs/forge/internal/storage.(*dockerScope).Watch in goroutine 1120
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/daemon_scope_test.go:123 +0x8ab
+
+goroutine 1120 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0x12, 0xc0002eef48, 0x4, 0xc00037a120, 0x0)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/syscall/syscall_linux.go:96 +0x45
+internal/syscall/unix.Waitid(0x3, 0x12, 0xc0002eef48, 0x4, 0xc00037a120)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/internal/syscall/unix/waitid_linux.go:18 +0x70
+os.(*Process).pidfdWait.func1(...)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0xc0004f0540)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/pidfd_linux.go:107 +0x365
+os.(*Process).wait(0xc0004f0540)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/exec_unix.go:25 +0x47
+os.(*Process).Wait(...)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0xc0005fe820)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/exec/exec.go:944 +0xb0
+os/exec.(*Cmd).Run(0xc0005fe820)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/os/exec/exec.go:643 +0x55
+github.com/reliant-labs/forge/internal/storage.Exec({0x316a628, 0x3276a40}, {0x1d86232, 0x6}, {0xc0005a2640, 0x2, 0x2})
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/local.go:122 +0x29d
+github.com/reliant-labs/forge/internal/storage.(*dockerScope).Command.func1(...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/daemon_scope_test.go:79
+github.com/reliant-labs/forge/internal/storage.(*dockerScope).Docker(0xc0003c9540, {0x316a628, 0x3276a40}, {0xc0005a2620, 0x2, 0x2})
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/daemon_scope_test.go:87 +0x131
+github.com/reliant-labs/forge/internal/storage.(*dockerScope).Must(0xc0003c9540, {0x316a628, 0x3276a40}, {0xc0005a2620, 0x2, 0x2})
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/daemon_scope_test.go:93 +0xa5
+github.com/reliant-labs/forge/internal/storage.TestMaintenanceMountsSurviveRegistryRemoval.func1(...)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/registry_volume_integration_test.go:27
+github.com/reliant-labs/forge/internal/storage.TestMaintenanceMountsSurviveRegistryRemoval(0xc00061cd88)
+	/home/workspace/.cache/main-gate/forge/src/internal/storage/registry_volume_integration_test.go:60 +0x15e5
+testing.tRunner(0xc00061cd88, 0x317f490)
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2195 +0x21d
+created by testing.(*T).Run in goroutine 1
+	/var/cache/workspace/go-mod/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64/src/testing/testing.go:2260 +0xb13

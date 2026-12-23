@@ -149,8 +149,16 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 	log := filepath.Join(root, "forge-log")
 	cmd := exec.Command("bash", "shard.sh", "0", "1")
 	cmd.Dir = root
-	// Pin the wrapper mode rather than inheriting the outer CI lane's flags.
-	cmd.Env = append(os.Environ(), "GO_TEST_VET=", "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
+	// Pin the wrapper mode rather than inheriting the outer CI lane's flags,
+	// and drop the outer lane's own FORGE_TEST_* (a gate exports e.g.
+	// FORGE_TEST_POSTGRES_DIR): only what capture exports is under test.
+	var inherited []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "FORGE_TEST_") {
+			inherited = append(inherited, kv)
+		}
+	}
+	cmd.Env = append(inherited, "GO_TEST_VET=", "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"CI_TEST_JSON="+filepath.Join(root, "events.json"), "GITHUB_STEP_SUMMARY="+filepath.Join(root, "summary"),
 		installStubForge(t, root), "FORGE_LOG="+log, "STUB_RUN="+run,
 		// What capture exports to the command it records.

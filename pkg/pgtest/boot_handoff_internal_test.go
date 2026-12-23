@@ -28,6 +28,7 @@ func TestEmbeddedBootHandoffAcrossProcesses(t *testing.T) {
 			for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
 				t.Setenv(key, root)
 			}
+			t.Setenv(EnvDir, "") // EnvDir outranks TMPDIR: never reap a gate's shared root
 			port, err := freePort()
 			if err != nil {
 				t.Fatal(err)
@@ -150,6 +151,7 @@ func TestEmbeddedBootPublicationFailureKeepsClaimDuringCleanup(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(key, root)
 	}
+	t.Setenv(EnvDir, "") // EnvDir outranks TMPDIR: never occupy a gate's real pool-state path
 	if err := os.MkdirAll(instanceRoot(), 0o755); err != nil {
 		t.Fatal(err)
 	}

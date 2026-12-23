@@ -23,6 +23,10 @@ func privatePool(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", dir)
+	// EnvDir outranks TMPDIR (instanceBase): a gate that sets it would point
+	// this "private" pool at the lane's real one, and the cleanup below
+	// would stop the server every other package of the lane is using.
+	t.Setenv(EnvDir, "")
 	t.Cleanup(func() {
 		if st := readPoolState(); st.Port != 0 {
 			stopSharedByPort(st.Port)

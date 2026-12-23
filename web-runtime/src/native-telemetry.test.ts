@@ -228,9 +228,9 @@ describe("native telemetry", () => {
     }
   });
   it("keeps worst-case JSON batches under the 512 KiB client-key proxy limit", async () => {
-    let body = "";
+    const bodies: string[] = [];
     const transport = async (_url: string, init: { body: string }) => {
-      body = init.body;
+      bodies.push(init.body);
       return { ok: true, status: 200 };
     };
     const client = createNativeTelemetry({
@@ -247,13 +247,28 @@ describe("native telemetry", () => {
     error.stack = "\u0000".repeat(8192);
     for (let i = 0; i < 100; i++)
       client.reportError(error, "\u0000".repeat(300));
+    // Small records behind oversized ones must still drain.
+    const small = new Error("small");
+    small.stack = "";
+    for (let i = 0; i < 101; i++) client.reportError(small, `small.${i}`);
+    for (let i = 0; i < 4; i++) await client.flush();
+    expect(bodies).toHaveLength(3);
+    let recordCount = 0;
+    for (const body of bodies) {
+      expect(new TextEncoder().encode(body).length).toBeLessThan(512 * 1024);
+      const records = JSON.parse(body).resourceLogs[0].scopeLogs[0].logRecords;
+      expect(records.length).toBeGreaterThan(0);
+      expect(records.length).toBeLessThanOrEqual(100);
+      recordCount += records.length;
+    }
+    expect(recordCount).toBe(102); // Session start and all 101 small errors.
+    expect(bodies.join("")).toContain("small.100");
+    // A queue containing only oversized records also drains without sending
+    // an empty request or leaving work scheduled forever.
+    client.reportError(error, "oversized");
     await client.flush();
-    expect(new TextEncoder().encode(body).length).toBeLessThan(512 * 1024);
-    expect(
-      JSON.parse(body).resourceLogs[0].scopeLogs[0].logRecords.length,
-    ).toBeLessThan(100);
     await client.flush();
-    expect(new TextEncoder().encode(body).length).toBeLessThan(512 * 1024);
+    expect(bodies).toHaveLength(3);
     client.stop();
   });
   it("coalesces concurrent flushes and retains records added in flight", async () => {

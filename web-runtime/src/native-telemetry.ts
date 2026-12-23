@@ -176,10 +176,16 @@ export function createNativeTelemetry(options: NativeTelemetryOptions) {
     while (queue.length && batch.length < BATCH_SIZE) {
       const next = queue[0]!;
       const bytes = 6 * JSON.stringify(next.record).length + 1;
-      if (bytes > remainingBytes) break;
+      if (bytes > remainingBytes) {
+        if (batch.length) break;
+        // A record too large for an empty batch must not block the queue.
+        queue.shift();
+        continue;
+      }
       batch.push(queue.shift()!);
       remainingBytes -= bytes;
     }
+    if (!batch.length) return Promise.resolve();
     active = (async () => {
       let retry = false;
       const controller = new AbortController();

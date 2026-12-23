@@ -31,9 +31,9 @@ esac
 `
 
 // runReporter runs a script of scripts/ with fakeActionsGH first on PATH. It
-// returns the script's error, its writes ("issue comment 7") and the last
-// report it wrote.
-func runReporter(t *testing.T, script string, files map[string]string, env []string, args ...string) (err error, writes, body string) {
+// returns its writes ("issue comment 7"), the last report it wrote and the
+// script's error.
+func runReporter(t *testing.T, script string, files map[string]string, env []string, args ...string) (writes, body string, err error) {
 	t.Helper()
 	for _, tool := range []string{"bash", "jq", "curl"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -65,7 +65,7 @@ func runReporter(t *testing.T, script string, files map[string]string, env []str
 	t.Logf("%s", out)
 	log, _ := os.ReadFile(filepath.Join(dir, "log"))
 	report, _ := os.ReadFile(filepath.Join(dir, "body"))
-	return err, strings.Join(strings.Split(strings.TrimSpace(string(log)), "\n"), ","), string(report)
+	return strings.Join(strings.Split(strings.TrimSpace(string(log)), "\n"), ","), string(report), err
 }
 
 func actionsRun(id int, conclusion string) string {
@@ -112,7 +112,7 @@ func TestScheduledRedKeepsOneIssuePerWorkflow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err, writes, body := runReporter(t, "scheduled-red.sh", tc.files, []string{"OWN_ISSUE=" + tc.own}, "nightly.yml")
+			writes, body, err := runReporter(t, "scheduled-red.sh", tc.files, []string{"OWN_ISSUE=" + tc.own}, "nightly.yml")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestScheduledRedJudgesEveryScheduleAndFailsLoudly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err, writes, _ := runReporter(t, "scheduled-red.sh", map[string]string{
+	writes, _, err := runReporter(t, "scheduled-red.sh", map[string]string{
 		"runs-nightly.yml.json": actionsRuns(actionsRun(22, "failure")), "jobs-22.json": e2eFailed,
 	}, []string{"WORKFLOWS_DIR=" + workflows})
 	if err == nil {
@@ -188,7 +188,7 @@ func TestExpoVersionsReportsNewerPins(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			err, writes, body := runReporter(t, "expo-versions.sh", map[string]string{
+			writes, body, err := runReporter(t, "expo-versions.sh", map[string]string{
 				"issues-deps:expo-outdated.json": open, "view.json": `{"body":"x","createdAt":"2026-12-01T00:00:00Z","comments":[]}`,
 			}, []string{"EXPO_API=" + srv.URL, "EXPO_TEMPLATE=" + template})
 			if err != nil {
@@ -212,7 +212,7 @@ func TestExpoVersionsReportsNewerPins(t *testing.T) {
 			fmt.Fprint(w, `{"data":{"sdkVersions":{}}}`)
 		}))
 		defer srv.Close()
-		err, writes, _ := runReporter(t, "expo-versions.sh", map[string]string{"issues-deps:expo-outdated.json": open},
+		writes, _, err := runReporter(t, "expo-versions.sh", map[string]string{"issues-deps:expo-outdated.json": open},
 			[]string{"EXPO_API=" + srv.URL, "EXPO_TEMPLATE=" + template})
 		if err == nil || writes != "" {
 			t.Errorf("err = %v, writes = %q; want an error and no write", err, writes)

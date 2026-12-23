@@ -1,0 +1,65 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/81eb12fe3a56-1995718/lanes/forge-gate.LW9Wbe/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/templates TestShippedSkillsFitLoadBudget/deploy/managed-identity (unit-2.json)
+=== RUN   TestShippedSkillsFitLoadBudget/deploy/managed-identity
+    skills_size_test.go:149: skills/forge/deploy/managed-identity/SKILL.md: rendered as "reliant forge": 24266 bytes is 586 OVER the 23680 budget (delivery cap 24000 minus navigation 224 and footer 96).
+        Trimming 586 bytes only buys until the next edit: move a separable section into a discoverable sub-skill and leave a one-line pointer. Largest sections:
+            9313 bytes  ## Administer a hosted env's users
+            6014 bytes  ## Sign-in: owners, signup, methods, social, mail
+            3011 bytes  ## What you declare
+            2056 bytes  ## What is refused
+            1731 bytes  (preamble)
+    skills_size_test.go:155: 24266 rendered bytes; -586 bytes of body margin
+--- FAIL: TestShippedSkillsFitLoadBudget/deploy/managed-identity (0.02s)
+=== FAIL go github.com/reliant-labs/forge/internal/templates TestShippedSkillsFitLoadBudget (unit-2.json)
+=== RUN   TestShippedSkillsFitLoadBudget
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/managed-identity is 24266 of 23680 bytes (102%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/crud-overrides is 23679 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/query is 23678 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/hosting is 23677 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::testing is 23676 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::architecture is 23674 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::service-layer is 23668 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/destination is 23663 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::migration-upgrade is 23654 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ci is 23653 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::debug is 23647 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/frontend is 23644 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::api is 23635 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::binaries is 23621 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/release-health is 23620 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::proto is 23603 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::secrets is 23556 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::storage/blobstore is 23433 of 23680 bytes (98%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::adopt/deploy is 23403 of 23680 bytes (98%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/deploy-migrations is 23284 of 23680 bytes (98%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/static-site is 23135 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/flux is 23000 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/delivery-policy is 22999 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::dev is 22885 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::vuln is 22846 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ci/gate is 22829 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/query is 22778 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth is 22674 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db is 22646 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/dashboards is 22555 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/profiles is 22441 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability is 22318 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/training is 22191 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/external is 22103 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/product-events is 22035 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::migration/port-go is 21932 of 23680 bytes (92%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/alerts is 21851 of 23680 bytes (92%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/dev-loop is 21354 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::contracts is 21315 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ml/discover is 20823 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/authorization is 20781 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/third-party is 20719 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::workers is 20669 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::audit-json is 20206 of 23680 bytes (85%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+--- FAIL: TestShippedSkillsFitLoadBudget (6.26s)
+=== FAIL go github.com/reliant-labs/forge/internal/templates (unit-2.json)
+FAIL
+coverage: 87.5% of statements
+templates: kept fixture tree /tmp/forge-skill-validate-4005185654
+templates: kept fixture tree /tmp/forge-kcl-module-test-1618430568
+FAIL	github.com/reliant-labs/forge/internal/templates	677.089s

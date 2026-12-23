@@ -1,0 +1,3 @@
+--- FAIL: TestShippedSkillsFitLoadBudget/deploy/managed-identity
+--- FAIL: TestShippedSkillsFitLoadBudget
+FAIL github.com/reliant-labs/forge/internal/templates

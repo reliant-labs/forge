@@ -19,7 +19,9 @@ import (
 // as a 404 does.
 const fakeActionsGH = `#!/usr/bin/env bash
 case "$1 $2" in
-  "api "*/workflows/*) f="${2#*/workflows/}"; cat "$FIX/runs-${f%%/*}.json" ;;
+  "api "*/workflows/*) f="${2#*/workflows/}"; ev=""
+    case "$2" in *event=*) ev="${2#*event=}"; ev="${ev%%&*}" ;; esac
+    jq --arg ev "$ev" '.workflow_runs |= map(select($ev == "" or .event == $ev))' "$FIX/runs-${f%%/*}.json" ;;
   "api "*/jobs*) f="${2#*/actions/runs/}"; cat "$FIX/jobs-${f%%/*}.json" ;;
   "issue list") l=""; p=""; for a in "$@"; do [ "$p" = --label ] && l="$a"; p="$a"; done
     if [ -f "$FIX/issues-$l.json" ]; then cat "$FIX/issues-$l.json"; else echo "[]"; fi ;;
@@ -69,7 +71,11 @@ func runReporter(t *testing.T, script string, files map[string]string, env []str
 }
 
 func actionsRun(id int, conclusion string) string {
-	return fmt.Sprintf(`{"id":%d,"name":"Nightly","conclusion":%q,"html_url":"https://x/runs/%d","created_at":"2026-12-%02dT07:00:00Z","head_sha":"0123456789abcdef"}`, id, conclusion, id, id)
+	return actionsRunOf("schedule", id, conclusion)
+}
+
+func actionsRunOf(event string, id int, conclusion string) string {
+	return fmt.Sprintf(`{"id":%d,"name":"Nightly","event":%q,"conclusion":%q,"html_url":"https://x/runs/%d","created_at":"2026-12-%02dT07:00:00Z","head_sha":"0123456789abcdef"}`, id, event, conclusion, id, id)
 }
 
 func actionsRuns(runs ...string) string {
@@ -104,6 +110,8 @@ func TestScheduledRedKeepsOneIssuePerWorkflow(t *testing.T) {
 		{"red, other jobs than reported: commented", map[string]string{"runs-nightly.yml.json": red, "jobs-22.json": e2eFailed, "issues-ci:scheduled-red.json": nightlyOpen, "view.json": reported("vet=failure", time.Hour)}, "", "issue comment 7"},
 		{"green: closed", map[string]string{"runs-nightly.yml.json": actionsRuns(actionsRun(23, "success"), actionsRun(22, "failure")), "issues-ci:scheduled-red.json": nightlyOpen}, "", "issue close 7"},
 		{"green, nothing open", map[string]string{"runs-nightly.yml.json": actionsRuns(actionsRun(23, "success")), "issues-ci:scheduled-red.json": closed}, "", ""},
+		{"red, a later push and dispatch green: still red", map[string]string{"runs-nightly.yml.json": actionsRuns(actionsRunOf("push", 24, "success"), actionsRunOf("workflow_dispatch", 23, "success"), actionsRun(22, "failure")), "jobs-22.json": e2eFailed}, "", "issue create --title"},
+		{"green, a later push red: closed", map[string]string{"runs-nightly.yml.json": actionsRuns(actionsRunOf("push", 24, "failure"), actionsRun(22, "success")), "issues-ci:scheduled-red.json": nightlyOpen}, "", "issue close 7"},
 		{"cancelled in the queue: the run before it decides", map[string]string{"runs-nightly.yml.json": actionsRuns(actionsRun(23, "cancelled"), actionsRun(22, "success")), "jobs-23.json": neverRan, "issues-ci:scheduled-red.json": nightlyOpen}, "", "issue close 7"},
 		{"cancelled while running (a timeout): red", map[string]string{"runs-nightly.yml.json": actionsRuns(actionsRun(23, "cancelled"), actionsRun(22, "success")), "jobs-23.json": timedOut}, "", "issue create --title"},
 		{"red, its own issue is open: none added", map[string]string{"runs-nightly.yml.json": red, "issues-own.json": `[{"number":3}]`}, "nightly.yml=own", ""},

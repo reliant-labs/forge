@@ -1,0 +1,16 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c45a0e682ad1-459500/lanes/forge-gate.mnWwgY/e2e.log
+=== FAIL go TestE2EDebugEnvUpAttachAndStart (e2e.log)
+--- FAIL: TestE2EDebugEnvUpAttachAndStart (363.08s)
+  postgres: postgres serving on :36193 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :35743 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+    debug_e2e_test.go:255: Echo on :46211 never answered: status 404: 404 page not found
+         

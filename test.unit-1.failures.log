@@ -1,0 +1,19 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c45a0e682ad1-459500/lanes/forge-gate.mnWwgY/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/vulnscan TestScanSBOMConcurrent (unit-1.json)
+=== RUN   TestScanSBOMConcurrent
+=== PAUSE TestScanSBOMConcurrent
+=== CONT  TestScanSBOMConcurrent
+    scanner_concurrent_test.go:60: scans did not overlap: context deadline exceeded
+--- FAIL: TestScanSBOMConcurrent (5.03s)
+=== FAIL go github.com/reliant-labs/forge/internal/vulnscan (unit-1.json)
+FAIL
+coverage: 88.6% of statements
+FAIL	github.com/reliant-labs/forge/internal/vulnscan	26.491s
+=== FAIL go github.com/reliant-labs/forge/pkg/devidp TestPostgresProofLocker_OneHolderPerAccountAcrossReplicas (unit-1.json)
+=== RUN   TestPostgresProofLocker_OneHolderPerAccountAcrossReplicas
+    proof_lock_test.go:165: a wait past MaxWait: the proof lock's database: failed to connect to `user=forge database=forge_test_4691350856b3_1979833_2668f0a2_1798021868_1`: 127.0.0.1:39741 (localhost): failed to receive message: timeout: context deadline exceeded, want ErrProofLockBusy
+--- FAIL: TestPostgresProofLocker_OneHolderPerAccountAcrossReplicas (3.45s)
+=== FAIL go github.com/reliant-labs/forge/pkg/devidp (unit-1.json)
+FAIL
+coverage: 80.5% of statements
+FAIL	github.com/reliant-labs/forge/pkg/devidp	11.550s

@@ -1,0 +1,4 @@
+--- FAIL: TestScanSBOMConcurrent
+--- FAIL: TestPostgresProofLocker_OneHolderPerAccountAcrossReplicas
+FAIL github.com/reliant-labs/forge/internal/vulnscan
+FAIL github.com/reliant-labs/forge/pkg/devidp

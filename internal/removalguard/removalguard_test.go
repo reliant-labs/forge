@@ -1835,6 +1835,9 @@ var removals = []removal{
 					"web-runtime/src/node.test.ts",
 					"web-runtime/src/node-otlp.ts",
 					"web-runtime/src/node-otlp.test.ts",
+					// The native entry sends OTLP/JSON logs using the same AnyValue wire field.
+					"web-runtime/src/native-telemetry.ts",
+					"web-runtime/src/native-telemetry.test.ts",
 					"web-runtime/src/telemetry.test.ts",
 					// The replay recorder sends its session-replay logs as OTLP/JSON too.
 					"web-runtime/src/replay-recorder.ts",

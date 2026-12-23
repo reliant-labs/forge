@@ -68,6 +68,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./native-telemetry": {
+      "types": "./dist/native-telemetry.d.ts",
+      "default": "./dist/native-telemetry.js"
+    },
     "./otel-proxy": {
       "types": "./dist/otel-proxy.d.ts",
       "default": "./dist/otel-proxy.js"

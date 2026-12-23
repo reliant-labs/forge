@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/reliant-labs/forge/pkg/devidp"
 )
 
@@ -373,12 +375,16 @@ func (p *run) ensureHuman(ctx context.Context, email string) (string, error) {
 		var out struct {
 			UserID string `json:"userId"`
 		}
-		err := p.c.call(ctx, http.MethodPost, "/v2/users/human", map[string]any{
+		body := map[string]any{
 			"username":     email,
 			"organization": map[string]any{"orgId": p.c.orgID},
 			"profile":      profileFromEmail(email),
 			"email":        map[string]any{"email": email, "isVerified": true},
-		}, &out, mint)
+		}
+		if err := p.chooseUserID(body); err != nil {
+			return "", err
+		}
+		err := p.c.call(ctx, http.MethodPost, "/v2/users/human", body, &out, mint)
 		if err != nil {
 			return "", fmt.Errorf("create user: %w", err)
 		}
@@ -388,6 +394,22 @@ func (p *run) ensureHuman(ctx context.Context, email string) (string, error) {
 	}
 	p.users[email] = uid
 	return uid, nil
+}
+
+// chooseUserID sets the id of an account body creates, when the declaration
+// asks for one (SignIn.UserIDFormat): a random UUIDv4. Otherwise the instance
+// chooses. The create is not retried (a lost answer would be resent with a
+// new id); the next pass finds the account by its address instead.
+func (p *run) chooseUserID(body map[string]any) error {
+	if p.spec.SignIn == nil || p.spec.SignIn.UserIDFormat != UserIDFormatUUID {
+		return nil
+	}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return fmt.Errorf("choose a user id: %w", err)
+	}
+	body["userId"] = id.String()
+	return nil
 }
 
 // profileFromEmail derives the names Zitadel REQUIRES on a human from the
@@ -511,13 +533,18 @@ func (p *run) ensureSeedUsers(ctx context.Context) error {
 			var out struct {
 				UserID string `json:"userId"`
 			}
-			err := p.c.call(ctx, http.MethodPost, "/v2/users/human", map[string]any{
+			body := map[string]any{
 				"username":     email,
 				"organization": map[string]any{"orgId": p.c.orgID},
 				"profile":      map[string]any{"givenName": given, "familyName": family},
 				"email":        map[string]any{"email": email, "isVerified": true},
 				"password":     map[string]any{"password": u.Password, "changeRequired": false},
-			}, &out, mint)
+			}
+			if err := p.chooseUserID(body); err != nil {
+				errs = append(errs, objErr("seed user", u.Email, err))
+				continue
+			}
+			err := p.c.call(ctx, http.MethodPost, "/v2/users/human", body, &out, mint)
 			if err != nil {
 				errs = append(errs, objErr("seed user", u.Email, err))
 				continue

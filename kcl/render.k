@@ -2353,6 +2353,9 @@ _render_identity = lambda b: Bundle, _id: any -> any {
         # A Go duration, so the control plane parses it as it is.
         if _id.code_lifetime:
             "code_lifetime": str(_idn_code_lifetime_minutes(_id.code_lifetime)) + "m"
+        # Only when declared, so a shape without it is unchanged.
+        if _id.user_id_format:
+            "user_id_format": _id.user_id_format
     }
 }
 
@@ -3646,6 +3649,9 @@ _render_status_page = lambda b: Bundle -> any {
         "title": _p.title
         "logo_url": _p.logo_url if _p.logo_url else None
         "accent_color": _p.accent_color if _p.accent_color else None
+        # auto is the default: no key, so a page that never chose a theme
+        # renders the same shape as before the field existed.
+        "theme": _p.theme if _p.theme and _p.theme != "auto" else None
         "links": [{"label": l.label, "url": l.url} for l in _p.links] if _p.links else None
         "components": [{k = v for k, v in {
             "name": c.name

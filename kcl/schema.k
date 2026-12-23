@@ -9287,11 +9287,16 @@ schema StatusPage:
 
       * `logo_url`     — an https image shown beside the title.
       * `accent_color` — a #rrggbb colour for the page's decoration (never
-        a text or state colour).
+        a text or state colour): a thin stripe along the top of the page.
+      * `theme`        — "auto" (the default: the visitor's light or dark
+        preference), "dark" or "light". Both palettes are designed for
+        contrast; a logo must read on the theme's background, so a logo
+        drawn for one background wants that theme fixed.
     """
     title: str
     logo_url?: str
     accent_color?: str
+    theme?: str
     links: [StatusLink] = []
     components: [StatusComponent]
 
@@ -9301,6 +9306,8 @@ schema StatusPage:
             "StatusPage.logo_url '${logo_url}' must be an absolute https address with a host and no credential"
         not accent_color or regex.match(accent_color, r"^#[0-9a-fA-F]{6}$"), \
             "StatusPage.accent_color '${accent_color}' must be a #rrggbb colour"
+        not theme or theme in ["auto", "dark", "light"], \
+            "StatusPage.theme '${theme}' must be auto, dark or light"
         len(links) <= 10, "StatusPage.links has ${len(links)} links, more than 10"
         1 <= len(components) <= 50, "StatusPage.components must name 1 to 50 components"
         len({c.name: 1 for c in components}) == len(components), \
@@ -11800,6 +11807,16 @@ schema ManagedIdentity:
     # hand (code_lifetime = "24h"), not by default.
     code_lifetime: str = ""
 
+    # The id an account created on this identity gets: "" (the default) lets
+    # the identity provider choose (a numeric id); "uuid" gives every account
+    # the login broker, an invitation or an owner seed creates a random
+    # UUIDv4. Declare "uuid" when the ids must also be stored where users are
+    # keyed by UUID (another identity provider during a migration, a uuid
+    # column). Accounts that exist keep their id. The broker reads it from
+    # the login policy, so it needs a sign-in declaration (signup, methods or
+    # social).
+    user_id_format: str = ""
+
     check:
         not _declares_protection(runtime), \
             "ManagedIdentity '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL; the identity's sign-in pages are never gated (a gate in front of sign-in would lock everyone out): drop `protection` from its runtime"
@@ -11868,6 +11885,12 @@ schema ManagedIdentity:
             "ManagedIdentity.code_lifetime '${code_lifetime}' must be from 5m to 7d: a password-set code works like a password"
         not share_with or not code_lifetime, \
             "ManagedIdentity.share_with '${share_with}' reuses that env's instance, so code_lifetime belongs to the owner and must be empty here"
+        user_id_format in ["", "uuid"], \
+            "ManagedIdentity.user_id_format '${user_id_format}' must be \"\" (the identity provider chooses) or \"uuid\""
+        not user_id_format or share_with or methods != ["password"] or signup != "invite" or signup_role or len(social) > 0, \
+            "ManagedIdentity.user_id_format is set but the identity declares no sign-in (signup, methods or social), so no login policy carries it to the login broker: declare one, or drop user_id_format"
+        not share_with or not user_id_format, \
+            "ManagedIdentity.share_with '${share_with}' reuses that env's instance, so user_id_format belongs to the owner and must be empty here"
         not share_with or not runtime or runtime.type == "hosted", \
             "ManagedIdentity.share_with needs a hosted instance to share: a host-run IdP belongs to one machine"
 

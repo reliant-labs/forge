@@ -86,6 +86,12 @@ type fakeZitadel struct {
 	// that many session creations, which answer QUERY-Dfbg2 as the real
 	// issuer does while its user projection has not caught up (-1: forever).
 	projectionLag int
+	// createBodies is the body of every accepted POST /v2/users/human.
+	createBodies []map[string]any
+	// createAnswersLost makes that many accepted account creations drop the
+	// connection instead of answering: the account exists, the caller never
+	// hears so (a transport error).
+	createAnswersLost int
 }
 
 type fakeUser struct {
@@ -589,13 +595,24 @@ func (f *fakeZitadel) routes(mux *http.ServeMux) {
 		if username == "" {
 			username = str(em, "email")
 		}
+		// A caller-chosen id is checked first, as Zitadel's command does,
+		// and refused FailedPrecondition (400), not ALREADY_EXISTS.
+		id := str(b, "userId")
+		if id != "" && f.users[id] != nil {
+			zerr(w, 400, "COMMAND-7yiox1isql", "Errors.User.AlreadyExisting")
+			return
+		}
 		for _, o := range f.users {
 			if strings.EqualFold(o.name(), username) {
 				zerr(w, 409, "COMMAND-CtWB9", "Errors.User.AlreadyExists")
 				return
 			}
 		}
-		u := &fakeUser{id: f.userID(), email: str(em, "email"), loginName: username, username: username, password: pw, unprojected: f.projectionLag}
+		if id == "" {
+			id = f.userID()
+		}
+		f.createBodies = append(f.createBodies, b)
+		u := &fakeUser{id: id, email: str(em, "email"), loginName: username, username: username, password: pw, unprojected: f.projectionLag}
 		if pw != "" {
 			u.passwordChanged = f.clock()
 		}
@@ -617,6 +634,13 @@ func (f *fakeZitadel) routes(mux *http.ServeMux) {
 			u.links = append(u.links, IDPLink{IdPID: str(l, "idpId"), UserID: str(l, "userId"), UserName: str(l, "userName")})
 		}
 		f.users[u.id] = u
+		if f.createAnswersLost > 0 {
+			f.createAnswersLost--
+			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 		ok(w, map[string]any{"userId": u.id})
 	})
 	withUser := func(h func(w http.ResponseWriter, r *http.Request, u *fakeUser, b map[string]any)) http.HandlerFunc {

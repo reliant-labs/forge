@@ -71,6 +71,14 @@ type Client struct {
 	// sets it.
 	ProvenCredentialsOnly bool
 
+	// UserIDFormat is the id every account this client creates (CreateUser,
+	// Register) gets: "" or UserIDFormatIssuer lets the issuer choose (a
+	// numeric Zitadel id), UserIDFormatUUID supplies a random UUIDv4 (see
+	// user_id.go). SignInRoutes takes it from its LoginPolicy when the
+	// document names one. Off by default, so existing callers keep the ids
+	// they had.
+	UserIDFormat string
+
 	http *http.Client
 	// clk is the clock first-password attempts are dated by (time.Now when
 	// nil); a test injects one. An interface, not a func, so Client stays

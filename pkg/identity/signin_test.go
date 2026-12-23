@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // v2Spec declares every sign-in capability: owners, open signup, passkeys,
@@ -688,4 +690,54 @@ func TestLoginPolicyDocCarriesPassTokensOnlyWhereDeclared(t *testing.T) {
 	}
 	// Turning it on changes nothing at the issuer: the next pass is quiet.
 	quiet(t, f, r, spec)
+}
+
+// SignIn.UserIDFormat "uuid" is published to the broker, and the owners
+// Reconcile creates get a UUIDv4 id; absent, the document carries no key and
+// the instance chooses.
+func TestUserIDFormatUUIDReachesTheDocumentAndOwnerCreates(t *testing.T) {
+	f := newFake(t)
+	r, _ := newRec(t, f, nil)
+	spec := v2Spec()
+	spec.SignIn.UserIDFormat = UserIDFormatUUID
+	rep, err := r.Reconcile(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := rep.Output.LoginPolicy; doc == nil || doc.UserIDFormat != UserIDFormatUUID {
+		t.Fatalf("doc = %+v", rep.Output.LoginPolicy)
+	}
+	owner := f.user("founder@acme.example")
+	if owner == nil || !isUUIDv4(owner.ID) {
+		t.Fatalf("owner = %+v, want a UUIDv4 id", owner)
+	}
+	// The created owner is found by its address on the next pass.
+	quiet(t, f, r, spec)
+
+	g := newFake(t)
+	r2, _ := newRec(t, g, nil)
+	rep, err = r2.Reconcile(context.Background(), v2Spec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(rep.Output.LoginPolicy)
+	if strings.Contains(string(raw), "user_id_format") {
+		t.Errorf("a document without the declaration carries the key: %s", raw)
+	}
+	if o := g.user("founder@acme.example"); o == nil || isUUIDv4(o.ID) {
+		t.Errorf("owner = %+v, want the instance's own id", o)
+	}
+}
+
+func TestValidateUserIDFormat(t *testing.T) {
+	spec := v2Spec()
+	spec.SignIn.UserIDFormat = "snowflake"
+	if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), `"snowflake"`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func isUUIDv4(id string) bool {
+	u, err := uuid.Parse(id)
+	return err == nil && u.Version() == 4 && u.String() == id
 }

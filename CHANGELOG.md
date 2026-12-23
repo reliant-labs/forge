@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.51.0] - 2026-12-23
+
+### Added
+
+- **obsquery:** read an uptime check's daily availability beyond the 30-day metrics retention ([#3898](https://github.com/reliant-labs/forge/pull/3898))
+- **statuspage:** the built-in status page takes status.reliantlabs.io's design, with a designed light theme; each app keeps its own logo and accent ([#3903](https://github.com/reliant-labs/forge/pull/3903))
+- **statuspage:** an open status page stops claiming the present after two minutes, and a frozen page renders as Status unavailable ([#3905](https://github.com/reliant-labs/forge/pull/3905))
+- **identity:** create accounts with UUIDv4 ids via ManagedIdentity.user_id_format ([#3907](https://github.com/reliant-labs/forge/pull/3907))
+
+### Fixed
+
+- **gocacheprog:** a put that reuses a cached output restamps it, so a cache trim no longer deletes it under the build ([#3891](https://github.com/reliant-labs/forge/pull/3891))
+- **release:** a new lint rule or template fix takes its version from the release that ships it ([#3895](https://github.com/reliant-labs/forge/pull/3895))
+- **statuspage:** the status page's headline is readable, and the page no longer scrolls sideways on a phone ([#3897](https://github.com/reliant-labs/forge/pull/3897))
+- **storage:** the Go cache trim never deletes entries a running build may hold, however full the disk; forge lint and generate count as builds ([#3899](https://github.com/reliant-labs/forge/pull/3899))
+- **storage:** a pressure prune leaves image builds' cache mounts alone, up to 40 GB ([#3901](https://github.com/reliant-labs/forge/pull/3901))
+- **scaffold:** the Expo app pins expo 58.1.5 and its bundled modules, so expo-doctor passes ([#3902](https://github.com/reliant-labs/forge/pull/3902))
+- **obs:** page the release timeline's ListReleases read ([#3890](https://github.com/reliant-labs/forge/pull/3890))
+
 ## [v1.50.0] - 2026-12-22
 
 ### Added
@@ -11003,7 +11022,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.50.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.51.0...HEAD
+[v1.51.0]: https://github.com/reliant-labs/forge/compare/v1.50.0...v1.51.0
 [v1.50.0]: https://github.com/reliant-labs/forge/compare/v1.49.0...v1.50.0
 [v1.49.0]: https://github.com/reliant-labs/forge/compare/v1.48.0...v1.49.0
 [v1.48.0]: https://github.com/reliant-labs/forge/compare/v1.47.1...v1.48.0

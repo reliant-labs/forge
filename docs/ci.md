@@ -249,58 +249,13 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   control-plane's `pr` workflow, so read a red run's artifacts (logs, Maestro report,
   per-step screenshots, the api's auth events) from the run page.
 
-### Activating the scheduled reporters
-
-Post-merge verification is a maintainer task; fixture tests alone do not prove GitHub's
-Actions token permissions or the live Expo API. Keep activation pending until the following
-checks have run, and record run URLs and issue/comment URLs in the PR:
-
-1. Dispatch **both** `scheduled-red.yml` and `expo-versions.yml` on `main` from Actions.
-   Check that their jobs actually run (not skip), using `github.token`, not a personal
-   token. Scheduled runs needs `actions: read` and `issues: write`; Expo versions needs
-   `issues: write`. Confirm both subsequent cron runs execute too.
-2. For Scheduled runs, compare the log's verdicts with each workflow's latest completed
-   **scheduled** run. A red schedule must create one `ci:scheduled-red` issue titled
-   `Scheduled run is red: <workflow>`, with the failing jobs and run link. Dispatch again:
-   it must reuse that issue, comment when the failing-job set changes or after 20 hours,
-   and not duplicate it. After that workflow's next green **scheduled** run, dispatch the
-   reporter and verify closure with the green run link. A green push or dispatch of the
-   monitored workflow must not close it. Include Nightly in this check: its old reporting
-   job has been removed.
-3. For Expo versions, verify the real `api.expo.dev` requests succeed and the report
-   agrees with the scaffold's pins. A mismatch must create one `deps:expo-outdated` issue;
-   an unchanged mismatch must not spam comments, and changed recommendations must update
-   the same issue. After pins match all recommendations (including any newer stable SDK),
-   verify the next run closes it. A later mismatch must reopen the same issue.
-4. If current live data does not exercise all issue transitions, do not mark them verified.
-   A maintainer can use a temporary, dispatch-only diagnostic job on `main`, with the
-   respective reporter's exact permissions and `GH_TOKEN: ${{ github.token }}`, to run
-   `scripts/rolling-issue.sh` against a clearly marked test title and dedicated test label:
-   `red` with a nonempty body and key A creates it; key B comments on that same issue;
-   repeating B is silent; `green` closes it; another `red` reopens it. Perform this for
-   both permission sets, save the URLs, then close the test issues and remove the diagnostic
-   job. This proves real-token writes, not the reporters' live-data decisions; those
-   end-to-end checks above remain pending until observed.
-5. In that isolated diagnostic job, check failure paths as well: an unavailable or invalid
-   Expo response (`EXPO_API` pointed at a controlled failing endpoint) must make
-   `scripts/expo-versions.sh` fail without closing an existing issue or declaring pins
-   current. Deny GitHub reads/writes in separate diagnostic runs (reduce the job's token
-   permissions): both reporters must exit nonzero on an API denial, not silently pass or
-   close issues. Scheduled runs must still judge readable workflows if one read fails.
-   Restore the normal permissions, rerun both production workflows, and confirm recovery.
-   A failed scheduled Expo run must also produce a Scheduled runs issue on its next pass.
-   Remove diagnostic configuration; do not break production pins or nightlies for a drill.
-
-**Rollback:** if either workflow cannot read its APIs, maintain issues, or recover, the
-maintainer must disable both new workflows in Actions immediately. Restore the pre-PR
-Nightly reporting job **and** its deleted `scripts/ci-nightly-issue.sh` helper from the
-parent of commit `45341856d` in a rollback PR (or revert only this PR's reporter additions
-and Nightly reporter removal). Keep the pinned Expo
-matrix gate: rollback must not reintroduce a live Expo dependency into main's tests.
-Dispatch Nightly after restoration and verify the restored reporter's failure notification
-and green recovery before relying on it. Review any red runs during the reporting gap
-manually, link them in the PR, and reconcile stale reporter issues manually. Leave the
-new workflows disabled until the checks above pass; record the rollback PR and run URLs.
+**When a scheduled reporter misbehaves.** `scheduled-red.yml` and `expo-versions.yml` run only
+on `main`; `gh workflow run <file>` checks one at once. A red schedule (or a newer Expo version)
+gives one open issue with the failing jobs (or the versions), a second dispatch adds neither an
+issue nor a comment, and an API it cannot read fails the run without touching an issue. To take
+one out: `gh workflow disable <file>`, close the open issues with its label, and, for
+`scheduled-red.yml`, revert the change that removed nightly.yml's `report` job or read the
+nightly by hand: nothing else reports it.
 
 So a test gated with `if testing.Short()` runs on main, not in the PR check: mark the
 slow ones, and a red main is bisected from the merge that caused it. A red main blocks

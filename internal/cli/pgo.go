@@ -6,7 +6,7 @@ package cli
 // `forge pgo pull` turns the CPU call edges an env's profiles carry
 // (default.profile_pgo_edges, pkg/profilequery) into cmd/<bin>/default.pgo,
 // one file per Go binary, which the user commits. Go's default -pgo=auto reads
-// that file in every build — the Dockerfile, host builds, air — so a build
+// that file in the builds of an env that opts in (build_pgo_env.go), so a build
 // never fetches anything and stays reproducible. `forge pgo status` reports
 // what each binary's build would read.
 //
@@ -35,13 +35,14 @@ func newPGOCmd() *cobra.Command {
 		Use:   "pgo",
 		Short: "Profile-guided builds: pull an env's CPU profiles into each Go binary's default.pgo",
 		Long: `Profile-guided optimization (PGO) from the CPU profiles your envs already
-collect. Go applies PGO per main package: ` + "`go build ./cmd/<bin>`" + ` reads
-cmd/<bin>/default.pgo when it exists (Go's default -pgo=auto), so the
-Dockerfile build, host builds and air all use it with no flag changes.
+collect. Go applies PGO per main package: ` + "`go build ./cmd/<bin>`" + ` reads the
+cmd/<bin>/default.pgo beside it.
 
-` + "`forge pgo pull`" + ` writes that file from an env's profiles; you commit it, and every
-build after that is optimized for how the binary really runs. Builds never
-fetch profiles themselves, so they stay reproducible.
+` + "`forge pgo pull`" + ` writes that file from an env's profiles, and you commit it. An env
+opts in to building with it on its Bundle, ` + "`pgo = forge.PGO {enabled = True}`" + `; its
+releases are then optimized for how the binary really runs. Dev runs, tests
+and lint never use a profile. Builds never fetch profiles themselves, so they
+stay reproducible.
 
 Configure it per build in KCL (` + "`pgo = forge.PGO {...}`" + ` on a GoBuild,
 DockerBuild.pgo keyed by binary, or ShellBuild.pgo keyed by binary relative to its

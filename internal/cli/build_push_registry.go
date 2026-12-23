@@ -235,6 +235,10 @@ func renderBuildInputs(ctx context.Context, cfg *config.ProjectConfig, opts *bui
 		}
 	}
 	opts.pushPlan = plan
+	// From the full render too: whether the env is deployed is a fact about
+	// all of it, not about what --target narrows this run to.
+	projectDir := projectDirForKCL()
+	opts.pgo = resolveBuildPGO(projectDir, opts.env, cfg.Name, declared, envPGOSiblings(ctx, projectDir))
 	return entities, plan, nil
 }
 

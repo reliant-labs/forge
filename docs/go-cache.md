@@ -79,7 +79,7 @@ trusted tier) and, in each Go module of the export, runs
 `go list -e -export -deps -test ./...`, which compiles every package and test
 variant without linking or running anything.
 
-The go commands run with `GOCACHE=<trusted>`, `GOFLAGS=-trimpath`, `GOENV=off`
+The go commands run with `GOCACHE=<trusted>`, `GOFLAGS=-trimpath -pgo=off`, `GOENV=off`
 (a `GOCACHEPROG` in go's env file must not route the seed through the helper)
 and no `GOCACHEPROG`; module settings such as `GOMODCACHE` and `GOPROXY` are
 kept, from the environment or from go's env file.

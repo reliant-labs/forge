@@ -188,6 +188,10 @@ func dockerReleaseInputsFingerprint(cfg *config.ProjectConfig, w WorkloadEntity,
 	if err != nil {
 		return buildtarget.Fingerprint{}, err
 	}
+	envOff := opts.pgo.dockerOff(d)
+	for pkg := range dockerPGODisabled(d) {
+		delete(envOff, pkg)
+	}
 	recipe, err := json.Marshal(struct {
 		Scheme           string                         `json:"scheme"`
 		Declaration      json.RawMessage                `json:"declaration"`
@@ -197,8 +201,12 @@ func dockerReleaseInputsFingerprint(cfg *config.ProjectConfig, w WorkloadEntity,
 		Repository       string                         `json:"repository"`
 		Unit             string                         `json:"unit"`
 		InputsFileDigest string                         `json:"inputs_file_digest"`
+		// PGOOff are the binaries built without their profile for a reason
+		// the declaration does not give: the env's. Omitted when there are
+		// none, so every other image keeps the digest it always had.
+		PGOOff []string `json:"pgo_off,omitempty"`
 	}{dockerReleaseInputsScheme, declaration, contexts, dockerfileDigest, serviceDockerPlatform(d, opts, cfgArchForDocker),
-		repository, w.Build.Unit, inputsFileDigest})
+		repository, w.Build.Unit, inputsFileDigest, sortedKeys(envOff)})
 	if err != nil {
 		return buildtarget.Fingerprint{}, err
 	}
@@ -230,5 +238,6 @@ func carryDockerReleaseImage(w WorkloadEntity, tag string, v dockerInputsVerdict
 		source:              w.Build.Docker.sourceForRecord(),
 		releaseInputsDigest: v.releaseFP.Digest,
 		carriedFrom:         c.from,
+		pgo:                 c.pgo,
 	}
 }

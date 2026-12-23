@@ -4,14 +4,15 @@ package cli
 // is built with, and the workloads that run it (kcl/schema.k PGO).
 //
 // Go applies PGO per main package: `go build ./cmd/<bin>` reads
-// cmd/<bin>/default.pgo when it exists (`-pgo=auto`, the default). So the
+// cmd/<bin>/default.pgo when it exists and PGO is not off. So the
 // unit of configuration is the BINARY, not the workload, and one binary has
-// one profile. A modular-monolith binary that runs as the server, a worker
+// one profile. Whether an env's builds use it is build_pgo_env.go's. A modular-monolith binary that runs as the server, a worker
 // and a cron gets ONE profile merging every workload that runs it, and the
 // workloads (OTEL service names = workload names, kcl/render.k) that run a
 // binary come from the rendered env, never from a naming convention.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/profilequery"
 )
@@ -40,8 +42,13 @@ const (
 // PGOConfig is a PGO as an env document carries it (kcl/schema.k PGO). Every
 // field is optional: absent is the schema default.
 type PGOConfig struct {
-	// Enabled false builds the binary with -pgo=off; absent is true.
+	// Enabled false builds with -pgo=off. True on an env (KCLEntities.PGO)
+	// opts it in; on a build it is also what an unset one renders as, so it
+	// takes opt_in to say more than "follow the env".
 	Enabled *bool `json:"enabled,omitempty"`
+	// OptIn true: this build's binary uses its committed profile whatever
+	// the env says. An env opts in with Enabled.
+	OptIn bool `json:"opt_in,omitempty"`
 	// FromEnv is the env whose profiles `forge pgo pull` merges; empty is
 	// the env that declares the build.
 	FromEnv string `json:"from_env,omitempty"`
@@ -59,8 +66,12 @@ type PGOConfig struct {
 // PGOSettings is a binary's effective PGO in one env: the declaration with
 // every default applied.
 type PGOSettings struct {
-	// Enabled false: builds pass -pgo=off and `forge pgo pull` skips it.
+	// Enabled false: PGO is declared off, so builds pass -pgo=off and
+	// `forge pgo pull` skips the binary.
 	Enabled bool
+	// Choice is what the binary's build, else its env, declares; nil when
+	// neither does, and the build decides (resolveBuildPGO).
+	Choice *bool
 	// FromEnv is the env whose profiles pull merges; the declaring env when
 	// the declaration left it empty.
 	FromEnv   string
@@ -139,6 +150,7 @@ func ResolvePGOBinaries(e *KCLEntities) ([]PGOBinary, error) {
 		workload string
 		pgo      PGOSettings
 	}
+	env := e.envPGO()
 	claims := map[string]claim{}
 	runs := map[string][]string{}
 	claimSettings := func(pkg, workload string, s PGOSettings) error {
@@ -152,10 +164,13 @@ func ResolvePGOBinaries(e *KCLEntities) ([]PGOBinary, error) {
 				"so every workload of an env that runs it declares the same `pgo` on its build (kcl/schema.k PGO)",
 				prev.workload, workload, pkg, prev.pgo, s)
 		}
+		// A workload that opts the binary in answers for one that does not say.
+		prev.pgo.Choice = cmp.Or(prev.pgo.Choice, s.Choice)
+		claims[pkg] = prev
 		return nil
 	}
 	declare := func(pkg, workload string, cfg *PGOConfig) error {
-		s, err := cfg.settings(e.Env)
+		s, err := cfg.under(env).settings(e.Env)
 		if err != nil {
 			return fmt.Errorf("workload %q: binary %s: %w", workload, pkg, err)
 		}
@@ -197,7 +212,7 @@ func ResolvePGOBinaries(e *KCLEntities) ([]PGOBinary, error) {
 			sh := w.Build.Shell
 			named := map[string]string{} // key -> package
 			for _, k := range sortedKeys(sh.PGO) {
-				pkg, s, err := shellPGOBinary(sh, k, e.Env)
+				pkg, s, err := shellPGOBinary(sh, k, e.Env, env)
 				if err != nil {
 					return nil, fmt.Errorf("workload %q: ShellBuild.pgo[%q]: %w", w.Name, k, err)
 				}
@@ -438,7 +453,7 @@ func normalizePGOPackage(p string) string {
 // checks what a hand-written env document could get wrong; a KCL render
 // already passed the same checks.
 func (c *PGOConfig) settings(env string) (PGOSettings, error) {
-	s := PGOSettings{Enabled: true, FromEnv: env, Since: pgoDefaultSince, MinWeight: pgoDefaultMinWeight}
+	s := PGOSettings{Enabled: true, Choice: c.choice(), FromEnv: env, Since: pgoDefaultSince, MinWeight: pgoDefaultMinWeight}
 	if c == nil {
 		return s, nil
 	}
@@ -481,9 +496,9 @@ func (c *PGOConfig) settings(env string) (PGOSettings, error) {
 // Out unless it is the package's own default.pgo. A build with a `source`
 // runs in a checkout forge resolves per invocation, so its binary is keyed
 // by the repository's path and must name `out` (kcl/schema.k ShellPGO).
-func shellPGOBinary(sh *ShellBuild, key, env string) (string, PGOSettings, error) {
+func shellPGOBinary(sh *ShellBuild, key, env string, envPGO *PGOConfig) (string, PGOSettings, error) {
 	cfg := sh.PGO[key]
-	s, err := cfg.settings(env)
+	s, err := cfg.under(envPGO).settings(env)
 	if err != nil {
 		return "", PGOSettings{}, err
 	}
@@ -578,20 +593,31 @@ func (s PGOSettings) String() string {
 
 // pgoOffFlag is what a disabled binary's host `go build` adds: Go's default
 // -pgo=auto would otherwise read a committed default.pgo.
-const pgoOffFlag = "-pgo=off"
+const pgoOffFlag = goexec.PGOOff
 
-// userSetsPGO reports whether the build already chooses its profile: a
-// `-pgo` among GoBuild.flags, or in GOFLAGS of GoBuild.env. The user's own
+// userPGO is the profile the build already chooses, and whether it does: a
+// `-pgo` among GoBuild.flags, else in GOFLAGS of GoBuild.env. The user's own
 // choice always wins over the KCL PGO.
-func userSetsPGO(flags []string, env map[string]string) bool {
-	all := slices.Concat(flags, strings.Fields(env["GOFLAGS"]))
-	for _, f := range all {
-		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
-		if strings.HasPrefix(f, "-") && name == "pgo" {
-			return true
+func userPGO(flags []string, env map[string]string) (value string, set bool) {
+	for _, from := range [][]string{strings.Fields(env["GOFLAGS"]), flags} {
+		for i, f := range from {
+			name, v, inline := strings.Cut(strings.TrimLeft(f, "-"), "=")
+			if !strings.HasPrefix(f, "-") || name != "pgo" {
+				continue
+			}
+			if !inline && i+1 < len(from) {
+				v = from[i+1]
+			}
+			value, set = v, true
 		}
 	}
-	return false
+	return value, set
+}
+
+// userSetsPGO is whether userPGO finds a choice.
+func userSetsPGO(flags []string, env map[string]string) bool {
+	_, set := userPGO(flags, env)
+	return set
 }
 
 // pgoOffBuildArgs are the `--build-arg FORGE_PGO_<BIN>=off` pairs for the
@@ -619,12 +645,15 @@ func pgoOffBuildArgs(off map[string]bool, own map[string]string) []string {
 // printPGOPlan prints one informational line per Go binary the env builds:
 // the committed profile its build reads and how old it is, that it has
 // none, or that PGO is off. It never fails a build.
-func printPGOPlan(w io.Writer, projectDir string, e *KCLEntities, now time.Time) {
+func printPGOPlan(w io.Writer, projectDir string, e *KCLEntities, p buildPGO, now time.Time) {
 	bins, err := ResolvePGOBinaries(e)
 	if err != nil {
 		return
 	}
 	for _, b := range bins {
+		if b.PGO.Choice == nil && p.Reason != "" && !p.On {
+			b.PGO.Enabled = false // the env does not opt in
+		}
 		fmt.Fprintf(w, "[build]   pgo:      %s\n", pgoProfileNote(projectDir, b, now))
 	}
 }

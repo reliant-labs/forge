@@ -4183,11 +4183,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Profile-guided builds from production
 
-`forge pgo pull` turns the CPU profiles your env collects into each Go binary's `cmd/<bin>/default.pgo`, which you commit; every build automatically uses the committed profile, so the compiler optimizes (inlining, devirtualization) the call sites production runs hot, and a build never depends on a live profile store.
+`forge pgo pull` turns the CPU profiles your env collects into each Go binary's `cmd/<bin>/default.pgo`, which you commit; the env that opts in builds its releases with it, so the compiler optimizes (inlining, devirtualization) the call sites production runs hot, while dev runs, tests and lint skip the extra compile a profile costs, and a build never depends on a live profile store.
 
 _Enforced · Forge, on any infrastructure_
 
-**Use:** `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge pgo status` shows each binary's file, source and age. A hosted env's profiles are pulled through the control plane (sign-in required). Tune or opt out per build with `forge.PGO` on `GoBuild.pgo` / `DockerBuild.pgo` in KCL. A project whose hosted env builds a Go binary gets `.github/workflows/pgo-refresh.yml` (an existing one on its next `forge generate`), which pulls weekly and opens a pull request when the env's profiles changed a binary's file.
+**Use:** Opt an env in with `pgo = forge.PGO {enabled = True}` on its Bundle (a scaffolded prod has it); it covers a release built for staging and promoted there. Then `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge pgo status` shows each binary's file, source and age. A hosted env's profiles are pulled through the control plane (sign-in required). Tune or opt out per build with `forge.PGO` on `GoBuild.pgo` / `DockerBuild.pgo` in KCL. A project whose hosted env builds a Go binary gets `.github/workflows/pgo-refresh.yml` (an existing one on its next `forge generate`), which pulls weekly and opens a pull request when the env's profiles changed a binary's file.
 
 **Why:** Go applies PGO per main package, so a binary that runs as server, worker and cron gets one profile merging all of them, weighted by CPU. A missing source, too little data or an older control plane leaves the committed file untouched and the build unaffected.
 

@@ -24,6 +24,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/goexec"
 )
 
 // EnvNonce is a fresh value capture gives every command it runs, which
@@ -52,11 +54,14 @@ func newNonce() string {
 }
 
 // commandEnv is the environment argv runs with: env without the per-run
-// values capture replaces or drops, plus exports and a fresh nonce.
+// values capture replaces or drops, plus exports and a fresh nonce. A `go
+// test` runs with -pgo=off unless its GOFLAGS or its own flags choose a
+// profile (goexec.WithPGOOff).
 func commandEnv(argv, env []string, exports ...string) []string {
 	drop := []string{EnvNonce}
 	if isGoTest(argv) {
 		drop = append(drop, perRunEnv...)
+		env = goexec.WithPGOOff(env)
 	}
 	for _, kv := range exports {
 		name, _, _ := strings.Cut(kv, "=")

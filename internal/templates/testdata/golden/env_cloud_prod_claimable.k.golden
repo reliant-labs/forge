@@ -213,6 +213,11 @@ _bundle = forge.Bundle {
     frontends = [
         _hosted_frontend(_web_frontend)
     ]
+    # Builds for this env use each Go binary's committed CPU profile
+    # (cmd/<bin>/default.pgo), and so does a release built for staging and
+    # promoted here. Opt-in per env, because a profile makes Go compile
+    # nearly every dependency again; dev, tests and lint never use one.
+    pgo = forge.PGO {enabled = True}
     # What counts as a failed change in this env's delivery (DORA) figures:
     # a rollback, or a release `forge obs check` judges FAIL, within 24h. It
     # blocks nothing (forge skill load deploy/delivery-policy/dora).

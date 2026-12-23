@@ -129,6 +129,11 @@ type KCLEntities struct {
 	// (ResolveCoverBinaries) and read through WorkloadEntity.CoverBuild.
 	Tests *TestsEntity `json:"tests,omitempty"`
 
+	// PGO is Bundle.pgo as declared: whether the env's Go builds use the
+	// committed profiles, and the defaults of its builds' own `pgo`. Nil
+	// when the env declares nothing (decidePGO).
+	PGO *PGOConfig `json:"pgo,omitempty"`
+
 	// Applier is "forge" when the env DECLARES that forge applies it
 	// (Bundle.applier): a real environment, not a scratch one, none of whose
 	// delivery units has moved onto the hub yet. Transitional. "flux" when an
@@ -1227,9 +1232,9 @@ type GoBuild struct {
 	Flags      []string          `json:"flags,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	// PGO is the binary's profile-guided optimization (kcl/schema.k PGO).
-	// nil is the defaults: the render omits a default PGO, so an env that
-	// declares none decodes exactly as before. Read it through
-	// ResolvePGOBinaries, which applies the defaults.
+	// nil follows the env (KCLEntities.PGO): the render omits a default
+	// PGO, so an env that declares none decodes exactly as before. Read it
+	// through ResolvePGOBinaries, which applies the defaults.
 	PGO *PGOConfig `json:"pgo,omitempty"`
 	// Coverage is the binary's own coverage answer (kcl/schema.k
 	// GoBuild.coverage); nil follows the env's Tests. Read it through
@@ -1268,7 +1273,7 @@ type DockerBuild struct {
 	BuildContexts map[string]config.BuildContext `json:"build_contexts,omitempty"`
 	// PGO is the profile-guided optimization of each Go binary the image
 	// builds, keyed by package path ("./cmd/app"). A binary it does not name
-	// gets the defaults (kcl/schema.k DockerBuild.pgo).
+	// follows the env (kcl/schema.k DockerBuild.pgo).
 	PGO map[string]PGOConfig `json:"pgo,omitempty"`
 	// Coverage is the coverage answer of each Go binary the image builds
 	// that it names, keyed by package path; a binary it does not name
@@ -2121,6 +2126,7 @@ type kclRenderRaw struct {
 	Lifecycle                string                                    `json:"lifecycle,omitempty"`
 	Preview                  *release.ShapePreview                     `json:"preview,omitempty"`
 	Tests                    *TestsEntity                              `json:"tests,omitempty"`
+	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
@@ -2493,6 +2499,7 @@ func finishRender(projectDir, env string, entities *KCLEntities) error {
 	if _, err := ResolvePGOBinaries(entities); err != nil {
 		return err
 	}
+	entities.applyEnvPGO()
 	// One binary, one build: the same for coverage, and an instrumented
 	// binary in a persistent env must say why. The env's default reads
 	// forge.yaml's opt-in (tests.coverage), so it is resolved here.
@@ -2621,6 +2628,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Lifecycle:                raw.Lifecycle,
 		Preview:                  raw.Preview,
 		Tests:                    raw.Tests,
+		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),

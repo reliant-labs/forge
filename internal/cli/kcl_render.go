@@ -1627,6 +1627,12 @@ type FrontendEntity struct {
 	// publishes them as the StaticSite spec's apis; `forge env up`'s dev
 	// server proxies the same paths. Empty when the frontend declares none.
 	APIs map[string]string `json:"apis,omitempty"`
+	// ClusterAPIs are the hosted frontend's named APIs whose workload runs on
+	// the control plane's own cluster (kcl/schema.k ClusterWorkload): name ->
+	// workload, never also in APIs. The hosted provider publishes them as the
+	// StaticSite spec's clusterAPIs. Empty on every other runtime, where such
+	// an entry is an ordinary one of APIs.
+	ClusterAPIs map[string]string `json:"cluster_apis,omitempty"`
 	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
 	// when true, and only on forge.OnHosted).
 	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`

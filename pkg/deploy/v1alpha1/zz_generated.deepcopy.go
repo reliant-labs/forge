@@ -1385,6 +1385,13 @@ func (in *StaticSiteSpec) DeepCopyInto(out *StaticSiteSpec) {
 			(*out)[key] = val
 		}
 	}
+	if in.ClusterAPIs != nil {
+		in, out := &in.ClusterAPIs, &out.ClusterAPIs
+		*out = make(map[string]WorkloadURLRef, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	if in.EdgeLogs != nil {
 		in, out := &in.EdgeLogs, &out.EdgeLogs
 		*out = new(bool)

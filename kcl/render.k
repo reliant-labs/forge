@@ -5677,15 +5677,25 @@ _runtime_config_resolved = lambda f: Frontend, bundle: Bundle -> {str:str} {
 }
 
 # The workload a Frontend.apis entry names: a string is the name itself.
-_api_target = lambda v: str | WorkloadURL -> str {
-    v if typeof(v) == "str" else v.name
+_api_target = lambda v: any -> str {
+    v if typeof(v) == "str" else (v.workload if typeof(v) == "ClusterWorkload" else v.name)
+}
+
+# A hosted frontend's apis entry the platform serves from its own cluster: an
+# explicit forge.ClusterWorkload whose target this env runs on a cluster. One
+# whose target is hosted here is an ordinary named API.
+_api_on_cluster = lambda v: any, bundle: Bundle -> bool {
+    typeof(v) == "ClusterWorkload" and any w in bundle.workloads {
+        w.name == v.workload and w.runtime and w.runtime.type == "cluster"
+    }
 }
 
 # A frontend's named same-origin APIs as {name: workload}, every target
 # checked against THE TRUST RULE (kcl/schema.k Frontend.apis): a workload
 # this env's Bundle declares — not a frontend, not infra, never a URL — and,
 # for an OnHosted frontend, one the platform runs, since it is the platform
-# that routes /_api/@<name> to it.
+# that routes /_api/@<name> to it. A hosted frontend's forge.ClusterWorkload
+# entries on a cluster are not here but in _frontend_cluster_apis.
 _frontend_apis = lambda f: Frontend, bundle: Bundle -> {str:str} {
     assert not f.apis or f.type in ["nextjs", "vite"], \
         "Frontend '${f.name}'.apis: named same-origin APIs are paths on the page's own origin, and a ${f.type} frontend has no page origin. Give it the backends' URLs in its config instead"
@@ -5695,7 +5705,16 @@ _frontend_apis = lambda f: Frontend, bundle: Bundle -> {str:str} {
         "Frontend '${f.name}'.apis names a workload this environment does not declare: " + ", ".join(_bad) \
         + ". The session cookie reaches every named API, so each must be a workload of this env's Bundle (declared: " \
         + ", ".join(_workloads) + "). Call a backend elsewhere by a literal URL in runtime_config instead."
-    {k: (_require_hosted_url_target(_api_target(v), "Frontend '" + f.name + "'.apis." + k, bundle) if _frontend_hosted(f) else _api_target(v)) for k, v in f.apis}
+    {k: (_require_hosted_url_target(_api_target(v), "Frontend '" + f.name + "'.apis." + k, bundle) if _frontend_hosted(f) else _api_target(v)) for k, v in f.apis if not (_frontend_hosted(f) and _api_on_cluster(v, bundle))}
+}
+
+# A hosted frontend's named APIs on the control plane's own cluster
+# (forge.ClusterWorkload) as {name: workload}, past the same trust rule
+# (_frontend_apis checks every entry). Kept apart from `apis` on the wire so a
+# control plane that does not serve them refuses the deploy instead of waiting
+# on a workload it will never run.
+_frontend_cluster_apis = lambda f: Frontend, bundle: Bundle -> {str:str} {
+    {k: _api_target(v) for k, v in f.apis if _frontend_hosted(f) and _api_on_cluster(v, bundle)}
 }
 
 # A frontend's named APIs RESOLVED to each workload's own URL, for the
@@ -5763,6 +5782,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
     # so every other frontend renders byte-identically.
     _apis = _frontend_apis(f, bundle)
     _api_urls = _frontend_api_urls(f, bundle)
+    _cluster_apis = _frontend_cluster_apis(f, bundle)
     {
         "name": f.name
         if f.release_dependencies is not Undefined:
@@ -5795,6 +5815,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
         "runtime_config": _rc
         "runtime_config_spec": _rc_spec
     } | ({"apis": _apis, "api_urls": _api_urls} if f.apis else {}) \
+      | ({"cluster_apis": _cluster_apis} if _cluster_apis else {}) \
       | ({"routes": f.routes} if f.routes else {}) \
       | ({"changes_from_source": False} if f.changes_from_source == False else {}) \
       | ({"release_urls": False} if f.release_urls == False else {}) \

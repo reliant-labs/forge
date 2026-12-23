@@ -5195,6 +5195,38 @@ schema WorkloadURL(tiers.WorkloadURLRef):
     check:
         name == workload, "WorkloadURL: set `workload` only; `name` is derived from it"
 
+schema ClusterWorkload:
+    """A workload of this environment that runs on a CLUSTER the control
+    plane operates, named as a same-origin API of a hosted frontend
+    (Frontend.apis), and nowhere else:
+
+        apis = {core = forge.ClusterWorkload {workload = "core-api"}}
+
+    WHO NEEDS IT. An environment that hosts its frontend on the control plane
+    (forge.OnHosted) while its APIs run on the control plane's OWN cluster
+    (forge.OnCluster): the platform deploying itself. A plain name in `apis`
+    is refused there, because a control plane cannot reach a cluster it does
+    not operate; this says the author knows the cluster is one it does.
+
+    IT ASKS, IT GRANTS NOTHING. The reference carries a name, never an
+    address. The control plane serves it only for an (environment, workload)
+    pair its operator listed, at the address the operator gave, and
+    advertises "serves-cluster-site-apis" only to an organization with such a
+    pair, so on every other control plane, Reliant Cloud's tenants included,
+    the deploy is refused before anything is recorded.
+
+    Where the frontend or the workload is bound elsewhere the reference is
+    the plain name, so one declaration holds across envs: with the workload
+    on forge.OnHosted it is an ordinary named API; under `forge env up` the
+    dev server proxies it; on your own bucket or Firebase config.js carries
+    the workload's own URL.
+    """
+    workload: str
+
+    check:
+        regex.match(workload, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), \
+            "ClusterWorkload.workload names a workload of this environment, never a URL (got '${workload}')"
+
 schema FrontendURL:
     """The public URL of a frontend of this environment, by NAME, as a
     BUILD-time value: the origin a static build writes into the HTML it
@@ -6166,7 +6198,9 @@ schema Frontend:
     #   OnHosted   the platform routes /_api/@<name>/* on every host of the
     #              site (custom domains too); the control plane must
     #              advertise "serves-named-site-apis", or the deploy is
-    #              refused naming it. The target must be hosted too.
+    #              refused naming it. The target must be hosted too, or
+    #              opted in as a forge.ClusterWorkload (see it) on a control
+    #              plane whose operator admits this env.
     #   OnHost     `forge env up`'s dev server proxies the same paths to each
     #              workload's dev URL, so dev URLs equal hosted ones.
     #   elsewhere  (your bucket, Firebase) nothing serves the route, so
@@ -6176,7 +6210,7 @@ schema Frontend:
     # must be in the site's trust domain: render admits only a workload this
     # env's Bundle declares. A backend elsewhere is a literal URL in
     # runtime_config, which the browser calls cross-origin.
-    apis: {str:str | WorkloadURL} = {}
+    apis: {str:str | WorkloadURL | ClusterWorkload} = {}
 
     # Per-release URLs, on forge.OnHosted: the platform serves every release
     # this env still retains at a URL of its own, on the preview domain

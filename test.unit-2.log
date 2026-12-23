@@ -1,0 +1,630 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/c6ce0201b3c0-2284366/lanes/forge-gate.20QRc3/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/hostinfra TestTelemetryAgentLifecycleWithAStandInCollector (unit-2.json)
+=== RUN   TestTelemetryAgentLifecycleWithAStandInCollector
+  fetching otelcol-contrib 0.167.0 for linux/amd64 (~110 MB, cached at /tmp/TestTelemetryAgentLifecycleWithAStandInCollector1779842802/001/forge/otelcol-contrib/0.167.0/linux-amd64)
+    telemetryagent_unix_test.go:86: a bad configuration: telemetry agent: the generated configuration does not load in otelcol-contrib 0.167.0: exit status 1
+        Error: invalid argument "some.gate" for "--feature-gates" flag: no such feature gate "some.gate". valid gates: [awsemf.nodimrollupdefault cloudfoundry.resourceAttributes.allow confmap.enableMergeAppendOption connector.spanmetrics.excludeResourceMetrics connector.spanmetrics.includeCollectorInstanceID connector.spanmetrics.legacyMetricNames connector.spanmetrics.useSecondAsDefaultMetricsUnit datadog.EnableOperationAndResourceNameV2 datadog.EnableReceiveResourceSpansV2 datadog.EnableScopeConvention datadog.logsagentexporter.UseSyncSender datadog.serializerexporter.EnableGaugeInterval datadog.serializerexporter.NativeOTelHistograms datadog.serializerexporter.UseSyncForwarder domainControllers.autodiscovery exporter.awsemf.DisableLegacyResourceToTelemetryConversion exporter.awsxray.DontEmitV0DBConventions exporter.awsxray.DontEmitV0HTTPNetworkConventions exporter.awsxray.DontEmitV0RPCConventions exporter.awsxray.EmitV1DBConventions exporter.awsxray.EmitV1HTTPNetworkConventions exporter.awsxray.EmitV1RPCConventions exporter.awsxray.skiptimestampvalidation exporter.datadogexporter.AddUnits exporter.datadogexporter.DisableAPMStats exporter.datadogexporter.DisableAllMetricRemapping exporter.datadogexporter.EnableAttributeSliceMultiTagExporting exporter.datadogexporter.InferIntervalForDeltaMetrics exporter.datadogexporter.TraceExportUseCustomHTTPClient exporter.datadogexporter.metricexportserializerclient exporter.datadogexporter.metricremappingdisabled exporter.elasticsearch.Exemplars exporter.file.nativeCompression exporter.googlecloud.CustomMonitoredResources exporter.googlecloud.noLogTraceContextPrefix exporter.googlemanagedprometheus.intToDouble exporter.kafka.useRequestType exporter.prometheus.DisableResourceToTelemetryConversion exporter.prometheus.DisableSendingQueue exporter.prometheusremotewrite.DisableResourceToTelemetryConversion exporter.prometheusremotewritexporter.EnableMultipleWorkers exporter.prometheusremotewritexporter.RetryOn429 exporter.prometheusremotewritexporter.enableSendingRW2 exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings exporter.signalfx.consumeEntityEvents exporter.xray.allowDot extension.awslogsencoding.cloudtrail.enable.user.identity.prefix extension.awslogsencoding.vpcflow.start.iso8601 extension.azureencoding.DontEmitV0LogConventions extension.azureencoding.EmitV1LogConventions extension.encoding.awslogsencoding.DontEmitV0RPCConventions extension.encoding.awslogsencoding.EmitV1RPCConventions extension.encoding.googlecloudlogentryencoding.DontEmitV0RPCConventions extension.healthcheck.useComponentStatus extension.opampextension.RemoteRestarts filelog.allowFileDeletion filelog.allowHeaderMetadataParsing filelog.mtimeSortType filelog.requireExplicitTopN filelog.windows.caseInsensitive filter.filterlog.useOTTLBridge filter.filtermetric.useOTTLBridge filter.filterspan.useOTTLBridge hostmetrics.process.bootTimeCache logs.assignKeys logs.jsonParserArray metricsgeneration.MatchAttributes ottl.functions.enableLambda parser.uri.ecscompliant pdata.useProtoPooling pkg.confighttp.PrioritizeNewKeepalive pkg.configmiddleware.CustomTCPRouting pkg.confignet.vsockTransportEnabled pkg.configtls.ValidateServerCAFile pkg.experimentalmetricmetadata.useEntityEventsSpecification pkg.exporterhelper.queueBatchEnabled pkg.ottl.enableDynamicMapKeys pkg.ottl.functions.enableDynamicSliceArguments pkg.ottl.functions.enableExperimental pkg.ottl.otelcol.enableResourcePaths pkg.prometheus.KeepIdentifyingResourceAttributes pkg.stanza.addDefaultScopeName pkg.translator.azurelogs.DontEmitV0LogConventions pkg.translator.azurelogs.EmitV1LogConventions pkg.translator.jaeger.DontEmitV0HttpConventions pkg.translator.jaeger.EmitV1HttpConventions pkg.translator.prometheus.CorrectUCUMUnits pkg.translator.prometheus.PermissiveLabelSanitization pkg.translator.zipkin.DontEmitV0CloudResourceConventions pkg.translator.zipkin.DontEmitV0HttpConventions pkg.translator.zipkin.DontEmitV0NetworkConventions pkg.translator.zipkin.DontEmitV0ScopeConventions pkg.translator.zipkin.EmitV1CloudResourceConventions pkg.translator.zipkin.EmitV1HttpConventions pkg.translator.zipkin.EmitV1NetworkConventions pkg.translator.zipkin.EmitV1ScopeConventions postgresqlreceiver.preciselagmetrics processor.azuredetector.RenameResourceGroupAttribute processor.k8sattributes.DontEmitV0K8sConventions processor.k8sattributes.EmitV1K8sConventions processor.k8sattributes.EnableKubeletPodSource processor.k8sattributes.ShareProcessorBetweenPipelines processor.k8sattributes.telemetry.disableOldFormatMetrics processor.k8sattributes.telemetry.enableNewFormatMetrics processor.resource_detection.DetectHostIDByDefault processor.resourcedetection.consul.prefixMetaAttributes processor.resourcedetection.docker.EmitSemconvContainerAttributes processor.resourcedetection.elasticbeanstalk.DontEmitV0DeploymentConventions processor.resourcedetection.elasticbeanstalk.EmitV1DeploymentConventions processor.resourcedetection.gcp.bmsHostID processor.resourcedetection.lambda.faasMaxMemoryBytes processor.resourcedetection.openshift.removeCloudNameRegion processor.tailsamplingprocessor.metricstatcountbytessampled processor.tailsamplingprocessor.metricstatcountspanssampled processor.tailsamplingprocessor.recordpolicy processor.tailsamplingprocessor.tailstorageextension processor.tailsamplingprocessor.usetracestate processor.transform.enableExperimentalFunctions processor.transform.enableProfiles receiver.apache.disableOldFormatMetrics receiver.apache.enableNewFormatMetrics receiver.awscontainerinsightreceiver.useNewTypeName receiver.awsecscontainermetrics.DontEmitV0ContainerConventions receiver.awsecscontainermetrics.EmitV1ContainerConventions receiver.awsxray.DontEmitV0DatabaseConventions receiver.awsxray.DontEmitV0HttpConventions receiver.awsxray.EmitV1DatabaseConventions receiver.awsxray.EmitV1HttpConventions receiver.datadogreceiver.DontEmitDeprecatedRPCServiceAttr receiver.datadogreceiver.Enable128BitTraceID receiver.datadogreceiver.EnableMultiTagParsing receiver.githubreceiver.UseCheckRunID receiver.hostmetrics.DontEmitV0SystemConventions receiver.hostmetrics.EmitV1SystemConventions receiver.hostmetricsreceiver.UseLinuxMemAvailable receiver.k8sobjects.useInformerObserver receiver.kubelet_stats.DontEmitV0K8sConventions receiver.kubelet_stats.EmitV1K8sConventions receiver.kubelet_stats.cpuUtilizationRounding receiver.kubeletstats.cpuUsageScrapeBased receiver.otlp.rejectInvalidUTF8 receiver.otlp.sanitizeInvalidUTF8 receiver.postgresql.connectionPool receiver.postgresql.separateSchemaAttr receiver.postgresql.useOTelSemconv receiver.prometheus.EmitServerPortAsInt receiver.prometheus.EnableOpenMetrics2 receiver.prometheus.UseTargetUrlForServerAddress receiver.prometheus_remote_write.disableJobSplit receiver.prometheusreceiver.EnableCreatedTimestampZeroIngestion receiver.statsd.monotonicCounterDefault receiver.vcenter.resourcePoolMemoryUsageAttribute receiverhelper.newReceiverMetrics scraper.process.DontEmitV0SystemConventions scraper.process.EmitV1SystemConventions service.AllowNoPipelines service.partialReload service.partialReloadProcessors service.partialReloadReceivers service.profilesSupport spanmetrics.statusCodeConvention.useOtelPrefix stanza.synchronousLogEmitter stanza.udp.useStableNetworkAttributes stanza.windows.eventDrivenScraping telemetry.newPipelineTelemetry transform.flatten.logs translator.skywalking.useStableSemconv]
+--- FAIL: TestTelemetryAgentLifecycleWithAStandInCollector (184.21s)
+=== FAIL go github.com/reliant-labs/forge/internal/hostinfra (unit-2.json)
+FAIL
+coverage: 85.1% of statements
+FAIL	github.com/reliant-labs/forge/internal/hostinfra	542.872s
+### /home/workspace/.cache/main-gate/forge/logs/c6ce0201b3c0-2284366/lanes/forge-gate.20QRc3/unit-2.log: its last bytes
+::group::unit shard 2 of 2: 154 packages
+github.com/reliant-labs/forge/internal/hostinfra
+github.com/reliant-labs/forge/internal/templates
+github.com/reliant-labs/forge/pkg/deploy/openbao
+github.com/reliant-labs/forge/pkg/observe
+github.com/reliant-labs/forge/internal/codegen
+github.com/reliant-labs/forge
+github.com/reliant-labs/forge/internal/codemod
+github.com/reliant-labs/forge/pkg/identity
+github.com/reliant-labs/forge/internal/kclrender
+github.com/reliant-labs/forge/internal/goexec
+github.com/reliant-labs/forge/internal/obsbackend
+github.com/reliant-labs/forge/pkg/serverkit
+github.com/reliant-labs/forge/internal/linter/slowtest
+github.com/reliant-labs/forge/internal/storage
+github.com/reliant-labs/forge/internal/installers
+github.com/reliant-labs/forge/internal/kcloptions
+github.com/reliant-labs/forge/pkg/lease
+github.com/reliant-labs/forge/pkg/orm
+github.com/reliant-labs/forge/internal/testbudget
+github.com/reliant-labs/forge/pkg/cloudcred
+github.com/reliant-labs/forge/internal/kclplugin
+github.com/reliant-labs/forge/internal/modguard
+github.com/reliant-labs/forge/pkg/hostslot
+github.com/reliant-labs/forge/internal/depsurface
+github.com/reliant-labs/forge/internal/frontenddeps
+github.com/reliant-labs/forge/kcl
+github.com/reliant-labs/forge/pkg/deploy/eso
+github.com/reliant-labs/forge/pkg/schemadef
+github.com/reliant-labs/forge/internal/devstack
+github.com/reliant-labs/forge/internal/linter/scaffolds
+github.com/reliant-labs/forge/internal/obsdash
+github.com/reliant-labs/forge/internal/scaffold
+github.com/reliant-labs/forge/pkg/controller
+github.com/reliant-labs/forge/internal/cigate
+github.com/reliant-labs/forge/internal/doctor
+github.com/reliant-labs/forge/pkg/alerting
+github.com/reliant-labs/forge/pkg/deploystate
+github.com/reliant-labs/forge/pkg/secretaccess
+github.com/reliant-labs/forge/cli
+github.com/reliant-labs/forge/cmd/forge
+github.com/reliant-labs/forge/internal/adminserve
+github.com/reliant-labs/forge/internal/applinks
+github.com/reliant-labs/forge/internal/atomicfile
+github.com/reliant-labs/forge/internal/buildinfo
+github.com/reliant-labs/forge/internal/buildtarget
+github.com/reliant-labs/forge/internal/claimablecaps
+github.com/reliant-labs/forge/internal/cli/audittype
+github.com/reliant-labs/forge/internal/cli/component
+github.com/reliant-labs/forge/internal/cli/factory
+github.com/reliant-labs/forge/internal/clickstack
+github.com/reliant-labs/forge/internal/closedset
+github.com/reliant-labs/forge/internal/config
+github.com/reliant-labs/forge/internal/connectmajor
+github.com/reliant-labs/forge/internal/contractsrc
+github.com/reliant-labs/forge/internal/database
+github.com/reliant-labs/forge/internal/debug/dlvapi
+github.com/reliant-labs/forge/internal/derivecontract
+github.com/reliant-labs/forge/internal/devtelemetry
+github.com/reliant-labs/forge/internal/envdoc
+github.com/reliant-labs/forge/internal/evaluatorsdecl
+github.com/reliant-labs/forge/internal/flux
+github.com/reliant-labs/forge/internal/forgepinhook
+github.com/reliant-labs/forge/internal/gocacheprog
+github.com/reliant-labs/forge/internal/hostlaunch
+github.com/reliant-labs/forge/internal/kclmod
+github.com/reliant-labs/forge/internal/kclvendor
+github.com/reliant-labs/forge/internal/ledgerfile
+github.com/reliant-labs/forge/internal/lint/secrets
+github.com/reliant-labs/forge/internal/linter/finding
+github.com/reliant-labs/forge/internal/linter/seo
+github.com/reliant-labs/forge/internal/linter/suppress
+github.com/reliant-labs/forge/internal/linter/tracinglint
+github.com/reliant-labs/forge/internal/migrationgit
+github.com/reliant-labs/forge/internal/migrationver
+github.com/reliant-labs/forge/internal/mldiscover
+github.com/reliant-labs/forge/internal/mlrecs
+github.com/reliant-labs/forge/internal/mockheaderguard
+github.com/reliant-labs/forge/internal/nodeengine
+github.com/reliant-labs/forge/internal/obsbackend/obstest
+github.com/reliant-labs/forge/internal/obsbackend/promtest
+github.com/reliant-labs/forge/internal/obssnippet
+github.com/reliant-labs/forge/internal/opindex
+github.com/reliant-labs/forge/internal/pathglob
+github.com/reliant-labs/forge/internal/phasehook
+github.com/reliant-labs/forge/internal/procguard
+github.com/reliant-labs/forge/internal/protofmt
+github.com/reliant-labs/forge/internal/releasekey
+github.com/reliant-labs/forge/internal/runbookcloud
+github.com/reliant-labs/forge/internal/runbookgen
+github.com/reliant-labs/forge/internal/sbomoci
+github.com/reliant-labs/forge/internal/schemagen
+github.com/reliant-labs/forge/internal/secrets
+github.com/reliant-labs/forge/internal/shellbuildtokens
+github.com/reliant-labs/forge/internal/sitecrawl
+github.com/reliant-labs/forge/internal/skillcatalog
+github.com/reliant-labs/forge/internal/sqllex
+github.com/reliant-labs/forge/internal/suspect
+github.com/reliant-labs/forge/internal/testcollect
+github.com/reliant-labs/forge/internal/testflakes
+github.com/reliant-labs/forge/internal/testlocal
+github.com/reliant-labs/forge/internal/testretry
+github.com/reliant-labs/forge/internal/toolcache
+github.com/reliant-labs/forge/internal/toolpin
+github.com/reliant-labs/forge/internal/tools/releasekeys
+github.com/reliant-labs/forge/internal/vulnpatch
+github.com/reliant-labs/forge/internal/webruntimepeers
+github.com/reliant-labs/forge/pkg/activity
+github.com/reliant-labs/forge/pkg/adminaction/manifest
+github.com/reliant-labs/forge/pkg/alerting/amconfig
+github.com/reliant-labs/forge/pkg/alerting/pgstore
+github.com/reliant-labs/forge/pkg/appkit
+github.com/reliant-labs/forge/pkg/approval
+github.com/reliant-labs/forge/pkg/authn
+github.com/reliant-labs/forge/pkg/changes
+github.com/reliant-labs/forge/pkg/cmdkit
+github.com/reliant-labs/forge/pkg/config
+github.com/reliant-labs/forge/pkg/controller/controllertest
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/deploy/v1alpha1
+github.com/reliant-labs/forge/pkg/experimentstats
+github.com/reliant-labs/forge/pkg/fluxdelivery
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval
+github.com/reliant-labs/forge/pkg/forgepin
+github.com/reliant-labs/forge/pkg/graphkit
+github.com/reliant-labs/forge/pkg/imagesign
+github.com/reliant-labs/forge/pkg/kcleval
+github.com/reliant-labs/forge/pkg/llmprice
+github.com/reliant-labs/forge/pkg/mcpkit
+github.com/reliant-labs/forge/pkg/migratekit/compat
+github.com/reliant-labs/forge/pkg/money
+github.com/reliant-labs/forge/pkg/mountkit/inventory
+github.com/reliant-labs/forge/pkg/obsbuiltin
+github.com/reliant-labs/forge/pkg/observe/cliev
+github.com/reliant-labs/forge/pkg/observe/genai
+github.com/reliant-labs/forge/pkg/observe/metrics
+github.com/reliant-labs/forge/pkg/observe/observetest
+github.com/reliant-labs/forge/pkg/obsquery
+github.com/reliant-labs/forge/pkg/querycapture
+github.com/reliant-labs/forge/pkg/releasehealth
+github.com/reliant-labs/forge/pkg/retry
+github.com/reliant-labs/forge/pkg/runbook
+github.com/reliant-labs/forge/pkg/secretroll
+github.com/reliant-labs/forge/pkg/selfupdate/autoupdate
+github.com/reliant-labs/forge/pkg/serverkit/drainbudget
+github.com/reliant-labs/forge/pkg/session
+github.com/reliant-labs/forge/pkg/skills
+github.com/reliant-labs/forge/pkg/stsresize
+github.com/reliant-labs/forge/pkg/tdd
+github.com/reliant-labs/forge/pkg/telemetry/collector
+github.com/reliant-labs/forge/pkg/toolpins
+github.com/reliant-labs/forge/pkg/validate
+::endgroup::
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/c6ce0201b3c0-2284366/lanes/forge-gate.20QRc3/runs/unit-2/unit-race)
+unit shard 2/2: 990s wall (compile, link and tests)
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/identity	7.740s	coverage: 82.2% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge	64.581s	coverage: 100.0% of statements
+PASS
+coverage: 96.7% of statements
+ok  	github.com/reliant-labs/forge/internal/goexec	86.068s	coverage: 96.7% of statements
+PASS
+coverage: 85.5% of statements
+PASS
+coverage: 90.8% of statements
+ok  	github.com/reliant-labs/forge/internal/codemod	120.244s	coverage: 85.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit	26.728s	coverage: 90.8% of statements
+PASS
+coverage: 94.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/slowtest	8.434s	coverage: 94.6% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/installers	14.721s	coverage: [no statements]
+PASS
+coverage: 89.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe	148.276s	coverage: 89.1% of statements
+PASS
+coverage: 92.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/lease	9.387s	coverage: 92.8% of statements
+PASS
+coverage: 87.3% of statements
+ok  	github.com/reliant-labs/forge/internal/kclrender	160.351s	coverage: 87.3% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testbudget	6.840s	coverage: 92.2% of statements
+PASS
+coverage: 84.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/cloudcred	7.114s	coverage: 84.5% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/storage	56.671s	coverage: 83.6% of statements
+PASS
+coverage: 79.6% of statements
+ok  	github.com/reliant-labs/forge/internal/kclplugin	14.998s	coverage: 79.6% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/modguard	15.631s	coverage: [no statements]
+PASS
+coverage: 89.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/hostslot	10.391s	coverage: 89.2% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/orm	44.402s	coverage: 94.3% of statements
+PASS
+coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/depsurface	13.701s	coverage: 80.0% of statements
+PASS
+coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/eso	9.146s	coverage: 82.7% of statements
+PASS
+coverage: 87.5% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/internal/frontenddeps	21.799s	coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/kcl	20.076s	coverage: 91.1% of statements
+PASS
+coverage: 93.8% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kcloptions	85.184s	coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/scaffolds	7.292s	coverage: 84.8% of statements
+PASS
+coverage: 92.9% of statements
+PASS
+coverage: 91.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/schemadef	32.011s	coverage: 91.5% of statements
+ok  	github.com/reliant-labs/forge/internal/scaffold	19.174s	coverage: 92.9% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/devstack	34.540s	coverage: 88.7% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/doctor	10.409s	coverage: 85.6% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller	21.195s	coverage: 84.4% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting	7.087s	coverage: 88.7% of statements
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploystate	5.416s	coverage: 85.1% of statements
+PASS
+coverage: 88.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cigate	28.730s	coverage: 88.4% of statements
+PASS
+coverage: 96.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretaccess	5.778s	coverage: 96.6% of statements
+PASS
+coverage: 89.2% of statements
+PASS
+coverage: 40.9% of statements
+ok  	github.com/reliant-labs/forge/internal/adminserve	1.167s	coverage: 89.2% of statements
+PASS
+coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/cli	5.605s	coverage: 40.9% of statements
+PASS
+coverage: 81.5% of statements
+PASS
+coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/internal/applinks	1.095s	coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/atomicfile	1.346s	coverage: 81.5% of statements
+ok  	github.com/reliant-labs/forge/internal/obsdash	53.502s	coverage: 91.3% of statements
+	github.com/reliant-labs/forge/internal/claimablecaps		coverage: 0.0% of statements
+?   	github.com/reliant-labs/forge/internal/cli/audittype	[no test files]
+PASS
+coverage: 89.7% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/buildinfo	3.021s	coverage: 89.7% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/component	1.806s	coverage: 91.4% of statements
+	github.com/reliant-labs/forge/internal/clickstack		coverage: 0.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/factory	2.597s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/closedset	2.209s	coverage: 83.6% of statements
+PASS
+coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/connectmajor	1.103s	coverage: 83.3% of statements
+PASS
+coverage: 93.1% of statements
+ok  	github.com/reliant-labs/forge/internal/contractsrc	1.161s	coverage: 93.1% of statements
+PASS
+coverage: 89.6% of statements
+PASS
+coverage: 81.8% of statements
+ok  	github.com/reliant-labs/forge/internal/buildtarget	10.792s	coverage: 89.6% of statements
+ok  	github.com/reliant-labs/forge/internal/config	5.629s	coverage: 81.8% of statements
+	github.com/reliant-labs/forge/internal/debug/dlvapi		coverage: 0.0% of statements
+PASS
+coverage: 87.0% of statements
+ok  	github.com/reliant-labs/forge/internal/devtelemetry	5.274s	coverage: 87.0% of statements
+PASS
+coverage: 93.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/openbao	304.928s	coverage: 93.7% of statements
+PASS
+coverage: 86.4% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/envdoc	5.590s	coverage: 86.4% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/evaluatorsdecl	1.324s	coverage: 88.7% of statements
+	github.com/reliant-labs/forge/internal/forgepinhook		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/flux	1.067s	coverage: 100.0% of statements
+PASS
+coverage: 90.0% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/internal/database	17.780s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/hostlaunch	1.605s	coverage: 94.1% of statements
+PASS
+coverage: 85.9% of statements
+PASS
+coverage: 82.6% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmod	1.760s	coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/kclvendor	2.593s	coverage: 82.6% of statements
+PASS
+coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/internal/lint/secrets	1.159s	coverage: 91.8% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.5% of statements
+PASS
+coverage: 72.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/finding	1.131s	coverage: 100.0% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/ledgerfile	3.738s	coverage: 88.5% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend	250.334s	coverage: 72.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/seo	1.250s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/suppress	1.179s	coverage: 95.8% of statements
+PASS
+coverage: 89.0% of statements
+PASS
+coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationver	1.101s	coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/tracinglint	2.134s	coverage: 90.1% of statements
+PASS
+coverage: 66.7% of statements
+ok  	github.com/reliant-labs/forge/cmd/forge	44.831s	coverage: 66.7% of statements
+PASS
+coverage: 86.6% of statements
+ok  	github.com/reliant-labs/forge/internal/mldiscover	8.198s	coverage: 86.6% of statements
+PASS
+coverage: 89.8% of statements
+PASS
+coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/nodeengine	1.344s	coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationgit	12.139s	coverage: 93.2% of statements
+	github.com/reliant-labs/forge/internal/obsbackend/promtest		coverage: 0.0% of statements
+PASS
+coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/internal/obssnippet	1.435s	coverage: 87.1% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/mockheaderguard	8.226s	coverage: [no statements]
+PASS
+PASS
+coverage: 94.0% of statements
+coverage: 94.4% of statements
+ok  	github.com/reliant-labs/forge/internal/pathglob	1.089s	coverage: 94.4% of statements
+PASS
+coverage: 95.7% of statements
+PASS
+coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/mlrecs	15.939s	coverage: 94.0% of statements
+PASS
+coverage: 93.9% of statements
+ok  	github.com/reliant-labs/forge/internal/phasehook	1.064s	coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/internal/opindex	4.166s	coverage: 85.9% of statements
+PASS
+coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/internal/procguard	1.196s	coverage: 93.9% of statements
+PASS
+coverage: 81.0% of statements
+ok  	github.com/reliant-labs/forge/internal/releasekey	1.118s	coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookcloud	1.450s	coverage: 81.0% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 90.8% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci	2.133s	coverage: 86.6% of statements
+PASS
+coverage: 99.3% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookgen	3.894s	coverage: 90.8% of statements
+PASS
+coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/schemagen	1.747s	coverage: 99.3% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/secrets	1.500s	coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/shellbuildtokens	1.189s	coverage: 89.9% of statements
+PASS
+coverage: 78.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sitecrawl	1.595s	coverage: 78.4% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/sqllex	1.112s	coverage: 100.0% of statements
+PASS
+coverage: 83.7% of statements
+ok  	github.com/reliant-labs/forge/internal/gocacheprog	38.129s	coverage: 83.7% of statements
+PASS
+coverage: 92.4% of statements
+ok  	github.com/reliant-labs/forge/internal/suspect	3.272s	coverage: 92.4% of statements
+PASS
+coverage: 79.4% of statements
+ok  	github.com/reliant-labs/forge/internal/skillcatalog	11.242s	coverage: 79.4% of statements
+PASS
+coverage: 97.5% of statements
+ok  	github.com/reliant-labs/forge/internal/protofmt	22.438s	coverage: 97.5% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/testlocal	5.264s	coverage: 84.4% of statements
+PASS
+coverage: 95.3% of statements
+PASS
+coverage: 98.0% of statements
+ok  	github.com/reliant-labs/forge/internal/toolcache	1.473s	coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend/obstest	32.887s	coverage: 98.0% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/toolpin	1.838s	coverage: 87.5% of statements
+PASS
+coverage: 46.2% of statements
+ok  	github.com/reliant-labs/forge/internal/tools/releasekeys	3.022s	coverage: 46.2% of statements
+PASS
+coverage: 85.6% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/webruntimepeers	1.170s	coverage: 85.6% of statements
+PASS
+coverage: 86.3% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/testcollect	19.800s	coverage: 85.6% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/internal/derivecontract	71.952s	coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/vulnpatch	5.061s	coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/adminaction/manifest	1.119s	coverage: 92.6% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 87.9% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit	1.315s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/activity	3.711s	coverage: 87.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/amconfig	2.715s	coverage: 95.8% of statements
+PASS
+PASS
+coverage: 86.0% of statements
+coverage: 94.1% of statements
+PASS
+coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	4.497s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/internal/testflakes	24.052s	coverage: 86.0% of statements
+PASS
+coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/internal/testretry	15.159s	coverage: 87.2% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/cmdkit	1.229s	coverage: 95.3% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 91.9% of statements
+PASS
+coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller/controllertest	1.355s	coverage: 93.8% of statements
+PASS
+coverage: 95.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/config	2.121s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/approval	5.402s	coverage: 91.9% of statements
+PASS
+coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	1.738s	coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.058s	coverage: 95.5% of statements
+PASS
+coverage: 97.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes	5.492s	coverage: 92.1% of statements
+PASS
+coverage: 65.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/experimentstats	1.074s	coverage: 97.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/v1alpha1	1.675s	coverage: 65.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/forgepin	1.085s	coverage: 100.0% of statements
+PASS
+coverage: 96.4% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/graphkit	1.254s	coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/authn	10.170s	coverage: 94.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/kcleval	1.860s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/imagesign	2.798s	coverage: 82.7% of statements
+PASS
+coverage: 92.6% of statements
+PASS
+coverage: 47.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/llmprice	1.730s	coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/mcpkit	1.175s	coverage: 47.2% of statements
+PASS
+coverage: 97.0% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 85.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit/compat	1.187s	coverage: 97.0% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/money	1.053s	coverage: 94.1% of statements
+PASS
+coverage: 82.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit/inventory	1.041s	coverage: 100.0% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/internal/codegen	385.068s	coverage: 85.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery	10.421s	coverage: 82.3% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/cliev	1.657s	coverage: 85.3% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/genai	1.166s	coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/metrics	1.411s	coverage: 87.7% of statements
+PASS
+coverage: 91.2% of statements
+PASS
+coverage: 97.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/observetest	1.138s	coverage: 91.0% of statements
+PASS
+coverage: 90.7% of statements
+PASS
+coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsbuiltin	4.537s	coverage: 91.2% of statements
+PASS
+coverage: 97.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/querycapture	1.239s	coverage: 97.3% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/releasehealth	1.425s	coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	2.392s	coverage: 90.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry	1.112s	coverage: 97.1% of statements
+PASS
+coverage: 90.5% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/runbook	1.105s	coverage: 89.3% of statements
+PASS
+coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit/drainbudget	1.102s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/autoupdate	1.513s	coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval	15.051s	coverage: 90.5% of statements
+PASS
+coverage: 90.5% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretroll	2.698s	coverage: 93.0% of statements
+PASS
+coverage: 98.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/tdd	1.735s	coverage: 90.5% of statements
+PASS
+coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/stsresize	1.937s	coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/skills	2.143s	coverage: 98.6% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/toolpins	1.105s	coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/validate	1.272s	coverage: 94.3% of statements
+PASS
+coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/session	6.468s	coverage: 87.7% of statements
+PASS
+coverage: 93.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	25.223s	coverage: 93.3% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/telemetry/collector	27.238s	coverage: 94.8% of statements
+FAIL
+coverage: 85.1% of statements
+FAIL	github.com/reliant-labs/forge/internal/hostinfra	542.872s
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbanalyze	79.899s	coverage: 90.5% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/templates	880.883s	coverage: 87.5% of statements
+
+::group::output of failed tests
+=== RUN   TestTelemetryAgentLifecycleWithAStandInCollector
+  fetching otelcol-contrib 0.167.0 for linux/amd64 (~110 MB, cached at /tmp/TestTelemetryAgentLifecycleWithAStandInCollector1779842802/001/forge/otelcol-contrib/0.167.0/linux-amd64)
+    telemetryagent_unix_test.go:86: a bad configuration: telemetry agent: the generated configuration does not load in otelcol-contrib 0.167.0: exit status 1
+        Error: invalid argument "some.gate" for "--feature-gates" flag: no such feature gate "some.gate". valid gates: [awsemf.nodimrollupdefault cloudfoundry.resourceAttributes.allow confmap.enableMergeAppendOption connector.spanmetrics.excludeResourceMetrics connector.spanmetrics.includeCollectorInstanceID connector.spanmetrics.legacyMetricNames connector.spanmetrics.useSecondAsDefaultMetricsUnit datadog.EnableOperationAndResourceNameV2 datadog.EnableReceiveResourceSpansV2 datadog.EnableScopeConvention datadog.logsagentexporter.UseSyncSender datadog.serializerexporter.EnableGaugeInterval datadog.serializerexporter.NativeOTelHistograms datadog.serializerexporter.UseSyncForwarder domainControllers.autodiscovery exporter.awsemf.DisableLegacyResourceToTelemetryConversion exporter.awsxray.DontEmitV0DBConventions exporter.awsxray.DontEmitV0HTTPNetworkConventions exporter.awsxray.DontEmitV0RPCConventions exporter.awsxray.EmitV1DBConventions exporter.awsxray.EmitV1HTTPNetworkConventions exporter.awsxray.EmitV1RPCConventions exporter.awsxray.skiptimestampvalidation exporter.datadogexporter.AddUnits exporter.datadogexporter.DisableAPMStats exporter.datadogexporter.DisableAllMetricRemapping exporter.datadogexporter.EnableAttributeSliceMultiTagExporting exporter.datadogexporter.InferIntervalForDeltaMetrics exporter.datadogexporter.TraceExportUseCustomHTTPClient exporter.datadogexporter.metricexportserializerclient exporter.datadogexporter.metricremappingdisabled exporter.elasticsearch.Exemplars exporter.file.nativeCompression exporter.googlecloud.CustomMonitoredResources exporter.googlecloud.noLogTraceContextPrefix exporter.googlemanagedprometheus.intToDouble exporter.kafka.useRequestType exporter.prometheus.DisableResourceToTelemetryConversion exporter.prometheus.DisableSendingQueue exporter.prometheusremotewrite.DisableResourceToTelemetryConversion exporter.prometheusremotewritexporter.EnableMultipleWorkers exporter.prometheusremotewritexporter.RetryOn429 exporter.prometheusremotewritexporter.enableSendingRW2 exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings exporter.signalfx.consumeEntityEvents exporter.xray.allowDot extension.awslogsencoding.cloudtrail.enable.user.identity.prefix extension.awslogsencoding.vpcflow.start.iso8601 extension.azureencoding.DontEmitV0LogConventions extension.azureencoding.EmitV1LogConventions extension.encoding.awslogsencoding.DontEmitV0RPCConventions extension.encoding.awslogsencoding.EmitV1RPCConventions extension.encoding.googlecloudlogentryencoding.DontEmitV0RPCConventions extension.healthcheck.useComponentStatus extension.opampextension.RemoteRestarts filelog.allowFileDeletion filelog.allowHeaderMetadataParsing filelog.mtimeSortType filelog.requireExplicitTopN filelog.windows.caseInsensitive filter.filterlog.useOTTLBridge filter.filtermetric.useOTTLBridge filter.filterspan.useOTTLBridge hostmetrics.process.bootTimeCache logs.assignKeys logs.jsonParserArray metricsgeneration.MatchAttributes ottl.functions.enableLambda parser.uri.ecscompliant pdata.useProtoPooling pkg.confighttp.PrioritizeNewKeepalive pkg.configmiddleware.CustomTCPRouting pkg.confignet.vsockTransportEnabled pkg.configtls.ValidateServerCAFile pkg.experimentalmetricmetadata.useEntityEventsSpecification pkg.exporterhelper.queueBatchEnabled pkg.ottl.enableDynamicMapKeys pkg.ottl.functions.enableDynamicSliceArguments pkg.ottl.functions.enableExperimental pkg.ottl.otelcol.enableResourcePaths pkg.prometheus.KeepIdentifyingResourceAttributes pkg.stanza.addDefaultScopeName pkg.translator.azurelogs.DontEmitV0LogConventions pkg.translator.azurelogs.EmitV1LogConventions pkg.translator.jaeger.DontEmitV0HttpConventions pkg.translator.jaeger.EmitV1HttpConventions pkg.translator.prometheus.CorrectUCUMUnits pkg.translator.prometheus.PermissiveLabelSanitization pkg.translator.zipkin.DontEmitV0CloudResourceConventions pkg.translator.zipkin.DontEmitV0HttpConventions pkg.translator.zipkin.DontEmitV0NetworkConventions pkg.translator.zipkin.DontEmitV0ScopeConventions pkg.translator.zipkin.EmitV1CloudResourceConventions pkg.translator.zipkin.EmitV1HttpConventions pkg.translator.zipkin.EmitV1NetworkConventions pkg.translator.zipkin.EmitV1ScopeConventions postgresqlreceiver.preciselagmetrics processor.azuredetector.RenameResourceGroupAttribute processor.k8sattributes.DontEmitV0K8sConventions processor.k8sattributes.EmitV1K8sConventions processor.k8sattributes.EnableKubeletPodSource processor.k8sattributes.ShareProcessorBetweenPipelines processor.k8sattributes.telemetry.disableOldFormatMetrics processor.k8sattributes.telemetry.enableNewFormatMetrics processor.resource_detection.DetectHostIDByDefault processor.resourcedetection.consul.prefixMetaAttributes processor.resourcedetection.docker.EmitSemconvContainerAttributes processor.resourcedetection.elasticbeanstalk.DontEmitV0DeploymentConventions processor.resourcedetection.elasticbeanstalk.EmitV1DeploymentConventions processor.resourcedetection.gcp.bmsHostID processor.resourcedetection.lambda.faasMaxMemoryBytes processor.resourcedetection.openshift.removeCloudNameRegion processor.tailsamplingprocessor.metricstatcountbytessampled processor.tailsamplingprocessor.metricstatcountspanssampled processor.tailsamplingprocessor.recordpolicy processor.tailsamplingprocessor.tailstorageextension processor.tailsamplingprocessor.usetracestate processor.transform.enableExperimentalFunctions processor.transform.enableProfiles receiver.apache.disableOldFormatMetrics receiver.apache.enableNewFormatMetrics receiver.awscontainerinsightreceiver.useNewTypeName receiver.awsecscontainermetrics.DontEmitV0ContainerConventions receiver.awsecscontainermetrics.EmitV1ContainerConventions receiver.awsxray.DontEmitV0DatabaseConventions receiver.awsxray.DontEmitV0HttpConventions receiver.awsxray.EmitV1DatabaseConventions receiver.awsxray.EmitV1HttpConventions receiver.datadogreceiver.DontEmitDeprecatedRPCServiceAttr receiver.datadogreceiver.Enable128BitTraceID receiver.datadogreceiver.EnableMultiTagParsing receiver.githubreceiver.UseCheckRunID receiver.hostmetrics.DontEmitV0SystemConventions receiver.hostmetrics.EmitV1SystemConventions receiver.hostmetricsreceiver.UseLinuxMemAvailable receiver.k8sobjects.useInformerObserver receiver.kubelet_stats.DontEmitV0K8sConventions receiver.kubelet_stats.EmitV1K8sConventions receiver.kubelet_stats.cpuUtilizationRounding receiver.kubeletstats.cpuUsageScrapeBased receiver.otlp.rejectInvalidUTF8 receiver.otlp.sanitizeInvalidUTF8 receiver.postgresql.connectionPool receiver.postgresql.separateSchemaAttr receiver.postgresql.useOTelSemconv receiver.prometheus.EmitServerPortAsInt receiver.prometheus.EnableOpenMetrics2 receiver.prometheus.UseTargetUrlForServerAddress receiver.prometheus_remote_write.disableJobSplit receiver.prometheusreceiver.EnableCreatedTimestampZeroIngestion receiver.statsd.monotonicCounterDefault receiver.vcenter.resourcePoolMemoryUsageAttribute receiverhelper.newReceiverMetrics scraper.process.DontEmitV0SystemConventions scraper.process.EmitV1SystemConventions service.AllowNoPipelines service.partialReload service.partialReloadProcessors service.partialReloadReceivers service.profilesSupport spanmetrics.statusCodeConvention.useOtelPrefix stanza.synchronousLogEmitter stanza.udp.useStableNetworkAttributes stanza.windows.eventDrivenScraping telemetry.newPipelineTelemetry transform.flatten.logs translator.skywalking.useStableSemconv]
+--- FAIL: TestTelemetryAgentLifecycleWithAStandInCollector (184.21s)
+::endgroup::
+::error::FAIL internal/hostinfra TestTelemetryAgentLifecycleWithAStandInCollector
+

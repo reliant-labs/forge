@@ -1,0 +1,2 @@
+--- FAIL: TestTelemetryAgentLifecycleWithAStandInCollector
+FAIL github.com/reliant-labs/forge/internal/hostinfra

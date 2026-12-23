@@ -183,6 +183,11 @@ type wireRelease struct {
 	// cut. A control plane that predates the field drops it on write and
 	// never returns it, which reads as "none recorded".
 	ComponentVersions map[string]string `json:"componentVersions,omitempty"`
+	// PGO is release.Release.PGO, sent beside the release at the cut like
+	// ComponentVersions and ahead of the control plane storing it: one that
+	// predates the field drops it and never returns it, which reads as "not
+	// recorded", never as "built without".
+	PGO map[string]release.ImagePGO `json:"pgo,omitempty"`
 }
 
 // componentVersionsFromWire is the component versions a control plane
@@ -190,6 +195,15 @@ type wireRelease struct {
 // evidence about the release, never a reason its ledger cannot be read.
 func componentVersionsFromWire(m map[string]string) map[string]string {
 	if len(m) == 0 || release.ValidateComponentVersions(m) != nil {
+		return nil
+	}
+	return m
+}
+
+// pgoFromWire is the profile record a control plane returned, or nil, under
+// the rule of componentVersionsFromWire.
+func pgoFromWire(m map[string]release.ImagePGO) map[string]release.ImagePGO {
+	if len(m) == 0 || release.ValidatePGO(m) != nil {
 		return nil
 	}
 	return m
@@ -759,6 +773,9 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 		if err == nil && len(r.ComponentVersions) == 0 {
 			r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
 		}
+		if err == nil && len(r.PGO) == 0 {
+			r.PGO = pgoFromWire(w.PGO)
+		}
 		return r, err
 	}
 	r := release.Release{
@@ -788,6 +805,7 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 	}
 	r.Migrations = migrationsFromWire(w.Migrations)
 	r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
+	r.PGO = pgoFromWire(w.PGO)
 	for _, row := range w.Artifacts {
 		a, seen := r.Artifacts[row.Name]
 		if !seen {
@@ -1315,9 +1333,10 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 		// refuse the whole cut. It is informational (the hash is the
 		// identity), so a snapshot release records files without it.
 		doc.Artifacts = artifactsWithoutSize(r.Artifacts)
-		// The component versions too: evidence a server pinned to an
-		// older forge's Release would refuse inside the document.
-		doc.ComponentVersions = nil
+		// The component versions and profiles too: evidence a server
+		// pinned to an older forge's Release would refuse inside the
+		// document.
+		doc.ComponentVersions, doc.PGO = nil, nil
 		req = map[string]any{"version": r.Version, "project": r.Project, "snapshotRelease": doc}
 	}
 	if r.Migrations != nil {
@@ -1330,6 +1349,9 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 	// and never replaces them. One that predates the field ignores it.
 	if len(r.ComponentVersions) > 0 {
 		req["componentVersions"] = r.ComponentVersions
+	}
+	if len(r.PGO) > 0 {
+		req["pgo"] = r.PGO
 	}
 	// Where the release came from (code_source.go), beside the snapshot
 	// document as the manifest is, and for the same reason: a control plane

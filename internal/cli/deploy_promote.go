@@ -289,6 +289,10 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if err != nil {
 		return err
 	}
+	pgoNote := checkReleasePGO(ctx, projectDir, env, version, ledger.Releases)
+	if pgoNote != "" {
+		fmt.Fprintf(progressWriter(opts.JSON), "[deploy] WARNING: %s\n", pgoNote)
+	}
 	gates = append(gates, policy.Gates...)
 	opts.policyGates = policy.Gates
 	opts.freezeCheck = policy.FreezeCheck
@@ -320,6 +324,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	}
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
+	plan.PGONote = pgoNote
 	// The §8.6 plan rides the document, so --json carries the digest a
 	// two-stage pipeline passes to --approve and the codes it passes to
 	// --acknowledge-destructive.

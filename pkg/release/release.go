@@ -449,6 +449,14 @@ type Release struct {
 	// ([BackfillComponentVersions]). A snapshot release's document never
 	// carries them: a hosted cut sends them beside it, as it does Migrations.
 	ComponentVersions map[string]string `json:"component_versions,omitempty"`
+	// PGO is which committed CPU profile each Go binary of the release's
+	// images was compiled with, keyed by the image's artifact name: what a
+	// deploy to an env that opts in to PGO reads to say the release was
+	// built without it. Nil when none of its binaries had a profile, on a
+	// release cut before it existed, and from a ledger that does not store
+	// it. Evidence, NOT identity: [Release.SameContent] ignores it. A
+	// snapshot release's document never carries it, like ComponentVersions.
+	PGO map[string]ImagePGO `json:"pgo,omitempty"`
 }
 
 // VersionOnly reports whether the release names no artifacts at all: a
@@ -497,6 +505,9 @@ func (r Release) Validate() error {
 		return fmt.Errorf("%w: release %q is of commit %s and its test evidence of commit %s", ErrInvalid, r.Version, r.Git.Commit, r.Tests.Commit)
 	}
 	if err := r.Run.Validate(); err != nil {
+		return fmt.Errorf("release %q: %w", r.Version, err)
+	}
+	if err := ValidatePGO(r.PGO); err != nil {
 		return fmt.Errorf("release %q: %w", r.Version, err)
 	}
 	if err := ValidateComponentVersions(r.ComponentVersions); err != nil {
@@ -566,7 +577,7 @@ func (r Release) Validate() error {
 
 // SameContent reports whether two releases name the same bytes: the same
 // artifact set with the same identities. Provenance, timestamps and the
-// evidence fields (Commits, Migrations, Tests, SBOMs, ComponentVersions) are
+// evidence fields (Commits, Migrations, Tests, SBOMs, ComponentVersions, PGO) are
 // not compared — a re-cut from CI's retry carries a fresh CreatedAt and is
 // still the same release.
 func (r Release) SameContent(other Release) bool {

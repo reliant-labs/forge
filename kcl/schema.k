@@ -4056,21 +4056,39 @@ schema PGO:
     it writes there.
 
     Go applies PGO per main package. `go build ./cmd/<bin>` reads
-    `cmd/<bin>/default.pgo` when that file exists (Go's default `-pgo=auto`),
-    in every build — the Dockerfile, a host build and air alike — so a
-    committed profile needs no flag. Builds never fetch a profile: they stay
-    reproducible and never depend on observability. `forge pgo pull` writes
-    the file from the CPU profiles of the workloads that run the binary, and
-    you commit it.
+    `cmd/<bin>/default.pgo` when that file exists. Builds never fetch a
+    profile: they stay reproducible and never depend on observability.
+    `forge pgo pull` writes the file from the CPU profiles of the workloads
+    that run the binary, and you commit it.
 
-    Unset, every binary is enabled with the defaults below. Declare it on the
-    build to change them:
+    PGO IS OPT-IN PER ENV, because a profile makes Go compile a binary's
+    whole dependency graph for that binary alone. The env that wants it says
+    so on its Bundle:
+
+        pgo = forge.PGO {enabled = True}
+
+    Its builds then pass `-pgo=auto`, whatever GOFLAGS says. An env that does
+    not say:
+
+      * runs on this machine, or is a preview (`lifecycle`, `preview`, host
+        workloads, a local cluster): built without a profile;
+      * is deployed: built with the profile when another DEPLOYED env opts
+        in, because its release can be promoted there (a release is built
+        once). Opting in on prod is enough for a release built for staging
+        and promoted. `enabled = False` on staging wins, and the deploy of
+        that release to prod then warns;
+      * is deployed, and no deployed env of the project declares it either:
+        built with the profile, as before the setting existed, and the build
+        says which line to add.
+
+    The other fields of a Bundle's `pgo` are the defaults of the env's
+    builds. A build declares its own to differ, and wins:
 
         build = forge.GoBuild {cmd = "./cmd/app", pgo = forge.PGO {from_env = "prod"}}
         build = forge.GoBuild {cmd = "./cmd/app", pgo = forge.PGO {enabled = False}}
 
     A DockerBuild image can hold several binaries, so its `pgo` is keyed by
-    the binary's package path; a binary it does not name gets `PGO {}`:
+    the binary's package path; a binary it does not name follows the env:
 
         build = forge.DockerBuild {pgo = {"./cmd/proxy" = forge.PGO {enabled = False}}}
 
@@ -4083,9 +4101,11 @@ schema PGO:
     So two workloads of one env that run the same binary must declare the
     same PGO, or the env does not render.
     """
-    # False: this env's builds pass `-pgo=off` for the binary (a `-pgo` in
-    # GoBuild.flags always wins), and `forge pgo pull` skips it.
-    enabled: bool = True
+    # True: the env's builds use the committed profile. False: they pass
+    # `-pgo=off`, and `forge pgo pull` skips the binary. Unset: a build
+    # follows its env's Bundle.pgo, and an env follows the rule above. A
+    # `-pgo` in GoBuild.flags always wins.
+    enabled?: bool
     # The env whose profiles `forge pgo pull` merges. "" is the env that
     # declares this build.
     from_env: str = ""
@@ -4131,8 +4151,9 @@ schema ShellPGO(PGO):
     fingerprint, so committing a refreshed one rebuilds the image.
 
     forge does not edit the command, so `enabled = False` only makes
-    `forge pgo pull` skip the binary: whether the build uses a profile is the
-    command's own `-pgo`.
+    `forge pgo pull` skip the binary, and an env's opt-in does not reach it:
+    whether the build uses a profile is the command's own `-pgo`. Name
+    `-pgo=auto` there, so a machine's GOFLAGS cannot turn it off.
     """
     # Where `forge pgo pull` writes the profile, relative to the project root
     # (a leading `../` reaches a sibling checkout, as `cwd` does). "" is
@@ -4291,7 +4312,7 @@ schema DockerBuild(Build):
     build_contexts: {str: str | GitSource} = {}
     # Profile-guided optimization per Go binary the image builds, keyed by
     # the binary's package path ("./cmd/app"); a binary not named gets
-    # `PGO {}` (see PGO). forge passes `--build-arg FORGE_PGO_<BIN>=off` for
+    # the env's (see PGO). forge passes `--build-arg FORGE_PGO_<BIN>=off` for
     # a disabled one, which the scaffolded Dockerfile's `go build -pgo=`
     # reads (and a Dockerfile without that ARG ignores).
     pgo: {str: PGO} = {}
@@ -12481,8 +12502,14 @@ schema Bundle:
     # Test coverage of this env's Go builds (see Tests): instrumented by
     # default for local, ephemeral and preview envs of a project that opts in.
     tests: Tests = Tests {}
+    # Whether this env's Go builds use the committed CPU profiles
+    # (`cmd/<bin>/default.pgo`), and the defaults of its builds' `pgo`. The
+    # env that serves production traffic opts in (see PGO).
+    pgo?: PGO
 
     check:
+        not pgo or not pgo.services, \
+            "Bundle.pgo.services would merge the same services into every binary's profile; set `services` on the build's own `pgo`"
         # The release shape's analytics properties are bounded
         # (pkg/release MaxAnalyticsProperties); refused here, naming the
         # sources, rather than as an invalid shape at deploy.

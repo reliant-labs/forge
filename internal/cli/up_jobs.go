@@ -436,7 +436,7 @@ func runOneHostJob(ctx context.Context, cfg *config.ProjectConfig, j WorkloadEnt
 		}
 	}
 
-	cmd.Env = hostlaunch.WithPGO(jobSpec, jobEnv)
+	cmd.Env = withHostPGO(jobSpec, jobEnv)
 	cmd.Env = withForgeShimOnPath(cmd.Env, j.Name)
 
 	// What this job gates, for the human reading the log. The raw

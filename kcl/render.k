@@ -1299,12 +1299,17 @@ _pgo_docker_binary = lambda w: any, b: DockerBuild, project: str -> str {
         (_from_cmd if _from_cmd and _from_cmd in b.pgo else ([k for k in b.pgo][0] if len(b.pgo) == 1 else ""))
 }
 
-# Whether the binary w runs builds with PGO disabled (kcl/schema.k PGO).
-_pgo_off = lambda w: any, project: str -> bool {
+# Whether PGO is declared off for the binary w runs (kcl/schema.k PGO): by
+# its build, else by the env's Bundle.pgo.
+_pgo_off = lambda w: any, bundle: Bundle -> bool {
     _b = w.build if w.build else None
-    _docker_bin = _pgo_docker_binary(w, _b, project) if _b and _b.type == "docker" else ""
-    (not _b.pgo.enabled) if _b and _b.type == "go" else \
-        (_docker_bin in _b.pgo and not _b.pgo[_docker_bin].enabled if _docker_bin else False)
+    _docker_bin = _pgo_docker_binary(w, _b, bundle.project) if _b and _b.type == "docker" else ""
+    _env_off = bool(bundle.pgo) and bundle.pgo.enabled == False
+    _declared_off = lambda p: any -> bool {
+        p.enabled == False if typeof(p.enabled) == "bool" else _env_off
+    }
+    _declared_off(_b.pgo) if _b and _b.type == "go" else \
+        ((_declared_off(_b.pgo[_docker_bin]) if _docker_bin in _b.pgo else _env_off) if _docker_bin else False)
 }
 
 # FORGE_PROFILES_PGO=off for a workload whose binary has PGO disabled: the
@@ -1312,7 +1317,7 @@ _pgo_off = lambda w: any, project: str -> bool {
 # `forge pgo pull` reads, which nothing would use. Unless the workload's own
 # env sets it.
 _pgo_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
-    {FORGE_PROFILES_PGO = "off"} if not _env_set(env, "FORGE_PROFILES_PGO") and _pgo_off(w, bundle.project) else {}
+    {FORGE_PROFILES_PGO = "off"} if not _env_set(env, "FORGE_PROFILES_PGO") and _pgo_off(w, bundle) else {}
 }
 
 # The release handshake's service half (forge/pkg/serverkit
@@ -4905,6 +4910,16 @@ render = lambda bundle: Bundle -> any {
                 "coverage_packages": bundle.tests.coverage_packages if typeof(bundle.tests.coverage_packages) == "list" else None
                 "coverage_in_persistent_env": bundle.tests.coverage_in_persistent_env if bundle.tests.coverage_in_persistent_env else None
             }
+        # The env's PGO opt-in (Bundle.pgo), as declared. Absent when the env
+        # declares none, so an env that predates it renders as before.
+        if bundle.pgo:
+            "pgo": {
+                if typeof(bundle.pgo.enabled) == "bool":
+                    "enabled": bundle.pgo.enabled
+                "from_env": bundle.pgo.from_env
+                "since": bundle.pgo.since
+                "min_weight": bundle.pgo.min_weight
+            }
         # WHO APPLIES, declared: "forge" for a real env forge applies (the
         # platform's own env), "flux" for one an in-cluster Flux forge installs
         # reconciles, else null. See Bundle.applier.
@@ -5806,13 +5821,17 @@ _render_build_variant = lambda bv: BuildVariant -> any {
 }
 
 
-# A build's PGO (kcl/schema.k PGO), every field explicit. A GoBuild whose
+# A build's PGO (kcl/schema.k PGO), every field explicit. An unset `enabled`
+# renders true, as it did when true was its default; `opt_in` marks the one the
+# build sets itself, since an unset one follows the env. A GoBuild whose
 # PGO is the default renders no `pgo` key, so an env that declares none
 # renders exactly as it did before PGO existed; the Go decoder reads an
 # absent key as the defaults.
 _render_pgo = lambda p: PGO -> any {
     {
-        "enabled": p.enabled
+        "enabled": p.enabled != False
+        if typeof(p.enabled) == "bool" and p.enabled:
+            "opt_in": True
         "from_env": p.from_env
         "since": p.since
         "min_weight": p.min_weight
@@ -5821,7 +5840,7 @@ _render_pgo = lambda p: PGO -> any {
 }
 
 _pgo_is_default = lambda p: PGO -> bool {
-    p.enabled and not p.from_env and p.since == "168h" and p.min_weight == "10s" and not p.services
+    typeof(p.enabled) != "bool" and not p.from_env and p.since == "168h" and p.min_weight == "10s" and not p.services
 }
 
 # A build's declared outputs (kcl/schema.k BuildOutput). A build that

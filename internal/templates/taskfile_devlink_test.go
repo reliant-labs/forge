@@ -89,7 +89,7 @@ func TestTaskfileDevLdflagsScript(t *testing.T) {
 func TestTaskfileDevBuildsLinkWithoutDWARF(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"project/Taskfile.yml.tmpl": {
-			"go build -trimpath -buildvcs=true {{`{{.DEV_LDFLAGS}}`}} ./...",
+			"go build -trimpath -buildvcs=true -pgo=off {{`{{.DEV_LDFLAGS}}`}} ./...",
 			"FORGE_GO_BUILD_FLAGS:\n        sh: {{taskfileDevLdflags}}",
 		},
 		"project/Taskfile.cli.yml.tmpl": {

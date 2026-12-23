@@ -615,7 +615,10 @@ fallback to your current context.
 
 **Build once, promote by digest.** `forge env build staging --release v1.4.0` captures
 content-addressed digests; `forge env deploy prod v1.4.0` pins the same
-ones. The bytes that passed staging are the bytes that ship.
+ones. The bytes that passed staging are the bytes that ship. That is why a
+setting of the build itself, such as `pgo = forge.PGO {enabled = True}` on prod,
+also applies to a release built for staging, and why a deploy warns when the
+release was built without the profile the env asks for.
 
 **Preflight before the first apply.** On remote clusters Forge verifies every
 referenced Secret key and every image against the _live_ target, reports all

@@ -1,8 +1,8 @@
 # Plan: production mobile apps with forge (Expo / React Native)
 
-Status: DRAFT plan, no code. First written 2026-12-17; revised 2026-12-22 against
-forge main `cb9a92da1` plus #3691. Paths are relative to the forge repo root;
-line numbers are from the first draft and may have moved.
+Status: DRAFT roadmap. First written 2026-12-17; updated 2026-12-23 after
+forge v1.51.0 and the control-plane v1.75.0-rc.1 rollout. Paths are relative to
+the forge repo root; line numbers are from the first draft and may have moved.
 
 Tags: **[v]** checked in the tree; **[u]** unverified, the slice must confirm it
 before building on it.
@@ -79,14 +79,24 @@ already exist. Add a new schema only if B2 shows those cannot express a rule abo
 
 ## Shipped
 
-| Item                                                                                                     | Where                                         |
-| -------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Expo SDK 58 scaffold, device dev loop, app logs beside the backend's                                     | #3871 (relands #3659)                         |
-| Codemods for the owned templates, including the web dev-log fix                                          | #3871                                         |
-| Native sign-in through the login broker, `ClientApp.sign_in`, the sign-in callback and not-found screens | #3676                                         |
-| Hosted environments accept declared apps                                                                 | #3687, with control-plane #5277 (open)        |
-| Universal links; iOS and Android sign-in tests in CI                                                     | #3691 (open), with control-plane #5276 (open) |
-| Trace headers on every RPC the app sends                                                                 | the `/interceptors` runtime entry **[v]**     |
+| Item                                                                                                     | Where                                     |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Expo SDK 58 scaffold, device dev loop, app logs beside the backend's                                     | #3871 (relands #3659)                     |
+| Codemods for the owned templates, including the web dev-log fix                                          | #3871                                     |
+| Native sign-in through the login broker, `ClientApp.sign_in`, the sign-in callback and not-found screens | #3676                                     |
+| Hosted environments accept declared apps                                                                 | #3687, control-plane #5277 (merged)       |
+| Universal links; iOS and Android sign-in tests in CI                                                     | #3691, control-plane #5276 (merged)       |
+| Trace headers on every RPC the app sends                                                                 | the `/interceptors` runtime entry **[v]** |
+
+The merged code is in forge v1.50.0 or later; the control-plane release board
+records v1.75.0-rc.1 on prod, containing both control-plane changes. That is
+release evidence, not proof that a hosted mobile app signs in. `associated_site`
+is the explicit opt-in to forge-managed association file publication; declaring
+`universal_link` and signing identities alone leaves publication to the app owner.
+The control-plane capability remains off until the operator attests that the
+StaticSite CRD, workspace-controller and workspace-proxy all support it. Enable
+`STATIC_SITE_WELL_KNOWN_READY` only after that verification, then test real
+hosted association-file fetches, protected paths and sign-in on both platforms.
 
 Left over: a custom `redirect_path` has no screen of its own, so a stray link to it
 shows "not found". Size **S**, on its own PR.
@@ -217,14 +227,18 @@ KCL change: `Frontend.telemetry` stays refused for `rn`
 (`kcl/schema.k:6083`), because the mobile app's telemetry declaration is
 `forge.ClientApp`.
 
-**Slices.**
+**Slices.** T1 is split across the runtime publication boundary (T1a and
+T1b); dependencies below that name T1 mean both. The runtime version and
+published scaffold floor are maintained by the release train, never bumped by
+hand to refer to an unpublished dependency.
 
-| ID  | Content                                                                                                                                            | Size    | Depends |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------- |
-| T1  | runtime `/native-telemetry` (errors, fatal, sessions, flush) + owned `telemetry.ts` + `_layout` call + Metro `/_otel` dev relay + token guard test | M       | —       |
-| T2  | the app's own span for each RPC; a `forge obs` trace shows app → API                                                                               | S       | T1      |
-| T3  | Hermes source-map BuildOutput + push + CP symbolication                                                                                            | M (+CP) | T1, B2  |
-| T4  | native crash plugin (MetricKit / ApplicationExitInfo)                                                                                              | M       | T1      |
+| ID  | Content                                                                                                                      | Size    | Depends       |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
+| T1a | Runtime `/native-telemetry` (errors, fatal, sessions, bounded flush); publish through the existing web-runtime release train | M       | —             |
+| T1b | Owned `telemetry.ts` + `_layout` call + Metro `/_otel` dev relay + token guard test; device proof                            | M       | T1a published |
+| T2  | the app's own span for each RPC; a `forge obs` trace shows app → API                                                         | S       | T1            |
+| T3  | Hermes source-map BuildOutput + push + CP symbolication                                                                      | M (+CP) | T1, B2        |
+| T4  | native crash plugin (MetricKit / ApplicationExitInfo)                                                                        | M       | T1            |
 
 **Verify.**
 

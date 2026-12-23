@@ -68,11 +68,18 @@ func (d Document) Canonical() Document {
 	out := d
 	out.GeneratedAt = d.GeneratedAt.UTC()
 	out.Page.AccentColor = strings.ToLower(d.Page.AccentColor)
+	if out.Page.Theme == ThemeAuto {
+		out.Page.Theme = ""
+	}
 	out.Page.Links = nilIfEmpty(slices.Clone(d.Page.Links))
 	order := map[string]int{}
 	out.Components = make([]Component, len(d.Components))
 	for i, c := range d.Components {
 		order[c.Name] = i
+		if c.Since != nil {
+			s := c.Since.UTC()
+			c.Since = &s
+		}
 		c.Days = slices.Clone(c.Days)
 		if c.Days == nil {
 			c.Days = []Day{}
@@ -185,23 +192,33 @@ var indexTemplate string
 var page = template.Must(template.New("index").Funcs(template.FuncMap{
 	"icon":  icon,
 	"label": label,
+	"lower": strings.ToLower,
 }).Parse(indexTemplate))
 
-// icon is a state's glyph: each state has its own shape, so the state reads
-// without colour.
-func icon(s State) string {
-	switch s {
-	case StateOperational:
-		return "✓"
-	case StateDegraded:
-		return "▲"
-	case StateOutage:
-		return "✕"
-	case StateMaintenance:
-		return "◆"
-	default:
-		return "○"
+// The state icons: inline SVG, so the page loads nothing for them and the
+// CSP needs no new source. Each state has its own outline (a circle with a
+// check, a triangle with an exclamation mark, an octagon with a cross, a
+// wrench, a ring), so a state reads without colour; the word beside it says
+// the same. width and height keep them small with CSS off; aria-hidden,
+// because the word is what a screen reader reads.
+var icons = map[State]template.HTML{
+	StateOperational: svg(`<path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1ZM4.2 8.3 6.9 11l4.9-4.9-1.2-1.2-3.7 3.7-1.5-1.5Z"/>`),
+	StateDegraded:    svg(`<path fill="currentColor" fill-rule="evenodd" d="M8 1.2 15.4 14.4H.6ZM7.1 5.6h1.8v4.3H7.1ZM7.1 11h1.8v1.8H7.1Z"/>`),
+	StateOutage:      svg(`<path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1ZM8 6.66 9.87 4.78 11.22 6.13 9.34 8 11.22 9.87 9.87 11.22 8 9.34 6.13 11.22 4.78 9.87 6.66 8 4.78 6.13 6.13 4.78Z"/>`),
+	StateMaintenance: svg(`<path fill="currentColor" d="M10.6 1.2a4.2 4.2 0 0 0-4.1 5.3L1.7 11.3a2.1 2.1 0 0 0 3 3l4.8-4.8a4.2 4.2 0 0 0 5.3-4.1c0-.5-.1-.9-.2-1.3l-2.5 2.5-2.3-.6-.6-2.3 2.5-2.5c-.4-.1-.8-.2-1.3-.2Z"/>`),
+	StateNoData:      svg(`<path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm0 2.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6Z"/>`),
+}
+
+func svg(body string) template.HTML {
+	return template.HTML(`<svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">` + body + `</svg>`) //nolint:gosec // G203: a package constant
+}
+
+// icon is a state's icon.
+func icon(s State) template.HTML {
+	if i, ok := icons[s]; ok {
+		return i
 	}
+	return icons[StateNoData]
 }
 
 // label is a state's word.
@@ -214,79 +231,38 @@ func label(s State) string {
 	case StateOutage:
 		return "Outage"
 	case StateMaintenance:
-		return "Maintenance"
+		return "Under maintenance"
 	default:
 		return "No data"
 	}
 }
 
-// The page's colours. Every text colour meets WCAG AA (4.5:1) on the
-// background it is drawn on; state colours are drawn as text on white and
-// as white text on the banner. The banner carries an s-* class too, so the
-// state text colours are scoped to .state: unscoped, they would override
-// the banner's white text with its own background colour
-// (TestStateTextContrast).
-//
-// The page fits a 320px phone without sideways scrolling: 90 bars at their
-// minimum width, with the gaps a narrow screen gets, fit the narrowest
-// component (TestBarsFitAPhone), and a state too long to sit beside its
-// component's name drops below it.
-const css = `:root{--accent:%s;--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--maint:#0969da;--none:#59636e}
-*{box-sizing:border-box}
-body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:#fff}
-.wrap{max-width:52rem;margin:0 auto;padding:0 1rem}
-.top{border-top:6px solid var(--accent);border-bottom:1px solid var(--line)}
-.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;padding-block:1rem}
-h1{font-size:1.5rem;margin:0;display:flex;align-items:center;gap:.5rem}
-.logo{height:2rem;width:auto}
-.links{display:flex;flex-wrap:wrap;gap:1rem;list-style:none;margin:0;padding:0}
-a{color:#0550ae}
-h2{font-size:1.15rem;margin:2rem 0 .75rem}
-h3{font-size:1rem;margin:0}
-.banner{margin-top:1.5rem;border-radius:6px;color:#fff;font-weight:600;font-size:1.1rem}
-.banner p{margin:0;padding:1rem 1.25rem}
-.banner.s-operational{background:var(--ok)}.banner.s-degraded{background:var(--warn)}.banner.s-outage{background:var(--bad)}.banner.s-maintenance{background:var(--maint)}.banner.s-no_data{background:var(--none)}
-.components{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:6px}
-.component{padding:1rem 1.25rem}
-.component+.component{border-top:1px solid var(--line)}
-.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.25rem 1rem}
-.row>div{flex:1}
-.desc{margin:.1rem 0 0;color:var(--muted);font-size:.9rem}
-.state{margin:0;font-weight:600}
-.state.s-operational{color:var(--ok)}.state.s-degraded{color:var(--warn)}.state.s-outage{color:var(--bad)}.state.s-maintenance{color:var(--maint)}.state.s-no_data{color:var(--none)}
-.note{font-weight:400;color:var(--muted)}
-.bars{display:flex;gap:2px;list-style:none;margin:.75rem 0 0;padding:0;height:2rem}
-.bar{flex:1;border-radius:2px;min-width:1px}
-@media (max-width:27rem){.bars{gap:1px}}
-.b-ok{background:var(--ok)}.b-warn{background:#bf8700}.b-bad{background:var(--bad)}.b-none{background:#d1d9e0}
-.b-maint{box-shadow:inset 0 -6px 0 var(--maint)}
-.summary{display:flex;justify-content:space-between;margin:.25rem 0 0;color:var(--muted);font-size:.8rem}
-.notice{border:1px solid var(--line);border-radius:6px;padding:1rem 1.25rem;margin-bottom:.75rem}
-.meta{margin:.25rem 0 0;color:var(--muted);font-size:.9rem}
-.impact{font-weight:600}.i-minor{color:var(--warn)}.i-major,.i-critical{color:var(--bad)}.i-maint{color:var(--maint)}
-.updates{list-style:none;margin:.75rem 0 0;padding:0}
-.updates li+li{margin-top:.75rem}
-.updates p{margin:.25rem 0 0}
-.ustatus{text-transform:capitalize}
-.foot{color:var(--muted);font-size:.85rem;padding-block:2rem}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-`
-
-// defaultAccent decorates a page that declares no accent colour.
-const defaultAccent = "#59636e"
-
 type view struct {
 	Doc          Document
 	CSS          template.CSS
 	CSP          string
+	Description  string
+	ColorScheme  string
+	ThemeColors  []themeColor
 	Overall      Overall
+	Detail       []detailPart
 	Components   []componentView
+	Legend       []legendItem
+	Measured     []measuredView
 	Active       []incidentView
 	History      []incidentView
-	Upcoming     []maintenanceView
+	InProgress   []maintenanceView
+	Scheduled    []maintenanceView
 	Completed    []maintenanceView
 	Generated    string
 	GeneratedISO string
+}
+
+// detailPart is a piece of the banner's detail line: text, linked to the
+// notice it names when Href is set.
+type detailPart struct {
+	Text string
+	Href string
 }
 
 type componentView struct {
@@ -302,8 +278,25 @@ type barView struct {
 	Maintenance bool
 }
 
+type legendItem struct {
+	Class string
+	Label string
+}
+
+// measuredView is a component the probes (or a person) say is degraded or
+// out, shown as its own card under current incidents.
+type measuredView struct {
+	Name       string
+	State      State
+	Overridden bool
+	Since      string
+	SinceISO   string
+	For        string
+}
+
 type updateView struct {
 	Status     string
+	Label      string
 	At         string
 	ISO        string
 	Paragraphs [][]string
@@ -322,6 +315,7 @@ type incidentView struct {
 type maintenanceView struct {
 	ID          string
 	Title       string
+	Status      MaintenanceStatus
 	StatusLabel string
 	Components  string
 	When        string
@@ -334,27 +328,38 @@ const (
 )
 
 func renderHTML(d Document) ([]byte, error) {
-	accent := d.Page.AccentColor
-	if accent == "" {
-		accent = defaultAccent
-	}
-	style := fmt.Sprintf(css, accent)
+	style := stylesheet(d.Page.Theme, d.Page.AccentColor)
 	sum := sha256.Sum256([]byte(style))
+	c := newClock(d.GeneratedAt)
 	v := view{
 		Doc: d,
-		// The style is this package's constant plus a validated #rrggbb.
+		// The style is this package's constants plus a validated #rrggbb.
 		CSS: template.CSS(style), //nolint:gosec // G203: no input reaches it but the regexp-checked accent colour
 		CSP: "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
 			"'; img-src https:; base-uri 'none'; form-action 'none'",
+		Description:  d.Page.Title + ": the current state of each component, its daily availability, and incidents and maintenance.",
 		Overall:      OverallOf(d.Components),
-		Generated:    d.GeneratedAt.Format(clock),
+		Generated:    c.at(d.GeneratedAt),
 		GeneratedISO: d.GeneratedAt.Format(isoTime),
 	}
-	for _, c := range d.Components {
-		v.Components = append(v.Components, componentOf(c))
+	v.ColorScheme, v.ThemeColors = colorScheme(d.Page.Theme)
+	maintBars := false
+	for _, comp := range d.Components {
+		cv := componentOf(c, comp)
+		v.Components = append(v.Components, cv)
+		for _, b := range cv.Bars {
+			maintBars = maintBars || b.Maintenance
+		}
+		if comp.State == StateDegraded || comp.State == StateOutage {
+			v.Measured = append(v.Measured, measuredOf(c, d.GeneratedAt, comp))
+		}
+	}
+	v.Legend = []legendItem{{"b-ok", "≥ 99.9%"}, {"b-warn", "≥ 99%"}, {"b-bad", "< 99%"}, {"b-none", "No data"}}
+	if maintBars {
+		v.Legend = append(v.Legend, legendItem{"b-ok b-maint", "Maintenance"})
 	}
 	for _, in := range d.Incidents {
-		iv := incidentOf(in)
+		iv := incidentOf(c, in)
 		if in.Status == IncidentResolved {
 			v.History = append(v.History, iv)
 		} else {
@@ -362,13 +367,17 @@ func renderHTML(d Document) ([]byte, error) {
 		}
 	}
 	for _, m := range d.Maintenance {
-		mv := maintenanceOf(m)
-		if m.Status == MaintenanceCompleted {
+		mv := maintenanceOf(c, d.GeneratedAt, m)
+		switch m.Status {
+		case MaintenanceCompleted:
 			v.Completed = append([]maintenanceView{mv}, v.Completed...) // newest first
-		} else {
-			v.Upcoming = append(v.Upcoming, mv)
+		case MaintenanceInProgress:
+			v.InProgress = append(v.InProgress, mv)
+		default:
+			v.Scheduled = append(v.Scheduled, mv)
 		}
 	}
+	v.Detail = detail(d.Components, v.Active, v.InProgress)
 	var buf bytes.Buffer
 	if err := page.Execute(&buf, v); err != nil {
 		return nil, fmt.Errorf("render index.html: %w", err)
@@ -376,28 +385,83 @@ func renderHTML(d Document) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// detail is the banner's second line: what is going on, linked to where the
+// page says more, since the notices sit below the components. Open
+// incidents and maintenance in progress first, then the components with no
+// current data. Empty when there is nothing to add to the headline.
+func detail(components []Component, active []incidentView, inProgress []maintenanceView) []detailPart {
+	var ongoing [][]detailPart
+	if n := len(active); n > 0 {
+		ongoing = append(ongoing, []detailPart{{Text: plural(n, "incident"), Href: "#incident-" + active[0].ID}})
+	}
+	var maint, noData []string
+	for _, c := range components {
+		switch c.State {
+		case StateMaintenance:
+			maint = append(maint, c.Name)
+		case StateNoData:
+			noData = append(noData, c.Name)
+		}
+	}
+	var href string
+	if len(inProgress) > 0 {
+		href = "#maintenance-" + inProgress[0].ID
+	}
+	switch {
+	case len(maint) > 0:
+		ongoing = append(ongoing, []detailPart{{Text: "maintenance on " + strings.Join(maint, ", "), Href: href}})
+	case len(inProgress) > 0:
+		ongoing = append(ongoing, []detailPart{{Text: "maintenance", Href: href}})
+	}
+	var out []detailPart
+	for i, parts := range ongoing {
+		if i > 0 {
+			out = append(out, detailPart{Text: " and "})
+		}
+		out = append(out, parts...)
+	}
+	if len(out) > 0 {
+		out[0].Text = capitalized(out[0].Text)
+		out = append(out, detailPart{Text: " in progress, below."})
+	}
+	if len(noData) > 0 && len(noData) < len(components) {
+		if len(out) > 0 {
+			out = append(out, detailPart{Text: " "})
+		}
+		out = append(out, detailPart{Text: "No current data for " + strings.Join(noData, ", ") + "."})
+	}
+	return out
+}
+
 // percent is an availability as a percentage, rounded DOWN to two places:
 // a day with one failed probe in ten thousand reads 99.99%, never 100%.
+// A billionth of a hundredth is added before the floor, so a value written
+// as 0.9999 (which a float64 holds as a hair under it) reads 99.99%, not
+// 99.98%; no real share is that close below a step.
 func percent(a float64) string {
 	if a >= 1 {
 		return "100%"
 	}
-	return fmt.Sprintf("%.2f%%", math.Floor(a*10000)/100)
+	return fmt.Sprintf("%.2f%%", math.Floor(a*10000+1e-9)/100)
 }
 
-func componentOf(c Component) componentView {
-	cv := componentView{Component: c}
+func componentOf(c clockFormat, comp Component) componentView {
+	cv := componentView{Component: comp}
 	var total float64
 	var measured int
-	for _, day := range c.Days {
+	for _, day := range comp.Days {
 		b := barView{Maintenance: day.Maintenance}
+		date := day.Date
+		if t, err := time.Parse(time.DateOnly, day.Date); err == nil {
+			date = c.day(t)
+		}
 		switch a := day.Availability; {
 		case a == nil:
-			b.Class, b.Title = "none", day.Date+": no data"
+			b.Class, b.Title = "none", date+": no data"
 		default:
 			total += *a
 			measured++
-			b.Title = day.Date + ": " + percent(*a) + " available"
+			b.Title = date + ": " + percent(*a) + " available"
 			switch {
 			case *a >= 0.999:
 				b.Class = "ok"
@@ -412,18 +476,31 @@ func componentOf(c Component) componentView {
 		}
 		cv.Bars = append(cv.Bars, b)
 	}
-	if n := len(c.Days); n > 0 {
+	if n := len(comp.Days); n > 0 {
 		cv.Span = fmt.Sprintf("%d days ago", n-1)
 		if n == 1 {
 			cv.Span = "Today"
 		}
 	}
-	if measured > 0 {
-		cv.Summary = percent(total/float64(measured)) + " average daily availability"
-	} else {
+	switch {
+	case comp.Availability != nil:
+		cv.Summary = percent(*comp.Availability) + " uptime"
+	case measured > 0:
+		// Each day weighs the same, a day only minutes old too: say so.
+		cv.Summary = percent(total/float64(measured)) + " average daily uptime"
+	default:
 		cv.Summary = "No data"
 	}
 	return cv
+}
+
+func measuredOf(c clockFormat, generated time.Time, comp Component) measuredView {
+	mv := measuredView{Name: comp.Name, State: comp.State, Overridden: comp.Overridden}
+	if comp.Since != nil {
+		mv.Since, mv.SinceISO = c.at(*comp.Since), comp.Since.Format(isoTime)
+		mv.For = about(generated.Sub(*comp.Since))
+	}
+	return mv
 }
 
 // paragraphs splits a plain-text body into paragraphs (at blank lines) of
@@ -450,31 +527,39 @@ func capitalized(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func incidentOf(in Incident) incidentView {
+func incidentOf(c clockFormat, in Incident) incidentView {
 	iv := incidentView{
-		ID: in.ID, Title: in.Title, Impact: in.Impact, ImpactLabel: capitalized(string(in.Impact)),
+		ID: in.ID, Title: in.Title, Impact: in.Impact, ImpactLabel: capitalized(string(in.Impact)) + " impact",
 		Components: strings.Join(in.Components, ", "),
-		When:       "Started " + in.StartedAt.Format(clock),
+		When:       "Since " + c.at(in.StartedAt),
 	}
 	if in.ResolvedAt != nil {
-		iv.When += ", resolved " + in.ResolvedAt.Format(clock)
+		iv.When = c.window(in.StartedAt, *in.ResolvedAt) + " (" + windowLength(in.ResolvedAt.Sub(in.StartedAt)) + ")"
 	}
 	for i := len(in.Updates) - 1; i >= 0; i-- { // newest first
 		u := in.Updates[i]
-		iv.Updates = append(iv.Updates, updateView{Status: string(u.Status), At: u.At.Format(clock), ISO: u.At.Format(isoTime), Paragraphs: paragraphs(u.Body)})
+		iv.Updates = append(iv.Updates, updateView{Status: string(u.Status), Label: capitalized(string(u.Status)), At: c.at(u.At), ISO: u.At.Format(isoTime), Paragraphs: paragraphs(u.Body)})
 	}
 	return iv
 }
 
-func maintenanceOf(m Maintenance) maintenanceView {
+func maintenanceOf(c clockFormat, generated time.Time, m Maintenance) maintenanceView {
 	mv := maintenanceView{
-		ID: m.ID, Title: m.Title, StatusLabel: capitalized(words(string(m.Status))),
+		ID: m.ID, Title: m.Title, Status: m.Status, StatusLabel: capitalized(words(string(m.Status))),
 		Components: strings.Join(m.Components, ", "),
-		When:       m.StartsAt.Format(clock) + " to " + m.EndsAt.Format(clock),
+		When:       c.window(m.StartsAt, m.EndsAt) + " (" + windowLength(m.EndsAt.Sub(m.StartsAt)) + ")",
+	}
+	// The status is the publisher's, as of generated_at; a countdown that
+	// would be negative there is left out rather than shown wrong.
+	switch {
+	case m.Status == MaintenanceScheduled && m.StartsAt.After(generated):
+		mv.When += " · starts in " + about(m.StartsAt.Sub(generated))
+	case m.Status == MaintenanceInProgress && m.EndsAt.After(generated):
+		mv.When += " · ends in " + about(m.EndsAt.Sub(generated))
 	}
 	for i := len(m.Updates) - 1; i >= 0; i-- {
 		u := m.Updates[i]
-		mv.Updates = append(mv.Updates, updateView{Status: words(string(u.Status)), At: u.At.Format(clock), ISO: u.At.Format(isoTime), Paragraphs: paragraphs(u.Body)})
+		mv.Updates = append(mv.Updates, updateView{Status: string(u.Status), Label: capitalized(words(string(u.Status))), At: c.at(u.At), ISO: u.At.Format(isoTime), Paragraphs: paragraphs(u.Body)})
 	}
 	return mv
 }

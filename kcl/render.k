@@ -3646,6 +3646,9 @@ _render_status_page = lambda b: Bundle -> any {
         "title": _p.title
         "logo_url": _p.logo_url if _p.logo_url else None
         "accent_color": _p.accent_color if _p.accent_color else None
+        # auto is the default: no key, so a page that never chose a theme
+        # renders the same shape as before the field existed.
+        "theme": _p.theme if _p.theme and _p.theme != "auto" else None
         "links": [{"label": l.label, "url": l.url} for l in _p.links] if _p.links else None
         "components": [{k = v for k, v in {
             "name": c.name

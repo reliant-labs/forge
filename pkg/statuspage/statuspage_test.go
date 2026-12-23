@@ -27,6 +27,8 @@ func at(s string) time.Time {
 
 func avail(a float64) *float64 { return &a }
 
+func ptr[T any](v T) *T { return &v }
+
 // days is n daily bars ending at end, every one at a, except the ones
 // overridden by name.
 func days(end string, n int, a float64, override map[string]*float64) []Day {
@@ -58,11 +60,12 @@ func fullDoc() Document {
 			URL:         "https://status.acme.test/",
 			LogoURL:     "https://acme.test/logo.svg",
 			AccentColor: "#5B21B6",
+			Theme:       ThemeAuto, // written as no theme
 			Links:       []Link{{Label: "Support", URL: "https://acme.test/help"}, {Label: "Acme", URL: "https://acme.test"}},
 		},
 		Components: []Component{
 			{Name: "Website", State: StateOperational, Days: web},
-			{Name: "API", Description: "REST and webhooks", State: StateOutage, Days: days("2026-11-25", 90, 0.9995, map[string]*float64{"2026-11-25": avail(0.42)})},
+			{Name: "API", Description: "REST and webhooks", State: StateOutage, Since: ptr(at("2026-11-25T13:50:00+01:00")), Availability: avail(0.99949), Days: days("2026-11-25", 90, 0.9995, map[string]*float64{"2026-11-25": avail(0.42)})},
 			{Name: "Checkout", State: StateDegraded, Overridden: true, Days: days("2026-11-25", 3, 0.995, nil)},
 			{Name: "Search", State: StateNoData},
 		},
@@ -138,9 +141,11 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 // TestRenderGolden pins the bytes of all three files for a full and a
-// minimal page.
+// minimal page, and for the full page in each fixed theme.
 func TestRenderGolden(t *testing.T) {
-	for name, d := range map[string]Document{"full": fullDoc(), "minimal": minimalDoc()} {
+	dark, light := fullDoc(), fullDoc()
+	dark.Page.Theme, light.Page.Theme = ThemeDark, ThemeLight
+	for name, d := range map[string]Document{"full": fullDoc(), "minimal": minimalDoc(), "full-dark": dark, "full-light": light} {
 		out, err := Render(d)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -223,40 +228,46 @@ func TestValidate(t *testing.T) {
 		edit func(*Document)
 		want string
 	}{
-		"schema":                {func(d *Document) { d.Schema = "forge.status/v0" }, "schema"},
-		"no time":               {func(d *Document) { d.GeneratedAt = time.Time{} }, "generated_at"},
-		"no title":              {func(d *Document) { d.Page.Title = "" }, "title is empty"},
-		"long title":            {func(d *Document) { d.Page.Title = strings.Repeat("a", MaxTitle+1) }, "longer than"},
-		"title control":         {func(d *Document) { d.Page.Title = "a\nb" }, "control character"},
-		"http logo":             {func(d *Document) { d.Page.LogoURL = "http://acme.test/logo.png" }, "must be https"},
-		"javascript link":       {func(d *Document) { d.Page.Links[0].URL = "javascript:alert(1)" }, "http or https"},
-		"credential link":       {func(d *Document) { d.Page.Links[0].URL = "https://u:p@acme.test" }, "credential"},
-		"relative url":          {func(d *Document) { d.Page.URL = "/status" }, "http or https"},
-		"accent":                {func(d *Document) { d.Page.AccentColor = "red" }, "#rrggbb"},
-		"accent injection":      {func(d *Document) { d.Page.AccentColor = "#fff;}body{" }, "#rrggbb"},
-		"too many links":        {func(d *Document) { d.Page.Links = make([]Link, MaxLinks+1) }, "links"},
-		"no components":         {func(d *Document) { d.Components = nil }, "no components"},
-		"duplicate component":   {func(d *Document) { d.Components[1].Name = "Website" }, "named twice"},
-		"state":                 {func(d *Document) { d.Components[0].State = "up" }, "state"},
-		"long description":      {func(d *Document) { d.Components[0].Description = strings.Repeat("a", MaxDescription+1) }, "longer than"},
-		"too many days":         {func(d *Document) { d.Components[0].Days = days("2026-11-25", MaxDays+1, 1, nil) }, "days"},
-		"bad date":              {func(d *Document) { d.Components[0].Days[0].Date = "2026-02-30" }, "YYYY-MM-DD"},
-		"days out of order":     {func(d *Document) { d.Components[0].Days[1].Date = d.Components[0].Days[0].Date }, "oldest first"},
-		"availability":          {func(d *Document) { d.Components[0].Days[0].Availability = avail(1.5) }, "outside 0..1"},
-		"incident id":           {func(d *Document) { d.Incidents[0].ID = "a b" }, "incident id"},
-		"duplicate incident":    {func(d *Document) { d.Incidents[1].ID = d.Incidents[0].ID }, "used twice"},
-		"impact":                {func(d *Document) { d.Incidents[0].Impact = "huge" }, "impact"},
-		"incident status":       {func(d *Document) { d.Incidents[0].Status = "fixed" }, "status"},
-		"unknown component":     {func(d *Document) { d.Incidents[0].Components = []string{"Billing"} }, `component "Billing"`},
-		"resolved without time": {func(d *Document) { d.Incidents[1].ResolvedAt = nil }, "no resolved_at"},
-		"open with time":        {func(d *Document) { d.Incidents[0].ResolvedAt = &d.GeneratedAt }, "has resolved_at"},
-		"no update":             {func(d *Document) { d.Incidents[0].Updates = nil }, "no published update"},
-		"empty body":            {func(d *Document) { d.Incidents[0].Updates[0].Body = " \n" }, "body is empty"},
-		"long body":             {func(d *Document) { d.Incidents[0].Updates[0].Body = strings.Repeat("a", MaxUpdateBody+1) }, "longer than"},
-		"maintenance order":     {func(d *Document) { d.Maintenance[0].EndsAt = d.Maintenance[0].StartsAt }, "ends before"},
-		"maintenance status":    {func(d *Document) { d.Maintenance[0].Status = "done" }, "status"},
-		"maintenance component": {func(d *Document) { d.Maintenance[0].Components = []string{"Billing"} }, `component "Billing"`},
-		"maintenance no update": {func(d *Document) { d.Maintenance[0].Updates = nil }, "no published update"},
+		"schema":                 {func(d *Document) { d.Schema = "forge.status/v0" }, "schema"},
+		"no time":                {func(d *Document) { d.GeneratedAt = time.Time{} }, "generated_at"},
+		"no title":               {func(d *Document) { d.Page.Title = "" }, "title is empty"},
+		"long title":             {func(d *Document) { d.Page.Title = strings.Repeat("a", MaxTitle+1) }, "longer than"},
+		"title control":          {func(d *Document) { d.Page.Title = "a\nb" }, "control character"},
+		"http logo":              {func(d *Document) { d.Page.LogoURL = "http://acme.test/logo.png" }, "must be https"},
+		"javascript link":        {func(d *Document) { d.Page.Links[0].URL = "javascript:alert(1)" }, "http or https"},
+		"credential link":        {func(d *Document) { d.Page.Links[0].URL = "https://u:p@acme.test" }, "credential"},
+		"relative url":           {func(d *Document) { d.Page.URL = "/status" }, "http or https"},
+		"accent":                 {func(d *Document) { d.Page.AccentColor = "red" }, "#rrggbb"},
+		"accent injection":       {func(d *Document) { d.Page.AccentColor = "#fff;}body{" }, "#rrggbb"},
+		"theme":                  {func(d *Document) { d.Page.Theme = "Dark" }, "theme"},
+		"since after generated":  {func(d *Document) { d.Components[1].Since = ptr(d.GeneratedAt.Add(time.Second)) }, "after generated_at"},
+		"since when operational": {func(d *Document) { d.Components[0].Since = ptr(d.GeneratedAt) }, "operational"},
+		"component availability": {func(d *Document) { d.Components[1].Availability = avail(1.01) }, "outside 0..1"},
+		"availability no days":   {func(d *Document) { d.Components[3].Availability = avail(1) }, "no days"},
+		"since zero":             {func(d *Document) { d.Components[1].Since = &time.Time{} }, "zero"},
+		"too many links":         {func(d *Document) { d.Page.Links = make([]Link, MaxLinks+1) }, "links"},
+		"no components":          {func(d *Document) { d.Components = nil }, "no components"},
+		"duplicate component":    {func(d *Document) { d.Components[1].Name = "Website" }, "named twice"},
+		"state":                  {func(d *Document) { d.Components[0].State = "up" }, "state"},
+		"long description":       {func(d *Document) { d.Components[0].Description = strings.Repeat("a", MaxDescription+1) }, "longer than"},
+		"too many days":          {func(d *Document) { d.Components[0].Days = days("2026-11-25", MaxDays+1, 1, nil) }, "days"},
+		"bad date":               {func(d *Document) { d.Components[0].Days[0].Date = "2026-02-30" }, "YYYY-MM-DD"},
+		"days out of order":      {func(d *Document) { d.Components[0].Days[1].Date = d.Components[0].Days[0].Date }, "oldest first"},
+		"availability":           {func(d *Document) { d.Components[0].Days[0].Availability = avail(1.5) }, "outside 0..1"},
+		"incident id":            {func(d *Document) { d.Incidents[0].ID = "a b" }, "incident id"},
+		"duplicate incident":     {func(d *Document) { d.Incidents[1].ID = d.Incidents[0].ID }, "used twice"},
+		"impact":                 {func(d *Document) { d.Incidents[0].Impact = "huge" }, "impact"},
+		"incident status":        {func(d *Document) { d.Incidents[0].Status = "fixed" }, "status"},
+		"unknown component":      {func(d *Document) { d.Incidents[0].Components = []string{"Billing"} }, `component "Billing"`},
+		"resolved without time":  {func(d *Document) { d.Incidents[1].ResolvedAt = nil }, "no resolved_at"},
+		"open with time":         {func(d *Document) { d.Incidents[0].ResolvedAt = &d.GeneratedAt }, "has resolved_at"},
+		"no update":              {func(d *Document) { d.Incidents[0].Updates = nil }, "no published update"},
+		"empty body":             {func(d *Document) { d.Incidents[0].Updates[0].Body = " \n" }, "body is empty"},
+		"long body":              {func(d *Document) { d.Incidents[0].Updates[0].Body = strings.Repeat("a", MaxUpdateBody+1) }, "longer than"},
+		"maintenance order":      {func(d *Document) { d.Maintenance[0].EndsAt = d.Maintenance[0].StartsAt }, "ends before"},
+		"maintenance status":     {func(d *Document) { d.Maintenance[0].Status = "done" }, "status"},
+		"maintenance component":  {func(d *Document) { d.Maintenance[0].Components = []string{"Billing"} }, `component "Billing"`},
+		"maintenance no update":  {func(d *Document) { d.Maintenance[0].Updates = nil }, "no published update"},
 	} {
 		d := fullDoc()
 		tc.edit(&d)
@@ -407,28 +418,45 @@ func TestBodiesAreEscaped(t *testing.T) {
 // TestEveryStateHasAnIconAndAWord: a state never reads by colour alone.
 func TestEveryStateHasAnIconAndAWord(t *testing.T) {
 	icons, labels := map[string]State{}, map[string]State{}
+	pathRE := regexp.MustCompile(` d="([^"]+)"`)
 	for _, s := range States {
-		if prev, ok := icons[icon(s)]; ok {
-			t.Errorf("%s and %s share the icon %q", s, prev, icon(s))
+		svg := string(icon(s))
+		// An icon is inline SVG the CSP admits (no style attribute), sized
+		// by attributes so it stays small with CSS off, and hidden from
+		// screen readers, which read the word.
+		for _, want := range []string{`<svg class="icon" width="14" height="14"`, `aria-hidden="true"`} {
+			if !strings.Contains(svg, want) {
+				t.Errorf("%s's icon lacks %s: %s", s, want, svg)
+			}
+		}
+		if strings.Contains(svg, "style=") {
+			t.Errorf("%s's icon carries a style attribute the CSP refuses", s)
+		}
+		m := pathRE.FindStringSubmatch(svg)
+		if m == nil {
+			t.Fatalf("%s's icon has no path", s)
+		}
+		if prev, ok := icons[m[1]]; ok {
+			t.Errorf("%s and %s share the icon's shape", s, prev)
 		}
 		if prev, ok := labels[label(s)]; ok {
 			t.Errorf("%s and %s share the word %q", s, prev, label(s))
 		}
-		icons[icon(s)], labels[label(s)] = s, s
+		icons[m[1]], labels[label(s)] = s, s
 	}
 	out, err := Render(fullDoc())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range fullDoc().Components {
-		if !strings.Contains(string(out.Index), icon(c.State)+`</span> `+label(c.State)) {
+		if !strings.Contains(string(out.Index), string(icon(c.State))+`<span>`+label(c.State)+`</span>`) {
 			t.Errorf("component %s is not drawn with its icon and word", c.Name)
 		}
 	}
 }
 
 func TestPercentRoundsDown(t *testing.T) {
-	for a, want := range map[float64]string{1: "100%", 0.99999: "99.99%", 0.5: "50.00%", 0: "0.00%", 0.95834: "95.83%"} {
+	for a, want := range map[float64]string{1: "100%", 0.99999: "99.99%", 0.5: "50.00%", 0: "0.00%", 0.95834: "95.83%", 0.9999: "99.99%", 0.9997: "99.97%", 0.99989999: "99.98%", 0.9999999: "99.99%"} {
 		if got := percent(a); got != want {
 			t.Errorf("percent(%v) = %s, want %s", a, got, want)
 		}

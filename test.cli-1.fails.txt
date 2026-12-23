@@ -1,0 +1,4 @@
+--- FAIL: TestMigrationStep_FailureIsAFailedGateAndAnError
+--- FAIL: TestDBAnalyzeCouldNotAnalyze/target_ahead_of_the_tree
+--- FAIL: TestDBAnalyzeCouldNotAnalyze
+FAIL github.com/reliant-labs/forge/internal/cli

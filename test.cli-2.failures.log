@@ -1,0 +1,27 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/cli-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestSeedOfAFlywayProjectChecksItsRepeatables (cli-2.json)
+=== RUN   TestSeedOfAFlywayProjectChecksItsRepeatables
+    db_seed_hook_test.go:371: a changed repeatable: block <nil>, err introspect applied schema: open postgres shadow db: pgtest: create database forge_shadow_4691350856b3_2848095_89c55579_1798061658_8: FATAL: terminating connection due to administrator command (SQLSTATE 57P01); want a refusal naming repeatable R__labels.sql
+--- FAIL: TestSeedOfAFlywayProjectChecksItsRepeatables (2.15s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestORMProjectsTheDeclaredMigrationsDir (cli-2.json)
+=== RUN   TestORMProjectsTheDeclaredMigrationsDir
+❌ entity parsing for ORM generation failed: open postgres shadow db: pgtest: create database forge_test_4691350856b3_2848095_89c55579_1798062414_12: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.46s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused) — the steps that do not need it still run; this run will exit non-zero (--strict stops it here)
+    generate_orm_migrations_dir_test.go:40: plan: <nil> / ORM: <nil> / open postgres shadow db: pgtest: create database forge_test_4691350856b3_2848095_89c55579_1798062414_12: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.46s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused)
+--- FAIL: TestORMProjectsTheDeclaredMigrationsDir (120.46s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeRefusesAnUnmarkedTarget (cli-2.json)
+=== RUN   TestDBAnalyzeRefusesAnUnmarkedTarget
+=== PAUSE TestDBAnalyzeRefusesAnUnmarkedTarget
+=== CONT  TestDBAnalyzeRefusesAnUnmarkedTarget
+    db_analyze_test.go:229: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused
+--- FAIL: TestDBAnalyzeRefusesAnUnmarkedTarget (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeDSNTargetAnalyzesWhatTheTargetLacks (cli-2.json)
+=== RUN   TestDBAnalyzeDSNTargetAnalyzesWhatTheTargetLacks
+=== PAUSE TestDBAnalyzeDSNTargetAnalyzesWhatTheTargetLacks
+=== CONT  TestDBAnalyzeDSNTargetAnalyzesWhatTheTargetLacks
+    db_analyze_test.go:90: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused
+--- FAIL: TestDBAnalyzeDSNTargetAnalyzesWhatTheTargetLacks (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-2.json)
+FAIL
+coverage: 57.0% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-3181946055
+FAIL	github.com/reliant-labs/forge/internal/cli	1766.041s

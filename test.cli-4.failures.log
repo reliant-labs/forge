@@ -1,0 +1,55 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/cli-4.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestGenerate_OneRunAppliesTheShadowSchemaOnce (cli-4.json)
+=== RUN   TestGenerate_OneRunAppliesTheShadowSchemaOnce
+    generate_shadow_schema_pg_test.go:79: introspect table public.widgets: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestGenerate_OneRunAppliesTheShadowSchemaOnce (34.38s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestAutoSeedFirstBoot_SeedsOnlyCRUDEntityTables (cli-4.json)
+=== RUN   TestAutoSeedFirstBoot_SeedsOnlyCRUDEntityTables
+    run_seed_scope_test.go:116: pgtest.New: pgtest: create database forge_test_4691350856b3_2847140_65d0531b_1798062347_33: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 42805 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused)
+--- FAIL: TestAutoSeedFirstBoot_SeedsOnlyCRUDEntityTables (120.47s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeNothingPendingSaysSo (cli-4.json)
+=== RUN   TestDBAnalyzeNothingPendingSaysSo
+=== PAUSE TestDBAnalyzeNothingPendingSaysSo
+=== CONT  TestDBAnalyzeNothingPendingSaysSo
+    db_analyze_test.go:187: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused
+--- FAIL: TestDBAnalyzeNothingPendingSaysSo (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeQueriesSelectsShapesWithChangedCallers (cli-4.json)
+=== RUN   TestDBAnalyzeQueriesSelectsShapesWithChangedCallers
+=== PAUSE TestDBAnalyzeQueriesSelectsShapesWithChangedCallers
+=== CONT  TestDBAnalyzeQueriesSelectsShapesWithChangedCallers
+    db_analyze_queries_test.go:107: could not start a scratch postgres migrated to the base: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused
+--- FAIL: TestDBAnalyzeQueriesSelectsShapesWithChangedCallers (0.11s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeWithCaptureRunsBothPasses (cli-4.json)
+=== RUN   TestDBAnalyzeWithCaptureRunsBothPasses
+=== PAUSE TestDBAnalyzeWithCaptureRunsBothPasses
+=== CONT  TestDBAnalyzeWithCaptureRunsBothPasses
+    db_analyze_queries_test.go:157: could not start a scratch postgres migrated to the base: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused
+--- FAIL: TestDBAnalyzeWithCaptureRunsBothPasses (0.07s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeConcurrentIndexPatterns/unique_index_concurrently,_then_the_constraint (cli-4.json)
+=== RUN   TestDBAnalyzeConcurrentIndexPatterns/unique_index_concurrently,_then_the_constraint
+=== PAUSE TestDBAnalyzeConcurrentIndexPatterns/unique_index_concurrently,_then_the_constraint
+=== CONT  TestDBAnalyzeConcurrentIndexPatterns/unique_index_concurrently,_then_the_constraint
+    db_analyze_test.go:270: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns/unique_index_concurrently,_then_the_constraint (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeConcurrentIndexPatterns/a_type_change_of_the_primary_key (cli-4.json)
+=== RUN   TestDBAnalyzeConcurrentIndexPatterns/a_type_change_of_the_primary_key
+=== PAUSE TestDBAnalyzeConcurrentIndexPatterns/a_type_change_of_the_primary_key
+=== CONT  TestDBAnalyzeConcurrentIndexPatterns/a_type_change_of_the_primary_key
+    db_analyze_test.go:270: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns/a_type_change_of_the_primary_key (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeConcurrentIndexPatterns/drop_concurrently,_then_reuse_the_name (cli-4.json)
+=== RUN   TestDBAnalyzeConcurrentIndexPatterns/drop_concurrently,_then_reuse_the_name
+=== PAUSE TestDBAnalyzeConcurrentIndexPatterns/drop_concurrently,_then_reuse_the_name
+=== CONT  TestDBAnalyzeConcurrentIndexPatterns/drop_concurrently,_then_reuse_the_name
+    db_analyze_test.go:270: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:42805 (localhost): dial error: dial tcp 127.0.0.1:42805: connect: connection refused
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns/drop_concurrently,_then_reuse_the_name (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeConcurrentIndexPatterns (cli-4.json)
+=== RUN   TestDBAnalyzeConcurrentIndexPatterns
+=== PAUSE TestDBAnalyzeConcurrentIndexPatterns
+=== CONT  TestDBAnalyzeConcurrentIndexPatterns
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-4.json)
+FAIL
+coverage: 57.0% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-3979766644
+FAIL	github.com/reliant-labs/forge/internal/cli	983.572s

@@ -1,0 +1,48 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/integration.log
+=== FAIL go TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun (integration.log)
+--- FAIL: TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun (32.05s)
+=== FAIL go package github.com/reliant-labs/forge/internal/cli (integration.log)
+FAIL
+coverage: 4.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli	76.636s
+### /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/integration.log: its last bytes
+coverage: 2.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	(cached)	coverage: 2.7% of statements
+coverage: 45.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/blobstore	(cached)	coverage: 45.0% of statements
+coverage: 37.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	12.766s	coverage: 37.8% of statements
+coverage: 63.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	46.733s	coverage: 63.0% of statements
+--- FAIL: TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun (32.05s)
+Starting ephemeral postgres (postgres:16-alpine)...
+Applying migrations...
+migrations applied: none -> 20260101000002
+dashboard role created (forge_dash, NOLOGIN): migrations can grant to it; the deploy decides whether it logs in
+Dumping schema + seed data via pg_dump...
+
+  Wrote /tmp/TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun3981171849/002/20260102000000_baseline.up.sql
+
+Next steps:
+  1. Review the baseline: it should hold what the squashed migrations built (their schema, and
+     the rows they inserted) and nothing an application wrote.
+  2. Replace the squashed migrations with it: move them out of /tmp/TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun3981171849/001 (git keeps them).
+     The migrator refuses the baseline while a version it lists is still a file beside it.
+  3. A database the squashed migrations built ADOPTS it on its next `migrate up` or AutoMigrate:
+     the baseline lists the 2 versions it replaces (`-- forge:adopts forge ...`). The migrator
+     checks the database applied every one, records the baseline as applied, runs none of its SQL,
+     and applies what comes after it. One that is behind this history, or past it, is refused with
+     the versions named, and nothing changes.
+  4. Preview every database before it meets this release: `forge db migrate status --dsn <dsn>`,
+     then `forge db migrate up --dsn <dsn>` against a copy. A fresh database applies the baseline.
+     Never `forge db migrate force` the baseline onto a database: force records it as applied
+     without checking that the schema is the one it builds.
+    --- FAIL: TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun/Open_+_Up_applies_both (0.03s)
+        db_squash_dump_test.go:278: open migrator: connect: failed to connect to `user=forge database=forge_test_4691350856b3_3165471_cbee342f_1798062024_2`: 127.0.0.1:34751 (localhost): server error: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+coverage: 34.8% of statements
+ok  	github.com/reliant-labs/forge/internal/templates	68.481s	coverage: 34.8% of statements
+FAIL
+coverage: 4.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli	76.636s
+forge test capture: lane integration: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/runs/integration/integration)
+

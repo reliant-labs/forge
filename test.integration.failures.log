@@ -1,0 +1,7 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/integration.log
+=== FAIL go TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun (integration.log)
+--- FAIL: TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun (32.05s)
+=== FAIL go package github.com/reliant-labs/forge/internal/cli (integration.log)
+FAIL
+coverage: 4.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli	76.636s

@@ -1,0 +1,5 @@
+--- FAIL: TestSeedOfAFlywayProjectChecksItsRepeatables
+--- FAIL: TestORMProjectsTheDeclaredMigrationsDir
+--- FAIL: TestDBAnalyzeRefusesAnUnmarkedTarget
+--- FAIL: TestDBAnalyzeDSNTargetAnalyzesWhatTheTargetLacks
+FAIL github.com/reliant-labs/forge/internal/cli

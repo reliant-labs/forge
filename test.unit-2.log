@@ -1,0 +1,1700 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/codemod TestTxIsolation_KeepsEveryShapesWireLevelAndAttempts (unit-2.json)
+=== RUN   TestTxIsolation_KeepsEveryShapesWireLevelAndAttempts
+    txisolation_test.go:78: wire level / attempts changed by the rewrite.
+        after:
+        SHAPE BeginDetached{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginDetached{} isolation="" read_only= deferrable= attempts=0
+        SHAPE BeginTx(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginTx{RepeatableRead,ReadOnly} isolation="repeatable read" read_only=on deferrable=off attempts=1
+        SHAPE Context.RunTx isolation="" read_only= deferrable= attempts=0
+        SHAPE Repo.RunTx isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTransaction isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTransactionWithOptions(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTransactionWithOptions{Serializable} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTx isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxReadOnly isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions(var) isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{ReadCommitted,1} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=2
+        SHAPE RunTxWithOptions{ReadOnly} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{RepeatableRead,3} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{} isolation="" read_only= deferrable= attempts=0
+        
+        before:
+        SHAPE BeginDetached{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginDetached{} isolation="serializable" read_only=off deferrable=off attempts=1
+        SHAPE BeginTx(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginTx{RepeatableRead,ReadOnly} isolation="repeatable read" read_only=on deferrable=off attempts=1
+        SHAPE Context.RunTx isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE Repo.RunTx isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE RunTransaction isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTransactionWithOptions(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTransactionWithOptions{Serializable} isolation="serializable" read_only=off deferrable=off attempts=1
+        SHAPE RunTx isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE RunTxReadOnly isolation="serializable" read_only=on deferrable=on attempts=7
+        SHAPE RunTxWithOptions(var) isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE RunTxWithOptions{ReadCommitted,1} isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTxWithOptions{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=7
+        SHAPE RunTxWithOptions{ReadOnly} isolation="serializable" read_only=on deferrable=on attempts=7
+        SHAPE RunTxWithOptions{RepeatableRead,3} isolation="repeatable read" read_only=off deferrable=off attempts=3
+        SHAPE RunTxWithOptions{} isolation="serializable" read_only=off deferrable=off attempts=7
+--- FAIL: TestTxIsolation_KeepsEveryShapesWireLevelAndAttempts (18.27s)
+=== FAIL go github.com/reliant-labs/forge/internal/codemod (unit-2.json)
+FAIL
+coverage: 85.5% of statements
+FAIL	github.com/reliant-labs/forge/internal/codemod	54.184s
+=== FAIL go github.com/reliant-labs/forge/pkg/lease TestOnlyOneReplicaLeadsAndStandbyTakesOverOnCancel (unit-2.json)
+=== RUN   TestOnlyOneReplicaLeadsAndStandbyTakesOverOnCancel
+    lease_test.go:125: timed out waiting for b to take over after a exited
+--- FAIL: TestOnlyOneReplicaLeadsAndStandbyTakesOverOnCancel (14.47s)
+=== FAIL go github.com/reliant-labs/forge/internal/codegen TestCreateRequestFactory_SeedsParentsUnderTheCallersOwner_PG (unit-2.json)
+=== RUN   TestCreateRequestFactory_SeedsParentsUnderTheCallersOwner_PG
+    create_request_factory_owner_test.go:92: loadCRUDTestFixtures: fx=<nil> err=introspect table public.tenants: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestCreateRequestFactory_SeedsParentsUnderTheCallersOwner_PG (25.14s)
+=== FAIL go github.com/reliant-labs/forge/pkg/lease (unit-2.json)
+FAIL
+coverage: 92.8% of statements
+FAIL	github.com/reliant-labs/forge/pkg/lease	57.365s
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAnalyzeQueriesClassifiesIndexUse (unit-2.json)
+=== RUN   TestAnalyzeQueriesClassifiesIndexUse
+    queries_test.go:77: scratch: pgtest: create template database: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestAnalyzeQueriesClassifiesIndexUse (2.67s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/propose_records_a_pending_item (unit-2.json)
+=== RUN   TestStore_Contract/propose_records_a_pending_item
+    contract_test.go:55: Propose(decisions/1): approval store: query: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestStore_Contract/propose_records_a_pending_item (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAnalyzeQueriesSizesFindings (unit-2.json)
+=== RUN   TestAnalyzeQueriesSizesFindings
+    queries_test.go:177: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesSizesFindings (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/propose_is_idempotent_on_scope,_kind_and_subject (unit-2.json)
+=== RUN   TestStore_Contract/propose_is_idempotent_on_scope,_kind_and_subject
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/propose_is_idempotent_on_scope,_kind_and_subject (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAnalyzeQueriesRecordsShapesThatCannotBePlanned (unit-2.json)
+=== RUN   TestAnalyzeQueriesRecordsShapesThatCannotBePlanned
+    queries_test.go:229: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesRecordsShapesThatCannotBePlanned (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/propose_validates (unit-2.json)
+=== RUN   TestStore_Contract/propose_validates
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/propose_validates (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAnalyzeQueriesPlansOnTheSchemaTheMigrationsLeave (unit-2.json)
+=== RUN   TestAnalyzeQueriesPlansOnTheSchemaTheMigrationsLeave
+    queries_test.go:267: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesPlansOnTheSchemaTheMigrationsLeave (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/approve_runs_the_follow-up_once_and_records_the_outcome (unit-2.json)
+=== RUN   TestStore_Contract/approve_runs_the_follow-up_once_and_records_the_outcome
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/approve_runs_the_follow-up_once_and_records_the_outcome (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/reject_runs_no_follow-up (unit-2.json)
+=== RUN   TestStore_Contract/reject_runs_no_follow-up
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/reject_runs_no_follow-up (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/approve_with_no_follow-up_has_nothing_to_hand_off (unit-2.json)
+=== RUN   TestStore_Contract/approve_with_no_follow-up_has_nothing_to_hand_off
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/approve_with_no_follow-up_has_nothing_to_hand_off (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAnalyzeQueriesNeverChangesTheDatabase (unit-2.json)
+=== RUN   TestAnalyzeQueriesNeverChangesTheDatabase
+    queries_test.go:309: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesNeverChangesTheDatabase (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestStatsSnapshotReadsTheCatalog (unit-2.json)
+=== RUN   TestStatsSnapshotReadsTheCatalog
+=== PAUSE TestStatsSnapshotReadsTheCatalog
+=== CONT  TestStatsSnapshotReadsTheCatalog
+    advise_test.go:109: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStatsSnapshotReadsTheCatalog (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/a_late_decide_expires_the_item_and_runs_nothing (unit-2.json)
+=== RUN   TestStore_Contract/a_late_decide_expires_the_item_and_runs_nothing
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/a_late_decide_expires_the_item_and_runs_nothing (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAdviseSQLTargetsAndNames (unit-2.json)
+=== RUN   TestAdviseSQLTargetsAndNames
+=== PAUSE TestAdviseSQLTargetsAndNames
+=== CONT  TestAdviseSQLTargetsAndNames
+    advise_test.go:525: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAdviseSQLTargetsAndNames (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/a_decide_after_a_sweeper_expired_the_item_records_who_tried (unit-2.json)
+=== RUN   TestStore_Contract/a_decide_after_a_sweeper_expired_the_item_records_who_tried
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/a_decide_after_a_sweeper_expired_the_item_records_who_tried (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestTheTargetIsNeverWritten (unit-2.json)
+=== RUN   TestTheTargetIsNeverWritten
+=== PAUSE TestTheTargetIsNeverWritten
+=== CONT  TestTheTargetIsNeverWritten
+    clone_test.go:86: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestTheTargetIsNeverWritten (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/just_before_the_deadline_can_still_be_approved (unit-2.json)
+=== RUN   TestStore_Contract/just_before_the_deadline_can_still_be_approved
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/just_before_the_deadline_can_still_be_approved (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestALockAnEarlierFileTookIsTakenAgain (unit-2.json)
+=== RUN   TestALockAnEarlierFileTookIsTakenAgain
+=== PAUSE TestALockAnEarlierFileTookIsTakenAgain
+=== CONT  TestALockAnEarlierFileTookIsTakenAgain
+    analyze_test.go:238: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestALockAnEarlierFileTookIsTakenAgain (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/ExpireDue_expires_on_or_past_the_deadline,_by_scope (unit-2.json)
+=== RUN   TestStore_Contract/ExpireDue_expires_on_or_past_the_deadline,_by_scope
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): failed to receive message: unexpected EOF
+--- FAIL: TestStore_Contract/ExpireDue_expires_on_or_past_the_deadline,_by_scope (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/a_follow-up_error_leaves_the_item_pending (unit-2.json)
+=== RUN   TestStore_Contract/a_follow-up_error_leaves_the_item_pending
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): failed to receive message: read tcp 127.0.0.1:40032->127.0.0.1:33879: read: connection reset by peer
+--- FAIL: TestStore_Contract/a_follow-up_error_leaves_the_item_pending (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestANontransactionalStatementBesideOthersIsRefused (unit-2.json)
+=== RUN   TestANontransactionalStatementBesideOthersIsRefused
+=== PAUSE TestANontransactionalStatementBesideOthersIsRefused
+=== CONT  TestANontransactionalStatementBesideOthersIsRefused
+    analyze_test.go:397: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): failed to receive message: read tcp 127.0.0.1:40018->127.0.0.1:33879: read: connection reset by peer
+--- FAIL: TestANontransactionalStatementBesideOthersIsRefused (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAnIndexWhoseStorageIsReusedIsNotRebuilt (unit-2.json)
+=== RUN   TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+=== PAUSE TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+=== CONT  TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+    analyze_test.go:455: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAnIndexWhoseStorageIsReusedIsNotRebuilt (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/a_Rejection_records_a_rejection_with_the_reason (unit-2.json)
+=== RUN   TestStore_Contract/a_Rejection_records_a_rejection_with_the_reason
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/a_Rejection_records_a_rejection_with_the_reason (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/Redrive_re-runs_only_approved_items_not_handed_off (unit-2.json)
+=== RUN   TestStore_Contract/Redrive_re-runs_only_approved_items_not_handed_off
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Redrive_re-runs_only_approved_items_not_handed_off (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestServerWideStatementsAreNotRun (unit-2.json)
+=== RUN   TestServerWideStatementsAreNotRun
+=== PAUSE TestServerWideStatementsAreNotRun
+=== CONT  TestServerWideStatementsAreNotRun
+    analyze_test.go:431: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestServerWideStatementsAreNotRun (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestSizesDecideWhetherAFindingIsKept (unit-2.json)
+=== RUN   TestSizesDecideWhetherAFindingIsKept
+=== PAUSE TestSizesDecideWhetherAFindingIsKept
+=== CONT  TestSizesDecideWhetherAFindingIsKept
+    analyze_test.go:470: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSizesDecideWhetherAFindingIsKept (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/Redrive_keeps_a_failing_item_for_the_next_call (unit-2.json)
+=== RUN   TestStore_Contract/Redrive_keeps_a_failing_item_for_the_next_call
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Redrive_keeps_a_failing_item_for_the_next_call (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestSetNotNullAfterAValidatedCheckDoesNotScan (unit-2.json)
+=== RUN   TestSetNotNullAfterAValidatedCheckDoesNotScan
+=== PAUSE TestSetNotNullAfterAValidatedCheckDoesNotScan
+=== CONT  TestSetNotNullAfterAValidatedCheckDoesNotScan
+    analyze_test.go:254: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSetNotNullAfterAValidatedCheckDoesNotScan (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/Redrive_can_turn_an_approval_into_a_rejection (unit-2.json)
+=== RUN   TestStore_Contract/Redrive_can_turn_an_approval_into_a_rejection
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Redrive_can_turn_an_approval_into_a_rejection (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestConcurrentIndexDropRunsOnItsOwn (unit-2.json)
+=== RUN   TestConcurrentIndexDropRunsOnItsOwn
+=== PAUSE TestConcurrentIndexDropRunsOnItsOwn
+=== CONT  TestConcurrentIndexDropRunsOnItsOwn
+    analyze_test.go:375: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestConcurrentIndexDropRunsOnItsOwn (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/Cancel_withdraws_pending_items_only (unit-2.json)
+=== RUN   TestStore_Contract/Cancel_withdraws_pending_items_only
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Cancel_withdraws_pending_items_only (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/Decide_validates_and_finds (unit-2.json)
+=== RUN   TestStore_Contract/Decide_validates_and_finds
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Decide_validates_and_finds (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestConcurrentIndexRunsOnItsOwn (unit-2.json)
+=== RUN   TestConcurrentIndexRunsOnItsOwn
+=== PAUSE TestConcurrentIndexRunsOnItsOwn
+=== CONT  TestConcurrentIndexRunsOnItsOwn
+    analyze_test.go:287: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestConcurrentIndexRunsOnItsOwn (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAFileControllingItsTransactionIsRefused (unit-2.json)
+=== RUN   TestAFileControllingItsTransactionIsRefused
+=== PAUSE TestAFileControllingItsTransactionIsRefused
+=== CONT  TestAFileControllingItsTransactionIsRefused
+    analyze_test.go:416: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAFileControllingItsTransactionIsRefused (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/List_filters_and_pages_newest_first (unit-2.json)
+=== RUN   TestStore_Contract/List_filters_and_pages_newest_first
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/List_filters_and_pages_newest_first (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestRelationsCreatedInTheRunAreExempt (unit-2.json)
+=== RUN   TestRelationsCreatedInTheRunAreExempt
+=== PAUSE TestRelationsCreatedInTheRunAreExempt
+=== CONT  TestRelationsCreatedInTheRunAreExempt
+    analyze_test.go:269: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestRelationsCreatedInTheRunAreExempt (0.02s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/concurrent_Decide_has_one_winner (unit-2.json)
+=== RUN   TestStore_Contract/concurrent_Decide_has_one_winner
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/concurrent_Decide_has_one_winner (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAdvisePreservesNullsNotDistinct (unit-2.json)
+=== RUN   TestAdvisePreservesNullsNotDistinct
+=== PAUSE TestAdvisePreservesNullsNotDistinct
+=== CONT  TestAdvisePreservesNullsNotDistinct
+    advise_test.go:588: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdvisePreservesNullsNotDistinct (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract/expiry_racing_approval_ends_in_exactly_one_state (unit-2.json)
+=== RUN   TestStore_Contract/expiry_racing_approval_ends_in_exactly_one_state
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/expiry_racing_approval_ends_in_exactly_one_state (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestLocksAreHeldThroughTheirFileOnly (unit-2.json)
+=== RUN   TestLocksAreHeldThroughTheirFileOnly
+=== PAUSE TestLocksAreHeldThroughTheirFileOnly
+=== CONT  TestLocksAreHeldThroughTheirFileOnly
+    analyze_test.go:211: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestLocksAreHeldThroughTheirFileOnly (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_Contract (unit-2.json)
+=== RUN   TestStore_Contract
+--- FAIL: TestStore_Contract (6.66s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAdviseOnALiveSchema (unit-2.json)
+=== RUN   TestAdviseOnALiveSchema
+=== PAUSE TestAdviseOnALiveSchema
+=== CONT  TestAdviseOnALiveSchema
+    advise_test.go:265: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdviseOnALiveSchema (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne (unit-2.json)
+=== RUN   TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+=== PAUSE TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+=== CONT  TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+    source_test.go:135: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAdviseSuggestedSQLResolvesTheFindings (unit-2.json)
+=== RUN   TestAdviseSuggestedSQLResolvesTheFindings
+=== PAUSE TestAdviseSuggestedSQLResolvesTheFindings
+=== CONT  TestAdviseSuggestedSQLResolvesTheFindings
+    advise_test.go:322: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdviseSuggestedSQLResolvesTheFindings (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestNegativeSessionTimeoutsMeanNoTimeout (unit-2.json)
+=== RUN   TestNegativeSessionTimeoutsMeanNoTimeout
+=== PAUSE TestNegativeSessionTimeoutsMeanNoTimeout
+=== CONT  TestNegativeSessionTimeoutsMeanNoTimeout
+    source_test.go:93: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestNegativeSessionTimeoutsMeanNoTimeout (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestTheMarkerIsTheDatabases (unit-2.json)
+=== RUN   TestTheMarkerIsTheDatabases
+=== PAUSE TestTheMarkerIsTheDatabases
+=== CONT  TestTheMarkerIsTheDatabases
+    clone_test.go:227: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestTheMarkerIsTheDatabases (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestSourceReadsTheTargetsVersionAndMigrationState (unit-2.json)
+=== RUN   TestSourceReadsTheTargetsVersionAndMigrationState
+=== PAUSE TestSourceReadsTheTargetsVersionAndMigrationState
+=== CONT  TestSourceReadsTheTargetsVersionAndMigrationState
+    source_test.go:15: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSourceReadsTheTargetsVersionAndMigrationState (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestExplainHypotheticalRefusals (unit-2.json)
+=== RUN   TestExplainHypotheticalRefusals
+=== PAUSE TestExplainHypotheticalRefusals
+=== CONT  TestExplainHypotheticalRefusals
+    hypothetical_test.go:57: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestExplainHypotheticalRefusals (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestSessionExplainHypotheticalBuildsAndRollsBack (unit-2.json)
+=== RUN   TestSessionExplainHypotheticalBuildsAndRollsBack
+=== PAUSE TestSessionExplainHypotheticalBuildsAndRollsBack
+=== CONT  TestSessionExplainHypotheticalBuildsAndRollsBack
+    hypothetical_test.go:21: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSessionExplainHypotheticalBuildsAndRollsBack (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAdviseRuntimeOnALiveDatabase (unit-2.json)
+=== RUN   TestAdviseRuntimeOnALiveDatabase
+=== PAUSE TestAdviseRuntimeOnALiveDatabase
+=== CONT  TestAdviseRuntimeOnALiveDatabase
+    runtime_test.go:267: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdviseRuntimeOnALiveDatabase (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestStatsSnapshotWithPgStatStatementsUnloaded (unit-2.json)
+=== RUN   TestStatsSnapshotWithPgStatStatementsUnloaded
+=== PAUSE TestStatsSnapshotWithPgStatStatementsUnloaded
+=== CONT  TestStatsSnapshotWithPgStatStatementsUnloaded
+    runtime_test.go:314: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStatsSnapshotWithPgStatStatementsUnloaded (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMigrationState (unit-2.json)
+=== RUN   TestMigrationState
+=== PAUSE TestMigrationState
+=== CONT  TestMigrationState
+    analyze_test.go:552: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMigrationState (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestACopyNeedsTheTargetToItself (unit-2.json)
+=== RUN   TestACopyNeedsTheTargetToItself
+=== PAUSE TestACopyNeedsTheTargetToItself
+=== CONT  TestACopyNeedsTheTargetToItself
+    clone_test.go:207: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestACopyNeedsTheTargetToItself (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestSourceAndCloneCloseAreIdempotent (unit-2.json)
+=== RUN   TestSourceAndCloneCloseAreIdempotent
+=== PAUSE TestSourceAndCloneCloseAreIdempotent
+=== CONT  TestSourceAndCloneCloseAreIdempotent
+    source_test.go:46: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSourceAndCloneCloseAreIdempotent (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestACancelledRunStillDropsItsCopy (unit-2.json)
+=== RUN   TestACancelledRunStillDropsItsCopy
+=== PAUSE TestACancelledRunStillDropsItsCopy
+=== CONT  TestACancelledRunStillDropsItsCopy
+    clone_test.go:144: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestACancelledRunStillDropsItsCopy (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestALockHeldElsewhereStopsTheAnalysis (unit-2.json)
+=== RUN   TestALockHeldElsewhereStopsTheAnalysis
+=== PAUSE TestALockHeldElsewhereStopsTheAnalysis
+=== CONT  TestALockHeldElsewhereStopsTheAnalysis
+    analyze_test.go:516: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestALockHeldElsewhereStopsTheAnalysis (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAFailedStatementCannotBeAnalyzedPast (unit-2.json)
+=== RUN   TestAFailedStatementCannotBeAnalyzedPast
+=== PAUSE TestAFailedStatementCannotBeAnalyzedPast
+=== CONT  TestAFailedStatementCannotBeAnalyzedPast
+    analyze_test.go:498: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAFailedStatementCannotBeAnalyzedPast (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestReadStatsSnapshotOverACallersConnection (unit-2.json)
+=== RUN   TestReadStatsSnapshotOverACallersConnection
+=== PAUSE TestReadStatsSnapshotOverACallersConnection
+=== CONT  TestReadStatsSnapshotOverACallersConnection
+    advise_test.go:197: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestReadStatsSnapshotOverACallersConnection (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index (unit-2.json)
+=== RUN   TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+=== PAUSE TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+=== CONT  TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's (unit-2.json)
+=== RUN   TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+=== PAUSE TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+=== CONT  TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans (unit-2.json)
+=== RUN   TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+=== PAUSE TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+=== CONT  TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+=== PAUSE TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+=== CONT  TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_volatile_default_rewrites (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_volatile_default_rewrites
+=== PAUSE TestMeasuredBehaviour/a_volatile_default_rewrites
+=== CONT  TestMeasuredBehaviour/a_volatile_default_rewrites
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_volatile_default_rewrites (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+=== PAUSE TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+=== CONT  TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite (unit-2.json)
+=== RUN   TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+=== PAUSE TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+=== CONT  TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+=== PAUSE TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+=== CONT  TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+=== PAUSE TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+=== CONT  TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans (unit-2.json)
+=== RUN   TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+=== PAUSE TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+=== CONT  TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index (unit-2.json)
+=== RUN   TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+=== PAUSE TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+=== CONT  TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+=== PAUSE TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+=== CONT  TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+=== PAUSE TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+=== CONT  TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour/a_constant_default_does_not_rewrite (unit-2.json)
+=== RUN   TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+=== PAUSE TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+=== CONT  TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_constant_default_does_not_rewrite (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMeasuredBehaviour (unit-2.json)
+=== RUN   TestMeasuredBehaviour
+=== PAUSE TestMeasuredBehaviour
+=== CONT  TestMeasuredBehaviour
+--- FAIL: TestMeasuredBehaviour (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false) (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false) (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_(FULL) (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_(FULL) (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/plain_VACUUM (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/plain_VACUUM
+=== PAUSE TestMaintenanceStatementsAreJudged/plain_VACUUM
+=== CONT  TestMaintenanceStatementsAreJudged/plain_VACUUM
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/plain_VACUUM (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+=== PAUSE TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+=== CONT  TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_FULL (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_FULL
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_FULL
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_FULL
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_FULL (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/hostinfra TestZitadelLifecycleWithAStandInBinary (unit-2.json)
+=== RUN   TestZitadelLifecycleWithAStandInBinary
+    zitadel_unix_test.go:72: Start: host-infra idp: prepare the IdP's database: connect to postgres: dial tcp 127.0.0.1:33879: connect: connection refused
+          the dev IdP stores its state in postgres, which this environment declares as its own
+          host-infra instance — so a postgres that did not come up takes the IdP with it
+--- FAIL: TestZitadelLifecycleWithAStandInBinary (35.94s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestMaintenanceStatementsAreJudged (unit-2.json)
+=== RUN   TestMaintenanceStatementsAreJudged
+=== PAUSE TestMaintenanceStatementsAreJudged
+=== CONT  TestMaintenanceStatementsAreJudged
+--- FAIL: TestMaintenanceStatementsAreJudged (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/codegen TestReadOnlyRole_UndecidedCredentialColumnsAreNotReadable (unit-2.json)
+=== RUN   TestReadOnlyRole_UndecidedCredentialColumnsAreNotReadable
+    readonly_grants_pg_test.go:124: test postgres: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestReadOnlyRole_UndecidedCredentialColumnsAreNotReadable (57.20s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze (unit-2.json)
+FAIL
+coverage: 46.8% of statements
+FAIL	github.com/reliant-labs/forge/pkg/dbanalyze	52.147s
+=== FAIL go github.com/reliant-labs/forge/internal/hostinfra TestStartZitadelRefusesAForeignHolderAndAMissingBootstrap (unit-2.json)
+=== RUN   TestStartZitadelRefusesAForeignHolderAndAMissingBootstrap
+    zitadel_unix_test.go:129: a missing bootstrap file: host-infra idp: prepare the IdP's database: connect to postgres: dial tcp 127.0.0.1:34659: connect: connection refused
+          the dev IdP stores its state in postgres, which this environment declares as its own
+          host-infra instance — so a postgres that did not come up takes the IdP with it
+--- FAIL: TestStartZitadelRefusesAForeignHolderAndAMissingBootstrap (91.07s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval TestStore_FollowUpWritesShareTheTransaction (unit-2.json)
+=== RUN   TestStore_FollowUpWritesShareTheTransaction
+    store_pg_test.go:77: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestStore_FollowUpWritesShareTheTransaction (22.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/session TestPostgresStoreHandoffContract/take_is_exactly_once_under_contention (unit-2.json)
+=== RUN   TestPostgresStoreHandoffContract/take_is_exactly_once_under_contention
+    handoff_test.go:40: apply the schemas: failed to connect to `user=forge database=forge_test_4691350856b3_3013518_9c964a59_1798061776_2`: 127.0.0.1:46565 (localhost): failed to receive message: unexpected EOF
+--- FAIL: TestPostgresStoreHandoffContract/take_is_exactly_once_under_contention (21.97s)
+=== FAIL go github.com/reliant-labs/forge/pkg/session TestPostgresStoreHandoffContract/delete_expired (unit-2.json)
+=== RUN   TestPostgresStoreHandoffContract/delete_expired
+    handoff_test.go:29: test postgres: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:40783 (localhost): dial error: dial tcp 127.0.0.1:40783: connect: connection refused
+--- FAIL: TestPostgresStoreHandoffContract/delete_expired (62.18s)
+=== FAIL go github.com/reliant-labs/forge/pkg/session TestPostgresStoreHandoffContract (unit-2.json)
+=== RUN   TestPostgresStoreHandoffContract
+--- FAIL: TestPostgresStoreHandoffContract (144.91s)
+=== FAIL go github.com/reliant-labs/forge/pkg/approval (unit-2.json)
+FAIL
+coverage: 81.4% of statements
+FAIL	github.com/reliant-labs/forge/pkg/approval	182.970s
+=== FAIL go github.com/reliant-labs/forge/pkg/session (unit-2.json)
+FAIL
+coverage: 87.3% of statements
+FAIL	github.com/reliant-labs/forge/pkg/session	146.153s
+=== FAIL go github.com/reliant-labs/forge/internal/hostinfra (unit-2.json)
+FAIL
+coverage: 82.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/hostinfra	476.256s
+=== FAIL go github.com/reliant-labs/forge/internal/codegen (unit-2.json)
+FAIL
+coverage: 84.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/codegen	461.811s
+### /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/unit-2.log: its last bytes
+::group::unit shard 2 of 2: 154 packages
+github.com/reliant-labs/forge/internal/hostinfra
+github.com/reliant-labs/forge/internal/templates
+github.com/reliant-labs/forge/pkg/deploy/openbao
+github.com/reliant-labs/forge/pkg/observe
+github.com/reliant-labs/forge/internal/codegen
+github.com/reliant-labs/forge
+github.com/reliant-labs/forge/internal/codemod
+github.com/reliant-labs/forge/pkg/identity
+github.com/reliant-labs/forge/internal/kclrender
+github.com/reliant-labs/forge/internal/goexec
+github.com/reliant-labs/forge/internal/obsbackend
+github.com/reliant-labs/forge/pkg/serverkit
+github.com/reliant-labs/forge/internal/linter/slowtest
+github.com/reliant-labs/forge/internal/storage
+github.com/reliant-labs/forge/internal/installers
+github.com/reliant-labs/forge/internal/kcloptions
+github.com/reliant-labs/forge/pkg/lease
+github.com/reliant-labs/forge/pkg/orm
+github.com/reliant-labs/forge/internal/testbudget
+github.com/reliant-labs/forge/pkg/cloudcred
+github.com/reliant-labs/forge/internal/kclplugin
+github.com/reliant-labs/forge/internal/modguard
+github.com/reliant-labs/forge/pkg/hostslot
+github.com/reliant-labs/forge/internal/depsurface
+github.com/reliant-labs/forge/internal/frontenddeps
+github.com/reliant-labs/forge/kcl
+github.com/reliant-labs/forge/pkg/deploy/eso
+github.com/reliant-labs/forge/pkg/schemadef
+github.com/reliant-labs/forge/internal/devstack
+github.com/reliant-labs/forge/internal/linter/scaffolds
+github.com/reliant-labs/forge/internal/obsdash
+github.com/reliant-labs/forge/internal/scaffold
+github.com/reliant-labs/forge/pkg/controller
+github.com/reliant-labs/forge/internal/cigate
+github.com/reliant-labs/forge/internal/doctor
+github.com/reliant-labs/forge/pkg/alerting
+github.com/reliant-labs/forge/pkg/deploystate
+github.com/reliant-labs/forge/pkg/secretaccess
+github.com/reliant-labs/forge/cli
+github.com/reliant-labs/forge/cmd/forge
+github.com/reliant-labs/forge/internal/adminserve
+github.com/reliant-labs/forge/internal/applinks
+github.com/reliant-labs/forge/internal/atomicfile
+github.com/reliant-labs/forge/internal/buildinfo
+github.com/reliant-labs/forge/internal/buildtarget
+github.com/reliant-labs/forge/internal/claimablecaps
+github.com/reliant-labs/forge/internal/cli/audittype
+github.com/reliant-labs/forge/internal/cli/component
+github.com/reliant-labs/forge/internal/cli/factory
+github.com/reliant-labs/forge/internal/clickstack
+github.com/reliant-labs/forge/internal/closedset
+github.com/reliant-labs/forge/internal/config
+github.com/reliant-labs/forge/internal/connectmajor
+github.com/reliant-labs/forge/internal/contractsrc
+github.com/reliant-labs/forge/internal/database
+github.com/reliant-labs/forge/internal/debug/dlvapi
+github.com/reliant-labs/forge/internal/derivecontract
+github.com/reliant-labs/forge/internal/devtelemetry
+github.com/reliant-labs/forge/internal/envdoc
+github.com/reliant-labs/forge/internal/evaluatorsdecl
+github.com/reliant-labs/forge/internal/flux
+github.com/reliant-labs/forge/internal/forgepinhook
+github.com/reliant-labs/forge/internal/gocacheprog
+github.com/reliant-labs/forge/internal/hostlaunch
+github.com/reliant-labs/forge/internal/kclmod
+github.com/reliant-labs/forge/internal/kclvendor
+github.com/reliant-labs/forge/internal/ledgerfile
+github.com/reliant-labs/forge/internal/lint/secrets
+github.com/reliant-labs/forge/internal/linter/finding
+github.com/reliant-labs/forge/internal/linter/seo
+github.com/reliant-labs/forge/internal/linter/suppress
+github.com/reliant-labs/forge/internal/linter/tracinglint
+github.com/reliant-labs/forge/internal/migrationgit
+github.com/reliant-labs/forge/internal/migrationver
+github.com/reliant-labs/forge/internal/mldiscover
+github.com/reliant-labs/forge/internal/mlrecs
+github.com/reliant-labs/forge/internal/mockheaderguard
+github.com/reliant-labs/forge/internal/nodeengine
+github.com/reliant-labs/forge/internal/obsbackend/obstest
+github.com/reliant-labs/forge/internal/obsbackend/promtest
+github.com/reliant-labs/forge/internal/obssnippet
+github.com/reliant-labs/forge/internal/opindex
+github.com/reliant-labs/forge/internal/pathglob
+github.com/reliant-labs/forge/internal/phasehook
+github.com/reliant-labs/forge/internal/procguard
+github.com/reliant-labs/forge/internal/protofmt
+github.com/reliant-labs/forge/internal/releasekey
+github.com/reliant-labs/forge/internal/runbookcloud
+github.com/reliant-labs/forge/internal/runbookgen
+github.com/reliant-labs/forge/internal/sbomoci
+github.com/reliant-labs/forge/internal/schemagen
+github.com/reliant-labs/forge/internal/secrets
+github.com/reliant-labs/forge/internal/shellbuildtokens
+github.com/reliant-labs/forge/internal/sitecrawl
+github.com/reliant-labs/forge/internal/skillcatalog
+github.com/reliant-labs/forge/internal/sqllex
+github.com/reliant-labs/forge/internal/suspect
+github.com/reliant-labs/forge/internal/testcollect
+github.com/reliant-labs/forge/internal/testflakes
+github.com/reliant-labs/forge/internal/testlocal
+github.com/reliant-labs/forge/internal/testretry
+github.com/reliant-labs/forge/internal/toolcache
+github.com/reliant-labs/forge/internal/toolpin
+github.com/reliant-labs/forge/internal/tools/releasekeys
+github.com/reliant-labs/forge/internal/vulnpatch
+github.com/reliant-labs/forge/internal/webruntimepeers
+github.com/reliant-labs/forge/pkg/activity
+github.com/reliant-labs/forge/pkg/adminaction/manifest
+github.com/reliant-labs/forge/pkg/alerting/amconfig
+github.com/reliant-labs/forge/pkg/alerting/pgstore
+github.com/reliant-labs/forge/pkg/appkit
+github.com/reliant-labs/forge/pkg/approval
+github.com/reliant-labs/forge/pkg/authn
+github.com/reliant-labs/forge/pkg/changes
+github.com/reliant-labs/forge/pkg/cmdkit
+github.com/reliant-labs/forge/pkg/config
+github.com/reliant-labs/forge/pkg/controller/controllertest
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/deploy/v1alpha1
+github.com/reliant-labs/forge/pkg/experimentstats
+github.com/reliant-labs/forge/pkg/fluxdelivery
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval
+github.com/reliant-labs/forge/pkg/forgepin
+github.com/reliant-labs/forge/pkg/graphkit
+github.com/reliant-labs/forge/pkg/imagesign
+github.com/reliant-labs/forge/pkg/kcleval
+github.com/reliant-labs/forge/pkg/llmprice
+github.com/reliant-labs/forge/pkg/mcpkit
+github.com/reliant-labs/forge/pkg/migratekit/compat
+github.com/reliant-labs/forge/pkg/money
+github.com/reliant-labs/forge/pkg/mountkit/inventory
+github.com/reliant-labs/forge/pkg/obsbuiltin
+github.com/reliant-labs/forge/pkg/observe/cliev
+github.com/reliant-labs/forge/pkg/observe/genai
+github.com/reliant-labs/forge/pkg/observe/metrics
+github.com/reliant-labs/forge/pkg/observe/observetest
+github.com/reliant-labs/forge/pkg/obsquery
+github.com/reliant-labs/forge/pkg/querycapture
+github.com/reliant-labs/forge/pkg/releasehealth
+github.com/reliant-labs/forge/pkg/retry
+github.com/reliant-labs/forge/pkg/runbook
+github.com/reliant-labs/forge/pkg/secretroll
+github.com/reliant-labs/forge/pkg/selfupdate/autoupdate
+github.com/reliant-labs/forge/pkg/serverkit/drainbudget
+github.com/reliant-labs/forge/pkg/session
+github.com/reliant-labs/forge/pkg/skills
+github.com/reliant-labs/forge/pkg/stsresize
+github.com/reliant-labs/forge/pkg/tdd
+github.com/reliant-labs/forge/pkg/telemetry/collector
+github.com/reliant-labs/forge/pkg/toolpins
+github.com/reliant-labs/forge/pkg/validate
+::endgroup::
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/runs/unit-2/unit-race)
+unit shard 2/2: 552s wall (compile, link and tests)
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/identity	6.020s	coverage: 82.2% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge	35.377s	coverage: 100.0% of statements
+FAIL
+coverage: 85.5% of statements
+FAIL	github.com/reliant-labs/forge/internal/codemod	54.184s
+PASS
+coverage: 90.8% of statements
+PASS
+coverage: 96.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit	23.127s	coverage: 90.8% of statements
+ok  	github.com/reliant-labs/forge/internal/goexec	71.220s	coverage: 96.7% of statements
+PASS
+coverage: 94.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/slowtest	8.401s	coverage: 94.6% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/installers	11.198s	coverage: [no statements]
+PASS
+coverage: 87.3% of statements
+ok  	github.com/reliant-labs/forge/internal/kclrender	103.093s	coverage: 87.3% of statements
+PASS
+coverage: 83.7% of statements
+ok  	github.com/reliant-labs/forge/internal/storage	45.775s	coverage: 83.7% of statements
+PASS
+coverage: 89.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe	127.741s	coverage: 89.1% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testbudget	6.236s	coverage: 92.2% of statements
+PASS
+coverage: 84.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/cloudcred	6.678s	coverage: 84.5% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kcloptions	48.761s	coverage: 93.8% of statements
+PASS
+coverage: 79.6% of statements
+ok  	github.com/reliant-labs/forge/internal/kclplugin	9.438s	coverage: 79.6% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/modguard	5.239s	coverage: [no statements]
+PASS
+coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/depsurface	3.265s	coverage: 80.0% of statements
+PASS
+coverage: 89.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/hostslot	7.370s	coverage: 89.1% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/kcl	5.167s	coverage: 91.1% of statements
+FAIL
+coverage: 92.8% of statements
+FAIL	github.com/reliant-labs/forge/pkg/lease	57.365s
+PASS
+coverage: 82.7% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/frontenddeps	10.681s	coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/eso	3.844s	coverage: 82.7% of statements
+PASS
+coverage: 91.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/schemadef	5.211s	coverage: 91.5% of statements
+PASS
+coverage: 84.8% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/scaffolds	3.303s	coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/orm	44.754s	coverage: 94.3% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/devstack	6.049s	coverage: 88.7% of statements
+PASS
+coverage: 92.9% of statements
+ok  	github.com/reliant-labs/forge/internal/scaffold	3.985s	coverage: 92.9% of statements
+PASS
+coverage: 72.8% of statements
+PASS
+coverage: 85.6% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend	140.935s	coverage: 72.8% of statements
+ok  	github.com/reliant-labs/forge/internal/doctor	2.509s	coverage: 85.6% of statements
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller	7.161s	coverage: 84.4% of statements
+PASS
+coverage: 88.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploystate	1.201s	coverage: 85.1% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/cigate	6.086s	coverage: 88.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting	2.547s	coverage: 88.7% of statements
+PASS
+coverage: 89.2% of statements
+PASS
+coverage: 96.6% of statements
+PASS
+coverage: 40.9% of statements
+ok  	github.com/reliant-labs/forge/internal/adminserve	1.058s	coverage: 89.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretaccess	2.874s	coverage: 96.6% of statements
+PASS
+coverage: 83.3% of statements
+PASS
+coverage: 81.5% of statements
+ok  	github.com/reliant-labs/forge/cli	2.453s	coverage: 40.9% of statements
+PASS
+coverage: 91.3% of statements
+PASS
+coverage: 89.7% of statements
+ok  	github.com/reliant-labs/forge/internal/applinks	1.034s	coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/atomicfile	1.076s	coverage: 81.5% of statements
+	github.com/reliant-labs/forge/internal/claimablecaps		coverage: 0.0% of statements
+?   	github.com/reliant-labs/forge/internal/cli/audittype	[no test files]
+ok  	github.com/reliant-labs/forge/internal/obsdash	12.793s	coverage: 91.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/buildinfo	1.438s	coverage: 89.7% of statements
+	github.com/reliant-labs/forge/internal/clickstack		coverage: 0.0% of statements
+PASS
+coverage: 91.4% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/factory	1.137s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/component	1.548s	coverage: 91.4% of statements
+PASS
+coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/closedset	1.370s	coverage: 83.6% of statements
+PASS
+coverage: 93.1% of statements
+PASS
+coverage: 81.8% of statements
+ok  	github.com/reliant-labs/forge/internal/connectmajor	1.073s	coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/contractsrc	1.050s	coverage: 93.1% of statements
+	github.com/reliant-labs/forge/internal/debug/dlvapi		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/config	2.161s	coverage: 81.8% of statements
+PASS
+coverage: 87.0% of statements
+PASS
+coverage: 89.6% of statements
+ok  	github.com/reliant-labs/forge/internal/devtelemetry	1.154s	coverage: 87.0% of statements
+ok  	github.com/reliant-labs/forge/internal/buildtarget	5.410s	coverage: 89.6% of statements
+PASS
+coverage: 88.7% of statements
+PASS
+coverage: 86.4% of statements
+ok  	github.com/reliant-labs/forge/internal/evaluatorsdecl	1.070s	coverage: 88.7% of statements
+PASS
+PASS
+coverage: 93.7% of statements
+coverage: 100.0% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/envdoc	2.448s	coverage: 86.4% of statements
+ok  	github.com/reliant-labs/forge/internal/flux	1.031s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/openbao	188.592s	coverage: 93.7% of statements
+	github.com/reliant-labs/forge/internal/forgepinhook		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/database	4.893s	coverage: 90.0% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 85.9% of statements
+PASS
+coverage: 82.6% of statements
+ok  	github.com/reliant-labs/forge/internal/hostlaunch	1.192s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmod	1.097s	coverage: 85.9% of statements
+PASS
+coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kclvendor	1.442s	coverage: 82.6% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.5% of statements
+ok  	github.com/reliant-labs/forge/internal/lint/secrets	1.127s	coverage: 91.8% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/finding	1.067s	coverage: 100.0% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/ledgerfile	1.878s	coverage: 88.5% of statements
+PASS
+coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/seo	1.084s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/suppress	1.045s	coverage: 95.8% of statements
+PASS
+coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/tracinglint	1.230s	coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationver	1.045s	coverage: 89.0% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/mldiscover	2.128s	coverage: 86.6% of statements
+PASS
+coverage: 66.7% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationgit	3.141s	coverage: 93.2% of statements
+PASS
+coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/cmd/forge	17.436s	coverage: 66.7% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/nodeengine	1.035s	coverage: 89.8% of statements
+	github.com/reliant-labs/forge/internal/obsbackend/promtest		coverage: 0.0% of statements
+PASS
+coverage: 87.1% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/internal/mockheaderguard	2.383s	coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/obssnippet	1.062s	coverage: 87.1% of statements
+PASS
+coverage: 94.4% of statements
+PASS
+coverage: 83.7% of statements
+PASS
+coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/mlrecs	4.783s	coverage: 94.0% of statements
+PASS
+coverage: 95.7% of statements
+PASS
+coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/pathglob	1.022s	coverage: 94.4% of statements
+PASS
+coverage: 93.9% of statements
+ok  	github.com/reliant-labs/forge/internal/gocacheprog	10.370s	coverage: 83.7% of statements
+ok  	github.com/reliant-labs/forge/internal/opindex	1.508s	coverage: 85.9% of statements
+PASS
+coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/internal/phasehook	1.023s	coverage: 95.7% of statements
+PASS
+coverage: 81.0% of statements
+ok  	github.com/reliant-labs/forge/internal/derivecontract	14.730s	coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/procguard	1.029s	coverage: 93.9% of statements
+PASS
+coverage: 90.8% of statements
+ok  	github.com/reliant-labs/forge/internal/releasekey	1.025s	coverage: 93.0% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 99.3% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookcloud	1.128s	coverage: 81.0% of statements
+PASS
+coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookgen	1.363s	coverage: 90.8% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci	1.308s	coverage: 86.6% of statements
+ok  	github.com/reliant-labs/forge/internal/schemagen	1.094s	coverage: 99.3% of statements
+PASS
+coverage: 78.4% of statements
+ok  	github.com/reliant-labs/forge/internal/secrets	1.156s	coverage: 89.8% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shellbuildtokens	1.064s	coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/sitecrawl	1.116s	coverage: 78.4% of statements
+PASS
+coverage: 92.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sqllex	1.044s	coverage: 100.0% of statements
+PASS
+coverage: 79.4% of statements
+ok  	github.com/reliant-labs/forge/internal/suspect	1.541s	coverage: 92.4% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/skillcatalog	2.785s	coverage: 79.4% of statements
+ok  	github.com/reliant-labs/forge/internal/testlocal	1.367s	coverage: 84.4% of statements
+PASS
+coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/internal/toolcache	1.156s	coverage: 95.3% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/toolpin	1.091s	coverage: 87.5% of statements
+PASS
+coverage: 46.2% of statements
+PASS
+coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/internal/tools/releasekeys	1.328s	coverage: 46.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testretry	4.724s	coverage: 87.2% of statements
+PASS
+coverage: 85.6% of statements
+PASS
+coverage: 98.0% of statements
+PASS
+coverage: 86.0% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/webruntimepeers	1.031s	coverage: 85.6% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend/obstest	14.051s	coverage: 98.0% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/internal/testflakes	7.690s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/vulnpatch	2.024s	coverage: 89.3% of statements
+PASS
+coverage: 95.8% of statements
+PASS
+coverage: 97.5% of statements
+ok  	github.com/reliant-labs/forge/internal/testcollect	8.925s	coverage: 85.6% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/adminaction/manifest	1.038s	coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/amconfig	1.268s	coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/protofmt	12.775s	coverage: 97.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit	1.057s	coverage: 100.0% of statements
+PASS
+coverage: 95.3% of statements
+PASS
+coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/cmdkit	1.067s	coverage: 95.3% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes	2.471s	coverage: 92.1% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/config	1.346s	coverage: 91.0% of statements
+PASS
+coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/authn	3.293s	coverage: 94.0% of statements
+PASS
+coverage: 95.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller/controllertest	1.100s	coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	1.135s	coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.023s	coverage: 95.5% of statements
+PASS
+coverage: 65.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/v1alpha1	1.208s	coverage: 65.1% of statements
+PASS
+coverage: 97.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/experimentstats	1.020s	coverage: 97.6% of statements
+PASS
+coverage: 82.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery	2.783s	coverage: 82.3% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval	5.092s	coverage: 90.5% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/forgepin	1.020s	coverage: 100.0% of statements
+PASS
+coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/graphkit	1.105s	coverage: 96.4% of statements
+PASS
+coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/imagesign	1.135s	coverage: 82.7% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/kcleval	1.238s	coverage: 100.0% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/llmprice	1.400s	coverage: 92.6% of statements
+PASS
+coverage: 47.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/mcpkit	1.082s	coverage: 47.2% of statements
+PASS
+coverage: 97.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit/compat	1.038s	coverage: 97.0% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/money	1.042s	coverage: 94.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit/inventory	1.019s	coverage: 100.0% of statements
+PASS
+coverage: 91.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsbuiltin	2.294s	coverage: 91.2% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/cliev	1.441s	coverage: 85.3% of statements
+PASS
+coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/genai	1.083s	coverage: 97.8% of statements
+PASS
+coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/metrics	1.120s	coverage: 87.7% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/observetest	1.044s	coverage: 91.0% of statements
+PASS
+coverage: 90.7% of statements
+FAIL
+coverage: 46.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	1.463s	coverage: 90.7% of statements
+PASS
+coverage: 97.3% of statements
+PASS
+coverage: 87.9% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/querycapture	1.090s	coverage: 97.3% of statements
+PASS
+coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/activity	36.574s	coverage: 87.9% of statements
+PASS
+coverage: 97.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	36.047s	coverage: 94.1% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/releasehealth	1.260s	coverage: 95.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry	1.042s	coverage: 97.1% of statements
+PASS
+coverage: 93.0% of statements
+PASS
+coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/runbook	1.056s	coverage: 89.3% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 93.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretroll	1.307s	coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/autoupdate	1.092s	coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit/drainbudget	1.025s	coverage: 100.0% of statements
+PASS
+coverage: 98.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	33.017s	coverage: 93.3% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/skills	1.323s	coverage: 98.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/stsresize	1.273s	coverage: 91.1% of statements
+PASS
+coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/toolpins	1.040s	coverage: 97.8% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/validate	1.086s	coverage: 94.3% of statements
+FAIL	github.com/reliant-labs/forge/pkg/dbanalyze	52.147s
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/telemetry/collector	22.100s	coverage: 94.8% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/tdd	61.550s	coverage: 90.5% of statements
+FAIL
+coverage: 81.4% of statements
+FAIL	github.com/reliant-labs/forge/pkg/approval	182.970s
+FAIL
+coverage: 87.3% of statements
+FAIL	github.com/reliant-labs/forge/pkg/session	146.153s
+FAIL
+coverage: 82.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/hostinfra	476.256s
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/templates	444.908s	coverage: 87.5% of statements
+FAIL
+coverage: 84.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/codegen	461.811s
+
+::group::output of failed tests
+=== RUN   TestTxIsolation_KeepsEveryShapesWireLevelAndAttempts
+    txisolation_test.go:78: wire level / attempts changed by the rewrite.
+        after:
+        SHAPE BeginDetached{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginDetached{} isolation="" read_only= deferrable= attempts=0
+        SHAPE BeginTx(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginTx{RepeatableRead,ReadOnly} isolation="repeatable read" read_only=on deferrable=off attempts=1
+        SHAPE Context.RunTx isolation="" read_only= deferrable= attempts=0
+        SHAPE Repo.RunTx isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTransaction isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTransactionWithOptions(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTransactionWithOptions{Serializable} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTx isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxReadOnly isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions(var) isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{ReadCommitted,1} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=2
+        SHAPE RunTxWithOptions{ReadOnly} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{RepeatableRead,3} isolation="" read_only= deferrable= attempts=0
+        SHAPE RunTxWithOptions{} isolation="" read_only= deferrable= attempts=0
+        
+        before:
+        SHAPE BeginDetached{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginDetached{} isolation="serializable" read_only=off deferrable=off attempts=1
+        SHAPE BeginTx(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE BeginTx{RepeatableRead,ReadOnly} isolation="repeatable read" read_only=on deferrable=off attempts=1
+        SHAPE Context.RunTx isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE Repo.RunTx isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE RunTransaction isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTransactionWithOptions(nil) isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTransactionWithOptions{Serializable} isolation="serializable" read_only=off deferrable=off attempts=1
+        SHAPE RunTx isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE RunTxReadOnly isolation="serializable" read_only=on deferrable=on attempts=7
+        SHAPE RunTxWithOptions(var) isolation="serializable" read_only=off deferrable=off attempts=7
+        SHAPE RunTxWithOptions{ReadCommitted,1} isolation="read committed" read_only=off deferrable=off attempts=1
+        SHAPE RunTxWithOptions{ReadCommitted} isolation="read committed" read_only=off deferrable=off attempts=7
+        SHAPE RunTxWithOptions{ReadOnly} isolation="serializable" read_only=on deferrable=on attempts=7
+        SHAPE RunTxWithOptions{RepeatableRead,3} isolation="repeatable read" read_only=off deferrable=off attempts=3
+        SHAPE RunTxWithOptions{} isolation="serializable" read_only=off deferrable=off attempts=7
+--- FAIL: TestTxIsolation_KeepsEveryShapesWireLevelAndAttempts (18.27s)
+=== RUN   TestOnlyOneReplicaLeadsAndStandbyTakesOverOnCancel
+=== RUN   TestCreateRequestFactory_SeedsParentsUnderTheCallersOwner_PG
+    lease_test.go:125: timed out waiting for b to take over after a exited
+--- FAIL: TestOnlyOneReplicaLeadsAndStandbyTakesOverOnCancel (14.47s)
+    create_request_factory_owner_test.go:92: loadCRUDTestFixtures: fx=<nil> err=introspect table public.tenants: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestCreateRequestFactory_SeedsParentsUnderTheCallersOwner_PG (25.14s)
+=== RUN   TestZitadelLifecycleWithAStandInBinary
+=== RUN   TestReadOnlyRole_UndecidedCredentialColumnsAreNotReadable
+=== RUN   TestStore_Contract
+=== RUN   TestStatsSnapshotReadsTheCatalog
+=== PAUSE TestStatsSnapshotReadsTheCatalog
+=== RUN   TestReadStatsSnapshotOverACallersConnection
+=== PAUSE TestReadStatsSnapshotOverACallersConnection
+=== RUN   TestAdviseOnALiveSchema
+=== PAUSE TestAdviseOnALiveSchema
+=== RUN   TestAdviseSuggestedSQLResolvesTheFindings
+=== PAUSE TestAdviseSuggestedSQLResolvesTheFindings
+=== RUN   TestAdviseSQLTargetsAndNames
+=== PAUSE TestAdviseSQLTargetsAndNames
+=== RUN   TestAdvisePreservesNullsNotDistinct
+=== PAUSE TestAdvisePreservesNullsNotDistinct
+=== RUN   TestMeasuredBehaviour
+=== PAUSE TestMeasuredBehaviour
+=== RUN   TestLocksAreHeldThroughTheirFileOnly
+=== PAUSE TestLocksAreHeldThroughTheirFileOnly
+=== RUN   TestALockAnEarlierFileTookIsTakenAgain
+=== PAUSE TestALockAnEarlierFileTookIsTakenAgain
+=== RUN   TestSetNotNullAfterAValidatedCheckDoesNotScan
+=== PAUSE TestSetNotNullAfterAValidatedCheckDoesNotScan
+=== RUN   TestRelationsCreatedInTheRunAreExempt
+=== PAUSE TestRelationsCreatedInTheRunAreExempt
+=== RUN   TestConcurrentIndexRunsOnItsOwn
+=== PAUSE TestConcurrentIndexRunsOnItsOwn
+=== RUN   TestMaintenanceStatementsAreJudged
+=== PAUSE TestMaintenanceStatementsAreJudged
+=== RUN   TestConcurrentIndexDropRunsOnItsOwn
+=== PAUSE TestConcurrentIndexDropRunsOnItsOwn
+=== RUN   TestANontransactionalStatementBesideOthersIsRefused
+=== PAUSE TestANontransactionalStatementBesideOthersIsRefused
+=== RUN   TestAFileControllingItsTransactionIsRefused
+=== PAUSE TestAFileControllingItsTransactionIsRefused
+=== RUN   TestServerWideStatementsAreNotRun
+=== PAUSE TestServerWideStatementsAreNotRun
+=== RUN   TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+=== PAUSE TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+=== RUN   TestSizesDecideWhetherAFindingIsKept
+=== PAUSE TestSizesDecideWhetherAFindingIsKept
+=== RUN   TestAFailedStatementCannotBeAnalyzedPast
+=== PAUSE TestAFailedStatementCannotBeAnalyzedPast
+=== RUN   TestALockHeldElsewhereStopsTheAnalysis
+=== PAUSE TestALockHeldElsewhereStopsTheAnalysis
+=== RUN   TestMigrationState
+=== PAUSE TestMigrationState
+=== RUN   TestTheTargetIsNeverWritten
+=== PAUSE TestTheTargetIsNeverWritten
+=== RUN   TestACancelledRunStillDropsItsCopy
+=== PAUSE TestACancelledRunStillDropsItsCopy
+=== RUN   TestACopyNeedsTheTargetToItself
+=== PAUSE TestACopyNeedsTheTargetToItself
+=== RUN   TestTheMarkerIsTheDatabases
+=== PAUSE TestTheMarkerIsTheDatabases
+=== RUN   TestSessionExplainHypotheticalBuildsAndRollsBack
+=== PAUSE TestSessionExplainHypotheticalBuildsAndRollsBack
+=== RUN   TestExplainHypotheticalRefusals
+=== PAUSE TestExplainHypotheticalRefusals
+=== RUN   TestAnalyzeQueriesClassifiesIndexUse
+=== RUN   TestStore_Contract/propose_records_a_pending_item
+    queries_test.go:77: scratch: pgtest: create template database: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestAnalyzeQueriesClassifiesIndexUse (2.67s)
+=== RUN   TestAnalyzeQueriesSizesFindings
+    contract_test.go:55: Propose(decisions/1): approval store: query: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestStore_Contract/propose_records_a_pending_item (0.01s)
+=== RUN   TestStore_Contract/propose_is_idempotent_on_scope,_kind_and_subject
+    queries_test.go:177: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesSizesFindings (0.00s)
+=== RUN   TestAnalyzeQueriesRecordsShapesThatCannotBePlanned
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/propose_is_idempotent_on_scope,_kind_and_subject (0.00s)
+=== RUN   TestStore_Contract/propose_validates
+    queries_test.go:229: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesRecordsShapesThatCannotBePlanned (0.00s)
+=== RUN   TestAnalyzeQueriesPlansOnTheSchemaTheMigrationsLeave
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/propose_validates (0.00s)
+=== RUN   TestStore_Contract/approve_runs_the_follow-up_once_and_records_the_outcome
+    queries_test.go:267: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesPlansOnTheSchemaTheMigrationsLeave (0.00s)
+=== RUN   TestAnalyzeQueriesNeverChangesTheDatabase
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/approve_runs_the_follow-up_once_and_records_the_outcome (0.00s)
+=== RUN   TestStore_Contract/reject_runs_no_follow-up
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/reject_runs_no_follow-up (0.00s)
+=== RUN   TestStore_Contract/approve_with_no_follow-up_has_nothing_to_hand_off
+    queries_test.go:309: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAnalyzeQueriesNeverChangesTheDatabase (0.00s)
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/approve_with_no_follow-up_has_nothing_to_hand_off (0.00s)
+=== RUN   TestStore_Contract/a_late_decide_expires_the_item_and_runs_nothing
+=== RUN   TestAdviseRuntimeOnALiveDatabase
+=== PAUSE TestAdviseRuntimeOnALiveDatabase
+=== RUN   TestStatsSnapshotWithPgStatStatementsUnloaded
+=== PAUSE TestStatsSnapshotWithPgStatStatementsUnloaded
+=== RUN   TestSourceReadsTheTargetsVersionAndMigrationState
+=== PAUSE TestSourceReadsTheTargetsVersionAndMigrationState
+=== RUN   TestSourceAndCloneCloseAreIdempotent
+=== PAUSE TestSourceAndCloneCloseAreIdempotent
+=== RUN   TestNegativeSessionTimeoutsMeanNoTimeout
+=== PAUSE TestNegativeSessionTimeoutsMeanNoTimeout
+=== RUN   TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+=== PAUSE TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+=== CONT  TestStatsSnapshotReadsTheCatalog
+=== CONT  TestTheTargetIsNeverWritten
+=== CONT  TestMeasuredBehaviour
+=== CONT  TestAdviseSQLTargetsAndNames
+=== RUN   TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+=== PAUSE TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+=== CONT  TestALockAnEarlierFileTookIsTakenAgain
+=== CONT  TestANontransactionalStatementBesideOthersIsRefused
+=== CONT  TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+=== RUN   TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+=== CONT  TestServerWideStatementsAreNotRun
+=== PAUSE TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+=== CONT  TestSizesDecideWhetherAFindingIsKept
+=== RUN   TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+=== PAUSE TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+=== RUN   TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+=== PAUSE TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+=== RUN   TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+=== PAUSE TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+=== RUN   TestMeasuredBehaviour/a_volatile_default_rewrites
+=== PAUSE TestMeasuredBehaviour/a_volatile_default_rewrites
+=== RUN   TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+=== PAUSE TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+=== RUN   TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+=== PAUSE TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+=== RUN   TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+=== PAUSE TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+=== RUN   TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+=== PAUSE TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+=== RUN   TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+=== PAUSE TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+=== RUN   TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+    advise_test.go:109: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStatsSnapshotReadsTheCatalog (0.00s)
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/a_late_decide_expires_the_item_and_runs_nothing (0.00s)
+=== PAUSE TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+=== RUN   TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+=== RUN   TestStore_Contract/a_decide_after_a_sweeper_expired_the_item_records_who_tried
+=== PAUSE TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+=== CONT  TestSetNotNullAfterAValidatedCheckDoesNotScan
+=== RUN   TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+=== PAUSE TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+=== CONT  TestConcurrentIndexDropRunsOnItsOwn
+    advise_test.go:525: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAdviseSQLTargetsAndNames (0.00s)
+=== CONT  TestConcurrentIndexRunsOnItsOwn
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/a_decide_after_a_sweeper_expired_the_item_records_who_tried (0.00s)
+=== RUN   TestStore_Contract/just_before_the_deadline_can_still_be_approved
+    clone_test.go:86: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestTheTargetIsNeverWritten (0.00s)
+=== CONT  TestAFileControllingItsTransactionIsRefused
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestStore_Contract/just_before_the_deadline_can_still_be_approved (0.00s)
+=== RUN   TestStore_Contract/ExpireDue_expires_on_or_past_the_deadline,_by_scope
+    analyze_test.go:238: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestALockAnEarlierFileTookIsTakenAgain (0.01s)
+=== CONT  TestRelationsCreatedInTheRunAreExempt
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): failed to receive message: unexpected EOF
+--- FAIL: TestStore_Contract/ExpireDue_expires_on_or_past_the_deadline,_by_scope (0.00s)
+=== RUN   TestStore_Contract/a_follow-up_error_leaves_the_item_pending
+    analyze_test.go:397: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): failed to receive message: read tcp 127.0.0.1:40018->127.0.0.1:33879: read: connection reset by peer
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): failed to receive message: read tcp 127.0.0.1:40032->127.0.0.1:33879: read: connection reset by peer
+--- FAIL: TestStore_Contract/a_follow-up_error_leaves_the_item_pending (0.01s)
+--- FAIL: TestANontransactionalStatementBesideOthersIsRefused (0.02s)
+=== CONT  TestAdvisePreservesNullsNotDistinct
+=== RUN   TestStore_Contract/a_Rejection_records_a_rejection_with_the_reason
+    analyze_test.go:455: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAnIndexWhoseStorageIsReusedIsNotRebuilt (0.02s)
+=== CONT  TestMaintenanceStatementsAreJudged
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_FULL
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_FULL
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/a_Rejection_records_a_rejection_with_the_reason (0.00s)
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+=== RUN   TestStore_Contract/Redrive_re-runs_only_approved_items_not_handed_off
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+=== RUN   TestMaintenanceStatementsAreJudged/plain_VACUUM
+=== PAUSE TestMaintenanceStatementsAreJudged/plain_VACUUM
+=== RUN   TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+=== PAUSE TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+=== RUN   TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+    analyze_test.go:431: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+=== PAUSE TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+=== CONT  TestLocksAreHeldThroughTheirFileOnly
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+--- FAIL: TestStore_Contract/Redrive_re-runs_only_approved_items_not_handed_off (0.00s)
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+=== RUN   TestStore_Contract/Redrive_keeps_a_failing_item_for_the_next_call
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+--- FAIL: TestServerWideStatementsAreNotRun (0.02s)
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+=== RUN   TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+=== PAUSE TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+    analyze_test.go:470: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSizesDecideWhetherAFindingIsKept (0.02s)
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Redrive_keeps_a_failing_item_for_the_next_call (0.00s)
+=== CONT  TestAdviseOnALiveSchema
+=== RUN   TestStore_Contract/Redrive_can_turn_an_approval_into_a_rejection
+    analyze_test.go:254: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSetNotNullAfterAValidatedCheckDoesNotScan (0.02s)
+=== CONT  TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Redrive_can_turn_an_approval_into_a_rejection (0.00s)
+=== RUN   TestStore_Contract/Cancel_withdraws_pending_items_only
+    analyze_test.go:375: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestConcurrentIndexDropRunsOnItsOwn (0.02s)
+=== CONT  TestAdviseSuggestedSQLResolvesTheFindings
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Cancel_withdraws_pending_items_only (0.00s)
+=== RUN   TestStore_Contract/Decide_validates_and_finds
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/Decide_validates_and_finds (0.00s)
+=== RUN   TestStore_Contract/List_filters_and_pages_newest_first
+=== CONT  TestNegativeSessionTimeoutsMeanNoTimeout
+    analyze_test.go:287: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestConcurrentIndexRunsOnItsOwn (0.02s)
+=== CONT  TestTheMarkerIsTheDatabases
+    analyze_test.go:416: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAFileControllingItsTransactionIsRefused (0.02s)
+=== CONT  TestSourceReadsTheTargetsVersionAndMigrationState
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/List_filters_and_pages_newest_first (0.00s)
+=== RUN   TestStore_Contract/concurrent_Decide_has_one_winner
+    analyze_test.go:269: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestRelationsCreatedInTheRunAreExempt (0.02s)
+=== CONT  TestExplainHypotheticalRefusals
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/concurrent_Decide_has_one_winner (0.00s)
+=== RUN   TestStore_Contract/expiry_racing_approval_ends_in_exactly_one_state
+    advise_test.go:588: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdvisePreservesNullsNotDistinct (0.00s)
+    store_pg_test.go:53: failed to connect to `user=forge database=forge_test_4691350856b3_2976786_6ec7364c_1798061678_1`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStore_Contract/expiry_racing_approval_ends_in_exactly_one_state (0.00s)
+    analyze_test.go:211: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestLocksAreHeldThroughTheirFileOnly (0.00s)
+--- FAIL: TestStore_Contract (6.66s)
+=== CONT  TestSessionExplainHypotheticalBuildsAndRollsBack
+    advise_test.go:265: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdviseOnALiveSchema (0.00s)
+=== CONT  TestAdviseRuntimeOnALiveDatabase
+    source_test.go:135: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne (0.01s)
+    advise_test.go:322: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdviseSuggestedSQLResolvesTheFindings (0.01s)
+=== CONT  TestStatsSnapshotWithPgStatStatementsUnloaded
+    source_test.go:93: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestNegativeSessionTimeoutsMeanNoTimeout (0.01s)
+=== CONT  TestMigrationState
+    clone_test.go:227: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestTheMarkerIsTheDatabases (0.01s)
+=== CONT  TestACopyNeedsTheTargetToItself
+    source_test.go:15: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSourceReadsTheTargetsVersionAndMigrationState (0.01s)
+=== CONT  TestSourceAndCloneCloseAreIdempotent
+    hypothetical_test.go:57: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestExplainHypotheticalRefusals (0.01s)
+=== CONT  TestACancelledRunStillDropsItsCopy
+    hypothetical_test.go:21: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSessionExplainHypotheticalBuildsAndRollsBack (0.00s)
+=== CONT  TestALockHeldElsewhereStopsTheAnalysis
+    runtime_test.go:267: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAdviseRuntimeOnALiveDatabase (0.00s)
+    runtime_test.go:314: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestStatsSnapshotWithPgStatStatementsUnloaded (0.00s)
+=== CONT  TestAFailedStatementCannotBeAnalyzedPast
+    analyze_test.go:552: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+=== CONT  TestReadStatsSnapshotOverACallersConnection
+--- FAIL: TestMigrationState (0.00s)
+=== CONT  TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+    clone_test.go:207: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+=== CONT  TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+--- FAIL: TestACopyNeedsTheTargetToItself (0.00s)
+=== CONT  TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+    source_test.go:46: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestSourceAndCloneCloseAreIdempotent (0.00s)
+=== CONT  TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+    clone_test.go:144: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestACancelledRunStillDropsItsCopy (0.00s)
+=== CONT  TestMeasuredBehaviour/a_volatile_default_rewrites
+    analyze_test.go:516: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestALockHeldElsewhereStopsTheAnalysis (0.00s)
+=== CONT  TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+    analyze_test.go:498: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestAFailedStatementCannotBeAnalyzedPast (0.00s)
+=== CONT  TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+    advise_test.go:197: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestReadStatsSnapshotOverACallersConnection (0.00s)
+=== CONT  TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index (0.00s)
+=== CONT  TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's (0.00s)
+=== CONT  TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans (0.00s)
+=== CONT  TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite (0.00s)
+=== CONT  TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_volatile_default_rewrites (0.00s)
+=== CONT  TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan (0.00s)
+=== CONT  TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/plain_VACUUM
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+    analyze_test.go:181: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMeasuredBehaviour/a_constant_default_does_not_rewrite (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+--- FAIL: TestMeasuredBehaviour (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false) (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA (0.00s)
+=== CONT  TestMaintenanceStatementsAreJudged/VACUUM_FULL
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_(FULL) (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/plain_VACUUM (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table (0.00s)
+    analyze_test.go:337: scratch: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaintenanceStatementsAreJudged/VACUUM_FULL (0.00s)
+--- FAIL: TestMaintenanceStatementsAreJudged (0.00s)
+    zitadel_unix_test.go:72: Start: host-infra idp: prepare the IdP's database: connect to postgres: dial tcp 127.0.0.1:33879: connect: connection refused
+          the dev IdP stores its state in postgres, which this environment declares as its own
+          host-infra instance — so a postgres that did not come up takes the IdP with it
+--- FAIL: TestZitadelLifecycleWithAStandInBinary (35.94s)
+=== RUN   TestStartZitadelRefusesAForeignHolderAndAMissingBootstrap
+=== RUN   TestPostgresStoreHandoffContract
+    readonly_grants_pg_test.go:124: test postgres: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestReadOnlyRole_UndecidedCredentialColumnsAreNotReadable (57.20s)
+=== RUN   TestStore_FollowUpWritesShareTheTransaction
+=== RUN   TestPostgresStoreHandoffContract/take_is_exactly_once_under_contention
+    zitadel_unix_test.go:129: a missing bootstrap file: host-infra idp: prepare the IdP's database: connect to postgres: dial tcp 127.0.0.1:34659: connect: connection refused
+          the dev IdP stores its state in postgres, which this environment declares as its own
+          host-infra instance — so a postgres that did not come up takes the IdP with it
+--- FAIL: TestStartZitadelRefusesAForeignHolderAndAMissingBootstrap (91.07s)
+    store_pg_test.go:77: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+    handoff_test.go:40: apply the schemas: failed to connect to `user=forge database=forge_test_4691350856b3_3013518_9c964a59_1798061776_2`: 127.0.0.1:46565 (localhost): failed to receive message: unexpected EOF
+--- FAIL: TestStore_FollowUpWritesShareTheTransaction (22.01s)
+--- FAIL: TestPostgresStoreHandoffContract/take_is_exactly_once_under_contention (21.97s)
+=== RUN   TestPostgresStoreHandoffContract/delete_expired
+    handoff_test.go:29: test postgres: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:40783 (localhost): dial error: dial tcp 127.0.0.1:40783: connect: connection refused
+--- FAIL: TestPostgresStoreHandoffContract/delete_expired (62.18s)
+--- FAIL: TestPostgresStoreHandoffContract (144.91s)
+::endgroup::
+::error::FAIL internal/codegen TestCreateRequestFactory_SeedsParentsUnderTheCallersOwner_PG
+::error::FAIL internal/codegen TestReadOnlyRole_UndecidedCredentialColumnsAreNotReadable
+::error::FAIL internal/codemod TestTxIsolation_KeepsEveryShapesWireLevelAndAttempts
+::error::FAIL internal/hostinfra TestStartZitadelRefusesAForeignHolderAndAMissingBootstrap
+::error::FAIL internal/hostinfra TestZitadelLifecycleWithAStandInBinary
+::error::FAIL pkg/approval TestStore_Contract
+::error::FAIL pkg/approval TestStore_Contract/Cancel_withdraws_pending_items_only
+::error::FAIL pkg/approval TestStore_Contract/Decide_validates_and_finds
+::error::FAIL pkg/approval TestStore_Contract/ExpireDue_expires_on_or_past_the_deadline,_by_scope
+::error::FAIL pkg/approval TestStore_Contract/List_filters_and_pages_newest_first
+::error::FAIL pkg/approval TestStore_Contract/Redrive_can_turn_an_approval_into_a_rejection
+::error::FAIL pkg/approval TestStore_Contract/Redrive_keeps_a_failing_item_for_the_next_call
+::error::FAIL pkg/approval TestStore_Contract/Redrive_re-runs_only_approved_items_not_handed_off
+::error::FAIL pkg/approval TestStore_Contract/a_Rejection_records_a_rejection_with_the_reason
+::error::FAIL pkg/approval TestStore_Contract/a_decide_after_a_sweeper_expired_the_item_records_who_tried
+::error::FAIL pkg/approval TestStore_Contract/a_follow-up_error_leaves_the_item_pending
+::error::FAIL pkg/approval TestStore_Contract/a_late_decide_expires_the_item_and_runs_nothing
+::error::FAIL pkg/approval TestStore_Contract/approve_runs_the_follow-up_once_and_records_the_outcome
+::error::FAIL pkg/approval TestStore_Contract/approve_with_no_follow-up_has_nothing_to_hand_off
+::error::FAIL pkg/approval TestStore_Contract/concurrent_Decide_has_one_winner
+::error::FAIL pkg/approval TestStore_Contract/expiry_racing_approval_ends_in_exactly_one_state
+::error::FAIL pkg/approval TestStore_Contract/just_before_the_deadline_can_still_be_approved
+::error::FAIL pkg/approval TestStore_Contract/propose_is_idempotent_on_scope,_kind_and_subject
+::error::FAIL pkg/approval TestStore_Contract/propose_records_a_pending_item
+::error::FAIL pkg/approval TestStore_Contract/propose_validates
+::error::FAIL pkg/approval TestStore_Contract/reject_runs_no_follow-up
+::error::FAIL pkg/approval TestStore_FollowUpWritesShareTheTransaction
+::error::FAIL pkg/dbanalyze TestACancelledRunStillDropsItsCopy
+::error::FAIL pkg/dbanalyze TestACopyNeedsTheTargetToItself
+::error::FAIL pkg/dbanalyze TestAFailedStatementCannotBeAnalyzedPast
+::error::FAIL pkg/dbanalyze TestAFileControllingItsTransactionIsRefused
+::error::FAIL pkg/dbanalyze TestALockAnEarlierFileTookIsTakenAgain
+::error::FAIL pkg/dbanalyze TestALockHeldElsewhereStopsTheAnalysis
+::error::FAIL pkg/dbanalyze TestANontransactionalStatementBesideOthersIsRefused
+::error::FAIL pkg/dbanalyze TestAdviseOnALiveSchema
+::error::FAIL pkg/dbanalyze TestAdvisePreservesNullsNotDistinct
+::error::FAIL pkg/dbanalyze TestAdviseRuntimeOnALiveDatabase
+::error::FAIL pkg/dbanalyze TestAdviseSQLTargetsAndNames
+::error::FAIL pkg/dbanalyze TestAdviseSuggestedSQLResolvesTheFindings
+::error::FAIL pkg/dbanalyze TestAnIndexWhoseStorageIsReusedIsNotRebuilt
+::error::FAIL pkg/dbanalyze TestAnalyzeQueriesClassifiesIndexUse
+::error::FAIL pkg/dbanalyze TestAnalyzeQueriesNeverChangesTheDatabase
+::error::FAIL pkg/dbanalyze TestAnalyzeQueriesPlansOnTheSchemaTheMigrationsLeave
+::error::FAIL pkg/dbanalyze TestAnalyzeQueriesRecordsShapesThatCannotBePlanned
+::error::FAIL pkg/dbanalyze TestAnalyzeQueriesSizesFindings
+::error::FAIL pkg/dbanalyze TestConcurrentIndexDropRunsOnItsOwn
+::error::FAIL pkg/dbanalyze TestConcurrentIndexRunsOnItsOwn
+::error::FAIL pkg/dbanalyze TestExplainHypotheticalRefusals
+::error::FAIL pkg/dbanalyze TestLocksAreHeldThroughTheirFileOnly
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/CLUSTER_of_every_clustered_table
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_SCHEMA_CONCURRENTLY
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_TABLE_CONCURRENTLY
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/REINDEX_TABLE_in_a_transaction
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_(FULL)
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_(FULL_false)
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_ANALYZE
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/VACUUM_FULL
+::error::FAIL pkg/dbanalyze TestMaintenanceStatementsAreJudged/plain_VACUUM
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/CREATE_INDEX_takes_SHARE_and_scans
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/SET_NOT_NULL_with_no_check_scans
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/TRUNCATE_is_the_textual_lane's
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_NOT_VALID_check_does_not_scan
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_NOT_VALID_foreign_key_does_not_scan
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_backfill_scans_under_a_lock_that_does_not_block_writes
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_constant_default_does_not_rewrite
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_foreign_key_validates_both_tables_under_SHARE_ROW_EXCLUSIVE
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_stable_default_(transaction_timestamp,_i.e._now)_does_not_rewrite
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_validated_check_scans_under_ACCESS_EXCLUSIVE
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/a_volatile_default_rewrites
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/changing_an_indexed_column's_type_rewrites_the_table_and_rebuilds_its_index
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/int_to_bigint_rewrites_the_table_and_its_index
+::error::FAIL pkg/dbanalyze TestMeasuredBehaviour/widening_a_varchar_does_not_rewrite
+::error::FAIL pkg/dbanalyze TestMigrationState
+::error::FAIL pkg/dbanalyze TestNegativeSessionTimeoutsMeanNoTimeout
+::error::FAIL pkg/dbanalyze TestPrepareScratchAppliesTheBaseMigrationsAndReportsAFailingOne
+::error::FAIL pkg/dbanalyze TestReadStatsSnapshotOverACallersConnection
+::error::FAIL pkg/dbanalyze TestRelationsCreatedInTheRunAreExempt
+::error::FAIL pkg/dbanalyze TestServerWideStatementsAreNotRun
+::error::FAIL pkg/dbanalyze TestSessionExplainHypotheticalBuildsAndRollsBack
+::error::FAIL pkg/dbanalyze TestSetNotNullAfterAValidatedCheckDoesNotScan
+::error::FAIL pkg/dbanalyze TestSizesDecideWhetherAFindingIsKept
+::error::FAIL pkg/dbanalyze TestSourceAndCloneCloseAreIdempotent
+::error::FAIL pkg/dbanalyze TestSourceReadsTheTargetsVersionAndMigrationState
+::error::FAIL pkg/dbanalyze TestStatsSnapshotReadsTheCatalog
+::error::FAIL pkg/dbanalyze TestStatsSnapshotWithPgStatStatementsUnloaded
+::error::FAIL pkg/dbanalyze TestTheMarkerIsTheDatabases
+::error::FAIL pkg/dbanalyze TestTheTargetIsNeverWritten
+::error::FAIL pkg/lease TestOnlyOneReplicaLeadsAndStandbyTakesOverOnCancel
+::error::FAIL pkg/session TestPostgresStoreHandoffContract
+::error::FAIL pkg/session TestPostgresStoreHandoffContract/delete_expired
+::error::FAIL pkg/session TestPostgresStoreHandoffContract/take_is_exactly_once_under_contention
+

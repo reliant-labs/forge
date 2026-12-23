@@ -1,0 +1,519 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEmbeddedBootHandoffAcrossProcesses/pooled (unit-1.json)
+=== RUN   TestEmbeddedBootHandoffAcrossProcesses/pooled
+    boot_handoff_internal_test.go:103: orphan not reclaimed after ownership ended: <nil>
+--- FAIL: TestEmbeddedBootHandoffAcrossProcesses/pooled (4.46s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEmbeddedBootHandoffAcrossProcesses (unit-1.json)
+=== RUN   TestEmbeddedBootHandoffAcrossProcesses
+--- FAIL: TestEmbeddedBootHandoffAcrossProcesses (9.07s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEmbeddedBootPublicationFailureKeepsClaimDuringCleanup (unit-1.json)
+=== RUN   TestEmbeddedBootPublicationFailureKeepsClaimDuringCleanup
+    boot_handoff_internal_test.go:165: mkdir /var/lib/gate-pgtest/main-forge.2375335-301863775/forge-pgtest/pool-4691350856b3.json: not a directory
+--- FAIL: TestEmbeddedBootPublicationFailureKeepsClaimDuringCleanup (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/migratekit TestUpIgnoresAChangeOfZeroPadding (unit-1.json)
+=== RUN   TestUpIgnoresAChangeOfZeroPadding
+    applied_pg_test.go:130: open: open migrator: connect: failed to connect to `user=forge database=forge_test_4691350856b3_2768618_43f09c2c_1798061481_11`: 127.0.0.1:37315 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestUpIgnoresAChangeOfZeroPadding (0.10s)
+=== FAIL go github.com/reliant-labs/forge/pkg/migratekit TestUpDoesNotCheckVersionsWithNoRecord (unit-1.json)
+=== RUN   TestUpDoesNotCheckVersionsWithNoRecord
+    applied_pg_test.go:149: open: open migrator: connect: failed to connect to `user=forge database=forge_test_4691350856b3_2768618_43f09c2c_1798061481_12`: 127.0.0.1:43085 (localhost): failed to receive message: read tcp 127.0.0.1:48264->127.0.0.1:43085: read: connection reset by peer
+--- FAIL: TestUpDoesNotCheckVersionsWithNoRecord (34.84s)
+=== FAIL go github.com/reliant-labs/forge/pkg/migratekit TestAutoMigrateGivesItsConnectionBack (unit-1.json)
+=== RUN   TestAutoMigrateGivesItsConnectionBack
+    automigrate_pg_test.go:22: first boot (applies): running migrations: dbgrants: read the privileges of forge_dash: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestAutoMigrateGivesItsConnectionBack (30.77s)
+=== FAIL go github.com/reliant-labs/forge/internal/generator TestConstraintConstants_MatchWhatPostgresReports (unit-1.json)
+=== RUN   TestConstraintConstants_MatchWhatPostgresReports
+    plan_orm_constraints_pg_test.go:52: ApplyAndIntrospectShadowAt: introspect table public.jobs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestConstraintConstants_MatchWhatPostgresReports (11.17s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/lint TestFixtureDrift_CleanAgainstTheBirthSchema (unit-1.json)
+=== RUN   TestFixtureDrift_CleanAgainstTheBirthSchema
+    lint_fixture_drift_test.go:114: lane did not run: could not apply db/migrations to a shadow postgres to execute the fixtures against: introspect table public.estimates: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestFixtureDrift_CleanAgainstTheBirthSchema (68.30s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/lint TestFixtureDrift_GeneratedColumnIsRejected (unit-1.json)
+=== RUN   TestFixtureDrift_GeneratedColumnIsRejected
+    lint_fixture_drift_test.go:163: lane did not run: could not apply db/migrations to a shadow postgres to execute the fixtures against: introspect table public.estimates: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestFixtureDrift_GeneratedColumnIsRejected (0.10s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold TestGeneratedPreflight_PostgresVerdict/unknown_column_names_the_one_bad_marker (unit-1.json)
+=== RUN   TestGeneratedPreflight_PostgresVerdict/unknown_column_names_the_one_bad_marker
+    entity_generated_test.go:185: refusal missing "estimates.proto:10:":
+        the migration born for message LineItem does not apply to the shadow database: begin shadow transaction: failed to connect to `user=forge database=forge_test_4691350856b3_2768616_43f09c2c_1798061577_6`: 127.0.0.1:35047 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+    entity_generated_test.go:185: refusal missing "quantityx":
+        the migration born for message LineItem does not apply to the shadow database: begin shadow transaction: failed to connect to `user=forge database=forge_test_4691350856b3_2768616_43f09c2c_1798061577_6`: 127.0.0.1:35047 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+    entity_generated_test.go:185: refusal missing "does not exist":
+        the migration born for message LineItem does not apply to the shadow database: begin shadow transaction: failed to connect to `user=forge database=forge_test_4691350856b3_2768616_43f09c2c_1798061577_6`: 127.0.0.1:35047 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+    entity_generated_test.go:185: refusal missing "nothing was written":
+        the migration born for message LineItem does not apply to the shadow database: begin shadow transaction: failed to connect to `user=forge database=forge_test_4691350856b3_2768616_43f09c2c_1798061577_6`: 127.0.0.1:35047 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestGeneratedPreflight_PostgresVerdict/unknown_column_names_the_one_bad_marker (0.10s)
+=== FAIL go github.com/reliant-labs/forge/internal/generator TestQualifiedTableTagReachesTableOffSearchPath (unit-1.json)
+=== RUN   TestQualifiedTableTagReachesTableOffSearchPath
+    plan_orm_schema_test.go:77: ApplyAndIntrospectShadowAt: introspect table app.widgets: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestQualifiedTableTagReachesTableOffSearchPath (15.95s)
+=== FAIL go github.com/reliant-labs/forge/pkg/migratekit TestAwaitSchemaWaitsForTheApplier (unit-1.json)
+=== RUN   TestAwaitSchemaWaitsForTheApplier
+    await_pg_test.go:28: AwaitSchema returned read schema version: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) before any migration was applied
+--- FAIL: TestAwaitSchemaWaitsForTheApplier (25.07s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold TestGeneratedPreflight_PostgresVerdict (unit-1.json)
+=== RUN   TestGeneratedPreflight_PostgresVerdict
+--- FAIL: TestGeneratedPreflight_PostgresVerdict (74.11s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli/scaffold (unit-1.json)
+FAIL
+coverage: 85.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli/scaffold	164.453s
+=== FAIL go github.com/reliant-labs/forge/pkg/seedplan TestMaterialize_OpaqueUniqueAndPartialIndexOnRealPostgres (unit-1.json)
+=== RUN   TestMaterialize_OpaqueUniqueAndPartialIndexOnRealPostgres
+    opaque_unique_test.go:337: introspect applied schema: introspect table public.reliant_api_keys: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestMaterialize_OpaqueUniqueAndPartialIndexOnRealPostgres (0.39s)
+=== FAIL go github.com/reliant-labs/forge/pkg/migratekit TestAdoptForgeHistory_BehindIsRefused (unit-1.json)
+=== RUN   TestAdoptForgeHistory_BehindIsRefused
+=== PAUSE TestAdoptForgeHistory_BehindIsRefused
+=== CONT  TestAdoptForgeHistory_BehindIsRefused
+    adopt_forge_pg_test.go:147: failed to connect to `user=forge database=forge_test_4691350856b3_2768618_43f09c2c_1798061658_120`: 127.0.0.1:39329 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestAdoptForgeHistory_BehindIsRefused (0.27s)
+==================
+WARNING: DATA RACE
+Read at 0x00c000117190 by goroutine 21:
+  github.com/reliant-labs/forge/pkg/pgtest.NewURL.func1()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:791 +0xe4
+  testing.(*common).Cleanup.func1()
+      testing/testing.go:1462 +0x168
+  testing.(*common).runCleanup()
+      testing/testing.go:1822 +0x225
+  testing.tRunner.func2()
+      testing/testing.go:2189 +0x4c
+  runtime.Goexit()
+      runtime/panic.go:694 +0x53
+  testing.(*common).Fatalf()
+      testing/testing.go:1373 +0x9d
+  github.com/reliant-labs/forge/pkg/migratekit.mustUp()
+      github.com/reliant-labs/forge/pkg/migratekit/ahead_pg_test.go:76 +0x364
+  github.com/reliant-labs/forge/pkg/migratekit.forgeMigrated()
+      github.com/reliant-labs/forge/pkg/migratekit/adopt_forge_pg_test.go:45 +0x2d4
+  github.com/reliant-labs/forge/pkg/migratekit.TestAdoptForgeHistory_BaselineBelowTheHistory()
+      github.com/reliant-labs/forge/pkg/migratekit/adopt_forge_pg_test.go:129 +0x5e
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+
+Previous write at 0x00c000117190 by goroutine 3656:
+  github.com/reliant-labs/forge/pkg/pgtest.Shutdown()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:220 +0x10c
+  github.com/reliant-labs/forge/pkg/pgtest.healShared()
+      github.com/reliant-labs/forge/pkg/pgtest/health.go:237 +0x336
+  github.com/reliant-labs/forge/pkg/pgtest.(*healBudget).heal()
+      github.com/reliant-labs/forge/pkg/pgtest/health.go:191 +0x2ba
+  github.com/reliant-labs/forge/pkg/pgtest.createOnShared()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:750 +0x144
+  github.com/reliant-labs/forge/pkg/pgtest.NewURL()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:784 +0x44
+  github.com/reliant-labs/forge/pkg/migratekit.requirePG()
+      github.com/reliant-labs/forge/pkg/migratekit/ahead_pg_test.go:20 +0xfa
+  github.com/reliant-labs/forge/pkg/migratekit.gooseMigrated()
+      github.com/reliant-labs/forge/pkg/migratekit/adopt_pg_test.go:48 +0x64
+  github.com/reliant-labs/forge/pkg/migratekit.TestAutoMigrateAdoptsAndRefuses.func1()
+      github.com/reliant-labs/forge/pkg/migratekit/adopt_pg_test.go:324 +0x6c
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+
+Goroutine 21 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2260 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2744 +0x84
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.runTests()
+      testing/testing.go:2742 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2602 +0xf44
+  main.main()
+      _testmain.go:370 +0x164
+
+Goroutine 3656 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2260 +0xb12
+  github.com/reliant-labs/forge/pkg/migratekit.TestAutoMigrateAdoptsAndRefuses()
+      github.com/reliant-labs/forge/pkg/migratekit/adopt_pg_test.go:322 +0x44
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+==================
+panic: runtime error: invalid memory address or nil pointer dereference [recovered, repanicked]
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x887552]
+
+goroutine 52 [running]:
+testing.tRunner.func1.2({0x229fc98, 0x2444220})
+	testing/testing.go:2125 +0x419
+testing.tRunner.func1()
+	testing/testing.go:2128 +0x65f
+panic({0x229fc98?, 0x2444220?})
+	runtime/panic.go:859 +0x125
+database/sql.(*DB).conn(0x0, {0x23b5768, 0x249bd80}, 0x1)
+	database/sql/sql.go:1322 +0x52
+database/sql.(*DB).exec(0x0, {0x23b5768, 0x249bd80}, {0x16a2a00, 0x49}, {0xc00051d4c8, 0x1, 0x1}, 0x1)
+	database/sql/sql.go:1694 +0x94
+database/sql.(*DB).ExecContext.func1(0x1)
+	database/sql/sql.go:1677 +0xd6
+database/sql.(*DB).retry(0x20000004ac489?, 0xc00051d3d8)
+	database/sql/sql.go:1581 +0x4b
+database/sql.(*DB).ExecContext(0x0, {0x23b5768, 0x249bd80}, {0x16a2a00, 0x49}, {0xc00051d4c8, 0x1, 0x1})
+	database/sql/sql.go:1676 +0x185
+database/sql.(*DB).Exec(...)
+	database/sql/sql.go:1690
+github.com/reliant-labs/forge/pkg/pgtest.NewURL.func1()
+	github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:789 +0xd7
+testing.(*common).Cleanup.func1()
+	testing/testing.go:1462 +0x169
+testing.(*common).runCleanup(0xc000428908, 0x0)
+	testing/testing.go:1822 +0x226
+testing.tRunner.func2()
+	testing/testing.go:2189 +0x4d
+runtime.Goexit()
+	runtime/panic.go:694 +0x54
+testing.(*common).FailNow(0xc000428908)
+	testing/testing.go:1106 +0x7b
+testing.(*common).Fatal(0xc000428908, {0xc00051d8f8, 0x1, 0x1})
+	testing/testing.go:1366 +0x86
+github.com/reliant-labs/forge/pkg/migratekit.forgeMigrated(0xc000428908, 0xc0005eddf8)
+	github.com/reliant-labs/forge/pkg/migratekit/adopt_forge_pg_test.go:48 +0x3a5
+github.com/reliant-labs/forge/pkg/migratekit.TestAdoptForgeHistory_BehindIsRefused(0xc000428908)
+	github.com/reliant-labs/forge/pkg/migratekit/adopt_forge_pg_test.go:147 +0x1cc
+testing.tRunner(0xc000428908, 0x23bd438)
+	testing/testing.go:2195 +0x21d
+created by testing.(*T).Run in goroutine 1
+	testing/testing.go:2260 +0xb13
+=== FAIL go github.com/reliant-labs/forge/pkg/migratekit (unit-1.json)
+FAIL	github.com/reliant-labs/forge/pkg/migratekit	182.556s
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestPooledServerReplaceable_OnlyWhenProvenUnusable (unit-1.json)
+=== RUN   TestPooledServerReplaceable_OnlyWhenProvenUnusable
+    health_internal_test.go:274: a live, intact recorded server was judged replaceable from one SQL error
+--- FAIL: TestPooledServerReplaceable_OnlyWhenProvenUnusable (26.44s)
+=== FAIL go github.com/reliant-labs/forge/internal/generator (unit-1.json)
+FAIL
+coverage: 77.5% of statements
+FAIL	github.com/reliant-labs/forge/internal/generator	210.372s
+=== FAIL go github.com/reliant-labs/forge/internal/cli/lint (unit-1.json)
+FAIL
+coverage: 82.1% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli/lint	266.457s
+=== FAIL go github.com/reliant-labs/forge/pkg/seedplan TestMaterialize_TwoColumnCheckOnRealPostgres (unit-1.json)
+=== RUN   TestMaterialize_TwoColumnCheckOnRealPostgres
+    ordering_test.go:491: read enum/check pools: failed to connect to `user=forge database=forge_test_4691350856b3_2933901_59f2b57b_1798061659_132`: 127.0.0.1:33879 (localhost): dial error: dial tcp 127.0.0.1:33879: connect: connection refused
+--- FAIL: TestMaterialize_TwoColumnCheckOnRealPostgres (53.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/seedplan (unit-1.json)
+FAIL
+coverage: 91.4% of statements
+FAIL	github.com/reliant-labs/forge/pkg/seedplan	74.118s
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard TestShardRecordsThroughCapture (unit-1.json)
+=== RUN   TestShardRecordsThroughCapture
+    shard_warning_test.go:172: capture's FORGE_TEST_* variables reached cmd/go, where they key the test cache on a new run every time:
+        FORGE_TEST_POSTGRES_DIR=/var/lib/gate-pgtest/main-forge.2375335-301863775
+--- FAIL: TestShardRecordsThroughCapture (0.06s)
+=== FAIL go github.com/reliant-labs/forge/internal/ciguard (unit-1.json)
+FAIL
+coverage: [no statements]
+FAIL	github.com/reliant-labs/forge/internal/ciguard	32.035s
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestPooledServerReplaceable_AServerShuttingDown (unit-1.json)
+=== RUN   TestPooledServerReplaceable_AServerShuttingDown
+    health_internal_test.go:307: a server starting up was judged replaceable
+--- FAIL: TestPooledServerReplaceable_AServerShuttingDown (49.66s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresDB_ClonesAreIsolated (unit-1.json)
+=== RUN   TestNewMigratedPostgresDB_ClonesAreIsolated
+    testkit_test.go:525: open test postgres: pgtest: create template database: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestNewMigratedPostgresDB_ClonesAreIsolated (38.19s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresDB_ChangedMigrationsGetANewTemplate (unit-1.json)
+=== RUN   TestNewMigratedPostgresDB_ChangedMigrationsGetANewTemplate
+    testkit_test.go:542: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestNewMigratedPostgresDB_ChangedMigrationsGetANewTemplate (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresDB_RootLevelFS (unit-1.json)
+=== RUN   TestNewMigratedPostgresDB_RootLevelFS
+=== PAUSE TestNewMigratedPostgresDB_RootLevelFS
+=== CONT  TestNewMigratedPostgresDB_RootLevelFS
+    testkit_test.go:225: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestNewMigratedPostgresDB_RootLevelFS (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresDB_AppliesUpMigrationsInVersionOrder (unit-1.json)
+=== RUN   TestNewMigratedPostgresDB_AppliesUpMigrationsInVersionOrder
+=== PAUSE TestNewMigratedPostgresDB_AppliesUpMigrationsInVersionOrder
+=== CONT  TestNewMigratedPostgresDB_AppliesUpMigrationsInVersionOrder
+    testkit_test.go:173: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestNewMigratedPostgresDB_AppliesUpMigrationsInVersionOrder (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresDB_EmptyFSYieldsEmptySchema (unit-1.json)
+=== RUN   TestNewMigratedPostgresDB_EmptyFSYieldsEmptySchema
+=== PAUSE TestNewMigratedPostgresDB_EmptyFSYieldsEmptySchema
+=== CONT  TestNewMigratedPostgresDB_EmptyFSYieldsEmptySchema
+    testkit_test.go:234: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestNewMigratedPostgresDB_EmptyFSYieldsEmptySchema (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresURL_ClonesAreIsolated (unit-1.json)
+=== RUN   TestNewMigratedPostgresURL_ClonesAreIsolated
+=== PAUSE TestNewMigratedPostgresURL_ClonesAreIsolated
+=== CONT  TestNewMigratedPostgresURL_ClonesAreIsolated
+    migrated_url_test.go:65: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): failed to receive message: read tcp 127.0.0.1:34948->127.0.0.1:44573: read: connection reset by peer
+--- FAIL: TestNewMigratedPostgresURL_ClonesAreIsolated (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresURL_SchemaIsCurrentForTheBootMigrator (unit-1.json)
+=== RUN   TestNewMigratedPostgresURL_SchemaIsCurrentForTheBootMigrator
+=== PAUSE TestNewMigratedPostgresURL_SchemaIsCurrentForTheBootMigrator
+=== CONT  TestNewMigratedPostgresURL_SchemaIsCurrentForTheBootMigrator
+    migrated_url_test.go:41: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): dial error: dial tcp 127.0.0.1:44573: connect: connection refused
+--- FAIL: TestNewMigratedPostgresURL_SchemaIsCurrentForTheBootMigrator (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestHealShared_GivesUpAtTheDeadlineNamingTheCause (unit-1.json)
+=== RUN   TestHealShared_GivesUpAtTheDeadlineNamingTheCause
+    health_internal_test.go:345: healShared on a server that never answers: <nil>, want its 57P03 naming port 54995
+--- FAIL: TestHealShared_GivesUpAtTheDeadlineNamingTheCause (20.40s)
+=== FAIL go github.com/reliant-labs/forge/internal/shadowdb TestRun_EveryReaderSharesOneApply (unit-1.json)
+=== RUN   TestRun_EveryReaderSharesOneApply
+    applied_test.go:121: pgtest.NewURL: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:34587 (localhost): dial error: dial tcp 127.0.0.1:34587: connect: connection refused
+--- FAIL: TestRun_EveryReaderSharesOneApply (70.22s)
+=== FAIL go github.com/reliant-labs/forge/pkg/crud TestCreate_CheckViolationNamesTheConstraintOnTheWire (unit-1.json)
+=== RUN   TestCreate_CheckViolationNamesTheConstraintOnTheWire
+    constraint_identity_test.go:175: pgtest.New: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): dial error: dial tcp 127.0.0.1:44573: connect: connection refused
+--- FAIL: TestCreate_CheckViolationNamesTheConstraintOnTheWire (94.67s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewMigratedPostgresDB_AppliesTimestampVersionsAfterSequential (unit-1.json)
+=== RUN   TestNewMigratedPostgresDB_AppliesTimestampVersionsAfterSequential
+=== PAUSE TestNewMigratedPostgresDB_AppliesTimestampVersionsAfterSequential
+=== CONT  TestNewMigratedPostgresDB_AppliesTimestampVersionsAfterSequential
+    testkit_test.go:207: open test postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:44573 (localhost): dial error: dial tcp 127.0.0.1:44573: connect: connection refused
+--- FAIL: TestNewMigratedPostgresDB_AppliesTimestampVersionsAfterSequential (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/migrationhook TestReadLedger/golang-migrate (unit-1.json)
+=== RUN   TestReadLedger/golang-migrate
+    ledger_test.go:268: before the tool ran: {Table:{Schema: Name:schema_migrations} Applied:[] Sums:map[] Through: Dirty: InApplyOrder:false}, exists false, err look for "schema_migrations": failed to connect to `user=forge database=forge_test_4691350856b3_3039550_25494982_1798061776_2`: 127.0.0.1:34659 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03); want an empty ledger
+--- FAIL: TestReadLedger/golang-migrate (0.15s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbquery TestRun_ZeroRowsIsAnEmptyArrayWithColumns (unit-1.json)
+=== RUN   TestRun_ZeroRowsIsAnEmptyArrayWithColumns
+    dbquery_test.go:134: connect: failed to connect to `user=forge database=forge_test_4691350856b3_2987807_b890baa2_1798061776_2`: 127.0.0.1:34659 (localhost): server error: FATAL: the database system is shutting down (SQLSTATE 57P03)
+--- FAIL: TestRun_ZeroRowsIsAnEmptyArrayWithColumns (0.13s)
+=== FAIL go github.com/reliant-labs/forge/internal/shadowdb TestRun_NeverServesAStaleSchema (unit-1.json)
+=== RUN   TestRun_NeverServesAStaleSchema
+    applied_test.go:187: Tables: open postgres shadow db: pgtest: connect to postgres://[redacted]@localhost:34659/postgres?sslmode=disable: failed to connect to `user=forge database=postgres`: 127.0.0.1:34659 (localhost): dial error: dial tcp 127.0.0.1:34659: connect: connection refused
+--- FAIL: TestRun_NeverServesAStaleSchema (15.34s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewPostgresDB_ReturnsUsableContext (unit-1.json)
+=== RUN   TestNewPostgresDB_ReturnsUsableContext
+=== PAUSE TestNewPostgresDB_ReturnsUsableContext
+=== CONT  TestNewPostgresDB_ReturnsUsableContext
+    testkit_test.go:46: open test postgres: pgtest: create database forge_test_4691350856b3_3012042_b5926348_1798061755_4: sql: database is closed
+--- FAIL: TestNewPostgresDB_ReturnsUsableContext (21.05s)
+==================
+WARNING: DATA RACE
+Read at 0x00c0001af790 by goroutine 223:
+  github.com/reliant-labs/forge/pkg/pgtest.newOnShared()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:715 +0x104
+  github.com/reliant-labs/forge/pkg/pgtest.New()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:667 +0x6f
+  github.com/reliant-labs/forge/pkg/testkit.TestApplyUpMigrationsKeepsTheDashboardRoleRules.func1()
+      github.com/reliant-labs/forge/pkg/testkit/dashboard_role_test.go:32 +0x66
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+
+Previous write at 0x00c0001af790 by goroutine 226:
+  github.com/reliant-labs/forge/pkg/pgtest.Shutdown()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:220 +0x10c
+  github.com/reliant-labs/forge/pkg/pgtest.healShared()
+      github.com/reliant-labs/forge/pkg/pgtest/health.go:237 +0x336
+  github.com/reliant-labs/forge/pkg/pgtest.(*healBudget).heal()
+      github.com/reliant-labs/forge/pkg/pgtest/health.go:191 +0x2ba
+  github.com/reliant-labs/forge/pkg/pgtest.scratchOpener.open()
+      github.com/reliant-labs/forge/pkg/pgtest/scratch_open.go:71 +0x244
+  github.com/reliant-labs/forge/pkg/pgtest.newOnShared()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:693 +0xa7
+  github.com/reliant-labs/forge/pkg/pgtest.New()
+      github.com/reliant-labs/forge/pkg/pgtest/pgtest.go:667 +0x6f
+  github.com/reliant-labs/forge/pkg/testkit.TestApplyUpMigrationsKeepsTheDashboardRoleRules.func1()
+      github.com/reliant-labs/forge/pkg/testkit/dashboard_role_test.go:32 +0x66
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+
+Goroutine 223 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2260 +0xb12
+  github.com/reliant-labs/forge/pkg/testkit.TestApplyUpMigrationsKeepsTheDashboardRoleRules()
+      github.com/reliant-labs/forge/pkg/testkit/dashboard_role_test.go:30 +0x2fb
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+
+Goroutine 226 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2260 +0xb12
+  github.com/reliant-labs/forge/pkg/testkit.TestApplyUpMigrationsKeepsTheDashboardRoleRules()
+      github.com/reliant-labs/forge/pkg/testkit/dashboard_role_test.go:30 +0x2fb
+  testing.tRunner()
+      testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2260 +0x38
+==================
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_column_grant_applies (unit-1.json)
+=== RUN   TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_column_grant_applies
+=== PAUSE TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_column_grant_applies
+=== CONT  TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_column_grant_applies
+    testing.go:1867: race detected during execution of test
+--- FAIL: TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_column_grant_applies (43.13s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_write_grant_is_refused (unit-1.json)
+=== RUN   TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_write_grant_is_refused
+=== PAUSE TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_write_grant_is_refused
+=== CONT  TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_write_grant_is_refused
+    dashboard_role_test.go:34: test postgres: pgtest: create database forge_test_4691350856b3_3012042_b5926348_1798061798_15: sql: database is closed
+    testing.go:1867: race detected during execution of test
+--- FAIL: TestApplyUpMigrationsKeepsTheDashboardRoleRules/a_write_grant_is_refused (43.13s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbquery TestRun_ReadsAnInformationalStatement (unit-1.json)
+=== RUN   TestRun_ReadsAnInformationalStatement
+    dbquery_test.go:148: fixture: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+--- FAIL: TestRun_ReadsAnInformationalStatement (21.97s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestDetach_LeavesAReplacementServerAlone (unit-1.json)
+=== RUN   TestDetach_LeavesAReplacementServerAlone
+    health_internal_test.go:428: pool state {URL:postgres://[redacted]@localhost:42279/postgres?sslmode=disable Port:42279 PID:3081332} after a stale detach, want the replacement on 54998 kept
+--- FAIL: TestDetach_LeavesAReplacementServerAlone (21.38s)
+=== FAIL go github.com/reliant-labs/forge/pkg/cronkit TestPostgresClaimsHaveOneWinnerPerTick (unit-1.json)
+=== RUN   TestPostgresClaimsHaveOneWinnerPerTick
+    postgres_test.go:55: test postgres: pgtest: start embedded postgres 18.3.0: unable to extract postgres archive: rename /var/lib/gate-pgtest/main-forge.2375335-301863775/forge-pgtest/temp_1543713484/share/postgresql/tsearch_data/italian.stop /var/lib/gate-pgtest/main-forge.2375335-301863775/forge-pgtest/43945/share/postgresql/tsearch_data/italian.stop: no such file or directory
+--- FAIL: TestPostgresClaimsHaveOneWinnerPerTick (17.29s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestApplyUpMigrationsKeepsTheDashboardRoleRules (unit-1.json)
+=== RUN   TestApplyUpMigrationsKeepsTheDashboardRoleRules
+=== PAUSE TestApplyUpMigrationsKeepsTheDashboardRoleRules
+=== CONT  TestApplyUpMigrationsKeepsTheDashboardRoleRules
+--- FAIL: TestApplyUpMigrationsKeepsTheDashboardRoleRules (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewPostgresDB_ClosedAfterTest/inner (unit-1.json)
+=== RUN   TestNewPostgresDB_ClosedAfterTest/inner
+    testkit_test.go:87: open test postgres: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:46565 (localhost): dial error: dial tcp 127.0.0.1:46565: connect: connection refused
+    testing.go:1867: race detected during execution of test
+--- FAIL: TestNewPostgresDB_ClosedAfterTest/inner (64.67s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestDetach_AnotherUsersLeaseKeepsTheServer (unit-1.json)
+=== RUN   TestDetach_AnotherUsersLeaseKeepsTheServer
+    lease_internal_test.go:135: detach tore down a server another user still leases: stat /var/lib/gate-pgtest/main-forge.2375335-301863775/forge-pgtest/36069/data: no such file or directory
+--- FAIL: TestDetach_AnotherUsersLeaseKeepsTheServer (19.49s)
+=== FAIL go github.com/reliant-labs/forge/internal/migrationhook TestReadLedger/flyway (unit-1.json)
+=== RUN   TestReadLedger/flyway
+    ledger_test.go:253: pgtest.NewURL: pgtest: connect to shared postgres: failed to connect to `user=forge database=postgres`: 127.0.0.1:42279 (localhost): dial error: dial tcp 127.0.0.1:42279: connect: connection refused
+--- FAIL: TestReadLedger/flyway (62.17s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewPostgresDB_ClosedAfterTest (unit-1.json)
+=== RUN   TestNewPostgresDB_ClosedAfterTest
+=== PAUSE TestNewPostgresDB_ClosedAfterTest
+=== CONT  TestNewPostgresDB_ClosedAfterTest
+    testkit_test.go:97: inner test cleanup did not run
+--- FAIL: TestNewPostgresDB_ClosedAfterTest (64.67s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit TestNewPostgresDB_IsolatedPerCall (unit-1.json)
+=== RUN   TestNewPostgresDB_IsolatedPerCall
+=== PAUSE TestNewPostgresDB_IsolatedPerCall
+=== CONT  TestNewPostgresDB_IsolatedPerCall
+    testing.go:1867: race detected during execution of test
+--- FAIL: TestNewPostgresDB_IsolatedPerCall (105.54s)
+=== FAIL go github.com/reliant-labs/forge/pkg/testkit (unit-1.json)
+FAIL
+coverage: 83.4% of statements
+FAIL	github.com/reliant-labs/forge/pkg/testkit	146.409s
+=== FAIL go github.com/reliant-labs/forge/internal/migrationhook TestReadLedger (unit-1.json)
+=== RUN   TestReadLedger
+--- FAIL: TestReadLedger (113.35s)
+=== FAIL go github.com/reliant-labs/forge/internal/migrationhook (unit-1.json)
+FAIL
+coverage: 89.3% of statements
+FAIL	github.com/reliant-labs/forge/internal/migrationhook	113.420s
+=== FAIL go github.com/reliant-labs/forge/pkg/dbquery (unit-1.json)
+FAIL
+coverage: 96.3% of statements
+FAIL	github.com/reliant-labs/forge/pkg/dbquery	171.833s
+=== FAIL go github.com/reliant-labs/forge/pkg/cronkit (unit-1.json)
+FAIL
+coverage: 91.7% of statements
+FAIL	github.com/reliant-labs/forge/pkg/cronkit	62.791s
+=== FAIL go github.com/reliant-labs/forge/pkg/crud (unit-1.json)
+FAIL
+coverage: 94.8% of statements
+FAIL	github.com/reliant-labs/forge/pkg/crud	184.311s
+=== FAIL go github.com/reliant-labs/forge/internal/shadowdb TestShadowExcludesTheToolsLedger/default (unit-1.json)
+=== RUN   TestShadowExcludesTheToolsLedger/default
+    hook_test.go:211: Open: open the migrated shadow db: failed to connect to `user=forge database=forge_shadow_4691350856b3_3004082_7eae14ed_1798061866_27`: 127.0.0.1:35145 (localhost): dial error: dial tcp 127.0.0.1:35145: connect: connection refused
+--- FAIL: TestShadowExcludesTheToolsLedger/default (2.25s)
+=== FAIL go github.com/reliant-labs/forge/internal/shadowdb TestShadowExcludesTheToolsLedger/-table (unit-1.json)
+=== RUN   TestShadowExcludesTheToolsLedger/-table
+    hook_test.go:202: pgtest.NewURL: pgtest: start embedded postgres 18.3.0: unable to extract postgres archive: rename /var/lib/gate-pgtest/main-forge.2375335-301863775/forge-pgtest/temp_2592485076/share/postgresql/extension/isn--1.1.sql /var/lib/gate-pgtest/main-forge.2375335-301863775/forge-pgtest/34945/share/postgresql/extension/isn--1.1.sql: no such file or directory
+--- FAIL: TestShadowExcludesTheToolsLedger/-table (21.82s)
+=== FAIL go github.com/reliant-labs/forge/internal/shadowdb TestShadowExcludesTheToolsLedger (unit-1.json)
+=== RUN   TestShadowExcludesTheToolsLedger
+--- FAIL: TestShadowExcludesTheToolsLedger (49.08s)
+=== FAIL go github.com/reliant-labs/forge/internal/shadowdb (unit-1.json)
+FAIL
+coverage: 81.3% of statements
+FAIL	github.com/reliant-labs/forge/internal/shadowdb	208.109s
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNewFromTemplate_ReapsStaleTemplates (unit-1.json)
+=== RUN   TestNewFromTemplate_ReapsStaleTemplates
+    template_reap_internal_test.go:93: NewFromTemplate(stale): failed to connect to `user=forge database=postgres`: 127.0.0.1:35145 (localhost): dial error: dial tcp 127.0.0.1:35145: connect: connection refused
+--- FAIL: TestNewFromTemplate_ReapsStaleTemplates (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNew_RealPostgres (unit-1.json)
+=== RUN   TestNew_RealPostgres
+    pgtest_test.go:21: pgtest.New: pgtest: create database forge_test_4691350856b3_2719031_1f5e3765_1798062208_55: ERROR: could not open file "global/1262": No such file or directory (SQLSTATE 58P01) (gave up after 1 attempts in 2m0.21s: the shared server on port 37685 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused)
+--- FAIL: TestNew_RealPostgres (120.21s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestBootAfterShutdownReacquires (unit-1.json)
+=== RUN   TestBootAfterShutdownReacquires
+    pgtest_test.go:76: first New: pgtest: create database forge_test_4691350856b3_2719031_1f5e3765_1798062328_56: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused (gave up after 1 attempts in 2m0.46s: the shared server on port 37685 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused)
+--- FAIL: TestBootAfterShutdownReacquires (120.46s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestCleanupAfterShutdownDoesNotPanic (unit-1.json)
+=== RUN   TestCleanupAfterShutdownDoesNotPanic
+    pgtest_test.go:120: New: pgtest: create database forge_test_4691350856b3_2719031_1f5e3765_1798062449_57: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 37685 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused)
+--- FAIL: TestCleanupAfterShutdownDoesNotPanic (120.47s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEveryDatabaseDeniesPublicCreateOnPublic/New (unit-1.json)
+=== RUN   TestEveryDatabaseDeniesPublicCreateOnPublic/New
+    public_create_test.go:29: pgtest: create database forge_test_4691350856b3_2719031_1f5e3765_1798062569_58: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 37685 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused)
+--- FAIL: TestEveryDatabaseDeniesPublicCreateOnPublic/New (120.47s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEveryDatabaseDeniesPublicCreateOnPublic/NewURL (unit-1.json)
+=== RUN   TestEveryDatabaseDeniesPublicCreateOnPublic/NewURL
+    public_create_test.go:39: pgtest: create database forge_test_4691350856b3_2719031_1f5e3765_1798062689_59: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 37685 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused)
+--- FAIL: TestEveryDatabaseDeniesPublicCreateOnPublic/NewURL (120.47s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEveryDatabaseDeniesPublicCreateOnPublic/NewFromTemplate (unit-1.json)
+=== RUN   TestEveryDatabaseDeniesPublicCreateOnPublic/NewFromTemplate
+    public_create_test.go:54: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+--- FAIL: TestEveryDatabaseDeniesPublicCreateOnPublic/NewFromTemplate (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEveryDatabaseDeniesPublicCreateOnPublic (unit-1.json)
+=== RUN   TestEveryDatabaseDeniesPublicCreateOnPublic
+--- FAIL: TestEveryDatabaseDeniesPublicCreateOnPublic (240.94s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNewFromTemplate_ConcurrentClonesOfAWideTemplate (unit-1.json)
+=== RUN   TestNewFromTemplate_ConcurrentClonesOfAWideTemplate
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_concurrent_test.go:59: NewFromTemplate: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+--- FAIL: TestNewFromTemplate_ConcurrentClonesOfAWideTemplate (0.01s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNewFromTemplate_BuildsOnceAndClonesIsolated (unit-1.json)
+=== RUN   TestNewFromTemplate_BuildsOnceAndClonesIsolated
+    template_test.go:41: NewFromTemplate 5: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_test.go:41: NewFromTemplate 0: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_test.go:41: NewFromTemplate 2: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_test.go:41: NewFromTemplate 3: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_test.go:41: NewFromTemplate 4: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+    template_test.go:41: NewFromTemplate 1: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+--- FAIL: TestNewFromTemplate_BuildsOnceAndClonesIsolated (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNewFromTemplate_FailedBuildIsNotPublished (unit-1.json)
+=== RUN   TestNewFromTemplate_FailedBuildIsNotPublished
+    template_test.go:79: err = failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused, want the build error
+--- FAIL: TestNewFromTemplate_FailedBuildIsNotPublished (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNewFromTemplate_ReturnsTheCloneDSN (unit-1.json)
+=== RUN   TestNewFromTemplate_ReturnsTheCloneDSN
+    template_test.go:126: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+--- FAIL: TestNewFromTemplate_ReturnsTheCloneDSN (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNewFromTemplate_CleanupDropsTheClone (unit-1.json)
+=== RUN   TestNewFromTemplate_CleanupDropsTheClone
+    template_test.go:178: failed to connect to `user=forge database=postgres`: 127.0.0.1:37685 (localhost): dial error: dial tcp 127.0.0.1:37685: connect: connection refused
+--- FAIL: TestNewFromTemplate_CleanupDropsTheClone (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest (unit-1.json)
+FAIL
+coverage: 81.7% of statements
+FAIL	github.com/reliant-labs/forge/pkg/pgtest	1424.968s

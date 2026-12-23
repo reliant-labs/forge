@@ -1,0 +1,20 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/cli-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestMigrationStep_FailureIsAFailedGateAndAnError (cli-1.json)
+=== RUN   TestMigrationStep_FailureIsAFailedGateAndAnError
+fake tool: failed to connect to `user=<redacted> database=<redacted>_test_4691350856b3_2846518_c34663cb_1798061750_9`: 127.0.0.1:34659 (localhost): dial error: dial tcp 127.0.0.1:34659: connect: connection refused
+    deploy_migrations_test.go:179: the half-applied migration is not on the record: map[argv:[/tmp/go-build246806222/b001/cli.test -database postgres://h/db up] database:app duration_ms:401 env:prod exit_code:1 head_before: head_known:false head_unknown_reason:could not connect to read the history tool:golang-migrate]
+--- FAIL: TestMigrationStep_FailureIsAFailedGateAndAnError (26.55s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeCouldNotAnalyze/target_ahead_of_the_tree (cli-1.json)
+=== RUN   TestDBAnalyzeCouldNotAnalyze/target_ahead_of_the_tree
+    db_analyze_test.go:205: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:45799 (localhost): dial error: dial tcp 127.0.0.1:45799: connect: connection refused
+--- FAIL: TestDBAnalyzeCouldNotAnalyze/target_ahead_of_the_tree (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeCouldNotAnalyze (cli-1.json)
+=== RUN   TestDBAnalyzeCouldNotAnalyze
+=== PAUSE TestDBAnalyzeCouldNotAnalyze
+=== CONT  TestDBAnalyzeCouldNotAnalyze
+--- FAIL: TestDBAnalyzeCouldNotAnalyze (0.04s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-1.json)
+FAIL
+coverage: 57.8% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-1223062640
+FAIL	github.com/reliant-labs/forge/internal/cli	874.537s

@@ -1,0 +1,646 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/guards.log
+=== FAIL go TestMCPRegistryIsScaffoldOnce (guards.log)
+--- FAIL: TestMCPRegistryIsScaffoldOnce (91.24s)
+    tierguard_test.go:314: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+=== FAIL go TestTier1FilesAreDerivedFromUserInput (guards.log)
+--- FAIL: TestTier1FilesAreDerivedFromUserInput (0.00s)
+    tierguard_test.go:335: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+=== FAIL go TestClassifierAgreesWithKnownDerivedFiles (guards.log)
+--- FAIL: TestClassifierAgreesWithKnownDerivedFiles (0.00s)
+    tierguard_test.go:528: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+=== FAIL go TestForgeOwnedFilesRouteThroughTheTier1Chokepoint (guards.log)
+--- FAIL: TestForgeOwnedFilesRouteThroughTheTier1Chokepoint (0.00s)
+    tierguard_test.go:632: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+=== FAIL go TestTier1GenFilesPassScaffoldOwnershipLint (guards.log)
+--- FAIL: TestTier1GenFilesPassScaffoldOwnershipLint (0.00s)
+    tierguard_test.go:700: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+=== FAIL go TestTier1GoFilesCarryGoGeneratedBanner (guards.log)
+--- FAIL: TestTier1GoFilesCarryGoGeneratedBanner (0.00s)
+    tierguard_test.go:740: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+=== FAIL go TestTier1InventoryIsProducerDerived (guards.log)
+--- FAIL: TestTier1InventoryIsProducerDerived (0.00s)
+    tierguard_test.go:780: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+### /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/guards.log: its last bytes
+ok  	github.com/reliant-labs/forge/internal/deadcodeguard	206.452s
+ok  	github.com/reliant-labs/forge/internal/removalguard	8.749s
+--- FAIL: TestMCPRegistryIsScaffoldOnce (91.24s)
+    tierguard_test.go:314: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+--- FAIL: TestTier1FilesAreDerivedFromUserInput (0.00s)
+    tierguard_test.go:335: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+--- FAIL: TestClassifierAgreesWithKnownDerivedFiles (0.00s)
+    tierguard_test.go:528: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+--- FAIL: TestForgeOwnedFilesRouteThroughTheTier1Chokepoint (0.00s)
+    tierguard_test.go:632: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+--- FAIL: TestTier1GenFilesPassScaffoldOwnershipLint (0.00s)
+    tierguard_test.go:700: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+--- FAIL: TestTier1GoFilesCarryGoGeneratedBanner (0.00s)
+    tierguard_test.go:740: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+--- FAIL: TestTier1InventoryIsProducerDerived (0.00s)
+    tierguard_test.go:780: rendering the fixtures failed: fixture B(2 svc, 2 entities, frontend, contract.go): project new: forge project new: project "tgproj" was scaffolded at tgproj, but its initial code generation failed, so it is not complete (everything else was generated; the output of the failed step(s) is missing): 1 generate step(s) failed: entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01) (the other steps ran and their output stands; the full errors are above). Fix: the scaffolded files are kept: fix the failure above, then run `cd tgproj && forge generate` to complete it.
+        --- child output ---
+        Creating new project 'tgproj' at tgproj
+          Services: billing, reporting
+          Frontend: web
+          Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. --auth-mode none scaffolds an app nobody signs in to.
+          ✓ project files (7.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✗ proto codegen plugins (2.0s)
+            │ ── proto codegen plugins ── 2026-12-23T21:33:06Z
+            │ 📦 Installing protoc-gen-go              (go install google.golang.org/protobuf/cmd/protoc-gen-go@latest)
+            │   ⚠️  Installed protoc-gen-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing protoc-gen-connect-go      (go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest)
+            │   ⚠️  Installed protoc-gen-connect-go but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            │ 📦 Installing goimports                  (go install golang.org/x/tools/cmd/goimports@latest)
+            │   ⚠️  Installed goimports but it is not on PATH. Add $(go env GOBIN) (or $(go env GOPATH)/bin if GOBIN is unset) to PATH.
+            full output: tgproj/.forge/logs/project-new.log
+        ⚠️  Plugin install incomplete: protoc-gen-go installed but not on PATH
+            Run 'forge tools install' manually before 'forge generate'.
+          ✓ frontend dependencies — 633 packages installed (2.0s)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✗ generate code (41s)
+            │    new      deploy/kcl/frontend_config_gen.k
+            │    new      deploy/kcl/prod/config.k
+            │    new      deploy/kcl/staging/config.k
+            │    new      deploy/observability/alert-defaults_gen.json
+            │    new      deploy/observability/dashboards/tgproj-frontend_gen.json
+            │    new      deploy/observability/dashboards/tgproj-overview.json
+            │    new      deploy/observability/dashboards/tgproj-telemetry-tgproj-postgres_gen.json
+            │    new      deploy/observability/dashboards/tgproj-tgproj-postgres_gen.json
+            │    new      deploy/observability/spec/project_gen.json
+            │    … and 67 more changed file(s) (--verbose lists every one)
+            │    + 23 forge state file(s) under .forge/
+            │ ℹ️  2 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261223213313_create_auth_sessions.up.sql, go.work.sum
+            │    forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+            │ ❌ 1 step(s) FAILED and the run continued without their output: entity test factories. Their errors are above; steps that depend on them said they were skipped. The run exits non-zero; `--strict` stop…
+            │    • entity test factories: read the applied schema from the shadow database: introspect table public.auth_handoffs: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+            full output: tgproj/.forge/logs/project-new.log
+          ✓ git repository — initial commit made (0.3s)
+          ✓ go mod tidy (0.2s)
+          full output of each step: tgproj/.forge/logs/project-new.log
+        
+        
+        This guard cannot classify anything without rendered projects. It fails here rather than reporting an empty inventory as success.
+FAIL
+FAIL	github.com/reliant-labs/forge/internal/tierguard	93.565s
+ok  	github.com/reliant-labs/forge/internal/writeguard	1.174s
+forge test capture: lane guards: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/runs/guards/guards)
+

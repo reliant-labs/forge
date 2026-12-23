@@ -1,0 +1,17 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/integration-clickhouse.log
+=== FAIL go TestClickHousePostgresEndToEnd (integration-clickhouse.log)
+--- FAIL: TestClickHousePostgresEndToEnd (9.12s)
+### /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/integration-clickhouse.log: its last bytes
+--- FAIL: TestClickHousePostgresEndToEnd (9.12s)
+2026/12/23 21:38:51 INFO lease acquired lease=alerting_it_1798061931612351362/shard/1
+2026/12/23 21:38:51 INFO lease acquired lease=alerting_it_1798061931612351362/shard/2
+2026/12/23 21:38:51 INFO lease acquired lease=alerting_it_1798061931612351362/shard/3
+2026/12/23 21:38:51 INFO lease acquired lease=alerting_it_1798061931612351362/shard/0
+    integration_test.go:316: pgstore: listing events: FATAL: terminating connection due to administrator command (SQLSTATE 57P01)
+FAIL
+coverage: 89.5% of statements
+FAIL	github.com/reliant-labs/forge/pkg/alerting	38.324s
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	93.168s	coverage: 92.6% of statements
+forge test capture: lane integration-clickhouse: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/runs/integration-clickhouse/integration-clickhouse)
+

@@ -1,0 +1,8 @@
+--- FAIL: TestMCPRegistryIsScaffoldOnce
+--- FAIL: TestTier1FilesAreDerivedFromUserInput
+--- FAIL: TestClassifierAgreesWithKnownDerivedFiles
+--- FAIL: TestForgeOwnedFilesRouteThroughTheTier1Chokepoint
+--- FAIL: TestTier1GenFilesPassScaffoldOwnershipLint
+--- FAIL: TestTier1GoFilesCarryGoGeneratedBanner
+--- FAIL: TestTier1InventoryIsProducerDerived
+FAIL github.com/reliant-labs/forge/internal/tierguard

@@ -1,0 +1,3 @@
+--- FAIL: TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun
+--- FAIL: TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun/Open_
+FAIL github.com/reliant-labs/forge/internal/cli

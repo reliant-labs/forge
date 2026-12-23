@@ -1,0 +1,10 @@
+--- FAIL: TestGenerate_OneRunAppliesTheShadowSchemaOnce
+--- FAIL: TestAutoSeedFirstBoot_SeedsOnlyCRUDEntityTables
+--- FAIL: TestDBAnalyzeNothingPendingSaysSo
+--- FAIL: TestDBAnalyzeQueriesSelectsShapesWithChangedCallers
+--- FAIL: TestDBAnalyzeWithCaptureRunsBothPasses
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns/unique_index_concurrently
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns/a_type_change_of_the_primary_key
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns/drop_concurrently
+--- FAIL: TestDBAnalyzeConcurrentIndexPatterns
+FAIL github.com/reliant-labs/forge/internal/cli

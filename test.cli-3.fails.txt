@@ -1,0 +1,13 @@
+--- FAIL: TestSeedOfAHookedProjectWithACustomLedger
+--- FAIL: TestStepCRUDHandlers_RefusesACRUDRPCWithNoTable
+--- FAIL: TestStepInternalDBORM_HonoursTheORMPackage
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/library_table
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/existing_store_not_kept
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/forge
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/collision
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision
+--- FAIL: TestAutoSeedFirstBootAppliesCustomOverlay
+--- FAIL: TestDBAnalyzeFindingsGateAtAnyPinUnlessLintRulesSaysOtherwise
+--- FAIL: TestDBAnalyzeQueriesOnADSNTargetAppliesPendingMigrations
+--- FAIL: TestDBAnalyzeScratchSplitsAtBase
+FAIL github.com/reliant-labs/forge/internal/cli

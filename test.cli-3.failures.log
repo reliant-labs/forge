@@ -1,0 +1,70 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/307c5868c07d-2375335/lanes/forge-gate.a2klib/cli-3.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestSeedOfAHookedProjectWithACustomLedger (cli-3.json)
+=== RUN   TestSeedOfAHookedProjectWithACustomLedger
+    db_seed_hook_test.go:247: open the migrated shadow db: failed to connect to `user=forge database=forge_shadow_4691350856b3_2846441_81263d88_1798061658_10`: 127.0.0.1:39329 (localhost): dial error: dial tcp 127.0.0.1:39329: connect: connection refused
+--- FAIL: TestSeedOfAHookedProjectWithACustomLedger (3.66s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestStepCRUDHandlers_RefusesACRUDRPCWithNoTable (cli-3.json)
+=== RUN   TestStepCRUDHandlers_RefusesACRUDRPCWithNoTable
+❌ entity parsing for ORM generation failed: open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062187_14: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.03s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused) — the steps that do not need it still run; this run will exit non-zero (--strict stops it here)
+    generate_crud_table_match_test.go:108: GetDaemonLease has a DaemonLease message and no table; want a refusal
+        
+        🔧 Generating CRUD handlers...
+          ⏭️  Skipped: the ORM step above failed, and CRUD wiring is written against the ORM it would have generated. Nothing under internal/handlers/*/handlers_crud*.go was written or changed; resolve the ORM failure and re-run `forge generate`.
+--- FAIL: TestStepCRUDHandlers_RefusesACRUDRPCWithNoTable (120.04s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestStepInternalDBORM_HonoursTheORMPackage (cli-3.json)
+=== RUN   TestStepInternalDBORM_HonoursTheORMPackage
+❌ entity parsing for ORM generation failed: open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062329_15: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused) — the steps that do not need it still run; this run will exit non-zero (--strict stops it here)
+    generate_orm_package_test.go:83: steps: <nil> / open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062329_15: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused)
+        
+        🔧 Generating CRUD handlers...
+          ⏭️  Skipped: the ORM step above failed, and CRUD wiring is written against the ORM it would have generated. Nothing under internal/handlers/*/handlers_crud*.go was written or changed; resolve the ORM failure and re-run `forge generate`.
+--- FAIL: TestStepInternalDBORM_HonoursTheORMPackage (120.48s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/library_table (cli-3.json)
+=== RUN   TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/library_table
+❌ entity parsing for ORM generation failed: open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062450_16: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.44s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused) — the steps that do not need it still run; this run will exit non-zero (--strict stops it here)
+    generate_orm_plan_test.go:107: plan: <nil> / ORM: <nil> / open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062450_16: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.44s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused)
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/library_table (120.45s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/existing_store_not_kept (cli-3.json)
+=== RUN   TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/existing_store_not_kept
+    generate_orm_plan_test.go:150: plan: <nil> / ORM: <nil> / open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062570_17: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.49s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused)
+        ❌ entity parsing for ORM generation failed: open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062570_17: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.49s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused) — the steps that do not need it still run; this run will exit non-zero (--strict stops it here)
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/existing_store_not_kept (120.49s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/forge:entity_keeps_the_store (cli-3.json)
+=== RUN   TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/forge:entity_keeps_the_store
+    generate_orm_plan_test.go:163: plan: <nil> / ORM: <nil> / open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062691_18: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused)
+        ❌ entity parsing for ORM generation failed: open postgres shadow db: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798062691_18: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.47s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused) — the steps that do not need it still run; this run will exit non-zero (--strict stops it here)
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/forge:entity_keeps_the_store (120.48s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/collision (cli-3.json)
+=== RUN   TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/collision
+    generate_orm_plan_test.go:181: the plan must refuse the collision, got <nil>
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision/collision (120.45s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision (cli-3.json)
+=== RUN   TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision
+--- FAIL: TestPlanORMEntities_LeavesALibraryTableOffAndRefusesACollision (481.87s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestAutoSeedFirstBootAppliesCustomOverlay (cli-3.json)
+=== RUN   TestAutoSeedFirstBootAppliesCustomOverlay
+    run_seed_overlay_test.go:34: pgtest.New: pgtest: create database forge_test_4691350856b3_2846441_81263d88_1798063265_20: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused (gave up after 1 attempts in 2m0.05s: the shared server on port 39777 neither answered nor went away: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused)
+--- FAIL: TestAutoSeedFirstBootAppliesCustomOverlay (120.05s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeFindingsGateAtAnyPinUnlessLintRulesSaysOtherwise (cli-3.json)
+=== RUN   TestDBAnalyzeFindingsGateAtAnyPinUnlessLintRulesSaysOtherwise
+=== PAUSE TestDBAnalyzeFindingsGateAtAnyPinUnlessLintRulesSaysOtherwise
+=== CONT  TestDBAnalyzeFindingsGateAtAnyPinUnlessLintRulesSaysOtherwise
+    db_analyze_test.go:150: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused
+--- FAIL: TestDBAnalyzeFindingsGateAtAnyPinUnlessLintRulesSaysOtherwise (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeQueriesOnADSNTargetAppliesPendingMigrations (cli-3.json)
+=== RUN   TestDBAnalyzeQueriesOnADSNTargetAppliesPendingMigrations
+=== PAUSE TestDBAnalyzeQueriesOnADSNTargetAppliesPendingMigrations
+=== CONT  TestDBAnalyzeQueriesOnADSNTargetAppliesPendingMigrations
+    db_analyze_queries_test.go:184: target: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused
+--- FAIL: TestDBAnalyzeQueriesOnADSNTargetAppliesPendingMigrations (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBAnalyzeScratchSplitsAtBase (cli-3.json)
+=== RUN   TestDBAnalyzeScratchSplitsAtBase
+=== PAUSE TestDBAnalyzeScratchSplitsAtBase
+=== CONT  TestDBAnalyzeScratchSplitsAtBase
+    db_analyze_test.go:397: could not start a scratch postgres migrated to the base: failed to connect to `user=forge database=postgres`: 127.0.0.1:39777 (localhost): dial error: dial tcp 127.0.0.1:39777: connect: connection refused
+--- FAIL: TestDBAnalyzeScratchSplitsAtBase (0.80s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-3.json)
+FAIL
+coverage: 57.4% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-696604999
+FAIL	github.com/reliant-labs/forge/internal/cli	1938.837s

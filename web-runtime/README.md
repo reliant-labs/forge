@@ -146,6 +146,61 @@ build — it is no longer "these are `.tsx` files" but "these modules carry
 `"use client"` and Next has to process them rather than treat the package as
 an opaque external."
 
+## Native telemetry (`/native-telemetry`)
+
+The standalone native entry sends OTLP/HTTP JSON logs without the browser SDK.
+Give it the **full logs URL**, including `/v1/logs`, printed by
+`forge obs client-key prod mobile` (not just the base URL). The key in that URL
+is publishable; never put a private ingest token or authorization header in an
+app. Outside Reliant Cloud, use a relay that keeps the ingest token server-side.
+For Expo, install `expo-application` with `npx expo install expo-application`.
+
+```ts
+import * as Application from "expo-application";
+import { fetch as expoFetch } from "expo/fetch";
+import { AppState } from "react-native";
+import { createNativeTelemetry } from "@reliantlabs/forge-web-runtime/native-telemetry";
+
+const telemetry = createNativeTelemetry({
+  endpoint: process.env.EXPO_PUBLIC_FORGE_OTEL_LOGS_URL ?? "", // full /v1/logs URL
+  serviceName: "mobile", // forge.ClientApp name
+  version: Application.nativeApplicationVersion ?? "unknown",
+  build: Application.nativeBuildVersion ?? "unknown",
+  environment: "prod",
+  transport: expoFetch,
+});
+void telemetry.flush(); // send session.start now, not after the batching interval
+
+const previous = ErrorUtils.getGlobalHandler();
+ErrorUtils.setGlobalHandler((error, fatal) => {
+  if (fatal)
+    telemetry.reportFatal(error); // sends immediately, best effort
+  else telemetry.reportError(error);
+  previous(error, fatal); // preserve React Native's handler
+});
+AppState.addEventListener("change", (state) => {
+  if (state !== "active") void telemetry.flush();
+});
+// If your engine exposes unhandled rejections, call
+// telemetry.reportRejection(reason, "checkout.rejection") from its handler.
+```
+
+An empty endpoint disables collection. The sender holds up to 1,000 records in
+memory, sends batches of up to 100 within a conservative 500 KiB size budget,
+and retries transient failures at most three attempts. Each request is aborted after 10 seconds; a custom transport must
+honor its `signal` and settle on abort. Call `stop()` to cancel scheduled work.
+Fatal delivery is best effort: the process may terminate before the request
+finishes, and the queue is not persisted.
+
+By default, exception messages and stacks are **not** sent: they can contain
+personal data. Groups use exception type and a recognized application stack
+location; without a usable frame, errors of the same type share an `unknown`
+group. Pass a stable, non-sensitive group as the second argument to any report
+method to distinguish them. To send bounded exception messages and stacks,
+explicitly set `includeExceptionDetails: true` after evaluating your privacy
+requirements. Neither native crashes nor application traces are captured by this
+entry yet.
+
 ## Browser telemetry (`/telemetry`)
 
 Raw DOM events (`mousedown`, `mouseup`, every listener a click reaches) stay in

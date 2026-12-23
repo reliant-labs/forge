@@ -111,7 +111,12 @@ against the Deployments at all.
   `forge db migrate force <version> --dsn ...` from a checkout of that
   release. Both are `Migrator.Force`. Forcing runs no SQL; it records the
   version and keeps `schema_migrations_applied` in step, so the next `up`
-  proceeds. The versions a failed run applied before the one that failed are
+  proceeds. To step back so the stopped migration runs again, prefer the
+  guarded form, `forge db migrate force <previous> --stopped-at <stopped>`
+  (`Migrator.ForceStopped` in a binary's own command): it re-reads the state
+  under the run lock and refuses unless the schema is still dirty at exactly
+  `<stopped>`, so a repair that went stale while a release rolled on cannot
+  rewind it. The versions a failed run applied before the one that failed are
   recorded as it fails. A binary scaffolded before `force` existed lacks the
   subcommand; copy it from a fresh scaffold's `cmd/<binary>/cmd/db.go`.
 - **A migration's lock is busy.** It fails fast, is retried, and if the blocker

@@ -14,8 +14,11 @@ if q=$(scripts/ci-quarantine-skip.sh) && [[ -n "$q" ]]; then
 fi
 case $lane in
   integration-storage)
+    # 15m, not ci.yml's 5m: the gate host's Docker daemon is shared with the
+    # other lanes, and under their load one `docker run` can take two minutes
+    # (the package took 289s passing at 79fc49df32ae, and hit 5m at 142de9bc4e20).
     scripts/ci-forge.sh test capture --run "$run" --lane "$lane" -- \
-      scripts/ci-go-test.sh -race -tags=integration -json -covermode=atomic -coverprofile="$run/$lane/cover.out" -timeout=5m ${skip[@]+"${skip[@]}"} ./internal/storage
+      scripts/ci-go-test.sh -race -tags=integration -json -covermode=atomic -coverprofile="$run/$lane/cover.out" -timeout=15m ${skip[@]+"${skip[@]}"} ./internal/storage
     ;;
   integration-clickhouse)
     scripts/ci-forge.sh test capture --run "$run" --lane "$lane" -- \

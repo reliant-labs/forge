@@ -624,7 +624,7 @@ func TestFrontendLCPPoorDefault(t *testing.T) {
 		"ServiceName IN ('shop-web')",
 		"ResourceAttributes['deployment.environment.name'] = 'dev'",
 		"HAVING samples >= 100 AND value > 4000",
-		// The people's measurements: bots, as `forge obs vitals` names them, are left out.
+		// The people's measurements: bots, as `forge obs vitals --class human` names them, are left out.
 		"AND NOT " + obsquery.BotClientSQL(),
 	} {
 		if !strings.Contains(r.Expr, want) {

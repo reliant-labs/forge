@@ -32,25 +32,26 @@ const (
 // VitalsBys lists every grouping, for help text.
 var VitalsBys = []VitalsBy{VitalsByRoute, VitalsByRelease}
 
-// VitalsClass is whose measurements a vitals read's samples and p75s count:
-// a crawler that renders the page measures it like a visitor, so a read for
-// the people using a frontend leaves bots (BotClientSQL) out.
+// VitalsClass is whose measurements a vitals read's samples and p75s count.
+// A crawler that renders the page measures it like a visitor, so a read for
+// the people using a frontend asks for VitalsHuman. The default stays
+// VitalsAll, what every vitals read counted before there was a class.
 type VitalsClass string
 
 // The classes of `forge obs vitals --class`, named as `forge obs traffic
 // --class` names its groups.
 const (
-	// VitalsHuman counts every measurement not from a bot, an unknown client
-	// (no device type, no User-Agent) included.
+	// VitalsHuman counts every measurement not from a bot (BotClientSQL), an
+	// unknown client (no device type, no User-Agent) included.
 	VitalsHuman VitalsClass = "human"
 	// VitalsBot counts only bots' measurements.
 	VitalsBot VitalsClass = "bot"
-	// VitalsAll counts every measurement.
+	// VitalsAll counts every measurement, bots' included. The default.
 	VitalsAll VitalsClass = "all"
 )
 
 // VitalsClasses lists every class, for help text.
-var VitalsClasses = []VitalsClass{VitalsHuman, VitalsBot, VitalsAll}
+var VitalsClasses = []VitalsClass{VitalsAll, VitalsHuman, VitalsBot}
 
 const (
 	// VitalsSpanName is the span the browser SDK writes one measurement on.
@@ -122,7 +123,7 @@ type VitalsQuery struct {
 	Limit int
 	// Range is the length of the range read.
 	Range time.Duration
-	// Class is whose measurements count; "" is VitalsHuman.
+	// Class is whose measurements count; "" is VitalsAll.
 	Class VitalsClass
 }
 
@@ -142,30 +143,29 @@ func (q VitalsQuery) by() VitalsBy {
 
 func (q VitalsQuery) class() VitalsClass {
 	if q.Class == "" {
-		return VitalsHuman
+		return VitalsAll
 	}
 	return q.Class
 }
 
-// counted narrows has (a metric's presence, or "" for any span) to the
-// class's measurements.
-func (c VitalsClass) counted(has string) string {
-	var cond string
+// cond is the condition a span meets to be one of the class's, "" for
+// VitalsAll, whose statements need none.
+func (c VitalsClass) cond() string {
 	switch c {
+	case VitalsHuman:
+		return "NOT " + BotClientSQL()
 	case VitalsBot:
-		cond = BotClientSQL()
-	case VitalsAll:
-		if has == "" {
-			return "1"
-		}
-		return has
-	default:
-		cond = "NOT " + BotClientSQL()
+		return BotClientSQL()
 	}
-	if has == "" {
-		return cond
+	return ""
+}
+
+// counted narrows has, a metric's presence, to the class's measurements.
+func (c VitalsClass) counted(has string) string {
+	if cond := c.cond(); cond != "" {
+		return has + " AND " + cond
 	}
-	return has + " AND " + cond
+	return has
 }
 
 func (q VitalsQuery) limit() int {
@@ -183,9 +183,9 @@ func (q VitalsQuery) Statements() ([]VitalsStatement, error) {
 		return nil, invalid("by %q: use route or release", q.By)
 	}
 	switch q.Class {
-	case "", VitalsHuman, VitalsBot, VitalsAll:
+	case "", VitalsAll, VitalsHuman, VitalsBot:
 	default:
-		return nil, invalid("class %q: use human, bot or all", q.Class)
+		return nil, invalid("class %q: use all, human or bot", q.Class)
 	}
 	if q.Limit < 0 || q.Limit > MaxVitalsLimit {
 		return nil, invalid("limit must be 1-%d", MaxVitalsLimit)
@@ -202,8 +202,9 @@ func (q VitalsQuery) Statements() ([]VitalsStatement, error) {
 
 // vitalsWhere is the scope of every vitals statement: the range, env and
 // services, and only this project's browser spans that carry a measurement.
-// Bots are left out in each column (VitalsClass.counted), not here, so a
-// frontend only bots measured still has a totals row, which says how many.
+// A class is counted in each column (VitalsClass.counted), not here, so under
+// VitalsHuman a frontend only bots measured still has a totals row, which says
+// how many.
 var vitalsWhere = clientWhere("Timestamp") + `
     AND SpanName = '` + VitalsSpanName + `'
     AND ResourceAttributes['rum.sessionId'] != ''`
@@ -211,7 +212,7 @@ var vitalsWhere = clientWhere("Timestamp") + `
 // vitalsColumns selects, per metric, the class's sample count then its p75
 // (0 when there is no sample: the quantile of nothing is nan, which a JSON
 // reply cannot carry), then per metric the bots' sample count whatever the
-// class, so a read that leaves bots out says how many it left out.
+// class, so every read says how many bots are in its numbers or left out.
 func vitalsColumns(class VitalsClass) string {
 	cols := make([]string, 0, 3*len(Vitals))
 	for _, v := range Vitals {
@@ -260,17 +261,21 @@ func vitalsColumnNames() []string {
 }
 
 // VitalsTotalsSQL is the p75 of each metric per frontend over the range, from
-// the people's measurements (VitalsHuman), the bots' counted beside them.
-func VitalsTotalsSQL() string { return vitalsTotalsSQL(VitalsHuman) }
+// every measurement (VitalsAll), the bots' among them counted beside.
+func VitalsTotalsSQL() string { return vitalsTotalsSQL(VitalsAll) }
 
-// vitalsTotalsSQL keeps every frontend with a measurement, one only bots
+// vitalsTotalsSQL keeps every frontend with a measurement, one the class never
 // measured included, the class's busiest first.
 func vitalsTotalsSQL(class VitalsClass) string {
+	order := "count() DESC, service"
+	if cond := class.cond(); cond != "" {
+		order = "countIf(" + cond + ") DESC, " + order
+	}
 	return `SELECT ServiceName AS service,
        ` + vitalsColumns(class) + `
 FROM otel_traces
 WHERE ` + vitalsWhere + `
-GROUP BY service ORDER BY countIf(` + class.counted("") + `) DESC, count() DESC, service LIMIT ` + fmt.Sprint(MaxVitalsLimit+1)
+GROUP BY service ORDER BY ` + order + ` LIMIT ` + fmt.Sprint(MaxVitalsLimit+1)
 }
 
 // vitalsKey is the expression a table groups by: the page's path (no query
@@ -289,22 +294,26 @@ func vitalsKey(by VitalsBy) string {
 // frontend's totals row counts its bot measurements.
 // It reads one row past limit, so the reader can tell the table was cut.
 func vitalsTableSQL(by VitalsBy, limit int, class VitalsClass) string {
-	counted := class.counted("")
-	order := "countIf(" + counted + ") DESC, service, key"
+	measured, last, having := "count()", "max(Timestamp)", ""
+	if cond := class.cond(); cond != "" {
+		measured, last = "countIf("+cond+")", "maxIf(Timestamp, "+cond+")"
+		having = " HAVING " + measured + " > 0"
+	}
+	order := measured + " DESC, service, key"
 	if by == VitalsByRelease {
-		order = "maxIf(Timestamp, " + counted + ") DESC, service, key"
+		order = last + " DESC, service, key"
 	}
 	return `SELECT ServiceName AS service, ` + vitalsKey(by) + ` AS key,
        ` + vitalsColumns(class) + `
 FROM otel_traces
 WHERE ` + vitalsWhere + `
-GROUP BY service, key HAVING countIf(` + counted + `) > 0 ORDER BY ` + order + ` LIMIT ` + fmt.Sprint(limit+1)
+GROUP BY service, key` + having + ` ORDER BY ` + order + ` LIMIT ` + fmt.Sprint(limit+1)
 }
 
-// VitalsByRouteSQL is the by-route table of the people's measurements
-// (VitalsHuman), for a panel or `forge obs query`.
+// VitalsByRouteSQL is the by-route table of every measurement (VitalsAll),
+// for a panel or `forge obs query`.
 func VitalsByRouteSQL() string {
-	return vitalsTableSQL(VitalsByRoute, DefaultVitalsLimit, VitalsHuman)
+	return vitalsTableSQL(VitalsByRoute, DefaultVitalsLimit, VitalsAll)
 }
 
 // VitalReading is one metric's p75 over a set of measurements. P75 and
@@ -314,8 +323,8 @@ type VitalReading struct {
 	Samples uint64   `json:"samples"`
 	Grade   string   `json:"grade,omitempty"`
 	// BotSamples is how many of the metric's measurements in the same scope
-	// bots made (BotClientSQL), whatever the class: left out of Samples and
-	// P75 under VitalsHuman, among them under VitalsAll and VitalsBot.
+	// bots made (BotClientSQL), whatever the class: among Samples and P75
+	// under VitalsAll and VitalsBot, left out of them under VitalsHuman.
 	BotSamples uint64 `json:"bot_samples"`
 }
 

@@ -3,6 +3,7 @@ package obsquery
 import (
 	"errors"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,7 +38,7 @@ func TestVitalsStatementsAreScopedSQLPanels(t *testing.T) {
 				"has({envs:Array(String)}, ResourceAttributes['deployment.environment.name'])",
 				"has({services:Array(String)}, ServiceName)",
 				"quantileIf(0.75)(toFloat64OrZero(SpanAttributes['lcp'])",
-				"countIf(SpanAttributes['ttfb'] != '' AND NOT " + BotClientSQL() + ") AS ttfb_samples",
+				"countIf(SpanAttributes['ttfb'] != '') AS ttfb_samples",
 			} {
 				if !strings.Contains(st.SQL, w) {
 					t.Errorf("by %q %s: missing %q\n%s", by, st.Purpose, w, st.SQL)
@@ -50,11 +51,11 @@ func TestVitalsStatementsAreScopedSQLPanels(t *testing.T) {
 	}
 	route, _ := VitalsQuery{}.Statements()
 	release, _ := VitalsQuery{By: VitalsByRelease}.Statements()
-	if !strings.Contains(route[1].SQL, "path(SpanAttributes['location.href'])") || !strings.Contains(route[1].SQL, "ORDER BY countIf(NOT "+BotClientSQL()+") DESC") {
-		t.Errorf("route table groups by the page's path, most measured by people first:\n%s", route[1].SQL)
+	if !strings.Contains(route[1].SQL, "path(SpanAttributes['location.href'])") || !strings.Contains(route[1].SQL, "ORDER BY count() DESC") {
+		t.Errorf("route table groups by the page's path, busiest first:\n%s", route[1].SQL)
 	}
-	if !strings.Contains(release[1].SQL, "ResourceAttributes['service.version']") || !strings.Contains(release[1].SQL, "ORDER BY maxIf(Timestamp, NOT "+BotClientSQL()+") DESC") {
-		t.Errorf("release table groups by service.version, last observed by people first:\n%s", release[1].SQL)
+	if !strings.Contains(release[1].SQL, "ResourceAttributes['service.version']") || !strings.Contains(release[1].SQL, "ORDER BY max(Timestamp) DESC") {
+		t.Errorf("release table groups by service.version, last observed first:\n%s", release[1].SQL)
 	}
 	if !strings.HasSuffix(route[1].SQL, "LIMIT 21") {
 		t.Errorf("the default limit is %d:\n%s", DefaultVitalsLimit, route[1].SQL)
@@ -140,18 +141,56 @@ func TestParseVitals(t *testing.T) {
 	}
 }
 
-// A vitals read speaks for the people using a frontend: by default every
-// sample count and p75 leaves bots out (and keeps a client of no known type),
-// while each metric's bot count is read beside them whatever the class, and
-// no row is dropped for having only bots: the scope never names them.
-func TestVitalsLeaveBotsOutByDefault(t *testing.T) {
+// The default read is what every vitals read was before there was a class
+// (testdata/vitals_default_v1.golden.sql, written by that code): the same
+// scope, samples, p75s, rows and order. It only counts the bots beside them.
+func TestVitalsDefaultStatementsAreUnchanged(t *testing.T) {
+	golden, err := os.ReadFile("testdata/vitals_default_v1.golden.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, part := range strings.Split(string(golden), "-- ")[1:] {
+		purpose, sql, _ := strings.Cut(part, "\n")
+		want[purpose] = strings.TrimSuffix(sql, "\n")
+	}
+	botColumn := regexp.MustCompile(`,\n +countIf\([^\n]*\) AS [a-z]+_bot_samples`)
+	unchanged := func(name, purpose, sql string) {
+		t.Helper()
+		if n := len(botColumn.FindAllString(sql, -1)); n != len(Vitals) {
+			t.Errorf("%s: %d bot columns, want one per metric:\n%s", name, n, sql)
+		}
+		if got := botColumn.ReplaceAllString(sql, ""); want[purpose] == "" || got != want[purpose] {
+			t.Errorf("%s changed for a caller that names no class:\n%s\nwant\n%s", name, got, want[purpose])
+		}
+	}
+	for _, by := range VitalsBys {
+		for _, class := range []VitalsClass{"", VitalsAll} {
+			sts, err := VitalsQuery{By: by, Class: class}.Statements()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, st := range sts {
+				unchanged(st.Purpose, st.Purpose, st.SQL)
+			}
+		}
+	}
+	unchanged("VitalsTotalsSQL", "totals", VitalsTotalsSQL())
+	unchanged("VitalsByRouteSQL", "route", VitalsByRouteSQL())
+}
+
+// A class narrows every sample count and p75, and the order of the rows, to
+// its own measurements (human keeps a client of no known type), while each
+// metric's bot count is read whatever the class. The scope never names bots,
+// so a frontend only bots measured keeps its totals row.
+func TestVitalsClasses(t *testing.T) {
 	bot := BotClientSQL()
 	for _, w := range []string{"ResourceAttributes['reliant.device.type'] = 'bot'", "ResourceAttributes['user_agent.original']", "headless"} {
 		if !strings.Contains(bot, w) {
 			t.Errorf("BotClientSQL lacks %q: %s", w, bot)
 		}
 	}
-	for _, class := range []VitalsClass{"", VitalsHuman, VitalsBot, VitalsAll} {
+	for class, cond := range map[VitalsClass]string{VitalsAll: "", VitalsHuman: "NOT " + bot, VitalsBot: bot} {
 		for _, by := range VitalsBys {
 			sts, err := VitalsQuery{By: by, Class: class}.Statements()
 			if err != nil {
@@ -160,20 +199,24 @@ func TestVitalsLeaveBotsOutByDefault(t *testing.T) {
 			for _, st := range sts {
 				compileTraffic(t, st.SQL) // still a guarded, scoped sql panel
 				lcp := "countIf(SpanAttributes['lcp'] != ''"
-				var want string
-				switch class {
-				case "", VitalsHuman:
-					want = lcp + " AND NOT " + bot + ") AS lcp_samples"
-				case VitalsBot:
-					want = lcp + " AND " + bot + ") AS lcp_samples"
-				case VitalsAll:
-					want = lcp + ") AS lcp_samples"
+				wants := []string{lcp + " AND " + bot + ") AS lcp_bot_samples"}
+				if cond == "" {
+					wants = append(wants, lcp+") AS lcp_samples")
+				} else {
+					wants = append(wants, lcp+" AND "+cond+") AS lcp_samples")
+					switch st.Purpose {
+					case "totals":
+						wants = append(wants, "ORDER BY countIf("+cond+") DESC, count() DESC")
+					case string(VitalsByRoute):
+						wants = append(wants, "HAVING countIf("+cond+") > 0 ORDER BY countIf("+cond+") DESC")
+					case string(VitalsByRelease):
+						wants = append(wants, "HAVING countIf("+cond+") > 0 ORDER BY maxIf(Timestamp, "+cond+") DESC")
+					}
 				}
-				if !strings.Contains(st.SQL, want) {
-					t.Errorf("class %q %s: samples not %q:\n%s", class, st.Purpose, want, st.SQL)
-				}
-				if !strings.Contains(st.SQL, lcp+" AND "+bot+") AS lcp_bot_samples") {
-					t.Errorf("class %q %s: no bot count:\n%s", class, st.Purpose, st.SQL)
+				for _, want := range wants {
+					if !strings.Contains(st.SQL, want) {
+						t.Errorf("class %q %s: missing %q:\n%s", class, st.Purpose, want, st.SQL)
+					}
 				}
 				where := st.SQL[strings.Index(st.SQL, "WHERE"):strings.Index(st.SQL, "GROUP BY")]
 				if strings.Contains(where, "reliant.device.type") {
@@ -181,9 +224,6 @@ func TestVitalsLeaveBotsOutByDefault(t *testing.T) {
 				}
 			}
 		}
-	}
-	if !strings.Contains(VitalsTotalsSQL(), "AND NOT "+bot+") AS lcp_samples") || !strings.Contains(VitalsByRouteSQL(), "AND NOT "+bot+") AS lcp_samples") {
-		t.Error("the exported statements read the people's measurements")
 	}
 	if _, err := (VitalsQuery{Class: "crawler"}).Statements(); !errors.Is(err, ErrInvalid) {
 		t.Errorf("class crawler: err = %v, want ErrInvalid", err)

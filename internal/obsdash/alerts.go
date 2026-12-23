@@ -1307,7 +1307,8 @@ ORDER BY service`, num(p[pWindow]), frontendServiceList(in), num(p["baseline_min
 // sample so a handful of slow loads never fires it. It reads the people's
 // measurements only: a crawler that renders the page measures it too, and a
 // slow one would fire it for nobody (obsquery.BotClientSQL, the same rule
-// `forge obs vitals` leaves bots out by).
+// `forge obs vitals --class human` leaves bots out by; without the flag the
+// command counts them).
 func frontendLCPSQL(env string, in AlertInput, p map[string]float64) string {
 	return fmt.Sprintf(`SELECT ServiceName AS service,
        quantile(0.75)(toFloat64OrZero(SpanAttributes['lcp'])) AS value,

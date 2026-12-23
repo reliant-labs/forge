@@ -4,8 +4,8 @@ package obsquery
 // browser SDK like any visitor, so its page views, errors and web vitals land
 // in otel_traces beside the people's: in prod one AI search crawler made 162
 // of a frontend's 211 LCP measurements in a week, and moved its p75 from 6.3s
-// to 12.7s. Every read that speaks for "the people using" a frontend leaves
-// these spans out with BotClientSQL.
+// to 12.7s. A read that speaks for the people using a frontend (VitalsHuman,
+// the FrontendLCPPoor alert) leaves these spans out with BotClientSQL.
 
 // botUserAgentPattern is the RE2 a User-Agent matches when it says itself
 // that it is a bot, crawler, spider or headless browser. Only such a clear

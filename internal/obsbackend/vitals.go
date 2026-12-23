@@ -13,8 +13,8 @@ type VitalsRequest struct {
 	Narrow
 	By    obsquery.VitalsBy
 	Limit int
-	// Class is whose measurements count; "" is obsquery.VitalsHuman (bots
-	// left out, and counted in each reading's BotSamples).
+	// Class is whose measurements count; "" is obsquery.VitalsAll. Each
+	// reading's BotSamples counts the bots' whatever the class.
 	Class obsquery.VitalsClass
 }
 

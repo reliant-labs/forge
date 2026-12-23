@@ -17,9 +17,10 @@ import (
 // otel_traces as the browser SDK writes them: one webvitals span per
 // measurement, the metric as its attribute, the page as location.href. Only
 // this env's browser spans count: not another env's, not a span with no RUM
-// session, not another span name. Bots' measurements are counted apart and
-// left out of every p75, a client of no known type counts as a person, and a
-// frontend only bots measured keeps its totals row.
+// session, not another span name. The default read counts every measurement
+// and says how many are bots'. --class human leaves the bots out of every p75,
+// counts a client of no known type as a person, and keeps the totals row of a
+// frontend only bots measured.
 func TestVitalsAgainstClickHouse(t *testing.T) {
 	testkit.Slow(t, "boots a ClickHouse container and runs the vitals statements against it")
 	runner, write := obstest.Start(t)
@@ -28,7 +29,7 @@ func TestVitalsAgainstClickHouse(t *testing.T) {
 
 	l := obsbackend.Local{Env: "dev", Runner: runner}
 	n := obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-2 * time.Hour), To: now}}
-	got, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n})
+	got, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n, Class: obsquery.VitalsHuman})
 	if err != nil {
 		t.Fatalf("%v\n%+v", err, got.Statements)
 	}
@@ -64,7 +65,7 @@ func TestVitalsAgainstClickHouse(t *testing.T) {
 		t.Errorf("/pricing = %+v", r)
 	}
 
-	rel, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n, By: obsquery.VitalsByRelease})
+	rel, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n, By: obsquery.VitalsByRelease, Class: obsquery.VitalsHuman})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +73,34 @@ func TestVitalsAgainstClickHouse(t *testing.T) {
 		t.Errorf("by release = %+v, want v2 (newest) then v1, not v3 (only bots measured it)", rel.Rows)
 	}
 
-	all, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n, Class: obsquery.VitalsAll})
+	// The default: every measurement, so the routes, the release and the
+	// frontend only bots loaded are there too.
+	keys := func(rows []obsquery.VitalsRow) string {
+		var out []string
+		for _, r := range rows {
+			out = append(out, r.Service+" "+r.Key)
+		}
+		return strings.Join(out, ", ")
+	}
+	all, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tot := all.Totals[0]; tot.LCP.Samples != 9 || tot.LCP.BotSamples != 4 || *tot.LCP.P75 != 20000 {
-		t.Errorf("--class all lcp = %+v (p75 %v), want 9 samples, 4 of them bots', p75 20000", tot.LCP, deref(tot.LCP.P75))
+		t.Errorf("default lcp = %+v (p75 %v), want 9 samples, 4 of them bots', p75 20000", tot.LCP, deref(tot.LCP.P75))
+	}
+	if c := all.Totals[1]; c.Service != "crawled-web" || c.LCP.Samples != 1 || c.LCP.BotSamples != 1 || c.LCP.P75 == nil || *c.LCP.P75 != 9000 {
+		t.Errorf("default crawled-web = %+v (p75 %v), want the bot's one measurement counted", c.LCP, deref(c.LCP.P75))
+	}
+	if got, want := keys(all.Rows), "web /, crawled-web /, web /bots-only, web /pricing"; got != want {
+		t.Errorf("default rows = %s, want %s", got, want)
+	}
+	allRel, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n, By: obsquery.VitalsByRelease})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := keys(allRel.Rows), "web v3, crawled-web v1, web v2, web v1"; got != want {
+		t.Errorf("default by release = %s, want %s", got, want)
 	}
 	bots, err := obsbackend.Vitals(context.Background(), l, obsbackend.VitalsRequest{Narrow: n, Class: obsquery.VitalsBot})
 	if err != nil {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;sha256-/CFYZNAHVGPGNM9Z5G7gOMNN3UDftR0J3oBJW85zT7I=&#39;; img-src https:; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;sha256-w6tshoVz/XVMwG9EJY2ES4VSVnxKta45VoeHQBv34jg=&#39;; img-src https:; base-uri &#39;none&#39;; form-action &#39;none&#39;">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f7f7f8">
@@ -34,7 +34,7 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .s-operational{--tone:var(--ok)}.s-degraded{--tone:var(--warn)}.s-outage{--tone:var(--bad)}.s-maintenance{--tone:var(--maint)}.s-no_data{--tone:var(--muted)}
 .icon{flex:none;color:var(--tone)}
 .tone{color:var(--tone)}
-.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.625rem 1.25rem;animation:aged 1ms 120s forwards}
+.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.25rem 1.25rem 1rem;animation:aged 1ms 120s forwards}
 .banner.s-degraded{border-color:var(--line-warn)}.banner.s-outage{border-color:var(--line-bad)}.banner.s-maintenance{border-color:var(--line-maint)}
 @keyframes aged{to{border-color:var(--line)}}
 .mark{display:grid;flex:none;margin-top:1.40625rem}
@@ -43,11 +43,13 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .clock::before{content:"";position:absolute;left:calc(50% - 1px);top:2px;width:2px;height:calc(50% - 2px);background:currentColor}
 .clock::after{content:"";position:absolute;left:calc(50% - 1px);top:calc(50% - 1px);width:calc(50% - 2px);height:2px;background:currentColor}
 .banner h2{font-size:1.125rem;line-height:1.5}
-.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--muted);visibility:hidden;animation:shown 1ms 120s forwards}
+.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--fg);visibility:hidden;animation:shown 1ms 120s forwards}
+.said,.state,.state .icon,.measured .tone,.measured .tone .icon{animation:dim 1ms 120s forwards}
+@keyframes dim{to{color:var(--muted)}}
 .detail{margin:.25rem 0 0;font-size:.875rem;color:var(--body)}
 .detail a{color:var(--body)}
 .asof{margin:.25rem 0 0;font-size:.75rem;color:var(--muted)}
-.stale{margin:.25rem 0 0;font-size:.875rem;color:var(--fg);visibility:hidden;animation:shown 1ms 120s forwards}
+.asof a{color:var(--body)}
 @keyframes shown{to{visibility:visible}}
 .banner.unavailable{padding:1rem 1.25rem;animation:none}
 .unavailable .mark{margin-top:.28125rem}
@@ -93,7 +95,7 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :root{--accent:#5b21b6}
 body{border-top:3px solid var(--accent)}
-@media print{:root{color-scheme:light;--canvas:#f7f7f8;--panel:#ffffff;--line:#e4e4e9;--fg:#18181b;--body:#3f3f46;--muted:#5f5f6b;--ok:#067647;--warn:#a04d00;--bad:#c0262d;--maint:#0b5cc8;--ok-bar:#16a34a;--warn-bar:#c97a00;--bad-bar:#dc2626;--none-bar:#d4d4dc;--line-warn:#e9c46a;--line-bad:#f1a7a7;--line-maint:#9ec1ee;--focus:#0b5cc8;--canvas:#ffffff}.banner{animation:none;border-color:var(--line)}.mark .icon{animation:none;visibility:hidden}.clock,.known{animation:none;visibility:visible}.stale{display:none}.bar,.swatch{-webkit-print-color-adjust:exact;print-color-adjust:exact}.component,.notice{break-inside:avoid}}
+@media print{:root{color-scheme:light;--canvas:#f7f7f8;--panel:#ffffff;--line:#e4e4e9;--fg:#18181b;--body:#3f3f46;--muted:#5f5f6b;--ok:#067647;--warn:#a04d00;--bad:#c0262d;--maint:#0b5cc8;--ok-bar:#16a34a;--warn-bar:#c97a00;--bad-bar:#dc2626;--none-bar:#d4d4dc;--line-warn:#e9c46a;--line-bad:#f1a7a7;--line-maint:#9ec1ee;--focus:#0b5cc8;--canvas:#ffffff}.banner{animation:none;border-color:var(--line)}.mark .icon{animation:none;visibility:hidden}.clock,.known{animation:none;visibility:visible}.said,.state,.state .icon,.measured .tone,.measured .tone .icon{animation:none;color:var(--muted)}.again{display:none}.bar,.swatch{-webkit-print-color-adjust:exact;print-color-adjust:exact}.component,.notice{break-inside:avoid}}
 </style>
 </head>
 <body>

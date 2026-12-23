@@ -189,7 +189,7 @@ var awkwardAccents = []string{"", "#ffffff", "#000000", "#ffff00", light.panel, 
 // is drawn on. It logs the lowest ratio of each kind per theme.
 func TestContrast(t *testing.T) {
 	for _, theme := range Themes {
-		low := map[bool]lowest{false: {}, true: {}} // screen, print
+		low := map[string]lowest{} // by medium and age
 		for _, accent := range awkwardAccents {
 			d := contrastDoc()
 			d.Page.Theme, d.Page.AccentColor = theme, accent
@@ -204,13 +204,17 @@ func TestContrast(t *testing.T) {
 						t.Run(fmt.Sprintf("%s/accent=%s/%s/%v/aged=%v", theme, accent, m.name, pseudo, aged), func(t *testing.T) {
 							css := p.as(t, m.scheme, m.print, pseudo...)
 							css.aged = aged
-							checkContrast(t, css, p.doc, low[m.print])
+							key := map[bool]string{false: "screen", true: "print"}[m.print] + map[bool]string{false: ", fresh", true: ", aged"}[aged]
+							if low[key] == nil {
+								low[key] = lowest{}
+							}
+							checkContrast(t, css, p.doc, low[key])
 						})
 					}
 				}
 			}
 		}
-		for medium, l := range map[string]lowest{"screen": low[false], "print": low[true]} {
+		for medium, l := range low {
 			t.Logf("theme %s, %s: lowest text %.2f:1, icon %.2f:1, bar %.2f:1, focus ring %.2f:1", theme, medium, l["text"], l["icon"], l["bar"], l["focus"])
 		}
 	}
@@ -401,13 +405,13 @@ func visibleText(css sheet, n *html.Node) string {
 
 // TestHeadlineAges: with no script and no refresh, once the page has been
 // open AgesAfter its headline stops claiming the present. The banner's
-// border and icon turn neutral and the headline reads "Last known: <it>";
-// a reload link appears. Before then neither is shown, read or focusable
-// (visibility, not opacity or clipping); after, both are. The headline is
-// one heading, never two. Everything the change touches is said by
-// visibility or a border colour: no box moves (both lines always take
-// their space), no keyframe moves or fades anything, so reduced motion
-// keeps it, and nothing announces it.
+// border and icon turn neutral and the headline reads "Last known: <it>".
+// Before then "Last known:" is not shown or read (visibility, not opacity or
+// clipping). The reload link beside "As of" is there, and focusable, from
+// the start. The headline is one heading, never two. Everything the change
+// touches is said by visibility or a colour: no box moves ("Last known:"
+// always takes its space), no keyframe moves or fades anything, so reduced
+// motion keeps it, and nothing announces it.
 func TestHeadlineAges(t *testing.T) {
 	if AgesAfter != 2*time.Minute {
 		t.Fatalf("AgesAfter is %v; the design says two minutes", AgesAfter)
@@ -434,16 +438,10 @@ func TestHeadlineAges(t *testing.T) {
 				if got := visibleText(aged, heads[0]); got != "Last known: "+want {
 					t.Errorf("%s, aged: headline reads %q, want %q", m.name, got, "Last known: "+want)
 				}
-				stale := findAll(banner, byClass("stale"))[0]
-				link := findAll(stale, func(n *html.Node) bool { return n.Data == "a" })
-				if len(link) != 1 {
-					t.Fatal("the reload line has no link")
-				}
-				if v := fresh.inherited(link[0], "visibility"); v != "hidden" {
-					t.Errorf("%s, fresh: the reload link has visibility %q, so the keyboard reaches it", m.name, v)
-				}
-				if v := aged.inherited(link[0], "visibility"); v == "hidden" {
-					t.Errorf("%s, aged: the reload link is still hidden", m.name)
+				for _, css := range []sheet{fresh, aged} {
+					if got := visibleText(css, findAll(banner, byClass("asof"))[0]); !strings.HasSuffix(got, " · Reload for the latest") {
+						t.Errorf("%s, aged=%v: the As of line reads %q, want it to end · Reload for the latest", m.name, css.aged, got)
+					}
 				}
 				// The neutral border and icon once aged; the state's before.
 				bf, _ := fresh.cascaded(banner, "border-color", "border")
@@ -471,7 +469,7 @@ func TestHeadlineAges(t *testing.T) {
 			for _, r := range p.rules {
 				if r.keyframes != "" {
 					for _, dcl := range r.decls {
-						if dcl.prop != "visibility" && dcl.prop != "border-color" {
+						if dcl.prop != "visibility" && dcl.prop != "border-color" && dcl.prop != "color" {
 							t.Errorf("@keyframes %s changes %s, which moves or fades the page", r.keyframes, dcl.prop)
 						}
 					}
@@ -508,7 +506,7 @@ func TestNoLayoutMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := parsePage(t, out.Index)
-	for _, class := range []string{"known", "stale", "clock"} {
+	for _, class := range []string{"known", "clock", "said", "state"} {
 		el := findAll(p.doc, byClass(class))[0]
 		for _, aged := range []bool{false, true} {
 			css := p.at(t, 390)
@@ -542,20 +540,111 @@ func TestReloadLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(out.Index)
-	if !strings.Contains(page, `<p class="stale">If this page has been open for a while, <a href="">reload it</a> for the current status.</p>`) {
-		t.Error("the reload line is not the conditional sentence around a link to the page itself")
+	if !strings.Contains(page, `<p class="asof">As of <time datetime="2026-11-25T13:05:00Z">Nov 25, 1:05 PM UTC</time><span class="again"> · <a href="">Reload</a> for the latest</span></p>`) {
+		t.Error("the As of line does not end with a link to the page itself")
 	}
 	if strings.Contains(strings.ToLower(page), "<script") || strings.Contains(page, "javascript:") || strings.Contains(page, "onclick") {
 		t.Error("the reload link needs script")
 	}
 	p := parsePage(t, out.Index)
-	if v, _ := p.as(t, "light", true).cascaded(findAll(p.doc, byClass("stale"))[0], "display"); v != "none" {
-		t.Error("the reload line prints, where it cannot be followed")
+	if v, _ := p.as(t, "light", true).cascaded(findAll(p.doc, byClass("again"))[0], "display"); v != "none" {
+		t.Error("the reload link prints, where it cannot be followed")
+	}
+	for _, scheme := range []string{"light", "dark"} {
+		again := findAll(p.doc, byClass("again"))[0]
+		if v := p.as(t, scheme, false).inherited(again, "visibility"); v == "hidden" {
+			t.Errorf("%s: the reload link is hidden on a fresh page", scheme)
+		}
 	}
 	// Print is read later: it prints the aged headline.
 	pr := p.as(t, "light", true)
 	if got := visibleText(pr, findAll(p.doc, byClass("banner"))[0]); !strings.HasPrefix(got, "Last known: ") {
 		t.Errorf("print shows %q, want the aged headline", got)
+	}
+}
+
+// TestAgedEmphasis: once aged, the emphasis swaps by colour alone. "Last
+// known:" takes the normal text colour and the headline's words the muted
+// one; every component's state word and icon and each measured-problem
+// card's state turn muted, with their words kept. The daily bars, and the
+// posted incidents' and maintenance's colours, are history and keep theirs.
+// Fresh, nothing is muted that carries a state. Print is the aged page.
+func TestAgedEmphasis(t *testing.T) {
+	for _, theme := range Themes {
+		d := contrastDoc()
+		d.Page.Theme = theme
+		out, err := Render(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := parsePage(t, out.Index)
+		for _, m := range modes {
+			pal := light
+			if m.scheme == "dark" && theme != ThemeLight || theme == ThemeDark {
+				pal = dark
+			}
+			if m.print {
+				pal = light
+			}
+			fresh := p.as(t, m.scheme, m.print)
+			aged := p.as(t, m.scheme, m.print)
+			aged.aged = true
+			muted, fg := parseHex(t, pal.muted), parseHex(t, pal.fg)
+			name := fmt.Sprintf("%s/%s", theme, m.name)
+			col := func(css sheet, n *html.Node) rgb { c, _ := css.textColour(n); return c }
+			known := findAll(p.doc, byClass("known"))[0]
+			said := findAll(p.doc, byClass("said"))[0]
+			if col(aged, known) != fg || col(aged, said) != muted {
+				t.Errorf("%s, aged: Last known: is %v and the headline %v; want the normal text colour, then muted", name, col(aged, known), col(aged, said))
+			}
+			if !m.print && col(fresh, said) != fg {
+				t.Errorf("%s, fresh: the headline is %v, want the normal text colour", name, col(fresh, said))
+			}
+			var stated []*html.Node
+			for _, st := range findAll(p.doc, byClass("state")) {
+				stated = append(stated, st, findAll(st, byClass("icon"))[0])
+			}
+			cards := findAll(p.doc, byClass("measured"))
+			problems := 0
+			for _, c := range d.Components {
+				if c.State == StateDegraded || c.State == StateOutage {
+					problems++
+				}
+			}
+			if len(cards) != problems || problems == 0 {
+				t.Fatalf("%s: %d measured-problem cards carry class measured, want %d", name, len(cards), problems)
+			}
+			for _, card := range cards {
+				tone := findAll(card, byClass("tone"))[0]
+				stated = append(stated, tone, findAll(tone, byClass("icon"))[0])
+			}
+			if len(stated) < 10 {
+				t.Fatalf("%s: only %d stated elements", name, len(stated))
+			}
+			for _, n := range stated {
+				if col(aged, n) != muted {
+					t.Errorf("%s, aged: <%s class=%q> is %v, want the muted grey", name, n.Data, classes(n), col(aged, n))
+				}
+				if !m.print && col(fresh, n) == muted && !slices.Contains(classes(parentElement(n)), "s-no_data") && !slices.Contains(classes(n), "s-no_data") {
+					t.Errorf("%s, fresh: <%s class=%q> is already muted", name, n.Data, classes(n))
+				}
+			}
+			// History keeps its colour: the bars, and what people posted.
+			for _, n := range append(findAll(p.doc, byClass("bar")), findAll(p.doc, byClass("swatch"))...) {
+				fb, _ := fresh.cascaded(n, "background")
+				ab, _ := aged.cascaded(n, "background")
+				if fb != ab {
+					t.Errorf("%s: a bar's colour changes as the page ages (%s to %s)", name, fb, ab)
+				}
+			}
+			for _, n := range append(append(findAll(p.doc, byClass("uword")), findAll(p.doc, byClass("i-major"))...), findAll(p.doc, func(n *html.Node) bool {
+				return slices.Contains(classes(n), "tone") && slices.Contains(classes(n), "s-maintenance")
+			})...) {
+				if col(fresh, n) != col(aged, n) {
+					t.Errorf("%s: posted <%s class=%q> changes colour as the page ages", name, n.Data, classes(n))
+				}
+			}
+		}
 	}
 }
 
@@ -751,7 +840,7 @@ func TestBannerDetail(t *testing.T) {
 			t.Errorf("the banner links to %s, which the page does not have", id)
 		}
 	}
-	if !strings.Contains(page, `<p class="asof">As of <time datetime="2026-11-25T13:05:00Z">Nov 25, 1:05 PM UTC</time></p>`) {
+	if !strings.Contains(page, `<p class="asof">As of <time datetime="2026-11-25T13:05:00Z">Nov 25, 1:05 PM UTC</time><span class="again">`) {
 		t.Error("the banner does not say when it was true")
 	}
 	calm, err := Render(minimalDoc())

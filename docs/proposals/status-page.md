@@ -128,8 +128,10 @@ a person or an agent and published only by a person.
    and a refresh that meets a 503 leaves the tab on the error page after the
    origin recovers, in the outages the page exists to report. Instead, after
    `statuspage.AgesAfter` (two minutes) an open page's stylesheet turns its
-   headline into "Last known: …" with a neutral border and icon and shows a
-   plain reload link; and when the publisher stops, the serving side serves
+   headline into "Last known: …" with the state's words muted, a neutral
+   border and icon, and every component's state grey (the bars and posted
+   notices keep their colours); a plain "Reload for the latest" link sits
+   beside "As of" from the start; and when the publisher stops, the serving side serves
    `RenderUnavailable`'s "Status unavailable" page in place of `index.html`
    (see "Serving, hostnames and domains").
 

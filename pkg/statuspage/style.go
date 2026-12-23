@@ -8,10 +8,16 @@ import (
 )
 
 // AgesAfter is how long an open page goes on stating its headline as the
-// present. After it, with no script, the page's own stylesheet turns the
-// banner neutral, says "Last known:" above the headline and shows a link that
-// reloads the page. A publisher may keep an unchanged page up to five
-// minutes, so a page this old may still be current; it no longer claims to be.
+// present. After it, with no script, the page's own stylesheet swaps the
+// emphasis by colour alone: "Last known:" shows above the headline in the
+// normal text colour while the headline's words turn muted, the banner's
+// border and icon turn neutral, and every component's state word and icon,
+// and each measured-problem card's state, turn neutral grey (the words stay:
+// they were the last known states). The daily bars and the posted incidents
+// and maintenance keep their colours: they are history a person or a probe
+// dated. The "Reload for the latest" link beside "As of" is there from the
+// start. A publisher may keep an unchanged page up to five minutes, so a
+// page this old may still be current; it no longer claims to be.
 //
 // The clock is the page's CSS animation clock. It starts at the first frame
 // the browser renders, not when the page arrives, so a page that arrives in
@@ -93,8 +99,9 @@ func (p palette) vars() string {
 // left open stops claiming the present. Every animation here waits
 // AGES_AFTER and then flips only visibility or a border colour, so nothing
 // moves and reduced motion keeps it. The banner's border and icon turn
-// neutral, the "Last known:" above the headline shows, and so does the
-// reload line. Both always take their space, hidden until then, so no line
+// neutral, the "Last known:" above the headline shows, and the present-tense
+// colours (headline, states) turn muted. "Last known:" always takes its
+// space, hidden until then, so no line
 // the reader is on moves. While hidden (visibility, not opacity) neither is
 // read by a screen reader nor reached by the keyboard. Nothing announces the
 // change.
@@ -118,7 +125,7 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .s-operational{--tone:var(--ok)}.s-degraded{--tone:var(--warn)}.s-outage{--tone:var(--bad)}.s-maintenance{--tone:var(--maint)}.s-no_data{--tone:var(--muted)}
 .icon{flex:none;color:var(--tone)}
 .tone{color:var(--tone)}
-.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.625rem 1.25rem;animation:aged 1ms AGES_AFTER forwards}
+.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.25rem 1.25rem 1rem;animation:aged 1ms AGES_AFTER forwards}
 .banner.s-degraded{border-color:var(--line-warn)}.banner.s-outage{border-color:var(--line-bad)}.banner.s-maintenance{border-color:var(--line-maint)}
 @keyframes aged{to{border-color:var(--line)}}
 .mark{display:grid;flex:none;margin-top:1.40625rem}
@@ -127,11 +134,13 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .clock::before{content:"";position:absolute;left:calc(50% - 1px);top:2px;width:2px;height:calc(50% - 2px);background:currentColor}
 .clock::after{content:"";position:absolute;left:calc(50% - 1px);top:calc(50% - 1px);width:calc(50% - 2px);height:2px;background:currentColor}
 .banner h2{font-size:1.125rem;line-height:1.5}
-.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--muted);visibility:hidden;animation:shown 1ms AGES_AFTER forwards}
+.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--fg);visibility:hidden;animation:shown 1ms AGES_AFTER forwards}
+.said,.state,.state .icon,.measured .tone,.measured .tone .icon{animation:dim 1ms AGES_AFTER forwards}
+@keyframes dim{to{color:var(--muted)}}
 .detail{margin:.25rem 0 0;font-size:.875rem;color:var(--body)}
 .detail a{color:var(--body)}
 .asof{margin:.25rem 0 0;font-size:.75rem;color:var(--muted)}
-.stale{margin:.25rem 0 0;font-size:.875rem;color:var(--fg);visibility:hidden;animation:shown 1ms AGES_AFTER forwards}
+.asof a{color:var(--body)}
 @keyframes shown{to{visibility:visible}}
 .banner.unavailable{padding:1rem 1.25rem;animation:none}
 .unavailable .mark{margin-top:.28125rem}
@@ -179,11 +188,12 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 
 // printStyle prints every theme dark on white, and keeps the bars' colours
 // (a browser drops backgrounds when printing unless told not to). Paper is
-// read later, so it prints the aged headline ("Last known:", neutral border
-// and icon) and leaves out the reload line, which paper cannot follow.
+// read later, so it prints the aged page ("Last known:", neutral border,
+// icon and states) and leaves out the reload link, which paper cannot follow.
 var printStyle = "@media print{:root{color-scheme:light;" + light.vars() + ";--canvas:#ffffff}" +
 	".banner{animation:none;border-color:var(--line)}.mark .icon{animation:none;visibility:hidden}.clock,.known{animation:none;visibility:visible}" +
-	".stale{display:none}" +
+	".said,.state,.state .icon,.measured .tone,.measured .tone .icon{animation:none;color:var(--muted)}" +
+	".again{display:none}" +
 	".bar,.swatch{-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
 	".component,.notice{break-inside:avoid}}\n"
 

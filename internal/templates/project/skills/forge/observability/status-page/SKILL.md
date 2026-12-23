@@ -224,15 +224,19 @@ the same bytes; they say "about" and sit beside the absolute UTC time.
 
 ### An old page never claims the present
 
-**A tab left open.** After two minutes (`statuspage.AgesAfter`) the page's own
-stylesheet, with no script, turns the banner's border and icon neutral, puts
-"Last known:" before the headline ("Last known: All systems operational") and
-shows "If this page has been open for a while, reload it for the current
-status.", where "reload it" is a plain link to the page itself. Before then
-neither line is shown, read by a screen reader or reached by the keyboard;
-both take their space from the start, so nothing the reader is on moves. It
-works with reduced motion, and print shows the aged headline without the
-link. There is no meta refresh: it fails WCAG (F41), loses keyboard focus
+**A tab left open.** The banner always ends "As of <time> · Reload for the
+latest", where "Reload" is a plain link to the page itself, reachable by the
+keyboard from the start. After two minutes (`statuspage.AgesAfter`) the
+page's own stylesheet, with no script, swaps the emphasis by colour alone:
+"Last known:" appears above the headline in the normal text colour and the
+headline's words turn muted ("Last known: All systems operational"), the
+banner's border and icon turn neutral, and every component's state word and
+icon, and each measured-problem card's state, turn grey. The words stay:
+they were the last known states. The daily bars and the posted incidents
+and maintenance keep their colours, because they are dated history. Before
+then "Last known:" is neither shown nor read by a screen reader, but it takes
+its space from the start, so nothing the reader is on moves. It works with
+reduced motion, and print shows the aged page without the reload link. There is no meta refresh: it fails WCAG (F41), loses keyboard focus
 and the screen reader's place, and a refresh that meets an error page during
 an outage stays on the error page.
 

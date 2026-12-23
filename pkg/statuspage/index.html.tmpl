@@ -46,12 +46,11 @@
 <section class="banner s-{{.Overall.State}}" aria-labelledby="overall-h">
 <span class="mark" aria-hidden="true">{{icon .Overall.State}}<span class="clock"></span></span>
 <div>
-<h2 id="overall-h"><span class="known">Last known: </span>{{.Overall.Message}}</h2>
+<h2 id="overall-h"><span class="known">Last known: </span><span class="said">{{.Overall.Message}}</span></h2>
 {{- if .Detail}}
 <p class="detail">{{range .Detail}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</p>
 {{- end}}
-<p class="asof">As of <time datetime="{{.GeneratedISO}}">{{.Generated}}</time></p>
-<p class="stale">If this page has been open for a while, <a href="">reload it</a> for the current status.</p>
+<p class="asof">As of <time datetime="{{.GeneratedISO}}">{{.Generated}}</time><span class="again"> · <a href="">Reload</a> for the latest</span></p>
 </div>
 </section>
 {{- end}}
@@ -97,7 +96,7 @@
 <h2 id="current-h">{{if .Unavailable}}Open incidents at the last update{{else}}Current incidents{{end}}</h2>
 {{- range .Active}}{{template "incident" .}}{{end}}
 {{- range .Measured}}
-<article class="notice">
+<article class="notice measured">
 <h3>{{.Name}}: <span class="tone s-{{.State}}">{{icon .State}} {{label .State | lower}}</span></h3>
 <p class="meta">{{if .Overridden}}<span title="Our team set this status by hand; it is not a measurement by our monitors.">Status set by our team</span>{{else}}Detected automatically by our monitors{{end}}{{if .Since}} · since <time datetime="{{.SinceISO}}">{{.Since}}</time> ({{.For}}){{end}}</p>
 </article>

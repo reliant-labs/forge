@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;sha256-GGx5fMbeR9fRa5uMgmup9XX8gN&#43;JOhh1RollcmlEVK8=&#39;; img-src https:; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;sha256-a105wzx4M73P3dKWlFZcLj7AeU1tfXqDMVTiLCS/t7E=&#39;; img-src https:; base-uri &#39;none&#39;; form-action &#39;none&#39;">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0a0f">
@@ -34,7 +34,7 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .s-operational{--tone:var(--ok)}.s-degraded{--tone:var(--warn)}.s-outage{--tone:var(--bad)}.s-maintenance{--tone:var(--maint)}.s-no_data{--tone:var(--muted)}
 .icon{flex:none;color:var(--tone)}
 .tone{color:var(--tone)}
-.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.625rem 1.25rem;animation:aged 1ms 120s forwards}
+.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.25rem 1.25rem 1rem;animation:aged 1ms 120s forwards}
 .banner.s-degraded{border-color:var(--line-warn)}.banner.s-outage{border-color:var(--line-bad)}.banner.s-maintenance{border-color:var(--line-maint)}
 @keyframes aged{to{border-color:var(--line)}}
 .mark{display:grid;flex:none;margin-top:1.40625rem}
@@ -43,11 +43,13 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .clock::before{content:"";position:absolute;left:calc(50% - 1px);top:2px;width:2px;height:calc(50% - 2px);background:currentColor}
 .clock::after{content:"";position:absolute;left:calc(50% - 1px);top:calc(50% - 1px);width:calc(50% - 2px);height:2px;background:currentColor}
 .banner h2{font-size:1.125rem;line-height:1.5}
-.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--muted);visibility:hidden;animation:shown 1ms 120s forwards}
+.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--fg);visibility:hidden;animation:shown 1ms 120s forwards}
+.said,.state,.state .icon,.measured .tone,.measured .tone .icon{animation:dim 1ms 120s forwards}
+@keyframes dim{to{color:var(--muted)}}
 .detail{margin:.25rem 0 0;font-size:.875rem;color:var(--body)}
 .detail a{color:var(--body)}
 .asof{margin:.25rem 0 0;font-size:.75rem;color:var(--muted)}
-.stale{margin:.25rem 0 0;font-size:.875rem;color:var(--fg);visibility:hidden;animation:shown 1ms 120s forwards}
+.asof a{color:var(--body)}
 @keyframes shown{to{visibility:visible}}
 .banner.unavailable{padding:1rem 1.25rem;animation:none}
 .unavailable .mark{margin-top:.28125rem}
@@ -93,7 +95,7 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :root{--accent:#5b21b6}
 body{border-top:3px solid var(--accent)}
-@media print{:root{color-scheme:light;--canvas:#f7f7f8;--panel:#ffffff;--line:#e4e4e9;--fg:#18181b;--body:#3f3f46;--muted:#5f5f6b;--ok:#067647;--warn:#a04d00;--bad:#c0262d;--maint:#0b5cc8;--ok-bar:#16a34a;--warn-bar:#c97a00;--bad-bar:#dc2626;--none-bar:#d4d4dc;--line-warn:#e9c46a;--line-bad:#f1a7a7;--line-maint:#9ec1ee;--focus:#0b5cc8;--canvas:#ffffff}.banner{animation:none;border-color:var(--line)}.mark .icon{animation:none;visibility:hidden}.clock,.known{animation:none;visibility:visible}.stale{display:none}.bar,.swatch{-webkit-print-color-adjust:exact;print-color-adjust:exact}.component,.notice{break-inside:avoid}}
+@media print{:root{color-scheme:light;--canvas:#f7f7f8;--panel:#ffffff;--line:#e4e4e9;--fg:#18181b;--body:#3f3f46;--muted:#5f5f6b;--ok:#067647;--warn:#a04d00;--bad:#c0262d;--maint:#0b5cc8;--ok-bar:#16a34a;--warn-bar:#c97a00;--bad-bar:#dc2626;--none-bar:#d4d4dc;--line-warn:#e9c46a;--line-bad:#f1a7a7;--line-maint:#9ec1ee;--focus:#0b5cc8;--canvas:#ffffff}.banner{animation:none;border-color:var(--line)}.mark .icon{animation:none;visibility:hidden}.clock,.known{animation:none;visibility:visible}.said,.state,.state .icon,.measured .tone,.measured .tone .icon{animation:none;color:var(--muted)}.again{display:none}.bar,.swatch{-webkit-print-color-adjust:exact;print-color-adjust:exact}.component,.notice{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -108,10 +110,9 @@ body{border-top:3px solid var(--accent)}
 <section class="banner s-outage" aria-labelledby="overall-h">
 <span class="mark" aria-hidden="true"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1ZM8 6.66 9.87 4.78 11.22 6.13 9.34 8 11.22 9.87 9.87 11.22 8 9.34 6.13 11.22 4.78 9.87 6.66 8 4.78 6.13 6.13 4.78Z"/></svg><span class="clock"></span></span>
 <div>
-<h2 id="overall-h"><span class="known">Last known: </span>Partial outage</h2>
+<h2 id="overall-h"><span class="known">Last known: </span><span class="said">Partial outage</span></h2>
 <p class="detail"><a href="#incident-inc-2">1 incident</a> in progress, below. No current data for Search.</p>
-<p class="asof">As of <time datetime="2026-11-25T13:05:00Z">Nov 25, 1:05 PM UTC</time></p>
-<p class="stale">If this page has been open for a while, <a href="">reload it</a> for the current status.</p>
+<p class="asof">As of <time datetime="2026-11-25T13:05:00Z">Nov 25, 1:05 PM UTC</time><span class="again"> · <a href="">Reload</a> for the latest</span></p>
 </div>
 </section>
 <section class="section" aria-labelledby="components-h">
@@ -351,11 +352,11 @@ body{border-top:3px solid var(--accent)}
 <li><div class="ustatus"><span class="uword u-investigating">Investigating</span><time datetime="2026-11-25T13:05:00Z">Nov 25, 1:05 PM UTC</time></div><p>API requests are failing.<br>We are looking into it.</p></li>
 </ol>
 </article>
-<article class="notice">
+<article class="notice measured">
 <h3>API: <span class="tone s-outage"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1ZM8 6.66 9.87 4.78 11.22 6.13 9.34 8 11.22 9.87 9.87 11.22 8 9.34 6.13 11.22 4.78 9.87 6.66 8 4.78 6.13 6.13 4.78Z"/></svg> outage</span></h3>
 <p class="meta">Detected automatically by our monitors · since <time datetime="2026-11-25T12:50:00Z">Nov 25, 12:50 PM UTC</time> (about 15 minutes)</p>
 </article>
-<article class="notice">
+<article class="notice measured">
 <h3>Checkout: <span class="tone s-degraded"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M8 1.2 15.4 14.4H.6ZM7.1 5.6h1.8v4.3H7.1ZM7.1 11h1.8v1.8H7.1Z"/></svg> degraded</span></h3>
 <p class="meta"><span title="Our team set this status by hand; it is not a measurement by our monitors.">Status set by our team</span></p>
 </article>

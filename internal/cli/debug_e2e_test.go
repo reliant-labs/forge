@@ -247,12 +247,44 @@ func TestE2EDebugEnvUpAttachAndStart(t *testing.T) {
 	}
 
 	// --- start a debug build with env dev's configuration ----------------
-	appPort := freePortE2E(t)
-	out = must(project, "debug", "start", "api", "--run", "--app-port", strconv.Itoa(appPort))
-	mustContain(out, `workload "api" of env "dev"`, "start resolves env config")
-	mustContain(out, "Target is RUNNING", "start")
-	mustContain(out, filepath.Join(".forge", "logs", "dev", "debug_api.log"), "start names its program log")
-	waitEcho(appPort)
+	//
+	// The free port is released before the debug build binds it, and on a
+	// shared CI host another process can take it in between: start checks
+	// the port before its build, so the service only fails to bind once it
+	// runs (CI once saw a stranger answer 404 on it for the whole wait). A
+	// start whose service could not bind its port is retried on another.
+	programLog := filepath.Join(project, ".forge", "logs", "dev", "debug_api.log")
+	startEcho := func() (int, bool) {
+		t.Helper()
+		_ = os.Remove(programLog)
+		port := freePortE2E(t)
+		out := must(project, "debug", "start", "api", "--run", "--app-port", strconv.Itoa(port))
+		mustContain(out, `workload "api" of env "dev"`, "start resolves env config")
+		mustContain(out, "Target is RUNNING", "start")
+		mustContain(out, filepath.Join(".forge", "logs", "dev", "debug_api.log"), "start names its program log")
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			body, err := echo(port, "ready", 5*time.Second)
+			if err == nil && strings.Contains(body, "echo: ready") {
+				return port, true
+			}
+			if log, _ := os.ReadFile(programLog); bytes.Contains(log, []byte("address already in use")) {
+				_, _ = run(project, time.Minute, "debug", "stop")
+				return port, false
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Echo on :%d never answered: %v %s", port, err, body)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	appPort, ok := startEcho()
+	for attempt := 1; !ok; attempt++ {
+		if attempt == 3 {
+			t.Fatalf("the started service could not bind a free port in %d attempts (last :%d)", attempt, appPort)
+		}
+		appPort, ok = startEcho()
+	}
 	must(project, "debug", "break", "Echo")
 	pending = echoAsync(appPort, "own")
 	mustContain(must(project, "debug", "continue", "--timeout", "90s"), "Reason: breakpoint", "continue on the started service")

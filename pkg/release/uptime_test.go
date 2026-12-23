@@ -199,21 +199,3 @@ func TestUptimeURLRefusesAWildcardHost(t *testing.T) {
 		t.Errorf("a derived wildcard check recorded by an earlier forge no longer decodes: %v", err)
 	}
 }
-
-func TestUptimeBackendRepresentatives(t *testing.T) {
-	mk := func(name, backend string, armed bool) ShapeUptimeCheck {
-		c := uptimeCheck(name)
-		c.Backend = backend
-		if !armed {
-			c.DefaultAlerts = new(bool)
-		}
-		return c
-	}
-	got := UptimeBackendRepresentatives([]ShapeUptimeCheck{
-		mk("route-c", "app/api:8080", true), mk("route-a", "app/api:8080", false), mk("route-b", "app/api:8080", true),
-		mk("route-x", "app/web:80", true), mk("status", "", true),
-	})
-	if len(got) != 2 || got["app/api:8080"] != "route-b" || got["app/web:80"] != "route-x" {
-		t.Errorf("representatives = %v, want the first ARMED check by name of each backend", got)
-	}
-}

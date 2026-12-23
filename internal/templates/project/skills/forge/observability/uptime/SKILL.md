@@ -1,6 +1,6 @@
 ---
 name: observability/uptime
-description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, a check that is recorded but never alerts (`default_alerts = False`), how a backend's route checks raise one alert per outage (`backend`, `min_grouped_checks`), the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
+description: Uptime checks — outside-in HTTP probes of a hosted env's public frontends and routes, run by the platform on a schedule. `forge.UptimeCheck` / `forge.Uptime` in KCL (a url, a route, or a hosted target; method, interval, timeout, expected status and body), the checks forge derives with no declaration and how to opt out, a check that is recorded but never alerts (`default_alerts = False`), how a backend's route checks raise one alert per outage (labels `backend`, `scope`, `host`), the `uptime.check.up` / `uptime.check.duration` / `tls.cert.expiry_seconds` metrics, and the UptimeCheckFailing / CertificateExpiring alerts.
 keywords:
   - uptime monitoring
   - is my site down
@@ -164,43 +164,46 @@ the latency, the certificate's expiry and when the failure began.
 
 ### One outage, one alert
 
-By default, every uptime and certificate alert keeps its own `check` label,
-including route checks, preserving existing check-based routing and silences.
-Grouping is explicitly opt-in: set `min_grouped_checks = 2` in the tuning params
-of `uptime-check-failing` for backend grouping and of `certificate-expiring`
-for host grouping. Before enabling it, update check-based routes and silences:
-a grouped alert names only the representative check, even if it is healthy.
-
 A backend behind 30 public routes has 30 derived checks, and they all fail when
-it is down. With grouping enabled, the inbox, email, Autopilot, your Slack or
-PagerDuty and the alert history all see one alert per outage:
+it is down. The rules judge a backend's route checks together, so the inbox,
+email, Autopilot, your Slack or PagerDuty and the alert history all see one
+alert:
 
-| what fails | instance | labels |
+| check | `UptimeCheckFailing` / `UptimeCheckDown` | `CertificateExpiring` / `CertificateExpiringSoon` |
 |---|---|---|
-| a url or target check (no backend) | one per check, as always | `check` |
-| one route check, its backend's other checks passing | one, for that check | `check` (the failing one), `backend` |
-| two or more route checks of one backend | one for the backend | `backend`, `grouped_by = "backend"`, `check` = the backend's first armed check by name |
+| route check (derived, or declared with `route`) | one per backend: label `backend` | one per host, which serves one certificate: label `host` |
+| url or target check | one per check: label `check` | one per check: label `check` |
 
-- The grouped instance's why payload lists every failing check (finding
-  `last_status`, `ref` = the check) and how many fail (`failing_checks`); its
-  `dedupe_key` is `uptime_check/backend:<backend>/-`. A lone check keeps
-  `uptime_check/<check>/-`.
-- Checks of one backend start failing a probe or more apart. A check counts
-  toward its backend's group once it fails *any* probe after the earliest
-  current run of failures among them began, so the first check never pages on
-  its own a minute before the rest join it, and one passing probe of a sibling
-  does not split the group while the outage lasts. A sibling that fails only
-  after a lone check has already alerted does move it into the group (a new
-  instance, once).
-- `CertificateExpiring` / `CertificateExpiringSoon` group route checks by the
-  host their URL names (one host, one certificate): labels `host`,
-  `grouped_by = "host"` and the representative `check`.
-- The threshold is the param `min_grouped_checks` (default 0, disabled) on
-  `uptime-check-failing` and `certificate-expiring`. A positive whole number
-  enables grouping at that count; set it back to `0` to restore per-check
-  alerts and their original labels.
-- An env with no route check renders exactly the per-check rules it always
-  did.
+- **The summary names what fails**: `route-billing has failed 4 probes in a row
+  (1 of 30 route checks of prod/api:8080)`, or `30 of 30 route checks of
+  prod/api:8080 are failing, the longest for 10 probes in a row: route-a,
+  route-b, route-c and 27 more`. The why payload has a `last_status` finding
+  per failing check. The labels hold only the backend, because a label that
+  changed as routes fail and recover would page each time. A control plane that
+  predates `why.summary` posts a summary naming the backend alone.
+- **More routes failing is the same alert**: its summary and findings change,
+  and nobody is paged again, until most of the backend is down.
+- **`scope` on `UptimeCheckDown`** is `backend` when more than half of the
+  backend's judged checks are down and `route` when fewer are. A backend going
+  down behind a route that was already broken is therefore a new alert. Silence
+  a route you know is broken with `backend` and `scope = "route"`, and an outage
+  still pages. Checks kept out of the alerts or under maintenance are not
+  judged. The scope does not move while routes fail or recover one by one; if
+  one route is still broken when the outage's failures leave the 30 minute
+  window, it goes back to `route`, a new alert.
+- **Mixed intervals**: a check counts as passing until a probe says otherwise.
+  When one route is probed every 30 seconds and the others every 10 minutes, an
+  outage can page as `route` first and as `backend` when the others are probed.
+  Give a backend's routes one interval to be paged once.
+- **An outage keeps its worst level** while its routes recover, whichever
+  recovers first. One still broken when the outage's failures leave the window
+  is judged on its own failures: probed every 10 minutes it has only 3 in 30
+  minutes, so it is `UptimeCheckFailing`.
+- `min_grouped_checks`, the v1.50.0 opt-in to grouping, is deprecated and does
+  nothing. No value gives one alert per check: 0 no longer does, nor does a
+  large number. An env that sets it still renders, with a warning. Its label
+  `grouped_by` (`backend` or `host`) is deprecated too: match `backend` or
+  `host` themselves.
 
 ### A check that never alerts
 
@@ -218,13 +221,20 @@ the same way: declare it under its derived name (which replaces it) with
 recorded with the release, so any control plane honours it.
 
 `default_alerts` decides *whether* a check alerts. Where an alert goes and how
-loud it is stay with routing: every uptime alert carries the label `check`, so
-"alert, but never page" is a route (`forge.AlertRoute {match = {check = "docs"},
-receiver = "slack"}` ahead of the route that sends `severity = critical` to the
-pager), and env-wide levels are the default's tuning (`observability/alerts`).
-If you opt in to backend grouping, route or silence on `backend` instead: it is on both the
-lone and the grouped instance, while `check` on a grouped one names only the
-backend's representative.
+loud it is stay with routing, on the label its alert carries: "alert, but never
+page" is a route (`forge.AlertRoute {match = {check = "docs"}, receiver =
+"slack"}`, or `{backend = "prod/api:8080"}` for a backend's route checks) ahead
+of the route that sends `severity = critical` to the pager. Env-wide levels are
+the default's tuning (`observability/alerts`).
+
+### Maintenance windows
+
+A status page maintenance window that silences its alerts covers the checks of
+its components. They are still probed, and each probe inside the window carries
+the attribute `uptime.maintenance = "true"`, which the uptime rules skip. A
+covered check raises nothing, a failure of another route of the same backend
+still alerts, and a check still failing when the window ends alerts after its
+usual 3 probes.
 
 A prober that stops writing is not every check failing: `UptimeCheckFailing`
 ignores a check whose newest probe is more than 15 minutes old. The platform

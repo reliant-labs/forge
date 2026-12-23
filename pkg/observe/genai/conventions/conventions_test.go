@@ -326,6 +326,45 @@ func TestOTTLStatements(t *testing.T) {
 	}
 }
 
+// OTTL evaluates a where clause's conditions left to right and stops at the
+// first false one, so every condition that parses an attribute must come
+// after the cheap ones: the target's == nil, the source's != nil and the
+// convention. Otherwise ParseJSON(nil) errors on every span that lacks the
+// attribute, and a gateway running with error_mode ignore logs a warning per
+// span for a rule that simply does not apply.
+func TestOTTLChecksCheapConditionsBeforeParsing(t *testing.T) {
+	parsed := regexp.MustCompile(`ParseJSON\((attributes\["[^"]+"\])\)`)
+	for i, s := range OTTL() {
+		_, where, ok := strings.Cut(s, " where ")
+		if !ok {
+			t.Fatalf("statement %d has no where clause: %s", i, s)
+		}
+		conds := strings.Split(where, " and ")
+		first := slices.IndexFunc(conds, func(c string) bool { return strings.Contains(c, "ParseJSON(") })
+		if first < 0 {
+			continue
+		}
+		for _, c := range conds[first:] {
+			if !strings.Contains(c, "ParseJSON(") {
+				t.Errorf("statement %d checks %q after a parse:\n%s", i, c, s)
+			}
+		}
+		if !strings.HasSuffix(conds[0], " == nil") {
+			t.Errorf("statement %d does not check its target first:\n%s", i, s)
+		}
+		seen := map[string]bool{}
+		for _, m := range parsed.FindAllStringSubmatch(where, -1) {
+			if !seen[m[1]] && !slices.Contains(conds[:first], m[1]+" != nil") {
+				t.Errorf("statement %d parses %s before checking it is set:\n%s", i, m[1], s)
+			}
+			seen[m[1]] = true
+		}
+		if !slices.ContainsFunc(conds[:first], func(c string) bool { return strings.HasPrefix(c, `attributes["forge.ai.convention"] == `) }) {
+			t.Errorf("statement %d parses before checking the convention:\n%s", i, s)
+		}
+	}
+}
+
 // kcl/genai_normalize_gen.k is OTTL() for the KCL module, so a collector
 // config written in KCL (the hosted gateway's) is generated from this
 // table. `go test ./pkg/observe/genai/conventions -run TestKCLStatements -update`

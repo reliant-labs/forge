@@ -13,19 +13,28 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
-// Values a Postgres error quotes from the statement. Each is planted in a
-// different part of the error, and none may appear anywhere on a span.
-var planted = []string{"planted-message-7f3a", "planted-detail-91c2", "planted-hint-44de", "planted-where-0b1e", "planted-internal-6d2c"}
+// Values a Postgres error can carry. Each is planted in a different part of
+// the error: the free text, and the identifiers it names, which can be chosen
+// per tenant (a schema named after a customer). None may appear anywhere on a
+// span.
+var planted = []string{
+	"planted-message-7f3a", "planted-detail-91c2", "planted-hint-44de", "planted-where-0b1e", "planted-internal-6d2c",
+	"planted-schema-a1b2", "planted-table-c3d4", "planted-column-e5f6", "planted-type-0a1b", "planted-constraint-2c3d",
+}
 
-// plantedPgError is an invalid_text_representation that quotes a value in
-// every free-text field, and names a schema, table, column and constraint.
+// plantedPgError is an invalid_text_representation with a planted value in
+// every field but its code.
 func plantedPgError() *pgconn.PgError {
 	return &pgconn.PgError{
 		Severity:       "ERROR",
@@ -35,10 +44,11 @@ func plantedPgError() *pgconn.PgError {
 		Hint:           "Try planted-hint-44de.",
 		Where:          "PL/pgSQL function f(planted-where-0b1e)",
 		InternalQuery:  "SELECT 'planted-internal-6d2c'",
-		SchemaName:     "public",
-		TableName:      "chats",
-		ColumnName:     "owner_id",
-		ConstraintName: "chats_owner_id_fkey",
+		SchemaName:     "tenant_planted-schema-a1b2",
+		TableName:      "planted-table-c3d4",
+		ColumnName:     "planted-column-e5f6",
+		DataTypeName:   "planted-type-0a1b",
+		ConstraintName: "planted-constraint-2c3d",
 	}
 }
 
@@ -61,7 +71,7 @@ func spanAttrs(s sdktrace.ReadOnlySpan) map[string]string {
 }
 
 // assertPgErrorSpan holds a span failed by plantedPgError to the rule: the
-// SQLSTATE, the condition and the schema names are on it; the values are not.
+// SQLSTATE and the condition are on it; nothing else of the error is.
 func assertPgErrorSpan(t *testing.T, s sdktrace.ReadOnlySpan) {
 	t.Helper()
 	all := exported(t, s)
@@ -78,13 +88,14 @@ func assertPgErrorSpan(t *testing.T, s sdktrace.ReadOnlySpan) {
 	for k, want := range map[string]string{
 		AttrErrorType:      "22P02",
 		AttrResponseStatus: "22P02",
-		AttrPGSchema:       "public",
-		AttrPGTable:        "chats",
-		AttrPGColumn:       "owner_id",
-		AttrPGConstraint:   "chats_owner_id_fkey",
 	} {
 		if attrs[k] != want {
 			t.Errorf("span %q %s = %q, want %q", s.Name(), k, attrs[k], want)
+		}
+	}
+	for k := range attrs {
+		if strings.HasPrefix(k, "db.postgresql.") {
+			t.Errorf("span %q carries %s: the identifiers an error names are not recorded", s.Name(), k)
 		}
 	}
 	var exceptions int
@@ -278,6 +289,70 @@ func TestAnUnnamedSQLStateIsDescribedByItsCode(t *testing.T) {
 		t.Errorf("description = %q", desc)
 	}
 }
+
+// A code that is not a SQLSTATE (a PgError an application built by hand) is a
+// fixed description: its text never rides in on the code.
+func TestACodeThatIsNotASQLStateIsAFixedFallback(t *testing.T) {
+	for _, code := range []string{"", "2350", "235050", "23p02", "a value", "planted-code-77aa"} {
+		desc, attrs := describeError(&pgconn.PgError{Code: code})
+		got := map[string]string{}
+		for _, kv := range attrs {
+			got[string(kv.Key)] = kv.Value.Emit()
+		}
+		if desc != pgErrorName || got[AttrErrorType] != ErrorTypeOther || len(got) != 1 {
+			t.Errorf("code %q: description %q, attributes %v; want %q and only error.type %s", code, desc, got, pgErrorName, ErrorTypeOther)
+		}
+	}
+}
+
+// A driver or hook that reaches the statement's span through its context gets
+// the same safe span the tracer returned, not the SDK span underneath, and the
+// span keeps its identity and parent.
+func TestTheContextHoldsTheSafeSpan(t *testing.T) {
+	rec, tracer := recordSpans(t)
+	ctx, parent := tracer.Start(context.Background(), "rpc")
+	st := safeTracerProvider{otel.GetTracerProvider()}.Tracer("db") // recordSpans installed it
+	sctx, span := st.Start(ctx, "UPDATE chats")
+	if trace.SpanFromContext(sctx) != span {
+		t.Fatalf("the context holds %T, not the span Start returned", trace.SpanFromContext(sctx))
+	}
+	if !trace.SpanContextFromContext(sctx).Equal(span.SpanContext()) {
+		t.Error("the context's span context is not the span's")
+	}
+	trace.SpanFromContext(sctx).RecordError(plantedPgError())
+	trace.SpanFromContext(sctx).SetStatus(codes.Error, "")
+	span.End()
+	parent.End()
+
+	got := rec.Ended()[0]
+	if got.Parent().SpanID() != parent.SpanContext().SpanID() {
+		t.Error("the safe span is not a child of the caller's span")
+	}
+	if got.SpanContext().SpanID() != span.SpanContext().SpanID() {
+		t.Error("the exported span is not the one Start returned")
+	}
+	assertPgErrorSpan(t, got)
+}
+
+// A span that is not recording keeps nothing, so nothing is built for it.
+func TestANonRecordingSpanIsLeftAlone(t *testing.T) {
+	var s countingSpan
+	if desc := recordError(&s, plantedPgError()); desc != "" || s.calls != 0 {
+		t.Errorf("recordError on a non-recording span returned %q and made %d calls, want none", desc, s.calls)
+	}
+}
+
+// countingSpan is a non-recording span that counts what is written to it.
+type countingSpan struct {
+	noop.Span
+	calls int
+}
+
+func (s *countingSpan) IsRecording() bool                       { return false }
+func (s *countingSpan) SetAttributes(...attribute.KeyValue)     { s.calls++ }
+func (s *countingSpan) AddEvent(string, ...trace.EventOption)   { s.calls++ }
+func (s *countingSpan) SetStatus(codes.Code, string)            { s.calls++ }
+func (s *countingSpan) RecordError(error, ...trace.EventOption) { s.calls++ }
 
 type pgconnTimeout struct{}
 

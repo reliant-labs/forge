@@ -18,7 +18,9 @@
 //     SanitizeSQL). Bind arguments are never recorded: they are user data.
 //   - A failed statement is recorded by its SQLSTATE (or, for an error that
 //     is not from Postgres, its kind), never by the error's text, which can
-//     quote the values the statement carried (see errors.go).
+//     quote the values the statement carried, nor by the identifiers the
+//     error names (see errors.go). Identifiers in the statement's own text
+//     are kept, as SanitizeSQL keeps them.
 //   - A span is only opened under an existing span. A query run with no span
 //     in its context — a startup migration, a poller with no root span — would
 //     otherwise become a one-span trace of its own, which is noise, not depth.

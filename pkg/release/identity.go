@@ -229,7 +229,22 @@ type ShapeIdentity struct {
 	// [DefaultIdentityCodeLifetime]. Read it through
 	// [ShapeIdentity.PasswordCodeLifetime].
 	CodeLifetime string `json:"code_lifetime,omitempty"`
+
+	// UserIDFormat is the id an account created on the instance gets:
+	// empty lets the provider choose, [IdentityUserIDFormatUUID] gives every
+	// account the login broker, an invitation or an owner seed creates a
+	// random UUIDv4. Carried to the broker in the login policy, so it is
+	// declared only beside a sign-in declaration
+	// ([ShapeIdentity.DeclaresLoginPolicy]). A
+	// [BundleFeatureIdentityUserIDFormat] part, honoured only by a control
+	// plane that advertises [CapabilityConvergesIdentityUserIDFormat]
+	// ([BundleReader.CheckIdentityUserIDFormat]).
+	UserIDFormat string `json:"user_id_format,omitempty"`
 }
+
+// IdentityUserIDFormatUUID is ShapeIdentity.UserIDFormat for accounts created
+// with a random UUIDv4 id.
+const IdentityUserIDFormatUUID = "uuid"
 
 const (
 	// DefaultIdentityCodeLifetime is the lifetime of a password-set code on
@@ -1159,6 +1174,18 @@ func (i ShapeIdentity) validateSignIn(roles map[string]ShapeIdentityRole, bad fu
 			return bad("code_lifetime %s is outside %s..%s", d, MinIdentityCodeLifetime, MaxIdentityCodeLifetime)
 		case i.ShareWith != "":
 			return bad("share_with reuses %q's instance, so code_lifetime belongs to the owner", i.ShareWith)
+		}
+	}
+
+	// The created accounts' id format.
+	if i.UserIDFormat != "" {
+		switch {
+		case i.UserIDFormat != IdentityUserIDFormatUUID:
+			return bad("user_id_format %q (expected %q, or empty for the provider's own ids)", i.UserIDFormat, IdentityUserIDFormatUUID)
+		case i.ShareWith != "":
+			return bad("share_with reuses %q's instance, so user_id_format belongs to the owner", i.ShareWith)
+		case !i.DeclaresLoginPolicy():
+			return bad("user_id_format is set but the identity declares no sign-in (signup, methods or social), so no login policy carries it to the login broker")
 		}
 	}
 

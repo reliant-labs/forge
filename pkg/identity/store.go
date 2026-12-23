@@ -220,6 +220,10 @@ type LoginPolicyDoc struct {
 	RequireVerifiedEmail bool `json:"require_verified_email"`
 	// Password is the instance password complexity policy as last converged.
 	Password *LoginPolicyPassword `json:"password,omitempty"`
+	// UserIDFormat is SignIn.UserIDFormat: the id the broker creates
+	// accounts with. Omitted when empty, so a document without it is
+	// byte-for-byte what it was.
+	UserIDFormat string `json:"user_id_format,omitempty"`
 }
 
 // Mail delivery states of LoginPolicyDoc.Mail.

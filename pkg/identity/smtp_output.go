@@ -475,6 +475,7 @@ func (p *run) loginPolicyDoc(ctx context.Context, si SignIn) (*LoginPolicyDoc, e
 		SignupDomains: append([]string{}, si.SignupDomains...),
 		SignupRole:    si.SignupRole,
 		PasskeyRPID:   si.PasskeyRPID,
+		UserIDFormat:  si.UserIDFormat,
 		Methods:       []string{},
 		Social:        []LoginPolicySocial{},
 	}

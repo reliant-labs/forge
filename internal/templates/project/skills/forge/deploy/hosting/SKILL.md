@@ -163,7 +163,7 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 
 | Provides | Refuses (bind to a cluster you operate) |
 |---|---|
-| kinds `service`, `worker`, `job`, `cron` (`deploy/hosting/cron`); `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | `operator`, `namespacedRBAC`, `clusterRBAC`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
+| kinds `service`, `worker`, `job`, `cron` (`deploy/hosting/cron`); `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | `operator`, `namespacedRBAC`, `clusterRBAC`, `configRead`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
 | `ports` (the `expose = True` one is routed) | `volumes`, `securityContext`, `terminationGracePeriodSeconds`, `podAnnotations`: the platform composes the pod |
 | `sidecars`, plain or `native` (see below) | |
 | env from a literal, `forge.ManagedSecret`, `forge.DatabaseRef`, `forge.WorkloadURL`; a config-projected `forge.SecretRef` lowers to a ManagedSecret | `nodeSelector`, `tolerations`, `priorityClassName`: the platform decides placement |

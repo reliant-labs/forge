@@ -163,6 +163,7 @@ tool.
 | routes and per-route traffic policy | `deploy/routes` |
 | extra Kubernetes objects (`Bundle.manifests`), your own chart or YAML | `deploy/byo-yaml` |
 | changing one field of an object forge renders (`Bundle.overrides`) | `deploy/overrides` |
+| a workload's ServiceAccount, Role and ClusterRole; narrowing its default Secret/ConfigMap read (`configRead`) | `deploy/rbac` |
 | another cluster's API server; letting the control plane deploy into yours | `deploy/cluster-access`, `deploy/cluster-connect` |
 | secrets beyond `config_secrets` | `deploy/control-plane-secret`, `deploy/external-secrets`, `deploy/openbao` |
 | users and sign-in declared in KCL | `deploy/managed-identity` |

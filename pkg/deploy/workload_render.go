@@ -1311,12 +1311,43 @@ var defaultRBACRules = []rbacv1.PolicyRule{{
 	APIGroups: []string{""}, Resources: []string{"configmaps", "secrets"}, Verbs: []string{"get", "list", "watch"},
 }}
 
+// configReadVerbs are the default rules' verbs, which a Named ConfigRead
+// keeps on the objects it names.
+var configReadVerbs = []string{"get", "list", "watch"}
+
+// configReadRules is the Role's config read: the namespace-wide defaults
+// when ConfigRead is unset or Namespace, else one rule per resource carrying
+// exactly the names ConfigRead lists (none when it lists none). A rule with
+// resourceNames authorizes a get of each name, and a list or watch only when
+// it selects that one object, so the named form never reads the namespace.
+func configReadRules(c *v1alpha1.ConfigRead) []rbacv1.PolicyRule {
+	if c == nil || c.Scope != v1alpha1.ConfigReadNamed {
+		return slices.Clone(defaultRBACRules)
+	}
+	var rules []rbacv1.PolicyRule
+	for _, r := range []struct {
+		resource string
+		names    []string
+	}{{"configmaps", c.ConfigMaps}, {"secrets", c.Secrets}} {
+		if len(r.names) == 0 {
+			continue
+		}
+		names := slices.Clone(r.names)
+		slices.Sort(names)
+		rules = append(rules, rbacv1.PolicyRule{
+			APIGroups: []string{""}, Resources: []string{r.resource}, Verbs: slices.Clone(configReadVerbs), ResourceNames: names,
+		})
+	}
+	return rules
+}
+
 // hasRBAC ports expand.k:370-380: an operator always has RBAC (a manager
-// cannot start without the config-read defaults and its lease); any other
-// kind only when it declares rules in either tier. A workload with RBAC gets
-// its namespaced Role and its token mounted.
+// cannot start without its lease); any other kind only when it declares
+// rules in either tier, or names objects for a Named ConfigRead to read. A
+// workload with RBAC gets its token mounted. Named-empty still renders an
+// empty Role to revoke previous grants without enabling token automount.
 func hasRBAC(w *workload) bool {
-	return w.kind == v1alpha1.KindOperator || len(w.spec.ClusterRBAC) > 0 || len(w.spec.NamespacedRBAC) > 0
+	return w.kind == v1alpha1.KindOperator || len(w.spec.ClusterRBAC) > 0 || len(w.spec.NamespacedRBAC) > 0 || w.spec.ConfigRead.NamesAny()
 }
 
 // identity ports expand.k:381-394 _workload_rbac with lib/rbac.k: exactly ONE
@@ -1361,19 +1392,28 @@ func identity(w *workload, ctx Context) []runtime.Object {
 	// named by each image, so one SA's secrets can cover several registries.
 	sa.ImagePullSecrets = pullSecrets(ctx.ImagePullSecrets)
 	if !hasRBAC(w) {
-		// lib/rbac.k:69-99: identity without permission, and no token.
+		// Identity without permission has no token, but explicit Named-empty
+		// must still clear any previously applied Role, including on targets.
 		sa.AutomountServiceAccountToken = new(false)
-		return []runtime.Object{sa}
+		if s.ConfigRead == nil || s.ConfigRead.Scope != v1alpha1.ConfigReadNamed {
+			return []runtime.Object{sa}
+		}
 	}
 	subject := []rbacv1.Subject{{Kind: "ServiceAccount", Name: w.name, Namespace: ctx.Namespace}}
-	// lib/rbac.k:149-191.
+	// Keep the Role even when Named ConfigRead removes its last rule: apply
+	// must revoke the previous grant without relying on pruning (which skips
+	// targeted deploys and unstamped objects). Serialize an explicit empty list.
+	rules := namespacedRules(s)
+	if rules == nil {
+		rules = []rbacv1.PolicyRule{}
+	}
 	roleName := w.name + "-role"
 	objs := []runtime.Object{
 		sa,
 		&rbacv1.Role{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role"},
 			ObjectMeta: objectMeta(roleName, ctx.Namespace, labels),
-			Rules:      namespacedRules(s),
+			Rules:      rules,
 		},
 		&rbacv1.RoleBinding{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding"},
@@ -1419,7 +1459,8 @@ var (
 	leaseVerbs        = []string{"get", "list", "watch", "create", "update", "patch", "delete"}
 )
 
-// namespacedRules is the workload's Role: the config-read defaults, then an
+// namespacedRules is the workload's Role: the config read (configReadRules:
+// the namespace-wide defaults unless ConfigRead narrows them), then an
 // operator's coordination.k8s.io leases when it elects a leader, then its
 // declared NamespacedRBAC.
 //
@@ -1431,7 +1472,7 @@ var (
 // to. Granting leases cluster-wide would add nothing but the power to take
 // over every other controller's lease.
 func namespacedRules(s v1alpha1.WorkloadSpec) []rbacv1.PolicyRule {
-	rules := slices.Clone(defaultRBACRules)
+	rules := configReadRules(s.ConfigRead)
 	if s.EffectiveLeaderElection() {
 		rules = append(rules, rbacv1.PolicyRule{APIGroups: []string{"coordination.k8s.io"}, Resources: []string{"leases"}, Verbs: leaseVerbs})
 	}

@@ -2,8 +2,28 @@ package statuspage
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 )
+
+// AgesAfter is how long an open page goes on stating its headline as the
+// present. After it, with no script, the page's own stylesheet turns the
+// banner neutral, says "Last known:" above the headline and shows a link that
+// reloads the page. A publisher may keep an unchanged page up to five
+// minutes, so a page this old may still be current; it no longer claims to be.
+//
+// The clock is the page's CSS animation clock. It starts at the first frame
+// the browser renders, not when the page arrives, so a page that arrives in
+// a tab the browser freezes or never paints (opened in the background on a
+// phone, say) starts counting only when it is first shown: a tab resumed
+// from such a freeze shows the headline as current for up to AgesAfter more,
+// though it is older. Measured in Chrome: once a page has rendered, its
+// clock keeps counting while the tab is frozen, in the background, or held
+// in the back/forward cache, and the headline has aged when it returns. Not
+// measured: other browsers, and a computer's sleep. "As of", under the
+// headline, is always there.
+const AgesAfter = 2 * time.Minute
 
 // palette is one theme's colours. Each theme is designed for its own
 // background rather than inverted from the other: its canvas, panel,
@@ -69,9 +89,15 @@ func (p palette) vars() string {
 // beside it, and a daily bar below 99.9% has a notch cut from its top,
 // deeper below 99% (the legend shows the same).
 //
-// .stale is the one animation: a line revealed after ten minutes, so a tab
-// left open says it may be out of date without a script or a refresh. It
-// moves nothing, so reduced motion keeps it.
+// The headline ages (see [AgesAfter]): with no script and no refresh, a tab
+// left open stops claiming the present. Every animation here waits
+// AGES_AFTER and then flips only visibility or a border colour, so nothing
+// moves and reduced motion keeps it. The banner's border and icon turn
+// neutral, the "Last known:" above the headline shows, and so does the
+// reload line. Both always take their space, hidden until then, so no line
+// the reader is on moves. While hidden (visibility, not opacity) neither is
+// read by a screen reader nor reached by the keyboard. Nothing announces the
+// change.
 const layout = `*{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
 .wrap{max-width:48rem;margin:0 auto;padding:0 1.25rem}
@@ -92,15 +118,26 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 .s-operational{--tone:var(--ok)}.s-degraded{--tone:var(--warn)}.s-outage{--tone:var(--bad)}.s-maintenance{--tone:var(--maint)}.s-no_data{--tone:var(--muted)}
 .icon{flex:none;color:var(--tone)}
 .tone{color:var(--tone)}
-.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:1rem 1.25rem}
+.banner{display:flex;align-items:flex-start;gap:.75rem;background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:.625rem 1.25rem;animation:aged 1ms AGES_AFTER forwards}
 .banner.s-degraded{border-color:var(--line-warn)}.banner.s-outage{border-color:var(--line-bad)}.banner.s-maintenance{border-color:var(--line-maint)}
-.banner .icon{width:1.125rem;height:1.125rem;margin-top:.25rem}
+@keyframes aged{to{border-color:var(--line)}}
+.mark{display:grid;flex:none;margin-top:1.40625rem}
+.mark .icon{grid-area:1/1;width:1.125rem;height:1.125rem;animation:gone 1ms AGES_AFTER forwards}
+.clock{grid-area:1/1;position:relative;width:1.125rem;height:1.125rem;border:2px solid;border-radius:50%;color:var(--muted);visibility:hidden;animation:shown 1ms AGES_AFTER forwards}
+.clock::before{content:"";position:absolute;left:calc(50% - 1px);top:2px;width:2px;height:calc(50% - 2px);background:currentColor}
+.clock::after{content:"";position:absolute;left:calc(50% - 1px);top:calc(50% - 1px);width:calc(50% - 2px);height:2px;background:currentColor}
 .banner h2{font-size:1.125rem;line-height:1.5}
+.known{display:block;font-size:.75rem;font-weight:500;line-height:1.5;color:var(--muted);visibility:hidden;animation:shown 1ms AGES_AFTER forwards}
 .detail{margin:.25rem 0 0;font-size:.875rem;color:var(--body)}
 .detail a{color:var(--body)}
 .asof{margin:.25rem 0 0;font-size:.75rem;color:var(--muted)}
-.stale{margin:0;max-height:0;overflow:hidden;visibility:hidden;font-size:.875rem;color:var(--fg);animation:stale 1ms 600s forwards}
-@keyframes stale{to{margin-top:.5rem;max-height:10rem;visibility:visible}}
+.stale{margin:.25rem 0 0;font-size:.875rem;color:var(--fg);visibility:hidden;animation:shown 1ms AGES_AFTER forwards}
+@keyframes shown{to{visibility:visible}}
+.banner.unavailable{padding:1rem 1.25rem;animation:none}
+.unavailable .mark{margin-top:.28125rem}
+.unavailable .clock{visibility:visible;animation:none}
+.reload{margin:.5rem 0 0;font-size:.875rem;color:var(--fg)}
+@keyframes gone{to{visibility:hidden}}
 .components{list-style:none;margin:0;padding:0;background:var(--panel);border:1px solid var(--line);border-radius:.75rem}
 .component{display:flex;flex-direction:column;gap:.75rem;padding:1rem 1.25rem}
 .component+.component{border-top:1px solid var(--line)}
@@ -141,8 +178,11 @@ h3{margin:0;font-size:1rem;font-weight:600;text-wrap:balance}
 `
 
 // printStyle prints every theme dark on white, and keeps the bars' colours
-// (a browser drops backgrounds when printing unless told not to).
+// (a browser drops backgrounds when printing unless told not to). Paper is
+// read later, so it prints the aged headline ("Last known:", neutral border
+// and icon) and leaves out the reload line, which paper cannot follow.
 var printStyle = "@media print{:root{color-scheme:light;" + light.vars() + ";--canvas:#ffffff}" +
+	".banner{animation:none;border-color:var(--line)}.mark .icon{animation:none;visibility:hidden}.clock,.known{animation:none;visibility:visible}" +
 	".stale{display:none}" +
 	".bar,.swatch{-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
 	".component,.notice{break-inside:avoid}}\n"
@@ -162,7 +202,7 @@ func stylesheet(theme Theme, accent string) string {
 		fmt.Fprintf(&b, ":root{color-scheme:light;%s}\n", light.vars())
 		fmt.Fprintf(&b, "@media (prefers-color-scheme:dark){:root{color-scheme:dark;%s}}\n", dark.vars())
 	}
-	b.WriteString(layout)
+	b.WriteString(strings.ReplaceAll(layout, "AGES_AFTER", strconv.Itoa(int(AgesAfter/time.Second))+"s"))
 	if accent != "" {
 		fmt.Fprintf(&b, ":root{--accent:%s}\nbody{border-top:3px solid var(--accent)}\n", accent)
 	}

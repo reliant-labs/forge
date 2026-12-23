@@ -23,10 +23,14 @@
 // its one stylesheet by hash. It has a designed light and dark palette
 // ([ThemeAuto] follows the visitor's preference), every state as an icon of
 // its own shape and a word, never colour alone, daily bars notched below
-// 99.9%, and a line that appears when the tab has been open ten minutes. The
-// accent colour is decoration only, a stripe at the top, so no accent can
-// break the page's contrast, and nothing of Reliant's appears on another
-// app's page.
+// 99.9%, and a headline that stops claiming the present once the tab has
+// been open [AgesAfter]. [RenderUnavailable] renders the page a server shows
+// instead once the files are too old to describe the present: "Status
+// unavailable", every component "No data", and the posted notices as of
+// the last update. It does not alter status.json or feed.atom, whose
+// consumers judge their age by generated_at. The accent colour is decoration only, a stripe at
+// the top, so no accent can break the page's contrast, and nothing of
+// Reliant's appears on another app's page.
 //
 // # What is public, and what never is
 //

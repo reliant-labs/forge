@@ -7,12 +7,14 @@ package statuspage
 // headline is readable or whether the page fits a phone; these can.
 //
 // The resolver is deliberately small: it understands the CSS this package
-// writes (type, class, :root, :hover and :focus-visible compound selectors
-// joined by descendant, child or next-sibling combinators; width,
-// prefers-color-scheme and print media queries; px, rem and hex colours).
+// writes (type, class, :root, :hover and :focus-visible compound selectors,
+// and ::before and ::after, which match no element, joined by descendant,
+// child or next-sibling combinators; width, prefers-color-scheme and print
+// media queries; px, rem and hex colours; an animation that holds its
+// element's own values until a delay ends, then its "to" keyframe for good).
 // A rule it cannot read fails the test when that rule declares a property
-// being resolved, and so does a @keyframes rule, so a new construct is never
-// silently skipped.
+// being resolved, and so does a running animation, so a new construct is
+// never silently skipped.
 
 import (
 	"bytes"
@@ -114,13 +116,14 @@ func parseCSS(src string) ([]cssRule, error) {
 	return rules, parse(src, "", "")
 }
 
-var compoundRE = regexp.MustCompile(`^(\*|[a-z][a-z0-9]*)?((?:\.[A-Za-z0-9_-]+)*)((?::root|:hover|:focus-visible)*)$`)
+var compoundRE = regexp.MustCompile(`^(\*|[a-z][a-z0-9]*)?((?:\.[A-Za-z0-9_-]+)*)((?::root|:hover|:focus-visible)*)(::before|::after)?$`)
 
 type compound struct {
-	tag     string // "" or "*" for any
-	classes []string
-	root    bool
-	pseudo  []string // hover, focus-visible: matched only when the sheet is in that state
+	tag       string // "" or "*" for any
+	classes   []string
+	root      bool
+	pseudo    []string // hover, focus-visible: matched only when the sheet is in that state
+	generated bool     // ::before or ::after: a box CSS generates, never a DOM element
 }
 
 // selector is compounds right to left, each with the combinator that joins
@@ -145,7 +148,7 @@ func parseSelector(s string) (selector, error) {
 		if m == nil {
 			return selector{}, fmt.Errorf("unsupported selector %q", s)
 		}
-		c := compound{tag: m[1]}
+		c := compound{tag: m[1], generated: m[4] != ""}
 		if m[2] != "" {
 			c.classes = strings.Split(m[2][1:], ".")
 		}
@@ -204,6 +207,9 @@ func previousElement(n *html.Node) *html.Node {
 }
 
 func (c compound) matches(n *html.Node, pseudo map[string]bool) bool {
+	if c.generated {
+		return false
+	}
 	if c.tag != "" && c.tag != "*" && c.tag != n.Data {
 		return false
 	}
@@ -285,6 +291,9 @@ type sheet struct {
 	scheme   string
 	print    bool
 	pseudo   map[string]bool
+	// aged is the page after every delayed animation has run: each holds
+	// its "to" keyframe, which outranks every normal declaration.
+	aged bool
 }
 
 // cascaded is the winning declared value of any of props on n, by media,
@@ -294,6 +303,7 @@ func (s sheet) cascaded(n *html.Node, props ...string) (value string, ok bool) {
 	s.t.Helper()
 	var best [3]int
 	bestOrder := -1
+	animated, isAnimated := "", false
 	for _, r := range s.rules {
 		var hit *cssDecl
 		for i := range r.decls {
@@ -309,6 +319,13 @@ func (s sheet) cascaded(n *html.Node, props ...string) (value string, ok bool) {
 			case animNone:
 				continue
 			case animAfterDelay: // the at-rest value shows until the delay ends
+				if !s.aged {
+					continue
+				}
+				if !slices.Equal(r.selectors, []string{"to"}) && !slices.Equal(r.selectors, []string{"100%"}) {
+					s.t.Fatalf("@keyframes %s has a %v keyframe, which the cascade does not model", r.keyframes, r.selectors)
+				}
+				animated, isAnimated = hit.value, true
 				continue
 			}
 			s.t.Fatalf("@keyframes %s declares %s on <%s class=%q>, which the cascade does not model", r.keyframes, hit.prop, n.Data, classes(n))
@@ -336,6 +353,9 @@ func (s sheet) cascaded(n *html.Node, props ...string) (value string, ok bool) {
 				best, bestOrder, value, ok = sel.specificity, r.order, hit.value, true
 			}
 		}
+	}
+	if isAnimated {
+		return animated, true
 	}
 	return value, ok
 }

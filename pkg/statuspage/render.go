@@ -48,7 +48,7 @@ func Render(d Document) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	html, err := renderHTML(d)
+	html, err := renderHTML(d, false)
 	if err != nil {
 		return Output{}, err
 	}
@@ -57,6 +57,27 @@ func Render(d Document) (Output, error) {
 		return Output{}, err
 	}
 	return Output{Index: html, Feed: feed, JSON: js}, nil
+}
+
+// RenderUnavailable validates d and renders the page a static origin
+// serves in place of index.html once d is too old to describe the present:
+// the publisher has stopped, so the files froze. The page says so instead
+// of repeating d's states as current: the headline is "Status unavailable"
+// and says when d was generated; every component shows "No data", with
+// its daily bars and uptime labelled as history up to then; the posted
+// incidents and maintenance windows stay, labelled as of then; and nothing
+// on it is relative to now (no "about 20 minutes", no "ends in"), since it
+// may be read hours later. It has index.html's design, theme, logo, links,
+// accent and Content-Security-Policy, and a reload link from the start.
+//
+// How old is too old is the serving side's decision, not this package's.
+// status.json and feed.atom are not altered: a consumer judges their age by
+// generated_at. Like [Render], it is pure.
+func RenderUnavailable(d Document) ([]byte, error) {
+	if err := d.Validate(); err != nil {
+		return nil, err
+	}
+	return renderHTML(d.Canonical(), true)
 }
 
 // Canonical is d in the one order a page is rendered and encoded in:
@@ -256,6 +277,8 @@ type view struct {
 	Completed    []maintenanceView
 	Generated    string
 	GeneratedISO string
+	// Unavailable is RenderUnavailable's page: d is history, not the present.
+	Unavailable bool
 }
 
 // detailPart is a piece of the banner's detail line: text, linked to the
@@ -268,7 +291,8 @@ type detailPart struct {
 type componentView struct {
 	Component
 	Bars    []barView
-	Span    string
+	Span    string // under the oldest bar
+	SpanEnd string // under the newest
 	Summary string
 }
 
@@ -327,7 +351,8 @@ const (
 	isoTime = time.RFC3339
 )
 
-func renderHTML(d Document) ([]byte, error) {
+// renderHTML is index.html, or with unavailable RenderUnavailable's page.
+func renderHTML(d Document, unavailable bool) ([]byte, error) {
 	style := stylesheet(d.Page.Theme, d.Page.AccentColor)
 	sum := sha256.Sum256([]byte(style))
 	c := newClock(d.GeneratedAt)
@@ -341,11 +366,20 @@ func renderHTML(d Document) ([]byte, error) {
 		Overall:      OverallOf(d.Components),
 		Generated:    c.at(d.GeneratedAt),
 		GeneratedISO: d.GeneratedAt.Format(isoTime),
+		Unavailable:  unavailable,
+	}
+	if unavailable {
+		v.Overall = Overall{State: StateNoData, Message: "Status unavailable"}
+		v.Description = d.Page.Title + ": status unavailable. Daily availability, incidents and maintenance as of the last update."
 	}
 	v.ColorScheme, v.ThemeColors = colorScheme(d.Page.Theme)
 	maintBars := false
 	for _, comp := range d.Components {
-		cv := componentOf(c, comp)
+		if unavailable {
+			// The states are history: none is shown as current.
+			comp.State, comp.Overridden, comp.Since = StateNoData, false, nil
+		}
+		cv := componentOf(c, comp, unavailable)
 		v.Components = append(v.Components, cv)
 		for _, b := range cv.Bars {
 			maintBars = maintBars || b.Maintenance
@@ -359,7 +393,7 @@ func renderHTML(d Document) ([]byte, error) {
 		v.Legend = append(v.Legend, legendItem{"b-ok b-maint", "Maintenance"})
 	}
 	for _, in := range d.Incidents {
-		iv := incidentOf(c, in)
+		iv := incidentOf(c, in, unavailable)
 		if in.Status == IncidentResolved {
 			v.History = append(v.History, iv)
 		} else {
@@ -367,7 +401,7 @@ func renderHTML(d Document) ([]byte, error) {
 		}
 	}
 	for _, m := range d.Maintenance {
-		mv := maintenanceOf(c, d.GeneratedAt, m)
+		mv := maintenanceOf(c, d.GeneratedAt, m, unavailable)
 		switch m.Status {
 		case MaintenanceCompleted:
 			v.Completed = append([]maintenanceView{mv}, v.Completed...) // newest first
@@ -377,7 +411,9 @@ func renderHTML(d Document) ([]byte, error) {
 			v.Scheduled = append(v.Scheduled, mv)
 		}
 	}
-	v.Detail = detail(d.Components, v.Active, v.InProgress)
+	if !unavailable {
+		v.Detail = detail(d.Components, v.Active, v.InProgress)
+	}
 	var buf bytes.Buffer
 	if err := page.Execute(&buf, v); err != nil {
 		return nil, fmt.Errorf("render index.html: %w", err)
@@ -445,7 +481,9 @@ func percent(a float64) string {
 	return fmt.Sprintf("%.2f%%", math.Floor(a*10000+1e-9)/100)
 }
 
-func componentOf(c clockFormat, comp Component) componentView {
+// componentOf is a component's row. frozen labels the bars' ends by date
+// rather than relative to the newest day, which may no longer be today.
+func componentOf(c clockFormat, comp Component, frozen bool) componentView {
 	cv := componentView{Component: comp}
 	var total float64
 	var measured int
@@ -477,9 +515,12 @@ func componentOf(c clockFormat, comp Component) componentView {
 		cv.Bars = append(cv.Bars, b)
 	}
 	if n := len(comp.Days); n > 0 {
-		cv.Span = fmt.Sprintf("%d days ago", n-1)
+		cv.Span, cv.SpanEnd = fmt.Sprintf("%d days ago", n-1), "Today"
 		if n == 1 {
 			cv.Span = "Today"
+		}
+		if frozen {
+			cv.Span, cv.SpanEnd = dayLabel(c, comp.Days[0].Date), dayLabel(c, comp.Days[n-1].Date)
 		}
 	}
 	switch {
@@ -527,11 +568,25 @@ func capitalized(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func incidentOf(c clockFormat, in Incident) incidentView {
+// dayLabel is a YYYY-MM-DD day as the page writes days.
+func dayLabel(c clockFormat, date string) string {
+	t, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	return c.day(t)
+}
+
+// incidentOf is an incident's notice. frozen says it is open as of the
+// document's time rather than "since", which would claim it still is.
+func incidentOf(c clockFormat, in Incident, frozen bool) incidentView {
 	iv := incidentView{
 		ID: in.ID, Title: in.Title, Impact: in.Impact, ImpactLabel: capitalized(string(in.Impact)) + " impact",
 		Components: strings.Join(in.Components, ", "),
 		When:       "Since " + c.at(in.StartedAt),
+	}
+	if frozen {
+		iv.When = "Started " + c.at(in.StartedAt) + ", open at the last update"
 	}
 	if in.ResolvedAt != nil {
 		iv.When = c.window(in.StartedAt, *in.ResolvedAt) + " (" + windowLength(in.ResolvedAt.Sub(in.StartedAt)) + ")"
@@ -543,7 +598,10 @@ func incidentOf(c clockFormat, in Incident) incidentView {
 	return iv
 }
 
-func maintenanceOf(c clockFormat, generated time.Time, m Maintenance) maintenanceView {
+// maintenanceOf is a window's notice. frozen drops the countdowns, which
+// are measured from the document's time, and says a window in progress was
+// in progress then.
+func maintenanceOf(c clockFormat, generated time.Time, m Maintenance, frozen bool) maintenanceView {
 	mv := maintenanceView{
 		ID: m.ID, Title: m.Title, Status: m.Status, StatusLabel: capitalized(words(string(m.Status))),
 		Components: strings.Join(m.Components, ", "),
@@ -552,6 +610,10 @@ func maintenanceOf(c clockFormat, generated time.Time, m Maintenance) maintenanc
 	// The status is the publisher's, as of generated_at; a countdown that
 	// would be negative there is left out rather than shown wrong.
 	switch {
+	case frozen:
+		if m.Status == MaintenanceInProgress {
+			mv.StatusLabel = "In progress at the last update"
+		}
 	case m.Status == MaintenanceScheduled && m.StartsAt.After(generated):
 		mv.When += " · starts in " + about(m.StartsAt.Sub(generated))
 	case m.Status == MaintenanceInProgress && m.EndsAt.After(generated):

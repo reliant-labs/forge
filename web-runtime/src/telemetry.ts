@@ -996,6 +996,7 @@ async function start(
     // From here web-vitals watches visibility itself.
     hidden.stop();
     dropBackgroundPaintVitals(hidden.at());
+    describeLargestPaint();
     // After init: both hook what the SDK RECORDS, never what the app sees.
     const benign = benignFilter(config, hdx);
     filterSdkErrorSpans(benign);
@@ -1466,6 +1467,27 @@ function dropBackgroundPaintVitals(hiddenAt: number): void {
   if (!Number.isFinite(hiddenAt)) {
     return;
   }
+  interceptWebVitals((span) => {
+    const attributes = span.attributes ?? {};
+    for (const vital of PAINT_VITALS) {
+      const value = attributes[vital];
+      if (typeof value !== "number") {
+        continue;
+      }
+      const paintedAt = paintTime(value, attributes);
+      if (paintedAt !== undefined && paintedAt >= hiddenAt) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * Runs beforeEnd on each web-vitals span as the SDK ends it. Returning false
+ * drops the span: never ended, so never exported.
+ */
+function interceptWebVitals(beforeEnd: (span: RecordingSpan) => boolean): void {
   const proxy = trace.getTracerProvider() as { getDelegate?: () => unknown };
   const provider = (proxy.getDelegate?.() ?? proxy) as {
     getTracer?: (name: string, version?: string) => unknown;
@@ -1488,19 +1510,7 @@ function dropBackgroundPaintVitals(hiddenAt: number): void {
     }
     const end = span.end;
     span.end = function (this: unknown, ...args: unknown[]) {
-      const attributes = span.attributes ?? {};
-      for (const vital of PAINT_VITALS) {
-        const value = attributes[vital];
-        if (typeof value !== "number") {
-          continue;
-        }
-        const paintedAt = paintTime(value, attributes);
-        if (paintedAt !== undefined && paintedAt >= hiddenAt) {
-          // Never ended, so never exported.
-          return undefined;
-        }
-      }
-      return end.apply(this, args);
+      return beforeEnd(span) ? end.apply(this, args) : undefined;
     };
     return span;
   };
@@ -1509,6 +1519,91 @@ function dropBackgroundPaintVitals(hiddenAt: number): void {
     if (tracer.startSpan === startSpan) {
       tracer.startSpan = original;
     }
+  });
+}
+
+/** What the largest paint was, on the LCP span. Never its text, URL or id. */
+const LCP_KIND = "webvitals.lcp.kind";
+const LCP_ELEMENT = "webvitals.lcp.element";
+const LCP_COMPONENT = "webvitals.lcp.component";
+
+/** A data-slot written in source: anything else could carry page content. */
+const COMPONENT_NAME = /^[a-z][a-z-]{0,39}$/;
+
+interface LargestPaintEntry {
+  startTime: number;
+  /** Set for an image (or CSS background image), empty for text. */
+  url?: string;
+  /** Null once the element has left the document. */
+  element?: Element | null;
+}
+
+function largestPaintAttributes(
+  entry: LargestPaintEntry,
+): Record<string, string> {
+  const attributes: Record<string, string> = {
+    [LCP_KIND]: entry.url ? "image" : "text",
+  };
+  const element = entry.element;
+  if (element) {
+    attributes[LCP_ELEMENT] = element.tagName.toLowerCase();
+    const component = element.closest("[data-slot]")?.getAttribute("data-slot");
+    if (component && COMPONENT_NAME.test(component)) {
+      attributes[LCP_COMPONENT] = component;
+    }
+  }
+  return attributes;
+}
+
+/**
+ * Says on the LCP span what the largest paint was: text or an image, its tag
+ * name, and the nearest component's data-slot. The SDK sends only the time.
+ * Each candidate is described as it is seen, because the entry loses its
+ * element when that leaves the page (a loading screen, say).
+ */
+function describeLargestPaint(): void {
+  if (
+    typeof PerformanceObserver === "undefined" ||
+    !PerformanceObserver.supportedEntryTypes?.includes(
+      "largest-contentful-paint",
+    )
+  ) {
+    return;
+  }
+  const seen: Array<{ at: number; attributes: Record<string, string> }> = [];
+  const note = (entries: unknown[]) => {
+    for (const entry of entries as LargestPaintEntry[]) {
+      try {
+        seen.push({
+          at: entry.startTime,
+          attributes: largestPaintAttributes(entry),
+        });
+      } catch {
+        // Telemetry must never break the app.
+      }
+    }
+  };
+  const observer = new PerformanceObserver((list) => note(list.getEntries()));
+  observer.observe({ type: "largest-contentful-paint", buffered: true });
+  benignTeardown.push(() => observer.disconnect());
+  interceptWebVitals((span) => {
+    const attributes = span.attributes ?? {};
+    const value = attributes.lcp;
+    if (typeof value !== "number") {
+      return true;
+    }
+    // web-vitals reports from its own takeRecords() as the page is hidden,
+    // before this observer's callback has run.
+    note(observer.takeRecords());
+    const paintedAt = paintTime(value, attributes);
+    const paint =
+      paintedAt === undefined
+        ? undefined
+        : seen.find((candidate) => Math.abs(candidate.at - paintedAt) < 1);
+    for (const [key, text] of Object.entries(paint?.attributes ?? {})) {
+      span.setAttribute?.(key, text);
+    }
+    return true;
   });
 }
 
@@ -1711,6 +1806,7 @@ let consoleVerdict: string[] | null | undefined;
 interface RecordingSpan {
   end(...args: unknown[]): unknown;
   attributes?: Record<string, unknown>;
+  setAttribute?(key: string, value: string): unknown;
 }
 
 interface StartSpanTracer {

@@ -9287,11 +9287,16 @@ schema StatusPage:
 
       * `logo_url`     — an https image shown beside the title.
       * `accent_color` — a #rrggbb colour for the page's decoration (never
-        a text or state colour).
+        a text or state colour): a thin stripe along the top of the page.
+      * `theme`        — "auto" (the default: the visitor's light or dark
+        preference), "dark" or "light". Both palettes are designed for
+        contrast; a logo must read on the theme's background, so a logo
+        drawn for one background wants that theme fixed.
     """
     title: str
     logo_url?: str
     accent_color?: str
+    theme?: str
     links: [StatusLink] = []
     components: [StatusComponent]
 
@@ -9301,6 +9306,8 @@ schema StatusPage:
             "StatusPage.logo_url '${logo_url}' must be an absolute https address with a host and no credential"
         not accent_color or regex.match(accent_color, r"^#[0-9a-fA-F]{6}$"), \
             "StatusPage.accent_color '${accent_color}' must be a #rrggbb colour"
+        not theme or theme in ["auto", "dark", "light"], \
+            "StatusPage.theme '${theme}' must be auto, dark or light"
         len(links) <= 10, "StatusPage.links has ${len(links)} links, more than 10"
         1 <= len(components) <= 50, "StatusPage.components must name 1 to 50 components"
         len({c.name: 1 for c in components}) == len(components), \

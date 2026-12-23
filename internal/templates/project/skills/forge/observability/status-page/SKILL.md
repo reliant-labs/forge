@@ -1,6 +1,6 @@
 ---
 name: observability/status-page
-description: A status page for an app's own users, built on its uptime checks. `forge.StatusPage` in the env's KCL (title, logo, links, accent colour, and components that each name uptime checks), what render refuses, the `status_page` release-shape field, the forge.status/v1 document and the `forge/pkg/statuspage` renderer (index.html, feed.atom, status.json), and what a public page never shows.
+description: A status page for an app's own users, built on its uptime checks. `forge.StatusPage` in the env's KCL (title, logo, links, accent colour, light/dark/auto theme, and components that each name uptime checks), what render refuses, the `status_page` release-shape field, the forge.status/v1 document and the `forge/pkg/statuspage` renderer (index.html, feed.atom, status.json), and what a public page never shows.
 ---
 
 # Status page
@@ -35,7 +35,8 @@ uptime = forge.Uptime {
 status_page = forge.StatusPage {
     title = "Acme status"
     logo_url = "https://acme.com/logo.svg"         # https only
-    accent_color = "#5b21b6"                       # decoration only, never a text colour
+    accent_color = "#5b21b6"                       # decoration only: a thin stripe at the top
+    theme = "auto"                                 # "auto" (default), "dark" or "light"
     links = [forge.StatusLink {label = "Support", url = "https://acme.com/help"}]
     components = [
         forge.StatusComponent {name = "Website", checks = ["web"]}
@@ -59,6 +60,26 @@ it is probed and shown, and never alerts (`observability/uptime`).
 has. Other rules: 1 to 50 components with unique names (up to 64 characters),
 a description up to 200 characters, a title up to 100, at most 10 links, and
 http(s) link URLs with no credential.
+
+### Theme, logo and accent
+
+The page has a light and a dark palette, each designed for contrast on its own
+background (every text 4.5:1, every state icon, availability bar and focus ring
+3:1, checked from the rendered page). `theme = "auto"`, the default, follows
+each visitor's light or dark preference; `"dark"` or `"light"` fixes it. Print
+is always dark text on white.
+
+The logo sits on the theme's background, and the page cannot recolour it. Use
+one logo that reads on both a near-black and a white background (a mark with
+its own fill, or a colour that holds on both), or fix the theme to the one
+your logo was drawn for. The logo is also the page's favicon.
+
+The accent colour is decoration only: a 3px stripe along the top of the page,
+never text, a state or the focus ring, so no colour can break the page's
+contrast. With no accent and no logo the page still looks finished.
+
+A control plane that predates `theme` is sent the page without it, and its
+page follows the visitor's preference.
 
 The resolved page is recorded in the release shape as `status_page` (checks
 sorted, components in your order). `forge env render <env>` shows it.
@@ -170,8 +191,9 @@ forge obs statuspage maintenance cancel prod sm_123             # only before it
 | no data | the newest probe is older than 15 minutes, or there are none; never shown as operational |
 
 A person may override a component's state (a single-region false positive);
-the page labels it "set manually". The page shows each state as an icon and a
-word, never colour alone.
+the page labels it "Set by our team". The page shows each state as an icon and
+a word, never colour alone, and a day's bar below 99.9% has a notch cut from
+its top (deeper below 99%), which the legend under the components shows too.
 
 ## The document and the renderer
 
@@ -192,6 +214,18 @@ expiry, env, org or project ids, alert names, issue titles, who published an
 update, whether an agent drafted it, or any draft. Update bodies are plain
 text: blank lines make paragraphs, and every character is escaped.
 
+A component's document may also carry `since` (when its current problem
+began; the page says "since" only then, never inventing a time) and
+`availability` (the share of all probes in the shown days that passed; the
+page shows it as "uptime", and without it shows the mean of the daily figures,
+labelled "average daily uptime"). Relative times ("about 25 minutes") are
+measured from the document's `generated_at`, so the same document still gives
+the same bytes; they say "about" and sit beside the absolute UTC time. A tab
+left open for ten minutes says so and asks the reader to reload, with no
+script.
+
 Probes run from one region (the platform's cluster), and the page is served by
-the same platform as a hosted app, so an outage of the platform's static
-hosting takes the page down with the site.
+the same platform as a hosted app. A status page on Reliant static hosting goes
+down when that hosting does: the files are always fresh (`no-cache`), and the
+CDN keeps no stale copy to serve through an outage (Google Cloud CDN ignores
+`stale-if-error`).

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.53.0] - 2026-12-23
+
+### Added
+
+- **mobile:** add a native telemetry runtime for sessions and JavaScript errors ([#3922](https://github.com/reliant-labs/forge/pull/3922))
+
+### Fixed
+
+- **pgtest:** keep TMPDIR-isolated pool tests off the gates FORGE_TEST_POSTGRES_DIR root ([#3926](https://github.com/reliant-labs/forge/pull/3926))
+
 ## [v1.52.0] - 2026-12-23
 
 ### Added
@@ -11049,7 +11059,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.52.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.53.0...HEAD
+[v1.53.0]: https://github.com/reliant-labs/forge/compare/v1.52.0...v1.53.0
 [v1.52.0]: https://github.com/reliant-labs/forge/compare/v1.51.0...v1.52.0
 [v1.51.0]: https://github.com/reliant-labs/forge/compare/v1.50.0...v1.51.0
 [v1.50.0]: https://github.com/reliant-labs/forge/compare/v1.49.0...v1.50.0

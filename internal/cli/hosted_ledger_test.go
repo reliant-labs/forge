@@ -47,6 +47,8 @@ type fakeDeployService struct {
 	envs       map[string]string // name → id
 	releases   map[string]wireRelease
 	promotions map[string][]wirePromotion // env id → oldest first
+	// releaseProjects is release version → the project it was cut under.
+	releaseProjects map[string]string
 	// listReleasesLimits is the page size of every ListReleases call, in
 	// order; legacyListReleases answers it without a cursor.
 	listReleasesLimits []int
@@ -187,7 +189,7 @@ type fakeBody struct {
 // field the server does not send.
 
 func newFakeDeployService(envs map[string]string) *fakeDeployService {
-	return &fakeDeployService{envs: envs, releases: map[string]wireRelease{}, promotions: map[string][]wirePromotion{}}
+	return &fakeDeployService{envs: envs, releases: map[string]wireRelease{}, releaseProjects: map[string]string{}, promotions: map[string][]wirePromotion{}}
 }
 
 func connectErr(w http.ResponseWriter, status int, code, msg string) {
@@ -359,11 +361,14 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.releases[req.Version] = want
+		f.releaseProjects[req.Version] = str("project")
 		_ = json.NewEncoder(w).Encode(map[string]any{"release": want, "created": true})
 
 	case "/controlplane.v1.DeployService/GetRelease":
 		rel, ok := f.releases[str("version")]
-		if !ok {
+		// The server's rule: a version is looked up in the request's project,
+		// then among the releases cut before projects existed.
+		if p := f.releaseProjects[str("version")]; !ok || (p != "" && p != str("project")) {
 			connectErr(w, http.StatusNotFound, "not_found", "release or environment")
 			return
 		}

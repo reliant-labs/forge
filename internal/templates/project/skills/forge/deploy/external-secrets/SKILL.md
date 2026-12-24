@@ -173,6 +173,14 @@ give the Secret an owner). A `value_group` is compared by store name and pinned 
 deploying identity needs `get` and `list` on pods, deployments, statefulsets, daemonsets, cronjobs, jobs,
 externalsecrets, certificates and clusters.postgresql.cnpg.io.
 
+The apply reads none either. It `create`s each Secret it renders; one that exists is replaced whole (`update`; a key or
+annotation another writer added is dropped), and one the manifest declares with no data is left as it is. Grant
+`create` and `update` on secrets, not `get`, `list` or `patch`; forge's kubectl and client-go refuse those itself.
+Refused, naming the fix: a minted `KubeconfigSecret`, a chart secret copy (`flux_delivery.pull_secret_from`), and a
+Secret annotated `forge.dev/field-ownership: shared` that carries values. Kubernetes lets an identity create a Role
+only with permissions it holds (or `escalate`/`bind`), so deploying a chart or component whose Role reads Secrets
+(the External Secrets Operator, OpenBao) needs that, or a separate deploy by an identity that has it.
+
 ## Rotation without a PR: followed names
 
 A pinned store name rotates by a reviewed pin bump, and the deploy that ships it

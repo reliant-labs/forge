@@ -180,6 +180,13 @@ var fluxDeliveryVerifySecretsIO = struct {
 			"immutable":  true,
 			"stringData": map[string]any{fluxdelivery.SelfHostedVerifyKey: publicKey},
 		}
+		if _, fenced := cluster.SecretReadsFenced(ctx); fenced {
+			body, err := json.Marshal(secret)
+			if err != nil {
+				return err
+			}
+			return cluster.ApplySecretWithoutReading(ctx, fd.Cluster, fd.Namespace, string(body))
+		}
 		return kubectlApplyJSON(ctx, fd.Cluster, secret)
 	},
 	list: func(ctx context.Context, fd FluxDeliveryEntity) ([]fluxVerifySecret, error) {
@@ -369,6 +376,10 @@ func settleFluxDeliveryVerify(ctx context.Context, rel *fluxDeliveryRelease, wri
 	}
 	keep := map[string]bool{written.Source.Verify.SecretRef: true}
 	live, err := fluxDeliveryPointerIO.read(ctx, fd)
+	if reason, fenced := cluster.SecretReadsFenced(ctx); fenced {
+		notice("  Note: kept env %s's verify keys: finding the stale ones lists Secrets (%s)\n", fd.Env, reason)
+		return
+	}
 	if err == nil && live != nil {
 		var in fluxdelivery.BindingInput
 		if in, err = fluxdelivery.LiveInput(live); err == nil {

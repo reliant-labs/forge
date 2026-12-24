@@ -89,6 +89,11 @@ type Context struct {
 	// cluster wants.
 	DatabasePlacement *DatabasePlacement
 
+	// DatabaseServer is how a ManagedDatabase's instances run: image,
+	// resources, locale, failover quorum and Postgres settings. Nil leaves
+	// each at CloudNativePG's default.
+	DatabaseServer *DatabaseServer
+
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
 	// the workloads being rendered and the collector that pulls it: each
 	// Workload target that admits its collector (Target.AdmitCollector) adds
@@ -615,6 +620,13 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	}
 	if y := spec.Synchronous; y != nil {
 		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
+	}
+	// Before spec.restore, which replaces the initdb bootstrap the locale
+	// is written into: a restored database keeps its source's locale.
+	if s := ctx.DatabaseServer; s != nil {
+		if err := applyDatabaseServer(clusterSpec, spec, *s); err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
 	}
 
 	objs := []*unstructured.Unstructured{}

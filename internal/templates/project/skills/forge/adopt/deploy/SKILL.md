@@ -1,6 +1,6 @@
 ---
 name: adopt/deploy
-description: Forge deploys an existing app in any language (Express, Django, Rails, Spring, …) from its own Dockerfile, without rewriting it, in tiers you can stop after — 1 ship it (`forge project new --in-place --kind app` writes forge.yaml + deploy/kcl from its Dockerfile and compose file — DockerBuild, managed Postgres, migrations job, secrets — then the dev loop and deploy; the templates it writes are here to review or write by hand), 2 see it (OpenTelemetry → dashboards, alerts, obs check verdicts), 3 harden it (promotion, CI, health endpoints), 4 move in (port to forge's Go stack only when it pays; a Go project beside the app is `adopt/strangler`).
+description: Deploy an existing app in any language without rewriting it, from its own Dockerfile or forge's maintained stack template. Stop after any tier — 1 ship it (`forge project new --in-place --kind app`: DockerBuild, managed Postgres, migrations, secrets, dev and deploy), 2 see it (OpenTelemetry, dashboards, alerts, obs check), 3 harden it (promotion, CI, health checks), 4 move in (port only when it pays; a Go project beside the app is `adopt/strangler`).
 emit: both
 applies: any
 ---
@@ -26,7 +26,14 @@ of them**: each one is complete, and each later one costs more.
 | 3 Harden it | gated promotion, CI deploys, real health checks | a little config per env |
 | 4 Move in | forge's Go stack (generated API, ORM, typed frontend hooks) | a port; only when it pays |
 
-Not this skill: a Vite or Next.js app with no server is a **static site**
+**No Dockerfile?** A Next.js, Remix, SvelteKit, Nuxt, Astro, Node, Django,
+FastAPI, Flask, Python (Procfile), Rails, Rack, Go or Rust app builds from the
+Dockerfile forge maintains for its stack: `--kind app` declares
+`forge.DockerBuild {stack = "django"}`, rendered at every build into
+`.forge/dockerfiles/`. `forge project detect --dockerfile` prints it with its
+guesses; `--write-dockerfile` writes it into the repository to own.
+
+Not this skill: an app with no server (any generator) is a **static site**
 (`forge project new --in-place --kind site --name <name>`, then `deploy/static-site`).
 A Go server with its own protos is Tier 4 from the start (`migration/port-go`).
 Your pipeline keeps deploying? `--kind observe` (monitoring and recorded

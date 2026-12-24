@@ -383,6 +383,9 @@ func planConnectRBAC(ctx context.Context, opts clusterConnectOptions, target con
 		return rbac, fmt.Errorf("env %q on context %q: %w", opts.Env, target.Context, err)
 	}
 	rbac.Scope, rbac.Plan = opts.Scope, plan
+	if rbac.Query, err = queryGrantOf(render.Stream, target.Context); err != nil {
+		return rbac, fmt.Errorf("find env %q's forge query component: %w", opts.Env, err)
+	}
 	if roles, err := declaredRolesOf(render.Stream, target.Context, render.HubUnits); err == nil {
 		rbac.DeclaredRoles = roles
 	}

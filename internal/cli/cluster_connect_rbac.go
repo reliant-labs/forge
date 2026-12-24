@@ -84,6 +84,10 @@ type connectRBAC struct {
 	// re-read the signing keys it registered (a non-resource URL, so it can only
 	// live in a ClusterRole).
 	IssuerJWKS bool
+	// Query is the env's forge query component on this cluster, which the
+	// identity may then query through (cluster_connect_query.go). Nil when
+	// the env runs none here.
+	Query *queryGrant
 	// DeclaredRoles are the Roles and ClusterRoles the render itself declares
 	// on the cluster; --dry-run prints their rules (cluster_connect_declared.go).
 	DeclaredRoles []declaredRole
@@ -198,7 +202,7 @@ func (r connectRBAC) binding(kind, namespace, roleKind string) rbacObject {
 //	                 resourceNames or non-resource URLs.
 func (r connectRBAC) grantObjects() []rbacObject {
 	name := r.bindingName()
-	var out []rbacObject
+	out := r.queryGrantObjects()
 	// clusterRules wraps a ClusterRole's rules, adding the JWKS read when asked.
 	clusterRules := func(rules []ruleSpec) map[string]any {
 		body := rulesBody(rules)

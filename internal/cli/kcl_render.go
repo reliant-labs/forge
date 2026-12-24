@@ -260,6 +260,9 @@ type KCLEntities struct {
 	// differs from db_query. Nil when both are audited, the default: absence
 	// means audited, never open.
 	DataAccess *release.ShapeDataAccess `json:"data_access,omitempty"`
+	// QueryComponent is who the env's forge query component lets query
+	// (output.query_component); where it runs is DataAccess.Component.
+	QueryComponent *QueryComponentEntity `json:"query_component,omitempty"`
 	// AdminActions is Bundle.admin_actions: the env's admin-actions policy
 	// and per-action overrides. Nil unless the env enables admin actions.
 	// See AdminActionsEntity.
@@ -1470,6 +1473,19 @@ type KeyValueStoreEntity struct {
 // Hosted reports whether the control plane runs this store.
 func (s KeyValueStoreEntity) Hosted() bool { return s.Runtime == RuntimeHosted }
 
+// QueryComponentEntity is the render's view of forge.QueryComponent: its
+// members, by name, and the Kubernetes identity each stands for.
+type QueryComponentEntity struct {
+	Members map[string]QuerySubjectEntity `json:"members,omitempty"`
+}
+
+// QuerySubjectEntity is one forge.KubeSubject.
+type QuerySubjectEntity struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+}
+
 // ExternalDatabaseEntity is one forge.ExternalDatabase: a Postgres forge does
 // not run, reached through Service in Namespace on Cluster (a kube context),
 // signed in to as Username with the password at PasswordKey of the
@@ -1494,6 +1510,9 @@ type ExternalDatabaseEntity struct {
 	Reach string `json:"reach,omitempty"`
 	// Port is the Service port, 0 when undeclared.
 	Port int `json:"port,omitempty"`
+	// Host is an address outside the cluster, in place of Service. Only the
+	// forge query component dials it, so it is no route of the recorded shape.
+	Host string `json:"host,omitempty"`
 	// QueryVia is who runs `forge db query`: "control_plane" (the env's
 	// control plane) or "" (forge, over a port-forward). The CLI's alone:
 	// the recorded shape does not carry it, so a control plane's route
@@ -2152,6 +2171,7 @@ type kclRenderRaw struct {
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
 	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
+	QueryComponent           *QueryComponentEntity                     `json:"query_component,omitempty"`
 	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
@@ -2671,6 +2691,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		DeliveryPolicy:           raw.DeliveryPolicy,
 		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,
+		QueryComponent:           raw.QueryComponent,
 		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,

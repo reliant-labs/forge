@@ -322,10 +322,10 @@ _check_source = lambda b: any, pt: any, s: any -> bool {
 # ExternalSecret reads from it yet, so adding the first one needs no policy
 # edit. An OpenBaoStore with no component declared is skipped here; the
 # source check refuses it with the real reason.
-admission_defaults = lambda b: any, pt: any, ctx: str -> any {
+admission_defaults = lambda b: any, pt: any, ctx: str, derived: [any] = [] -> any {
     _recs = [
         _resolve_store(b, pt, s.source, _context(s.source, pt), s.namespace)
-        for s in b.required_secrets if s.source and _context(s.source, pt) == ctx and (s.source.store.type != "openbao" or b.openbao)
+        for s in b.required_secrets + derived if s.source and _context(s.source, pt) == ctx and (s.source.store.type != "openbao" or b.openbao)
     ]
     _vault = [st for st in _recs if st.vault]
     _ob = True if b.openbao and _openbao_context(b, pt) == ctx else False
@@ -494,9 +494,12 @@ _group_objects = lambda b: any, recs: [any] -> [any] {
 # Every ESO object the Bundle's store-backed ExternalSecrets need, ordered by
 # (cluster, namespace). Empty, and so a no-op for every other Bundle, when no
 # ExternalSecret has a `source`.
-manifests = lambda b: any, pt: any -> [any] {
+manifests = lambda b: any, pt: any, derived: [any] = [] -> [any] {
     _cps = cps_secrets(b)
-    _sources = [s for s in b.required_secrets if s.source] + _cps
+    # `derived` are the ExternalSecrets forge derives from another
+    # declaration (an ExternalDatabase's credential), rendered as declared
+    # ones are.
+    _sources = [s for s in b.required_secrets + derived if s.source] + _cps
     _checked = [_check_source(b, pt, s) for s in _sources]
     _recs = [{
         "ctx": _context(s.source, pt)

@@ -1060,6 +1060,11 @@ func shapeExternalDatabasesOf(e *KCLEntities) []release.ShapeExternalDatabase {
 	}
 	out := make([]release.ShapeExternalDatabase, 0, len(e.ExternalDatabases))
 	for _, x := range e.ExternalDatabases {
+		// A database with no Service is not a route a control plane dials:
+		// it is served by the forge query component.
+		if x.Service == "" {
+			continue
+		}
 		out = append(out, release.ShapeExternalDatabase{
 			Name: x.Name, Cluster: x.Cluster, Namespace: x.Namespace,
 			Service: x.Service, Database: x.Database, Username: x.Username,
@@ -1067,6 +1072,9 @@ func shapeExternalDatabasesOf(e *KCLEntities) []release.ShapeExternalDatabase {
 			CASecret: x.CASecret, CAConfigMap: x.CAConfigMap, CAKey: x.CAKey, TLSServerName: x.TLSServerName,
 			Reach: x.Reach, Port: x.Port,
 		})
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

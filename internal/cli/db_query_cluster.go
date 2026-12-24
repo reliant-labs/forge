@@ -202,6 +202,9 @@ func resolveDBQueryExternal(ctx context.Context, o dbQueryOptions, e *KCLEntitie
 	if x.QueryVia == externalDatabaseViaControlPlane {
 		return resolveDBQueryServerRoute(ctx, o, x, workload)
 	}
+	if x.Service == "" {
+		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("external database %q in %s declares host and no Service: only the env's forge query component (data_access.component) dials an address", x.Name, o.env)}
+	}
 	if o.addr != "" {
 		return dbQueryTarget{}, exitCodeError{code: exitWrong, msg: fmt.Sprintf("--addr does not apply to external database %q: forge reaches it through its service %s/%s; drop --addr", x.Name, x.Namespace, x.Service)}
 	}

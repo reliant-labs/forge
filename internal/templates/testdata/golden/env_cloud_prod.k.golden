@@ -178,8 +178,13 @@ _bundle = forge.Bundle {
     # nearly every dependency again; dev, tests and lint never use one.
     pgo = forge.PGO {enabled = True}
     # What counts as a failed change in this env's delivery (DORA) figures:
-    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It
-    # blocks nothing (forge skill load deploy/delivery-policy/dora).
+    # a rollback, or a release `forge obs check` judges FAIL, within 24h
+    # (forge skill load deploy/delivery-policy/dora). `dora` blocks nothing,
+    # but this block also turns on the checks every delivery policy has by
+    # default: a release with a known-exploited or a fixable critical
+    # vulnerability, or with an artifact that has no SBOM, is refused here.
+    # To accept one finding until a date: forge vuln exempt prod <advisory-id>
+    # --reason "<why>" --expires YYYY-MM-DD (forge skill load vuln).
     delivery_policy = forge.DeliveryPolicy {
         dora = forge.DoraPolicy {count_as_failure = ["rollback", "obs_check_regressed"]}
     }

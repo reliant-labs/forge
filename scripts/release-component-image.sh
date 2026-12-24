@@ -4,6 +4,7 @@
 #
 #   forge-ml-remediator   .github/workflows/release-ml-remediator.yml
 #   forge-query           .github/workflows/release-query-image.yml
+#   forge-dbdrill         .github/workflows/release-dbdrill-image.yml
 #
 # A workflow runs one subcommand per step; scripts/test-release-component-image.sh
 # drives every one, for every component, with stub docker, cosign and gh and a
@@ -27,7 +28,7 @@
 #                                   failed verification attaches and pins nothing.
 #
 # Outputs are appended to $GITHUB_OUTPUT (stdout outside Actions). Environment:
-#   COMPONENT             forge-ml-remediator (default) or forge-query
+#   COMPONENT             forge-ml-remediator (default), forge-query or forge-dbdrill
 #   IMAGE                 the repository (default ghcr.io/reliant-labs/$COMPONENT)
 #   SIGNER_IDENTITY       the cosign certificate identity regexp finish requires
 #   GITHUB_REPOSITORY     owner/repo (default reliant-labs/forge)
@@ -53,7 +54,10 @@ forge-ml-remediator)
 forge-query)
   workflow_file=release-query-image.yml build_script=scripts/build-query-image.sh
   pin_var=FORGE_QUERY_IMAGE pin_branch=query pin_scope=deploy doc_section="The forge-query image" ;;
-*) echo "::error::unknown COMPONENT '$COMPONENT': forge-ml-remediator or forge-query" >&2; exit 2 ;;
+forge-dbdrill)
+  workflow_file=release-dbdrill-image.yml build_script=scripts/build-dbdrill-image.sh
+  pin_var=FORGE_DBDRILL_IMAGE pin_branch=dbdrill pin_scope=db doc_section="The forge-dbdrill image" ;;
+*) echo "::error::unknown COMPONENT '$COMPONENT': forge-ml-remediator, forge-query or forge-dbdrill" >&2; exit 2 ;;
 esac
 IMAGE="${IMAGE:-ghcr.io/reliant-labs/$COMPONENT}"
 GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-reliant-labs/forge}"
@@ -62,7 +66,7 @@ out="${GITHUB_OUTPUT:-/dev/stdout}"
 tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 digest_re='^sha256:[0-9a-f]{64}$'
 
-usage() { sed -n '2,42p' "$0" >&2; exit 2; }
+usage() { sed -n '2,43p' "$0" >&2; exit 2; }
 die() { echo "::error::$*" >&2; exit 1; }
 notice() { echo "::notice::$*" >&2; }
 

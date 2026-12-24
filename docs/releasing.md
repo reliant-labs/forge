@@ -504,6 +504,20 @@ verified and pinned exactly as the executor's image above is, by
 `gh workflow run release-query-image.yml -f version=vX.Y.Z`. Local check:
 `task image:query:check`.
 
+### The forge-dbdrill image
+
+`ghcr.io/reliant-labs/forge-dbdrill` (`cmd/forge-dbdrill`) restores a
+CloudNativePG database's newest backup into a throwaway cluster, checks it,
+reports, and deletes it. It is published, verified and pinned as the two images
+above are, by `.github/workflows/release-dbdrill-image.yml` running
+`scripts/release-component-image.sh` with `COMPONENT=forge-dbdrill`: the pin is
+`FORGE_DBDRILL_IMAGE` in `kcl/base.k`, the pin pull request
+`fix(db): pin the forge-dbdrill image of vX.Y.Z`, and the attached file
+`forge-dbdrill.digest`. Backfill or retry:
+`gh workflow run release-dbdrill-image.yml -f version=vX.Y.Z`. Local check:
+`task image:dbdrill:check`. Nothing renders it yet; its configuration file and
+the permissions it needs are documented in `internal/dbdrill`.
+
 ## 2. Bump the consumers
 
 Pre-launch, reliant and control-plane pin forge by **commit**, not by tag

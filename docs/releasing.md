@@ -451,8 +451,8 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   the tag, at the tag's commit, and the run fails otherwise (an image a
   dispatch built, signed `@refs/heads/main`, is not re-published by a later
   run; delete its unattached tag from the registry to rebuild it). Each step is a
-  subcommand of `scripts/release-ml-remediator.sh` (from the workflow's own
-  commit), tested hermetically by `scripts/test-release-ml-remediator.sh`;
+  subcommand of `scripts/release-component-image.sh` (from the workflow's own
+  commit), tested hermetically by `scripts/test-release-component-image.sh`;
   the pin push authenticates through a credential helper reading `GH_TOKEN`
   from the environment, so the token is in no command's arguments.
   Backfill or retry: `gh workflow run release-ml-remediator.yml -f version=vX.Y.Z`.
@@ -490,6 +490,19 @@ of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
   render.
 - **Local check:** `task image:ml-remediator:check` builds the image for this
   machine's architecture and runs it. It pushes nothing.
+
+### The forge-query image
+
+`ghcr.io/reliant-labs/forge-query` (`cmd/forge-query`) is the component that
+holds an env's database credentials and runs `forge db query`. It is published,
+verified and pinned exactly as the executor's image above is, by
+`.github/workflows/release-query-image.yml` running
+`scripts/release-component-image.sh` with `COMPONENT=forge-query`: the pin is
+`FORGE_QUERY_IMAGE` in `kcl/base.k`, the pin pull request
+`fix(deploy): pin the forge-query image of vX.Y.Z`, and the attached file
+`forge-query.digest`. Backfill or retry:
+`gh workflow run release-query-image.yml -f version=vX.Y.Z`. Local check:
+`task image:query:check`.
 
 ## 2. Bump the consumers
 

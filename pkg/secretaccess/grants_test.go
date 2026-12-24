@@ -59,6 +59,7 @@ func TestClusterRequest_Mount(t *testing.T) {
 		"loopback":         {ID: "a", Issuer: "i", OIDCDiscoveryURL: "https://127.0.0.1:8200"},
 		"metadata address": {ID: "a", Issuer: "i", OIDCDiscoveryURL: "https://169.254.169.254"},
 		"metadata name":    {ID: "a", Issuer: "i", OIDCDiscoveryURL: "https://metadata.google.internal."},
+		"cluster name":     {ID: "a", Issuer: "i", OIDCDiscoveryURL: "https://kubernetes.default.svc.cluster.local"},
 	} {
 		if _, err := bad.Mount(); err == nil {
 			t.Errorf("%s: accepted", name)

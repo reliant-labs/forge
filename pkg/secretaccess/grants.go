@@ -111,7 +111,8 @@ func (r ClusterRequest) Mount() (Mount, error) {
 }
 
 // checkDiscoveryURL refuses a URL the store must not dial: the store fetches
-// it, so it may not name the store's own host or a link-local service.
+// it, so it may not name the store's own host, a link-local service or a
+// name only its own network resolves. The check is on the literal host.
 func checkDiscoveryURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
@@ -119,7 +120,7 @@ func checkDiscoveryURL(raw string) error {
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	ip := net.ParseIP(host)
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "metadata.google.internal" ||
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".local") ||
 		(ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast())) {
 		return fmt.Errorf("oidc_discovery_url host %q is not allowed", host)
 	}

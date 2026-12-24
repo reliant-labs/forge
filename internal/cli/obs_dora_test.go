@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/devtelemetry"
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/internal/obsout"
 )
 
 // doraCaller is a control plane that answers GetDoraMetrics the way
@@ -83,6 +85,79 @@ func runDora(t *testing.T, c *doraCaller, args ...string) (string, error) {
 	cmd.SetArgs(append([]string{"obs"}, args...))
 	err := cmd.ExecuteContext(context.Background())
 	return out.String(), err
+}
+
+func TestDeliveryLedgerIndependentOfTelemetry(t *testing.T) {
+	panel := filepath.Join(t.TempDir(), "delivery.json")
+	if err := os.WriteFile(panel, []byte(`{"id":"dora","kind":"delivery"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"dora", "panel"} {
+		for _, telemetry := range []string{"disabled", "external", "prometheus", "undeclared"} {
+			t.Run(mode+"/"+telemetry, func(t *testing.T) {
+				f := obsbackend.Facts{Env: "prod", HasCluster: true, ControlPlane: "https://cp", Declared: true, Enabled: true}
+				switch telemetry {
+				case "disabled":
+					f.Enabled = false
+				case "external":
+					f.Destination = &obsbackend.Destination{Endpoint: "https://external"}
+				case "prometheus":
+					f.Read = &obsbackend.ReadSource{Prometheus: &obsbackend.PrometheusSource{URL: "https://prometheus"}}
+				case "undeclared":
+					f.Declared = false
+				}
+				c := &doraCaller{}
+				var out bytes.Buffer
+				d := obsDeps{
+					Facts: func(context.Context, io.Writer, string) (obsbackend.Facts, error) { return f, nil },
+					Cloud: func(_ context.Context, env string) (obsbackend.Cloud, error) {
+						return obsbackend.Cloud{Env: env, EnvID: "env-prod", OrgID: "org-1", Caller: c}, nil
+					},
+					Now: func() time.Time { return obsNow }, Stdout: &out, Stderr: io.Discard,
+				}
+				common := obsCommon{out: obsout.Flags{JSON: true, Limit: 60}, since: 30 * 24 * time.Hour}
+				var err error
+				if mode == "dora" {
+					err = runObsDora(context.Background(), d, "prod", obsDoraOpts{out: common.out, since: common.since})
+				} else {
+					err = runObsQuery(context.Background(), d, "prod", obsQueryOpts{obsCommon: common, panel: panel})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(c.procs) != 1 || !strings.HasSuffix(c.procs[0], "/GetDoraMetrics") {
+					t.Fatalf("procedures = %v", c.procs)
+				}
+				scope := decode(t, out.String())["scope"].(map[string]any)
+				if scope["backend"] != "cloud" || scope["env"] != "prod" {
+					t.Errorf("scope = %v", scope)
+				}
+			})
+		}
+	}
+}
+
+func TestDeliveryLedgerRefusesLocalAndHostedDev(t *testing.T) {
+	for _, backend := range []string{"", "cloud"} {
+		for _, hosted := range []bool{false, true} {
+			f := devFacts()
+			f.ControlPlane = "https://cp"
+			if hosted {
+				f.DevTelemetry = &devtelemetry.Record{Backend: "cloud", OrgID: "org-1", EnvironmentID: "env-dev", InstanceID: "instance-1"}
+			}
+			d := obsDeps{
+				Facts: func(context.Context, io.Writer, string) (obsbackend.Facts, error) { return f, nil },
+				Cloud: func(context.Context, string) (obsbackend.Cloud, error) {
+					t.Fatal("opened cloud for local releases")
+					return obsbackend.Cloud{}, nil
+				},
+			}
+			_, err := openDeliveryLedger(context.Background(), d, "dev", backend)
+			if exitCodeForError(err) != 2 || !strings.Contains(err.Error(), "recorded on this machine") {
+				t.Errorf("backend=%q hosted=%v: %v", backend, hosted, err)
+			}
+		}
+	}
 }
 
 func TestObsDoraReadsTheDeliveryPanelsRPC(t *testing.T) {

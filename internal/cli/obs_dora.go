@@ -187,16 +187,9 @@ func runObsDora(ctx context.Context, d obsDeps, env string, o obsDoraOpts) error
 	if rng.To.Sub(rng.From) > obsbackend.MaxDoraRange {
 		return fail(obsbackend.Wrong("the range is longer than the 366 days the control plane measures at once"))
 	}
-	b, _, err := (&obsCommon{backend: o.backend}).open(ctx, d, env, "dora")
+	cb, err := openDeliveryLedger(ctx, d, env, o.backend)
 	if err != nil {
 		return fail(err)
-	}
-	// Only the control plane holds an env's promotions: a local env's (and a
-	// hosted-dev env's, whose telemetry alone is hosted) are this machine's.
-	cb, ok := b.(obsbackend.Cloud)
-	if !ok {
-		return fail(obsbackend.Undetermined("env %s has no DORA metrics: its releases are recorded on this machine, and the figures are computed by the control plane from its release ledger", env).
-			With(obsbackend.Cmd("forge", "env", "releases", "list", env), obsbackend.Cmd("forge", "obs", "dora", "prod")))
 	}
 	windows := obsbackend.DoraWindows(rng, by)
 	page := obsout.Page{}
@@ -221,6 +214,30 @@ func runObsDora(ctx context.Context, d obsDeps, env string, o obsDoraOpts) error
 	}
 	renderDora(d.Stdout, doc)
 	return nil
+}
+
+// openDeliveryLedger resolves releases independently of telemetry: disabling
+// observability or exporting to another store does not move the release ledger.
+func openDeliveryLedger(ctx context.Context, d obsDeps, env, backend string) (obsbackend.Cloud, error) {
+	switch backend {
+	case "", obsbackend.BackendCloud, obsbackend.BackendLocal:
+	default:
+		return obsbackend.Cloud{}, obsbackend.Wrong("--backend %q cannot read the release ledger; use cloud", backend)
+	}
+	f, err := d.Facts(ctx, d.Stderr, env)
+	if err != nil {
+		return obsbackend.Cloud{}, err
+	}
+	// Hosted-dev hosts telemetry only; its releases still belong to this
+	// machine, even when --backend cloud is requested.
+	if backend == obsbackend.BackendLocal || f.LocalLifecycle || (f.HasLocal && !f.HasHosted && !f.HasCluster) {
+		return obsbackend.Cloud{}, obsbackend.Undetermined("env %s has no DORA metrics: its releases are recorded on this machine, and the figures are computed by the control plane from its release ledger", env).
+			With(obsbackend.Cmd("forge", "env", "releases", "list", env), obsbackend.Cmd("forge", "obs", "dora", "prod"))
+	}
+	if f.ControlPlane == "" {
+		return obsbackend.Cloud{}, obsbackend.Undetermined("env %s declares no control_plane to read its release ledger", env)
+	}
+	return d.Cloud(ctx, env)
 }
 
 // doraDoc builds the document from res: its first window is the whole range,

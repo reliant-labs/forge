@@ -76,7 +76,7 @@ func kclPluginFailureEvidence(err error) string {
 	return strings.Join([]string{
 		"expected: a one-line KCL program calling kcl_plugin.forge.probe evaluates",
 		"found:    " + strings.TrimSpace(err.Error()),
-		"cause:    usually KCL's native library could not be extracted or loaded from " + kclLibDir(),
+		"cause:    usually KCL's native library could not be extracted or loaded from its libkcl@<version> entry under " + kclLibDir(),
 		"          (antivirus quarantine, a read-only or redirected temp dir, or a bad KCL_LIB_HOME)",
 		"fix:      allow the library through antivirus, or point KCL_LIB_HOME at a writable directory",
 		"          forge may load native code from, then re-run `forge doctor`",
@@ -85,8 +85,9 @@ func kclPluginFailureEvidence(err error) string {
 	}, "\n")
 }
 
-// kclLibDir is where kcl-lang.io/lib extracts its native library:
-// KCL_LIB_HOME when set, else <CacheHome>/kcl (lib/go/native/loader.go).
+// kclLibDir is the directory forge installs each KCL native library's own
+// entry under (internal/libkcl): KCL_LIB_HOME when set, else
+// <CacheHome>/kcl (lib/go/native/loader.go).
 func kclLibDir() string {
 	if v := os.Getenv("KCL_LIB_HOME"); v != "" {
 		return v + " (KCL_LIB_HOME)"

@@ -2,12 +2,11 @@ package codegen
 
 import (
 	"encoding/json"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -318,10 +317,7 @@ func TestRootsKCLFor_ProcessSelector(t *testing.T) {
 // worker — and a workload bound to no root keeps the process selector's.
 func TestRootsKCLFor_ProcessSelectorRendersDisjointEnv(t *testing.T) {
 	if testing.Short() {
-		t.Skip("renders KCL in a kcl subprocess (~3s); runs in task test")
-	}
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping the evaluation half")
+		t.Skip("renders KCL (~3s); runs in task test")
 	}
 	messages := binConfigMessages()
 	perBinary := BinaryConfigFieldsFrom(messages)
@@ -345,7 +341,7 @@ api_env = sorted([_k for _k in config_gen.workloadEnvMap(_p, _api)])
 worker_env = sorted([_k for _k in config_gen.workloadEnvMap(_p, _worker)])
 unbound_env = sorted([_k for _k in config_gen.workloadEnvMap(_p, _unbound)])
 `)
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s", err, out)
 	}

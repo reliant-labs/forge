@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -14,6 +12,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cliutil"
+	pkgskills "github.com/reliant-labs/forge/pkg/skills"
 )
 
 // entryPointSkillPath is the skill that orients a reader before they pick
@@ -257,81 +256,37 @@ func writeSkillSearchText(out io.Writer, query string, results []skillSearchResu
 	return w.Flush()
 }
 
-// searchSkillsIn scores skills against query (searchSkills over a given set).
-//
-// Each query word scores 3 when it appears in the skill's path, name or
-// `keywords:` frontmatter (its identity), 1 more when it appears in the
-// description and 1 more in the body. A query that IS one of the skill's
-// keyword phrases scores 3 more: the author declared that exact question.
-//
-// Stop words ("a", "my", "how", ...) are dropped before scoring: matched as
-// substrings they hit nearly every path ("a" is in most of them) and decided
-// rankings by letters rather than meaning. A query of only stop words keeps
-// them all.
-//
-// One-time migration notes (relevance: migration) rank after every live
-// skill unless the query asks about an upgrade (a version, "upgrade", or a
-// segment of the note's own path such as "tests-capture"): a versioned note
-// that matches "flaky tests" in passing is history, and the live skill is
-// what the reader can use today. Scores are unchanged; only the order is.
+// searchSkillsIn scores skills against query (searchSkills over a given set)
+// with skills.Search, forge's public scorer, so a host that ranks skills with
+// it (reliant's skill tool) ranks them exactly as this command does. Its doc
+// holds the rules: path/name/keywords 3, description 1, body 1, stop words
+// dropped, migration notes ranked last unless the query asks about an upgrade.
 func searchSkillsIn(skills []skillMeta, query string) []skillSearchResult {
-	queryWords := skillQueryWords(query)
-	if len(queryWords) == 0 {
-		return nil
-	}
-	phrase := strings.Join(strings.Fields(strings.ToLower(query)), " ")
-	upgradeIntent := queryAsksAboutUpgrade(queryWords)
-
-	var results []skillSearchResult
+	var live []skillMeta
+	var entries []pkgskills.SearchEntry
 	for _, s := range skills {
 		if s.AliasOf != "" {
 			continue // a former name: the skill it names is scored under its own path
 		}
-		score := 0
-		pathLower := strings.ToLower(s.Path)
-		nameLower := strings.ToLower(s.Name)
-		descLower := strings.ToLower(s.Description)
-		keywordsLower := strings.ToLower(strings.Join(s.Keywords, "\n"))
-
-		for _, word := range queryWords {
-			if strings.Contains(pathLower, word) || strings.Contains(nameLower, word) || strings.Contains(keywordsLower, word) {
-				score += 3
-			}
-			if strings.Contains(descLower, word) {
-				score++
-			}
-		}
-		for _, k := range s.Keywords {
-			if strings.Join(strings.Fields(strings.ToLower(k)), " ") == phrase {
-				score += 3
-				break
-			}
-		}
-
-		// Body match — load lazily; skip on read error.
-		if bodyLower := skillSearchBody(s); bodyLower != "" {
-			for _, word := range queryWords {
-				if strings.Contains(bodyLower, word) {
-					score++
-				}
-			}
-		}
-
-		if score > 0 {
-			demoted := s.Relevance == SkillRelevanceMigration && !upgradeIntent && !queryNamesPathSegment(queryWords, pathLower)
-			results = append(results, skillSearchResult{Skill: s, Score: score, demoted: demoted})
-		}
+		body := skillSearchBody(s) // cached for shipped skills; empty on a read error
+		live = append(live, s)
+		entries = append(entries, pkgskills.SearchEntry{
+			Path:        s.Path,
+			Name:        s.Name,
+			Description: s.Description,
+			Keywords:    s.Keywords,
+			Body:        body,
+			Relevance:   string(s.Relevance),
+		})
 	}
-
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].demoted != results[j].demoted {
-			return !results[i].demoted
-		}
-		if results[i].Score != results[j].Score {
-			return results[i].Score > results[j].Score
-		}
-		return results[i].Skill.Path < results[j].Skill.Path
-	})
+	hits := pkgskills.Search(entries, query)
+	if len(hits) == 0 {
+		return nil
+	}
+	results := make([]skillSearchResult, 0, len(hits))
+	for _, h := range hits {
+		results = append(results, skillSearchResult{Skill: live[h.Index], Score: h.Score, demoted: h.Demoted})
+	}
 	return results
 }
 
@@ -360,33 +315,6 @@ func skillQueryWords(query string) []string {
 		return all
 	}
 	return words
-}
-
-// queryAsksAboutUpgrade reports whether a query is about crossing a forge
-// version: it names a version ("v1.12.0", "1.12") or says upgrade.
-func queryAsksAboutUpgrade(words []string) bool {
-	for _, w := range words {
-		if strings.HasPrefix(w, "upgrad") || strings.HasPrefix(w, "migrations/") || versionWord.MatchString(w) {
-			return true
-		}
-	}
-	return false
-}
-
-var versionWord = regexp.MustCompile(`^v?\d+\.\d+(\.\d+)?$`)
-
-// queryNamesPathSegment reports whether a query word is a whole segment of
-// the skill's path: "tests-capture" asks for migrations/v1.12.0/tests-capture
-// by name.
-func queryNamesPathSegment(words []string, pathLower string) bool {
-	for _, seg := range strings.Split(pathLower, "/") {
-		for _, w := range words {
-			if w == seg {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // skillSearchBody is a skill's body lower-cased for search, "" when it

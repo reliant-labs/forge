@@ -47,9 +47,10 @@ Grade the **p75** per page, as Core Web Vitals does:
 ## From the CLI: `forge obs vitals`
 
 ```bash
-forge obs vitals prod                        # p75 per frontend, then per route, each graded
-forge obs vitals prod --by release --since 30d   # per build, most recently measured first
+forge obs vitals prod --class human          # what visitors get: p75 per frontend, then per route, each graded
+forge obs vitals prod --class human --by release --since 30d   # per build, most recently measured first
 forge obs vitals prod --service shop-web --json  # forge.obs.vitals/v1
+forge obs vitals prod                        # every measurement, bots' included (the default)
 ```
 
 It reads the env's telemetry (the local ClickStack or the control plane;
@@ -65,6 +66,27 @@ this range, not deployment chronology: an old build still open in a browser can
 appear first and `--limit` can omit a newer deployment. Check `forge env releases`
 for deployment chronology when comparing builds.
 
+**Judge visitors with `--class human`.** Without it the command counts every
+measurement, bots' included. A crawler that renders a page runs the browser SDK
+like a visitor, and a slow one can own a frontend's p75: in one week an AI
+search crawler made 162 of a demo site's 211 LCP measurements and nearly
+doubled its p75. The text says how many are bots' (`bots counted in (--class
+human leaves them out): shop-web 162 of 211 LCP measurements`) and adds a
+`MOSTLY BOTS` line when most of a metric's are; then do not report that p75 as
+the visitors' experience. In `--json` every reading carries `bot_samples`
+beside `samples`, and `class` names whose measurements count.
+
+- `--class human` leaves bots out of every sample count and p75. A frontend
+  only bots measured keeps its `totals` row with no p75; a route or release
+  only bots loaded has no row. `--class bot` reads only the bots.
+- A measurement is a bot's when Reliant Cloud's ingest typed its User-Agent a
+  bot (`ResourceAttributes['reliant.device.type'] = 'bot'`) or the User-Agent
+  (`user_agent.name`, `user_agent.original`) names a bot, crawler, spider or
+  headless browser: the second half catches HeadlessChrome, which the ingest
+  types a desktop (the pattern spells out "bot" so a CUBOT phone is not one).
+  Nothing is inferred from the platform, so a plain Linux desktop stays a
+  person, and so does a measurement with neither (the local ClickStack,
+  another backend).
 - A metric with no measurement has no `p75` and no `grade` (`-` in the table):
   INP needs an interaction; LCP and CLS report when the page is hidden. Report
   how many samples each p75 rests on: a handful is not a verdict.
@@ -77,7 +99,8 @@ for deployment chronology when comparing builds.
 
 **Fallback** (a forge older than `obs vitals`, or a question it does not
 answer): the same read as raw SQL. `forge obs vitals <env> --explain` prints
-the exact statements; the by-route one, trimmed:
+the exact statements; the by-route one, trimmed, for visitors as `--class human`
+reads it (drop the `AND NOT (...)` line to count bots too):
 `forge obs query` binds the scope parameters itself:
 
 ```bash
@@ -91,6 +114,7 @@ SELECT path(SpanAttributes['location.href']) AS route,
 FROM otel_traces
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
   AND SpanName = 'webvitals' AND ResourceAttributes['rum.sessionId'] != ''
+  AND NOT (ResourceAttributes['reliant.device.type'] = 'bot' OR match(concat(ResourceAttributes['user_agent.name'], ' ', ResourceAttributes['user_agent.original']), '(?i)(^|[^u])bot|(^|[^c])ubot|crawl|spider|headless'))
   AND (empty({services:Array(String)}) OR has({services:Array(String)}, ServiceName))
   AND (empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, ResourceAttributes['reliant.env.id']))
   AND (ResourceAttributes['reliant.env.id'] != '' OR empty({envs:Array(String)}) OR has({envs:Array(String)}, ResourceAttributes['deployment.environment.name']))
@@ -113,8 +137,12 @@ ORDER BY lcp_samples DESC"
 - The frontend dashboard (`<project>: frontend`, `observability/dashboards`)
   carries LCP, INP, CLS, FCP and TTFB p75 tiles, **Web vitals by route** graded
   green / amber / red against the table above, and page-load p50 / p90 / p99.
+  These panels count bots' measurements, as `forge obs vitals` does without
+  `--class human`.
 - `FrontendLCPPoor` (`frontend-lcp-poor`) fires when a frontend's p75 LCP over
-  30 minutes passes 4000 ms on at least 100 measurements; tune it per env
+  30 minutes passes 4000 ms on at least 100 measurements, bots left out. So it
+  can disagree with the panels and with a plain `forge obs vitals`, which count
+  them: compare it with `--class human`. Tune it per env
   (`observability/alerts`).
 
 ## Other speed questions, and their commands

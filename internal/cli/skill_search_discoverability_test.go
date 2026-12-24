@@ -29,7 +29,7 @@ var skillSearchInventory = []struct {
 	{"Status page", "observability/status-page", []string{"status page", "statuspage"}},
 	{"Cron heartbeats", "observability/heartbeats", []string{"cron monitoring", "heartbeat", "dead man's switch", "missed scheduled job"}},
 	{"Dashboards", "observability/dashboards", []string{"dashboards", "grafana"}},
-	{"DORA metrics", "observability/dora", []string{"dora metrics", "dora", "deployment frequency", "lead time for changes", "change failure rate", "time to restore", "mttr", "obs dora"}},
+	{"DORA metrics", "observability/dora", []string{"dora metrics", "dora", "deployment frequency", "lead time for changes", "lead time", "change failure rate", "time to restore", "mttr", "obs dora"}},
 	{"Deploy verification", "observability/check", []string{"did my deploy work", "verify a deploy", "canary analysis"}},
 	{"Release health", "observability/release-health", []string{"release health"}},
 	{"Audit log", "observability/audit-log", []string{"audit log", "audit trail", "who changed what"}},

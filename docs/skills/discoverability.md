@@ -55,9 +55,7 @@ line-by-line fallback parser.
 
 Before: forge `024eb4ea0` (main when this was measured). After: this change.
 ✅ is the expected skill first; otherwise the skill that came first.
-Before **54/180**, after **180/180**. The DORA rows expect
-`observability/dora`, which `forge obs dora` added after that measurement; at
-`024eb4ea0` they landed on `observability/dashboards` or `observability/metrics`.
+Before **55/180**, after **180/180**.
 
 | Phrase | Expected first | Before | After |
 |---|---|---|---|
@@ -130,7 +128,11 @@ Before **54/180**, after **180/180**. The DORA rows expect
 | dashboards | `observability/dashboards` | `db/dashboards` | ✅ |
 | grafana | `observability/dashboards` | `observability/destination/exports` | ✅ |
 | dora metrics | `observability/dora` | `observability/metrics` | ✅ |
-| deployment frequency | `observability/dora` | `observability/dashboards` | ✅ |
+| deployment frequency | `observability/dora` | ✅ | ✅ |
+| change failure rate | `observability/dora` | | ✅ |
+| lead time | `observability/dora` | | ✅ |
+| time to restore | `observability/dora` | | ✅ |
+| mttr | `observability/dora` | | ✅ |
 | did my deploy work | `observability/check` | `deploy/hosting/workflow-secrets` | ✅ |
 | release health | `observability/release-health` | ✅ | ✅ |
 | verify a deploy | `observability/check` | `deploy/external` | ✅ |

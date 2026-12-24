@@ -227,6 +227,16 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 	if err := listener.Listen(listenCtx); err != nil {
 		return err
 	}
+	// The admin listener binds beside it, before readiness flips: a process
+	// whose admin address cannot be bound fails boot rather than serving
+	// without the admin actions its env enabled.
+	admin := srv.AdminListener
+	if admin != nil {
+		if err := admin.Listen(runCtx); err != nil {
+			_ = listener.Close(runCtx)
+			return fmt.Errorf("serverkit.Run: admin listener: %w", err)
+		}
+	}
 
 	// The listener is bound and accepting connections; flip readiness
 	// so /readyz starts returning 200. Run below hands off to the
@@ -244,6 +254,19 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 			errCh <- serveErr
 		}
 	}()
+	// The admin listener's Run context, like the API listener's, ends only
+	// after its Drain; a serve failure is a component failure.
+	adminDone := make(chan struct{})
+	if admin != nil {
+		go func() {
+			defer close(adminDone)
+			if serveErr := admin.Run(listenerCtx); serveErr != nil {
+				failComponent("admin listener", serveErr)
+			}
+		}()
+	} else {
+		close(adminDone)
+	}
 
 	// The pprof endpoint, on a listener of its own. pprof must never be
 	// mounted on the public handler — it exposes heap/goroutine/profile
@@ -389,7 +412,9 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 	//  1. Drain in-flight HTTP. Those requests are still reading the DB and
 	//     handing work to workers, so nothing they depend on may be torn
 	//     down first. Long-lived streams end inside the same window, by
-	//     DrainReserve before its deadline.
+	//     DrainReserve before its deadline. The admin listener drains
+	//     alongside the API listener, in the same budget: its in-flight
+	//     admin calls use the same dependencies.
 	//  2. Stop workers, then operators.
 	//  3. OnShutdown — the caller's teardown, which is where the serving
 	//     *sql.DB gets closed. Closing it before (1) would fail the very
@@ -399,10 +424,32 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 	//     everything up to that instant and then discarded whatever the
 	//     shutdown itself produced — precisely the window an operator reads
 	//     when a deploy goes wrong.
+	adminDrained := make(chan struct{})
+	go func() {
+		defer close(adminDrained)
+		if admin == nil {
+			return
+		}
+		if shutErr := admin.Drain(shutdownCtx); shutErr != nil {
+			logger.ErrorContext(ctx, "admin listener shutdown error", "error", shutErr)
+		}
+	}()
 	if shutErr := listener.Drain(shutdownCtx); shutErr != nil {
 		logger.ErrorContext(ctx, "server shutdown error", "error", shutErr)
 	}
+	<-adminDrained
 	listenerCancel()
+	if admin != nil {
+		if !waitDone(shutdownCtx, adminDone) {
+			logger.ErrorContext(ctx, "admin listener did not stop within the shutdown budget",
+				"shutdown_timeout", drainer.shutdownTimeout())
+		}
+		// After a completed drain Close returns at once; after a drain the
+		// budget cut short it ends what is left.
+		if shutErr := admin.Close(shutdownCtx); shutErr != nil {
+			logger.ErrorContext(ctx, "admin listener close error", "error", shutErr)
+		}
+	}
 	mark := time.Now()
 
 	workerCancel()

@@ -8,6 +8,8 @@
 // links this package's small closure, not the forge CLI's ~2,000 packages.
 // pkg/skills' TestImportsStayLight holds that line, so a new import here that
 // reaches internal/cli, internal/codegen, pkg/deploy or a cloud SDK fails it.
+//
+//forge:exclude-contract: skill files (embedded, the project's and the user's) read and rendered by free functions; its one exported method is the SkillMeta record's Body accessor, and nothing substitutes it
 package skillcatalog
 
 import (

@@ -288,6 +288,8 @@ func TestExtractService_UnmanagedMarkerInFileHeader(t *testing.T) {
 		{"above package, leading", unmanagedComment{path: []int32{2}, leading: " forge:unmanaged ChatService\n"}},
 		{"above package, detached", unmanagedComment{path: []int32{2}, detached: []string{" forge:unmanaged ChatService — why.\n"}}},
 		{"syntax trailing", unmanagedComment{path: []int32{12}, trailing: " forge:unmanaged ChatService\n"}},
+		// The documented form: no generator renders a trailing comment.
+		{"package trailing", unmanagedComment{path: []int32{2}, trailing: " forge:unmanaged ChatService — served elsewhere.\n"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -351,7 +353,7 @@ func TestCheckUnmanagedMarkers_RefusesBadHeaderMarkers(t *testing.T) {
 		{
 			name:    "bare marker above package",
 			comment: unmanagedComment{path: []int32{2}, leading: " forge:unmanaged\n"},
-			want:    []string{"file header", "names no service", "forge:unmanaged <ServiceName>"},
+			want:    []string{"file header", "names no service", "forge:unmanaged <ServiceName>", "after `package …;`"},
 		},
 		{
 			name:    "near-miss spelling",

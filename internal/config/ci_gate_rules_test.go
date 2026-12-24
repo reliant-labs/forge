@@ -45,6 +45,7 @@ func TestCIGateAffectedRules_NewFieldsLoad(t *testing.T) {
         packages: [./internal/guard]
       - paths: ["proto/**"]
         packages: ["./gen/{dir}"]
+        importers: true
         packages_importing: [./internal/db/testutil]
         full_checks: [test-web]
 `
@@ -53,7 +54,7 @@ func TestCIGateAffectedRules_NewFieldsLoad(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	r := cfg.CI.Gate.AffectedRules
-	if len(r) != 2 || r[0].On != CIGateOnGoSource || r[1].PackagesImporting[0] != "./internal/db/testutil" || r[1].FullChecks[0] != "test-web" || r[1].Packages[0] != "./gen/{dir}" {
+	if len(r) != 2 || r[0].On != CIGateOnGoSource || r[0].Importers || !r[1].Importers || r[1].PackagesImporting[0] != "./internal/db/testutil" || r[1].FullChecks[0] != "test-web" || r[1].Packages[0] != "./gen/{dir}" {
 		t.Fatalf("rules = %+v", r)
 	}
 }
@@ -76,6 +77,7 @@ func TestCIGateAffectedRules_Invalid(t *testing.T) {
 		{"unknown on", "    affected_rules:\n      - on: rust-source\n        packages: [./a]\n", []string{"on \"rust-source\" is not a known match"}},
 		{"importing a subtree", "    affected_rules:\n      - paths: [\"x/**\"]\n        packages_importing: [./a/...]\n", []string{"packages_importing[0] \"./a/...\" is not one package"}},
 		{"unknown placeholder", "    affected_rules:\n      - paths: [\"x/**\"]\n        packages: [\"./gen/{file}\"]\n", []string{"has an unknown placeholder"}},
+		{"importers without packages", "    affected_rules:\n      - paths: [\"x/**\"]\n        importers: true\n        frontends: [web]\n", []string{"sets importers: true without packages"}},
 		{"empty full check", "    affected_rules:\n      - paths: [\"x/**\"]\n        full_checks: [\"\"]\n", []string{"full_checks[0] is empty"}},
 		{"extra check bad paths", "    extra_checks:\n      - name: e\n        command: [x]\n        paths: [\"\"]\n", []string{"ci.gate.extra_checks[0].paths[0] \"\" is empty"}},
 		{"extra check glob closure", "    extra_checks:\n      - name: e\n        command: [x]\n        paths_go_closure: [\"tools/*\"]\n", []string{"ci.gate.extra_checks[0].paths_go_closure[0] \"tools/*\" is not a Go package pattern"}},

@@ -209,6 +209,15 @@ const (
 	// lower or lift the floor on purpose. A forge that predates the reason
 	// maps it to 1 through the default branch, so old and new CLIs agree.
 	reasonBelowRollbackFloor = "below_rollback_floor"
+	// reasonDeployFrozen: the promotion falls inside one of the env's
+	// deploy freezes (a declared window or an ad-hoc freeze) and no
+	// override applies. exitRefused: nothing is wrong with the release;
+	// waiting for the freeze to clear (refusal.eligible_at) fixes it.
+	reasonDeployFrozen = release.RefusalDeployFrozen
+	// reasonPromotionSoakPending: the release runs in an env this one
+	// follows and has not been live there for the health gate's min_soak
+	// yet. exitRefused: waiting until refusal.eligible_at fixes it.
+	reasonPromotionSoakPending = release.RefusalPromotionSoakPending
 
 	// The env's promotion checks (delivery_policy.required_gates and
 	// .approval_hook), refused by the env's ledger: the control plane, or
@@ -254,6 +263,21 @@ const (
 	// one. exitRefused: the one signing refusal waiting (and a retry)
 	// fixes.
 	reasonSignatureUnverified = release.RefusalSignatureUnverified
+	// reasonSloBudgetExhausted / reasonSloBurning: the env's
+	// delivery_policy.error_budget refused, a selected SLO's budget being
+	// spent or burning fast. exitRefused: nothing is wrong with the
+	// release, and the answer is a rollback, a declared fix (--slo-fix),
+	// an override (--override-error-budget) or the budget recovering.
+	reasonSloBudgetExhausted = release.RefusalSloBudgetExhausted
+	reasonSloBurning         = release.RefusalSloBurning
+	// reasonSloThin: a selected SLO is too quiet to judge under on_thin =
+	// "fail". exitRefused: more traffic (or a fix, override or rollback)
+	// admits it.
+	reasonSloThin = release.RefusalSloThin
+	// reasonSloStatusStale: the control plane holds no fresh budget for a
+	// selected SLO, so an enforcing error budget fails closed. exitRefused:
+	// the one error-budget refusal waiting (for its recorder) fixes.
+	reasonSloStatusStale = release.RefusalSloStatusStale
 )
 
 // exitCodeForRefusal maps a refusal REASON to its exit code — the one table
@@ -280,7 +304,9 @@ func exitCodeForRefusal(reason string) int {
 		reasonHealthGateUnproven, reasonHealthGatePending,
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
 		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
-		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing, reasonSignatureUnverified:
+		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing, reasonSignatureUnverified,
+		reasonDeployFrozen, reasonPromotionSoakPending, reasonSloBudgetExhausted, reasonSloBurning,
+		reasonSloThin, reasonSloStatusStale:
 		return exitRefused
 	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid, reasonProvenanceInvalid:
 		return exitWrong

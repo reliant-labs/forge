@@ -1,6 +1,6 @@
 ---
 name: ci/test-report
-description: The Report test results step in the scaffolded ci.yml — uploading each test lane and its coverage to the project's control plane, GitHub OIDC (id-token: write, no secret, the Reliant GitHub App linked to the org), the FORGE_CONTROL_PLANE_TOKEN secret that overrides it, fork pull requests, and why the step never fails the job; uploading from a gate outside Actions (`forge test report --upload --event main|release|pr`), and ranking slow and flaky tests (`forge test report --slow --since 30d`).
+description: The Report test results step in the scaffolded ci.yml — uploading each test lane and its coverage to the project's control plane, GitHub OIDC (id-token: write, no secret, the Reliant GitHub App linked to the org), the FORGE_CONTROL_PLANE_TOKEN secret that overrides it, fork pull requests, and why the step never fails the job; uploading from a gate outside Actions (`forge test report --upload --event main|release|pr`), ranking slow and flaky tests (`forge test report --slow --since 30d`), and where CI time goes, the costly lanes and tests that caught nothing (`forge test report --cost`).
 keywords:
   - test results
   - test analytics
@@ -27,6 +27,11 @@ test:
       if: ${{ !cancelled() }}
       run: task test:report -- --upload || echo "forge test report exited $? (the test step above is the verdict)"
 ```
+
+Tie a lane to the workload whose code it tests with `Workload.test_lanes`
+(`forge.TestLane {name = "unit", required = True}`): recorded in the release
+shape so its runs read against that workload; it refuses no promotion
+(`deploy/delivery-policy/dora`).
 
 ## No secret: GitHub OIDC
 
@@ -113,6 +118,27 @@ document's `source` says which answered. The control plane is read in bounded
 steps (at most 200 lane runs, each run's 20 slowest tests as candidates, the
 50 slowest measured over their newest 50 runs); the document's `bounds` say
 so, and a test measured over fewer runs than it had is `sampled`.
+
+## Where CI time goes: `--cost`
+
+```bash
+forge test report --cost                       # lanes and tests, last 30 days
+forge test report --cost --since 7d --event main --json
+```
+
+ranks the lanes by what they cost a day (CPU time when every lane run in the
+window recorded it, else wall time: the `forge.test.cost/v1` document's
+`cost_basis`, never the two mixed), then the top-level tests by their time a
+day, then the "expensive, never caught anything" candidates: the most costly
+rows that together make 80% of the cost and failed neither outside a pull
+request (a failure only ever classified a flake does not count) nor in a pull
+request check. Each candidate's `hint` says what to do: review a lane or move
+it to a nightly lane; delete a test or quarantine it
+(`forge test quarantine add <id> --reason …`). A control plane that serves the
+cost read answers in one call; one that records test runs without it is read
+in `--slow`'s bounded steps (`composed` and `bounds` in the document), and the
+local record reads every run in the window. The `notes` say what each number
+means where it was read.
 
 ## Turning it off
 

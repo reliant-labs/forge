@@ -74,13 +74,17 @@ func checkRootCommands(roots []graphRoot) error {
 }
 
 // graphComposeInputReads reads which graph inputs (g.Ctx, g.Cfg, g.Log,
-// g.ServerCfg, g.Probes) each node's new<X> method in compose.go reads.
-func graphComposeInputReads(src string, nodes []*graphNode) map[string]map[string]bool {
+// g.ServerCfg, g.Probes) each node's new<X> method in compose.go reads. For
+// g.Probes a read means the node serves them (composition_graph_probes.go):
+// it takes g.Probes.Front(), or hands g.Probes to code that does or that
+// probes cannot follow (every hand-off, when probes is nil: no types).
+func graphComposeInputReads(src string, nodes []*graphNode, probes *probesTracer) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	file, err := parser.ParseFile(token.NewFileSet(), "compose.go", src, parser.SkipObjectResolution)
 	if err != nil {
 		return out
 	}
+	imports := fileImports(file)
 	isNode := map[string]bool{}
 	for _, n := range nodes {
 		isNode[n.Name] = true
@@ -129,18 +133,25 @@ func graphComposeInputReads(src string, nodes []*graphNode) map[string]map[strin
 				}
 				return true
 			})
-			ast.Inspect(b.body, func(n ast.Node) bool {
+			inspectWithParents(b.body, func(n ast.Node, parents []ast.Node) {
 				sel, ok := n.(*ast.SelectorExpr)
 				if !ok || registersOnly[sel] {
-					return true
+					return
 				}
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == recv && reservedGraphNames[sel.Sel.Name] {
-					if out[x] == nil {
-						out[x] = map[string]bool{}
-					}
-					out[x][sel.Sel.Name] = true
+				id, ok := sel.X.(*ast.Ident)
+				if !ok || id.Name != recv || !reservedGraphNames[sel.Sel.Name] {
+					return
 				}
-				return true
+				// g.Probes.Front() serves them; a bare g.Probes is handed
+				// on, and serves them where the code it reaches does.
+				if _, front := parents[len(parents)-1].(*ast.SelectorExpr); sel.Sel.Name == "Probes" && !front &&
+					probes.composeHandoff(x, sel, parents, imports) == probesRead {
+					return
+				}
+				if out[x] == nil {
+					out[x] = map[string]bool{}
+				}
+				out[x][sel.Sel.Name] = true
 			})
 		}
 	}

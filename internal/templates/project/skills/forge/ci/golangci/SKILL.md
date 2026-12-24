@@ -57,7 +57,8 @@ gocritic: a test's length is its table.
 
 ## The rest of the set
 
-`govet` (all analyzers except fieldalignment and shadow), `errcheck`,
+`govet` (all analyzers except fieldalignment, shadow and the never-reporting
+demo findcall), `errcheck`,
 `staticcheck` (all checks minus the style-only ST/QF ones the file lists),
 `unused`, `ineffassign`, `noctx`, `misspell`, and `gocritic` with the
 `diagnostic` and `performance` tags (its `style` tag is off; `hugeParam`,

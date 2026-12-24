@@ -17,6 +17,10 @@ type BootOptions struct {
 	Binary   string
 	StateDir string // default DefaultStateDir(Binary)
 	Logger   *slog.Logger
+	// Exec replaces the exec of the previous binary at a revert, as
+	// [Config.Exec] does at the swap; nil is exec(2). The previous binary
+	// may be older than whatever state the func hands over.
+	Exec ExecFunc
 }
 
 // Pending is what [Boot] found. Its zero value (no swap in flight) is inert:
@@ -63,7 +67,7 @@ type bootEnv struct {
 // without confirming (the boot-loop guard). Errors are logged, never fatal:
 // a broken state directory must not stop the app from starting.
 func Boot(opts BootOptions) *Pending {
-	env := bootEnv{pid: os.Getpid(), exec: execBinary, alive: processAlive}
+	env := bootEnv{pid: os.Getpid(), exec: execWith(opts.Exec), alive: processAlive}
 	if exe, err := os.Executable(); err == nil {
 		env.exe = exe
 	}
@@ -169,7 +173,7 @@ func boot(opts BootOptions, env bootEnv) *Pending {
 	if revertNow != "" {
 		p.log.Error("selfupdate: boot-loop guard: reverting", "to", p.To, "reason", revertNow)
 		p.done = true
-		p.revert(revertNow)
+		_ = p.revert(revertNow) // logged there
 		// revert returns only if it could not exec the previous binary; keep
 		// running the new one rather than not running at all.
 		return p
@@ -178,7 +182,9 @@ func boot(opts BootOptions, env bootEnv) *Pending {
 		p.Swapped = true
 		p.log.Info("selfupdate: running a new binary; waiting for confirmation", "from", p.From, "to", p.To, "within", watch)
 		p.deadline = time.Now().Add(watch)
+		p.mu.Lock() // the watchdog may fire before the assignment
 		p.timer = time.AfterFunc(watch, p.watchdog)
+		p.mu.Unlock()
 	}
 	return p
 }
@@ -253,20 +259,40 @@ func (p *Pending) confirm() error {
 }
 
 func (p *Pending) watchdog() {
+	_ = p.Revert(p.To + " did not confirm within its deadline") // logged by revert
+}
+
+// ErrNotPending is [Pending.Revert]'s refusal when there is no unconfirmed
+// swap to revert: none was made, or it was confirmed or reverted already.
+var ErrNotPending = errors.New("selfupdate: no unconfirmed swap to revert")
+
+// Revert puts the previous binary back now and execs it, without waiting for
+// the watchdog: for a new binary that finds out it cannot run (its startup
+// returned an error) while it can still hand over what it holds
+// ([BootOptions.Exec]). Exiting instead leaves the revert to the boot-loop
+// guard, two starts later, and ends this process's children. It returns only
+// when it could not.
+func (p *Pending) Revert(reason string) error {
+	if p == nil {
+		return ErrNotPending
+	}
 	p.mu.Lock()
-	if p.done {
+	if p.done || !p.Swapped {
 		p.mu.Unlock()
-		return
+		return ErrNotPending
 	}
 	p.done = true
+	if p.timer != nil {
+		p.timer.Stop()
+	}
 	p.mu.Unlock()
-	p.revert(fmt.Sprintf("%s did not confirm within its deadline", p.To))
+	return p.revert(reason)
 }
 
 // revert puts the previous binary back and execs it. It returns only when
 // it could not (the previous binary is gone, or exec failed), or when
 // another instance confirmed the swap meanwhile.
-func (p *Pending) revert(reason string) {
+func (p *Pending) revert(reason string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var path string
@@ -303,10 +329,12 @@ func (p *Pending) revert(reason string) {
 	})
 	if err != nil {
 		p.log.Error("selfupdate: revert", "reason", reason, "err", err)
-		return
+		return err
 	}
 	p.log.Error("selfupdate: reverted; restarting the previous binary", "failed", p.To, "reason", reason)
-	if err := p.env.exec(path, os.Args, processEnv()); err != nil {
+	err = p.env.exec(path, os.Args, processEnv())
+	if err != nil {
 		p.log.Error("selfupdate: exec the previous binary", "err", err)
 	}
+	return err
 }

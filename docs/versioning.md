@@ -131,12 +131,16 @@ environment, stdio and exit status, and prints one line on stderr saying so:
 forge: running forge_version v0.1.46-…, which forge.yaml pins (just built — this forge is v0.1.45-…; --allow-version-skew, or FORGE_ALLOW_VERSION_SKEW=1, runs it instead)
 ```
 
-The line is news once: it prints at most once a day per project, pin and
-forge binary (a stamp under `<user cache dir>/forge/notices/`), and never when
-the command is run with `--quiet`, which promises only what failed.
-`FORGE_PIN_NOTICE=always` prints it on every run; `forge version --pinned`
-answers which forge the project runs at any time. The same rule holds for the
-one-line notice under `--allow-version-skew`. A forge built from a local tree
+The line is news once: it prints on the run that built or downloaded the
+pinned forge, and on the first hand-off from this forge to that pin on this
+machine (a stamp under `<user cache dir>/forge/notices/`). Every later run is
+handed to the same cached forge in silence, in any project or git worktree:
+it runs exactly what forge.yaml pins. It never prints when the command is run
+with `--quiet`, which promises only what failed. `FORGE_PIN_NOTICE=always`
+prints it on every run; `forge version --pinned` answers which forge the
+project runs at any time. The one-line notice under `--allow-version-skew`,
+where a forge other than the pin does run, prints at most once a day per
+project, pin and forge binary. A forge built from a local tree
 is the exception: whoever built it means to run it, so its notice prints on
 every run (still not under `--quiet`), says the build did not run, names the
 forge and executable that did, and says when the build is of a modified
@@ -295,16 +299,25 @@ the release a minor (`v1.Y+1.0`); anything else makes it a patch. `NEXT_VERSION`
 names the next minor, and the lint rollout table, codemods and playbooks are keyed
 to it (`docs/releasing.md`).
 
-A public surface never changes incompatibly within v1. The public surfaces are the
-`pkg/` Go API, CLI commands, flags, exit codes and `--json` document shapes (pin bots
-and consumer scripts branch on them), the `forge.yaml` and KCL schemas, the proto
-options under `proto/forge`, generated-code contracts, and lint rules a consumer's
-gate runs. To retire something:
+A public surface never changes incompatibly within v1. The public surfaces are CLI
+commands, flags, exit codes and `--json` document shapes (pin bots and consumer
+scripts branch on them), the `forge.yaml` and KCL schemas, the proto options under
+`proto/forge`, generated-code contracts, and lint rules a consumer's gate runs. To
+retire something:
 
 - keep the old path working beside the new one;
 - mark it deprecated (`// Deprecated: use X.`, `[deprecated = true]`, a hidden flag
   that warns and names the replacement), for at least 2 minors;
 - leave its removal to a future major.
+
+**The Go API of `pkg/` is not a public surface** (owner, 2026-12-17). Its only
+importers outside forge are reliant and control-plane, so an exported identifier
+under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title)
+or a patch (a `fix`), with no deprecation period, approval label or codemod. Whoever
+bumps the forge pin in reliant or control-plane fixes their importers then. Code that
+generated projects get from forge's templates moves in the same pull request
+(`forge generate` rewrites it), and a library no other module imports belongs in
+`internal/`, not `pkg/`. Everything else above stays backward compatible.
 
 A shipped skill's path is public too: prompts, Reliant workflows and other skills
 load it by name. To rename one, move its directory and list the old path in the
@@ -321,9 +334,9 @@ that `forge project upgrade` applies itself, and the rest written as steps an ag
 can follow. The consumer-facing statement of this policy is the `migration-upgrade`
 skill's "Compatibility policy"; keep the two in step.
 
-The gates hold this line. `internal/apigate` fails an incompatible `pkg/` change
-that the PR does not declare (the `api-break` label or an `API-BREAK:` line) and
-ship a codemod or migration playbook for; the reviewer treats any break as a blocker;
-and `scripts/semver-next.sh` refuses to cut a release over a breaking title. A new
+The gates hold this line. `scripts/check-compat.sh proto` fails an incompatible
+change to `proto/forge` unless the owner accepted it with `breaking:approved`; the
+reviewer treats any break of a public surface as a blocker; and
+`scripts/semver-next.sh` refuses to cut a release over a breaking title. A new
 or stricter lint rule is not a break, because it still warns before it gates
 (`reliant.md`, "New lint rules warn before they gate").

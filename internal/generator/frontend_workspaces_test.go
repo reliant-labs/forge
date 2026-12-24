@@ -151,6 +151,12 @@ func TestWriteFrontendWorkspaceFiles_EmitsWorkspaceLayout(t *testing.T) {
 	if strings.Contains(hooksTsconfig, "\"DOM\"") {
 		t.Errorf("packages/hooks/tsconfig.json must not include DOM lib (hooks are DOM-free), got:\n%s", hooksTsconfig)
 	}
+	// The generated service hooks take an AbortSignal per call, which only
+	// the DOM or WebWorker lib declares: without one, `tsc --noEmit` in the
+	// package fails on the first generated hook file.
+	if !strings.Contains(hooksTsconfig, "\"WebWorker\"") {
+		t.Errorf("packages/hooks/tsconfig.json needs the WebWorker lib for AbortSignal, got:\n%s", hooksTsconfig)
+	}
 }
 
 // TestWriteFrontendWorkspaceFiles_Idempotent asserts re-running the

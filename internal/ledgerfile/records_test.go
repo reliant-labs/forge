@@ -671,3 +671,33 @@ func TestRewriteLinesReportsEncodingErrors(t *testing.T) {
 		t.Error("rewriteLines of an unencodable record must fail")
 	}
 }
+
+// The machine ledger stores the Release JSON, so a release's component
+// versions round-trip; a re-cut that adds them to a release recorded without
+// them fills them, and one naming others never replaces them.
+func TestCutReleaseComponentVersions(t *testing.T) {
+	t.Parallel()
+	s := openTest(t)
+	if created, err := s.CutRelease(ociRelease("v1")); err != nil || !created {
+		t.Fatalf("cut: %v %v", created, err)
+	}
+	with := ociRelease("v1")
+	with.ComponentVersions = map[string]string{"reliant": "v1.60.0"}
+	if created, err := s.CutRelease(with); err != nil || created {
+		t.Fatalf("a re-cut adding component versions must be a retry: created=%v err=%v", created, err)
+	}
+	other := ociRelease("v1")
+	other.ComponentVersions = map[string]string{"reliant": "v1.61.0"}
+	if _, err := s.CutRelease(other); err != nil {
+		t.Fatalf("a re-cut naming other component versions must be a retry: %v", err)
+	}
+	got, err := s.Release("v1")
+	if err != nil || got == nil || got.ComponentVersions["reliant"] != "v1.60.0" {
+		t.Fatalf("Release(v1) = %+v, %v", got, err)
+	}
+	bad := ociRelease("v2")
+	bad.ComponentVersions = map[string]string{"Reliant": "v1"}
+	if _, err := s.CutRelease(bad); !errors.Is(err, release.ErrInvalid) {
+		t.Fatalf("an invalid component name was recorded: %v", err)
+	}
+}

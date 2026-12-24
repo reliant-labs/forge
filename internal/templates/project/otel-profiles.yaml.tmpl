@@ -3,7 +3,7 @@
 # WHY A SECOND COLLECTOR. Profiles are the OpenTelemetry signal that is still
 # `v1development`. The collector inside the `clickstack` container is ClickStack's
 # own build (contrib v0.155): it receives profiles but cannot WRITE them. This
-# one is stock contrib v0.162.0 with the `service.profilesSupport` feature gate
+# one is stock contrib v0.167.0 with the `service.profilesSupport` feature gate
 # on, writing to the same ClickHouse the rest of ClickStack uses. Nothing else
 # changes: traces, metrics and logs keep the one collector they had.
 #

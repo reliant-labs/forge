@@ -103,6 +103,19 @@ type Server struct {
 	Workers   []Worker
 	Operators []Operator
 
+	// AdminListener is the process's internal admin listener
+	// (NewAdminListener), run beside the API listener: bound at boot with
+	// it (a bind failure fails Run), and on shutdown drained together with
+	// it inside the one ShutdownTimeout budget — it stops accepting, its
+	// in-flight admin calls finish, and only then do workers stop and
+	// OnShutdown close what those calls were using. A serve failure is a
+	// component failure (Config.FailurePolicy). nil — what NewAdminListener
+	// returns when the env enables no admin actions, or no mounted rpc
+	// declares one — binds nothing, so a root assigns its result as is.
+	// It is the same component a composition graph's root supervises
+	// (lifecyclekit.Component): one Run/Drain/Close lifecycle for both.
+	AdminListener *AdminListener
+
 	// OnShutdown is the caller's teardown (closing the serving DB pool,
 	// flushing app-owned buffers). Run calls it after in-flight HTTP has
 	// drained and workers and operators have stopped, so nothing it closes

@@ -1,6 +1,7 @@
 package obsdash
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // This file pins the rendered JSON to HyperDX PinnedHyperDX. The rules below
@@ -238,8 +241,12 @@ func TestRenderedDashboardsPassTheRealSchema(t *testing.T) {
 	const script = `const { readDashboardFiles } = require('/app/packages/api/build/tasks/provisionDashboards');
 const ds = readDashboardFiles('/dash');
 console.log('PARSED=' + ds.length + ' TILES=' + ds.reduce((n, d) => n + d.tiles.length, 0));`
+	image := "mirror.gcr.io/clickhouse/clickstack-local:" + PinnedHyperDX
+	if err := testhost.PullDockerImage(context.Background(), image); err != nil {
+		t.Fatalf("pull the ClickStack image: %v", err)
+	}
 	out, err := exec.Command("docker", "run", "--rm", "--entrypoint", "node", "-v", dir+":/dash:ro",
-		"mirror.gcr.io/clickhouse/clickstack-local:"+PinnedHyperDX, "-e", script).CombinedOutput()
+		image, "-e", script).CombinedOutput()
 	if err != nil {
 		t.Fatalf("running the real reader: %v\n%s", err, out)
 	}

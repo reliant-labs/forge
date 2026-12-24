@@ -3,6 +3,7 @@ package release
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,5 +202,53 @@ func TestReleaseValidateRefusesASelfBasedRange(t *testing.T) {
 	other.Commits = nil
 	if !r.SameContent(other) {
 		t.Fatal("SameContent must ignore the commit range")
+	}
+}
+
+// The pull requests a range merged are read from each WHOLE subject, the two
+// ways GitHub writes them, before the subject is bounded: a squash title's
+// trailing "(#N)" and a merge commit's "Merge pull request #N from".
+func TestCommitRangeRecordsPullRequests(t *testing.T) {
+	for subject, want := range map[string]int{
+		"feat(kcl): declare DORA per env (#3713)":                   3713,
+		"feat: x (#12) (#45)":                                       45,
+		"Merge pull request #77 from acme/feature":                  77,
+		`Revert "feat: x (#12)"`:                                    0,
+		"fix: mention #12 in passing":                               0,
+		"feat: (#0)":                                                0,
+		"chore: release v1.36.0 (#3697)  ":                          3697,
+		strings.Repeat("long ", 60) + "subject past the bound (#9)": 9,
+	} {
+		if got := PullRequestOf(subject); got != want {
+			t.Errorf("PullRequestOf(%q) = %d, want %d", subject, got, want)
+		}
+	}
+
+	shas := []string{strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40), strings.Repeat("d", 40)}
+	long := strings.Repeat("x", MaxCommitSubjectBytes) + " (#300)"
+	raw := rec(shas[0], "4", "bob", "Merge pull request #12 from acme/a") + rec(shas[1], "3", "bob", long) +
+		rec(shas[2], "2", "ana", "fix: again (#12)") + rec(shas[3], "1", "ana", "wip")
+	commits, prs, err := parseCommitRecords([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 4 || strings.Contains(commits[1].Subject, "#300") {
+		t.Fatalf("commits = %+v: the long subject should be bounded past its PR number", commits)
+	}
+	if want := []int{12, 300}; !slices.Equal(prs, want) {
+		t.Fatalf("pull requests = %v, want %v (ascending, each once, the bounded subject's included)", prs, want)
+	}
+	r := CommitRange{Commits: commits, Total: len(commits), PullRequests: prs}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a captured range does not validate: %v", err)
+	}
+	for name, bad := range map[string][]int{"descending": {300, 12}, "twice": {12, 12}, "zero": {0}, "more than commits": {1, 2, 3, 4, 5}} {
+		r := CommitRange{Commits: commits, Total: len(commits), PullRequests: bad}
+		if err := r.Validate(); err == nil {
+			t.Errorf("%s pull requests %v validate", name, bad)
+		}
+	}
+	if _, none, _ := parseCommitRecords([]byte(rec(shas[3], "1", "ana", "wip"))); none != nil {
+		t.Errorf("a range that merged no PR records %v, want nil", none)
 	}
 }

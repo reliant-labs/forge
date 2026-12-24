@@ -36,6 +36,10 @@ const WhyColumn = "why"
 // under, so every receiver (in-app, Autopilot webhook, Slack templates) gets it.
 const WhyAnnotation = "why"
 
+// SummaryAnnotation is an alert's one line, by the Prometheus convention: the
+// rule's template, or the payload's own Why.Summary when it carries one.
+const SummaryAnnotation = "summary"
+
 // MaxWhyBytes bounds one payload. An oversized payload is a bad result, not a
 // truncation: cut JSON is not JSON.
 const MaxWhyBytes = 16 << 10
@@ -166,6 +170,12 @@ func buildSeries(rule Rule, rows []Row) ([]series, error) {
 		}
 		seen[fp] = i
 		ann, annErr := annotations.expand(labels, value)
+		if sum := whySummary(why); sum != "" {
+			if ann == nil {
+				ann = map[string]string{}
+			}
+			ann[SummaryAnnotation] = truncate(sum)
+		}
 		out = append(out, series{
 			fp:            fp,
 			labels:        labels,
@@ -214,6 +224,20 @@ func toWhy(v any) (json.RawMessage, error) {
 		return nil, fmt.Errorf("is %d bytes, the limit is %d", buf.Len(), MaxWhyBytes)
 	}
 	return json.RawMessage(buf.Bytes()), nil
+}
+
+// whySummary is the payload's own summary (Why.Summary), "" when it has none.
+// The column may hold any JSON object, so a `summary` that is not a string is
+// none, never an error.
+func whySummary(why json.RawMessage) string {
+	var p struct {
+		Summary any `json:"summary"`
+	}
+	if len(why) == 0 || json.Unmarshal(why, &p) != nil {
+		return ""
+	}
+	s, _ := p.Summary.(string)
+	return strings.TrimSpace(s)
 }
 
 // fingerprint identifies a label set within a rule.

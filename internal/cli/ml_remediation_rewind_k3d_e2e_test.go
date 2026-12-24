@@ -15,7 +15,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
 
-// TestE2EMLRemediationRewind runs the executor's image in mode act on a k3d
+// TestE2ENightlyMLRemediationRewind runs the executor's image in mode act on a k3d
 // cluster with a one-pod busybox JobSet whose template loads the rewind's
 // ConfigMap (envFrom, optional), against the stub control plane and its stub
 // training-run ledger. The test is the stub writer of checkpoints: attempt 1
@@ -36,8 +36,8 @@ import (
 //  3. the old attempt is fenced: its publish of step 400 is refused
 //     attempt_fenced, and the new attempt's is accepted.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2EMLRemediationRewind ./internal/cli/
-func TestE2EMLRemediationRewind(t *testing.T) {
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ENightlyMLRemediationRewind ./internal/cli/
+func TestE2ENightlyMLRemediationRewind(t *testing.T) {
 	c := newMLRCluster(t, "fmlw", 1)
 	cp := startMLRStubCP(t)
 	host := strings.Replace(cp.URL, "host.k3d.internal", "127.0.0.1", 1)

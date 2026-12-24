@@ -11,8 +11,8 @@
 # reads the root config instead.
 #
 # NARROW ON PURPOSE. Two linters are enabled here: forbidigo, and revive with
-# only its `exported` rule (every exported identifier carries a Go-style doc
-# comment; see that entry below). The root config's full linter set reports
+# only its `exported` and `package-comments` rules (every exported identifier
+# and every package carries a Go-style doc comment; see that entry below). The root config's full linter set reports
 # 77 pre-existing findings against this library — real triage that belongs in
 # its own change, not smuggled in behind a security guardrail. Widening this
 # file is welcome; leaving forbidigo out is not.
@@ -64,6 +64,11 @@ linters:
     revive:
       rules:
         - name: exported
+        # Every package has exactly one doc comment, of the form "Package
+        # <name> ...": it is the summary pkg.go.dev and `go doc` show. A
+        # file-level comment glued to the package clause becomes a second
+        # one, so separate it with a blank line.
+        - name: package-comments
     forbidigo:
       forbid:
         - pattern: 'os\.Getenv'
@@ -163,6 +168,26 @@ linters:
         linters:
           - forbidigo
 
+      # serverkit/adminenv.go reads FORGE_ADMIN_* (and FORGE_RELEASE,
+      # HOSTNAME): the contract between the platform and forge's own admin
+      # listener. forge's render sets them on a workload of an env that
+      # enables admin actions and the control plane delivers the values; no
+      # project config declares or sets them, so no typed config object can
+      # carry them — observe/otelenv.go's reasoning. Scoped to that one file:
+      # the rest of serverkit still takes its config from the caller.
+      - path: ^serverkit/adminenv\.go$
+        linters:
+          - forbidigo
+
+      # serverkit/releaseenv.go reads FORGE_RELEASE* — the release a deploy
+      # ships and the workload's declared client floor, which forge's workload
+      # render injects into every process (kcl/render.k _release_env), the
+      # same deploy-time contract as the OTEL_* variables above. Scoped to
+      # that one file: ReleaseInterceptor itself takes a ReleaseConfig.
+      - path: ^serverkit/releaseenv\.go$
+        linters:
+          - forbidigo
+
       # credentials/env.go reads FORGE_HOME and XDG_CONFIG_HOME — where the
       # shared credentials file lives, a contract between every CLI that
       # shares it (forge's own variable and the OS convention), not an app's
@@ -206,6 +231,13 @@ linters:
       # names). A test-harness switch: it never runs in a shipped binary and
       # changes nothing about how the package behaves.
       - path: ^imagesign/live_test\.go$
+        linters:
+          - forbidigo
+
+      # The hypopg test plans with hypopg, which no embedded postgres ships,
+      # only on a server FORGE_TEST_HYPOPG_URL names. The same test-only
+      # switch as the live cosign test's.
+      - path: ^dbanalyze/hypopg_live_test\.go$
         linters:
           - forbidigo
 

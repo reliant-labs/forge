@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/kcl"
 )
 
 // The declared-Secret preflight in a two-cluster env, driven end to end
@@ -152,6 +154,75 @@ func TestPreflightChecksSecretsOnlyWhereConsumed(t *testing.T) {
 	report.setTarget(in.deployContext, in.namespace, declaredClusterContexts(in.entities, in.deployContext, in.groups)...)
 	if all := report.document().Target.AllKubeContexts; len(all) != 2 {
 		t.Errorf("all_kube_contexts = %v, want both clusters", all)
+	}
+}
+
+// TestPreflightIgnoresAdmissionPoliciesOnTheSecondary is control-plane prod's
+// v1.76.0-rc.1, refused four times on 2026-12-23: a ValidatingAdmissionPolicy
+// and its binding on prod-daemon-v2, which the render writes the deploy
+// namespace onto, made the preflight require the hub's 27 Secrets there. Each
+// kind is tried with and without that namespace. The hub must still be asked:
+// a check that asks nobody would pass too.
+func TestPreflightIgnoresAdmissionPoliciesOnTheSecondary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("drives a fake kubectl through many shell subprocesses; runs in task test")
+	}
+	for _, kind := range []string{
+		"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding",
+		"MutatingAdmissionPolicy", "MutatingAdmissionPolicyBinding",
+	} {
+		for name, namespace := range map[string]string{"bare": "", "stamped": `namespace = "` + scopeAppNS + `", `} {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				gets := scopeFakeKubectl(t, scopePrimary) // every Secret exists on the primary only
+				policy := `    {apiVersion = "admissionregistration.k8s.io/v1", kind = "` + kind + `", metadata = {name = "guard", ` + namespace + `labels = _on("` + scopeDaemon + `")}}`
+				in, _ := scopeProdInput(t, policy, scopeProdSecrets...)
+
+				// The fake cluster serves no admission kinds, so the served-kind
+				// gate still refuses: only the Secret findings are this test's.
+				err := runDeployPreflightForEnv(context.Background(), in)
+				if err != nil && strings.Contains(err.Error(), "Secret "+scopeDaemon) {
+					t.Errorf("required a Secret on the daemon cluster, which only holds a %s:\n%v", kind, err)
+				}
+				asked := strings.Join(gets(), " ")
+				if strings.Contains(asked, scopeDaemon) {
+					t.Errorf("asked the daemon cluster for a Secret: %v", gets())
+				}
+				for _, s := range scopeProdSecrets {
+					if want := scopePrimary + " " + s.Namespace + "/" + s.Name; !strings.Contains(asked, want) {
+						t.Errorf("never asked the hub for %q; lookups: %v", want, gets())
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestClusterScopedKindsCoverForgesOtherLists: a kind forge treats as
+// cluster-scoped when it writes namespaces (kcl/render.k) or derives a grant
+// (cluster_connect_scope.go) is cluster-scoped here too. The grant list had the
+// admission policies while this one lacked them.
+func TestClusterScopedKindsCoverForgesOtherLists(t *testing.T) {
+	src, err := kcl.Module.ReadFile("render.k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)\n_CLUSTER_SCOPED: \[str\] = \[(.*?)\n\]`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("kcl/render.k has no _CLUSTER_SCOPED: [str] = [ ... ] list")
+	}
+	rendered := regexp.MustCompile(`"([A-Za-z]+)"`).FindAllSubmatch(m[1], -1)
+	if len(rendered) == 0 {
+		t.Fatal("kcl/render.k's _CLUSTER_SCOPED names no kind")
+	}
+	for _, k := range rendered {
+		if !clusterScopedKinds[string(k[1])] {
+			t.Errorf("clusterScopedKinds lacks %s, which kcl/render.k's _CLUSTER_SCOPED holds", k[1])
+		}
+	}
+	for k := range builtinClusterScopedKinds {
+		if !clusterScopedKinds[k] {
+			t.Errorf("clusterScopedKinds lacks %s, which builtinClusterScopedKinds holds", k)
+		}
 	}
 }
 

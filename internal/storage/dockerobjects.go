@@ -75,7 +75,8 @@ func isNoSuchObject(err error) bool {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "no such object") || strings.Contains(msg, "no such container")
+	return strings.Contains(msg, "no such object") || strings.Contains(msg, "no such container") ||
+		strings.Contains(msg, "no such image")
 }
 
 // inspectContainers runs `docker inspect <flags...> <ids...>` and returns its
@@ -89,7 +90,20 @@ func isNoSuchObject(err error) bool {
 // no-such-object failure each id is inspected alone and the ones that
 // disappeared are skipped. Any other failure still fails the call.
 func (r Runner) inspectContainers(ctx context.Context, ids []string, flags ...string) ([][]byte, error) {
-	b, err := r.docker(ctx, append(append([]string{"inspect"}, flags...), ids...)...)
+	return r.inspectPresent(ctx, append([]string{"inspect"}, flags...), ids)
+}
+
+// inspectPresentImages is inspectContainers for `docker image inspect`: an image
+// listed from a container that was removed (and its image with it) between
+// the two reads is skipped, not a failed pass.
+func (r Runner) inspectPresentImages(ctx context.Context, ids []string) ([][]byte, error) {
+	return r.inspectPresent(ctx, []string{"image", "inspect"}, ids)
+}
+
+// inspectPresent runs `docker <cmd...> <ids...>`, retrying each id alone on a
+// no-such-object failure and skipping the ones that no longer exist.
+func (r Runner) inspectPresent(ctx context.Context, cmd []string, ids []string) ([][]byte, error) {
+	b, err := r.docker(ctx, append(append([]string{}, cmd...), ids...)...)
 	if err == nil {
 		return [][]byte{b}, nil
 	}
@@ -101,7 +115,7 @@ func (r Runner) inspectContainers(ctx context.Context, ids []string, flags ...st
 	}
 	var chunks [][]byte
 	for _, id := range ids {
-		b, err := r.docker(ctx, append(append([]string{"inspect"}, flags...), id)...)
+		b, err := r.docker(ctx, append(append([]string{}, cmd...), id)...)
 		switch {
 		case err == nil:
 			chunks = append(chunks, b)

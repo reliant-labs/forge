@@ -154,8 +154,9 @@ const containerPassword = "s3cret"
 func startPostgresContainer(t *testing.T) *postgresContainer {
 	t.Helper()
 	name := fmt.Sprintf("forge-squash-dsn-test-%d", time.Now().UnixNano())
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name,
-		"-e", "POSTGRES_PASSWORD="+containerPassword, "-p", "127.0.0.1::5432", "postgres:16-alpine").CombinedOutput(); err != nil {
+	args := append([]string{"run", "-d", "--rm", "--name", name}, testdocker.Labels("cli-squash-dsn")...)
+	if out, err := exec.Command("docker", append(args,
+		"-e", "POSTGRES_PASSWORD="+containerPassword, "-p", "127.0.0.1::5432", "postgres:16-alpine")...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })

@@ -6,7 +6,7 @@
 #   scripts/gate.sh [test]   the test stage (`task gate`): every lane below,
 #                            concurrently, one table
 #   scripts/gate.sh lint     the lint stage (`task gate:lint`): main's Lint job
-#                            (ci.yml `lint`), exactly
+#                            (ci.yml `lint`), exactly, plus `forge lint`
 #
 # THE TOOLS. Before any lane, scripts/gate-tools.sh provisions what the lanes
 # need at forge's own pins into GATE_TOOLS_BIN (default .forge/tools/bin,
@@ -42,6 +42,16 @@
 #              (scripts/ci-test-integration.sh)
 #   coverage   after all lanes finish, enforce .github/coverage-floor with
 #              complete profiles from this invocation only
+#
+# THE QUARANTINE. No lane runs a test ci/quarantine/ names: a quarantined test
+# cannot turn main red. The stage asks scripts/ci-quarantine-skip.sh once
+# (this checkout's forge, `forge test quarantine skip-regex go`; overdue
+# entries included) and exports the answer as CI_QUARANTINE_SKIP, which every
+# lane passes to go test as -skip: the shards and integration lanes through
+# their scripts, guards and e2e here (e2e merges it with its own nightly
+# -skip). The stage prints it, at the start and above the verdict, as
+# `quarantined (go test -skip): ^(TestA|TestB)$`; nothing when the list is
+# empty. CI_QUARANTINE_SKIP set by the caller (empty included) is used as is.
 #
 # The integration lanes start only once e2e has finished (owner, cp#4736):
 # they bring up OpenBao, MinIO, ClickStack and PgBouncer containers, and e2e's
@@ -98,8 +108,10 @@
 #                         THREAD BUDGET cannot hold them)
 #   GATE_LOG_DIR=dir      the lanes' logs (default: a fresh temp dir, printed)
 #   GATE_TOOLS_BIN=dir    where the tools are provisioned (THE TOOLS)
-#   GATE_FORGE_LINT=1     the lint stage also runs `forge lint` (forge's own
-#                         lint, which main's Lint job does not run)
+#   GATE_FORGE_LINT=0     the lint stage skips its `forge lint` lane (forge's
+#                         own lint over itself, which it asks every project to
+#                         gate on; on by default). That lane alone is
+#                         scripts/forge-lint.sh (`task lint:forge`)
 #
 # THE RECORD. Every lane is recorded as a lane of a `forge test` run, which
 # control-plane's main gate uploads (`forge test report <run>... --upload`).
@@ -110,18 +122,24 @@
 #               integration lanes record themselves into it with their test
 #               results and coverage, as lane unit-race, cli-race or
 #               integration* (scripts/ci-test-full-shard.sh,
-#               ci-test-integration.sh); e2e, guards and coverage
-#               are recorded into it as lane <lane>.
+#               ci-test-integration.sh), and each shard's work before its
+#               tests' clock as lane compile; e2e and guards are recorded
+#               into it as lane <lane> with their test results (go_lane), and
+#               coverage as lane coverage.
 #   lint stage  runs/lint, one run, with one lane per gate lane (golangci,
 #               vet, vet_e2e, gofmt_clean, forge_lint).
 #
 # The test stage cannot be one run: its four cli shards are four lanes of one
-# name, cli-race, which the coverage lane counts by name. A lane recorded here,
-# not by its own script, is `forge test capture --format none`: its duration,
-# CPU and exit status, no test results. The recorder is this checkout's forge
-# (scripts/ci-forge.sh); one whose capture has no --format none records those
-# lanes nowhere, and they run exactly as unrecorded. A record never changes a
-# lane's exit status or the table.
+# name, cli-race, which the coverage lane counts by name. e2e and guards run
+# `go test -json` through `forge test capture`, as the shards do: each test's
+# result and time (results.json), the log the text `go test` prints, and the
+# quarantined tests skipped, as the shards skip them. The other lanes recorded
+# here, not by their own script, are `forge test capture --format none`: the
+# duration, CPU and exit status, no test results. The recorder is this
+# checkout's forge (scripts/ci-forge.sh); one whose capture has no --format
+# none records those lanes nowhere, and they run exactly as unrecorded. A
+# record never changes a lane's exit status or the table, but for a
+# quarantined test's (ci/quarantine/), as in the shards.
 #
 # Run it as one heavy command (`reliant forge slot run -- task gate`, or your
 # harness's heavy flag); it takes 25-60 minutes. Never detach it.
@@ -191,13 +209,40 @@ ci_goflags=-trimpath
 shard_timeout=60m
 # shard LANE I N: shard I (0-based) of N of LANE, as ci.yml's matrix runs it.
 shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
-guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m "${p[@]}"; }
+guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go_lane guards '' -p 1 -count=1 -timeout 30m "${p[@]}"; }
 # The e2e lane's hang detector. The whole corpus runs in one process here
 # (Actions splits it across e2e-suite.yml's shards) beside every other lane,
 # and at 41bb6b313ce1 it crossed 60m still making progress (its last
-# subtests 1-43s old, none hung), so it gets the shards' headroom.
-e2e_timeout=90m
-e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' -skip '^TestE2ENightly' ./internal/cli/; }
+# subtests 1-43s old, none hung), so it gets the shards' headroom. The
+# serial k3d ML corpus grew since (the Ray tests, 086c7a0fd and 8f25915f0):
+# the lane took ~3700s at the last green, and at a4a87761d5a5 and
+# caddad801a1f, with the cli shards near twice their usual time, it crossed
+# 90m still making progress (its running subtests 4s-4m old, none hung).
+e2e_timeout=120m
+e2e() { go_lane e2e '^TestE2ENightly' -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' ./internal/cli/; }
+
+# go_lane NAME SKIP ARGS...: `go test -skip SKIP ARGS` (no -skip when SKIP is
+# empty) as lane NAME. With a recorder (THE RECORD) the run is a lane of test
+# results, as the shards' are: the -json stream through `forge test capture`
+# into NAME's run (results.json: each test's result and elapsed time), printed
+# back as the text `go test` prints, so the log, its --- FAIL lines and the
+# exit status read as unrecorded. go test keeps only its last -skip, so the
+# quarantined tests join SKIP. The gate's e2e lane is its pole (25-93 minutes),
+# and before this it recorded only its wall time.
+go_lane() {
+  local name=$1 skip=$2
+  shift 2
+  if [[ -n ${CI_QUARANTINE_SKIP:-} ]]; then
+    skip=${skip:+$skip|}$CI_QUARANTINE_SKIP
+  fi
+  if [[ -z $recorder ]]; then
+    go test ${skip:+-skip "$skip"} "$@"
+    return
+  fi
+  "$recorder" test capture --run "$(run_dir "$name")" --lane "$name" -- \
+    "$PWD/scripts/ci-go-test.sh" -json ${skip:+-skip "$skip"} "$@"
+}
+
 
 # cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one
 # per line, its own first; nothing without cgroup v2. GATE_CGROUP_ROOT and
@@ -367,14 +412,14 @@ find_recorder() {
 }
 
 # recorded NAME: run_lane NAME, recorded by `forge test capture --format none`
-# when its script does not record it. capture runs a command, not a function,
+# when neither its script nor go_lane records it. capture runs a command, not a function,
 # so the command is a bash handed this one's functions, and the variables they
 # read, as script text in GATE_LANE_SCRIPT (not on its command line, which the
 # record keeps; nor left in the lane's environment); in run_lane's
 # environment, so it records what run_lane's scripts would.
 recorded() {
   case $1 in
-    unit-[1-9]* | cli-[1-9]* | integration*) run_lane "$1"; return ;;
+    unit-[1-9]* | cli-[1-9]* | integration* | e2e | guards) run_lane "$1"; return ;;
   esac
   [[ -n $recorder ]] || { run_lane "$1"; return; }
   # shellcheck disable=SC2016 # expanded by the lane's bash
@@ -430,6 +475,7 @@ report() {
     tail -n 60 "$logs/$s.log"
   done
   echo
+  [[ $mode != test || -z ${CI_QUARANTINE_SKIP:-} ]] || echo "quarantined (go test -skip): $CI_QUARANTINE_SKIP"
   if ((failed)); then
     echo "forge gate ($mode): FAILED"
     return 1
@@ -479,6 +525,10 @@ case $mode in
       exit 2
     fi
     size_lanes
+    # THE QUARANTINE: asked once, after provision built this checkout's forge.
+    CI_QUARANTINE_SKIP=$(scripts/ci-quarantine-skip.sh)
+    export CI_QUARANTINE_SKIP
+    [[ -z $CI_QUARANTINE_SKIP ]] || echo "quarantined (go test -skip): $CI_QUARANTINE_SKIP"
     echo "forge gate (test): $(git rev-parse --short HEAD), ${#selected[@]} lane(s), ${at_once} at once, logs in $logs"
     e2e_pid=""
     for s in "${selected[@]}"; do
@@ -505,8 +555,10 @@ case $mode in
     # golangci-lint of another release finds other things, so it cannot
     # judge: that is UNPROVEN (2). gofmt_clean is scripts/ci-gofmt.sh: every
     # tracked .go file outside testdata is gofmt-clean (it was fmtguard's
-    # unit test, ~160s of a -race shard). `forge lint` is not main's Lint job (forge
-    # main does not pass it today): GATE_FORGE_LINT=1 adds it as a lane.
+    # unit test, ~160s of a -race shard). forge_lint is `forge lint` over forge
+    # itself, built from this checkout: every lane forge asks a project to
+    # gate (contract, test-waits, golangci per build tag, ...), which main's
+    # Lint job does not run. GATE_FORGE_LINT=0 leaves it out.
     echo "forge gate (lint): $(git rev-parse --short HEAD), logs in $logs"
     provision
     pin=$(sed -n 's|^ *golangci-lint) set -- golangci/golangci-lint v\([^ ]*\) .*|\1|p' .github/actions/install-release-tool/action.yml)
@@ -526,14 +578,14 @@ case $mode in
       ((${#p[@]})) || { echo "no file carries the e2e build tag: this check would inspect nothing"; return 1; }
       go vet -tags e2e,ml_serving_e2e "${p[@]}"
     }
-    # Built as `task build` builds it (DevForgeRoot names this checkout).
-    forge_lint() {
-      go build -trimpath -buildvcs=true -ldflags "-X github.com/reliant-labs/forge/internal/buildinfo.DevForgeRoot=$PWD" -o "$logs/forge" ./cmd/forge &&
-        "$logs/forge" lint --quiet --no-fix
-    }
+    # scripts/forge-lint.sh (`task lint:forge`, what a contributor runs
+    # before a PR): forge built as `task build` builds it (DevForgeRoot names
+    # this checkout), then `forge lint --quiet --no-fix`. provision put the
+    # pinned golangci-lint first on PATH already.
+    forge_lint() { FORGE_LINT_PROVISION=0 FORGE_LINT_OUT="$logs/forge" scripts/forge-lint.sh; }
     gofmt_clean() { scripts/ci-gofmt.sh; }
     lanes=(golangci vet vet_e2e gofmt_clean)
-    [[ ${GATE_FORGE_LINT:-} != 1 ]] || lanes+=(forge_lint)
+    [[ ${GATE_FORGE_LINT:-1} == 0 ]] || lanes+=(forge_lint)
     at_once=${#lanes[@]}
     size_lanes
     for s in "${lanes[@]}"; do

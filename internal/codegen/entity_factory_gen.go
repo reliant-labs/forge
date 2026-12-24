@@ -713,8 +713,50 @@ func requestFactoryNames(s createRequestSpec) []string {
 	return []string{s.funcName, stem + "ParentSQL", stem + "ParentOwners"}
 }
 
-// dropCollidingFactories removes from g every factory that would declare a
-// name taken already holds, and describes each one it removed.
+// RequestFactoryName resolves a lifecycle caller against the same handwritten
+// declarations as the factory generator. Upgrade codemods use it before generation.
+func RequestFactoryName(dir, pkg, base string) string {
+	return resolveRequestFactoryName(base, handWrittenDecls(dir, pkg))
+}
+
+// resolveRequestFactoryName is the Go name of a create-request factory whose
+// default name is base ("NewCreateTicketRequest"): base while the package
+// declares none of the names that factory would declare, else a
+// deterministic ForgeNew-prefixed name (ForgeNewCreateTicketRequest, then
+// Forge2_New…, Forge3_New…). Each attempt has a distinct prefix before
+// the base's initial New, so fallbacks for different bases cannot coincide.
+//
+// It reads only what the package declares by hand, never forge's own
+// previous output or the order factories are emitted in, so the emitter and
+// the scaffolded lifecycle test that calls the factory (GenerateCRUDTests)
+// always choose the same name.
+func resolveRequestFactoryName(base string, taken map[string]bool) string {
+	free := func(name string) bool {
+		for _, n := range requestFactoryNames(createRequestSpec{funcName: name}) {
+			if taken[n] {
+				return false
+			}
+		}
+		return true
+	}
+	if free(base) {
+		return base
+	}
+	candidate := "Forge" + base
+	for n := 2; !free(candidate); n++ {
+		candidate = fmt.Sprintf("Forge%d_%s", n, base)
+	}
+	return candidate
+}
+
+// dropCollidingFactories settles every factory against the names the package
+// declares by hand, and describes each one it changed.
+//
+// A row factory whose name is taken is left out: nothing scaffolded calls it.
+// A create-request factory is NOT left out: the scaffolded lifecycle test
+// (handlers_crud_test.go) calls it, so dropping it would leave that call
+// bound to the package's own declaration of the name. It moves to a free name
+// (resolveRequestFactoryName) instead, which GenerateCRUDTests uses too.
 func dropCollidingFactories(g factoryGroup, taken map[string]bool) (factoryGroup, []string) {
 	clash := func(names []string) string {
 		for _, n := range names {
@@ -735,9 +777,9 @@ func dropCollidingFactories(g factoryGroup, taken map[string]bool) (factoryGroup
 	}
 	creates := g.creates[:0:0]
 	for _, s := range g.creates {
-		if n := clash(requestFactoryNames(s)); n != "" {
-			notes = append(notes, fmt.Sprintf("%s is not generated: the package already declares %s by hand. Rename that declaration to get the factory back", s.funcName, n))
-			continue
+		if name := resolveRequestFactoryName(s.funcName, taken); name != s.funcName {
+			notes = append(notes, fmt.Sprintf("%s is generated as %s: the package already declares %s by hand", s.funcName, name, s.funcName))
+			s.funcName = name
 		}
 		creates = append(creates, s)
 	}

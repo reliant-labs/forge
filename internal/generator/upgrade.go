@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
@@ -186,6 +187,52 @@ type managedFile struct {
 	// another name (upgrade_absent.go). Every Tier-2 entry declares it
 	// (TestEveryTier2ManagedFileDeclaresSince).
 	since string
+	// tolerated, when non-nil, returns payloads whose renders the project
+	// may hold instead of the current one without drift: each differs from
+	// it only by lines the project's config no longer needs and that do no
+	// harm where they stay (a merge route for a file kind forge stopped
+	// writing). A file matching one is up to date — neither rewritten nor
+	// reported as edited — so a project is never told to discard or disown
+	// a file for keeping a line that was forge's own.
+	tolerated func(data projectTemplateData) []projectTemplateData
+}
+
+// withRunbookRoutes is .gitattributes' tolerated render where runbooks are
+// off: the one that still routes runbook pages (*_gen.md) to the merge
+// driver. Every project scaffolded before the gate carries that route, and it
+// matches nothing once no page is written; deleting it is the project's
+// choice, keeping it is not an edit.
+func withRunbookRoutes(data projectTemplateData) []projectTemplateData {
+	if !data.NoRunbooks {
+		return nil
+	}
+	data.NoRunbooks = false
+	return []projectTemplateData{data}
+}
+
+// renderWithTolerated renders f for data, and f's tolerated renders: the
+// ones the file on disk may hold instead without drift.
+func renderWithTolerated(f managedFile, data projectTemplateData) (expected []byte, tolerated [][]byte, err error) {
+	if expected, err = renderManagedFile(f, data); err != nil || f.tolerated == nil {
+		return expected, nil, err
+	}
+	for _, alt := range f.tolerated(data) {
+		content, rerr := renderManagedFile(f, alt)
+		if rerr != nil {
+			return nil, nil, rerr
+		}
+		tolerated = append(tolerated, content)
+	}
+	return expected, tolerated, nil
+}
+
+// isCurrentRender reports whether existing, the file on disk, is, marker
+// aside, expected or one of the tolerated renders.
+func isCurrentRender(existing, expected []byte, tolerated [][]byte) bool {
+	have := checksums.BodyHash(existing)
+	return have == checksums.BodyHash(expected) || slices.ContainsFunc(tolerated, func(alt []byte) bool {
+		return checksums.BodyHash(alt) == have
+	})
 }
 
 // cfgIsService reports whether the project config is a service-kind project
@@ -486,7 +533,10 @@ func managedFilesForKindBinary(kind, binary, binName string) []managedFile {
 		// Static config files
 		{templateName: "golangci.yml.tmpl", destPath: ".golangci.yml", templated: true, tier: Tier2, since: "v0.0.2"},
 		{templateName: ".gitignore", destPath: ".gitignore", templated: false, tier: Tier2, since: "v0.0.2"},
-		{templateName: ".gitattributes", destPath: ".gitattributes", templated: false, tier: Tier2, since: "v0.1.44"},
+		// .gitattributes routes runbook pages (*_gen.md) to the merge driver
+		// only where forge writes them (features.runbooks); a project that
+		// keeps the route with runbooks off holds a tolerated render.
+		{templateName: ".gitattributes.tmpl", destPath: ".gitattributes", templated: true, tier: Tier2, since: "v0.1.44", tolerated: withRunbookRoutes},
 
 		// Middleware — the thin auth-policy file + its policy-wiring
 		// test. Scaffolded once, then owned by the user; committed to
@@ -1168,7 +1218,7 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 		}
 
 		// Render the expected content from the current template
-		expected, err := renderManagedFile(f, data)
+		expected, tolerated, err := renderWithTolerated(f, data)
 		if err != nil {
 			return nil, fmt.Errorf("render template %s: %w", f.templateName, err)
 		}
@@ -1191,7 +1241,7 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 		// Compare rendered template with what's on disk. The on-disk
 		// copy carries an embedded forge:hash marker the raw render
 		// doesn't — compare marker-excluded body hashes.
-		if checksums.BodyHash(existing) == checksums.BodyHash(expected) {
+		if isCurrentRender(existing, expected, tolerated) {
 			results = append(results, UpgradeResult{
 				Path:   f.destPath,
 				Status: UpgradeUpToDate,

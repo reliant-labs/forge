@@ -98,6 +98,13 @@ type projectTemplateData struct {
 	// from deploy/kcl/identity.k (projectDeclaresIdentity). Negative so the
 	// zero value keeps every existing render.
 	NoIdentity bool
+	// NoRunbooks drops .gitattributes' merge route for runbook pages
+	// (*_gen.md): a project with features.runbooks off has no such page to
+	// route. Derived in both lanes from the features block (the upgrade lane
+	// from the live forge.yaml, so pinning runbooks off changes the render
+	// `forge project upgrade` compares .gitattributes against). Negative so
+	// the zero value keeps every existing render.
+	NoRunbooks bool
 	// NoObservability, NoObjectStorage, NoKeyValueStore and NoMailCatcher
 	// drop docker-compose.yml's optional services a project does not use:
 	// the local observability stack, MinIO, Valkey and Mailpit. Derived in
@@ -293,6 +300,7 @@ func (g *ProjectGenerator) forScaffold() projectTemplateData {
 		FrontendPort:           g.FrontendPort,
 		HasFrontend:            g.FrontendName != "",
 		NoIdentity:             !g.declaresIdentity(),
+		NoRunbooks:             !g.Features.RunbooksEnabled(),
 		GoVersion:              goVersion,
 		GoVersionMinor:         goVersionMinor(goVersion),
 		DockerBuilderGoVersion: dockerBuilderGoVersion(goVersion),
@@ -408,6 +416,7 @@ func forUpgrade(cfg *config.ProjectConfig, projectDir string) projectTemplateDat
 		// and removing the last one takes it away again.
 		HasFrontend:            len(cfg.Frontends) > 0,
 		NoIdentity:             !projectDeclaresIdentity(projectDir),
+		NoRunbooks:             !cfg.Features.RunbooksEnabled(),
 		GoVersion:              goVersion,
 		GoVersionMinor:         goVersionMinor(goVersion),
 		DockerBuilderGoVersion: dockerBuilderGoVersion(goVersion),

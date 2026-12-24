@@ -66,6 +66,9 @@ func DefaultMiddlewaresV2(deps DefaultMiddlewareDepsV2) []connectv2.ServerInterc
 // DepsV2 is Deps for ChainV2: the same collaborators, as connect-go v2 server
 // interceptors. A nil interceptor field skips its layer, as in Deps.
 type DepsV2 struct {
+	// Release is the handshake before any application refusal (Deps.Release).
+	Release connectv2.ServerInterceptor
+
 	// Logger feeds RecoveryInterceptorV2, LoggingInterceptorV2 and a Deadline
 	// that names no Logger. nil falls back to slog.Default.
 	Logger *slog.Logger
@@ -175,6 +178,9 @@ func ChainV2(deps DepsV2) []connectv2.ServerInterceptor {
 		newTracingInterceptorV2(deps.Tracer, newServerSpanPolicy(deps.ServerSpan)),
 		MetricsInterceptorV2(meter),
 	)
+	if deps.Release != nil {
+		chain = append(chain, deps.Release)
+	}
 	if deadline := deadlineSlotV2(deps); deadline != nil {
 		chain = append(chain, deadline)
 	}

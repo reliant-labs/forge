@@ -298,6 +298,63 @@ func methodMCP(md protoreflect.MethodDescriptor, mutating bool, svcMCP *bool) *c
 	return m
 }
 
+// methodAdmin reads md's `(forge.v1.method).admin`: nil when unset, so a
+// project that offers no admin actions records nothing new in its
+// descriptor. Enum values are recorded lower-cased without their prefix
+// and "" when unspecified (see codegen.MethodAdmin).
+func methodAdmin(md protoreflect.MethodDescriptor) *codegen.MethodAdmin {
+	opts := md.Options()
+	if opts == nil {
+		return nil
+	}
+	mo, _ := proto.GetExtension(opts, forgev1.E_Method).(*forgev1.MethodOptions)
+	a := mo.GetAdmin()
+	if a == nil {
+		return nil
+	}
+	return &codegen.MethodAdmin{
+		Label:        a.GetLabel(),
+		Roles:        append([]string(nil), a.GetRoles()...),
+		Subject:      a.GetSubject(),
+		Confirm:      adminEnumValue(a.GetConfirm().String(), "ADMIN_CONFIRM_"),
+		Reason:       adminEnumValue(a.GetReason().String(), "ADMIN_REASON_"),
+		Idempotent:   a.GetIdempotent(),
+		Impersonate:  a.GetImpersonate(),
+		Dangerous:    a.GetDangerous(),
+		UserCallable: a.GetUserCallable(),
+		DryRun:       a.GetDryRun(),
+		BulkMaxRows:  a.GetBulkMaxRows(),
+	}
+}
+
+// adminEnumValue is an AdminConfirm/AdminReason value name as
+// codegen.MethodAdmin records it: "ADMIN_CONFIRM_TYPED" → "typed", and ""
+// for the UNSPECIFIED value.
+func adminEnumValue(name, prefix string) string {
+	v := strings.ToLower(strings.TrimPrefix(name, prefix))
+	if v == "unspecified" {
+		return ""
+	}
+	return v
+}
+
+// fieldAdmin reads f's `(forge.v1.admin_field)`: nil when unset.
+func fieldAdmin(f *protogen.Field) *codegen.AdminFieldDef {
+	opts, ok := f.Desc.Options().(*descriptorpb.FieldOptions)
+	if !ok || opts == nil || !proto.HasExtension(opts, forgev1.E_AdminField) {
+		return nil
+	}
+	fo, _ := proto.GetExtension(opts, forgev1.E_AdminField).(*forgev1.AdminFieldOptions)
+	return &codegen.AdminFieldDef{
+		JSONName:   f.Desc.JSONName(),
+		FromRow:    fo.GetFromRow(),
+		Hidden:     fo.GetHidden(),
+		Label:      fo.GetLabel(),
+		Redact:     fo.GetRedact(),
+		RowSubject: fo.GetRowSubject(),
+	}
+}
+
 // rpcDescription is m's leading comment with each line's leading space and
 // any `forge:` marker line removed.
 func rpcDescription(m *protogen.Method) string {
@@ -416,6 +473,7 @@ func extractService(file *protogen.File, svc *protogen.Service) codegen.ServiceD
 		method.Activity = methodActivity(m.Desc)
 		method.Description = rpcDescription(m)
 		method.MCP = methodMCP(m.Desc, method.Activity.Mutating, svcMCP)
+		method.Admin = methodAdmin(m.Desc)
 
 		sd.Methods = append(sd.Methods, method)
 
@@ -529,6 +587,7 @@ func extractMessageSchema(sd *codegen.ServiceDef, msg *protogen.Message) {
 		if opts, ok := f.Desc.Options().(*descriptorpb.FieldOptions); ok {
 			fd.Redacted = opts.GetDebugRedact()
 		}
+		fd.Admin = fieldAdmin(f)
 		fields = append(fields, fd)
 	}
 	sd.Schemas[fq] = fields
@@ -634,7 +693,10 @@ func serviceMarkerComments(svc *protogen.Service) string {
 
 // headerComments is the comment text of a file's header: everything written
 // above or beside `syntax` and `package`, which protobuf attaches to those
-// two declarations and no generator renders into a service's API docs.
+// two declarations and no generator renders into a service's API docs. (The
+// leading ones still reach every generated Go file's header — protoc-gen-go
+// and connect-go copy them — so the docs teach the comment trailing
+// `package`.)
 func headerComments(f *protogen.File) string {
 	var b strings.Builder
 	locs := f.Desc.SourceLocations()
@@ -685,7 +747,7 @@ func checkHeaderUnmanagedMarkers(f *protogen.File) error {
 	for _, name := range codegen.HeaderUnmanagedMarkers(header) {
 		switch {
 		case name == "":
-			return fmt.Errorf("%s: file header: %q names no service. In the header (above `syntax` or `package`) write `// %s <ServiceName> — <why>`; to mark one service from its own declaration, put the bare marker above `service X {` instead", path, codegen.ProtoMarkerUnmanaged, codegen.ProtoMarkerUnmanaged)
+			return fmt.Errorf("%s: file header: %q names no service. In the header write `// %s <ServiceName> — <why>` on the line after `package …;`, followed by a blank line (a comment trailing `package` is copied into no generated file); to mark one service from its own declaration, put the bare marker above `service X {` instead", path, codegen.ProtoMarkerUnmanaged, codegen.ProtoMarkerUnmanaged)
 		case !declared[name]:
 			return fmt.Errorf("%s: file header: `%s %s` names a service this file does not declare (it declares: %s). Fix the name, or move the marker to the file that declares %s", path, codegen.ProtoMarkerUnmanaged, name, strings.Join(names, ", "), name)
 		}
@@ -713,7 +775,7 @@ func checkUnmanagedMarkers(f *protogen.File) error {
 		}
 		for _, m := range svc.Methods {
 			if codegen.CommentMarksUnmanaged(string(m.Comments.Leading)) || codegen.CommentMarksUnmanaged(string(m.Comments.Trailing)) {
-				return fmt.Errorf("%s: rpc %s.%s carries %q, which applies to a whole service and does nothing on an rpc. Move it above `service %s {` (or name the service in the file header: `// forge:unmanaged %s`) to leave every rpc of the service to your own handlers, or delete it",
+				return fmt.Errorf("%s: rpc %s.%s carries %q, which applies to a whole service and does nothing on an rpc. Move it above `service %s {` (or name the service in the file header, on the line after `package …;`: `// forge:unmanaged %s`) to leave every rpc of the service to your own handlers, or delete it",
 					path, svc.Desc.Name(), m.Desc.Name(), codegen.ProtoMarkerUnmanaged, svc.Desc.Name(), svc.Desc.Name())
 			}
 		}

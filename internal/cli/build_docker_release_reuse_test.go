@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/buildtarget"
@@ -270,6 +271,11 @@ func TestDockerReleaseInputsFingerprint_KeysTheDeclarationNotTheTag(t *testing.T
 	if got := digest(base(), buildOptions{release: "v2"}, "reg.example/api"); got != want {
 		t.Fatalf("the release tag changed the fingerprint: %s vs %s", got, want)
 	}
+	// Not the host's, which is what an unset target arch builds.
+	otherArch := "arm64"
+	if runtime.GOARCH == otherArch {
+		otherArch = "amd64"
+	}
 	changes := map[string]func(w *WorkloadEntity, opts *buildOptions, repo *string){
 		"repository": func(_ *WorkloadEntity, _ *buildOptions, repo *string) { *repo = "reg.example/other" },
 		"context":    func(w *WorkloadEntity, _ *buildOptions, _ *string) { w.Build.Docker.Context = "src" },
@@ -285,7 +291,7 @@ func TestDockerReleaseInputsFingerprint_KeysTheDeclarationNotTheTag(t *testing.T
 		},
 		"unit":        func(w *WorkloadEntity, _ *buildOptions, _ *string) { w.Build.Unit = "api-image" },
 		"inputs_file": func(w *WorkloadEntity, _ *buildOptions, _ *string) { w.Build.InputsFile = "inputs.json" },
-		"target arch": func(_ *WorkloadEntity, opts *buildOptions, _ *string) { opts.targetArch = "arm64" },
+		"target arch": func(_ *WorkloadEntity, opts *buildOptions, _ *string) { opts.targetArch = otherArch },
 	}
 	for name, change := range changes {
 		w, opts, repo := base(), buildOptions{release: "v1"}, "reg.example/api"

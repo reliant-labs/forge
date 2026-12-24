@@ -12,12 +12,17 @@ import (
 // the gate's lanes. Its capture lists --format none in its help unless
 // CAPTURE_NONE=0 (a forge from before it); a capture logs its flags (not the
 // command, a bash given gate.sh's functions as script text) and runs the
-// command, adding the line `forge test capture` adds to a failure's output.
+// command, adding the line `forge test capture` adds to a failure's output;
+// `test quarantine skip-regex go` answers $QUARANTINED.
 const gateRecorderStub = `#!/usr/bin/env bash
 case "$1 $2" in
   "test begin")
     echo "begin $FORGE_TEST_RUN CI=$CI FORGE_TESTS=$FORGE_TESTS" >>"$FIXTURE_ROOT/record.calls"
     mkdir -p "$FORGE_TEST_RUN" && touch "$FORGE_TEST_RUN/run.json" && echo "$FORGE_TEST_RUN"
+    ;;
+  "test quarantine")
+    echo "quarantine ${*:3}" >>"$FIXTURE_ROOT/record.calls"
+    echo "${QUARANTINED:-}"
     ;;
   "test capture")
     if [[ $3 == --help ]]; then
@@ -115,7 +120,8 @@ func TestGateRecordsTheLintStagesLanesInOneRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := gateLintFixture(t)
 			fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
-			code, out := runGateFixture(t, root, "gate-lint.sh", append([]string{"GATE_THREADS=off", "FORGE_TESTS=off", "CI="}, tc.env...)...)
+			// GATE_FORGE_LINT=0: the fixture has no forge to build and lint with.
+			code, out := runGateFixture(t, root, "gate-lint.sh", append([]string{"GATE_THREADS=off", "FORGE_TESTS=off", "CI=", "GATE_FORGE_LINT=0"}, tc.env...)...)
 			if code != tc.code {
 				t.Fatalf("exit %d, want %d: %s", code, tc.code, out)
 			}
@@ -167,37 +173,89 @@ func TestGateRecordsTheLintStagesLanesInOneRun(t *testing.T) {
 	}
 }
 
-// In the test stage a lane its script does not record (e2e, guards,
-// the coverage judgment) is recorded into its own run as lane <lane>; the
-// shards record themselves, so they are never wrapped twice.
+// In the test stage e2e and guards are recorded into their own runs as lanes
+// of test results: `go test -json` through capture (no --format none, so its
+// stream is parsed), through scripts/ci-go-test.sh, with their own selectors
+// and the quarantined tests joined to their -skip. The coverage judgment is a
+// --format none lane; the shards record themselves, so they are never wrapped
+// twice. Either way each lane fails as its go test does.
 func TestGateRecordsTheTestStagesUnrecordedLanes(t *testing.T) {
-	root := gateFixture(t)
-	prepareGate(t, root)
-	fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
-	code, out := runGateFixture(t, root, "gate.sh", "GATE_THREADS=off", "GATE_LANES=e2e,guards,unit")
-	// A partial selection cannot pass (NOT RUN lanes).
-	if code != 2 {
-		t.Fatalf("exit %d, want 2: %s", code, out)
-	}
-	results, _ := gateTable(t, out)
-	for lane, want := range map[string]string{"e2e": "PASS", "guards": "PASS", "unit-1": "PASS", "unit-2": "PASS", "coverage": "PASS"} {
-		if results[lane] != want {
-			t.Errorf("lane %s: %s, want %s: %s", lane, results[lane], want, out)
-		}
-	}
-	logs := regexp.QuoteMeta(filepath.Join(root, "logs")) + `/forge-gate\.[^/ ]+/runs/`
-	recorded := map[string]bool{}
-	capture := regexp.MustCompile(`^capture --format none --quarantine off --run ` + logs + `(\S+) --lane (\S+) CI=true FORGE_TESTS=on$`)
-	for _, c := range recordCalls(t, root) {
-		m := capture.FindStringSubmatch(c)
-		if m == nil || m[1] != m[2] {
-			t.Fatalf("call %q is not a --format none lane recorded into its own run", c)
-		}
-		recorded[m[2]] = true
-	}
-	for lane, want := range map[string]bool{"e2e": true, "guards": true, "coverage": true, "unit-1": false, "unit-2": false} {
-		if recorded[lane] != want {
-			t.Errorf("lane %s recorded by the gate: %v, want %v", lane, recorded[lane], want)
-		}
+	// The outer gate disables vet; its setting must not change fixture arguments.
+	t.Setenv("GO_TEST_VET", "-vet=off")
+	for _, tc := range []struct {
+		name, quarantined string
+		env               []string
+		code              int
+	}{
+		{name: "recorded", quarantined: "^(TestFlaky)$", code: 2},
+		{name: "empty-quarantine", code: 2},
+		{name: "recorded-failure", quarantined: "^(TestFlaky)$", env: []string{"FAILURE=mixed"}, code: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := gateFixture(t)
+			prepareGate(t, root)
+			fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
+			env := append([]string{"GATE_THREADS=off", "GATE_LANES=e2e,guards,unit", "QUARANTINED=" + tc.quarantined}, tc.env...)
+			code, out := runGateFixture(t, root, "gate.sh", env...)
+			// A partial selection cannot pass (NOT RUN lanes).
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d: %s", code, tc.code, out)
+			}
+			results, logs := gateTable(t, out)
+			want := "PASS"
+			if tc.code == 1 {
+				want = "FAIL"
+			}
+			for _, lane := range []string{"e2e", "guards", "unit-1", "unit-2"} {
+				if results[lane] != want {
+					t.Errorf("lane %s: %s, want %s: %s", lane, results[lane], want, out)
+				}
+			}
+			if tc.code == 1 && !strings.Contains(logs["e2e"], "--- FAIL: TestAssertion") {
+				t.Errorf("a failed e2e lane's log must keep go test's --- FAIL lines: %q", logs["e2e"])
+			}
+			runs := regexp.QuoteMeta(filepath.Join(root, "logs")) + `/forge-gate\.[^/ ]+/runs/`
+			recorded := map[string]string{}
+			capture := regexp.MustCompile(`^capture (--format none --quarantine off )?--run ` + runs + `(\S+) --lane (\S+) CI=true FORGE_TESTS=on$`)
+			quarantine := 0
+			for _, c := range recordCalls(t, root) {
+				if c == "quarantine skip-regex go" {
+					quarantine++
+					continue
+				}
+				m := capture.FindStringSubmatch(c)
+				if m == nil || m[2] != m[3] {
+					t.Fatalf("call %q is not a lane recorded into its own run", c)
+				}
+				recorded[m[3]] = map[bool]string{true: "none", false: "results"}[m[1] != ""]
+			}
+			for lane, want := range map[string]string{"e2e": "results", "guards": "results", "coverage": "none", "unit-1": "", "unit-2": ""} {
+				if recorded[lane] != want {
+					t.Errorf("lane %s recorded by the gate as %q, want %q", lane, recorded[lane], want)
+				}
+			}
+			if quarantine != 1 {
+				t.Errorf("the stage must ask once for every lane's quarantine -skip; asked %d times", quarantine)
+			}
+			for lane, want := range map[string][]string{
+				"e2e":    {"test", "-json", "-skip", "^TestE2ENightly", "-tags", "e2e", "-count=1", "-timeout", "120m", "-run", "^TestE2E", "./internal/cli/"},
+				"guards": {"test", "-json", "-p", "1", "-count=1", "-timeout", "30m", "./fixture/guards"},
+			} {
+				if tc.quarantined != "" {
+					if lane == "e2e" {
+						want[3] += "|" + tc.quarantined
+					} else {
+						want = append(want[:2], append([]string{"-skip", tc.quarantined}, want[2:]...)...)
+					}
+				}
+				data, err := os.ReadFile(filepath.Join(root, lane+".args"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := strings.Fields(string(data)); strings.Join(got, " ") != strings.Join(want, " ") {
+					t.Errorf("lane %s ran go %q, want %q", lane, got, want)
+				}
+			}
+		})
 	}
 }

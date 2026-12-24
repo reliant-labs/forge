@@ -313,8 +313,8 @@ renders it into CHANGELOG.md and upgrade shows it. The contract:
 
 ### A breaking change registers its codemod, and upgrade runs it
 
-A PR that breaks a consumer (the API-diff gate names it with `API-BREAK:
-codemod=<name>`) ships the `forge fix <name>` codemod in `internal/codemod`
+A PR that breaks a consumer's project ships the `forge fix <name>` codemod
+in `internal/codemod`
 (or registers it from `internal/cli` with `codemod.Register` when it needs a
 KCL render).
 `forge project upgrade` then runs it when the range crosses the release, by
@@ -423,10 +423,12 @@ pins it:
 
 - **Nothing public breaks within a major.** The public surfaces are CLI
   commands, flags, exit codes and `--json` document shapes (what a pin bot or
-  script calls); the `pkg/` Go API; the `forge.yaml` and KCL schemas; the proto
-  options under `proto/forge`; generated-code contracts; and the lint rules your
-  gate runs. A new or stricter lint rule is not a break: it warns before it
-  gates (`ci` skill).
+  script calls); the `forge.yaml` and KCL schemas; the proto options under
+  `proto/forge`; generated-code contracts; and the lint rules your gate runs. A
+  new or stricter lint rule is not a break: it warns before it gates (`ci`
+  skill).
+- **forge's `pkg/` Go API is not covered.** It may change in a minor with no
+  deprecation; generated code follows, your own imports of it may need a fix.
 - **Retiring something is a deprecation, not a removal.** The old command, flag,
   field, API or shape keeps working beside its replacement and warns, naming the
   replacement (a `Deprecated:` doc comment, `[deprecated = true]`, a hidden flag

@@ -189,42 +189,128 @@ func lowerObservability(doc map[string]any) {
 	setDefault(sm, "traces_ratio", json.Number("1"))
 }
 
-// checkClientApps mirrors kcl/schema.k ClientApp and Observability's checks.
+// checkClientApps mirrors kcl/schema.k ClientApp and the Bundle and
+// Observability checks, for the top-level client_apps and the deprecated
+// observability.client_apps. An app on both lists is one app and must agree.
 func checkClientApps(doc map[string]any) error {
 	o, _ := doc["observability"].(map[string]any)
-	apps, _ := o["client_apps"].([]any)
-	if len(apps) == 0 {
-		return nil
+	legacy, _ := o["client_apps"].([]any)
+	if len(legacy) > 0 && o["enabled"] != true {
+		return errors.New("observability.client_apps requires enabled observability (declare the apps on client_apps to sign them in without telemetry)")
 	}
-	if o["enabled"] != true {
-		return errors.New("observability.client_apps requires enabled observability")
+	top, _ := doc["client_apps"].([]any)
+	topApps, err := checkClientAppList("client_apps", top)
+	if err != nil {
+		return err
 	}
-	names := map[string]bool{}
+	legacyApps, err := checkClientAppList("observability.client_apps", legacy)
+	if err != nil {
+		return err
+	}
+	for name, l := range legacyApps {
+		if t, both := topApps[name]; both && (t["platform"] != l["platform"] || t["app_id"] != l["app_id"]) {
+			return fmt.Errorf("client app %q is declared on both client_apps and observability.client_apps with different values: declare it once, on client_apps", name)
+		}
+	}
+	for name, a := range topApps {
+		if f, _ := a["frontend"].(string); f != "" && !hasNamed(doc["frontends"], f) {
+			return fmt.Errorf("client_apps: %q names frontend %q, which this env does not declare", name, f)
+		}
+	}
+	seen := map[string]string{}
+	for _, apps := range []map[string]map[string]any{topApps, legacyApps} {
+		for name, a := range apps {
+			if signIn, _ := a["sign_in"].(bool); a["platform"] != "react-native" || !signIn {
+				continue
+			}
+			id, _ := a["app_id"].(string)
+			if other, dup := seen[id]; dup && other != name {
+				return fmt.Errorf("client_apps %q and %q are both react-native with sign_in and app_id %q: the app id is the sign-in redirect scheme, so it must be unique", other, name, id)
+			}
+			seen[id] = name
+		}
+	}
+	return nil
+}
+
+func hasNamed(list any, name string) bool {
+	items, _ := list.([]any)
+	for _, raw := range items {
+		if m, _ := raw.(map[string]any); m != nil && m["name"] == name {
+			return true
+		}
+	}
+	return false
+}
+
+// checkClientAppList validates one list and returns its apps by name.
+func checkClientAppList(field string, apps []any) (map[string]map[string]any, error) {
+	byName := map[string]map[string]any{}
 	for i, raw := range apps {
 		app, _ := raw.(map[string]any)
 		name, _ := app["name"].(string)
 		platform, _ := app["platform"].(string)
 		appID, _ := app["app_id"].(string)
 		if !clientAppNameRE.MatchString(name) {
-			return fmt.Errorf("observability.client_apps[%d].name must be 1..63 lowercase letters, digits, '_', '.' or '-', starting with a letter or digit", i)
+			return nil, fmt.Errorf("%s[%d].name must be 1..63 lowercase letters, digits, '_', '.' or '-', starting with a letter or digit", field, i)
 		}
-		if names[name] {
-			return fmt.Errorf("observability.client_apps declares name %q twice", name)
+		if byName[name] != nil {
+			return nil, fmt.Errorf("%s declares name %q twice", field, name)
 		}
-		names[name] = true
+		byName[name] = app
 		if !slices.Contains([]string{"ios", "android", "react-native"}, platform) {
-			return fmt.Errorf("observability.client_apps[%d].platform must be ios, android or react-native", i)
+			return nil, fmt.Errorf("%s[%d].platform must be ios, android or react-native", field, i)
 		}
 		if !clientAppIDRE.MatchString(appID) {
-			return fmt.Errorf("observability.client_apps[%d].app_id must be a bundle identifier or package name (1..255 letters, digits, '.', '_' or '-', starting with a letter or digit)", i)
+			return nil, fmt.Errorf("%s[%d].app_id must be a bundle identifier or package name (1..255 letters, digits, '.', '_' or '-', starting with a letter or digit)", field, i)
+		}
+		if v, ok := app["sign_in"]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return nil, fmt.Errorf("%s[%d].sign_in must be a boolean", field, i)
+			}
+		}
+		if p, _ := app["redirect_path"].(string); p != "" {
+			if signIn, _ := app["sign_in"].(bool); !signIn {
+				return nil, fmt.Errorf("%s[%d].redirect_path is the sign-in redirect, but the app does not sign in: set sign_in: true on the app to sign it in, or remove redirect_path", field, i)
+			}
+		}
+		if p, _ := app["redirect_path"].(string); p != "" && !clientAppRedirectPathRE.MatchString(p) {
+			return nil, fmt.Errorf("%s[%d].redirect_path must be an absolute path (a single leading '/', no query, fragment or whitespace)", field, i)
+		}
+		if l, _ := app["universal_link"].(string); l != "" && !clientAppUniversalLinkRE.MatchString(l) {
+			return nil, fmt.Errorf("%s[%d].universal_link must be an exact https URL (no query, fragment, wildcard or user info)", field, i)
+		}
+		if f, _ := app["frontend"].(string); f != "" && !clientAppNameRE.MatchString(f) {
+			return nil, fmt.Errorf("%s[%d].frontend must name a frontend", field, i)
+		}
+		if t, _ := app["apple_team_id"].(string); t != "" && !clientAppTeamIDRE.MatchString(t) {
+			return nil, fmt.Errorf("%s[%d].apple_team_id must be the 10-character Apple Developer Team ID", field, i)
+		}
+		fps, _ := app["android_cert_fingerprints"].([]any)
+		for _, fp := range fps {
+			if s, _ := fp.(string); s != "debug" && !clientAppFingerprintRE.MatchString(s) {
+				return nil, fmt.Errorf("%s[%d].android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\")", field, i)
+			}
+		}
+		site, _ := app["associated_site"].(string)
+		if site != "" && !clientAppNameRE.MatchString(site) {
+			return nil, fmt.Errorf("%s[%d].associated_site must name a frontend", field, i)
+		}
+		if link, _ := app["universal_link"].(string); site != "" && link == "" {
+			return nil, fmt.Errorf("%s[%d]: associated_site serves the association files of the app's universal_link, so set universal_link", field, i)
 		}
 	}
-	return nil
+	return byName, nil
 }
 
 var (
 	clientAppNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	clientAppIDRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
+
+	clientAppRedirectPathRE  = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()+;=:@%/-]{0,254}$`)
+	clientAppUniversalLinkRE = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+;=:@%/-]*)?$`)
+	clientAppTeamIDRE        = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	clientAppFingerprintRE   = regexp.MustCompile(`^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$`)
 )
 
 // genAIContentDefaults are kcl/schema.k GenAIContent's defaults: both
@@ -871,6 +957,7 @@ var localRefused = map[string]string{
 	"storageGiB":                    "a local process has no volume to provision; use a host path in its config",
 	"namespacedRBAC":                "a local process has no Kubernetes identity to grant it to",
 	"clusterRBAC":                   "a local process has no Kubernetes identity to grant it to",
+	"configRead":                    "a local process has no Kubernetes identity to scope",
 	"serviceAccount":                "a local process has no Kubernetes identity",
 	"serviceAccountAnnotations":     "a local process has no Kubernetes identity to annotate",
 	"sidecars":                      "a local process has no pod to add a container to",

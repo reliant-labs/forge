@@ -48,7 +48,12 @@ At every cut (`forge env build <env> --release v1.2.0`, or the cut inside
    fetches it. A cut never fails over an SBOM or a scan, a download that fails
    (offline, mirror down) included: an artifact forge could not describe is
    recorded `unavailable` with the reason, and reads as **not scanned, never
-   clean**.
+   clean**. **An env whose control plane scans the release** (its ledger is a
+   `forge.ControlPlane` that advertises `vuln-sbom-upload`) skips both the
+   download and the local scan: the cut uploads the SBOMs and prints one line
+   saying the control plane scans them, and the deploy prints the control
+   plane's verdict after its rollout (see "Control-plane envs").
+   `FORGE_VULN_DB_PULL=always` scans on this machine too.
 
 A finding can stop a promotion by default: `vuln_gate` and `provenance_sbom` are
 `enforce` (`deploy/delivery-policy`), so a self-hosted promotion of a release with
@@ -112,7 +117,8 @@ first cut; SBOMs are generated concurrently.
 | skip them for an env, recording nothing and saying nothing | `provenance_sbom = forge.Control {mode = "off"}` in that env's `delivery_policy` (also turns the cut's scan off) |
 | keep the SBOM but not the registry referrer | `vuln.attach_sbom: false` in forge.yaml (the release and the machine ledger still hold it) |
 | record findings and refuse nothing, for good | `vuln_gate = forge.VulnPolicy {mode = "audit"}` (or `"off"`) and `provenance_sbom = forge.Control {mode = "audit"}` in that env's `delivery_policy` |
-| not download the database at a cut | `--no-vuln-db-pull` on `forge env build --release` / `forge env deploy` (when it cuts), or `FORGE_VULN_DB_PULL=never` (also `off`, `false`, `0`, `no`) for every cut on the machine. With no database the cut records "not scanned", which an enforced `vuln_gate` refuses at promote as `vuln_gate_unscanned`: import one (`forge vuln db import`) or cache `$FORGE_VULN_DB_DIR` |
+| not download the database at a cut | `--no-vuln-db-pull` on `forge env build --release` / `forge env deploy` (when it cuts), or `FORGE_VULN_DB_PULL=never` (also `off`, `false`, `0`, `no`) for every cut on the machine. With no database the cut records "not scanned", which an enforced `vuln_gate` refuses at promote as `vuln_gate_unscanned`: import one (`forge vuln db import`) or cache `$FORGE_VULN_DB_DIR`. An env whose control plane scans the release downloads nothing either way |
+| also scan locally an env whose control plane scans the release | `FORGE_VULN_DB_PULL=always` (also `on`, `true`, `1`, `yes`): the cut downloads or refreshes the database and scans here as for a self-hosted env; its verdict is advisory, the control plane's is the one a promotion meets. Per command: `FORGE_VULN_DB_PULL=always forge env deploy <env>`. With `--no-vuln-db-pull` it scans only with a database already here |
 
 `provenance_sbom = off` leaves a `vuln_gate` that declares no mode at `audit`,
 because there is no SBOM to scan. A declared `vuln_gate = enforce` over
@@ -200,7 +206,8 @@ One grype database per machine (`$FORGE_VULN_DB_DIR`, default
 every project. The cut and `forge vuln scan` fetch it when it is missing and
 refresh it when it is a day old, `forge vuln db pull` now; `list` and `show` never
 download it, and `--no-vuln-db-pull` / `FORGE_VULN_DB_PULL=never` stops the cut
-from doing so. A verdict is determined only
+from doing so. A cut for an env whose control plane scans the release never touches
+it unless `FORGE_VULN_DB_PULL=always`. A verdict is determined only
 if each artifact's newest scan used a database built within **5 days**; otherwise it
 is `stale` (exit 2), and stale outranks block. syft and grype are pinned upstream
 release binaries whose sha256 is compiled into forge, in a tool cache forge refuses
@@ -304,38 +311,14 @@ when set; point that at the runner's temp directory or a cached one, `vuln/datab
 
 ## Control-plane envs
 
-An env that declares `forge.ControlPlane` keeps its releases there, and **the control
-plane is authoritative**: it scans the SBOM it receives and its findings are the
-record. forge's cut-time scan for such an env is advisory (the cut says so) and forge
-refuses nothing for it at promote; the control plane enforces `vuln_gate` once it
-advertises `enforces-vuln-gate`. Reading findings from a control plane needs a token
-with the `vuln:read` scope, which `deploy:read` does not imply.
-
-**Upload.** After a cut, forge uploads each SBOM to the control plane when it
-advertises the `vuln-sbom-upload` capability (or `vuln-findings`, which implies it);
-the machine ledger keeps its own copy whatever the control plane does with it, and
-an index of which SBOM describes each artifact of the release
-(`<ledger>/<project>/sbom-index/<release>.json`, written by every cut whichever
-ledger the env uses). A control plane that does not take SBOMs yet (no such
-capability, or `RecordReleaseSBOM` Unimplemented), or that could not be asked, gets
-one line from the cut naming the release and how they will be re-sent, and the
-release is recorded **pending** in that index. The next cut to a control plane that
-takes them re-sends the pending releases first (at most 5 per cut, oldest first; a
-warning per failure, never a failed cut; a release is given up on after 10 cuts).
-An anonymous (`--claimable`) deploy prints none of this.
-
-**Re-sending a release: `forge vuln sbom push --release <v>`** sends a release's
-SBOMs from this machine's ledger to the env's control plane now; safe to re-run.
-Statuses, how each artifact's SBOM is found, `--sbom`, exit codes and its JSON:
-`vuln/sbom-push`.
-
-**Reads.** `forge vuln list`, `show`, `sbom`, `scan --deployed` and `patch` for such an
-env read the control plane's findings when it advertises `vuln-findings`, mapped into
-the same `forge.dev/vuln-list/v1` document and the same exit codes. Without a sign-in,
-or without `vuln:read`, they exit 4 (refused); a control plane that does not serve
-findings yet exits 2, never a guess from this machine's ledger, which holds none of
-its releases (`FORGE_LEDGER=machine` reads that ledger instead, for releases it
-holds). `forge vuln scan --image <ref@sha256:…>` scans an image of that env yourself.
+An env whose release ledger is a control plane (`forge.ControlPlane`, on Reliant
+Cloud or on your own cluster) is scanned there: **the control plane is
+authoritative**, and when it advertises `vuln-sbom-upload` the cut uploads the SBOMs
+and **skips the database download and the local scan** (`FORGE_VULN_DB_PULL=always`
+scans here too). Before the promote, an enforced `vuln_gate` waits up to 2 minutes
+for a scan still pending; after the rollout the deploy prints the control plane's
+verdict (`vuln-findings`). `forge vuln list|show|sbom|patch` read its findings
+(`vuln:read`). Upload, re-sends, the waits and `--json`: `vuln/control-plane`.
 
 ## Next
 

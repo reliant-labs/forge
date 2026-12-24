@@ -72,7 +72,10 @@ func TestConverge_V2AgainstTheRealHostZitadelAndMailpit(t *testing.T) {
 		_ = hostinfra.Stop(dir, idpSpec)
 		_ = hostinfra.Stop(dir, pgSpec)
 	})
-	for _, s := range []hostinfra.Spec{pgSpec, idpSpec, mailSpec} {
+	if err := startHostPostgres(ctx, t, dir, &pgSpec, &idpSpec); err != nil {
+		t.Skipf("host %s is unavailable here: %v", pgSpec.Engine, err)
+	}
+	for _, s := range []hostinfra.Spec{idpSpec, mailSpec} {
 		if err := hostinfra.Start(ctx, dir, s); err != nil {
 			t.Skipf("host %s is unavailable here: %v", s.Engine, err)
 		}

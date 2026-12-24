@@ -326,6 +326,47 @@ func AppendEnvBinding(projectDir, projectName, env, kind, workloadName string) (
 	return res, nil
 }
 
+// AppendEnvAPIBinding binds one env's own API workload (`_api`, the binary's
+// `server`) the way that env binds its services, for a project that needs the
+// server running before it has a service of its own (a mobile app signing in
+// through the login broker the server root hosts). It binds nothing the
+// author already did: an env whose `_workloads` names `_api` in any form
+// reports ServedBy, one that declares no `_api` reports NoServer, and one with
+// no `_workloads` list reports NoWorkloadsList. Like AppendEnvBinding it never
+// rewrites what is there.
+func AppendEnvAPIBinding(projectDir, projectName, env string) (EnvBindingResult, error) {
+	path := filepath.Join(projectDir, "deploy", "kcl", env, "main.k")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return EnvBindingResult{}, nil
+		}
+		return EnvBindingResult{}, err
+	}
+	content := string(raw)
+	locs := envWorkloadsList.FindAllStringSubmatchIndex(content, -1)
+	if len(locs) == 0 && !envDeclaresWorkloads.MatchString(StripKCLProse(content)) {
+		return EnvBindingResult{NoWorkloadsList: true}, nil
+	}
+	if len(locs) != 1 {
+		return EnvBindingResult{}, nil
+	}
+	api, ok := EnvServerWorkload(content, projectName)
+	if !ok {
+		return EnvBindingResult{NoServer: true}, nil
+	}
+	body := StripKCLProse(content[locs[0][2]:locs[0][3]])
+	if identRef(api).MatchString(body) {
+		return EnvBindingResult{ServedBy: api}, nil
+	}
+	binder := envBinderIn(body, env, WorkloadKindService)
+	updated := content[:locs[0][3]] + fmt.Sprintf("    %s(%s)\n", binder, api) + content[locs[0][3]:]
+	if err := atomicfile.WriteFile(path, []byte(updated), 0o644); err != nil {
+		return EnvBindingResult{}, err
+	}
+	return EnvBindingResult{Applied: true, Binder: binder, Bound: api}, nil
+}
+
 // AppendEnvWorkloadLine appends line, a binding the caller rendered, to the
 // end of one env's `_workloads` list (`project new --beside` binds a legacy
 // app's workloads this way, each with the runtime it needs). Like

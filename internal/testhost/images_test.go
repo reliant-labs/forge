@@ -160,6 +160,22 @@ func TestPullImageRetriesALostContentStoreBlob(t *testing.T) {
 	}
 }
 
+// ingestGone is the failure that turned forge main red at 50ff5ae972c1,
+// verbatim: the daemon lost a downloaded layer from its content store's ingest
+// directory as it committed it.
+const ingestGone = `docker pull cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597: exit status 1: failed commit on ref "layer-sha256:f4265a56de30c1b9e087ad6d1fe2e30c7904cee15fe2b91ff2a46177a6cdd7de": commit failed: rename /var/lib/containerd/io.containerd.content.v1.content/ingest/a86faecc85d28d28ea92896136cbad65fc27df07d0e36f550dbf17384bf75b64/data /var/lib/containerd/io.containerd.content.v1.content/blobs/sha256/f4265a56de30c1b9e087ad6d1fe2e30c7904cee15fe2b91ff2a46177a6cdd7de: no such file or directory`
+
+func TestPullImageRetriesALostIngestCommit(t *testing.T) {
+	f := &fakePuller{replies: []error{errors.New(ingestGone), nil}}
+	var waits []time.Duration
+	if err := PullImage(context.Background(), f.pull, "cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597", testPolicy(5, &waits)); err != nil {
+		t.Fatalf("PullImage = %v, want the second attempt to succeed", err)
+	}
+	if len(f.calls) != 2 {
+		t.Errorf("pulled %d times, want 2", len(f.calls))
+	}
+}
+
 // A store race that never clears is a failure, never a network-outage skip.
 func TestPullImageFailsAPersistentDaemonStoreRace(t *testing.T) {
 	f := &fakePuller{replies: []error{errors.New(leaseGone)}}

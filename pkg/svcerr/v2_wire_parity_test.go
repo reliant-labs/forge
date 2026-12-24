@@ -369,12 +369,40 @@ func assertSameExchange(t *testing.T, v1, v2 wireExchange) {
 	}
 	diffs = append(diffs, diffMetadata("header", v1.header, v2.header)...)
 	diffs = append(diffs, diffMetadata("trailer", v1.trailer, v2.trailer)...)
-	if !bytes.Equal(v1.body, v2.body) {
+	if !bytes.Equal(canonicalBody(v1.body), canonicalBody(v2.body)) {
 		diffs = append(diffs, fmt.Sprintf("body: v1 %q, v2 %q", v1.body, v2.body))
 	}
 	if len(diffs) > 0 {
 		t.Errorf("the v2 wire differs from v1's:\n  %s", strings.Join(diffs, "\n  "))
 	}
+}
+
+// canonicalBody sorts the fields of each gRPC-Web trailer frame (flag 0x80),
+// an HTTP header block whose field order carries no meaning: connect-go v2.1
+// writes grpc-status before grpc-message, v1 the reverse. Message frames and
+// anything that does not parse as envelopes stay byte for byte.
+func canonicalBody(body []byte) []byte {
+	var out []byte
+	for rest := body; len(rest) > 0; {
+		if len(rest) < 5 {
+			return body
+		}
+		n := int(binary.BigEndian.Uint32(rest[1:5]))
+		if len(rest) < 5+n {
+			return body
+		}
+		flags, payload := rest[0], rest[5:5+n]
+		if flags&0x80 != 0 {
+			lines := strings.Split(strings.TrimSuffix(string(payload), "\r\n"), "\r\n")
+			slices.Sort(lines)
+			payload = []byte(strings.Join(lines, "\r\n") + "\r\n")
+		}
+		out = append(out, rest[0])
+		out = binary.BigEndian.AppendUint32(out, uint32(len(payload)))
+		out = append(out, payload...)
+		rest = rest[5+n:]
+	}
+	return out
 }
 
 // TestWireParity_InterceptorV1AndV2 is the proof that moving a server from

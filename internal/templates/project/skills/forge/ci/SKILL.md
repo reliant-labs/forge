@@ -300,6 +300,10 @@ lint still installs a missing `node_modules` (output on stderr, none under
 before `forge lint` then (a scaffolded `release.yml` is the usual place);
 `lint.rules: {forge-frontend-no-install: error}` refuses now.
 
+Run one lane of the full run alone (`--lane flux-safe`), or every lane but
+golangci-lint (`--skip-golangci`) for a merge gate that runs golangci-lint on
+the changed packages itself: `ci/lint-lanes`.
+
 New or tightened lint rules warn for one release first: `ci/lint-rollout`.
 
 The golangci-lint rules the scaffolded `.golangci.yml` gates on, which gofmt

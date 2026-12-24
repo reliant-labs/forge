@@ -21,7 +21,7 @@ func TestIssuerSessionIsSealedAndSurvivesRefresh(t *testing.T) {
 	ctx := context.Background()
 	tokens := is.mint()
 	tokens.IssuerSessionID, tokens.IssuerSessionToken = "zs-1", "zs-token-secret"
-	s, err := m.Create(ctx, tokens, Meta{Subject: "u1", IssuerSession: "zs-1", Channel: ChannelHandoff})
+	s, err := m.Create(ctx, tokens, Meta{Subject: "u1", IssuerSession: "zs-1", Channel: ChannelHandoff, Approver: "approver-handle"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +47,13 @@ func TestIssuerSessionIsSealedAndSurvivesRefresh(t *testing.T) {
 	}
 	if info.Channel != ChannelHandoff {
 		t.Errorf("the channel was lost on refresh: %q", info.Channel)
+	}
+	if info.Approver != "approver-handle" {
+		t.Errorf("the approver was lost on refresh: %q", info.Approver)
+	}
+	_, revoked, err := m.Revoke(ctx, s.ID)
+	if err != nil || revoked.Approver != "approver-handle" || revoked.Channel != ChannelHandoff {
+		t.Errorf("Revoke reports %+v (%v): a sign-out needs the approver", revoked, err)
 	}
 }
 

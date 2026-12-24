@@ -23,7 +23,7 @@ import (
 // watchdog reverts it) or crashes (the boot-loop guard reverts it). Every
 // image prints its pid, which must not change across an exec.
 func TestReexecEndToEnd(t *testing.T) {
-	testkit.Slow(t, "go-builds testdata/reexec five times and runs the binaries it builds",
+	testkit.Slow(t, "go-builds testdata/reexec six times and runs the binaries it builds",
 		testkit.Inputs("pkg/selfupdate/**"))
 	if _, _, reason, ok := inContainer(); ok {
 		t.Skip("needs a host outside a container: Detect refuses every swap " + reason)
@@ -50,6 +50,7 @@ func TestReexecEndToEnd(t *testing.T) {
 		"confirm": build("v2-confirm", "2.0.0", "confirm"),
 		"hang":    build("v2-hang", "2.0.0", "hang"),
 		"crash":   build("v2-crash", "2.0.0", "crash"),
+		"refuse":  build("v2-refuse", "2.0.0", "refuse"),
 	}
 
 	// setup installs v1 and serves a v2 release whose binary behaves as mode.
@@ -108,6 +109,7 @@ func TestReexecEndToEnd(t *testing.T) {
 			t.Fatalf("exit %d, boots %v; output:\n%s", code, boots, out)
 		}
 		samePID(t, boots, out)
+		hookedExecs(t, out, "1.0.0")
 		if boots[0].version != "1.0.0" || boots[1].version != "2.0.0" || boots[1].swapped != "true" {
 			t.Fatalf("boots = %+v; output:\n%s", boots, out)
 		}
@@ -136,6 +138,7 @@ func TestReexecEndToEnd(t *testing.T) {
 			t.Fatalf("exit %d, boots %v; output:\n%s", code, boots, out)
 		}
 		samePID(t, boots, out)
+		hookedExecs(t, out, "1.0.0", "2.0.0")
 		if boots[1].version != "2.0.0" || boots[2].version != "1.0.0" || boots[2].reverted != "2.0.0" {
 			t.Fatalf("boots = %+v", boots)
 		}
@@ -145,6 +148,24 @@ func TestReexecEndToEnd(t *testing.T) {
 		// The failed version is not offered again.
 		if out, code := run(); code != 0 || !strings.Contains(out, "reverted 2.0.0") {
 			t.Fatalf("rerun: exit %d\n%s", code, out)
+		}
+	})
+
+	t.Run("a binary that cannot run reverts itself at once", func(t *testing.T) {
+		t.Parallel()
+		exe, run := setup(t, "refuse")
+		out, code := run()
+		boots := bootLines(out)
+		if code != 0 || len(boots) != 3 || !strings.Contains(out, "reverted 2.0.0") {
+			t.Fatalf("exit %d, boots %v; output:\n%s", code, boots, out)
+		}
+		samePID(t, boots, out)
+		hookedExecs(t, out, "1.0.0", "2.0.0")
+		if got, _ := os.ReadFile(exe); !bytes.Equal(got, v1) {
+			t.Fatal("v1 is not back in place")
+		}
+		if st := readJSONState(t, filepath.Join(filepath.Dir(filepath.Dir(exe)), "state")); st.Swap.Reason != "cannot run here" {
+			t.Fatalf("reason = %q", st.Swap.Reason)
 		}
 	})
 
@@ -185,6 +206,21 @@ func TestReexecEndToEnd(t *testing.T) {
 			t.Fatal("v1 is not back in place")
 		}
 	})
+}
+
+// hookedExecs checks that the app's Config.Exec and BootOptions.Exec made
+// every exec, in order: the swap by from[0], the revert by from[1].
+func hookedExecs(t *testing.T, out string, from ...string) {
+	t.Helper()
+	var got []string
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "hooked exec from "); ok {
+			got = append(got, v)
+		}
+	}
+	if strings.Join(got, ",") != strings.Join(from, ",") {
+		t.Fatalf("hooked execs from %v, want %v; output:\n%s", got, from, out)
+	}
 }
 
 func samePID(t *testing.T, boots []bootLine, out string) {

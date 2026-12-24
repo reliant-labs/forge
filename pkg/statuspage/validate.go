@@ -53,6 +53,9 @@ func (d Document) Validate() error {
 		if err := c.validate(); err != nil {
 			return err
 		}
+		if c.Since != nil && c.Since.After(d.GeneratedAt) {
+			return invalid("component %q: since %s is after generated_at %s", c.Name, c.Since.UTC().Format(time.RFC3339), d.GeneratedAt.UTC().Format(time.RFC3339))
+		}
 		if names[c.Name] {
 			return invalid("component %q is named twice", c.Name)
 		}
@@ -103,6 +106,9 @@ func (p Page) Validate() error {
 	}
 	if p.AccentColor != "" && !accentRE.MatchString(p.AccentColor) {
 		return invalid("accent_color %q is not a #rrggbb colour", p.AccentColor)
+	}
+	if err := ValidateTheme(p.Theme); err != nil {
+		return err
 	}
 	if len(p.Links) > MaxLinks {
 		return invalid("%d links, more than %d", len(p.Links), MaxLinks)
@@ -214,6 +220,14 @@ func validDNSName(host string) bool {
 	return strings.Trim(last, "0123456789") != ""
 }
 
+// ValidateTheme checks a page's theme: empty (auto) or one of [Themes].
+func ValidateTheme(t Theme) error {
+	if t != "" && !slices.Contains(Themes, t) {
+		return invalid("theme %q (expected auto, dark or light)", t)
+	}
+	return nil
+}
+
 // ValidateComponentName checks a component's display name.
 func ValidateComponentName(name string) error {
 	return text("component name", name, MaxComponentName, true)
@@ -275,6 +289,22 @@ func (c Component) validate() error {
 	}
 	if !slices.Contains(States, c.State) {
 		return invalid("component %q: state %q (expected one of %v)", c.Name, c.State, States)
+	}
+	if c.Since != nil {
+		switch {
+		case c.Since.IsZero():
+			return invalid("component %q: since is set but zero", c.Name)
+		case c.State == StateOperational:
+			return invalid("component %q: since is set on an operational component (it says when a problem began)", c.Name)
+		}
+	}
+	if a := c.Availability; a != nil {
+		switch {
+		case math.IsNaN(*a) || *a < 0 || *a > 1:
+			return invalid("component %q: availability %v is outside 0..1", c.Name, *a)
+		case len(c.Days) == 0:
+			return invalid("component %q: availability is set but the component shows no days", c.Name)
+		}
 	}
 	if len(c.Days) > MaxDays {
 		return invalid("component %q: %d days, more than %d", c.Name, len(c.Days), MaxDays)

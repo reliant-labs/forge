@@ -139,13 +139,6 @@ func main() {
 	fail("exec", u.ExecPending())
 }
 
-// hookedExec is the app's own exec: the test looks for its line at the swap
-// and at each revert.
-func hookedExec(path string, argv, env []string) error {
-	fmt.Println("hooked exec from", version)
-	return syscall.Exec(path, argv, env)
-}
-
 func fail(step string, err error) {
 	fmt.Printf("error %s: %v\n", step, err)
 	os.Exit(2)

@@ -5,7 +5,7 @@ package cluster
 // A client-side `kubectl apply` leaves the annotation, and on a Secret it is a
 // second copy of every value.
 //
-// "A forge deploy drops the annotation" and "server-side apply under kubectl's
+// "A `forge env deploy` drops the annotation" and "server-side apply under kubectl's
 // default field manager refreshes it" are both true: forge deploys as that
 // default manager, but takes the annotation off first (secret_last_applied.go).
 
@@ -46,9 +46,9 @@ func TestSecretLastAppliedAnnotation_PerWritePath(t *testing.T) {
 			kubectl("apply", "--server-side", "--force-conflicts", "--field-manager=mine", "-f", "-"), ""},
 		{"kubectl replace", clientApply, "", kubectl("replace", "-f", "-"), ""},
 
-		{"forge deploy", clientApply, "", deploy, ""},
-		{"forge deploy, annotation left by another field manager", foreignApply, "", deploy, ""},
-		{"forge deploy, object opted out of field ownership", clientApply, shared, deploy, ""},
+		{"forge env deploy", clientApply, "", deploy, ""},
+		{"forge env deploy, annotation left by another field manager", foreignApply, "", deploy, ""},
+		{"forge env deploy, object opted out of field ownership", clientApply, shared, deploy, ""},
 		{"ApplySecrets", clientApply, "", func(m string) {
 			if err := ApplySecrets(context.Background(), e.kctx, ownershipNS, "forge", m); err != nil {
 				t.Fatal(err)

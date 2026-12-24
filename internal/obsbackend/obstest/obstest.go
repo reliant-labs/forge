@@ -16,10 +16,11 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
-// exporterSchema is the ClickHouse exporter's tables (v0.162.0), trimmed to the
+// exporterSchema is the ClickHouse exporter's tables (v0.167.0), trimmed to the
 // seven the obs verbs read; indexes and TTLs are omitted.
 //
 //go:embed exporter_schema.sql
@@ -28,8 +29,9 @@ var exporterSchema string
 // TraceID is the seeded trace that fails in the database.
 const TraceID = "0af7651916cd43dd8448eb211c80319c"
 
-// clickHouseImage is the server the local ClickStack embeds, alpine build.
-const clickHouseImage = "clickhouse/clickhouse-server:26.8.24-alpine"
+// clickHouseImage is the 26.8 LTS server line the local ClickStack embeds,
+// alpine build.
+const clickHouseImage = "clickhouse/clickhouse-server:26.8.68.13-alpine"
 
 // Writer writes setup statements. The DockerRunner under test is always
 // readonly=2 (that is the point), so seeding goes around it.
@@ -45,8 +47,9 @@ func Start(t *testing.T) (obsbackend.DockerRunner, Writer) {
 		t.Skip("docker unavailable: " + err.Error())
 	}
 	name := fmt.Sprintf("forge-obsbackend-%d", time.Now().UnixNano())
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name,
-		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD=pw", clickHouseImage).CombinedOutput(); err != nil {
+	args := append([]string{"run", "-d", "--rm", "--name", name}, testdocker.Labels("obsbackend")...)
+	if out, err := exec.Command("docker", append(args,
+		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD=pw", clickHouseImage)...).CombinedOutput(); err != nil {
 		t.Skipf("cannot start %s: %v\n%s", clickHouseImage, err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })

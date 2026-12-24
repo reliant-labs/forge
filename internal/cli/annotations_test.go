@@ -752,4 +752,6 @@ func TestAnnotations_OptionsFullyDocumented(t *testing.T) {
 	}
 	check("method", methodOptionSpecs())
 	check("service", serviceOptionSpecs())
+	check("admin action", adminActionOptionSpecs())
+	check("admin field", adminFieldOptionSpecs())
 }

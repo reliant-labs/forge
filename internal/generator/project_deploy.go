@@ -473,16 +473,26 @@ func (g *ProjectGenerator) generateDockerCompose() error {
 // artifact: the IdP is meaningless without the file it converges to, and a
 // project that declares no identity gets neither.
 func (g *ProjectGenerator) generateIDPSteps() error {
-	data := struct {
-		ProjectName string
-	}{
-		ProjectName: g.Name,
+	return writeIDPSteps(g.Path, g.Name)
+}
+
+// ScaffoldIDPSteps writes idp-steps.yaml, the dev IdP's declared state, when
+// it is absent: a project that grows browser sign-in after its birth gets the
+// file `forge project new` would have written, and one that has it keeps its
+// edits.
+func ScaffoldIDPSteps(projectDir, projectName string) error {
+	if _, err := os.Stat(filepath.Join(projectDir, "idp-steps.yaml")); err == nil {
+		return nil
 	}
-	content, err := templates.ProjectTemplates().Render("idp-steps.yaml.tmpl", data)
+	return writeIDPSteps(projectDir, projectName)
+}
+
+func writeIDPSteps(projectDir, projectName string) error {
+	content, err := templates.ProjectTemplates().Render("idp-steps.yaml.tmpl", struct{ ProjectName string }{projectName})
 	if err != nil {
 		return fmt.Errorf("render idp-steps.yaml: %w", err)
 	}
-	return atomicfile.WriteFile(filepath.Join(g.Path, "idp-steps.yaml"), content, 0644)
+	return atomicfile.WriteFile(filepath.Join(projectDir, "idp-steps.yaml"), content, 0644)
 }
 
 // declaresIdentity reports whether this scaffold declares users: the

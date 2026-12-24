@@ -834,7 +834,8 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //   - a backend whose gateway does not forward a hosted env's telemetry
 //     exports would record them and forward nothing;
 //   - a backend that does not route named same-origin APIs would publish a
-//     site whose /_api/@<name> calls 404;
+//     site whose /_api/@<name> calls 404, and one that does not serve them
+//     from its own cluster would never reach a forge.ClusterWorkload;
 //   - a backend that serves per-release URLs but cannot read an env's
 //     opt-out would serve them anyway;
 //   - a backend that does not negotiate Markdown, or does not honour an
@@ -842,7 +843,12 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //   - a backend that does not judge a license gate would admit every
 //     promotion it refuses;
 //   - a backend that does not verify image signatures would admit every
-//     promotion an enforcing customer-key or keyless signing control refuses.
+//     promotion an enforcing customer-key or keyless signing control refuses;
+//   - a backend that does not judge a freeze, a promotion soak, an
+//     approvals rule or an error budget would admit every promotion it
+//     refuses;
+//   - a backend that does not serve admin actions, or deliver their keys,
+//     would record an env's admin actions as on while nobody could run one.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
@@ -853,10 +859,25 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckImageSigning(shape); err != nil {
 		return err
 	}
+	if err := r.CheckDeliveryControls(shape); err != nil {
+		return err
+	}
+	if err := r.CheckErrorBudget(shape); err != nil {
+		return err
+	}
+	if err := r.CheckAdminActions(shape); err != nil {
+		return err
+	}
 	if err := r.CheckReleaseURLs(shape); err != nil {
 		return err
 	}
 	if err := r.CheckIdentities(shape); err != nil {
+		return err
+	}
+	if err := r.CheckIdentityClientApps(shape); err != nil {
+		return err
+	}
+	if err := r.CheckIdentityUserIDFormat(shape); err != nil {
 		return err
 	}
 	if err := r.CheckAnalyticsPrivacy(shape); err != nil {
@@ -868,7 +889,13 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckNamedSiteAPIs(staticSitesWithNamedAPIs(docs)); err != nil {
 		return err
 	}
+	if err := r.CheckClusterSiteAPIs(staticSitesWhere(docs, specClusterAPIs)); err != nil {
+		return err
+	}
 	if err := r.CheckMarkdownNegotiation(staticSitesWhere(docs, specMarkdownNegotiation)); err != nil {
+		return err
+	}
+	if err := r.CheckKeepAssetReleases(staticSitesWhere(docs, specKeepAssetReleases)); err != nil {
 		return err
 	}
 	return r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff))

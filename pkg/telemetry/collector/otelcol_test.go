@@ -59,7 +59,7 @@ func hostChain(preserve map[string]any) []any {
 
 // The merged configs of a cluster agent and a host agent, as a caller
 // splices every part of the fragment, pass the pinned collector's own
-// `validate`: every component exists in contrib 0.162.0, every key is one it
+// `validate`: every component exists in contrib 0.167.0, every key is one it
 // reads, and every OTTL statement and receiver_creator rule compiles.
 func TestFragmentsValidateInThePinnedCollector(t *testing.T) {
 	testkit.Slow(t, "runs the pinned otelcol-contrib validate (docker or a local binary)")

@@ -4,8 +4,8 @@
 # from now on: edit freely, or turn it off with `ci.workflows: {pgo-refresh:
 # false}` in forge.yaml. A deleted copy stays deleted.
 #
-# Every `go build ./cmd/<bin>` reads the committed cmd/<bin>/default.pgo (Go's
-# default -pgo=auto), so the compiler inlines and devirtualizes the call sites
+# Builds for an env that opts in (`pgo = forge.PGO {enabled = True}` on its
+# Bundle) read the committed cmd/<bin>/default.pgo, so the compiler inlines and devirtualizes the call sites
 # production actually runs hot. Once a week this job runs `forge pgo pull
 # --env {{.Env}}`, which merges the env's last week of continuous CPU profiles
 # into those files, and opens (or updates) one pull request when a file
@@ -104,7 +104,7 @@ jobs:
           fi
           {
             echo "\`forge pgo pull --env {{.Env}}\` merged the env's recent CPU profiles into each Go binary's \`default.pgo\`."
-            echo "Every build after this merges is optimized for how {{.Env}} runs the code (Go's \`-pgo=auto\`)."
+            echo "Builds for an env that opts in to PGO are then optimized for how {{.Env}} runs the code."
             echo
             echo "| binary | edges | window |"
             echo "|---|---|---|"

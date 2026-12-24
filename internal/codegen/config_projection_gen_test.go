@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -244,26 +243,6 @@ func TestGenerateConfigProjectionKCL_EmptyFields(t *testing.T) {
 	}
 }
 
-// forgeKCLModuleRoot walks up from the test's cwd (internal/codegen) to the
-// repo root and returns the in-tree kcl/ module path, so the e2e proof wires
-// `forge = { path = <root> }` regardless of where `go test` is invoked from.
-func forgeKCLModuleRoot(t *testing.T) string {
-	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-	dir := wd
-	for i := 0; i < 6; i++ {
-		if _, err := os.Stat(filepath.Join(dir, "kcl", "kcl.mod")); err == nil {
-			return filepath.Join(dir, "kcl")
-		}
-		dir = filepath.Dir(dir)
-	}
-	t.Fatalf("could not locate kcl/ module root from cwd %s", wd)
-	return ""
-}
-
 // TestGenerateConfigProjectionKCL_EndToEndEnvMap is the hermetic e2e proof:
 // it assembles a synthetic AppConfig (a non-sensitive string, a non-sensitive
 // bool, and a required sensitive string) from the REAL schema + projection
@@ -293,9 +272,6 @@ func TestGenerateConfigProjectionKCL_OptionalInlineOmittedAtDefault(t *testing.T
 	if testing.Short() {
 		t.Skip("evaluates KCL; runs in task test")
 	}
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH")
-	}
 	fields := []ConfigField{
 		{Name: "log_level", ProtoType: "string", GoType: "string", EnvVar: "LOG_LEVEL", DefaultValue: "info"},
 		{Name: "storage_endpoint", ProtoType: "string", GoType: "string", EnvVar: "STORAGE_ENDPOINT", Optional: true},
@@ -313,7 +289,7 @@ func TestGenerateConfigProjectionKCL_OptionalInlineOmittedAtDefault(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	write("kcl.mod", "[package]\nname = \"optional_proof\"\nedition = \"v0.11.0\"\nversion = \"0.1.0\"\n\n[dependencies]\nforge = { path = \""+forgeKCLModuleRoot(t)+"\" }\n")
+	write("kcl.mod", "[package]\nname = \"optional_proof\"\nedition = \"v0.11.0\"\nversion = \"0.1.0\"\n")
 	write(ConfigSchemaModule+".k", module)
 	write("main.k", fmt.Sprintf(`import %[1]s as cg
 
@@ -326,7 +302,7 @@ set_anonymous = _set["ANONYMOUS"]
 set_replicas = _set["REPLICAS"]
 `, ConfigSchemaModule))
 
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run: %v\n%s", err, out)
 	}
@@ -352,10 +328,7 @@ set_replicas = _set["REPLICAS"]
 }
 
 func TestGenerateConfigProjectionKCL_EndToEndEnvMap(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping env-map e2e proof")
-	}
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 
 	fields := []ConfigField{
 		{Name: "log_level", ProtoType: "string", GoType: "string", EnvVar: "LOG_LEVEL", DefaultValue: "info"},
@@ -368,7 +341,6 @@ func TestGenerateConfigProjectionKCL_EndToEndEnvMap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	root := forgeKCLModuleRoot(t)
 	dir := t.TempDir()
 	write := func(name, body string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
@@ -376,7 +348,7 @@ func TestGenerateConfigProjectionKCL_EndToEndEnvMap(t *testing.T) {
 		}
 	}
 
-	write("kcl.mod", "[package]\nname = \"envmap_proof\"\nedition = \"v0.11.0\"\nversion = \"0.1.0\"\n\n[dependencies]\nforge = { path = \""+root+"\" }\n")
+	write("kcl.mod", "[package]\nname = \"envmap_proof\"\nedition = \"v0.11.0\"\nversion = \"0.1.0\"\n")
 	// ONE generated module carrying both halves. The stem MUST match
 	// ConfigSchemaModule — config.k imports it by that name.
 	write(ConfigSchemaModule+".k", module)
@@ -443,10 +415,7 @@ assert_override = _env["LOG_LEVEL"] == {name = "LOG_LEVEL", value = "override-wi
 `
 	write("main.k", main)
 
-	// kcltest.Run, not exec+CombinedOutput: under a parallel `go test ./...`
-	// kcl prints "waiting for package-cache lock..." on stdout ahead of the
-	// JSON. See internal/kcltest.
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s", err, out)
 	}

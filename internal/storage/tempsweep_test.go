@@ -314,8 +314,16 @@ func TestGCDoesNotSweepTheRealTempDir(t *testing.T) {
 	victim := writeTempEntry(t, standIn, "go-link-victim", 48*time.Hour)
 
 	var out strings.Builder
-	// A Runner with NO TempRoot, as those four tests construct it.
-	r := Runner{Policy: DefaultPolicy(), Out: &out}
+	// A Runner with NO TempRoot, as those four tests construct it. Docker is
+	// refused: the host layers, the temp sweep among them, run before any
+	// Docker layer, and an applying GC against the real daemon of a loaded
+	// gate host waited 4m on one docker inspect and timed the package out.
+	r := Runner{Policy: DefaultPolicy(), Out: &out, Command: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "docker" {
+			return nil, fmt.Errorf("docker %v: no Docker daemon under this test", args)
+		}
+		return Exec(ctx, name, args...)
+	}}
 	// GC fails later for want of a Docker daemon; the sweep runs before that,
 	// so the error is irrelevant to what is being asserted here.
 	_ = r.GC(context.Background(), true)

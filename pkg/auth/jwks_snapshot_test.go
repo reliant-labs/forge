@@ -15,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/reliant-labs/forge/pkg/svcerr"
 )
 
 // A controllable fake issuer: serves whatever key set it was last given, or a
@@ -328,8 +331,15 @@ func TestJWKSSnapshot_SnapshotAgesOutWhileIssuerStaysDown(t *testing.T) {
 	}
 	// forge:lint-disable-next-line forge-test-fixed-sleep: advances the wall clock past the snapshot's 400ms MaxAge; Sleep waits at least this long, so load cannot make it short
 	time.Sleep(600 * time.Millisecond)
-	if _, err := v.Validate(snapToken(t, key, "k1", nil)); err == nil || !strings.Contains(err.Error(), "stale") {
+	_, err = v.Validate(snapToken(t, key, "k1", nil))
+	if err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("an aged-out snapshot must fail closed with a clear reason, got: %v", err)
+	}
+	// No key can be checked until the issuer is back: that is a failure to
+	// check the token, told as Unavailable, not a verdict that signs the
+	// caller out.
+	if code := svcerr.Code(err); code != connect.CodeUnavailable {
+		t.Fatalf("an unreachable issuer with an aged-out snapshot: code %v, want Unavailable", code)
 	}
 }
 
@@ -466,5 +476,49 @@ func TestJWKSKeyfuncWithSnapshot(t *testing.T) {
 	}
 	if _, err := jv.ValidateToken(snapToken(t, key, "k1", nil)); err != nil {
 		t.Fatalf("composed validator rejected a snapshot-signed token: %v", err)
+	}
+}
+
+// SnapshotKeys answers from the snapshot alone and never fails to build:
+// absent and stale keys fail each lookup with ErrJWKSSnapshotUnusable, and a
+// file delivered later is picked up without a restart.
+func TestSnapshotKeys_SnapshotOnly(t *testing.T) {
+	fastRetries(t)
+	key := rsaKeyFor(t)
+	const kid = "k1"
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	keys := NewSnapshotKeys(JWKSSnapshot{File: path, Issuer: snapIssuer})
+	tok := snapToken(t, key, kid, nil)
+	parse := func() error {
+		_, err := jwt.Parse(tok, keys.Keyfunc, jwt.WithValidMethods([]string{"RS256"}))
+		return err
+	}
+
+	if _, err := keys.Check(); !errors.Is(err, ErrJWKSSnapshotUnusable) {
+		t.Fatalf("Check with no file = %v; want ErrJWKSSnapshotUnusable", err)
+	}
+	if err := parse(); !errors.Is(err, ErrJWKSSnapshotUnusable) {
+		t.Fatalf("parse with no file = %v; want ErrJWKSSnapshotUnusable", err)
+	}
+
+	if err := os.WriteFile(path, []byte(snapshotJSON(t, time.Now().Add(-8*24*time.Hour), snapIssuer, rsaJWK(t, key, kid))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := parse(); !errors.Is(err, ErrJWKSSnapshotUnusable) || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("parse on a stale file = %v; want a stale ErrJWKSSnapshotUnusable", err)
+	}
+
+	delivered := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.WriteFile(path, []byte(snapshotJSON(t, delivered, snapIssuer, rsaJWK(t, key, kid))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := keys.Check(); err != nil || !got.Equal(delivered) {
+		t.Fatalf("Check on a fresh file = %v, %v; want %v", got, err, delivered)
+	}
+	if err := parse(); err != nil {
+		t.Fatalf("parse on a fresh file = %v", err)
+	}
+	if _, err := jwt.Parse(snapToken(t, key, "k2", nil), keys.Keyfunc); err == nil || errors.Is(err, ErrJWKSSnapshotUnusable) {
+		t.Fatalf("a kid the snapshot lacks = %v; want a key error, not unusable keys", err)
 	}
 }

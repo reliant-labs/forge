@@ -60,6 +60,56 @@ func TestResolveImageTag_CleanTree(t *testing.T) {
 	})
 }
 
+// TestResolveImageTag_SlashTag pins the namespaced-tag case: a repo tagged
+// `rc/v1.2.3-rc.1` makes `git describe` print a '/', which docker refuses
+// in a tag ("invalid reference format"). The resolved tag must be valid.
+func TestResolveImageTag_SlashTag(t *testing.T) {
+	testkit.Slow(t, "execs git")
+	dir := newGitRepo(t)
+	cmd := exec.CommandContext(context.Background(), "git", "tag", "rc/v1.2.3-rc.1")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git tag: %v\n%s", err, out)
+	}
+	withDir(t, dir, func() {
+		tag, err := resolveImageTag(context.Background(), "")
+		if err != nil {
+			t.Fatalf("resolveImageTag: %v", err)
+		}
+		if tag != "rc-v1.2.3-rc.1" {
+			t.Errorf("resolveImageTag = %q, want %q", tag, "rc-v1.2.3-rc.1")
+		}
+	})
+}
+
+// TestDockerTagFromGit pins the git-name → docker-tag mapping: every
+// character outside [A-Za-z0-9_.-] becomes '-', a leading '.' or '-' is
+// dropped, and the result is capped at 128 characters.
+func TestDockerTagFromGit(t *testing.T) {
+	long := strings.Repeat("a", 200)
+	cases := []struct {
+		name, in, want string
+	}{
+		{"namespaced rc tag", "rc/v1.63.1-rc.1-93-gefe9140b69-dirty", "rc-v1.63.1-rc.1-93-gefe9140b69-dirty"},
+		{"plain describe", "v1.2.3-4-gabc1234-dirty", "v1.2.3-4-gabc1234-dirty"},
+		{"short sha", "abc1234", "abc1234"},
+		{"underscore kept", "release_1", "release_1"},
+		{"other invalid chars", "a+b@c~d:e", "a-b-c-d-e"},
+		{"leading dot and dash", ".-/v1", "v1"},
+		{"leading underscore kept", "_v1", "_v1"},
+		{"non-ascii", "v1é", "v1--"},
+		{"capped at 128", long, long[:128]},
+		{"empty", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := dockerTagFromGit(tc.in); got != tc.want {
+				t.Errorf("dockerTagFromGit(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestResolveImageTag_NotAGitRepo confirms the helper surfaces a useful
 // error rather than silently returning the empty string. Callers
 // already wrap with "pass --tag to override" so this is the test that

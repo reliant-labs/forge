@@ -79,8 +79,7 @@ func TestE2ENightlyComponentsKCLDeclaredFromSources(t *testing.T) {
 	// its input was gitignored, so a clean checkout rendered `app_config`
 	// and nothing else, with no error to explain why.
 	//
-	// kcl is REQUIRED here: skipped by name on a laptop, hard failure in CI.
-	requireTool(t, "kcl")
+	// No kcl CLI is needed: forge renders through the KCL runtime it links.
 	runCmd(t, projectDir, "git", "clean", "-xdf", "--", "deploy")
 
 	// Render THROUGH FORGE: the project's KCL imports kcl_plugin.forge, a

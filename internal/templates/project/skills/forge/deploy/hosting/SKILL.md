@@ -1,6 +1,10 @@
 ---
 name: deploy/hosting
 description: Reliant Cloud for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant Cloud — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
+keywords:
+  - managed postgres
+  - database hosting
+  - hosted database
 ---
 
 # Hosted by default
@@ -159,7 +163,7 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 
 | Provides | Refuses (bind to a cluster you operate) |
 |---|---|
-| kinds `service`, `worker`, `job`, `cron` (`deploy/hosting/cron`); `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | `operator`, `namespacedRBAC`, `clusterRBAC`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
+| kinds `service`, `worker`, `job`, `cron` (`deploy/hosting/cron`); `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | `operator`, `namespacedRBAC`, `clusterRBAC`, `configRead`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
 | `ports` (the `expose = True` one is routed) | `volumes`, `securityContext`, `terminationGracePeriodSeconds`, `podAnnotations`: the platform composes the pod |
 | `sidecars`, plain or `native` (see below) | |
 | env from a literal, `forge.ManagedSecret`, `forge.DatabaseRef`, `forge.WorkloadURL`; a config-projected `forge.SecretRef` lowers to a ManagedSecret | `nodeSelector`, `tolerations`, `priorityClassName`: the platform decides placement |
@@ -171,7 +175,7 @@ Each hosted pod's `resources` (sidecars summed) sit on the shape band: CPU in
 default 250m / 1 GiB; an off-band shape (125m / 128 MiB) is refused at render
 and deploy, naming the fix. Unclaimed deploys run 125m / 128 MiB instead.
 
-A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
+A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`. Who may load a URL: `deploy/protection`.
 
 **Sidecars** run hosted; load `deploy/hosting/sidecars` for their pod contract,
 resource accounting, native job/cron lifecycle and claimable-plan restriction.

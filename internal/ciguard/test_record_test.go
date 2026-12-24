@@ -146,11 +146,15 @@ func TestMainRecordingJobsKeepTheirRunsForUpload(t *testing.T) {
 // lane's coverage as an atomic -coverprofile in the lane directory, and
 // through scripts/ci-go-test.sh. The cli lane lists its tests with the same
 // cover flags, so the run reuses the listed binary instead of a second race
-// compile of internal/cli.
+// compile of internal/cli. The work before the lane's clock (the unit
+// shard's package listing, the cli shard's -list build) is lane compile of
+// the same run, `--format none`, once forge's capture has it; its stdout
+// still reaches the script, which shards on it.
 func TestFullShardRecordsThroughCapture(t *testing.T) {
 	testkit.Slow(t, "execs bash")
-	for _, lane := range []string{"unit", "cli"} {
-		t.Run(lane, func(t *testing.T) {
+	for _, tc := range []struct{ lane, captureNone string }{{"unit", "1"}, {"cli", "1"}, {"unit", "0"}, {"cli", "0"}} {
+		lane := tc.lane
+		t.Run(lane+"/format-none="+tc.captureNone, func(t *testing.T) {
 			root := t.TempDir()
 			run := filepath.Join(root, "run")
 			if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
@@ -180,12 +184,27 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 			// Pin the wrapper mode rather than inheriting the outer CI lane.
 			cmd.Env = append(os.Environ(), "GO_TEST_VET=", "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"CI_TEST_JSON="+filepath.Join(root, "events.json"), "GITHUB_STEP_SUMMARY="+filepath.Join(root, "summary"),
-				installStubForge(t, root), "FORGE_LOG="+log, "STUB_RUN="+run)
-			if out, err := cmd.CombinedOutput(); err != nil {
+				installStubForge(t, root), "FORGE_LOG="+log, "STUB_RUN="+run, "STUB_CAPTURE_NONE="+tc.captureNone)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
 				t.Fatalf("shard: %v\n%s", err, out)
 			}
 			rec := lane + "-race"
 			calls := readText(t, log)
+			listing := filepath.Join(root, "scripts", "ci-test-packages.sh") + " unit-shard 0 1"
+			if lane == "cli" {
+				listing = filepath.Join(root, "scripts", "ci-go-test.sh") + " -race -cover -covermode=atomic -list .* fixture/package"
+			}
+			compile := "test capture --format none --run " + run + " --lane compile -- " + listing + "\n"
+			switch {
+			case tc.captureNone == "1" && (!strings.Contains(calls, compile) || strings.Index(calls, "test begin\n") > strings.Index(calls, compile)):
+				t.Errorf("the shard must begin its run, then record its listing as lane compile (%q), got:\n%s", compile, calls)
+			case tc.captureNone == "0" && strings.Contains(calls, "--lane compile"):
+				t.Errorf("a forge without capture --format none must not record lane compile, got:\n%s", calls)
+			}
+			if want := "internal/cli shard 1 of 1: 1 top-level tests\nTestCheap\n"; lane == "cli" && !strings.Contains(string(out), want) {
+				t.Errorf("the listing's test names must reach the script (%q):\n%s", want, out)
+			}
 			if !strings.Contains(calls, "test begin\n") || !strings.Contains(calls, "test capture --run "+run+" --lane "+rec+" --render raw -- "+filepath.Join(root, "scripts", "ci-go-test.sh")+" ") {
 				t.Errorf("the shard must begin a run and record lane %s through capture, got:\n%s", rec, calls)
 			}
@@ -277,19 +296,23 @@ func TestUploadNeverDecides(t *testing.T) {
 	}
 }
 
-// TestShardsSkipQuarantinedTests proves both shard scripts pass `go test`
-// the -skip pattern `forge test quarantine skip-regex go` prints, so a
-// ci/quarantine/ entry (forge.yaml's tests.flakes.quarantine: pr writes them)
-// takes effect, and pass no -skip at all when it prints nothing, so the
-// command, and the test cache key, is unchanged with an empty list.
+// TestShardsSkipQuarantinedTests proves both shard scripts and the
+// integration lanes' script pass `go test` the -skip pattern `forge test
+// quarantine skip-regex go` prints (through scripts/ci-quarantine-skip.sh), so
+// a ci/quarantine/ entry (forge.yaml's tests.flakes.quarantine: pr writes
+// them) takes effect, and pass no -skip at all when it prints nothing, so the
+// command, and the test cache key, is unchanged with an empty list. It also
+// pins the storage lane's timeout budget and race/coverage flags.
 func TestShardsSkipQuarantinedTests(t *testing.T) {
 	testkit.Slow(t, "execs bash")
 	for _, tc := range []struct {
 		script string
 		args   []string
+		pkg    string
 	}{
-		{script: "ci-test-shard.sh", args: []string{"0", "1"}},
-		{script: "ci-test-full-shard.sh", args: []string{"unit", "0", "1"}},
+		{script: "ci-test-shard.sh", args: []string{"0", "1"}, pkg: "fixture/package"},
+		{script: "ci-test-full-shard.sh", args: []string{"unit", "0", "1"}, pkg: "fixture/package"},
+		{script: "ci-test-integration.sh", args: []string{"integration-storage"}, pkg: "./internal/storage"},
 	} {
 		for _, quarantined := range []string{"^(TestFlaky)$", ""} {
 			t.Run(tc.script+"/"+map[bool]string{true: "quarantined", false: "empty"}[quarantined != ""], func(t *testing.T) {
@@ -298,9 +321,10 @@ func TestShardsSkipQuarantinedTests(t *testing.T) {
 					t.Fatal(err)
 				}
 				for name, content := range map[string]string{
-					"scripts/" + tc.script:        readText(t, filepath.Join("..", "..", "scripts", tc.script)),
-					"scripts/ci-go-test.sh":       readText(t, filepath.Join("..", "..", "scripts", "ci-go-test.sh")),
-					"scripts/ci-test-packages.sh": "#!/usr/bin/env bash\necho fixture/package\n",
+					"scripts/" + tc.script:          readText(t, filepath.Join("..", "..", "scripts", tc.script)),
+					"scripts/ci-go-test.sh":         readText(t, filepath.Join("..", "..", "scripts", "ci-go-test.sh")),
+					"scripts/ci-quarantine-skip.sh": readText(t, filepath.Join("..", "..", "scripts", "ci-quarantine-skip.sh")),
+					"scripts/ci-test-packages.sh":   "#!/usr/bin/env bash\necho fixture/package\n",
 					"go": `#!/usr/bin/env bash
 echo "$*" >>"$(dirname "$0")/go-args"
 printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","Elapsed":0.01}' '{"Action":"pass","Package":"fixture/package","Elapsed":0.01}'
@@ -312,7 +336,14 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 				}
 				cmd := exec.Command("bash", append([]string{"scripts/" + tc.script}, tc.args...)...)
 				cmd.Dir = root
-				cmd.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
+				// Not the quarantine of a gate running this test (scripts/gate.sh
+				// exports CI_QUARANTINE_SKIP to its lanes): the stub forge's.
+				for _, value := range os.Environ() {
+					if !strings.HasPrefix(value, "CI_QUARANTINE_") {
+						cmd.Env = append(cmd.Env, value)
+					}
+				}
+				cmd.Env = append(cmd.Env, "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
 					"CI_TEST_JSON="+filepath.Join(root, "events.json"), "GITHUB_STEP_SUMMARY="+filepath.Join(root, "summary"),
 					installStubForge(t, root), "FORGE_LOG="+filepath.Join(root, "forge-log"), "STUB_RUN="+filepath.Join(root, "run"),
 					"STUB_STDOUT="+quarantined)
@@ -323,8 +354,28 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 					t.Errorf("%s must ask forge for the quarantine's -skip pattern, got:\n%s", tc.script, calls)
 				}
 				args := readText(t, filepath.Join(root, "go-args"))
+				if tc.script == "ci-test-integration.sh" {
+					flags := strings.Fields(args)
+					var timeouts []string
+					for _, flag := range flags {
+						if flag == "-timeout" || strings.HasPrefix(flag, "-timeout=") {
+							timeouts = append(timeouts, flag)
+						}
+					}
+					if !slices.Equal(timeouts, []string{"-timeout=15m"}) {
+						t.Errorf("integration-storage must pass exactly one -timeout=15m, got %q:\n%s", timeouts, args)
+					}
+					for _, want := range []string{
+						"test", "-race", "-tags=integration", "-json", "-covermode=atomic",
+						"-coverprofile=" + filepath.Join(root, "run", "integration-storage", "cover.out"), tc.pkg,
+					} {
+						if !slices.Contains(flags, want) {
+							t.Errorf("integration-storage go test lacks %q:\n%s", want, args)
+						}
+					}
+				}
 				switch {
-				case quarantined != "" && !strings.Contains(args, " -skip "+quarantined+" fixture/package"):
+				case quarantined != "" && !strings.Contains(args, " -skip "+quarantined+" "+tc.pkg):
 					t.Errorf("go test must skip the quarantined tests (-skip %s):\n%s", quarantined, args)
 				case quarantined == "" && strings.Contains(args, "-skip"):
 					t.Errorf("an empty quarantine must add no -skip:\n%s", args)

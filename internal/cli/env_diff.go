@@ -331,6 +331,10 @@ type liveSide struct {
 	// and every workload then read "config changed" right after a deploy of
 	// the same checkout (forge report 0c712860).
 	Release string
+	// Releases is the control plane's release ledger, which orders Release
+	// and the env's skew floors for the candidate render as the deploy's
+	// render was (release_seqs.go). Nil binds no order.
+	Releases releaseLedger
 	// Known: the control plane has a row for this env. False means the
 	// env would be CREATED, which is different from an env that exists
 	// with nothing recorded.
@@ -356,10 +360,13 @@ func fetchLiveShapes(ctx context.Context, projectDir string, envs []string, errO
 	// The declaration comes from any env that has one: a project's envs
 	// share a control plane, and asking the first that declares one
 	// avoids a render per env purely to find the endpoint.
-	client, project, ok := liveViewClient(ctx, projectDir, envs, errOut)
+	client, project, endpoint, ok := liveViewClient(ctx, projectDir, envs, errOut)
 	if !ok {
 		return out
 	}
+	// Releases are per project, not per env: one read-only handle serves
+	// every env's release order.
+	releases := &hostedStore{client: client, resolver: cloudEnvResolver{client: client, project: project}, endpoint: endpoint, project: project}
 	environments, err := hostedLiveClient{client: client}.GetLiveView(ctx, project, false, time.Now().UTC())
 	if err != nil {
 		fmt.Fprintf(errOut, "warning: could not read Live (%v); every environment will report \"no recorded config\"\n", err)
@@ -404,6 +411,7 @@ func fetchLiveShapes(ctx context.Context, projectDir string, envs []string, errO
 			side.Shape, side.Source = bundleShape, "bundle"
 			side.ConfigDigest = env.CurrentBundle.ConfigDigest
 			side.Release = env.CurrentBundle.Release
+			side.Releases = releases
 		case env.CurrentBundle == nil && declared != nil:
 			// Pre-bundle history only.
 			side.Shape, side.Source = declared, "declared_shape"
@@ -493,7 +501,7 @@ func managedSecretProvider(shape *release.Shape) bool {
 
 // liveViewClient resolves the control plane to ask, from whichever env
 // declares one.
-func liveViewClient(ctx context.Context, projectDir string, envs []string, errOut io.Writer) (cloudCaller, string, bool) {
+func liveViewClient(ctx context.Context, projectDir string, envs []string, errOut io.Writer) (cloudCaller, string, string, bool) {
 	for _, env := range envs {
 		entities, err := RenderKCL(ctx, projectDir, env)
 		if err != nil {
@@ -511,14 +519,14 @@ func liveViewClient(ctx context.Context, projectDir string, envs []string, errOu
 		if err != nil {
 			fmt.Fprintf(errOut, "warning: %s declares a control plane at %s but no credential resolved (%v); "+
 				"the diff will report \"no recorded config\"\n", env, ep.URL, err)
-			return nil, "", false
+			return nil, "", "", false
 		}
-		return cloud.NewClient(ep, cred), hostedProjectName(), true
+		return cloud.NewClient(ep, cred), hostedProjectName(), ep.URL, true
 	}
 	// No env declares a control plane. That is a normal local-only
 	// project, not a failure, and it needs no warning: there is nothing
 	// to have been reached.
-	return nil, "", false
+	return nil, "", "", false
 }
 
 // diffOneEnv renders one env under the §8.3 guards and diffs it.
@@ -549,7 +557,15 @@ func renderAndDiffOnce(ctx context.Context, projectDir, env string, live liveSid
 	// measure" must not read as "it moved".
 	before := checkoutTreeHash(ctx, projectDir)
 
-	doc, wrote, err := renderEnvShapeForDiff(kclrender.WithRelease(ctx, live.Release), projectDir, env, errOut)
+	// Bound to the live release and its release order, as the deploy that
+	// recorded the bundle was: an unbound FORGE_RELEASE_SEQ would read as a
+	// change to every workload.
+	rendered, _, err := renderWithReleaseOrder(kclrender.WithRelease(ctx, live.Release), live.Releases, live.Release, errOut,
+		func(ctx context.Context) (diffRender, *KCLEntities, error) {
+			doc, wrote, err := renderEnvShapeForDiff(ctx, projectDir, env, errOut)
+			return diffRender{doc: doc, wrote: wrote}, doc.entities, err
+		})
+	doc, wrote := rendered.doc, rendered.wrote
 
 	// GUARD 2, closing half — taken BEFORE the error is reported, so a
 	// render that failed BECAUSE the tree moved under it is reported as
@@ -621,6 +637,12 @@ func secretPresenceFor(candidate release.Shape, live liveSide) map[string]bool {
 		return nil
 	}
 	return out
+}
+
+// diffRender is one renderEnvShapeForDiff result.
+type diffRender struct {
+	doc   envShapeDoc
+	wrote []string
 }
 
 // renderEnvShapeForDiff renders one env read-only and reports what it wrote.

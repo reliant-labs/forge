@@ -1,6 +1,11 @@
 ---
 name: deploy/key-value-store
 description: A Redis-protocol key-value store (Valkey) for a job queue (Sidekiq, BullMQ, Celery), a cache or sessions — declare forge.KeyValueStore once, bind it per env (the dev compose Valkey, a cluster you run, a store you buy, or Reliant Cloud), and read its URL with forge.KeyValueStoreRef. Cache vs durable and why durable is the default, the sizing table, what hosting runs and refuses, no backups yet, the default telemetry and alerts, and the errors you will see.
+keywords:
+  - redis
+  - cache
+  - job queue
+  - valkey
 ---
 
 # Key-value stores: forge.KeyValueStore

@@ -218,8 +218,9 @@ func attachEmbedded() (url string, port uint32, mode int, err error) {
 			poolLease = nil
 			return bootStandalone()
 		case sharedBroken:
-			// Alive but unable to create a database (health.go): it fails
-			// every user, so it is replaced even while others hold it. They
+			// Alive but unable to create a database, or shutting down
+			// (health.go): it fails every user, so it is replaced even
+			// while others hold it. They
 			// re-attach on their next failed create (healShared).
 			stopBroken(st)
 			st.Port = 0
@@ -371,8 +372,9 @@ const (
 	// within sharedPatience — never stop it; run beside it.
 	sharedBusy
 	// sharedBroken: the postmaster is alive but its data directory cannot
-	// serve a CREATE DATABASE (health.go) — stop it and replace it, in use or
-	// not: it fails every caller.
+	// serve a CREATE DATABASE, or it refuses connections as shutting down
+	// (health.go) — stop it and replace it, in use or not: it fails every
+	// caller.
 	sharedBroken
 )
 
@@ -391,7 +393,9 @@ const (
 //
 // A server that answers is not therefore usable either: one whose data
 // directory was deleted under it answers a ping and fails every CREATE
-// DATABASE. That is sharedBroken, decided from the files before any ping.
+// DATABASE. That is sharedBroken, decided from the files before any ping. So
+// is one that answers 57P03 "the database system is shutting down": it never
+// serves again (shuttingDownError).
 func probeShared(st poolState, inUse bool) sharedVerdict {
 	pidFile := filepath.Join(runtimeDir(st.Port), "data", "postmaster.pid")
 	start := time.Now()
@@ -406,8 +410,14 @@ func probeShared(st poolState, inUse bool) sharedVerdict {
 		if !alive {
 			return sharedGone
 		}
-		if CanReach(st.URL) {
+		err := reachErr(st.URL)
+		if err == nil {
 			return sharedReady
+		}
+		if shuttingDownError(err) {
+			// It will never serve again, and keeps refusing every user
+			// for as long as a session holds its smart shutdown open.
+			return sharedBroken
 		}
 		if time.Since(start) >= sharedPatience {
 			if inUse {

@@ -1,6 +1,11 @@
 ---
 name: analyze
 description: Measure what a migration does on a real postgres with forge db analyze — the locks it takes, the tables it rewrites or scans, how long it runs — on a disposable copy of the target, and check the queries your tests run (FORGE_QUERY_CAPTURE_DIR + forge db analyze queries) for filters, joins and ORDER BY … LIMIT no index serves; scratch vs dsn (anonymized snapshot) targets, preparing a snapshot (the forge.analyze_target marker, CREATEDB, no connections during the copy), database.analyze config, the db-analyze-* rules, the forge.db-analyze/v1 JSON document and exit codes.
+keywords:
+  - migration locks
+  - zero downtime migration
+  - lock analysis
+  - table rewrite
 ---
 
 # Measuring migrations: `forge db analyze`
@@ -78,7 +83,7 @@ a copy of one database does not isolate it.
 | `--target` | Runs on | Analyzes |
 |---|---|---|
 | `scratch` (default) | pgtest's embedded postgres (or `FORGE_TEST_POSTGRES_URL`), at `database.postgres_version` | migrations added or changed since `--base` (default: merge-base with the remote default branch); the unchanged ones are applied first as setup, from a cached template |
-| `dsn` | a database you provide — an **anonymized snapshot of prod** | every migration its `schema_migrations` lacks |
+| `dsn` | a database you provide — an **anonymized snapshot of prod** (build one with `forge/pkg/dbmask`: `db/masking`) | every migration its `schema_migrations` lacks |
 
 On a scratch target tables are empty: rewrites, locks and validation scans are
 still observed exactly (they do not depend on rows), but durations are not
@@ -264,3 +269,22 @@ The mechanism is a library, `forge/pkg/dbanalyze` (`forge project libraries
 dbanalyze`): the read-only source and the disposable clone, a session applying
 files as the migrator does, the measured executor, the rules and the document
 types.
+
+A sampler that judges a live database (`dbanalyze.Advise`) reads its catalog
+and `pg_stat_*` counters as a `StatsSnapshot`, three ways:
+
+- `OpenSource(ctx, dsn)` then `StatsSnapshot`: a read-only session from a
+  connection string.
+- `ReadStatsSnapshot(ctx, conn)` over a pgx connection you already opened (a
+  `*pgx.Conn`, `pgx.Tx`, `*pgxpool.Conn` or `*pgxpool.Pool`): use it when
+  your dialer has its own `tls.Config` (a pod IP verified against the Service
+  name the certificate names, an in-memory CA), which a connection string
+  cannot spell. It only reads and changes no session setting, so making the
+  session read-only (`default_transaction_read_only` in the config's
+  `RuntimeParams`, or a `BEGIN READ ONLY` transaction passed as `conn`) and
+  its timeouts are yours.
+- `Session.StatsSnapshot` on a clone or scratch database.
+
+Read production through a role granted `pg_monitor` (`pg_read_all_stats`), or
+the snapshot's `StatementsNote` says which counters and statement texts are
+hidden.

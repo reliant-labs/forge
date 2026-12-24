@@ -389,6 +389,8 @@
       "name": "API",
       "description": "REST and webhooks",
       "state": "outage",
+      "since": "2026-11-25T12:50:00Z",
+      "availability": 0.99949,
       "days": [
         {
           "date": "2026-08-28",

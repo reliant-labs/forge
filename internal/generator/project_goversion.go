@@ -10,7 +10,12 @@ import (
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
-const defaultGoVersion = "1.27.0"
+// defaultGoVersion is the forge minimum: the go directive of forge's own
+// go.mod. Every scaffolded module requires github.com/reliant-labs/forge, and
+// cmd/go refuses to build a module whose go line is older than a
+// dependency's ("go: updates to go.mod needed"), so a project pinned lower
+// does not build. Raise it with forge's go directive.
+const defaultGoVersion = "1.27.3"
 
 // detectGoVersion returns the host Go version from `go env GOVERSION`
 // (for example, "1.26.1"). It trusts the installed toolchain and only falls
@@ -136,8 +141,8 @@ func goVersionFromGoMod(projectDir string) string {
 }
 
 // resolveGoVersion returns the Go version to use, preferring the override if set.
-// The returned value is clamped to defaultGoVersion when lower, since forge's
-// generated code (pkg/orm and friends) requires that minimum.
+// The returned value is clamped to defaultGoVersion when lower, since every
+// scaffolded module requires forge, whose go.mod declares that minimum.
 func (g *ProjectGenerator) resolveGoVersion() string {
 	// Detect only when there is no usable override: detecting execs
 	// `go env GOVERSION`, and Generate resolves the version several times.

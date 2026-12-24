@@ -190,7 +190,7 @@ func isSignInScreen(rel string) bool {
 	rel = strings.TrimSuffix(filepath.ToSlash(rel), ".tmpl")
 	// src/app/account/ is the signed-in person's account page, which mounts
 	// the passkeys panel: with no sign-in there is no account to manage.
-	if strings.HasPrefix(rel, "src/app/auth/") || strings.HasPrefix(rel, "src/app/account/") {
+	if rel == "app/sign-in.tsx" || strings.HasPrefix(rel, "src/app/auth/") || strings.HasPrefix(rel, "src/app/account/") {
 		return true
 	}
 	_, ok := signInOnlyFiles[rel]

@@ -23,7 +23,7 @@ func agentSpec() ObservabilityAgentSpec {
 		Protocol:       "http/protobuf",
 		HeadersSecret:  &ObservabilitySecretKey{Name: "otlp-auth", Key: "headers"},
 		Signals:        ObservabilitySignals{Traces: true, Metrics: true, Logs: true},
-		Image:          "otel/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6",
+		Image:          "otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0",
 		MemoryLimitMiB: 256,
 	}
 }
@@ -137,8 +137,8 @@ func TestObservabilityAgentSecurityPosture(t *testing.T) {
 		headers.ValueFrom.SecretKeyRef.Name != "otlp-auth" || headers.ValueFrom.SecretKeyRef.Key != "headers" {
 		t.Errorf("destination headers must come from a secretKeyRef, never inline: %+v", headers)
 	}
-	if !strings.Contains(c.Image, "0.162.0@sha256:") {
-		t.Errorf("the collector image must be pinned >= 0.162 by digest: %s", c.Image)
+	if !strings.Contains(c.Image, "0.167.0@sha256:") {
+		t.Errorf("the collector image must be pinned >= 0.167 by digest: %s", c.Image)
 	}
 }
 

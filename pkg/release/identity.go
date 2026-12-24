@@ -98,7 +98,9 @@ const IdentityLoginPolicyKey = "LOGIN_POLICY"
 
 // The names a managed identity reserves. A consumer reads its outputs from a
 // Secret or a managed secret whose name starts with one of these, and the
-// control plane is the only writer, so neither prefix is an env's own secret.
+// control plane is the only writer, so neither prefix is an env's own secret,
+// except IdentityInputSecretPrefix inside the managed one: the hosted
+// identity's inputs, which the author sets and the control plane only reads.
 const (
 	// IdentityDomain is the registrable domain every managed instance's
 	// issuer lives under: https://<slug>.reliantidentity.com.
@@ -110,6 +112,20 @@ const (
 	// IdentityManagedSecretPrefix starts the name of every managed secret a
 	// HOSTED consumer reads an identity output from.
 	IdentityManagedSecretPrefix = "RELIANT_IDENTITY_"
+	// IdentityInputSecretPrefix is where a HOSTED identity's inputs live:
+	// the managed secrets the env's author sets and only the control plane's
+	// identity reconciler reads ([ShapeIdentity.InputSecrets]: a social
+	// provider's client secret and secret client id, the smtp password). On
+	// Reliant Cloud the reconciler may read only names under
+	// [IdentityManagedSecretPrefix], and it writes each identity's outputs under
+	// RELIANT_IDENTITY_<token>_, so INPUT_ is the part of that space no
+	// output of a well-named identity reaches. A name elsewhere under
+	// RELIANT_IDENTITY_ is read too and still accepted, with a warning
+	// ([IdentityInputWarnings]); any other name is unreadable there, so KCL
+	// refuses it at render. Another control plane's secret policy is its
+	// operator's, so there it is a warning. Host-run identities read the env's
+	// own store and accept any name.
+	IdentityInputSecretPrefix = "RELIANT_IDENTITY_INPUT_"
 	// DefaultIdentityName is ManagedIdentity.name when a declaration names
 	// none: the instance every env had before an env could declare several,
 	// whose slug and Secrets never carry a name ([IdentitySlugFor]).
@@ -183,6 +199,17 @@ type ShapeIdentity struct {
 	// secrets: nobody sets them.
 	ManagedSecrets []string `json:"managed_secrets,omitempty"`
 
+	// ClientApps are the mobile apps (forge.ClientApp) whose sign-in this
+	// identity's broker hands sessions to, with the redirects forge resolved
+	// for each. Only a HOSTED identity carries them. Nothing is registered at
+	// the identity provider for one: the allowlist is the broker's own
+	// (handoff_redirects, which forge delivers as workload env), so this list
+	// is what the control plane RECORDS and REPORTS through GetIdentityStatus.
+	// Sorted by name. A [BundleFeatureIdentityClientApps] part, honoured only
+	// by a control plane that advertises [CapabilityConvergesIdentityClientApps]
+	// ([BundleReader.CheckIdentityClientApps]).
+	ClientApps []ShapeIdentityClientApp `json:"client_apps,omitempty"`
+
 	// The v2 sign-in fields below are all omitempty and nil or empty by
 	// default, so every shape recorded before them encodes and hashes exactly
 	// as it did.
@@ -218,7 +245,22 @@ type ShapeIdentity struct {
 	// [DefaultIdentityCodeLifetime]. Read it through
 	// [ShapeIdentity.PasswordCodeLifetime].
 	CodeLifetime string `json:"code_lifetime,omitempty"`
+
+	// UserIDFormat is the id an account created on the instance gets:
+	// empty lets the provider choose, [IdentityUserIDFormatUUID] gives every
+	// account the login broker, an invitation or an owner seed creates a
+	// random UUIDv4. Carried to the broker in the login policy, so it is
+	// declared only beside a sign-in declaration
+	// ([ShapeIdentity.DeclaresLoginPolicy]). A
+	// [BundleFeatureIdentityUserIDFormat] part, honoured only by a control
+	// plane that advertises [CapabilityConvergesIdentityUserIDFormat]
+	// ([BundleReader.CheckIdentityUserIDFormat]).
+	UserIDFormat string `json:"user_id_format,omitempty"`
 }
+
+// IdentityUserIDFormatUUID is ShapeIdentity.UserIDFormat for accounts created
+// with a random UUIDv4 id.
+const IdentityUserIDFormatUUID = "uuid"
 
 const (
 	// DefaultIdentityCodeLifetime is the lifetime of a password-set code on
@@ -379,7 +421,42 @@ type ShapeIdentityApplication struct {
 	// LoginURI is the declared literal override. Empty means the control plane
 	// derives it from the env's frontend.
 	LoginURI string `json:"login_uri,omitempty"`
+	// LoginOriginWorkload names the HOSTED workload whose public origin is
+	// the sign-in origin, when the env has no web frontend to derive one from
+	// and no LoginURI is declared: the broker serves its own sign-in pages
+	// (a mobile-only env), so the origin is the broker's. The control plane
+	// resolves it, because only it knows the hostname it allocated. It is
+	// never a workload env reference: a workload that names its own URL waits
+	// for a hostname that is allocated only after its first apply. Empty for
+	// every other application. A [BundleFeatureIdentityClientApps] part.
+	LoginOriginWorkload string `json:"login_origin_workload,omitempty"`
 }
+
+// ShapeIdentityClientApp is one mobile app a hosted identity's broker signs
+// in, as forge resolved it from the forge.ClientApp.
+type ShapeIdentityClientApp struct {
+	// Name is the forge.ClientApp's name.
+	Name string `json:"name"`
+	// Frontend is the `rn` frontend the app is built from, when it names one.
+	Frontend string `json:"frontend,omitempty"`
+	// Redirects are the private-use redirects the app hands the broker's
+	// one-time code to (`com.acme.app:/auth/handoff/callback`): each exact,
+	// with a reverse-domain scheme.
+	Redirects []string `json:"redirects,omitempty"`
+	// NativeRedirects are the https universal links or App Links the app
+	// claims, each exact.
+	NativeRedirects []string `json:"native_redirects,omitempty"`
+}
+
+var (
+	identityClientAppNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	// A private-use redirect: <reverse-domain scheme>:/<path>, no query,
+	// fragment, wildcard or whitespace (pkg/devidp's rule, which this package
+	// cannot import).
+	identityClientRedirectRE = regexp.MustCompile(`^[a-z][a-z0-9+.-]*\.[a-z0-9+.-]+:/[^/?#*\s][^?#*\s]*$`)
+	// A universal link: an exact https URL.
+	identityClientLinkRE = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[^?#*\s@]*)?$`)
+)
 
 // ShapeIdentityConsumer is one workload whose typed config the identity's
 // outputs fill.
@@ -476,6 +553,119 @@ func identityManagedToken(name string) string {
 }
 
 var identityTokenRunRE = regexp.MustCompile(`[^A-Z0-9]+`)
+
+// identityOutputPrefix is the managed-secret prefix a hosted identity writes
+// its outputs under, RELIANT_IDENTITY_<token>_. The control plane deletes
+// everything under it when the identity is removed.
+func identityOutputPrefix(name string) string {
+	return IdentityManagedSecretPrefix + identityManagedToken(name) + "_"
+}
+
+// ShapeIdentityInput is one managed secret an identity READS: a value the
+// env's author sets, which only the identity reconciler sees.
+type ShapeIdentityInput struct {
+	// Field is where the declaration names it: "social google
+	// client_secret", "social github client_id" or "smtp password".
+	Field string
+	// Name is the managed secret's name.
+	Name string
+}
+
+// InputSecrets is every managed secret the identity reads as an input, in
+// declaration order: each social provider's client id (when it is a secret)
+// and client secret, then the smtp password (an email.sender on an SMTP
+// server is lowered to smtp, so its password is here too). A seed user's
+// password is not one: seed users exist only in a local or ephemeral env,
+// and the hosted reconciler never reads them.
+func (i ShapeIdentity) InputSecrets() []ShapeIdentityInput {
+	var out []ShapeIdentityInput
+	for _, s := range i.Social {
+		if s.ClientIDSecret != "" {
+			out = append(out, ShapeIdentityInput{Field: "social " + s.Type + " client_id", Name: s.ClientIDSecret})
+		}
+		if s.ClientSecretSecret != "" {
+			out = append(out, ShapeIdentityInput{Field: "social " + s.Type + " client_secret", Name: s.ClientSecretSecret})
+		}
+	}
+	if i.SMTP != nil && i.SMTP.PasswordSecret != "" {
+		out = append(out, ShapeIdentityInput{Field: "smtp password", Name: i.SMTP.PasswordSecret})
+	}
+	return out
+}
+
+// IdentityInputSecretName is the reserved name of a hosted identity input
+// now named name: name itself when it is under [IdentityInputSecretPrefix],
+// else that prefix before name with any [IdentityManagedSecretPrefix]
+// dropped (GOOGLE_CLIENT_SECRET and RELIANT_IDENTITY_GOOGLE_CLIENT_SECRET
+// both become RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET). KCL's
+// _idn_input_name is the same function.
+func IdentityInputSecretName(name string) string {
+	if strings.HasPrefix(name, IdentityInputSecretPrefix) {
+		return name
+	}
+	return IdentityInputSecretPrefix + strings.TrimPrefix(name, IdentityManagedSecretPrefix)
+}
+
+// IdentityInputWarnings are the warnings for the inputs of the HOSTED
+// identities among ids (every identity of one env, [Shape.AllIdentities]),
+// at most one per input, each naming the fix: an input inside a hosted
+// identity's own output names (RELIANT_IDENTITY_<token>_*), which the control
+// plane writes and, when that identity is removed, deletes; an input outside
+// [IdentityManagedSecretPrefix], which Reliant Cloud cannot read and another
+// control plane reads only if its secret policy allows it; and an input
+// elsewhere under it than [IdentityInputSecretPrefix], which is read today but
+// which belongs under the reserved prefix.
+//
+// They are warnings, never a validation error: a shape is stored forever and
+// re-validated by every later reader, and a legacy name under
+// RELIANT_IDENTITY_ converges today. For an env on Reliant Cloud KCL refuses
+// at render the cases that cannot work: a name outside RELIANT_IDENTITY_, and
+// a name under RELIANT_IDENTITY_INPUT_ inside an identity's outputs.
+func IdentityInputWarnings(ids []ShapeIdentity) []string {
+	var hosted []ShapeIdentity
+	for _, i := range ids {
+		if i.Runtime == IdentityRuntimeHosted {
+			hosted = append(hosted, i)
+		}
+	}
+	var out []string
+	for _, i := range hosted {
+		for _, in := range i.InputSecrets() {
+			what := fmt.Sprintf("identity %q %s %s", i.Name, in.Field, in.Name)
+			want := IdentityInputSecretName(in.Name)
+			if owner, ok := identityOutputOwner(hosted, in.Name); ok {
+				fix := "Store it as " + want + " and name that in the declaration"
+				if want == in.Name {
+					fix = fmt.Sprintf("Rename identity %q, whose name puts its outputs under %s", owner, IdentityInputSecretPrefix)
+				}
+				out = append(out, fmt.Sprintf("%s is inside identity %q's output names (%s*): the control plane writes that identity's outputs there and deletes them all when it is removed, this input included. %s",
+					what, owner, identityOutputPrefix(owner), fix))
+				continue
+			}
+			switch {
+			case strings.HasPrefix(in.Name, IdentityInputSecretPrefix):
+			case !strings.HasPrefix(in.Name, IdentityManagedSecretPrefix):
+				out = append(out, fmt.Sprintf("%s is outside %s, the only names Reliant Cloud reads a hosted identity's inputs under; a control plane you run reads it only if its secret policy allows it. Store it as %s and name that in the declaration",
+					what, IdentityManagedSecretPrefix, want))
+			default:
+				out = append(out, fmt.Sprintf("%s is read, but a hosted identity's inputs belong under the reserved %s. Store it as %s and name that in the declaration",
+					what, IdentityInputSecretPrefix, want))
+			}
+		}
+	}
+	return out
+}
+
+// identityOutputOwner is the identity among ids whose output names
+// ([identityOutputPrefix]) cover the managed secret name.
+func identityOutputOwner(ids []ShapeIdentity, name string) (string, bool) {
+	for _, i := range ids {
+		if strings.HasPrefix(name, identityOutputPrefix(i.Name)) {
+			return i.Name, true
+		}
+	}
+	return "", false
+}
 
 // AllIdentities is every managed identity the shape declares, keyed by
 // ShapeIdentity.Name: Shape.Identities when the env declares several, else
@@ -641,6 +831,7 @@ func (i ShapeIdentity) canonical() ShapeIdentity {
 		out.Deliveries = nil
 	}
 	out.ManagedSecrets = sortedNonEmpty(i.ManagedSecrets)
+	out.ClientApps = canonicalClientApps(i.ClientApps)
 	if len(i.Owners) > 0 {
 		lower := make([]string, len(i.Owners))
 		for n, o := range i.Owners {
@@ -670,6 +861,60 @@ func (i ShapeIdentity) canonical() ShapeIdentity {
 		e := *i.Email
 		out.Email = &e
 	}
+	return out
+}
+
+// validateClientApps re-checks the mobile apps structurally. KCL refuses the
+// same cases at render, and says how to fix each.
+func (i ShapeIdentity) validateClientApps() error {
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("%w: shape identity %q: %s", ErrInvalid, i.Name, fmt.Sprintf(format, args...))
+	}
+	if len(i.ClientApps) == 0 {
+		return nil
+	}
+	if i.Runtime != IdentityRuntimeHosted {
+		return bad("client_apps belong to a hosted identity: a host-run one (the dev loop) reads its apps from the env's forge.ClientApps")
+	}
+	seen := map[string]bool{}
+	for _, a := range i.ClientApps {
+		switch {
+		case !identityClientAppNameRE.MatchString(a.Name):
+			return bad("client app name %q must be 1..63 lowercase letters, digits, '_', '.' or '-'", a.Name)
+		case seen[a.Name]:
+			return bad("client app %q declared twice", a.Name)
+		case len(a.Redirects)+len(a.NativeRedirects) == 0:
+			return bad("client app %q has no redirect: an app that signs in hands the broker's code to one", a.Name)
+		case a.Frontend != "" && !identityClientAppNameRE.MatchString(a.Frontend):
+			return bad("client app %q: frontend %q must name a frontend", a.Name, a.Frontend)
+		}
+		seen[a.Name] = true
+		for _, r := range a.Redirects {
+			if len(r) > 2048 || !identityClientRedirectRE.MatchString(r) {
+				return bad("client app %q: redirect %q must be an exact private-use redirect with a reverse-domain scheme (com.acme.app:/auth/handoff/callback)", a.Name, r)
+			}
+		}
+		for _, l := range a.NativeRedirects {
+			if len(l) > 2048 || !identityClientLinkRE.MatchString(l) {
+				return bad("client app %q: native redirect %q must be an exact https URL (no query, fragment, wildcard or user info)", a.Name, l)
+			}
+		}
+	}
+	return nil
+}
+
+// canonicalClientApps sorts the apps by name and each app's lists.
+func canonicalClientApps(in []ShapeIdentityClientApp) []ShapeIdentityClientApp {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ShapeIdentityClientApp, len(in))
+	for n, a := range in {
+		a.Redirects = sortedNonEmpty(a.Redirects)
+		a.NativeRedirects = sortedNonEmpty(a.NativeRedirects)
+		out[n] = a
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 	return out
 }
 
@@ -758,6 +1003,17 @@ func (i ShapeIdentity) validate(controlPlaneSecrets []ShapeControlPlaneSecret) e
 			return bad("application %q declared twice", a.Name)
 		}
 		apps[a.Name] = true
+		if a.LoginOriginWorkload != "" {
+			if a.Kind != IdentityAppNativeBroker {
+				return bad("application %q: login_origin_workload applies only to a %s application", a.Name, IdentityAppNativeBroker)
+			}
+			if a.LoginURI != "" {
+				return bad("application %q: login_origin_workload and login_uri both name the sign-in origin: one or the other", a.Name)
+			}
+		}
+	}
+	if err := i.validateClientApps(); err != nil {
+		return err
 	}
 
 	consumers := map[string]bool{}
@@ -1047,6 +1303,18 @@ func (i ShapeIdentity) validateSignIn(roles map[string]ShapeIdentityRole, bad fu
 			return bad("code_lifetime %s is outside %s..%s", d, MinIdentityCodeLifetime, MaxIdentityCodeLifetime)
 		case i.ShareWith != "":
 			return bad("share_with reuses %q's instance, so code_lifetime belongs to the owner", i.ShareWith)
+		}
+	}
+
+	// The created accounts' id format.
+	if i.UserIDFormat != "" {
+		switch {
+		case i.UserIDFormat != IdentityUserIDFormatUUID:
+			return bad("user_id_format %q (expected %q, or empty for the provider's own ids)", i.UserIDFormat, IdentityUserIDFormatUUID)
+		case i.ShareWith != "":
+			return bad("share_with reuses %q's instance, so user_id_format belongs to the owner", i.ShareWith)
+		case !i.DeclaresLoginPolicy():
+			return bad("user_id_format is set but the identity declares no sign-in (signup, methods or social), so no login policy carries it to the login broker")
 		}
 	}
 

@@ -61,6 +61,35 @@ service Users {
 //    once removed.
 ```
 
+### Before removing: check which releases browsers still run
+
+"After the window" means after the last tab that calls the old shape has
+gone, and a browser tab keeps the JavaScript of the release it loaded for as
+long as it stays open. Check before Step 3 or step 4 above:
+
+- `forge obs skew <env> --since 24h --service <svc>` lists the releases the
+  service's callers ran, with their sessions and requests. A release that
+  predates the migration with sessions on it is a tab that may still call
+  the old shape.
+- The server spans of the deprecated rpc carry `forge.client_release`, the
+  release each calling tab loaded (`services/release-handshake`). If any
+  still name a release that predates the migration, those tabs call it.
+- `forge.rpc.release_skew` counts calls by `same` / `skewed`; a steady
+  `skewed` share long after a deploy means long-lived tabs (the default
+  alert `ReleaseSkewSustained` watches it).
+
+Then raise the service's floor to the first release that no longer calls
+the old shape, in the same deploy as the removal:
+
+```kcl
+skew = forge.WorkloadSkew {min_client_release = "<first release that calls FetchUser>"}
+```
+
+Tabs older than that are refused `client_outdated` and reload onto the live
+release instead of failing on a missing rpc. The deploy resolves the floor's
+sequence from the env's release ledger; a floor it cannot resolve is warned
+about and recorded, not enforced (`services/release-handshake`).
+
 ## Hard breaks (rare)
 
 Deprecation isn't always possible:

@@ -98,13 +98,15 @@ func TestGolangciJobGatesTheMergeTier(t *testing.T) {
 // the untagged runs; a changed directory holding build-tagged files is linted
 // again under its tags (scripts/golangci-tag-passes.sh), from the root or
 // pkg/, and an unchanged one is not; the lint (a fake golangci-lint) gets the
-// base and --whole-files, fails on a finding in any pass and runs them all; a
+// base and --whole-files, fails on a finding in any pass and runs them all;
+// --quick narrows each pass to the cheap linters the config enables; a
 // failing go list fails the gate; and a diff with no Go package is a no-op
 // that never looks for golangci-lint.
 func TestGolangciChangedPlan(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-golangci-changed.sh with real git and go list over a throwaway module; runs in task test")
 	}
+	requireBash4(t)
 	for _, tool := range []string{"bash", "git", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s not on PATH", tool)
@@ -203,6 +205,9 @@ func TestGolangciChangedPlan(t *testing.T) {
 	calls := filepath.Join(bin, "calls")
 	fake := "#!/bin/sh\n" +
 		"[ \"$1\" = version ] && { echo 'golangci-lint has version " + strings.TrimPrefix(templates.GolangciLintVersion, "v") + " built with go1.27.0'; exit 0; }\n" +
+		"[ \"$1\" = linters ] && { printf '%s\\n' 'Enabled by your configuration linters:' 'funlen: Checks for long functions. [fast]' " +
+		"'revive: Fast, configurable linter for Go. [auto-fix]' 'staticcheck: The set of rules from staticcheck. [auto-fix]' '' " +
+		"'Disabled by your configuration linters:' 'gofmt: Checks formatting. [fast, auto-fix]'; exit 0; }\n" +
 		"pass=root; case \"$(pwd -P)\" in */pkg) pass=pkg ;; esac\n" +
 		"echo \"$pass $*\" >>" + calls + "\n" +
 		"[ \"$FAKE_FAIL\" = \"$pass\" ] && exit 1\n" +
@@ -212,8 +217,8 @@ func TestGolangciChangedPlan(t *testing.T) {
 	}
 	wantCalls := "root run --new-from-rev=" + base + " --whole-files ./kept\n" +
 		"pkg run --new-from-rev=" + base + " --whole-files ./lib\n" +
-		"root run --build-tags=e2e --new-from-rev=" + base + " --whole-files ./tagged\n" +
-		"pkg run --build-tags=integration --new-from-rev=" + base + " --whole-files ./lib\n"
+		"root run --new-from-rev=" + base + " --whole-files --build-tags=e2e ./tagged\n" +
+		"pkg run --new-from-rev=" + base + " --whole-files --build-tags=integration ./lib\n"
 	for _, fail := range []string{"", "root", "pkg"} {
 		_ = os.Remove(calls)
 		out, err := run([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "FAKE_FAIL=" + fail},
@@ -225,6 +230,18 @@ func TestGolangciChangedPlan(t *testing.T) {
 		if string(got) != wantCalls {
 			t.Errorf("lint with the %q pass failing ran\n%s\nwant\n%s", fail, got, wantCalls)
 		}
+	}
+
+	// --quick: the same passes, each narrowed to the enabled linters that
+	// need no whole-program analysis ([fast] ones and revive; not
+	// staticcheck, and not gofmt, which the config disables).
+	_ = os.Remove(calls)
+	out, err = run([]string{"PATH=" + bin + ":" + os.Getenv("PATH")}, "bash", "ci-golangci-changed.sh", "--quick", base)
+	if err != nil {
+		t.Errorf("--quick: %v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(calls); string(got) != strings.ReplaceAll(wantCalls, " run ", " run --enable-only funlen,revive ") {
+		t.Errorf("--quick ran\n%s\nwant each pass with --enable-only funlen,revive", got)
 	}
 
 	// A go list that fails (a toolchain it cannot load) fails the gate; it
@@ -310,5 +327,51 @@ func TestGolangciTagPasses(t *testing.T) {
 		"pkg integration ./lib\n"
 	if string(out) != want {
 		t.Errorf("passes:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// TestLintJobLintsTaggedCodeOrFails runs the Lint job's build-tagged step from
+// ci.yml with a fake helper and linter: each listed pass is linted, a finding
+// fails the step, and a helper that fails before it lists anything fails it
+// too, instead of linting nothing and passing.
+func TestLintJobLintsTaggedCodeOrFails(t *testing.T) {
+	step := packageListStep(t, "lint", "golangci-lint (build-tagged code)")
+	for name, tc := range map[string]struct {
+		helper, lintRC, calls string
+		ok                    bool
+	}{
+		"clean":        {"echo '. e2e ./a'; echo; echo 'pkg integration ./b'", "0", "run --build-tags=e2e ./a\nrun --build-tags=integration ./b\n", true},
+		"finding":      {"echo '. e2e ./a'; echo 'pkg integration ./b'", "1", "run --build-tags=e2e ./a\nrun --build-tags=integration ./b\n", false},
+		"no passes":    {"true", "0", "", true},
+		"helper fails": {"exit 3", "0", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			calls := filepath.Join(dir, "calls")
+			for rel, body := range map[string]string{
+				"scripts/golangci-tag-passes.sh": tc.helper,
+				"bin/golangci-lint":              `echo "$*" >>"$CALLS"; exit "$LINT_RC"`,
+				"pkg/.keep":                      "",
+			} {
+				p := filepath.Join(dir, rel)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("#!/usr/bin/env bash\n"+body+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("bash", "-e", "-c", step)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "CALLS="+calls, "LINT_RC="+tc.lintRC)
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.ok {
+				t.Errorf("step passed = %v, want %v:\n%s", err == nil, tc.ok, out)
+			}
+			got, _ := os.ReadFile(calls)
+			if string(got) != tc.calls {
+				t.Errorf("golangci-lint calls:\n%s\nwant:\n%s", got, tc.calls)
+			}
+		})
 	}
 }

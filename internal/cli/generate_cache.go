@@ -726,13 +726,16 @@ func pathIdentity(abs string) (string, error) {
 
 // generateCacheIgnoredState are .forge/ files that are not inputs: the lock
 // (it holds a pid), this cache's own manifest, the go tools' memo (a skip it
-// allows is a call that would have changed nothing; generate_go_memo.go), and
-// the friction log, which nothing in generate reads.
+// allows is a call that would have changed nothing; generate_go_memo.go), the
+// friction log, which nothing in generate reads, and the absent-scaffold
+// notice's baseline (checksums.AbsentNoticedFile), which decides only whether
+// a notice prints — a deletion that would print one changes the tree anyway.
 var generateCacheIgnoredState = map[string]bool{
-	"forge.lock":          true,
-	"generate-cache.json": true,
-	"generate-memo.json":  true,
-	"friction.jsonl":      true,
+	"forge.lock":                           true,
+	"generate-cache.json":                  true,
+	"generate-memo.json":                   true,
+	"friction.jsonl":                       true,
+	path.Base(checksums.AbsentNoticedFile): true,
 }
 
 // generateCacheExtraFiles lists the gitignored files generate reads, as

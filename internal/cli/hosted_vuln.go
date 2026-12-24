@@ -14,9 +14,11 @@ package cli
 // forge does not break on.
 //
 // THE CONTROL PLANE IS AUTHORITATIVE on such an env (decision #4): it scans
-// the uploaded SBOM and its findings are the record. forge's cut-time scan is
-// advisory, and the machine ledger keeps its own copy of every SBOM whatever
-// the control plane does with it.
+// the uploaded SBOM and its findings are the record. forge's cut skips its own
+// scan for such an env unless asked (FORGE_VULN_DB_PULL=always), when it is
+// advisory, and the deploy prints the control plane's verdict instead
+// (vuln_hosted_deploy.go). The machine ledger keeps its own copy of every SBOM
+// whatever the control plane does with it.
 
 import (
 	"bytes"
@@ -151,6 +153,10 @@ type promotePlanVulns struct {
 	// about findings and the gate, one sentence each.
 	Upload string `json:"upload"`
 	Note   string `json:"note"`
+	// Scan is the control plane's verdict on the release, read after the
+	// rollout (vuln_hosted_deploy.go). Absent from a plan that wrote
+	// nothing, and where it was not read.
+	Scan *hostedVulnScanReport `json:"scan,omitempty"`
 }
 
 // hostedVulnPlan is the plan's vulnerability lines for an env whose ledger is
@@ -217,6 +223,7 @@ func renderPlanVulns(out io.Writer, v *promotePlanVulns) {
 		fmt.Fprintf(out, "  sboms     %s\n", v.Upload)
 	}
 	fmt.Fprintf(out, "  vulns     %s\n", v.Note)
+	renderDeployVulnScan(out, v.Scan)
 }
 
 // ─── The upload ──────────────────────────────────────────────────────────────

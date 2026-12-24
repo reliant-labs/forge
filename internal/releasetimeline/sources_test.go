@@ -212,6 +212,7 @@ func cloudFake() *fakeCP {
 			return map[string]any{"releases": []map[string]any{
 				{"version": "v1", "gitCommit": sha('a'), "createdAt": "2026-10-01T12:00:00Z"},
 				{"version": "v2", "gitCommit": sha('b'), "createdAt": "2026-10-01T12:10:00Z",
+					"componentVersions": map[string]any{"reliant": "v1.60.0"},
 					"commits": map[string]any{"baseRelease": "v1", "baseCommit": sha('a'), "total": 1,
 						"commits": []map[string]any{{"sha": sha('b'), "subject": "x (#4)", "time": "2026-10-01T12:05:00Z"}}}},
 			}}, nil
@@ -282,11 +283,76 @@ func TestCloud_AssemblesTheTimelineFromTheLedgerRPCs(t *testing.T) {
 	if p2.Actor != "alice" || p2.Via != "console" || p2.FromEnv != "staging" || p2.GateVerdict != "failed" {
 		t.Errorf("p2 = %+v", p2)
 	}
+	// The component versions the release records ride on its rows,
+	// the failed deploy's included; a release recording none shows none.
+	if p2.ComponentVersions["reliant"] != "v1.60.0" || len(p3.ComponentVersions) != 0 {
+		t.Errorf("component versions: p2 %v, p3 %v", p2.ComponentVersions, p3.ComponentVersions)
+	}
 	if len(p2.Gates) != 3 || p2.Gates[2].Status != "error" {
 		t.Errorf("an unrecognised gate status must read as error, got %+v", p2.Gates)
 	}
 	if len(failed) != 1 || failed[0].Version != "v2" || !strings.Contains(failed[0].Rollout.Reason, "HealthCheckFailed: pods crashing") {
 		t.Errorf("failed = %+v", failed)
+	}
+	if failed[0].ComponentVersions["reliant"] != "v1.60.0" {
+		t.Errorf("failed deploy's component versions = %v", failed[0].ComponentVersions)
+	}
+}
+
+// The control plane ends a page early when its releases are large, so a short
+// page with a cursor is not the end of the list.
+func TestCloud_ReadsEveryPageOfReleases(t *testing.T) {
+	cp := cloudFake()
+	var asked []map[string]any
+	cp.respond[procListReleases] = func(req map[string]any) (any, error) {
+		asked = append(asked, req)
+		if req["beforeReleaseId"] == "r2" {
+			return map[string]any{"releases": []map[string]any{
+				{"id": "r1", "version": "v1", "gitCommit": sha('a'), "createdAt": "2026-10-01T12:00:00Z"},
+			}}, nil
+		}
+		return map[string]any{"nextBeforeReleaseId": "r2", "releases": []map[string]any{
+			{"id": "r2", "version": "v2", "gitCommit": sha('b'), "createdAt": "2026-10-01T12:10:00Z"},
+		}}, nil
+	}
+	d, err := NewCloud(cp, "app").Load(context.Background(), "prod", time.Time{})
+	if err != nil || len(d.Warnings) != 0 {
+		t.Fatalf("err=%v warnings=%v", err, d.Warnings)
+	}
+	if len(d.Releases) != 2 || len(asked) != 2 {
+		t.Fatalf("read %d releases in %d calls, want 2 in 2", len(d.Releases), len(asked))
+	}
+	for i, req := range asked {
+		if req["project"] != "app" || req["limit"] != float64(releasePageLimit) {
+			t.Errorf("page %d asked %v, want project app and limit %d", i, req, releasePageLimit)
+		}
+	}
+	// p3 promotes v1 again after v2: a direction only the second page can give.
+	if e := Assemble(d, time.Time{}, 0).Entries[0]; e.Version != "v1" || e.Direction != DirBehind {
+		t.Errorf("newest entry = %s %q, want v1 %q", e.Version, e.Direction, DirBehind)
+	}
+}
+
+func TestCloud_AReleasePageThatFailsKeepsTheOnesBeforeIt(t *testing.T) {
+	for name, second := range map[string]func() (any, error){
+		"error":           func() (any, error) { return nil, errors.New("resource_exhausted") },
+		"repeated cursor": func() (any, error) { return map[string]any{"nextBeforeReleaseId": "r2"}, nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cp := cloudFake()
+			cp.respond[procListReleases] = func(req map[string]any) (any, error) {
+				if req["beforeReleaseId"] != nil {
+					return second()
+				}
+				return map[string]any{"nextBeforeReleaseId": "r2", "releases": []map[string]any{
+					{"id": "r2", "version": "v2", "createdAt": "2026-10-01T12:10:00Z"},
+				}}, nil
+			}
+			d, err := NewCloud(cp, "app").Load(context.Background(), "prod", time.Time{})
+			if err != nil || len(d.Releases) != 1 || len(d.Warnings) != 1 {
+				t.Fatalf("err=%v releases=%d warnings=%v", err, len(d.Releases), d.Warnings)
+			}
+		})
 	}
 }
 

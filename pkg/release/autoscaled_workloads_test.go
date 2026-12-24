@@ -45,3 +45,32 @@ func TestBundleReader_CheckAutoscaledWorkloads(t *testing.T) {
 		t.Errorf("BundleDocFeatures claims %s", CapabilityAutoscalesWorkloads)
 	}
 }
+
+// A hosted workload's emptyDir is refused to a control plane that does not
+// admit one, never sent: it would refuse the workload after the release is
+// recorded.
+func TestBundleReader_CheckScratchVolumes(t *testing.T) {
+	workloads := []string{"memos"}
+	for name, r := range map[string]*BundleReader{
+		"machine ledger (nil reader)": nil,
+		"admits them":                 {Features: []string{CapabilityMountsScratchVolumes}},
+	} {
+		if err := r.CheckScratchVolumes(workloads); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, r := range map[string]*BundleReader{
+		"predates it":                      {},
+		"a pin bump: every decode feature": {Features: BundleDocFeatures()},
+	} {
+		if err := r.CheckScratchVolumes(workloads); err == nil || !strings.Contains(err.Error(), `workload "memos" mounts an emptyDir volume`) {
+			t.Errorf("%s: CheckScratchVolumes = %v, want a refusal naming memos", name, err)
+		}
+	}
+	if CapabilityMountsScratchVolumes != "mounts-scratch-volumes" {
+		t.Errorf("CapabilityMountsScratchVolumes = %q; the wire string is frozen", CapabilityMountsScratchVolumes)
+	}
+	if slices.Contains(BundleDocFeatures(), CapabilityMountsScratchVolumes) {
+		t.Errorf("BundleDocFeatures claims %s", CapabilityMountsScratchVolumes)
+	}
+}

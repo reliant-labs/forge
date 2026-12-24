@@ -87,6 +87,9 @@ func compositionResultMatches(r buildResult, w WorkloadEntity) bool {
 		// recipes carry trimpath and the expected one must too.
 		targets := withTrimpath(goBuildTargetsFromKCL(&KCLEntities{Workloads: []WorkloadEntity{w}}))
 		for _, target := range r.goTargets {
+			// The build's PGO is decided for the whole invocation, not
+			// declared by this consumer; what it declares is pgoOff.
+			target.pgoFlag, target.pgoRecord = "", ""
 			if len(targets) == 1 && reflect.DeepEqual(target, targets[0]) {
 				return true
 			}

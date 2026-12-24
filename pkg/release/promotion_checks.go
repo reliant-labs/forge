@@ -15,12 +15,22 @@ import (
 )
 
 // The names the enforcing ledger records its own verdicts under, on the
-// promotion. RESERVED: a caller-supplied gate of either name is refused where
+// promotion. RESERVED: a caller-supplied gate of any of these names is refused where
 // the policy declares the check, because a caller that could write it could
 // forge the ledger's own verdict.
 const (
 	RequiredGatesGateName = "required_gates"
 	ApprovalHookGateName  = "approval_hook"
+	// HealthGateGateName is the health gate's verdict on the promotion.
+	HealthGateGateName = "health_gate"
+	// DeployFreezeGateName records the freeze a promotion was judged
+	// against, and any override of it. The @forge/ identities cannot be
+	// caller gate names: @ has never been accepted by ValidateRequiredGateName.
+	DeployFreezeGateName = "@forge/deploy_freeze"
+	// PromotionApprovalsGateName records who approved the promotion.
+	PromotionApprovalsGateName = "@forge/promotion_approvals"
+	// PromotionSoakGateName records the soak a promotion was judged by.
+	PromotionSoakGateName = "@forge/promotion_soak"
 )
 
 // The refusal reasons of the two checks: the codes a pipeline branches on.
@@ -49,7 +59,8 @@ func ValidateRequiredGateName(name string) error {
 		return fmt.Errorf("%q is not a gate name (letters, digits, . _ : / -, at most 64)", name)
 	}
 	switch name {
-	case RequiredGatesGateName, ApprovalHookGateName, "health_gate":
+	case RequiredGatesGateName, ApprovalHookGateName, HealthGateGateName,
+		DeployFreezeGateName, PromotionApprovalsGateName, PromotionSoakGateName:
 		return fmt.Errorf("%q is the name the ledger records its own verdict under; require the check by its own name", name)
 	}
 	return nil

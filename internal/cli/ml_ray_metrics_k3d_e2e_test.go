@@ -22,19 +22,20 @@ import (
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
 	"github.com/reliant-labs/forge/internal/otelcoltest"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/obsbuiltin"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 	"github.com/reliant-labs/forge/pkg/telemetry/collector"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
-// TestE2ERayMetricsSkillScrapesALiveRay runs forge's tested KubeRay chart and
+// TestE2ENightlyRayMetricsSkillScrapesALiveRay runs forge's tested KubeRay chart and
 // a Ray 2.52 cluster (a head and a worker) on a REAL k3d cluster, gives it
 // work (tasks, an actor, objects, a Ray Serve app with traffic, and a RayJob
 // that runs to completion), and proves the deploy/ray skill's "Metrics" as
 // printed:
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ERayMetricsSkill ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2ENightlyRayMetricsSkill ./internal/cli/
 //
 // Its Ray selector selects exactly the cluster's head and worker, and every
 // Ray container declares the port it scrapes (8080, named metrics). Its
@@ -49,7 +50,7 @@ import (
 // scrapes through kubectl port-forwards (as a host target), so it needs no
 // in-cluster image; the pod discovery and cluster stamp of the node agent are
 // pinned by pkg/telemetry/collector and pkg/deploy.
-func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
+func TestE2ENightlyRayMetricsSkillScrapesALiveRay(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster and runs Ray")
 	}
@@ -73,6 +74,8 @@ func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
 
 	archive := rayE2EImageArchive(ctx, t, dir)
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-ray-metrics", "frmet")
 	name := fmt.Sprintf("frmet-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
 	kctx := "k3d-" + name
@@ -99,12 +102,12 @@ func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-ray-metrics")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}
@@ -148,23 +151,29 @@ func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
 	if out, err := kubectl("create", "namespace", ns); err != nil {
 		t.Fatalf("create namespace %s: %v\n%s", ns, err, out)
 	}
-	node := func(container, cpu, mem string) map[string]any {
-		req := map[string]any{"cpu": cpu, "memory": mem}
+	//
+	// Each node requests half its CPU limit. Ray sizes itself by the limit
+	// (KubeRay's num-cpus) and the scheduler goes by the request: requested in
+	// full, both clusters and the RayJob's submitter need 4.8 CPUs with the
+	// add-ons, and the nightly runner has 4, so the RayJob's head never started.
+	node := func(container, request, limit, mem string) map[string]any {
 		return map[string]any{"spec": map[string]any{"containers": []any{map[string]any{
-			"name": container, "image": rayE2EImage, "resources": map[string]any{"requests": req, "limits": req}}}}}
+			"name": container, "image": rayE2EImage, "resources": map[string]any{
+				"requests": map[string]any{"cpu": request, "memory": mem},
+				"limits":   map[string]any{"cpu": limit, "memory": mem}}}}}}
 	}
 	objects := filepath.Join(dir, "ray.json")
 	writeRayJSON(t, objects, map[string]any{"apiVersion": "v1", "kind": "List", "items": []any{
 		map[string]any{"apiVersion": "ray.io/v1", "kind": "RayCluster", "metadata": map[string]any{"name": "metrics"},
 			"spec": map[string]any{"rayVersion": "2.52.0",
-				"headGroupSpec": map[string]any{"rayStartParams": map[string]any{}, "template": node("ray-head", "2", "3Gi")},
+				"headGroupSpec": map[string]any{"rayStartParams": map[string]any{}, "template": node("ray-head", "1", "2", "3Gi")},
 				"workerGroupSpecs": []any{map[string]any{"groupName": "cpu-group", "replicas": 1, "minReplicas": 1, "maxReplicas": 1,
-					"rayStartParams": map[string]any{}, "template": node("ray-worker", "1", "2Gi")}}}},
+					"rayStartParams": map[string]any{}, "template": node("ray-worker", "500m", "1", "2Gi")}}}},
 		map[string]any{"apiVersion": "ray.io/v1", "kind": "RayJob", "metadata": map[string]any{"name": "one-shot"},
 			"spec": map[string]any{"entrypoint": "python -c 'import ray; ray.init(); print(ray.cluster_resources())'",
 				"shutdownAfterJobFinishes": true,
 				"rayClusterSpec": map[string]any{"rayVersion": "2.52.0",
-					"headGroupSpec": map[string]any{"rayStartParams": map[string]any{}, "template": node("ray-head", "1", "2Gi")}}}},
+					"headGroupSpec": map[string]any{"rayStartParams": map[string]any{}, "template": node("ray-head", "500m", "1", "2Gi")}}}},
 	}})
 	if out, err := kubectl("-n", ns, "apply", "-f", objects); err != nil {
 		t.Fatalf("apply the RayCluster and RayJob: %v\n%s", err, out)
@@ -225,7 +234,7 @@ func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
 	}
 	if out, err := kubectl("-n", ns, "wait", "rayjob/one-shot", "--for=jsonpath={.status.jobDeploymentStatus}=Complete", "--timeout=10m"); err != nil {
 		st, _ := kubectl("-n", ns, "get", "rayjob/one-shot", "-o", "jsonpath={.status}")
-		t.Fatalf("the RayJob did not complete: %v\n%s\nstatus: %s", err, out, st)
+		t.Fatalf("the RayJob did not complete: %v\n%s\nstatus: %s\nunschedulable:\n%s", err, out, st, rayUnschedulable(kubectl, ns))
 	}
 
 	// Scrape each pod on the skill's port through forge's collector

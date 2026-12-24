@@ -60,7 +60,8 @@ every command sees FORGE_TEST_NONCE, a fresh value per capture, which
 testkit.Uncached reads so its package never replays a cached result. A
 command that is ` + "`go test`" + ` does not inherit GITHUB_STEP_SUMMARY or CI_LOG_DIR,
 the calling run's own paths, which would key a test that reads them on a
-value no later run repeats. The packages forge.yaml's ci.test.uncached names
+value no later run repeats. It also sees -pgo=off in GOFLAGS, unless GOFLAGS already
+sets -pgo: a committed default.pgo would make it compile most dependencies twice. The packages forge.yaml's ci.test.uncached names
 run with -count=1 in a second ` + "`go test`" + ` after the rest (same flags; a
 -coverprofile of theirs goes beside the first, cover.uncached.out); a command
 capture cannot split by package runs whole with -count=1, and one that sets

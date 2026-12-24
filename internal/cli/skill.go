@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
+	"sync"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cliutil"
+	pkgskills "github.com/reliant-labs/forge/pkg/skills"
 )
 
 // entryPointSkillPath is the skill that orients a reader before they pick
@@ -55,8 +56,8 @@ that declare 'applies: any' come first, as APPLIES TO YOUR REPO: the ones that
 work there as it is, led by 'adopt'.
 
 'forge skill search <keyword>' is usually faster than reading either view —
-it scores paths, descriptions and BODIES, so it finds skills whose title
-never mentions your term.
+it scores paths, keywords, descriptions and BODIES, so it finds skills whose
+title never mentions your term.
 
 One-time migration playbooks (relevance: migration — the skills under
 migrations/) are hidden by default; they only matter while crossing a
@@ -187,13 +188,14 @@ func newSkillLoadCmd() *cobra.Command {
 }
 
 // newSkillSearchCmd implements `forge skill search "<query>"`. The scoring
-// algorithm is ported verbatim from reliant's skill tool (path/name = 3,
-// description = 1, body = 1, summed across query words).
+// began as a port of reliant's skill tool (path/name = 3, description = 1,
+// body = 1, summed across query words); searchSkillsIn adds keywords, stop
+// words and the migration-note demotion on top.
 func newSkillSearchCmd() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "search <query>",
-		Short: "Search skills, and the project's runbook pages, by keyword (path/name=3, desc/body=1)",
+		Short: "Search skills, and the project's runbook pages, by keyword (path/name/keywords=3, desc/body=1)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := args[0]
@@ -219,6 +221,9 @@ func newSkillSearchCmd() *cobra.Command {
 type skillSearchResult struct {
 	Skill skillMeta `json:"-"`
 	Score int       `json:"score"`
+	// demoted ranks a migration note after every live skill
+	// (searchSkillsIn); it never changes Score.
+	demoted bool
 }
 
 // searchSkills runs the reliant-ported word-scoring algorithm across all
@@ -251,58 +256,90 @@ func writeSkillSearchText(out io.Writer, query string, results []skillSearchResu
 	return w.Flush()
 }
 
-// searchSkillsIn scores skills against query (searchSkills over a given set).
+// searchSkillsIn scores skills against query (searchSkills over a given set)
+// with skills.Search, forge's public scorer, so a host that ranks skills with
+// it (reliant's skill tool) ranks them exactly as this command does. Its doc
+// holds the rules: path/name/keywords 3, description 1, body 1, stop words
+// dropped, migration notes ranked last unless the query asks about an upgrade.
 func searchSkillsIn(skills []skillMeta, query string) []skillSearchResult {
-	queryLower := strings.ToLower(query)
-	queryWords := strings.Fields(queryLower)
-	if len(queryWords) == 0 {
-		return nil
-	}
-
-	var results []skillSearchResult
+	var live []skillMeta
+	var entries []pkgskills.SearchEntry
 	for _, s := range skills {
 		if s.AliasOf != "" {
 			continue // a former name: the skill it names is scored under its own path
 		}
-		score := 0
-		pathLower := strings.ToLower(s.Path)
-		nameLower := strings.ToLower(s.Name)
-		descLower := strings.ToLower(s.Description)
-
-		for _, word := range queryWords {
-			if strings.Contains(pathLower, word) {
-				score += 3
-			} else if strings.Contains(nameLower, word) {
-				score += 3
-			}
-			if strings.Contains(descLower, word) {
-				score++
-			}
-		}
-
-		// Body match — load lazily; skip on read error.
-		if body, err := s.Body(); err == nil && len(body) > 0 {
-			bodyLower := strings.ToLower(string(body))
-			for _, word := range queryWords {
-				if strings.Contains(bodyLower, word) {
-					score++
-				}
-			}
-		}
-
-		if score > 0 {
-			results = append(results, skillSearchResult{Skill: s, Score: score})
-		}
+		body := skillSearchBody(s) // cached for shipped skills; empty on a read error
+		live = append(live, s)
+		entries = append(entries, pkgskills.SearchEntry{
+			Path:        s.Path,
+			Name:        s.Name,
+			Description: s.Description,
+			Keywords:    s.Keywords,
+			Body:        body,
+			Relevance:   string(s.Relevance),
+		})
 	}
-
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Score != results[j].Score {
-			return results[i].Score > results[j].Score
-		}
-		return results[i].Skill.Path < results[j].Skill.Path
-	})
+	hits := pkgskills.Search(entries, query)
+	if len(hits) == 0 {
+		return nil
+	}
+	results := make([]skillSearchResult, 0, len(hits))
+	for _, h := range hits {
+		results = append(results, skillSearchResult{Skill: live[h.Index], Score: h.Score, demoted: h.Demoted})
+	}
 	return results
 }
+
+// skillSearchStopWords are dropped from a search query: words that carry no
+// topic and, matched as substrings, hit nearly every skill.
+var skillSearchStopWords = map[string]bool{
+	"a": true, "an": true, "and": true, "are": true, "as": true, "at": true, "be": true,
+	"by": true, "can": true, "did": true, "do": true, "does": true, "for": true, "from": true,
+	"how": true, "i": true, "if": true, "in": true, "is": true, "it": true, "me": true,
+	"my": true, "of": true, "on": true, "or": true, "our": true, "should": true, "the": true,
+	"this": true, "to": true, "use": true, "we": true, "what": true, "when": true, "where": true,
+	"which": true, "why": true, "with": true, "you": true, "your": true,
+}
+
+// skillQueryWords is the lower-cased query split into words, stop words
+// dropped unless nothing else is left.
+func skillQueryWords(query string) []string {
+	all := strings.Fields(strings.ToLower(query))
+	var words []string
+	for _, w := range all {
+		if !skillSearchStopWords[w] {
+			words = append(words, w)
+		}
+	}
+	if len(words) == 0 {
+		return all
+	}
+	return words
+}
+
+// skillSearchBody is a skill's body lower-cased for search, "" when it
+// cannot be read. A forge-shipped body is the binary's own embedded file and
+// cannot change during a process, so it is lower-cased once: a search reads
+// every skill's body, and a process that searches more than once (the hosted
+// MCP server, a test of many queries) paid that each time.
+func skillSearchBody(s skillMeta) string {
+	if s.Scope == SkillScopeForge {
+		if v, ok := shippedSearchBodies.Load(s.Path); ok {
+			return v.(string)
+		}
+	}
+	body, err := s.Body()
+	if err != nil || len(body) == 0 {
+		return ""
+	}
+	lower := strings.ToLower(string(body))
+	if s.Scope == SkillScopeForge {
+		shippedSearchBodies.Store(s.Path, lower)
+	}
+	return lower
+}
+
+var shippedSearchBodies sync.Map // forge-shipped skill path -> lower-cased body
 
 // listSkills returns all available skills (forge-shipped + project + user),
 // sorted alphabetically by path. The project root is discovered by walking
@@ -332,10 +369,12 @@ type jsonSkill struct {
 	// AliasOf: Path is a renamed skill's former name, and this is its
 	// current path. Loading Path still works.
 	AliasOf string `json:"alias_of,omitempty"`
+	// Keywords: the frontmatter `keywords:` search phrases, when declared.
+	Keywords []string `json:"keywords,omitempty"`
 }
 
 func toJSONSkill(s skillMeta) jsonSkill {
-	return jsonSkill{Path: s.Path, Name: s.Name, Description: s.Description, Scope: s.Scope, Emit: s.Emit, Relevance: s.Relevance, Applies: s.Applies, AliasOf: s.AliasOf}
+	return jsonSkill{Path: s.Path, Name: s.Name, Description: s.Description, Scope: s.Scope, Emit: s.Emit, Relevance: s.Relevance, Applies: s.Applies, AliasOf: s.AliasOf, Keywords: s.Keywords}
 }
 
 func writeSkillsJSON(w interface{ Write([]byte) (int, error) }, skills []skillMeta) error {

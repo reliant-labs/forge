@@ -159,8 +159,8 @@ func TestProjectGeneratorGenerate_ConnectV2(t *testing.T) {
 		t.Fatalf("the scaffolded go.mod selects %s, want v2", got)
 	}
 	for path, want := range map[string]string{
-		"go.mod":                                       "\tconnectrpc.com/connect/v2 v2.0.2\n",
-		"gen/go.mod":                                   "\tconnectrpc.com/connect/v2 v2.0.2\n",
+		"go.mod":                                       "\tconnectrpc.com/connect/v2 v2.2.0\n",
+		"gen/go.mod":                                   "\tconnectrpc.com/connect/v2 v2.2.0\n",
 		"tools/tools.go":                               "_ \"connectrpc.com/connect/v2/cmd/protoc-gen-connect-go\"",
 		"internal/handlers/orders/service.go":          "func (s *Service) RegisterV2(server *connect.Server) {",
 		"internal/middleware/middleware.go":            "func NewAuthInterceptorV2(deps AuthDeps) (connect.ServerInterceptor, error) {",

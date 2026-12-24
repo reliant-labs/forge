@@ -417,7 +417,9 @@ func handOn(grant, took, undo string) string {
 func TestPostgres14DefaultOnlyWarnsWhileTheRoleCannotLogIn(t *testing.T) {
 	dsn := requirePG(t)
 	dash := useDashboardRole(t, dsn)
-	if _, err := openRecordDB(t, dsn).Exec(`GRANT CREATE ON SCHEMA public TO PUBLIC`); err != nil {
+	// What Postgres 14 creates, and what pg_upgrade keeps of it on a newer
+	// server: public owned by the superuser, with PUBLIC allowed to create.
+	if _, err := openRecordDB(t, dsn).Exec(`ALTER SCHEMA public OWNER TO CURRENT_USER; GRANT CREATE ON SCHEMA public TO PUBLIC`); err != nil {
 		t.Fatal(err)
 	}
 	up := func() (Result, error) {
@@ -450,9 +452,19 @@ func TestPostgres14DefaultOnlyWarnsWhileTheRoleCannotLogIn(t *testing.T) {
 func TestRevokingAWriteGrantLetsTheRunFinish(t *testing.T) {
 	dsn := requirePG(t)
 	dash := useDashboardRole(t, dsn)
+	// From Postgres 15, PUBLIC's CREATE on public is a grant somebody made, so
+	// it fails a run even while the role cannot log in. Before 15 it is the
+	// default, and only warns.
+	var owner string
+	if err := openRecordDB(t, dsn).QueryRow(`SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public'`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "pg_database_owner" {
+		t.Skipf("public is owned by %s: a server older than Postgres 15", owner)
+	}
 	files := map[string]string{
 		"1_users.up.sql":     usersSQL,
-		"2_dashboard.up.sql": grantDashboard(dash) + "\nGRANT INSERT ON users TO " + dash + ";",
+		"2_dashboard.up.sql": grantDashboard(dash) + "\nGRANT CREATE ON SCHEMA public TO PUBLIC;",
 	}
 	up := func() (Result, error) {
 		mg, err := Open(Options{FS: release(files), Dir: "migrations", DSN: dsn})
@@ -463,14 +475,14 @@ func TestRevokingAWriteGrantLetsTheRunFinish(t *testing.T) {
 		return mg.Up()
 	}
 	if _, err := up(); err == nil {
-		t.Fatal("a run after granting the role INSERT succeeded")
+		t.Fatal("a run after GRANT CREATE ON SCHEMA public TO PUBLIC succeeded")
 	}
-	files["3_revoke.up.sql"] = "REVOKE INSERT ON users FROM " + dash + ";"
+	files["3_revoke.up.sql"] = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;"
 	if res, err := up(); err != nil || res.After.Version != 3 {
 		t.Fatalf("after the revoking migration: version %d err %v, want 3 and no error", res.After.Version, err)
 	}
 	pw := enableLogin(t, dsn, dash)
-	wantDenied(t, loginAs(t, dsn, dash, pw, `INSERT INTO users (id, email) VALUES ('u9', 'w@example.test')`), "INSERT after the revoke")
+	wantDenied(t, loginAs(t, dsn, dash, pw, `CREATE TABLE public.dash_owned (i int)`), "CREATE in public after the revoke")
 }
 
 // TestApplyEnsuresTheDashboardRoleToo: the boot path (AutoMigrate -> Apply)

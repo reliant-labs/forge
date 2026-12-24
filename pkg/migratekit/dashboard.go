@@ -37,8 +37,8 @@ import (
 // through ownership as well as through grants to it — and fails with a
 // *DashboardPrivilegeError naming each object, privilege and fix if it can do
 // anything but read (dbgrants.DashboardPrivilegeViolations). One state only
-// warns, while the role cannot log in: Postgres 14's own CREATE on public
-// (dbgrants.EnforcedViolations). The migrations
+// warns, while the role cannot log in: PUBLIC's CREATE on a public schema from
+// before Postgres 15 (dbgrants.EnforcedViolations). The migrations
 // are committed by then, so the run keeps failing until a migration revokes
 // it, and the release that over-granted never serves; the check detects, it
 // does not prevent. It fails rather than warns because a dashboard role that

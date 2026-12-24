@@ -97,7 +97,7 @@ type Violation struct {
 	What string
 	// Fix is the statement that takes it away, for the failure message.
 	Fix string
-	// postgresDefault marks a privilege every role holds on a server nobody
+	// postgresDefault marks a privilege every role holds on a database nobody
 	// has changed: CREATE on schema public through PUBLIC, before Postgres 15.
 	postgresDefault bool
 }
@@ -111,6 +111,11 @@ type Violation struct {
 // project on a stock Postgres 14 fails over a role that is switched off.
 // Everything else fails either way, so a migration that over-grants is caught
 // where the role is switched off (a laptop, CI) and not first in production.
+//
+// The default is told from a grant by who owns public: pg_database_owner from
+// Postgres 15 on, a role on an older server or a database upgraded in place
+// from one. There, a migration's own grant of the same privilege cannot be
+// told apart, and warns too.
 func EnforcedViolations(violations []Violation, canLogin bool) (fail, warn []Violation) {
 	for _, v := range violations {
 		if v.postgresDefault && !canLogin {
@@ -251,12 +256,14 @@ func violation(role, kind, object, target, priv, owner string, public, whole boo
 		// nothing. On Postgres 14 public's owner is the bootstrap superuser.
 		fix += ", run as the owner of " + target + " (" + owner + "): any other role's REVOKE only warns \"no privileges could be revoked\" and changes nothing"
 	}
-	postgresDefault := public && priv == "CREATE" && target == "SCHEMA public"
-	if postgresDefault {
+	createInPublic := public && priv == "CREATE" && target == "SCHEMA public"
+	if createInPublic {
 		// The REVOKE takes it from the role that migrates too.
 		fix += "; then, unless the role that migrates owns the schema or is a superuser, GRANT CREATE ON SCHEMA public TO it"
 	}
-	return Violation{What: priv + " on " + object + held, Fix: fix, postgresDefault: postgresDefault}
+	// A database first created by Postgres 15 or later has public owned by
+	// pg_database_owner and no such grant, so there someone made it.
+	return Violation{What: priv + " on " + object + held, Fix: fix, postgresDefault: createInPublic && owner != "pg_database_owner"}
 }
 
 // violationsSQL is the effective-privilege query for a server_version_num:

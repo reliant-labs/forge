@@ -58,8 +58,9 @@ func TestEnsureRoleRefusesAnUnrenderableName(t *testing.T) {
 // Only the privilege nobody granted, Postgres 14's CREATE on public through
 // PUBLIC, is downgraded, and only while the role cannot log in.
 func TestEnforcedViolations(t *testing.T) {
+	owned := "postgres" // public's owner before Postgres 15
 	create := func(priv, object, target string, public bool) Violation {
-		return violation("forge_dash", "privilege", object, target, priv, "postgres", public, false)
+		return violation("forge_dash", "privilege", object, target, priv, owned, public, false)
 	}
 	stock := create("CREATE", "schema public", "SCHEMA public", true)
 	others := []Violation{
@@ -67,6 +68,8 @@ func TestEnforcedViolations(t *testing.T) {
 		create("CREATE", "schema billing", "SCHEMA billing", true),
 		create("INSERT", "table users", "TABLE users", true),
 	}
+	owned = "pg_database_owner" // from 15 on, PUBLIC has no CREATE unless granted
+	others = append(others, create("CREATE", "schema public", "SCHEMA public", true))
 	all := append([]Violation{stock}, others...)
 
 	fail, warn := EnforcedViolations(all, false)

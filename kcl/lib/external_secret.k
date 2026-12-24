@@ -115,7 +115,14 @@ _cluster_id = lambda b: any, pt: any, ctx: str -> str {
     _from_wl = [w.runtime.target.connected_cluster for w in b.workloads if w.runtime and w.runtime.type == "cluster" and w.runtime.target.cluster == ctx and w.runtime.target.connected_cluster]
     _from_eso = [e.cluster.connected_cluster for e in b.external_secrets_operators if typeof(e.cluster) == "ClusterTarget" and e.cluster.cluster == ctx and e.cluster.connected_cluster]
     _from_cps = [c.cluster.connected_cluster for c in b.control_plane_secrets if c.cluster.cluster == ctx and c.cluster.connected_cluster]
-    _from_map or _from_pt or (_from_wl[0] if _from_wl else "") or (_from_eso[0] if _from_eso else "") or (_from_cps[0] if _from_cps else "") or ctx
+    _from_trust = [t.cluster.connected_cluster for t in b.openbao.trusted_clusters if t.cluster.cluster == ctx and t.cluster.connected_cluster] if b.openbao else []
+    _from_map or _from_pt or (_from_wl[0] if _from_wl else "") or (_from_eso[0] if _from_eso else "") or (_from_cps[0] if _from_cps else "") or (_from_trust[0] if _from_trust else "") or ctx
+}
+
+# The store id of a kubectl context, for forge.OpenBao.trusted_clusters: the
+# same one a SecretStore on that context logs in under.
+cluster_store_id = lambda b: any, pt: any, ctx: str -> str {
+    _cluster_id(b, pt, ctx)
 }
 
 # The cluster a source is delivered to, as forge.OpenBao needs to know it

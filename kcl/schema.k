@@ -7484,6 +7484,73 @@ schema OpenBaoGrant:
         not wildcard_read_reason or "read" in capabilities, \
             "OpenBaoGrant '${path}' sets wildcard_read_reason but grants no read: the reason excuses a glob read. Drop it"
 
+schema OpenBaoIssuerDiscovery:
+    """A trusted cluster whose service-account issuer publishes OIDC discovery
+    the store can fetch: GKE, EKS, and AKS with the OIDC issuer enabled. The
+    store reads `<url>/.well-known/openid-configuration` and the keys it names,
+    so a key rotation needs nothing here. The converge Job fails if the store
+    cannot fetch it, with OpenBao's own error.
+
+        issuer = forge.OpenBaoIssuerDiscovery {
+            url = "https://container.googleapis.com/v1/projects/acme/locations/us-central1/clusters/edge"
+        }"""
+    type: "discovery" = "discovery"
+    url: str
+
+    check:
+        url.startswith("https://"), \
+            "OpenBaoIssuerDiscovery.url '${url}' must be an https:// URL: it is the cluster's issuer (`kubectl get --raw /.well-known/openid-configuration`, field `issuer`)"
+
+schema OpenBaoIssuerKeys:
+    """A trusted cluster whose issuer the store cannot fetch (k3d, kind, a
+    private cluster): its issuer and public keys, declared here.
+
+        issuer = forge.OpenBaoIssuerKeys {
+            issuer = "https://kubernetes.default.svc.cluster.local"
+            jwks = "{\"keys\": [...]}"      # kubectl get --raw /openid/v1/jwks
+        }
+
+    The keys are public. They are a SNAPSHOT: after the cluster rotates its
+    signing key, update `jwks` and deploy, or its logins fail until you do."""
+    type: "keys" = "keys"
+    issuer: str
+    jwks: str
+
+    check:
+        issuer.startswith("https://"), \
+            "OpenBaoIssuerKeys.issuer '${issuer}' must be the https:// issuer the cluster's tokens carry (`kubectl get --raw /.well-known/openid-configuration`, field `issuer`)"
+        regex.match(jwks, r"(?s)^\s*\{.*\"keys\"\s*:\s*\[.*\{.*\]\s*\}\s*$"), \
+            "OpenBaoIssuerKeys.jwks must be the cluster's JSON Web Key Set, {\"keys\": [...]} with at least one key: the output of `kubectl get --raw /openid/v1/jwks`"
+
+schema OpenBaoTrustedCluster:
+    """A cluster other than the store's own whose workloads may read it.
+
+        openbao = forge.OpenBao {
+            public = forge.OpenBaoPublic {host = "secrets.example.com", gateway = "public"}
+            trusted_clusters = [forge.OpenBaoTrustedCluster {
+                cluster = _edge
+                issuer = forge.OpenBaoIssuerDiscovery {url = "https://..."}
+            }]
+        }
+        required_secrets = [forge.ExternalSecret {..., source = forge.StoreSource {
+            store = forge.OpenBaoStore {}
+            cluster = _edge.cluster
+            data = {"url" = "DATABASE_URL"}
+        }}]
+
+    The store verifies that cluster's own service-account tokens (an auth mount
+    named jwt-<its connected_cluster, else its context>), so no credential is
+    created, stored or copied between clusters, and the store never calls the
+    cluster's API server. What it may read is derived from the StoreSources
+    delivered to it, one role per namespace: exactly those names, read only,
+    on a 10-minute token. Removing the entry disables the mount.
+
+    The cluster reaches the store through `OpenBao.public` (a Gateway on a
+    private network is fine), and needs its own
+    forge.ExternalSecretsOperator."""
+    cluster: ClusterTarget
+    issuer: OpenBaoIssuerDiscovery | OpenBaoIssuerKeys
+
 schema OpenBaoConsumer:
     """A static principal that talks to the store, authenticating with its
     own service account through JWT auth against this cluster. It gets
@@ -7618,6 +7685,8 @@ schema OpenBao:
     ha: OpenBaoHA = OpenBaoHA {}
     audit: OpenBaoAudit = OpenBaoAudit {}
     consumers: [OpenBaoConsumer] = []
+    # Other clusters whose workloads may read what their StoreSources name.
+    trusted_clusters: [OpenBaoTrustedCluster] = []
     writer: OpenBaoSAWriter | OpenBaoOIDCWriter = OpenBaoSAWriter {}
     public?: OpenBaoPublic
     # Auth mounts a previous install left behind; the converge Job disables them

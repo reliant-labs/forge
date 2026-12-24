@@ -1,6 +1,6 @@
 ---
 name: deploy/openbao
-description: Running a self-run secret store with forge.OpenBao — what the component renders, how its clients authenticate (JWT only), the ordering of an ADOPTION of a live store (ship every consumer's JWT flip in the same release), the HA node spread, and the failure windows each step costs. Use when you declare Bundle.openbao, when you replace a hand-run OpenBao with the component, when you plan a rollout that moves a store's clients, or when two store pods land on one node.
+description: Running a self-run secret store with forge.OpenBao — what the component renders, how its clients authenticate (JWT only), the ordering of an ADOPTION of a live store (ship every consumer's JWT flip in the same release), the HA node spread, and the failure windows each step costs. Use when you declare Bundle.openbao, when workloads in ANOTHER cluster must read the store (trusted_clusters), when you replace a hand-run OpenBao with the component, when you plan a rollout that moves a store's clients, or when two store pods land on one node.
 ---
 
 # `forge.OpenBao`: the store and its clients
@@ -41,6 +41,63 @@ issuer.
 It does **not** render Kubernetes auth or AppRole. The server pods mount no
 service-account token, and the `system:auth-delegator` binding a Kubernetes-auth
 login needs is not rendered.
+
+## Other clusters: `trusted_clusters`
+
+A workload in a second cluster reads the store with that cluster's own
+service-account token. OpenBao verifies it against the cluster's issuer
+(JWT/OIDC), so nothing is created in the other cluster, no credential is copied
+between clusters, and the store never calls the other cluster's API server.
+
+```kcl
+_edge = forge.ClusterTarget {cluster = "gke_acme_us-east1_edge", namespace = "edge", platform = "amd64", connected_cluster = "edge"}
+
+forge.Bundle {
+    openbao = forge.OpenBao {
+        public = forge.OpenBaoPublic {host = "secrets.example.com", gateway = "public"}
+        trusted_clusters = [forge.OpenBaoTrustedCluster {
+            cluster = _edge
+            issuer = forge.OpenBaoIssuerDiscovery {url = "https://container.googleapis.com/v1/projects/acme/locations/us-east1/clusters/edge"}
+        }]
+    }
+    external_secrets_operators = [forge.ExternalSecretsOperator {cluster = _edge}]
+    required_secrets = [forge.ExternalSecret {
+        name = "agent", namespace = "edge", keys = ["token"]
+        source = forge.StoreSource {store = forge.OpenBaoStore {}, cluster = _edge.cluster, data = {"token" = "AGENT_TOKEN"}}
+    }]
+}
+```
+
+**What the other cluster gets** is derived from the `StoreSource`s delivered to
+it, never declared by hand: an auth mount `jwt-<connected_cluster, else the
+context>`, and per namespace one role bound to
+`system:serviceaccount:<ns>:reliant-secrets` and to that cluster's audience,
+reading exactly those names, on a 10-minute batch token. The namespace is the
+unit: ESO writes the value into a namespace Secret, which every workload there
+can already mount. Nothing can write, list or read another name.
+
+**Pick the issuer form** from what the cluster publishes
+(`kubectl get --raw /.well-known/openid-configuration`, field `issuer`):
+
+| Cluster | `issuer` |
+|---|---|
+| GKE; EKS; AKS with the OIDC issuer enabled | `OpenBaoIssuerDiscovery {url = <issuer>}`: the store fetches the keys, so rotation needs nothing |
+| k3d, kind, or an issuer the store cannot reach | `OpenBaoIssuerKeys {issuer = <issuer>, jwks = <kubectl get --raw /openid/v1/jwks>}`: public keys, a snapshot. After a key rotation, update and deploy |
+
+**Reaching the store.** The other cluster needs a network path to it:
+`OpenBao.public` (the Gateway may be on a private network), which routes only a
+login, a token self-lookup and one value read. Discovery additionally needs the
+store's pods to reach the issuer on 443; the store fetches it when the converge
+Job writes the mount, so an unreachable issuer fails the deploy.
+
+`public` changes the audience of **every** role, the store's own cluster's
+included, from the Service URL to `https://<host>`. On a store that had no
+`public`, move the clients that name the old audience in the same release.
+
+**Removing** an entry disables its mount on the next converge, revoking the
+tokens it issued. Its name is then free; do not let anything else write a mount
+of the same name while it is declared (a `delegated` consumer is refused the
+config and tune paths of every mount the component converges).
 
 ## Adopting a live store: ship the clients' JWT flips in the SAME release
 

@@ -133,6 +133,8 @@ type smoke struct {
 	dockerArgs []string
 	// sealEnv is the server's BAO_STATIC_* environment; nil = the one key.
 	sealEnv []string
+	// serverArgs are extra `docker run` arguments for the server container.
+	serverArgs []string
 	// dataFrom, when set, is a container whose /openbao/data volume the server
 	// mounts, so data outlives a restart; otherwise it is a tmpfs.
 	dataFrom string
@@ -520,6 +522,7 @@ func (s *smoke) start() {
 	for _, e := range seal {
 		args = append(args, "-e", e)
 	}
+	args = append(args, s.serverArgs...)
 	args = append(args, "--tmpfs", "/openbao/audit:uid=100,gid=1000",
 		"-v", s.tlsDir+":/openbao/tls:ro", "-v", filepath.Join(s.dir, "config.hcl")+":/etc/bao/config.hcl:ro",
 		"-e", "BAO_API_ADDR=https://"+s.server+":8200",

@@ -343,6 +343,9 @@ type AccessCluster struct {
 	OIDCDiscoveryURL string   `json:"oidcDiscoveryURL,omitempty"`
 	BoundIssuer      string   `json:"boundIssuer,omitempty"`
 	PublicKeys       []string `json:"publicKeys,omitempty"`
+	// JWKS is the cluster's /openid/v1/jwks document, the other spelling of
+	// PublicKeys; it needs BoundIssuer.
+	JWKS string `json:"jwks,omitempty"`
 }
 
 // Binding is the set of names one namespace of one cluster reads.

@@ -2,6 +2,7 @@ package obsbackend
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/devtelemetry"
@@ -62,6 +63,18 @@ type Facts struct {
 	// recorded "cloud" is read back rather than re-derived from whoever is
 	// signed in now.
 	DevTelemetry *devtelemetry.Record
+	// Read is Observability.read: a store the env's operators run that
+	// `forge obs` queries directly; nil when none is declared.
+	Read *ReadSource
+	// Namespaces are the namespaces the env's cluster workloads run in,
+	// sorted: where a read source's workload restarts are read.
+	Namespaces []string
+	// UptimeRead is true when the env's KCL declaration was read, so
+	// UptimeChecks is its whole list of uptime checks (the declared ones and
+	// the ones forge derives for a hosted env) and an empty one means none.
+	// `forge obs uptime` lists a declared check that has no probe yet.
+	UptimeRead   bool
+	UptimeChecks []release.ShapeUptimeCheck
 }
 
 // Destination is Observability.destination.
@@ -70,6 +83,74 @@ type Destination struct {
 	// TokenFromControlPlane marks the destination as the Reliant control
 	// plane's own telemetry intake.
 	TokenFromControlPlane bool
+}
+
+// ReadSource is Observability.read (forge.ObservabilityRead): where `forge
+// obs check` reads an env's telemetry when no Reliant control plane stores
+// it. It names where a credential comes from, never its value.
+type ReadSource struct {
+	// Prometheus is a PromQL HTTP API (forge.PrometheusRead).
+	Prometheus *PrometheusSource `json:"prometheus,omitempty"`
+	// FailOnExplicit are the finding codes the env's release_health.fail_on
+	// names itself rather than by default: a check the source cannot answer
+	// holds the verdict only when it is one of them (selfhosted-metrics
+	// decision 4).
+	FailOnExplicit []string `json:"fail_on_explicit,omitempty"`
+}
+
+// PrometheusSource is forge.PrometheusRead.
+type PrometheusSource struct {
+	// URL is the server's base URL.
+	URL string `json:"url"`
+	// TokenEnv names the environment variable holding the bearer token; ""
+	// sends none.
+	TokenEnv string `json:"token_env,omitempty"`
+	// Tenant is sent as X-Scope-OrgID (Mimir, Cortex); "" sends none.
+	Tenant string `json:"tenant,omitempty"`
+	// Selector are label = value matchers every query carries.
+	Selector map[string]string `json:"selector,omitempty"`
+	// ServiceLabel and VersionLabel name the labels carrying a series'
+	// service and release version.
+	ServiceLabel string `json:"service_label"`
+	VersionLabel string `json:"version_label"`
+	// JudgeBy is JudgeByVersion or JudgeByTime: what a series without the
+	// version label is judged by.
+	JudgeBy string `json:"judge_by"`
+}
+
+// What a series without the version label is judged by
+// (forge.PrometheusRead.judge_by, selfhosted-metrics decision 5).
+const (
+	// JudgeByVersion: a version-scoped check is not evaluated for it.
+	JudgeByVersion = "version"
+	// JudgeByTime: it is judged by the time window alone, and the report
+	// says so.
+	JudgeByTime = "time"
+)
+
+// ReadPrometheus is the read source kind of a declared
+// Observability.read.prometheus; it is also the backend that reads it.
+const ReadPrometheus = BackendPrometheus
+
+// Kind is the declared source's kind; "" when none is.
+func (r *ReadSource) Kind() string {
+	if r != nil && r.Prometheus != nil {
+		return ReadPrometheus
+	}
+	return ""
+}
+
+// Host is the declared source's host[:port], for a header or an error
+// message: never a path, query or user info.
+func (r *ReadSource) Host() string {
+	if r == nil || r.Prometheus == nil {
+		return ""
+	}
+	u, err := url.Parse(r.Prometheus.URL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 // Decision is the backend an env resolves to and why.
@@ -117,16 +198,23 @@ func hostedDev(f Facts, r *devtelemetry.Record, prefix string) (Decision, error)
 	return Decision{Backend: BackendCloud, Reason: prefix + "dev_telemetry=hosted: instance " + who, HostedDev: r}, nil
 }
 
-// Resolve applies the §4.2 table. override is --backend: "", "local" or
-// "cloud". An override skips the table's refusals (the caller said which
-// backend), but "cloud" still needs a control plane to talk to.
+// Resolve applies the §4.2 table. override is --backend: "", "local",
+// "cloud" or "prometheus". An override skips the table's refusals (the caller
+// said which backend), but "cloud" still needs a control plane to talk to and
+// "prometheus" a declared read source.
 func Resolve(f Facts, override string) (Decision, error) {
 	switch override {
-	case "", BackendLocal, BackendCloud:
+	case "", BackendLocal, BackendCloud, BackendPrometheus:
 	default:
-		return Decision{}, Wrong("--backend %q is not a backend; use %s or %s", override, BackendLocal, BackendCloud)
+		return Decision{}, Wrong("--backend %q is not a backend; use %s, %s or %s", override, BackendLocal, BackendCloud, BackendPrometheus)
 	}
 	switch override {
+	case BackendPrometheus:
+		if f.Read.Kind() != ReadPrometheus {
+			return Decision{}, Undetermined("--backend prometheus: env %q declares no observability.read.prometheus to query", f.Env).
+				With("forge skill load observability")
+		}
+		return Decision{Backend: BackendPrometheus, Reason: "--backend prometheus: observability.read: prometheus " + f.Read.Host()}, nil
 	case BackendLocal:
 		return Decision{Backend: BackendLocal, Reason: "--backend local"}, nil
 	case BackendCloud:
@@ -150,6 +238,17 @@ func Resolve(f Facts, override string) (Decision, error) {
 	// `forge env up` sent this env's telemetry to the hosted store.
 	if r := hostedDevRecord(f); r != nil {
 		return hostedDev(f, r, "")
+	}
+	// A declared read source answers for the env's telemetry, ahead of every
+	// row that would refuse a destination or a cluster forge cannot query. A
+	// hosted env is read through its control plane: a second read path would
+	// give a second answer (the render refuses it; this holds for a stale
+	// cache too).
+	if r := f.Read; r.Kind() != "" {
+		if f.HasHosted || (f.Destination != nil && f.Destination.TokenFromControlPlane) {
+			return Decision{}, Wrong("env %s declares observability.read, but its telemetry is stored by the control plane (forge.OnHosted or destination.token_from_control_plane), which is its read path: drop read", f.Env)
+		}
+		return Decision{Backend: r.Kind(), Reason: "observability.read: " + r.Kind() + " " + r.Host()}, nil
 	}
 	if !f.Declared && !f.HasHosted {
 		return Decision{}, Undetermined("telemetry is off for %s: its observability is not declared; "+

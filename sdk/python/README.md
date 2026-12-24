@@ -154,7 +154,8 @@ with the run. `ml.rank` is always a point, span or log attribute, never a resour
 | gauge `{step}` | `ml.train.step`                                            | `ml.rank`                                                                                                                 |
 | gauge `{step}` | `ml.train.steps.total`                                     | —                                                                                                                         |
 | histogram `s`  | `ml.train.step.duration`                                   | `ml.step.phase` (data_wait, forward, backward, optimizer, comm_exposed, checkpoint, eval, other); the whole step has none |
-| histogram `s`  | `ml.train.rank.step.duration`                              | `ml.rank`                                                                                                                 |
+| histogram `s`  | `ml.train.rank.step.duration`                              | `ml.rank`; and `ml.step.phase` for data_wait and comm_exposed (the whole step has none)                                   |
+| gauge `s`      | `ml.train.heartbeat`                                       | `ml.rank`; the Unix time of the rank's last beat, observed at every export ([Heartbeat](#heartbeat-and-stragglers))       |
 | counters       | `ml.train.tokens` `{token}`, `ml.train.samples` `{sample}` | —                                                                                                                         |
 | histogram `s`  | `ml.checkpoint.duration`                                   | `ml.checkpoint.op` (save, load, publish)                                                                                  |
 | counter `By`   | `ml.checkpoint.bytes`                                      | `ml.checkpoint.op`                                                                                                        |
@@ -172,7 +173,37 @@ field: the name rides as attribute `event.name`.
 
 Every span carries `ml.rank`. The SDK reports no goodput number: the control plane
 computes time-based goodput from these inputs. `run.goodput()` is a local,
-informational share of wall time spent in steps, never exported.
+informational share of wall time spent in steps, never exported. Both step-time
+histograms advise bucket bounds from 1 ms to 40 minutes (`STEP_BUCKETS`), so a step's
+median falls inside a bucket; a View you configure wins.
+
+### Heartbeat and stragglers
+
+The control plane's `hang-detected` and `straggler-rank` findings, which forge's
+remediation executor answers (`hang`, `straggler`), read two per-rank series:
+
+- **`ml.train.heartbeat`**: each rank beats from its own loop, at every step and phase
+  boundary, every checkpoint stage, each framework callback hook and
+  `run.heartbeat()`. A beat is one `time.time()`; the value is observed by the metric
+  reader's export thread. So a rank stuck in its loop (a collective that never
+  completes) keeps being reported with a beat that stops moving, and a frozen or dead
+  process stops being reported. A phase longer than the hang threshold (the control
+  plane's: 60 seconds, or 5 times the median step time when longer) with no beat
+  inside it reads as a hang: call `run.heartbeat()` in a long evaluation or data
+  preparation.
+- **`ml.train.rank.step.duration`**: each rank's whole step, and its `data_wait` and
+  `comm_exposed` phases. In synchronous data parallelism every rank's whole step takes
+  as long as the slowest, because the others wait for it in the gradient all-reduce;
+  the straggler is the rank whose step less its exposed communication is longest. Time
+  a collective the loop waits on with `run.phase("comm_exposed")`. DDP waits inside
+  `loss.backward()`, where a loop cannot time it: `train.torch.time_ddp_comm(run,
+ddp_model)` registers a timed all-reduce comm hook that records, per step, the time
+  from the rank's last gradient bucket being ready to the last all-reduce completing.
+  It is opt-in (a Python comm hook replaces DDP's built-in all-reduce, and DDP takes
+  one hook). Without `comm_exposed` the control plane judges the whole step.
+
+`run.record_phase(name, seconds)` records a phase timed elsewhere (a framework hook) as
+`run.phase` would.
 
 ### Fenced checkpoints
 
@@ -288,7 +319,10 @@ trainer = Trainer(..., callbacks=[ReliantCallback()])   # or ReliantCallback(run
 …) to `run.log`; `on_step_begin` / `on_step_end` time the step; `on_save` records the
 checkpoint the Trainer wrote as an `ml.checkpoint.save` span (step, bytes). The
 Trainer writes its own checkpoint files, so they are recorded, not fenced; for fenced
-saves call `run.checkpoints.save` yourself.
+saves call `run.checkpoints.save` yourself. The time from one step ending (after its
+logging, evaluation and saving) to the next beginning, the batch fetch, is the step's
+`data_wait`, per rank too; the heartbeat beats at every step, micro-batch, optimizer
+step and evaluation batch.
 
 ### PyTorch Lightning
 
@@ -307,7 +341,9 @@ even with both installed: the callback subclasses each installed distribution's 
 | first batch after an optimizer step … `global_step` moves | one `run.step`, numbered by `global_step` once taken (1, 2, …, the step a checkpoint saved then carries); accumulation micro-batches belong to it |
 | every `log_every_n_steps`-th step                         | `run.log`: `loss`, `lr-<Optimizer>` (`/pg<n>` per param group, as `LearningRateMonitor` names them), `epoch`, new scalars in `callback_metrics`   |
 | `on_validation_end`, `on_train_end`                       | `run.log` of the validation and epoch-level scalars logged since the last record                                                                  |
-| each batch                                                | `ml.train.samples` by the batch's size                                                                                                            |
+| each batch                                                | `ml.train.samples` by the batch's size; the time since the previous training batch ended (the fetch) as `data_wait`, per rank too                 |
+| each step, backward, optimizer step and validation batch  | a heartbeat beat (`ml.train.heartbeat`)                                                                                                           |
+| `ReliantCallback(ddp_comm=True)`, `on_train_start`        | `train.torch.time_ddp_comm` on the strategy's DDP model: `comm_exposed` per step (opt-in)                                                         |
 | the strategy's `CheckpointIO` save / load                 | `ml.checkpoint.save` / `.load` span over the write or read, with step, bytes and `ml.checkpoint.duration`; `ml.checkpoint.step` after a save      |
 | `on_exception`                                            | the open step's span records the exception (status ERROR); an ERROR log record with `exception.type`, `.message`, `.stacktrace` and the step      |
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/internal/releasetimeline"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // releasesAtDoc is the `at --json` document.
@@ -190,5 +191,5 @@ func renderReleasesAt(w io.Writer, doc releasesAtDoc) {
 }
 
 func describeEntry(e releasetimeline.Entry) string {
-	return fmt.Sprintf("%s  %s  %s  by %s", e.Version, e.At.UTC().Format("2006-01-02 15:04:05Z"), entryWhat(e), whoVia(e))
+	return fmt.Sprintf("%s  %s  %s  by %s", release.VersionLabel(e.Version, e.ComponentVersions), e.At.UTC().Format("2006-01-02 15:04:05Z"), entryWhat(e), whoVia(e))
 }

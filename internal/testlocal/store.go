@@ -52,12 +52,18 @@ type Lane struct {
 	Dir string
 }
 
+// NoTests says the lane records no test results by design (`forge test
+// capture --format none`: a lint, a build): its verdict is its exit code.
+func (l *Lane) NoTests() bool {
+	return l.Format == testreport.LaneFormatNone || l.Results == testreport.LaneResultsNone
+}
+
 // resultsName is the results file capture.json names, "" when it has none.
 func (l *Lane) resultsName() string {
 	if l.ResultsFile != "" {
 		return l.ResultsFile
 	}
-	if l.Results == testreport.LaneResultsMissing {
+	if l.Results == testreport.LaneResultsMissing || l.NoTests() {
 		return ""
 	}
 	return testreport.LaneResultsFile

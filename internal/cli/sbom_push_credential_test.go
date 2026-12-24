@@ -41,7 +41,9 @@ func (s *sbomIdentityServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/controlplane.v1.AccessTokenService/ExchangeFederatedToken":
 		s.exchanges = append(s.exchanges, body)
 		if s.exchange == "ok" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_oidc-minted", "expiresAt": "2999-01-01T00:00:00Z", "scopes": []string{"sbom:write"}})
+			// Stay inside the cache's reuse margin: a later test server can
+			// reuse this port, but must never inherit this fixture's token.
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_oidc-minted", "expiresAt": time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339), "scopes": []string{"sbom:write"}})
 			return
 		}
 		connectErr(w, http.StatusBadRequest, cloud.CodeFailedPrecondition, trOIDCRemedy)
@@ -155,6 +157,29 @@ func TestSBOMUploadCallerTakesTheJobsIdentity(t *testing.T) {
 				t.Fatalf("upload endpoint %+v, want the base's %+v (its Forge-Project-ID binding)", up.Endpoint, base.Endpoint)
 			}
 		})
+	}
+}
+
+// A new fixture may receive an old fixture's port. Exercise that cache key
+// deterministically instead of depending on the OS to reuse a listener port.
+func TestSBOMIdentityFixtureDoesNotLeakCachedTokens(t *testing.T) {
+	srv := &sbomIdentityServer{exchange: "ok"}
+	hs := httptest.NewServer(srv)
+	t.Cleanup(hs.Close)
+	sbomStoredLogin(t, hs.URL, "rlat_session")
+	trOIDCJob(t)
+	base := cloud.NewClient(cloud.Endpoint{Env: "prod", URL: hs.URL}, cloud.Credential{Token: "rlat_session", Source: cloud.SourceLogin})
+	if got, why := sbomUploadCaller(base); got == cloudCaller(base) || why != "" {
+		t.Fatalf("first exchange: caller %p, refusal %q", got, why)
+	}
+	srv.mu.Lock()
+	srv.exchange = "refuse"
+	srv.mu.Unlock()
+	if got, why := sbomUploadCaller(base); got != cloudCaller(base) || !strings.Contains(why, trOIDCRemedy) {
+		t.Fatalf("refused exchange: caller %p, refusal %q", got, why)
+	}
+	if len(srv.exchanges) != 2 {
+		t.Fatalf("exchanges %v, want two", srv.exchanges)
 	}
 }
 

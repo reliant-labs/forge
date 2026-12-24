@@ -240,6 +240,12 @@ func runObsClientKey(ctx context.Context, d obsAdminDeps, env, name string, o ob
 	if err := checkAttestationEcho(app, out.Key.App.Attestation); err != nil {
 		return err
 	}
+	// Flags-only lookups preserve the stored policy, so describe the returned
+	// key rather than the absent local declaration. Do not send it in the request.
+	effective := app
+	if !declared && out.Key.App.Attestation != nil {
+		effective.Attestation = &obsbackend.ClientAppAttestation{Mode: out.Key.App.Attestation.Mode}
+	}
 	doc := obsClientKeyDoc{
 		Schema: obsClientKeySchema, OK: true, Env: env, App: app,
 		KeyID: out.Key.ID, Key: out.Key.Key, Endpoint: out.Key.Endpoint, Created: out.Created,
@@ -248,7 +254,7 @@ func runObsClientKey(ctx context.Context, d obsAdminDeps, env, name string, o ob
 			"logs":    out.Key.Endpoint + "/v1/logs",
 			"metrics": out.Key.Endpoint + "/v1/metrics",
 		},
-		Attestation: clientKeyAttestation(app, out.Key.Endpoint),
+		Attestation: clientKeyAttestation(effective, out.Key.Endpoint),
 	}
 	if o.jsonOut {
 		return writeJSON(d.Stdout, doc)

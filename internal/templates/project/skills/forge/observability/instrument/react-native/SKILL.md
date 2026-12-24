@@ -90,6 +90,20 @@ launch; the sender's queue is in memory only.
 JavaScript stacks from a release bundle are minified; forge does not apply
 source maps for React Native. Keep the bundle's source map per build.
 
+## Attestation and renewal
+
+If the app declares attestation, `{}` in the `flush` calls above is **not**
+sufficient under enforce. Expose the native Swift/Android attestation manager
+through a native module. At every flush, await its expiry-aware session getter
+and pass `{ "X-Reliant-Attestation": session }`; do not cache the first token
+in JavaScript. If no valid session is available, keep a bounded persisted
+queue under enforce rather than draining it into 401 responses. The native
+manager must renew while the app remains active (and on foreground after
+suspension), following the renewal loops in those guides. Native trace, log
+and metric exporters must likewise replace headers when the session changes;
+renewing only the JavaScript sender leaves native telemetry broken. Verify
+both layers across expiry without a process restart.
+
 ## Native crashes
 
 A crash in native code (or the JS engine itself) never reaches `ErrorUtils`.

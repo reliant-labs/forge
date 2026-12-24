@@ -249,6 +249,14 @@ func NewSignInRoutes(cfg SignInRoutesConfig) (*SignInRoutes, error) {
 	// unverified account, whatever the caller's client is set to.
 	client := *cfg.Client
 	client.ProvenCredentialsOnly = true
+	// Every account the routes create (sign-up, magic link, social first
+	// sign-in, a fresh account) gets the id the document asks for.
+	if f := cfg.Policy.UserIDFormat; f != "" {
+		client.UserIDFormat = f
+	}
+	if !validUserIDFormat(client.UserIDFormat) {
+		return nil, fmt.Errorf("sign-in routes: unknown user id format %q (expected %q or %q)", client.UserIDFormat, UserIDFormatIssuer, UserIDFormatUUID)
+	}
 	cfg.Client = &client
 	r := &SignInRoutes{
 		cfg:      cfg,

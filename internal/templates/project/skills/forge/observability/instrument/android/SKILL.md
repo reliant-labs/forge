@@ -34,6 +34,11 @@ dependencies {
 }
 ```
 
+The agent 1.9.0 needs `compileSdk = 37` (its AAR declares `minCompileSdk=37`);
+it was run on an emulator with AGP 9.5.3, Gradle 9.9.4 and JDK 17. The
+`BuildConfig` fields below exist only with `buildFeatures { buildConfig = true }`
+(off by default since AGP 8).
+
 ```kotlin
 class App : Application() {
     lateinit var rum: OpenTelemetryRum
@@ -41,6 +46,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         val info = packageManager.getPackageInfo(packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         rum = OpenTelemetryRumInitializer.initialize(
             context = this,
             configuration = {
@@ -51,8 +57,8 @@ class App : Application() {
                 }
                 resource {
                     put("service.name", "corewake-android")       // the forge.ClientApp's name
-                    put("service.version", "${info.versionName}+${PackageInfoCompat.getLongVersionCode(info)}")
-                    put("app.build", PackageInfoCompat.getLongVersionCode(info).toString())   // the build obs builds keys on
+                    put("service.version", "${info.versionName}+$versionCode")
+                    put("app.build", versionCode.toString())   // the build obs builds keys on
                     put("deployment.environment.name", BuildConfig.DEPLOY_ENV)
                     put("service.namespace", "shop")
                 }
@@ -67,13 +73,24 @@ By default the agent names the service after the app's label and sets
 build is its own release. It stamps `session.id` on every span and record
 (what crash-free sessions count). It records activity and fragment lifecycles, ANRs,
 slow and frozen frames, network changes, startup, and crashes, buffers to disk
-while offline and batches exports. OkHttp calls become CLIENT spans that carry
-`traceparent` to your backend:
+while offline and batches exports. OkHttp calls made through this call
+factory become CLIENT spans that carry `traceparent` to your backend; it needs
+`implementation("io.opentelemetry.instrumentation:opentelemetry-okhttp-3.0")`
+(no version: the agent brings the instrumentation BOM that pins it):
 
 ```kotlin
 val client = OkHttpTelemetry.builder(rum.openTelemetry).build()
-    .newCallFactory(OkHttpClient.Builder().build())
+    .createCallFactory(OkHttpClient.Builder().build())
 ```
+
+**A dev relay on plain http** (the emulator reaches the host as `10.0.2.2`)
+is refused by Android's default network security policy, and every export
+fails with `CLEARTEXT communication to 10.0.2.2 not permitted`. Permit it in
+the debug build only: `src/debug/res/xml/network_security_config.xml` with
+`<domain-config cleartextTrafficPermitted="true"><domain>10.0.2.2</domain></domain-config>`,
+referenced by `android:networkSecurityConfig` in `src/debug/AndroidManifest.xml`.
+The agent's manifest already adds `INTERNET`. Exports leave in batches,
+about 20 seconds apart.
 
 An app sends no SERVER spans, so its own requests are never "endpoints" in
 forge; your backend's spans are.
@@ -118,51 +135,125 @@ implementation("com.google.android.play:integrity:1.4.0")
 
 ```kotlin
 object Attestation {
-    @Volatile var session: String? = null
-        private set
+    // All provider state, callbacks and blocking HTTP run on this worker,
+    // including Task listeners (their default executor is the MAIN thread).
+    private val worker = Executors.newSingleThreadScheduledExecutor()
     private var provider: StandardIntegrityManager.StandardIntegrityTokenProvider? = null
+    private var token: String? = null
+    private var expiresAt = 0L
+    private var busy = false
+    @Volatile private var current: Pair<String, Long>? = null
+    val session: String?
+        get() = current?.takeIf { SystemClock.elapsedRealtime() < it.second }?.first
 
-    // Once per process, early: warming up the provider is what makes each
-    // later request fast.
+    // Implement this adapter for ALL signals: see below. It must atomically
+    // replace fixed-header exporters, or clear their headers on expiry.
+    lateinit var replaceExporterHeaders: (Map<String, String>) -> Unit
+
+    // Call once with applicationContext, after installing the adapter.
     fun prepare(context: Context) {
-        IntegrityManagerFactory.createStandard(context)
-            .prepareIntegrityToken(PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(123456789012L).build())
-            .addOnSuccessListener { provider = it; refresh(context) }
+        worker.scheduleWithFixedDelay({ renew(context) }, 0, 60, TimeUnit.SECONDS)
     }
 
-    // At launch and on every return to the foreground: the session lasts 12
-    // hours. Off the main thread (post is a blocking HTTP call).
-    fun refresh(context: Context) {
-        val p = provider ?: return
-        val install = installId(context)     // a UUID generated once and kept: never a device id
-        val challenge = post("attest/challenge", JSONObject().put("install_id", install)).getString("challenge")
-        p.request(StandardIntegrityTokenRequest.builder().setRequestHash(challenge).build())
-            .addOnSuccessListener { response ->
-                val reply = post("attest/session", JSONObject()
-                    .put("install_id", install).put("challenge", challenge)
-                    .put("platform", "android").put("integrity_token", response.token()))
-                session = reply.optString("token").ifEmpty { null }
+    // Also call on foreground: Android may suspend the worker in background.
+    fun refresh(context: Context) { worker.execute { renew(context) } }
+
+    private fun failed(e: Exception) {
+        busy = false
+        Log.w("Attestation", "Session renewal failed; retrying on next tick", e)
+    }
+
+    private fun renew(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (token != null && now >= expiresAt) {
+            current = null
+            token = null
+            replaceExporterHeaders(emptyMap())
+        }
+        if (busy || (token != null && expiresAt - now > 600_000)) return
+        busy = true
+        try {
+            val p = provider
+            if (p == null) {
+                IntegrityManagerFactory.createStandard(context)
+                    .prepareIntegrityToken(PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(123456789012L).build())
+                    .addOnSuccessListener(worker) { provider = it; busy = false; renew(context) }
+                    .addOnFailureListener(worker) { failed(it) }
+                return
             }
+            val install = installId(context) // persisted UUID, never a device id
+            val challenge = post("attest/challenge", JSONObject().put("install_id", install)).getString("challenge")
+            p.request(StandardIntegrityTokenRequest.builder().setRequestHash(challenge).build())
+                .addOnSuccessListener(worker) { response ->
+                    try {
+                        val reply = post("attest/session", JSONObject()
+                            .put("install_id", install).put("challenge", challenge)
+                            .put("platform", "android").put("integrity_token", response.token()))
+                        val next = reply.getString("token")
+                        val ttl = reply.getLong("expires_in")
+                        require(next.isNotEmpty() && ttl > 0)
+                        replaceExporterHeaders(mapOf("X-Reliant-Attestation" to next))
+                        expiresAt = SystemClock.elapsedRealtime() + ttl * 1000
+                        token = next
+                        current = next to expiresAt
+                        busy = false
+                    } catch (e: Exception) { failed(e) }
+                }
+                .addOnFailureListener(worker) { failed(it) }
+        } catch (e: Exception) { failed(e) }
     }
 }
 ```
 
-Send the session on every batch as `X-Reliant-Attestation`. An OTLP exporter
-that reads its headers per export takes it directly (OpenTelemetry Java's
-`OtlpHttpSpanExporter.builder().setHeaders { mapOf("X-Reliant-Attestation" to (Attestation.session ?: "")) }`);
-if the agent you pin only takes headers when it starts (`httpExport`), start it
-after `Attestation.prepare` has a session, so each process exports on the
-session it began with. Check both against the versions you pin.
+`post` is your blocking JSON HTTP helper against the publishable endpoint;
+make it throw on non-200 responses and use bounded connect/read timeouts.
+Import `Executors`, `TimeUnit`, `SystemClock` and `Log`. The worker checks the
+server's `expires_in` every minute and renews ten minutes early, even while
+the app remains active overnight. Failed requests retry on the next tick; an
+expired session is never returned. Do not log tokens or integrity proofs.
+
+Send `X-Reliant-Attestation` on **every trace, log and metric batch**. For
+exporters with per-export header suppliers, install the supplier on all three:
+
+```kotlin
+val headers = java.util.function.Supplier {
+    Attestation.session?.let { mapOf("X-Reliant-Attestation" to it) } ?: emptyMap()
+}
+val traces = OtlpHttpSpanExporter.builder().setEndpoint("$endpoint/v1/traces").setHeaders(headers).build()
+val logs = OtlpHttpLogRecordExporter.builder().setEndpoint("$endpoint/v1/logs").setHeaders(headers).build()
+val metrics = OtlpHttpMetricExporter.builder().setEndpoint("$endpoint/v1/metrics").setHeaders(headers).build()
+Attestation.replaceExporterHeaders = { /* suppliers read the new session per batch */ }
+Attestation.prepare(applicationContext)
+```
+
+Check these APIs against the versions you pin. If your agent's `httpExport`
+only takes fixed headers at startup, **do not keep the initial exporters**.
+Implement `replaceExporterHeaders` in your telemetry owner: build replacement
+trace, log and metric exporters with the supplied headers, atomically swap
+all three delegates under the same lock used by export/flush/shutdown, then
+flush and shut down the old delegates after in-flight calls finish. Preserve
+other configured headers and processors; an empty map removes only the
+attestation header. Invoke this adapter on every renewal and expiry, not just
+startup. If the agent cannot replace exporters safely, use configurable OTLP
+exporters with the suppliers above instead of its fixed-header path. Do not
+repeatedly initialize the global RUM agent. Under enforce, pause/buffer exports
+until a valid session is available, with a bounded queue; audit can export
+unattested. Test renewal with a short test TTL, for all three signals, without
+restarting or foregrounding the process.
 
 ## Crashes
 
 The crash instrumentation (on by default with the agent) writes each uncaught
 exception as a log record with event name `app.crash`, `exception.type` (the
 class), `exception.message`, `exception.stacktrace` and the session it ended.
-It sets **no severity**; forge counts such a record as a crash, a crashed
-session and an issue (the issue locally now, on Reliant Cloud once its
-control plane adopts it; a relay's `transform/crashes` makes it FATAL for any
-other backend). Crashes group by exception class and message. A release build obfuscated by R8 reports obfuscated class and method
+The process is dying, so the record is written to disk and sent at the next
+launch. The class is the outermost exception's: a throw in `Activity.onCreate`
+arrives as `java.lang.RuntimeException` ("Unable to start activity ...") with
+the cause in the message and stack. It sets **no severity**; forge counts such
+a record as a crash, a crashed session and an issue (the issue locally now, on
+Reliant Cloud once its control plane adopts it; a relay's `transform/crashes`
+makes it FATAL for any other backend). Crashes group by exception class and
+message. A release build obfuscated by R8 reports obfuscated class and method
 names; forge does not deobfuscate, so keep the mapping file per build and read
 stacks with it.
 

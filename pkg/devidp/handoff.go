@@ -35,7 +35,7 @@ import (
 //	                              → redirect: <redirect_uri>?code=<code>&state=<state>  (60 seconds)
 //	POST /auth/handoff/redeem     {code, code_verifier, redirect_uri}
 //	                              → https redirect: a new session, cookie on the redeeming host
-//	                              → loopback / private-use redirect: {session: "fs_…", expires_at}
+//	                              → loopback / private-use / native-https redirect: {session: "fs_…", expires_at}
 //
 // ── How the new session gets tokens of its own ─────────────────────────
 //
@@ -130,8 +130,16 @@ type HandoffConfig struct {
 	// primary's session cookie.
 	ConsentPage string
 	// Redirects is the allowlist (ValidateHandoffRedirect states the rules).
-	// Required; any invalid entry fails NewHandoffRoutes.
+	// Any invalid entry fails NewHandoffRoutes. At least one of Redirects and
+	// NativeRedirects is required.
 	Redirects []string
+	// NativeRedirects are https redirects that belong to an APP on the
+	// device (a universal link, an Android App Link) rather than to a sibling
+	// host: each is matched exactly like an https entry of Redirects, but
+	// redeems into a bearer credential, not a cookie
+	// (ValidateHandoffNativeRedirect states the rules). An entry may not also
+	// be in Redirects: one redirect has one kind.
+	NativeRedirects []string
 	// PrimarySession returns the session id of the signed-in request (the
 	// session cookie's value), "" when there is none.
 	PrimarySession func(r *http.Request) string
@@ -171,7 +179,7 @@ func NewHandoffRoutes(cfg HandoffConfig) (*HandoffRoutes, error) {
 		return nil, fmt.Errorf("handoff routes need the app's public origin (idp_login_uri), got %q", cfg.AppBase)
 	}
 	cfg.AppBase = strings.TrimRight(cfg.AppBase, "/")
-	if len(cfg.Redirects) == 0 {
+	if len(cfg.Redirects)+len(cfg.NativeRedirects) == 0 {
 		return nil, errors.New("handoff routes need at least one allowed redirect")
 	}
 	h := &HandoffRoutes{cfg: cfg}
@@ -179,6 +187,18 @@ func NewHandoffRoutes(cfg HandoffConfig) (*HandoffRoutes, error) {
 		r, err := parseHandoffRedirect(raw)
 		if err != nil {
 			return nil, err
+		}
+		h.redirects = append(h.redirects, r)
+	}
+	for _, raw := range cfg.NativeRedirects {
+		r, err := parseHandoffNativeRedirect(raw)
+		if err != nil {
+			return nil, err
+		}
+		for _, other := range h.redirects {
+			if other.raw == r.raw {
+				return nil, fmt.Errorf("handoff redirect %q is on both the web and the native allowlist: a redirect has one kind", raw)
+			}
 		}
 		h.redirects = append(h.redirects, r)
 	}
@@ -221,9 +241,34 @@ func ValidateHandoffRedirect(uri string) error {
 	return err
 }
 
+// ValidateHandoffNativeRedirect reports whether uri may be on the native
+// allowlist (HandoffConfig.NativeRedirects): an exact https URL, with the
+// rules of ValidateHandoffRedirect's https form. It is the universal link or
+// App Link an installed app claims, which hands the one-time code to the app
+// instead of a web page; the redeem answers a bearer credential, not a cookie.
+func ValidateHandoffNativeRedirect(uri string) error {
+	_, err := parseHandoffNativeRedirect(uri)
+	return err
+}
+
+func parseHandoffNativeRedirect(raw string) (handoffRedirect, error) {
+	r, err := parseHandoffRedirect(raw)
+	if err != nil {
+		return handoffRedirect{}, err
+	}
+	if r.kind != HandoffWeb {
+		return handoffRedirect{}, fmt.Errorf("handoff native redirect %q: only an https universal link belongs here (loopback and private-use redirects go in the redirect allowlist)", raw)
+	}
+	r.kind, r.httpsNative = HandoffNative, true
+	return r, nil
+}
+
 type handoffRedirect struct {
 	raw  string
 	kind string
+	// httpsNative marks an https entry of the native allowlist: it matches an
+	// https request URI (kind web as parsed) but answers as native.
+	httpsNative bool
 	// loopback only: the URI's scheme, IP and path; the port is free.
 	host, path string
 }
@@ -301,6 +346,12 @@ func (h *HandoffRoutes) match(uri string) (string, bool) {
 		return "", false
 	}
 	for _, want := range h.redirects {
+		if want.httpsNative {
+			if got.kind == HandoffWeb && want.raw == got.raw {
+				return HandoffNative, true
+			}
+			continue
+		}
 		if want.kind != got.kind {
 			continue
 		}
@@ -535,18 +586,25 @@ func (h *HandoffRoutes) HandleAuthorize(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	kind, _ := h.match(req.RedirectURI)
-	account := map[string]string{"subject": info.Subject}
-	if token, err := h.cfg.Sessions.AccessToken(r.Context(), primary); err == nil {
-		if ui, err := h.cfg.Client.UserInfo(r.Context(), token); err == nil && ui.Subject == info.Subject {
-			account["email"], account["name"] = ui.Email, ui.Name
-		}
-	}
+	account := h.account(r.Context(), primary, info)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":     account,
 		"redirect":    req.RedirectURI,
 		"destination": destinationOf(req.RedirectURI),
 		"kind":        kind,
 	})
+}
+
+// account is who the signed-in session is, for the consent screen: the
+// subject, and the email and name when the issuer reports them.
+func (h *HandoffRoutes) account(ctx context.Context, primary string, info session.Info) map[string]string {
+	account := map[string]string{"subject": info.Subject}
+	if token, err := h.cfg.Sessions.AccessToken(ctx, primary); err == nil {
+		if ui, err := h.cfg.Client.UserInfo(ctx, token); err == nil && ui.Subject == info.Subject {
+			account["email"], account["name"] = ui.Email, ui.Name
+		}
+	}
+	return account
 }
 
 // destinationOf is what the consent page names as the destination: the
@@ -587,36 +645,49 @@ func (h *HandoffRoutes) primary(w http.ResponseWriter, r *http.Request, reqID st
 	return "", session.Info{}, false
 }
 
-// loadRequest reads (take: removes) the started handoff reqID names, or
-// writes the refusal.
-func (h *HandoffRoutes) loadRequest(w http.ResponseWriter, r *http.Request, reqID string, take bool) (handoffRequest, session.Handoff, bool) {
-	expired := func() (handoffRequest, session.Handoff, bool) {
-		writeErr(w, http.StatusNotFound, CodeHandoffInvalid, "This sign-in request has expired or was already used. Start again from the app.")
-		return handoffRequest{}, session.Handoff{}, false
-	}
+// errHandoffRequestGone is a started handoff that is unknown, expired or
+// already used.
+var errHandoffRequestGone = errors.New("handoff request is gone")
+
+// lookupRequest reads (take: removes) the started handoff reqID names:
+// errHandoffRequestGone when it is not there, else the store's error.
+func (h *HandoffRoutes) lookupRequest(ctx context.Context, reqID string, take bool) (handoffRequest, session.Handoff, error) {
 	k, ok := deriveHandoffKeys(reqID, handoffRequestPrefix)
 	if !ok {
-		return expired()
+		return handoffRequest{}, session.Handoff{}, errHandoffRequestGone
 	}
 	var (
 		row session.Handoff
 		err error
 	)
 	if take {
-		row, err = h.cfg.Store.TakeHandoff(r.Context(), k.lookup)
+		row, err = h.cfg.Store.TakeHandoff(ctx, k.lookup)
 	} else {
-		row, err = h.cfg.Store.GetHandoff(r.Context(), k.lookup)
+		row, err = h.cfg.Store.GetHandoff(ctx, k.lookup)
 	}
 	if errors.Is(err, session.ErrNoHandoff) {
-		return expired()
+		return handoffRequest{}, session.Handoff{}, errHandoffRequestGone
 	}
 	if err != nil {
-		h.unavailable(w, r, err)
-		return handoffRequest{}, session.Handoff{}, false
+		return handoffRequest{}, session.Handoff{}, err
 	}
 	var req handoffRequest
 	if !h.cfg.Now().Before(row.ExpiresAt) || k.openRecord(row.Sealed, &req) != nil || req.ClientID != h.cfg.Flow.ClientID {
-		return expired()
+		return handoffRequest{}, session.Handoff{}, errHandoffRequestGone
+	}
+	return req, row, nil
+}
+
+// loadRequest is lookupRequest, writing the refusal.
+func (h *HandoffRoutes) loadRequest(w http.ResponseWriter, r *http.Request, reqID string, take bool) (handoffRequest, session.Handoff, bool) {
+	req, row, err := h.lookupRequest(r.Context(), reqID, take)
+	switch {
+	case errors.Is(err, errHandoffRequestGone):
+		writeErr(w, http.StatusNotFound, CodeHandoffInvalid, "This sign-in request has expired or was already used. Start again from the app.")
+		return handoffRequest{}, session.Handoff{}, false
+	case err != nil:
+		h.unavailable(w, r, err)
+		return handoffRequest{}, session.Handoff{}, false
 	}
 	return req, row, true
 }
@@ -827,8 +898,14 @@ func (h *HandoffRoutes) HandleRedeem(w http.ResponseWriter, r *http.Request) {
 	if rec.Expiry != 0 {
 		tokens.Expiry = time.UnixMilli(rec.Expiry)
 	}
-	issued, err := h.cfg.Sessions.Create(r.Context(), tokens, session.Meta{Subject: rec.Subject, UserAgent: r.UserAgent(),
-		IssuerSession: rec.SID, ProvedAt: time.UnixMilli(rec.ProvedAt), Channel: session.ChannelHandoff})
+	meta := session.Meta{Subject: rec.Subject, UserAgent: r.UserAgent(),
+		IssuerSession: rec.SID, ProvedAt: time.UnixMilli(rec.ProvedAt), Channel: session.ChannelHandoff}
+	if kind == HandoffNative {
+		// Signing the app out also ends the browser session that approved it
+		// (HandleLogout in the scaffolded broker reads Info.Approver).
+		meta.Approver = rec.Primary
+	}
+	issued, err := h.cfg.Sessions.Create(r.Context(), tokens, meta)
 	if err != nil {
 		h.revokeQuietly(r.Context(), rec.Refresh)
 		h.unavailable(w, r, err)

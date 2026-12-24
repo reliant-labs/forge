@@ -420,7 +420,7 @@ func Spec(in Input) (identity.Spec, []string, error) {
 	}
 
 	if id.DeclaresLoginPolicy() {
-		si := identity.SignIn{Signup: identity.SignupMode(id.SignupMode())}
+		si := identity.SignIn{Signup: identity.SignupMode(id.SignupMode()), UserIDFormat: id.UserIDFormat}
 		if s := id.Signup; s != nil {
 			si.SignupDomains, si.SignupRole = s.Domains, s.Role
 		}
@@ -479,6 +479,11 @@ func applicationsSpec(in Input, id *release.ShapeIdentity) (apps []identity.Appl
 		switch a.Kind {
 		case release.IdentityAppNativeBroker:
 			app.Kind = identity.AppNativeBroker
+			// The sign-in stores the ID token with the session, and the broker
+			// reads the person's address and name from it. Without the
+			// assertion those claims are only at userinfo, a request to the
+			// issuer that a cold dev IdP can answer after the broker's bound.
+			app.IDTokenUserinfoAssertion = true
 			if app.LoginURI == "" {
 				if origin == "" {
 					errs = append(errs, fmt.Errorf("application %q: no frontend origin, so its sign-in route cannot be derived; set login_uri", a.Name))

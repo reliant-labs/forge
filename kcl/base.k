@@ -114,7 +114,7 @@ DB_ENV: [EnvVar] = [
 # docker-compose.yml pins the same reference (a test keeps them equal). From
 # the OpenTelemetry project's own ghcr (the same digest Docker Hub serves),
 # because a node pulling from Docker Hub anonymously shares its IP's limit.
-OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
+OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 
 # The ML remediation executor (cmd/forge-ml-remediator,
 # docs/proposals/ml-remediation.md §2.2): forge's own image, built, signed and
@@ -170,6 +170,7 @@ CONTROL_PLANE_SECRET_KINDS: {str: [str]} = {
     "identity_machine_key" = ["key.json"]
     "identity_jwks" = ["jwks.json"]
     "ml_remediate_key" = ["token"]
+    "admin_jwks" = ["audience", "issuer", "jwks.json"]
 }
 
 # The kind an ML remediation executor's delivered key has. Declaring one in
@@ -181,6 +182,26 @@ ML_REMEDIATE_KEY_KIND: str = "ml_remediate_key"
 # Bundle.control_plane_secrets is refused: the declaration is the identity.
 IDENTITY_SECRET_KINDS: [str] = ["identity", "identity_machine_key", "identity_jwks"]
 
+# The kind of the JWKS snapshot of an env's operator-token signing keys, which
+# an app's admin listener verifies operator tokens against, with the issuer
+# and audience the tokens carry (keys jwks.json, issuer, audience; pkg/release
+# ControlPlaneSecretAdminJWKS). DERIVED from Bundle.admin_actions: declaring
+# one in Bundle.control_plane_secrets is refused. A cluster workload reads
+# Secret ADMIN_JWKS_SECRET_NAME as files under ADMIN_DIR; a hosted one the
+# managed secrets ADMIN_JWKS_MANAGED_SECRET, ADMIN_ISSUER_MANAGED_SECRET and
+# ADMIN_AUDIENCE_MANAGED_SECRET.
+ADMIN_JWKS_SECRET_KIND: str = "admin_jwks"
+ADMIN_JWKS_SECRET_NAME: str = "forge-admin-jwks"
+ADMIN_JWKS_MANAGED_SECRET: str = "RELIANT_ADMIN_JWKS"
+ADMIN_ISSUER_MANAGED_SECRET: str = "RELIANT_ADMIN_ISSUER"
+ADMIN_AUDIENCE_MANAGED_SECRET: str = "RELIANT_ADMIN_AUDIENCE"
+# The internal admin listener's Service port (pkg/release AdminPortName): never
+# routed, exposed or given a domain. ADMIN_DIR is where a cluster workload
+# mounts the admin_jwks Secret (a whole-directory volume, so a re-delivery
+# reaches the pod without a restart).
+ADMIN_PORT_NAME: str = "forge-admin"
+ADMIN_DIR: str = "/var/run/secrets/forge/admin"
+
 # ---------------------------------------------------------------------------
 # forge.ManagedIdentity: the names forge and the control plane agree on.
 # ---------------------------------------------------------------------------
@@ -189,9 +210,17 @@ IDENTITY_SECRET_KINDS: [str] = ["identity", "identity_machine_key", "identity_jw
 # `forge-identity-<name>` (+ `-jwks` for the signing-key snapshot); a HOSTED
 # consumer reads managed secrets named `RELIANT_IDENTITY_<NAME>_<KEY>`. Both
 # prefixes are reserved: only the control plane writes them, so forge never
-# asks a person to set one.
+# asks a person to set one (IDENTITY_INPUT_PREFIX below aside).
 IDENTITY_SECRET_PREFIX: str = "forge-identity-"
 IDENTITY_MANAGED_PREFIX: str = "RELIANT_IDENTITY_"
+# The one part of RELIANT_IDENTITY_* a person sets: a HOSTED identity's
+# INPUTS (a social provider's client secret and secret client id, the smtp
+# password). The control plane's identity reconciler reads them, and on
+# Reliant Cloud it may read only names under IDENTITY_MANAGED_PREFIX, so an
+# input named anything else is refused at render there (_idn_input_errors) and
+# warned about on another control plane. A host-run identity reads the env's
+# own store and takes any name. pkg/release.IdentityInputSecretPrefix.
+IDENTITY_INPUT_PREFIX: str = "RELIANT_IDENTITY_INPUT_"
 IDENTITY_DOMAIN: str = "reliantidentity.com"
 
 # Where a cluster consumer finds the files it re-reads (the broker token and the

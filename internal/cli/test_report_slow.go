@@ -295,6 +295,9 @@ type slowAgg struct {
 	failures int
 	state    string
 	sampled  bool
+	// seen is how many runs it was seen in when more than durs times
+	// (GetTest's outcomes, some without a duration); 0 is len(durs).
+	seen int
 }
 
 // slowTable keys the aggregates by test.
@@ -326,7 +329,7 @@ func (t slowTable) ranked() []testSlowTest {
 		if state == "" {
 			state = string(testreport.StateHealthy)
 		}
-		out = append(out, testSlowTest{ID: a.id, Lanes: lanes, Runs: len(a.durs), MedianMS: med, P90MS: p90, MaxMS: mx, Failures: a.failures, FlakeState: state, Sampled: a.sampled})
+		out = append(out, testSlowTest{ID: a.id, Lanes: lanes, Runs: max(a.seen, len(a.durs)), MedianMS: med, P90MS: p90, MaxMS: mx, Failures: a.failures, FlakeState: state, Sampled: a.sampled})
 	}
 	slices.SortFunc(out, func(a, b testSlowTest) int {
 		return cmp.Or(cmp.Compare(b.MedianMS, a.MedianMS), cmp.Compare(b.P90MS, a.P90MS), cmp.Compare(a.ID.String(), b.ID.String()))
@@ -398,7 +401,7 @@ func slowFromLocal(ctx context.Context, doc *testSlowDoc, q slowQuery) error {
 
 // --- The control plane ---
 
-// The TestsService reads --slow composes.
+// The TestsService reads --slow composes (and --cost, without GetTestCost).
 const (
 	procListTestRuns = "controlplane.v1.TestsService/ListTestRuns"
 	procGetTestRun   = "controlplane.v1.TestsService/GetTestRun"
@@ -439,7 +442,7 @@ func projectTestReader(ctx context.Context) (*slowRemote, error) {
 		return nil, &exitCodeError{code: exitRefused, msg: fmt.Sprintf("not signed in to %s (%v)", ep.URL, firstLine(err.Error()))}
 	}
 	client := cloud.NewClient(ep, cred)
-	client.DeclareScope(string(accesstoken.ScopeTestsRead), procListTestRuns, procGetTestRun, procGetTest)
+	client.DeclareScope(string(accesstoken.ScopeTestsRead), procListTestRuns, procGetTestRun, procGetTest, procGetTestCost)
 	return &slowRemote{client: client, project: project, url: ep.URL}, nil
 }
 
@@ -486,6 +489,23 @@ type wireTestRunSummary struct {
 	// Event is the run's mark (field 28); "" from a control plane that
 	// predates it.
 	Event string `json:"event"`
+	// What --cost reads besides: the lane's times, exit code and outcome,
+	// and (fields 29-31, from a control plane with "lane-resources") its
+	// CPU time, host and whether it records no tests by design.
+	StartedAt  time.Time                `json:"startedAt"`
+	FinishedAt time.Time                `json:"finishedAt"`
+	ExitCode   int                      `json:"exitCode"`
+	Outcome    string                   `json:"outcome"`
+	Resources  *wireTestRunResourcesOut `json:"resources"`
+	Host       string                   `json:"host"`
+	NoTests    bool                     `json:"noTests"`
+}
+
+// wireTestRunResourcesOut is TestRunResources as the control plane answers
+// it (int64 as strings).
+type wireTestRunResourcesOut struct {
+	CPUUserMS   wireInt64 `json:"cpuUserMs"`
+	CPUSystemMS wireInt64 `json:"cpuSystemMs"`
 }
 
 // wireListTestRunsResponse is ListTestRunsResponse.
@@ -498,6 +518,8 @@ type wireListTestRunsResponse struct {
 type wireGetTestRunResponse struct {
 	Failures []struct {
 		Test wireTestKey `json:"test"`
+		// Verdict is how ingest classified the failure (--cost).
+		Verdict string `json:"verdict"`
 	} `json:"failures"`
 	Slowest []struct {
 		Test       wireTestKey `json:"test"`
@@ -620,28 +642,44 @@ func slowFromControlPlane(ctx context.Context, doc *testSlowDoc, q slowQuery, re
 		}
 		a.state = slowFlakeState(resp.Flake.State)
 		var durs []int64
-		var failures int
+		var seen, failures int
 		lanes := map[string]bool{}
 		for _, oc := range resp.Outcomes {
 			if oc.At.Before(q.since) || (q.lane != "" && oc.Lane != q.lane) || oc.Status == "TEST_CASE_STATUS_SKIP" {
 				continue
 			}
-			durs = append(durs, int64(oc.DurationMS))
+			seen++
+			// An outcome with no duration is not a 0s run: a control plane
+			// may record none for a passing case. Only measured times count.
+			if oc.DurationMS > 0 {
+				durs = append(durs, int64(oc.DurationMS))
+			}
 			lanes[oc.Lane] = true
 			if oc.Status == "TEST_CASE_STATUS_FAIL" {
 				failures++
 			}
 		}
-		if len(durs) == 0 {
+		if seen == 0 {
 			// Its outcomes are all older than the runs it was slowest in:
 			// keep what the runs said, and say so.
 			a.sampled = true
 			return
 		}
+		a.failures = max(a.failures, failures)
+		if len(durs) < seen {
+			// Some outcomes carry no time: the times are the runs' measured
+			// ones (where it was among the slowest), over fewer runs than
+			// it was seen in.
+			for l := range lanes {
+				a.lanes[l] = true
+			}
+			a.seen, a.sampled = seen, true
+			return
+		}
 		// Its newest outcomes may stop short of the window's start.
 		oldestInWindow := len(resp.Outcomes) > 0 && !resp.Outcomes[len(resp.Outcomes)-1].At.Before(q.since)
 		a.sampled = len(resp.Outcomes) >= slowOutcomesPerTest && oldestInWindow
-		a.durs, a.lanes, a.failures = durs, lanes, max(a.failures, failures)
+		a.durs, a.lanes = durs, lanes
 	})
 	if unmeasured > 0 {
 		doc.Notes = append(doc.Notes, fmt.Sprintf("%d test(s) could not be read (GetTest): their times are from the runs they were slowest in, their flake state unknown", unmeasured))

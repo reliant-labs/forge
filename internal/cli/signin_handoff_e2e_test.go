@@ -22,6 +22,7 @@ import (
 	"github.com/reliant-labs/forge/internal/hostinfra"
 	"github.com/reliant-labs/forge/internal/secrets"
 	"github.com/reliant-labs/forge/internal/templates"
+	"github.com/reliant-labs/forge/pkg/devidp"
 	"github.com/reliant-labs/forge/pkg/identity"
 	"github.com/reliant-labs/forge/pkg/oauth2"
 	"github.com/reliant-labs/forge/pkg/pgtest"
@@ -44,8 +45,12 @@ import (
 //     listener, the consent made with the primary's cookie;
 //   - the new bearer credential authenticates the same RPC;
 //   - the one-time code cannot be redeemed twice;
-//   - signing the new session out leaves the primary working, and signing the
-//     primary out leaves a second handoff session working.
+//   - a mobile app's private-scheme redirect and its https universal link
+//     each redeem a bearer session (never a cookie), and a code redeemed
+//     against the wrong redirect is refused;
+//   - signing a native session out ends the browser session that approved it
+//     too, and a signed-out primary leaves an already-redeemed handoff
+//     session working.
 func TestE2ESignInHandoffAgainstZitadel(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
@@ -69,7 +74,7 @@ message Widget {
 		t.Fatalf("author widgets proto: %v", err)
 	}
 	runCmd(t, projectDir, forgeBin, "scaffold")
-	if broker := readFileE2E(t, filepath.Join(projectDir, "internal", "app", "login_broker.go")); !strings.Contains(broker, "broker.mountHandoff(mux, cfg.HandoffRedirects)") {
+	if broker := readFileE2E(t, filepath.Join(projectDir, "internal", "app", "login_broker.go")); !strings.Contains(broker, "broker.mountHandoff(mux, cfg.HandoffRedirects, cfg.HandoffNativeRedirects, cfg.HandoffBaseUrl, cfg.BuiltinAuthPages)") {
 		t.Fatal("the scaffolded broker does not mount the handoff from handoff_redirects")
 	}
 
@@ -174,7 +179,8 @@ message Widget {
 		"OIDC_CLIENT_ID="+vals["OIDC_CLIENT_ID"],
 		"OIDC_REDIRECT_URI="+vals["OIDC_REDIRECT_URI"],
 		"IDP_LOGIN_URI="+out.Apps["dev:api"].LoginURI,
-		"HANDOFF_REDIRECTS=http://127.0.0.1/callback, com.handoffapp.desktop:/cb",
+		"HANDOFF_REDIRECTS=http://127.0.0.1/callback, com.handoffapp.desktop:/cb, com.handoffapp.mobile:/auth/handoff/callback",
+		"HANDOFF_NATIVE_REDIRECTS=https://links.handoffapp.test/auth/handoff/callback",
 	)
 	serverOut := &lockedBuffer{}
 	cmd.Stdout, cmd.Stderr = serverOut, serverOut
@@ -253,6 +259,19 @@ message Widget {
 		fatal("an RPC with the primary's cookie = HTTP %d, want 200", got)
 	}
 
+	// browserSession signs ada in again: a fresh browser session.
+	browserSession := func() string {
+		t.Helper()
+		code, hdr, _, text := call(http.MethodPost, "/auth/login", map[string]string{"email": "ada@handoffapp.test", "password": "Password1!"}, "", "")
+		for _, c := range (&http.Response{Header: hdr}).Cookies() {
+			if c.Name == "handoffapp_session" && strings.HasPrefix(c.Value, "fs_") && code == http.StatusOK {
+				return c.Value
+			}
+		}
+		fatal("sign ada in again: HTTP %d %s", code, text)
+		return ""
+	}
+
 	// ── 2. A desktop handoff, the consent made with the primary's cookie. ──
 	handoff := func() (session, oneTimeCode, redirect string) {
 		t.Helper()
@@ -311,24 +330,104 @@ message Widget {
 		fatal("a replayed code: HTTP %d, want 400: %s", code, text)
 	}
 
-	// ── 3. Independent sessions. ──
-	if code, _, _, text := call(http.MethodPost, "/auth/logout", nil, "", first); code != http.StatusOK {
-		fatal("sign out the handoff session: HTTP %d %s", code, text)
+	// ── 3. Mobile redirects: the private scheme and the universal link. ──
+	//
+	// What the Expo client does by hand: start with a PKCE challenge, approve
+	// in the browser (the approving browser session's cookie), redeem the code
+	// with the verifier.
+	mobile := func(approver, redirect string) (session string, answer map[string]any) {
+		t.Helper()
+		pkce, err := devidp.NewPKCE()
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := func() string {
+			code, _, started, text := call(http.MethodPost, "/auth/handoff/start", map[string]string{"code_challenge": pkce.Challenge,
+				"code_challenge_method": "S256", "redirect_uri": redirect, "state": "st-mobile"}, "", "")
+			if code != http.StatusOK {
+				fatal("start %s: HTTP %d %s", redirect, code, text)
+			}
+			au, _ := url.Parse(started["authorize_url"].(string))
+			return au.Query().Get("req")
+		}
+		approve := func(req string) *url.URL {
+			code, _, approved, text := call(http.MethodPost, "/auth/handoff/authorize", map[string]string{"req": req}, approver, "")
+			if code != http.StatusOK {
+				fatal("consent %s: HTTP %d %s", redirect, code, text)
+			}
+			ru, _ := url.Parse(approved["redirect"].(string))
+			if ru.Query().Get("state") != "st-mobile" || !strings.HasPrefix(approved["redirect"].(string), redirect+"?") {
+				fatal("consent for %s redirects to %v", redirect, approved["redirect"])
+			}
+			return ru
+		}
+		req := start()
+		if c, _, page, text := call(http.MethodGet, "/auth/handoff/authorize?req="+url.QueryEscape(req), nil, approver, ""); c != http.StatusOK || page["kind"] != "native" {
+			fatal("authorize %s: HTTP %d kind %v: %s (a universal link and a private scheme are both native)", redirect, c, page["kind"], text)
+		}
+		// A wrong verifier burns the code.
+		bad := approve(req)
+		if c, _, _, _ := call(http.MethodPost, "/auth/handoff/redeem", map[string]string{"code": bad.Query().Get("code"), "code_verifier": strings.Repeat("w", 43), "redirect_uri": redirect}, "", ""); c != http.StatusBadRequest {
+			fatal("a wrong verifier redeemed %s (HTTP %d)", redirect, c)
+		}
+		good := approve(start())
+		code, hdr, answer, text := call(http.MethodPost, "/auth/handoff/redeem", map[string]string{"code": good.Query().Get("code"), "code_verifier": pkce.Verifier, "redirect_uri": redirect}, "", "")
+		if code != http.StatusOK {
+			fatal("redeem %s: HTTP %d %s", redirect, code, text)
+		}
+		if len((&http.Response{Header: hdr}).Cookies()) != 0 {
+			fatal("redeeming %s set a cookie: a native client holds a bearer credential", redirect)
+		}
+		session, _ = answer["session"].(string)
+		return session, answer
 	}
-	if got := rpc("", first); got != http.StatusUnauthorized {
-		fatal("a signed-out handoff session still authenticates (HTTP %d)", got)
+	for _, redirect := range []string{"com.handoffapp.mobile:/auth/handoff/callback", "https://links.handoffapp.test/auth/handoff/callback"} {
+		browser := browserSession()
+		sess, answer := mobile(browser, redirect)
+		if !strings.HasPrefix(sess, "fs_") || answer["kind"] != "native" {
+			fatal("%s redeemed %v, want a native bearer session", redirect, answer)
+		}
+		if got := rpc("", sess); got != http.StatusOK {
+			fatal("an RPC with the %s bearer = HTTP %d, want 200", redirect, got)
+		}
+		// GET /auth/session answers for the bearer: the app learns who it is.
+		if c, _, who, text := call(http.MethodGet, "/auth/session", nil, "", sess); c != http.StatusOK || who["authenticated"] != true {
+			fatal("GET /auth/session with the %s bearer: HTTP %d %s", redirect, c, text)
+		}
+		// Native sign-out: the app's session AND the browser session that approved it.
+		if c, _, _, text := call(http.MethodPost, "/auth/logout", nil, "", sess); c != http.StatusOK {
+			fatal("sign out %s: HTTP %d %s", redirect, c, text)
+		}
+		if got := rpc("", sess); got != http.StatusUnauthorized {
+			fatal("a signed-out %s session still authenticates (HTTP %d)", redirect, got)
+		}
+		if got := rpc(browser, ""); got != http.StatusUnauthorized {
+			fatal("signing %s out left the browser session that approved it (HTTP %d)", redirect, got)
+		}
+		if got := rpc(primary, ""); got != http.StatusOK {
+			fatal("signing %s out ended an unrelated browser session (HTTP %d)", redirect, got)
+		}
+	}
+	// A redirect nobody listed is refused at start, and echoed nowhere.
+	pk, _ := devidp.NewPKCE()
+	if c, _, _, text := call(http.MethodPost, "/auth/handoff/start", map[string]string{"code_challenge": pk.Challenge, "code_challenge_method": "S256",
+		"redirect_uri": "https://links.evil.test/auth/handoff/callback", "state": "s"}, "", ""); c != http.StatusBadRequest || strings.Contains(text, "evil") {
+		fatal("an unlisted universal link: HTTP %d %s", c, text)
+	}
+
+	// ── 4. The reverse does not hold: a browser sign-out leaves the app's session. ──
+	approver := browserSession()
+	appSession, _ := mobile(approver, "com.handoffapp.mobile:/auth/handoff/callback")
+	if c, _, _, text := call(http.MethodPost, "/auth/logout", nil, approver, ""); c != http.StatusOK {
+		fatal("sign out the browser: HTTP %d %s", c, text)
+	}
+	if got := rpc(approver, ""); got != http.StatusUnauthorized {
+		fatal("a signed-out browser session still authenticates (HTTP %d)", got)
+	}
+	if got := rpc("", appSession); got != http.StatusOK {
+		fatal("signing the browser out ended the app's session (HTTP %d)", got)
 	}
 	if got := rpc(primary, ""); got != http.StatusOK {
-		fatal("signing the handoff session out ended the primary (HTTP %d)", got)
-	}
-	second, _, _ := handoff()
-	if code, _, _, text := call(http.MethodPost, "/auth/logout", nil, primary, ""); code != http.StatusOK {
-		fatal("sign out the primary: HTTP %d %s", code, text)
-	}
-	if got := rpc(primary, ""); got != http.StatusUnauthorized {
-		fatal("a signed-out primary still authenticates (HTTP %d)", got)
-	}
-	if got := rpc("", second); got != http.StatusOK {
-		fatal("signing the primary out ended the handoff session (HTTP %d)", got)
+		fatal("signing one browser session out ended another (HTTP %d)", got)
 	}
 }

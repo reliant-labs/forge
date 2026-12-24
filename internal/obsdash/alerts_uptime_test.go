@@ -51,7 +51,7 @@ func TestUptimeDefaultsApplyOnlyToAnEnvWithChecks(t *testing.T) {
 		if err := alerting.ValidateExpr(got.Expr); err != nil {
 			t.Errorf("%s: the alert guard refuses its own expr: %v", alert, err)
 		}
-		if !strings.Contains(got.Expr, "'prod'") || !strings.Contains(got.Expr, "IN ('web')") {
+		if !strings.Contains(got.Expr, "'prod'") || !strings.Contains(got.Expr, "['web']") {
 			t.Errorf("%s is not scoped to the env and its checks:\n%s", alert, got.Expr)
 		}
 	}
@@ -61,7 +61,7 @@ func TestUptimeDefaultsAreTunableAsOneAndOptOutTakesBothLevels(t *testing.T) {
 	r := rulesByAlert(t, uptimeInput("web"), "prod", map[string]AlertTuning{
 		"uptime-check-failing": {Enabled: true, Params: map[string]float64{"failures": 5, "critical_failures": 20}},
 	})
-	if !strings.Contains(r["UptimeCheckFailing"].Expr, "failures >= 5 AND failures < 20") || !strings.Contains(r["UptimeCheckDown"].Expr, "failures >= 20") {
+	if !strings.Contains(r["UptimeCheckFailing"].Expr, "value >= 5 AND value < 20") || !strings.Contains(r["UptimeCheckDown"].Expr, "value >= 20") {
 		t.Errorf("a tuned threshold did not reach both levels:\n%s\n%s", r["UptimeCheckFailing"].Expr, r["UptimeCheckDown"].Expr)
 	}
 	r = rulesByAlert(t, uptimeInput("web"), "prod", map[string]AlertTuning{"certificate-expiring": {Enabled: false}})

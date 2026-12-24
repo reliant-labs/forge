@@ -25,6 +25,7 @@
 //     the outbound request, so logs correlate across the hop;
 //   - a default timeout on the http.Client, so a hung downstream can never
 //     wedge the caller indefinitely.
+
 package observe
 
 import (

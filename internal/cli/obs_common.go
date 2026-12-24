@@ -40,6 +40,9 @@ type obsDeps struct {
 	Local func(env string) obsbackend.Backend
 	// Cloud builds the backend over the env's control plane.
 	Cloud func(ctx context.Context, env string) (obsbackend.Cloud, error)
+	// Prometheus builds the backend over env's declared Prometheus-compatible
+	// read source (Observability.read.prometheus), from its facts.
+	Prometheus func(ctx context.Context, env string, f obsbackend.Facts) (obsbackend.Backend, error)
 	// HostedDev builds the cloud backend of a local env whose telemetry
 	// `forge env up` sent to the hosted store, from its record.
 	HostedDev func(ctx context.Context, env string, rec devtelemetry.Record) (obsbackend.Cloud, error)
@@ -74,6 +77,10 @@ type obsDeps struct {
 	// (checkoutRunbooks); the hosted MCP tools have no checkout, so hosted
 	// pages only.
 	Runbooks runbookResolver
+	// Serving checks whether an env serves a judged release
+	// (obs_check_serving.go). nil skips the check: the hosted MCP tools have
+	// no ledger to read.
+	Serving servingCheckFunc
 }
 
 // obsDepsFunc builds a verb's deps from its command. defaultObsDeps is the
@@ -121,10 +128,12 @@ func defaultObsDeps(cmd *cobra.Command) obsDeps {
 			return obsbackend.Local{Env: env, Runner: obsbackend.DockerRunner{Exec: localClickstackExec(env), Env: env}, Ledger: openObsLedger, Declared: declaredMetricSchemas}
 		},
 		Cloud:           openObsCloud,
+		Prometheus:      openObsPrometheus,
 		HostedDev:       openObsHostedDev,
 		InstanceRecords: machineInstanceRecords,
 		Release:         liveReleaseAt,
 		ReleaseModels:   releaseModelsOf,
+		Serving:         checkServing,
 		Now:             time.Now,
 		Stdout:          cmd.OutOrStdout(),
 		Stderr:          cmd.ErrOrStderr(),
@@ -154,8 +163,15 @@ func overrideObsDeps(d *obsDeps, o *obsDeps) {
 	if o.ReleaseModels != nil {
 		d.ReleaseModels = o.ReleaseModels
 	}
+	// Unlike the rest, the serving check is the override's even when it is
+	// nil: it reads this checkout's ledger and the network, so a test that
+	// does not state one runs none.
+	d.Serving = o.Serving
 	if o.HostedDev != nil {
 		d.HostedDev = o.HostedDev
+	}
+	if o.Prometheus != nil {
+		d.Prometheus = o.Prometheus
 	}
 	if o.InstanceRecords != nil {
 		d.InstanceRecords = o.InstanceRecords
@@ -329,6 +345,13 @@ func (c *obsCommon) open(ctx context.Context, d obsDeps, env, _ string) (obsback
 	dec, err := obsbackend.Resolve(facts, c.backend)
 	if err != nil {
 		return nil, dec, err
+	}
+	if dec.Backend == obsbackend.BackendPrometheus {
+		if d.Prometheus == nil {
+			return nil, dec, obsbackend.Undetermined("env %s declares observability.read.prometheus (%s), which this caller cannot read", env, facts.Read.Host())
+		}
+		b, err := d.Prometheus(ctx, env, facts)
+		return b, dec, err
 	}
 	if dec.Backend == obsbackend.BackendLocal {
 		b := d.Local(env)

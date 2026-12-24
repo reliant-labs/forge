@@ -176,6 +176,8 @@ type obsCheckHarness struct {
 	// releaseModels answers the models of the release in force; nil
 	// answers none, so no test reads this checkout's ledger.
 	releaseModels func(ctx context.Context, env, version string) ([]release.ModelRecord, error)
+	// serving is the serving check (obs_check_serving.go); nil runs none.
+	serving servingCheckFunc
 }
 
 func (e *obsCheckHarness) run(t *testing.T, facts obsbackend.Facts, caller obsbackend.Caller, local obsbackend.Runner, args ...string) (string, string, error) {
@@ -205,6 +207,7 @@ func (e *obsCheckHarness) run(t *testing.T, facts obsbackend.Facts, caller obsba
 		Now:           func() time.Time { return e.now },
 		OpChanges:     e.opChanges,
 		ReleaseModels: e.releaseModels,
+		Serving:       e.serving,
 	}
 	if e.releaseModels == nil {
 		obsDepsOverride.ReleaseModels = func(context.Context, string, string) ([]release.ModelRecord, error) { return nil, nil }
@@ -427,7 +430,6 @@ func TestObsCheckEarlyPass(t *testing.T) {
 		{"a judged frontend short of page views waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","browser":{"before":{"pageViews":"900"},"after":{"pageViews":"3"}}}]`, 1), done}, "5m", 1, false},
 		{"an unjudged service with request traffic waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"},"versionShare":0.4}]`, 1), done}, "5m", 1, false},
 		{"a browser-only frontend's incomplete rollout waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","versionShare":0.4,"browser":{"before":{"pageViews":"900"},"after":{"pageViews":"900"}}}]`, 1), done}, "5m", 1, false},
-		{"nothing judged at all waits for the window", []string{strings.Replace(open, `"before":{"requests":"900",`, `"before":{"requests":"9",`, 1), done}, "5m", 1, false},
 		{"a second service with no version share waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"900"},"after":{"requests":"900"}}]`, 1), done}, "5m", 1, false},
 		{"a new issue waits for the window", []string{healthReply("RELEASE_VERDICT_INCONCLUSIVE", false, "", `"newIssues":[{"id":"i1","service":"api","title":"boom","events":"9"}],`), done}, "5m", 1, false},
 	} {
@@ -467,6 +469,32 @@ func TestObsCheckEarlyPassBrowserOnlyVersionShare(t *testing.T) {
 		if why := earlyPassWhy(r, 5*time.Minute); (why != "") != wantPass {
 			t.Errorf("browser-only service early pass = %q with share %v, want pass %v", why, share, wantPass)
 		}
+	}
+}
+
+// A check the env's fail_on names explicitly and its source cannot judge
+// (new_issue, from a source that holds no logs) holds the verdict, so an open
+// window never passes early on it, however much traffic proves the rest.
+func TestObsCheckEarlyPassRefusesAnExplicitlyGatedUnjudgedCheck(t *testing.T) {
+	full := 1.0
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	r := releasehealth.Report{
+		After: releasehealth.Range{From: now.Add(-15 * time.Minute), To: now},
+		Services: []releasehealth.ServiceHealth{{
+			Service: "api", VersionShare: &full,
+			Before: releasehealth.WindowStats{Requests: 900}, After: releasehealth.WindowStats{Requests: 900},
+		}},
+	}
+	unanswered := map[string]string{release.HealthNewIssue: "the prometheus source holds no logs"}
+	if why := earlyPassWhy(releasehealth.WithSourceCapabilities(r, releasehealth.SourceCapabilities{Source: "prometheus", Unanswered: unanswered}), 5*time.Minute); why == "" {
+		t.Fatal("a check fail_on does not name held an early pass")
+	}
+	gated := releasehealth.WithSourceCapabilities(r, releasehealth.SourceCapabilities{Source: "prometheus", Unanswered: unanswered, FailOnExplicit: []string{release.HealthNewIssue}})
+	if len(gated.SourceHeld()) == 0 {
+		t.Fatalf("not held: %v", gated.NotEvaluated)
+	}
+	if why := earlyPassWhy(gated, 5*time.Minute); why != "" {
+		t.Fatalf("early pass %q with fail_on naming an unjudged new_issue", why)
 	}
 }
 

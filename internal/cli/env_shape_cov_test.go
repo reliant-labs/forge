@@ -51,6 +51,37 @@ func TestCovDShapeSecretsOf_GroupsReadersByAnnotatedSecretName(t *testing.T) {
 	}
 }
 
+func TestShapeSecretsOf_ProtectionPasswords(t *testing.T) {
+	for _, provider := range []string{"hosted", "GSM"} {
+		t.Run(provider, func(t *testing.T) {
+			e := &KCLEntities{
+				Workloads: []WorkloadEntity{covDWorkloadWithSecret("api", "SHARED_PASSWORD")},
+				Protection: []release.ShapeProtection{
+					{Target: "admin", PasswordSecret: "ADMIN_PASSWORD"},
+					{Target: "web", PasswordSecret: "SHARED_PASSWORD"},
+					{Target: "api", PasswordSecret: "SHARED_PASSWORD"},
+					{Target: "dashboard", PasswordSecret: "SHARED_PASSWORD"},
+					{Target: "login"},
+				},
+				SecretProvider: &SecretProviderEntity{Type: provider},
+			}
+			got := shapeSecretsOf(e)
+			want := []release.ShapeSecret{
+				{Name: "ADMIN_PASSWORD", Provider: strings.ToLower(provider), DeclaredBy: []string{"admin"}},
+				{Name: "SHARED_PASSWORD", Provider: strings.ToLower(provider), DeclaredBy: []string{"api", "dashboard", "web"}},
+			}
+			if len(got) != len(want) {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+			for i := range want {
+				if got[i].Name != want[i].Name || got[i].Provider != want[i].Provider || strings.Join(got[i].DeclaredBy, ",") != strings.Join(want[i].DeclaredBy, ",") {
+					t.Errorf("secret %d = %+v, want %+v", i, got[i], want[i])
+				}
+			}
+		})
+	}
+}
+
 // A hosted env's ExternalSecret prerequisite (cert-manager's DNS-01 token) is
 // a Kubernetes Secret name the hosted store cannot key on: the shape must not
 // say the hosted store holds it, or the console offers a save it refuses.

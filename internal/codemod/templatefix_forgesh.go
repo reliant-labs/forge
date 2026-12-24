@@ -76,6 +76,49 @@ and writes scripts/forge.sh when the project has none.`,
 		rewrite:    rewriteCIForgeReleaseBinary,
 		companions: []string{ForgeScriptPath},
 	})
+	registerTemplateFix(templateFix{
+		name:    "forge-script-failed-download",
+		version: "v1.50.0",
+		short:   "Make scripts/forge.sh notice a failed download that curl reports as a success, and build the pin from source",
+		long: `Check the downloaded file, not only curl's exit code, in scripts/forge.sh.
+
+curl 8.14.1, which macOS ships, exits 0 on a failed download (a 404, a refused
+connection) when --retry is set. scripts/forge.sh then went on without the file
+and stopped at "checksums.txt has no entry for forge_<os>_<arch>.tar.gz" instead
+of building the pin from source. Nothing unverified was ever installed.
+
+This rewrites the script's curl line when it is still the template's. One edited
+past that shape is listed, not rewritten.`,
+		candidates: globCandidates(ForgeScriptPath),
+		ready:      templateContains(templates.ProjectTemplates(), forgeScriptTemplate, forgeScriptFetchChecked),
+		tier2:      true,
+		rewrite:    rewriteForgeScriptFetch,
+	})
+}
+
+// scripts/forge.sh's curl download before and after v1.50.0.
+const (
+	forgeScriptFetchUnchecked = `    curl -fsSL --proto-redir =https --retry 3 -o "$2" "$1"` + "\n"
+	forgeScriptFetchChecked   = `    # curl 8.14.1 (macOS ships it) exits 0 on a failed download when --retry
+    # is set, so the file is the proof, not the exit code.
+    curl -fsSL --proto-redir =https --retry 3 -o "$2" "$1" && [ -s "$2" ]` + "\n"
+)
+
+// forgeScriptCurlRetry is a curl download with --retry that nothing on its
+// line checks.
+var forgeScriptCurlRetry = regexp.MustCompile(`(?m)^[ \t]*curl [^\n&|]*--retry [^\n&|]*$`)
+
+func rewriteForgeScriptFetch(_ string, src []byte) (out []byte, note, next string) {
+	s := string(src)
+	if strings.Count(s, forgeScriptFetchUnchecked) == 1 {
+		return []byte(strings.Replace(s, forgeScriptFetchUnchecked, forgeScriptFetchChecked, 1)),
+			"a download curl wrongly reports as a success (8.14.1 with --retry) is a failed one", ""
+	}
+	if forgeScriptCurlRetry.MatchString(s) {
+		return nil, "", "its curl download uses --retry, with which curl 8.14.1 exits 0 on a failure; " +
+			"check the file as well: append `&& [ -s \"$2\" ]` to that line"
+	}
+	return nil, "", ""
 }
 
 // The FORGE var's last branch before and after v1.20.0, as all three

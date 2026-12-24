@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EFreshScaffoldRendersEveryEnv is the user's first five minutes,
+// TestE2ENightlyFreshScaffoldRendersEveryEnv is the user's first five minutes,
 // through the real binary: `forge project new` with two services, then
 // `forge env render` of every env it was born with, then `forge env new
 // <env> --check` (no placeholder, renders, admissible to the control plane).
@@ -18,7 +18,7 @@ import (
 // pass the check AS SCAFFOLDED. Before, they bound every workload to a
 // cluster the author had to name first. Both services are served by one
 // hosted workload, the binary's `server`, at the one origin a frontend calls.
-func TestE2EFreshScaffoldRendersEveryEnv(t *testing.T) {
+func TestE2ENightlyFreshScaffoldRendersEveryEnv(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 
 	forgeBin := buildforgeBinary(t)

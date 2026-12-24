@@ -1060,6 +1060,14 @@ type CIGateConfig struct {
 	// change to one does not force the full unit suite when the gate tests
 	// only the packages a branch affects. Any other non-Go change does.
 	AffectedIgnore []string `yaml:"affected_ignore,omitempty"`
+	// AffectedIgnoreKeepsReaders narrows AffectedIgnore to files no test
+	// names: with the reader scan on (AffectedReaders), a changed ignored
+	// file still selects the test packages whose sources name it or a
+	// directory holding it. It still never selects the package that owns
+	// it (embeds it, holds it in testdata/) or forces the full suite.
+	// Unset (the default) keeps an ignored file out of reader selection
+	// too, as before.
+	AffectedIgnoreKeepsReaders bool `yaml:"affected_ignore_keeps_readers,omitempty"`
 	// AffectedRules say what a changed file selects in affected mode when
 	// the Go package graph cannot place it (a frontend source file, KCL, a
 	// script): Go test packages to run, frontends whose tests to run, or the
@@ -1070,8 +1078,9 @@ type CIGateConfig struct {
 	// AffectedReaders turns on the reader scan: forge reads each Go test
 	// package's sources for literals naming tracked repo paths. Changes to
 	// owned files (including Go source) or non-Go files also select the
-	// packages that name them, unless explicitly ignored. Unplaced Go
-	// files do not use reader matches to narrow the full-suite fallback.
+	// packages that name them, unless explicitly ignored (see
+	// AffectedIgnoreKeepsReaders). Unplaced Go files do not use reader
+	// matches to narrow the full-suite fallback.
 	// See internal/cigate/affected_readers.go.
 	AffectedReaders bool `yaml:"affected_readers,omitempty"`
 	// AffectedModules, when "auto", maps a change in a nested module the
@@ -1199,6 +1208,12 @@ type CIGateAffectedRule struct {
 	// (one directory), or import paths in the same forms. They are matched
 	// against the module's packages that have tests.
 	Packages []string `yaml:"packages,omitempty"`
+	// Importers counts the packages Packages names (with tests or not) as
+	// changed, so the tests of every package importing them run too, exactly
+	// as for a changed Go file in them: `proto/**` → `./gen/{dir}/...` then
+	// reaches the generated code's importers, not only its own tests.
+	// Default false: Packages' own tests only.
+	Importers bool `yaml:"importers,omitempty"`
 	// Frontends are frontends, by their discovered name, whose tests run
 	// when the rule matches (a test-<name> row).
 	Frontends []string `yaml:"frontends,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
@@ -28,6 +29,17 @@ import (
 // which fails exports at random (otlpIdleConnTimeout).
 
 func newTraceExporter(ctx context.Context, cfg Config) (sdktrace.SpanExporter, error) {
+	client, err := newTraceClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return otlptrace.New(ctx, client)
+}
+
+// newTraceClient is the unstarted network client of the trace exporter. The
+// TraceForwarder (relay_forward.go) uploads relayed spans through the same
+// client, so both send to one collector with one configuration.
+func newTraceClient(cfg Config) (otlptrace.Client, error) {
 	proto, err := protocolFor(signalTraces)
 	if err != nil {
 		return nil, err
@@ -44,7 +56,7 @@ func newTraceExporter(ctx context.Context, cfg Config) (sdktrace.SpanExporter, e
 		if src := headerSourceFor(signalTraces); src != nil {
 			opts = append(opts, otlptracegrpc.WithDialOption(grpc.WithPerRPCCredentials(src)))
 		}
-		return otlptracegrpc.New(ctx, opts...)
+		return otlptracegrpc.NewClient(opts...), nil
 	}
 	var opts []otlptracehttp.Option
 	if typed {
@@ -55,7 +67,7 @@ func newTraceExporter(ctx context.Context, cfg Config) (sdktrace.SpanExporter, e
 		return nil, err
 	}
 	opts = append(opts, otlptracehttp.WithHTTPClient(hc))
-	return otlptracehttp.New(ctx, opts...)
+	return otlptracehttp.NewClient(opts...), nil
 }
 
 func newMetricExporter(ctx context.Context, cfg Config) (sdkmetric.Exporter, error) {

@@ -458,7 +458,7 @@ func (g *ProjectGenerator) Generate() error { //nolint:gocognit,funlen // the sc
 		// The pinned-forge launcher the Taskfile's FORGE runs.
 		{"forge.sh", "scripts/forge.sh"},
 		{".gitignore", ".gitignore"},
-		{".gitattributes", ".gitattributes"},
+		{".gitattributes.tmpl", ".gitattributes"},
 		{readmeTmpl, "README.md"},
 		{"CONTRIBUTING.md.tmpl", "CONTRIBUTING.md"},
 		{"CHANGELOG.md.tmpl", "CHANGELOG.md"},

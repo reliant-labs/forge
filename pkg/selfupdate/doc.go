@@ -18,7 +18,8 @@
 //     StateDir/previous/, renames the staged binary over the running one
 //     (atomic; the running image keeps its old inode), records the swap in
 //     StateDir/state.json and execs it with the same argv, environment and
-//     pid.
+//     pid. An app whose children or descriptors must outlive the exec makes
+//     it itself: [Config.Exec], and [BootOptions.Exec] for a revert.
 //
 // # Windows
 //
@@ -48,6 +49,7 @@
 // [Boot] runs first in main. After a swap it starts a watchdog: the app calls
 // [Pending.Confirm] once its own health check passes, and if it does not
 // within [Config.ConfirmWithin] the previous binary is put back and exec'd.
+// An app that finds it cannot run does the same at once with [Pending.Revert].
 // A new binary that crashes before confirming twice is reverted on the next
 // start (the boot-loop guard), and a reverted version is never offered again
 // by [Updater.Check] until a newer release appears.

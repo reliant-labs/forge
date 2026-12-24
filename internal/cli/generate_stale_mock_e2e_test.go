@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EGenerateRegeneratesStaleMockBeforeValidation: a contract edit
+// TestE2ENightlyGenerateRegeneratesStaleMockBeforeValidation: a contract edit
 // that leaves the derived contract_gen.go and the scaffolded mock_gen.go
 // uncompilable must not block the regeneration of those very files —
 // including under `generate --force`, which installs an empty force scope
@@ -19,7 +19,7 @@ import (
 // The default package scaffold declares its contract with `//forge:contract`
 // on the service type, so the edit is to service.go: contract_gen.go is
 // derived from it, and mock_gen.go from that.
-func TestE2EGenerateRegeneratesStaleMockBeforeValidation(t *testing.T) {
+func TestE2ENightlyGenerateRegeneratesStaleMockBeforeValidation(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -14,6 +14,8 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/observe"
 )
 
@@ -88,7 +90,7 @@ func TestCollectorsLiftTheLineResourceIntoTheResource(t *testing.T) {
 	}
 }
 
-const contribImage = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
+const contribImage = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 
 // lineFixture is forge's JSON line shape, a stamped one and three that must
 // pass through unchanged.
@@ -192,11 +194,15 @@ func runCollectorFile(t *testing.T, cfg collectorDoc, processors map[string]any,
 	if err := os.WriteFile(cfgPath, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := testhost.PullDockerImage(context.Background(), contribImage); err != nil {
+		t.Fatalf("pull the collector image: %v", err)
+	}
 	name := fmt.Sprintf("forge-line-resource-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	if o, err := exec.CommandContext(context.Background(), "docker", "run", "-d", "--name", name, "--user", "10001:10001",
+	args := append([]string{"run", "-d", "--name", name, "--user", "10001:10001"}, testdocker.Labels("deploy-line-resource")...)
+	if o, err := exec.CommandContext(context.Background(), "docker", append(args,
 		"-v", cfgPath+":/etc/otelcol/config.yaml:ro", "-v", hostLogs+":"+mountAt+":ro", "-v", out+":/out",
-		contribImage, "--config=/etc/otelcol/config.yaml").CombinedOutput(); err != nil {
+		contribImage, "--config=/etc/otelcol/config.yaml")...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, o)
 	}
 	path := filepath.Join(out, "logs.json")

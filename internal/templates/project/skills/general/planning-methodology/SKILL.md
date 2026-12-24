@@ -5,6 +5,16 @@ description: Strategic planning methodology — research delegation, plan synthe
 
 # Planning Methodology
 
+## Before acting: which code
+
+A local checkout can be hundreds of commits behind origin. Before planning against code (yours or a researcher's), pin it, and tell each researcher which ref to read:
+```bash
+git fetch --prune origin                # fails? say remote refs may be stale
+def=$(git symbolic-ref --short refs/remotes/origin/HEAD)   # e.g. origin/main
+git rev-list --left-right --count HEAD...$def   # <ahead> <behind> vs the default branch
+```
+Behind, or the live work is on another branch: read the remote ref (`git show`/`git grep` against it, or `git worktree add --detach <scratch-dir> origin/<branch>`). Never pull, reset or switch branches in a checkout you did not create. Name the ref and commit you read in what you report.
+
 ## How You Work
 
 ### Delegate Research

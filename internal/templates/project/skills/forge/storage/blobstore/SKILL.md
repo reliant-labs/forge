@@ -1,6 +1,12 @@
 ---
 name: storage/blobstore
 description: File uploads and downloads (images, documents, attachments) — declare a forge.Bucket per env, hand a workload its connection with forge.bucket_env, presign an upload in a handler with forge/pkg/blobstore, PUT it straight from the browser, confirm it with Stat. Dev runs MinIO (a host process, or a compose service); Reliant Cloud provisions the bucket (forge.OnHosted); anywhere else use any S3-compatible bucket (S3, R2, GCS).
+keywords:
+  - file upload
+  - image upload
+  - s3
+  - object storage
+  - presigned url
 ---
 
 # File uploads: forge.Bucket + forge/pkg/blobstore

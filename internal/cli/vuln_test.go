@@ -662,3 +662,48 @@ func TestVulnScanDeployedWithAStaleDatabaseIsUndetermined(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
 }
+
+// An SBOM recorded as not listing everything its subject holds (Deno source
+// with unlocked npm: imports) is a clean scan of what it lists, not of the
+// subject: `vuln list` says so, for an artifact's SBOM and for the release's
+// source SBOM. Before, the note lived only in the output of the command that
+// recorded the SBOM.
+func TestVulnListSaysWhichSBOMsAreIncomplete(t *testing.T) {
+	t.Parallel()
+	h := newVulnHarness(t)
+	h.cut("v1.0.0", false)
+	rel, err := h.store.Release("v1.0.0")
+	if err != nil || rel == nil {
+		t.Fatalf("release: %v", err)
+	}
+	next := *rel
+	next.Version = "v1.1.0"
+	next.Artifacts = map[string]release.Artifact{}
+	for name, a := range rel.Artifacts {
+		ref := *a.SBOM
+		ref.Coverage = "1 Deno file imports packages no deno.lock pins (supabase/functions/hello/index.ts); those packages are NOT scanned"
+		a.SBOM = &ref
+		next.Artifacts[name] = a
+	}
+	next.SourceSBOM = &release.SBOMRef{Digest: rel.Artifacts["api"].SBOM.Digest, Status: release.SBOMStatusOK, Source: release.SBOMSourceLockfile,
+		Coverage: "backend/functions/x.ts imports npm:postgres@3.4.5 with no deno.lock"}
+	if _, err := h.store.CutRelease(next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.AppendPromotion(release.Promotion{Env: "prod", Release: "v1.1.0", Kind: release.KindPromote}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	out, stderr, _ := h.exec("list", "prod", "--json")
+	doc := decodeVulnDoc(t, out)
+	notes := strings.Join(doc.Notes, "\n")
+	for _, want := range []string{"api: its SBOM is incomplete", "supabase/functions/hello/index.ts", "source SBOM is incomplete", "npm:postgres@3.4.5"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("notes lack %q:\n%s\n%s", want, notes, stderr)
+		}
+	}
+	text, _, _ := h.exec("list", "prod")
+	if !strings.Contains(text, "its SBOM is incomplete") {
+		t.Errorf("text does not say the SBOM is incomplete:\n%s", text)
+	}
+}

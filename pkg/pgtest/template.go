@@ -120,12 +120,17 @@ func parseUsedComment(comment string) (time.Time, bool) {
 // closes the handle, terminates every other session on the clone, and drops
 // it.
 func NewFromTemplate(key string, build func(db *sql.DB, dsn string) error) (db *sql.DB, dsn string, cleanup func(), err error) {
-	s, err := boot()
+	s, name, db, err := sharedScratch.open(func(name string) (*server, error) {
+		s, err := boot()
+		if err != nil {
+			return nil, err
+		}
+		if err := cloneTemplate(s, key, build, name); err != nil {
+			return nil, err
+		}
+		return s, nil
+	})
 	if err != nil {
-		return nil, "", nil, err
-	}
-	name := scratchName(scratchTestPrefix)
-	if err := cloneTemplate(s, key, build, name); err != nil {
 		return nil, "", nil, err
 	}
 	baseDB := s.baseDB
@@ -133,18 +138,7 @@ func NewFromTemplate(key string, build func(db *sql.DB, dsn string) error) (db *
 		_, _ = baseDB.Exec("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", name)
 		_, _ = baseDB.Exec("DROP DATABASE IF EXISTS " + name)
 	}
-	dsn = replaceDBName(s.baseURL, name)
-	db, err = open(dsn)
-	if err != nil {
-		drop()
-		return nil, "", nil, err
-	}
-	if err := pingWithRetry(db); err != nil {
-		_ = db.Close()
-		drop()
-		return nil, "", nil, fmt.Errorf("pgtest: ping %s: %w", name, err)
-	}
-	return db, dsn, func() { _ = db.Close(); drop() }, nil
+	return db, replaceDBName(s.baseURL, name), func() { _ = db.Close(); drop() }, nil
 }
 
 // cloneTemplate creates database name as a copy of key's template, building

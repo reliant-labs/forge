@@ -1,6 +1,12 @@
 ---
 name: frontend
 description: The browser half of authentication — native sign-in (the browser POSTs credentials to the app's own API and gets an HttpOnly session cookie; the server runs the whole OIDC flow), the scaffolded sign-in screen and route guard, why there is no token in JavaScript, and what React Native does instead.
+keywords:
+  - passkeys
+  - magic link
+  - social login
+  - password reset
+  - sign-in page
 ---
 
 # Frontend auth wiring (native sign-in)
@@ -33,7 +39,7 @@ Eight endpoints, and that is the entire contract the browser knows about:
 - **`src/components/{password-requirements,forgot-password-form,reset-password-form}.tsx`** and the `/auth/forgot` and `/auth/reset` routes (`src/app/auth/{forgot,reset}/page.tsx` in Next.js, `forgotRoute` / `resetRoute` in `src/routes.tsx` in Vite). Static-export safe: `/auth/reset?userID=…&code=…&orgID=…` reads its query in the browser, which is the shape of the link the control plane gives the provider as its reset template.
 - **`src/lib/auth/route-guard.tsx`** — what an anonymous visitor sees. Without it a signed-out visitor gets the full app shell and then a wall of 401s, which looks like a broken app rather than one asking you to sign in. See `auth/public-pages`.
 - **`src/lib/auth/context.tsx`** (the provider) and **`src/lib/auth/use-auth.ts`** — `useAuth()`, exposing `{ identity, isAuthenticated, isLoading, refresh, logout }`. In mock mode (`MOCK_API` set to `"true"` or `"hybrid"`) it never calls `GET /auth/session`. The identity is instead the fixture user from `createSessionAuthProvider()` in `src/lib/auth/session-provider.ts`, gated on that file's `isMockMode()`. In hybrid the fixture is for the UI only, and forwarded RPCs carry only the browser's real cookie. See the `frontend` skill's mock-mode table.
-- **`src/components/session_nav.tsx`** — the header's user menu (the library `dropdown_menu`): avatar and name, then name and address, the theme as radio items, and sign-out. Signed out it renders the compact `theme-toggle.tsx` instead. `GET /auth/session` sends `name`, `email` and `picture`; the broker fills them from the issuer's userinfo when the access token carries only a subject (Zitadel's do), cached per token (`sessionIdentity` in `internal/app/login_broker.go`). The subject id is shown only when the issuer has neither name nor address.
+- **`src/components/session_nav.tsx`** — the header's user menu (the library `dropdown_menu`): avatar and name, then name and address, the theme as radio items, and sign-out. Signed out it renders the compact `theme-toggle.tsx` instead. `GET /auth/session` sends `name`, `email` and `picture`; the broker reads them from the session's stored ID token, then the issuer's userinfo for what it lacks (Zitadel's access tokens carry only a subject), cached per token (`sessionIdentity` in `internal/app/login_broker.go`). The subject id is shown only when the issuer has neither name nor address.
 
 There is no `/auth/callback`. It belonged to the browser redirect flow — the issuer sent the browser back there with a code — and with the exchange moved server-side there is nothing for it to do. The auth routes are sign-in, forgot and reset.
 

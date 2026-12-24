@@ -12,15 +12,16 @@ import (
 // prints a plan the gate does not run.
 func TestPlanAffectedInput_CarriesEveryGateKey(t *testing.T) {
 	g := config.CIGateConfig{
-		AffectedIgnore:  []string{"docs/**"},
-		AffectedRules:   []config.CIGateAffectedRule{{Paths: []string{"proto/**"}}},
-		AffectedReach:   &config.CIGateAffectedReach{Mode: "direct", TransitiveCap: 20},
-		AffectedReaders: true,
-		AffectedModules: cigate.AffectedModulesAuto,
+		AffectedIgnore:             []string{"docs/**"},
+		AffectedIgnoreKeepsReaders: true,
+		AffectedRules:              []config.CIGateAffectedRule{{Paths: []string{"proto/**"}}},
+		AffectedReach:              &config.CIGateAffectedReach{Mode: "direct", TransitiveCap: 20},
+		AffectedReaders:            true,
+		AffectedModules:            cigate.AffectedModulesAuto,
 	}
 	in := planAffectedInput(g, "/r", "origin/main", "", nil, []string{"a.go"})
 	if !reflect.DeepEqual(in.Ignore, g.AffectedIgnore) || len(in.Rules) != 1 || in.Reach != g.AffectedReach ||
-		!in.Readers || in.Modules != cigate.AffectedModulesAuto || in.BaseRef != "origin/main" || in.Files[0] != "a.go" {
+		!in.Readers || !in.IgnoreKeepsReaders || in.Modules != cigate.AffectedModulesAuto || in.BaseRef != "origin/main" || in.Files[0] != "a.go" {
 		t.Errorf("input = %+v, want every ci.gate key carried", in)
 	}
 }

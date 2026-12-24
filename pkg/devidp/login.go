@@ -414,7 +414,14 @@ func (c *Client) Register(ctx context.Context, reg Registration) (string, error)
 		// No later proof claims the account (MetaContactOnly).
 		req["metadata"] = []any{metadataEntry(MetaContactOnly, "1")}
 	}
-	body, err := c.postJSON(ctx, "/v2/users/human", req)
+	id, err := c.newUserID("")
+	if err != nil {
+		return "", fmt.Errorf("create account for %q: %w", email, err)
+	}
+	userID, err := c.createHuman(ctx, req, id, email)
+	if errors.Is(err, errNoUserID) {
+		return "", fmt.Errorf("the issuer accepted the registration for %q but returned no user id", email)
+	}
 	if err != nil {
 		// A rejected password comes back as a *PasswordPolicyError the
 		// caller can branch on, rather than as a paraphrase to parse.
@@ -426,19 +433,9 @@ func (c *Client) Register(ctx context.Context, reg Registration) (string, error)
 		}
 		return "", fmt.Errorf("create account for %q: %w", email, err)
 	}
-
-	var out struct {
-		UserID string `json:"userId"`
-	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return "", fmt.Errorf("decode created user: %w", err)
-	}
-	if out.UserID == "" {
-		return "", fmt.Errorf("the issuer accepted the registration for %q but returned no user id", email)
-	}
 	// Register is public sign-up with a password, always.
-	reportSignUp(ctx, out.UserID, observe.AuthMethodPassword, reg.EmailVerified)
-	return out.UserID, nil
+	reportSignUp(ctx, userID, observe.AuthMethodPassword, reg.EmailVerified)
+	return userID, nil
 }
 
 // profileFor derives the given/family names the issuer REQUIRES on a human

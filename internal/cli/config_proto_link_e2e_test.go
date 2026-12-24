@@ -32,14 +32,14 @@ func main() {
 }
 `
 
-// TestE2ETwoProjectsConfigLinkIntoOneBinary is the regression for the
+// TestE2ENightlyTwoProjectsConfigLinkIntoOneBinary is the regression for the
 // cross-project registration panic: two forge projects' generated config
 // protos, linked into one binary, must start (a tool linking several projects'
 // generated code, which is what a project re-exporting its config from pkg/
 // does too). Each project's config proto is
 // at proto/<project>/config/v1 in package <project>.config.v1, so the two
 // register disjoint paths and names.
-func TestE2ETwoProjectsConfigLinkIntoOneBinary(t *testing.T) {
+func TestE2ENightlyTwoProjectsConfigLinkIntoOneBinary(t *testing.T) {
 	t.Parallel() // independent projects in their own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

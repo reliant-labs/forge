@@ -305,6 +305,12 @@ type Finding struct {
 	// encoding/json flattens its fields into the finding's own object
 	// (query, callers).
 	*FindingQuery
+	// FindingAdvice is set on an advisor finding (Advise) and nil on every
+	// other pass's: check f.FindingAdvice != nil before reading Table,
+	// Index, Columns, Evidence, SuggestedSQL or Fingerprint. A pointer, and
+	// flattened into the finding's object, for the same reasons as
+	// FindingQuery.
+	*FindingAdvice
 }
 
 // FindingQuery is the query shape a query-pass finding is about. The

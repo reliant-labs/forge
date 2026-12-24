@@ -235,6 +235,35 @@ func harvestReleaseArtifacts(projectDir, envName string) map[string]release.Arti
 	return out
 }
 
+// harvestReleasePGO is the profile record of the images in artifacts, from the
+// same build states harvestReleaseArtifacts read their digests from. A state
+// whose image the release does not hold is another build's, and is left out.
+func harvestReleasePGO(projectDir, envName string, artifacts map[string]release.Artifact) map[string]release.ImagePGO {
+	out := map[string]release.ImagePGO{}
+	add := func(image, digest string, pgo map[string]string) {
+		if d, ok := artifacts[image].SharedDigest(); ok && d == digest && len(pgo) > 0 {
+			out[image] = release.ImagePGO{Binaries: pgo}
+		}
+	}
+	for _, key := range buildStateLookupEnvs(envName) {
+		if st, err := ReadBuildState(projectDir, key); err == nil && st != nil {
+			add(st.Image, st.Digest, st.PGO)
+		}
+		prefix := "build-" + statefile.SafeSegment(key) + "-"
+		matches, _ := filepath.Glob(filepath.Join(projectDir, statefile.DirRel, prefix+"*.json"))
+		for _, path := range matches {
+			service := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), prefix), ".json")
+			if st, err := buildtarget.ReadState(projectDir, key, service); err == nil && st != nil {
+				add(st.Image, st.Digest, st.PGO)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // harvestedBuildCommits is every distinct commit the env's AGGREGATE build
 // state records, sorted. Empty when no state names one (an older forge wrote
 // none). Per-service external-build states carry no commit; they are built in
@@ -383,6 +412,57 @@ func addFrontendSourceArtifactsWith(ctx context.Context, resolver pinResolver, e
 				Commit: res.Commit,
 			},
 		}
+	}
+	return nil
+}
+
+// fromCommitWorkloads are the env's forge.OnExternal workloads a platform
+// builds from git (OnExternal.from_commit), sorted.
+func fromCommitWorkloads(entities *KCLEntities) []string {
+	if entities == nil {
+		return nil
+	}
+	var out []string
+	for _, w := range entities.Workloads {
+		if w.OnRuntime(RuntimeExternal) && w.Runtime.External != nil && w.Runtime.External.FromCommit {
+			out = append(out, w.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// addExternalCommitArtifacts pins, for every workload a platform builds from
+// git (OnExternal.from_commit), the commit this release is cut from: a git
+// artifact keyed by the workload's name, like a source-pinned frontend's. The
+// platform ships that commit, so it is what the release must name; a tree
+// with uncommitted changes is no commit's and is refused, as is one with no
+// remote the platform could have built from.
+func addExternalCommitArtifacts(ctx context.Context, projectDir string, entities *KCLEntities, out map[string]release.Artifact) error {
+	names := fromCommitWorkloads(entities)
+	if len(names) == 0 {
+		return nil
+	}
+	p := captureBuildProvenance(ctx, projectDir)
+	what := strings.Join(names, ", ")
+	switch {
+	case p.Commit == "":
+		return fmt.Errorf("%s deploy(s) the commit a release is cut from (OnExternal.from_commit), and %s is not a git checkout", what, projectDir)
+	case p.Dirty:
+		return fmt.Errorf("%s deploy(s) the commit a release is cut from (OnExternal.from_commit), and this checkout has uncommitted changes, which are no commit's: commit (and push) them, then cut the release", what)
+	case p.Repo == "":
+		return fmt.Errorf("%s deploy(s) the commit a release is cut from (OnExternal.from_commit), and this checkout has no remote the platform could build it from", what)
+	}
+	ref := p.Branch
+	if ref == "" {
+		ref = p.Commit
+	}
+	for _, name := range names {
+		if a, ok := out[name]; ok && a.Kind != release.KindGit {
+			return fmt.Errorf("workload %s: the release already names an artifact %q (%s); a from_commit workload's commit pin is keyed by its name", name, name, a.Kind)
+		}
+		out[name] = release.Artifact{Kind: release.KindGit, Mode: release.ModeSource,
+			Source: &release.Source{Repo: p.Repo, Ref: ref, Commit: p.Commit}}
 	}
 	return nil
 }
@@ -566,6 +646,11 @@ func releaseCoverageGaps(entities *KCLEntities, artifacts map[string]release.Art
 		}
 		if _, ok := artifacts[fe.Name]; !ok {
 			missing = append(missing, fmt.Sprintf("%s (frontend)", fe.Name))
+		}
+	}
+	for _, name := range fromCommitWorkloads(entities) {
+		if a, ok := artifacts[name]; !ok || a.Kind != release.KindGit {
+			missing = append(missing, fmt.Sprintf("%s (commit pin: OnExternal.from_commit)", name))
 		}
 	}
 	sort.Strings(missing)

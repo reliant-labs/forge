@@ -88,7 +88,7 @@ not Lighthouse itself.
 
 It does not score speed. How fast the site is for its real users (Core Web
 Vitals: LCP, INP and CLS p75 per page) is in the env's telemetry already:
-forge skill load observability/site-speed.
+forge obs vitals <env> (forge skill load observability/site-speed).
 
 What it audits:
 

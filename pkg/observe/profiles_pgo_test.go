@@ -19,7 +19,7 @@ import (
 )
 
 // exportedRow is one otel_profiles row as the contrib clickhouse exporter
-// (v0.162.0, exporter_profiles.go) writes it: the stack flattened by
+// (v0.167.0, exporter_profiles.go) writes it: the stack flattened by
 // resolveStack, and the sample's attributes as a string map.
 type exportedRow struct {
 	sampleType string

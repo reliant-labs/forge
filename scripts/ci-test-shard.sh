@@ -63,14 +63,15 @@ mkdir -p "$run/unit"
 
 # QUARANTINE. forge.yaml's tests.flakes.quarantine: pr opens a pull request
 # that writes a ci/quarantine/ entry for a confirmed flake; the lanes skip
-# what the list names (`forge test quarantine skip-regex go`, empty when it
-# names nothing, so the command is unchanged then, and test-short-warm, which
+# what the list names (scripts/ci-quarantine-skip.sh: `forge test quarantine
+# skip-regex go`, empty when it names nothing, so the command is unchanged
+# then, and test-short-warm, which
 # runs this script on the same tree, skips the same tests). Entries expire
 # after 48h and stay applied, reported overdue, until the test is deleted or
 # rewritten (owner: flaky = delete). The flake gate does not skip them: a
 # change that edits a quarantined test is fixing it.
 skip=()
-if q=$(scripts/ci-forge.sh test quarantine skip-regex go) && [[ -n "$q" ]]; then
+if q=$(scripts/ci-quarantine-skip.sh) && [[ -n "$q" ]]; then
   skip=(-skip "$q")
   echo "skipping quarantined tests: $q"
 fi

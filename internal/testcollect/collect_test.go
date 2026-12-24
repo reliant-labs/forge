@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -709,11 +710,10 @@ func (k *fakeKube) Do(_ context.Context, kctx, ns, pod string, port int, req *ht
 // collect, 2 when an instrumented workload could not be reached and nothing
 // was collected.
 func TestCollectExitCodes(t *testing.T) {
-	closed := closedAddr(t)
 	unavailable := Target{Workload: "web", Runtime: "cluster", Coverage: CoverageUnavailable}
 	plain := Target{Workload: "migrate", Runtime: "host", Coverage: CoverageNotInstrumented}
 	down := func(root string) Target {
-		return Target{Workload: "api", Runtime: "host", Host: &HostTarget{PullAddr: closed, CoverDir: filepath.Join(root, "none")}}
+		return Target{Workload: "api", Runtime: "host", Host: &HostTarget{PullAddr: "127.0.0.1:1", CoverDir: filepath.Join(root, "none")}}
 	}
 
 	t.Run("nothing instrumented", func(t *testing.T) {
@@ -732,7 +732,9 @@ func TestCollectExitCodes(t *testing.T) {
 	})
 	t.Run("unreachable and nothing collected", func(t *testing.T) {
 		f := newFixture(t)
-		doc, err := collectErr(context.Background(), f.options(unavailable, down(f.root)))
+		opts := f.options(unavailable, down(f.root))
+		opts.HTTP = refusingClient()
+		doc, err := collectErr(context.Background(), opts)
 		if exitcode.Of(err) != 2 || doc.ExitCode != 2 || doc.OK {
 			t.Fatalf("err %v doc %+v, want exit 2", err, doc.Head)
 		}
@@ -748,7 +750,9 @@ func TestCollectExitCodes(t *testing.T) {
 		cover := filepath.Join(f.root, "flushed")
 		writeFiles(t, cover, "covmeta.aa", "covcounters.aa.1.1")
 		worker := Target{Workload: "worker", Runtime: "host", Host: &HostTarget{Withheld: "PPROF_ADDR binds 0.0.0.0:6060", CoverDir: cover}}
-		doc, err := collectErr(context.Background(), f.options(down(f.root), worker))
+		opts := f.options(down(f.root), worker)
+		opts.HTTP = refusingClient()
+		doc, err := collectErr(context.Background(), opts)
 		if err != nil || doc.Collected != 1 {
 			t.Fatalf("err %v collected %d, want 0 with one collected", err, doc.Collected)
 		}
@@ -775,16 +779,15 @@ func TestCollectExitCodes(t *testing.T) {
 	})
 }
 
-// closedAddr is a loopback address nothing listens on.
-func closedAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
+// refusingClient refuses every dial the way a loopback port nothing
+// listens on does. A real closed port is not one: on a shared host another
+// process can take a freed ephemeral port and answer it.
+func refusingClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(_ context.Context, network, _ string) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+		},
+	}}
 }
 
 // A collect after `forge test capture --lane e2e` joins that lane: its

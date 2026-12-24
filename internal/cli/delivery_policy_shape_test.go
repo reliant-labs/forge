@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/kclplugin"
@@ -23,6 +25,31 @@ func renderDeliveryPolicy(t *testing.T, policy string) *KCLEntities {
 // renderDeliveryPolicyIn is renderDeliveryPolicy with the control plane
 // optional: without one, the env is self-hosted.
 func renderDeliveryPolicyIn(t *testing.T, policy string, controlPlane bool) *KCLEntities {
+	t.Helper()
+	e, err := renderDeliveryPolicyResult(t, policy, controlPlane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// renderDeliveryPolicyResult is renderDeliveryPolicyIn returning the render's
+// or the decode's refusal instead of failing the test.
+func renderDeliveryPolicyResult(t *testing.T, policy string, controlPlane bool) (*KCLEntities, error) {
+	t.Helper()
+	return renderBundleForTest(t, policy, controlPlane, `fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}`)
+}
+
+// renderKCLWorkloadsForTest renders a self-hosted env of the one workload
+// declared by workload (a KCL expression that may use _k3d).
+func renderKCLWorkloadsForTest(t *testing.T, workload string) (*KCLEntities, error) {
+	t.Helper()
+	return renderBundleForTest(t, "", false, workload)
+}
+
+// renderBundleForTest renders a bundle of the one workload, with the policy
+// and a control plane when given.
+func renderBundleForTest(t *testing.T, policy string, controlPlane bool, workload string) (*KCLEntities, error) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("-short: renders KCL; runs in task test")
@@ -45,7 +72,7 @@ _k3d = forge.ClusterTarget {cluster = "k3d-demo", namespace = "demo-dev"}
 output = forge.render(forge.Bundle {
     project = "demo"
     ` + decl + `
-    workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}]
+    workloads = [` + workload + `]
 })
 `,
 	}
@@ -57,13 +84,13 @@ output = forge.render(forge.Bundle {
 	kclplugin.Register()
 	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
-		t.Fatalf("render: %v", err)
+		return nil, fmt.Errorf("render: %w", err)
 	}
 	e, err := parseKCLEntities(out)
 	if err != nil {
-		t.Fatalf("decode: %v", err)
+		return nil, fmt.Errorf("decode: %w", err)
 	}
-	return e
+	return e, nil
 }
 
 // forge.DeliveryPolicy {} renders every control at the default Go records,
@@ -348,5 +375,17 @@ func TestDeliveryPolicyLicenseGateReachesTheShapeWithAControlPlane(t *testing.T)
 	}
 	if got.LicenseGate.Mode != release.DeliveryEnforce {
 		t.Errorf("license gate mode: got %q want %q", got.LicenseGate.Mode, release.DeliveryEnforce)
+	}
+}
+
+// A customer key's declared public half reaches a control-plane env's shape:
+// it is what the control plane verifies the env's images with.
+func TestDeliveryPolicySigningPublicKeyReachesTheShapeWithAControlPlane(t *testing.T) {
+	const pem = `-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexample\n-----END PUBLIC KEY-----\n`
+	e := renderDeliveryPolicyIn(t, `forge.DeliveryPolicy {signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k", public_key = "`+pem+`", control_plane_verifies = True}}`, true)
+	got := shapeDeliveryPolicyOf(e)
+	if got == nil || got.Signing.Key != release.SigningKeyCustomer || got.Signing.Mode != release.DeliveryEnforce ||
+		!strings.HasPrefix(got.Signing.PublicKey, "-----BEGIN PUBLIC KEY-----\n") || !got.Signing.ControlPlaneVerifies {
+		t.Fatalf("signing recorded as %+v", got)
 	}
 }

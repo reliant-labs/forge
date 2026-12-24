@@ -10,6 +10,8 @@
 // drift. Every language here was run against a local OTLP receiver and the
 // records it sent inspected, except Android's, which was compiled into an app
 // but not run on a device (no emulator where it was written).
+//
+//forge:exclude-contract: embedded per-language snippet files and pure renderers over them; the exported methods are on the Lang record, and nothing substitutes it
 package obssnippet
 
 import (
@@ -58,7 +60,7 @@ var langs = []Lang{
 		Path:     "Telemetry.kt",
 		Install:  `in the app module's build.gradle.kts: implementation(platform("io.opentelemetry.android:opentelemetry-android-bom:1.9.0-alpha")) and implementation("io.opentelemetry.android:android-agent") (1.9.0 needs compileSdk 37)`,
 		Use:      "first in Application.onCreate: Telemetry.start(this, relay = BuildConfig.OTEL_RELAY_URL, environment = BuildConfig.DEPLOY_ENV); report caught errors with Telemetry.error(\"message\", e, group = \"area.failure\")",
-		Then:     "give it the env name and the base URL it exports to (BuildConfig fields per build type): on Reliant Cloud the endpoint `forge obs client-key <env> <app>` prints (a publishable app key, forge.ClientApp), else your relay, an OpenTelemetry Collector you run that holds the ingest token; the token never ships in an APK (forge skill load observability/instrument)",
+		Then:     "give it the env name and the base URL it exports to as BuildConfig fields per build type (AGP 8+ generates BuildConfig only with buildFeatures { buildConfig = true }): on Reliant Cloud the endpoint `forge obs client-key <env> <app>` prints (a publishable app key, forge.ClientApp), else your relay, an OpenTelemetry Collector you run that holds the ingest token; the token never ships in an APK. A relay on plain http, such as a dev relay at http://10.0.2.2 from the emulator, needs a debug-only network security config that permits cleartext to that host, or Android refuses every export (forge skill load observability/instrument)",
 		template: "snippets/android/Telemetry.kt.tmpl",
 	},
 	{
@@ -114,7 +116,7 @@ var langs = []Lang{
 	{
 		Name:     "swift",
 		Path:     "Telemetry.swift",
-		Install:  "Swift packages (Xcode 16+): OpenTelemetryApi and OpenTelemetrySdk from github.com/open-telemetry/opentelemetry-swift-core, OpenTelemetryProtocolExporterHTTP from github.com/open-telemetry/opentelemetry-swift (2.6.0; add ResourceExtension too for device and OS attributes)",
+		Install:  "Swift packages (Xcode 16.3+, Swift 6.1: 2.6.0 pulls grpc-swift 1.27.6, whose manifest needs it): OpenTelemetryApi and OpenTelemetrySdk from github.com/open-telemetry/opentelemetry-swift-core, OpenTelemetryProtocolExporterHTTP from github.com/open-telemetry/opentelemetry-swift (2.6.0; add ResourceExtension too for device and OS attributes)",
 		Use:      `add {file} to the app target; call Telemetry.start() first at launch and Telemetry.flush() when the app goes to the background; report caught errors with AppLog.error("message", error, group: "area.failure")`,
 		Then:     "set DEPLOYMENT_ENVIRONMENT to the env name and OTEL_EXPORTER_OTLP_ENDPOINT in Info.plist: on Reliant Cloud to the endpoint `forge obs client-key <env> <app>` prints (a publishable app key, forge.ClientApp), else to your relay, an OpenTelemetry Collector you run that holds the ingest token; the token never ships in an app (forge skill load observability/instrument)",
 		template: "snippets/swift/Telemetry.swift.tmpl",

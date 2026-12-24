@@ -28,12 +28,12 @@ func toolPins() map[string]string {
 		"govulncheck": templates.GovulncheckVersion,
 		"go-licenses": templates.GoLicensesVersion,
 		"prettier":    templates.PrettierVersion,
-		"kcl":         templates.KCLVersion,
+		"kcl":         templates.KCLCLIVersion,
 		// Release binaries, each archive sha256-verified (internal/toolfetch).
 		"syft":  templates.SyftVersion,
 		"grype": templates.GrypeVersion,
 		// The image signer a cut signs with and a promote verifies with
-		// (delivery_policy.signing, internal/imagesign).
+		// (delivery_policy.signing, pkg/imagesign).
 		"cosign": toolpins.CosignVersion,
 	}
 }

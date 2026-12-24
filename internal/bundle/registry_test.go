@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -94,6 +96,29 @@ func TestPushWritesBlobsBeforeTheManifest(t *testing.T) {
 		if mt == ocispec.MediaTypeImageManifest {
 			t.Fatalf("the manifest was pushed before a blob it names: %v", rec.order)
 		}
+	}
+}
+
+// The blobs go up together (each is two registry round trips, ~1s on the
+// hosted registry), and the manifest still goes last.
+func TestPushSendsTheBlobsConcurrently(t *testing.T) {
+	built := mustBuild(t, buildFixture())
+	blobs := 0
+	for _, bl := range built.blobs {
+		if bl.desc.MediaType != ocispec.MediaTypeImageManifest {
+			blobs++
+		}
+	}
+	if blobs < 2 {
+		t.Fatalf("the fixture bundle has %d blob(s) besides its manifest; this test needs two", blobs)
+	}
+	rec := &rendezvousPusher{}
+	rec.arrived.Add(blobs)
+	if _, err := Push(context.Background(), rec, built); err != nil {
+		t.Fatal(err)
+	}
+	if last := rec.order[len(rec.order)-1]; last != ocispec.MediaTypeImageManifest || len(rec.order) != blobs+1 {
+		t.Fatalf("push order %v: want %d blobs, then the manifest", rec.order, blobs)
 	}
 }
 
@@ -262,14 +287,41 @@ func (m *memStore) Fetch(_ context.Context, target ocispec.Descriptor) (io.ReadC
 	return io.NopCloser(bytes.NewReader(bl.data)), nil
 }
 
-type recordingPusher struct{ order []string }
+type recordingPusher struct {
+	mu    sync.Mutex
+	order []string
+}
 
 func (r *recordingPusher) Push(_ context.Context, desc ocispec.Descriptor, content io.Reader) error {
 	if _, err := io.Copy(io.Discard, content); err != nil {
 		return err
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.order = append(r.order, desc.MediaType)
 	return nil
+}
+
+// rendezvousPusher holds every non-manifest push until all of them are in
+// flight, so a pusher that sends blobs one at a time never gets past the
+// first: it proves the blobs go up together.
+type rendezvousPusher struct {
+	recordingPusher
+	arrived sync.WaitGroup
+}
+
+func (r *rendezvousPusher) Push(ctx context.Context, desc ocispec.Descriptor, content io.Reader) error {
+	if desc.MediaType != ocispec.MediaTypeImageManifest {
+		r.arrived.Done()
+		done := make(chan struct{})
+		go func() { r.arrived.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			return errors.New("the other blobs were never pushed beside this one: blobs go up one at a time")
+		}
+	}
+	return r.recordingPusher.Push(ctx, desc, content)
 }
 
 // fixedResolver resolves to one descriptor and refuses to fetch, so a test

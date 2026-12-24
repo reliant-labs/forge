@@ -29,7 +29,10 @@ env name from Info.plist. Add the session processors below to it.
 ## Packages
 
 Swift Package Manager, at an exact version (2.6.0 was current when this was
-written; read the releases page and pin what you test):
+written; read the releases page and pin what you test). 2.6.0 needs **Xcode
+16.3 or later (Swift 6.1)**: both manifests declare swift-tools 6.0, and
+opentelemetry-swift pulls grpc-swift 1.27.6, whose manifest declares 6.1, so
+an older Xcode fails to resolve the packages ("incompatible tools version").
 
 | Package URL | Products |
 |---|---|
@@ -133,6 +136,25 @@ actor Attestation {
   }()
   private var token: String?
   private var expires = Date.distantPast
+  private var renewal: Task<Void, Never>?
+
+  // Start once at launch, not just on foreground. An actor serializes the
+  // renewal loop; foreground calls can wake it early after suspension.
+  func startRenewal() {
+    guard renewal == nil else { return }
+    renewal = Task {
+      while !Task.isCancelled {
+        await refreshExportHeaders()
+        do { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        catch { return }
+      }
+    }
+  }
+
+  func refreshExportHeaders() async {
+    let next = await session()
+    Telemetry.attestationHeaders.replace(next, expires: expires)
+  }
 
   /// The session to send as X-Reliant-Attestation, or nil (no App Attest on
   /// this device, e.g. the simulator: audit labels such batches false).
@@ -162,7 +184,7 @@ actor Attestation {
       // key): forget it, and attest a fresh one next time.
       UserDefaults.standard.removeObject(forKey: "attest.key")
     } catch {}
-    return token
+    return expires > Date() ? token : nil
   }
 
   enum PostError: Error { case refused(Int, String) }
@@ -187,30 +209,64 @@ exporter that rebuilds it when the session changes (the same for
 version you pin):
 
 ```swift
+// Add `static let attestationHeaders = AttestationHeaders()` to Telemetry.
+// Shared by trace, log AND metric exporters; no unsynchronized global token.
+final class AttestationHeaders: @unchecked Sendable {
+  private let lock = NSLock()
+  private var token: String?
+  private var expires = Date.distantPast
+  func replace(_ token: String?, expires: Date) {
+    lock.lock(); defer { lock.unlock() }
+    self.token = token; self.expires = expires
+  }
+  func current() -> String {
+    lock.lock(); defer { lock.unlock() }
+    return expires > Date() ? (token ?? "") : ""
+  }
+}
+
 final class AttestedTraceExporter: SpanExporter {
+  private let lock = NSLock()
   private let url: URL
   private var token = ""
   private var inner: OtlpHttpTraceExporter
   init(url: URL) { self.url = url; inner = OtlpHttpTraceExporter(endpoint: url) }
 
   func export(spans: [SpanData], explicitTimeout: TimeInterval?) -> SpanExporterResultCode {
-    let current = Telemetry.session ?? ""   // refreshed from Attestation.shared.session() on launch and foreground
+    lock.lock(); defer { lock.unlock() }
+    let current = Telemetry.attestationHeaders.current()
     if current != token {
       token = current
+      _ = inner.flush(explicitTimeout: explicitTimeout)
+      inner.shutdown(explicitTimeout: explicitTimeout)
       inner = OtlpHttpTraceExporter(endpoint: url, config: OtlpConfiguration(headers: current.isEmpty ? nil : [("X-Reliant-Attestation", current)]))
     }
     return inner.export(spans: spans, explicitTimeout: explicitTimeout)
   }
-  func flush(explicitTimeout: TimeInterval?) -> SpanExporterResultCode { inner.flush(explicitTimeout: explicitTimeout) }
-  func shutdown(explicitTimeout: TimeInterval?) { inner.shutdown(explicitTimeout: explicitTimeout) }
+  func flush(explicitTimeout: TimeInterval?) -> SpanExporterResultCode {
+    lock.lock(); defer { lock.unlock() }
+    return inner.flush(explicitTimeout: explicitTimeout)
+  }
+  func shutdown(explicitTimeout: TimeInterval?) {
+    lock.lock(); defer { lock.unlock() }
+    inner.shutdown(explicitTimeout: explicitTimeout)
+  }
 }
 ```
 
 and pass `AttestedTraceExporter(url: endpoint.appendingPathComponent("v1/traces"))`
-to the `BatchSpanProcessor` above. Add `static var session: String?` to
-`Telemetry` and refresh it (`Task { Telemetry.session = await Attestation.shared.session() }`)
-at launch and on every return to the foreground; the session lasts 12 hours and
-`session()` renews it in its last 10 minutes.
+to the `BatchSpanProcessor` above. Apply the same locked delegate replacement
+to `OtlpHttpLogExporter` and your metric exporter: all signals read the shared
+expiry-checked header store on **each export**, rebuild on token change, and
+flush/shut down the old delegate. Preserve any other configured headers. Start
+`Task { await Attestation.shared.startRenewal() }` once at launch and call
+`Task { await Attestation.shared.refreshExportHeaders() }` on foreground. The
+minute loop renews in the last ten minutes of the server's `expires_in`, even
+if the app stays active past twelve hours. On failure it retries next minute;
+the header store clears expired tokens at export time even after suspension.
+Under enforce, buffer/pause exports with a bounded queue until renewal succeeds
+rather than knowingly sending unauthenticated batches. Test all three signals
+across expiry with a short test TTL without restarting or foregrounding.
 
 ## Tier 1: issues from caught errors
 

@@ -78,6 +78,28 @@ func TestHostedStaticSpec_CarriesNamedAPIsAsReferences(t *testing.T) {
 	}
 }
 
+// A hosted frontend's APIs on the control plane's own cluster travel in their
+// own field, so a control plane that does not serve them can be told apart
+// and refused, and a frontend that declares none publishes no key.
+func TestHostedStaticSpec_CarriesClusterAPIsApart(t *testing.T) {
+	spec := hostedStaticSpec(FrontendEntity{Name: "web",
+		APIs: map[string]string{"billing": "billing-api"}, ClusterAPIs: map[string]string{"core": "core-api"}})
+	if err := spec.Validate(); err != nil {
+		t.Errorf("published spec refused: %v", err)
+	}
+	b, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"apis":{"billing":{"name":"billing-api"}},"clusterAPIs":{"core":{"name":"core-api"}}`; !strings.Contains(string(b), want) {
+		t.Errorf("published spec = %s, want it to contain %s", b, want)
+	}
+	b, _ = json.Marshal(hostedStaticSpec(FrontendEntity{Name: "web", APIs: map[string]string{"billing": "billing-api"}}))
+	if strings.Contains(string(b), "clusterAPIs") {
+		t.Errorf("a frontend without cluster APIs publishes the key: %s", b)
+	}
+}
+
 // Markdown negotiation and the edge-log opt-out reach the StaticSite spec
 // only when declared: a frontend that declares neither publishes the spec
 // it published before the fields (no key at all), and an explicit "on"

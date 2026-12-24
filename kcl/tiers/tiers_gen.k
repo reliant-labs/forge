@@ -29,6 +29,7 @@ schema Workload:
     clusterRBAC?: [PolicyRule]
     command?: [str]
     concurrencyPolicy?: str
+    configRead?: ConfigRead
     crds?: [str]
     deployPhase?: str
     enableServiceLinks?: bool
@@ -123,6 +124,7 @@ workload_json = lambda v: Workload -> {str:} {
         "clusterRBAC": [policy_rule_json(_i) for _i in v.clusterRBAC] if v.clusterRBAC else Undefined
         "command": v.command
         "concurrencyPolicy": v.concurrencyPolicy
+        "configRead": config_read_json(v.configRead) if v.configRead else Undefined
         "crds": v.crds
         "deployPhase": v.deployPhase
         "enableServiceLinks": v.enableServiceLinks
@@ -168,9 +170,11 @@ schema StaticSite:
     basePath?: str
     bucket?: str
     cdn?: StaticSiteCDN
+    clusterAPIs?: {str:WorkloadURLRef}
     domains?: [str]
     edgeLogs?: bool
     entrypoints?: [str]
+    keepAssetReleases?: int
     keepReleases?: int
     liveDigest?: str
     markdownNegotiation?: bool
@@ -178,18 +182,23 @@ schema StaticSite:
     releaseRepository?: str
     retainedDigests?: [str]
     runtimeConfig?: {str:RuntimeConfigValue}
+    wellKnown?: {str:str}
 
     check:
         apis == Undefined or len(apis) <= 16, "StaticSite.apis allows at most 16 entries"
         assetDir == Undefined or len(assetDir) <= 255, "StaticSite.assetDir must be at most 255 characters"
         basePath == Undefined or regex.match(basePath, "^/.*$"), "StaticSite.basePath must match ^/.*$"
         bucket == Undefined or len(bucket) <= 222, "StaticSite.bucket must be at most 222 characters"
+        clusterAPIs == Undefined or len(clusterAPIs) <= 16, "StaticSite.clusterAPIs allows at most 16 entries"
         domains == Undefined or len(domains) <= 8, "StaticSite.domains allows at most 8 entries"
+        keepAssetReleases == Undefined or keepAssetReleases >= 2, "StaticSite.keepAssetReleases must be at least 2"
+        keepAssetReleases == Undefined or keepAssetReleases <= 16, "StaticSite.keepAssetReleases must be at most 16"
         keepReleases == Undefined or keepReleases >= 0, "StaticSite.keepReleases must be at least 0"
         liveDigest == Undefined or regex.match(liveDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.liveDigest must match ^sha256:[a-f0-9]{64}$"
         previousDigest == Undefined or regex.match(previousDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.previousDigest must match ^sha256:[a-f0-9]{64}$"
         releaseRepository == Undefined or len(releaseRepository) <= 512, "StaticSite.releaseRepository must be at most 512 characters"
         runtimeConfig == Undefined or len(runtimeConfig) <= 128, "StaticSite.runtimeConfig allows at most 128 entries"
+        wellKnown == Undefined or len(wellKnown) <= 8, "StaticSite.wellKnown allows at most 8 entries"
 
 static_site_json = lambda v: StaticSite -> {str:} {
     _d = {
@@ -198,9 +207,11 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "basePath": v.basePath
         "bucket": v.bucket
         "cdn": static_site_cdn_json(v.cdn) if v.cdn else Undefined
+        "clusterAPIs": {_k: workload_url_ref_json(_i) for _k, _i in v.clusterAPIs} if v.clusterAPIs else Undefined
         "domains": v.domains
         "edgeLogs": v.edgeLogs
         "entrypoints": v.entrypoints
+        "keepAssetReleases": v.keepAssetReleases
         "keepReleases": v.keepReleases
         "liveDigest": v.liveDigest
         "markdownNegotiation": v.markdownNegotiation
@@ -208,6 +219,7 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "releaseRepository": v.releaseRepository
         "retainedDigests": v.retainedDigests
         "runtimeConfig": {_k: runtime_config_value_json(_i) for _k, _i in v.runtimeConfig} if v.runtimeConfig else Undefined
+        "wellKnown": v.wellKnown
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -215,6 +227,8 @@ static_site_json = lambda v: StaticSite -> {str:} {
 schema ManagedDatabase:
     """ManagedDatabaseSpec is a dedicated Postgres, rendered as a CloudNativePG Cluster in the workload's own namespace."""
     backup?: DatabaseBackup
+    branchFrom?: DatabaseBranchFrom
+    branching?: DatabaseBranching
     dashboards?: DatabaseDashboards
     deletionPolicy: str = "retain"
     engine: str = "postgres"
@@ -233,6 +247,7 @@ schema ManagedDatabase:
         instances <= 3, "ManagedDatabase.instances must be at most 3"
         storageGiB >= 1, "ManagedDatabase.storageGiB must be at least 1"
         storageGiB <= 500, "ManagedDatabase.storageGiB must be at most 500"
+        (1 if restore != Undefined and restore != None else 0) + (1 if branchFrom != Undefined and branchFrom != None else 0) <= 1, "ManagedDatabase: at most one of the fields in [restore branchFrom] may be set"
         storageAutogrow in [Undefined, None] or _autogrowMaxGiB >= storageGiB, "ManagedDatabase.storageAutogrow.maxGiB ${_autogrowMaxGiB} is below storageGiB ${storageGiB}: storageGiB is the floor autogrow grows from"
         synchronous in [Undefined, None] or instances >= 2, "ManagedDatabase.synchronous needs instances >= 2 (it has ${instances}): a commit waits for a standby, and a single instance has none"
         synchronous in [Undefined, None] or synchronous.dataDurability != "required" or instances >= 3, "ManagedDatabase.synchronous.dataDurability required needs instances >= 3 (it has ${instances}): with one standby, losing it blocks every write; use preferred, or raise instances"
@@ -240,6 +255,8 @@ schema ManagedDatabase:
 managed_database_json = lambda v: ManagedDatabase -> {str:} {
     _d = {
         "backup": database_backup_json(v.backup) if v.backup else Undefined
+        "branchFrom": database_branch_from_json(v.branchFrom) if v.branchFrom else Undefined
+        "branching": database_branching_json(v.branching) if v.branching else Undefined
         "dashboards": database_dashboards_json(v.dashboards) if v.dashboards else Undefined
         "deletionPolicy": v.deletionPolicy
         "engine": v.engine
@@ -375,6 +392,25 @@ config_map_volume_source_json = lambda v: ConfigMapVolumeSource -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema ConfigRead:
+    """ConfigRead scopes a workload's default read of its namespace's ConfigMaps and Secrets (WorkloadSpec.ConfigRead)."""
+    configMaps?: [str]
+    scope: str
+    secrets?: [str]
+
+    check:
+        configMaps == Undefined or len(configMaps) <= 64, "ConfigRead.configMaps allows at most 64 entries"
+        secrets == Undefined or len(secrets) <= 64, "ConfigRead.secrets allows at most 64 entries"
+
+config_read_json = lambda v: ConfigRead -> {str:} {
+    _d = {
+        "configMaps": v.configMaps
+        "scope": v.scope
+        "secrets": v.secrets
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema Container:
     """Container is a sidecar: a second container in the workload's pod."""
     args?: [str]
@@ -429,6 +465,79 @@ database_backup_json = lambda v: DatabaseBackup -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema DatabaseBranchFrom:
+    """DatabaseBranchFrom bootstraps this database as a branch of another environment's database, once, at creation (like restore). The source must offer this form to this env (DatabaseBranching.allow); the control plane checks the source's RECORDED declaration, never this one."""
+    database?: str
+    environment: str
+    form: str = "masked"
+    pointInTime?: str
+
+    check:
+        database == Undefined or regex.match(database, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "DatabaseBranchFrom.database must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        database == Undefined or len(database) <= 40, "DatabaseBranchFrom.database must be at most 40 characters"
+        environment == Undefined or regex.match(environment, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "DatabaseBranchFrom.environment must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        environment == Undefined or len(environment) >= 1, "DatabaseBranchFrom.environment must be at least 1 characters"
+        environment == Undefined or len(environment) <= 63, "DatabaseBranchFrom.environment must be at most 63 characters"
+        form in ["full", "masked", "schema"], "DatabaseBranchFrom.form must be one of \"full\", \"masked\", \"schema\""
+        pointInTime in [Undefined, None] or form == "full", "DatabaseBranchFrom.pointInTime applies to form full only: a masked branch is the source's masked base as of its last refresh"
+
+database_branch_from_json = lambda v: DatabaseBranchFrom -> {str:} {
+    _d = {
+        "database": v.database
+        "environment": v.environment
+        "form": v.form
+        "pointInTime": v.pointInTime
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseBranchGrant:
+    """DatabaseBranchGrant is one offer: the envs, or the previews of templates, that may branch, and the forms they may branch in."""
+    environments?: [str]
+    forms: [str] = [
+        "masked"
+    ]
+    previewsOf?: [str]
+
+    check:
+        environments == Undefined or all _x in environments { regex.match(_x, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, "DatabaseBranchGrant.environments[] must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        environments == Undefined or all _x in environments { len(_x) <= 63 }, "DatabaseBranchGrant.environments[] must be at most 63 characters"
+        all _x in forms { _x in ["full", "masked", "schema"] }, "DatabaseBranchGrant.forms[] must be one of \"full\", \"masked\", \"schema\""
+        previewsOf == Undefined or all _x in previewsOf { regex.match(_x, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, "DatabaseBranchGrant.previewsOf[] must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        previewsOf == Undefined or all _x in previewsOf { len(_x) <= 63 }, "DatabaseBranchGrant.previewsOf[] must be at most 63 characters"
+        len(environments or []) + len(previewsOf or []) >= 1, "DatabaseBranchGrant names no env and no preview template: list environments, previewsOf, or both"
+        "full" not in (forms or []) or len(previewsOf or []) == 0, "DatabaseBranchGrant: full (unmasked) cannot be granted to previews: a preview runs a pull request's code. Grant masked, or name a persistent env in environments"
+
+database_branch_grant_json = lambda v: DatabaseBranchGrant -> {str:} {
+    _d = {
+        "environments": v.environments
+        "forms": v.forms
+        "previewsOf": v.previewsOf
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseBranching:
+    """DatabaseBranching is what other environments may branch from this database, in which forms, and how a masked copy is made."""
+    allow: [DatabaseBranchGrant]
+    masking?: DatabaseMasking
+    refreshEvery: str = "24h"
+
+    check:
+        allow == Undefined or len(allow) >= 1, "DatabaseBranching.allow needs at least 1 entries"
+        regex.match(refreshEvery, "^[1-9][0-9]*h$"), "DatabaseBranching.refreshEvery must match ^[1-9][0-9]*h$"
+        masking not in [Undefined, None] or all _g in allow { "masked" not in (_g.forms or []) }, "DatabaseBranching offers masked but declares no masking: add `masking = {}` (every unclassified text column is masked) or say how"
+        not regex.match(refreshEvery, "^[1-9][0-9]*h$") or int(refreshEvery[:-1]) <= 168, "DatabaseBranching.refreshEvery ${refreshEvery} must be whole hours from 1h to 168h"
+
+database_branching_json = lambda v: DatabaseBranching -> {str:} {
+    _d = {
+        "allow": [database_branch_grant_json(_i) for _i in v.allow] if v.allow else Undefined
+        "masking": database_masking_json(v.masking) if v.masking else Undefined
+        "refreshEvery": v.refreshEvery
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema DatabaseDashboards:
     """DatabaseDashboards is the opt-in dashboard role and the limits its queries run under. The limits are enforced by whoever queries as the role (the control plane, pkg/dbquery); the role itself is bounded by Postgres: the column SELECTs the project's migrations grant it (and nothing but read privileges, which the migrator enforces), a connection limit, and a read-only transaction. See pkg/dbgrants."""
     enabled?: bool
@@ -450,6 +559,22 @@ database_dashboards_json = lambda v: DatabaseDashboards -> {str:} {
         "maxConcurrency": v.maxConcurrency
         "rowCap": v.rowCap
         "timeoutMs": v.timeoutMs
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseMasking:
+    """DatabaseMasking is how the masked base is built from this database. Column classes come from the migrations' forge:pii / forge:public / forge:secret markers; tables overrides them for this database."""
+    tables?: {str:TableMasking}
+    unclassified: str = "mask"
+
+    check:
+        unclassified in ["mask", "copy", "refuse"], "DatabaseMasking.unclassified must be one of \"mask\", \"copy\", \"refuse\""
+
+database_masking_json = lambda v: DatabaseMasking -> {str:} {
+    _d = {
+        "tables": {_k: table_masking_json(_i) for _k, _i in v.tables} if v.tables else Undefined
+        "unclassified": v.unclassified
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -933,6 +1058,27 @@ static_site_cdn_json = lambda v: StaticSiteCDN -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema TableMasking:
+    """TableMasking overrides one table of a masked base."""
+    columns?: {str:str}
+    rows: str = "all"
+    where?: str
+
+    check:
+        columns == Undefined or all _k, _v in columns { _v in ["keep", "null", "hash", "redact", "email", "name", "phone", "address", "text", "json-redact", "ip"] }, "TableMasking.columns{} must be one of \"keep\", \"null\", \"hash\", \"redact\", \"email\", \"name\", \"phone\", \"address\", \"text\", \"json-redact\", \"ip\""
+        rows in ["all", "none"], "TableMasking.rows must be one of \"all\", \"none\""
+        where == Undefined or len(where) <= 4096, "TableMasking.where must be at most 4096 characters"
+        where in [Undefined, None, ""] or rows == "all", "TableMasking.where subsets rows, and rows = \"none\" keeps none: drop one"
+
+table_masking_json = lambda v: TableMasking -> {str:} {
+    _d = {
+        "columns": v.columns
+        "rows": v.rows
+        "where": v.where
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema Toleration:
     """Toleration lets the workload's pods schedule onto nodes with a matching taint. It is a local mirror of core/v1 Toleration, for the same reasons as PolicyRule: the schema is closed and self-contained."""
     effect?: str
@@ -1024,10 +1170,11 @@ workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
 # kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full
 # profile, with the reason admission gives. Paths are JSON names joined
 # with "."; a list element shares its list's path ("env.secretRef").
-# Deprecated lookups schedule, sidecars and cron remain for v1 compatibility; an empty
+# Deprecated lookups schedule, sidecars, volumes and cron remain for v1 compatibility; an empty
 # reason means admitted, not refused. Test the reason, not key membership.
 RESTRICTED_FIELD_REASONS: {str:str} = {
     "clusterRBAC" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
+    "configRead" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster), so there is no Role to scope"
     "crds" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "enableServiceLinks" = "service links inject an env var per Service in the namespace; a hosted namespace is platform-owned, and its Services are not the author's to read. Address your own workloads by DNS name"
     "env.configMapRef" = "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential"
@@ -1050,7 +1197,10 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "terminationGracePeriodSeconds" = "the hosted platform sets the grace period, because it holds shared node capacity past SIGTERM; tune PRE_STOP_DELAY and SHUTDOWN_TIMEOUT, which it derives from"
     "tolerations" = "hosted placement (the isolation pool) is decided by the platform, never by the workload's author; a toleration would let a pod onto nodes reserved for something else"
     "version" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
-    "volumes" = "a Secret, ConfigMap or PVC volume reads namespace objects you did not write; use storageGiB for a persistent disk, and env for configuration"
+    "volumes" = ""
+    "volumes.source.configMap" = "a ConfigMap volume reads a namespace object you did not write; use env for configuration"
+    "volumes.source.pvc" = "a PVC volume reads a namespace object you did not write; use storageGiB for a persistent disk, or an emptyDir for scratch space"
+    "volumes.source.secret" = "a Secret volume reads a namespace object you did not write; use managedSecret in env for a credential"
 }
 
 RESTRICTED_KIND_REASONS: {str:str} = {

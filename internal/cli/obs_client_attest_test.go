@@ -109,6 +109,31 @@ func TestObsClientKeyAttestationOffAndFlags(t *testing.T) {
 	}
 }
 
+func TestObsClientKeyFlagsDescribeStoredAttestation(t *testing.T) {
+	withClientApps(t, nil, errors.New("no KCL"))
+	for _, mode := range []string{"audit", "enforce"} {
+		for _, jsonOut := range []bool{false, true} {
+			c := covAEnvCaller(map[string]string{procEnsureBrowserIngestKey: strings.ReplaceAll(appKeyReplyEnforced, "enforce", mode)})
+			args := []string{"client-key", "prod", "corewake-ios", "--platform", "ios", "--app-id", "com.corewake.app"}
+			if jsonOut {
+				args = append(args, "--json")
+			}
+			out, _, err := covARunObsAdmin(t, c, nil, args...)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if _, sent := ensureRequestApp(t, c)["attestation"]; sent {
+				t.Fatal("flags-only lookup sent attestation")
+			}
+			for _, want := range []string{mode, "/attest/challenge", "/attest/session", "X-Reliant-Attestation"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("missing %q in %s", want, out)
+				}
+			}
+		}
+	}
+}
+
 // The render's attestation (kcl/render.k, as positive_client_app_attestation.k
 // pins it) is read into the target `obs client-key` speaks from.
 func TestObsTargetCarriesAnAppsAttestation(t *testing.T) {

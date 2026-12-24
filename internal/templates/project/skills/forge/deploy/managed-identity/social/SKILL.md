@@ -1,6 +1,6 @@
 ---
 name: social
-description: Add GitHub and Google sign-in to a forge.ManagedIdentity, step by step — declare forge.IdentityGitHub / forge.IdentityGoogle with client id and secret as managed-secret names, get each env's callback (forge env up in dev, forge cloud identity status hosted), register one OAuth app per env, store the credentials, the control plane's social_enabled, and prove it with `forge cloud identity status --check-social`.
+description: Add GitHub and Google sign-in to a forge.ManagedIdentity, step by step — declare forge.IdentityGitHub / forge.IdentityGoogle with client id and secret as managed-secret names under the reserved RELIANT_IDENTITY_INPUT_ prefix, get each env's callback (forge env up in dev, forge cloud identity status hosted), register one OAuth app per env, store the credentials, the control plane's social_enabled, and prove it with `forge cloud identity status --check-social`.
 ---
 
 # Add GitHub / Google sign-in
@@ -12,24 +12,24 @@ The issuer (not your app) does the OAuth code exchange, so each provider's OAuth
    ```python
    social = [
        forge.IdentityGitHub {
-           client_id = forge.ManagedSecret {name = "GITHUB_CLIENT_ID"}         # or a literal: it is public
-           client_secret = forge.ManagedSecret {name = "GITHUB_CLIENT_SECRET"} # always a NAME, never the secret
+           client_id = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID"}         # or a literal: it is public
+           client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET"} # always a NAME, never the secret
            # scopes default to ["read:user", "user:email"]
        },
        forge.IdentityGoogle {
-           client_id = forge.ManagedSecret {name = "GOOGLE_CLIENT_ID"}
-           client_secret = forge.ManagedSecret {name = "GOOGLE_CLIENT_SECRET"}
+           client_id = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_ID"}
+           client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"}
            # scopes default to ["openid", "profile", "email"]
        },
    ]
    ```
 
-   A literal `client_secret` does not render: it must be a `forge.ManagedSecret`.
+   A literal `client_secret` does not render: it must be a `forge.ManagedSecret`. **Name each one under `RELIANT_IDENTITY_INPUT_`.** On Reliant Cloud the control plane's identity reconciler reads them, and it may read an identity's inputs only under `RELIANT_IDENTITY_`, of which `RELIANT_IDENTITY_INPUT_` is the part reserved for them. There a hosted identity naming one anywhere else is refused at render (on a control plane you run it renders with a warning), with the name to use (`GOOGLE_CLIENT_SECRET` becomes `RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET`); a name elsewhere under `RELIANT_IDENTITY_` still works, and `forge env render` and `forge env deploy` warn with the reserved name. A dev identity (`forge.IdentityOnHost`) takes any name, so the reserved names keep one declaration working in every env. Do not name an identity `input` or `input-…`: its outputs go to `RELIANT_IDENTITY_<NAME>_*`, which would cover the inputs, so the two are refused together.
 2. **Get the env's callback.** Dev: `reliant forge env up dev` prints `identity <name>: social sign-in callback (…): http://localhost:<idp port>/idps/callback`, even before the secrets exist, so you can register the app first. Hosted: `reliant forge cloud identity status <env> --setup-social` prints the discovered callback and the console, scope and secret-store instructions for the declared providers. Add `--identity <name>` if the env declares several; use the owning env if the instance is shared. The guide is text-only and does not read or write OAuth secret values or start an intent. Run `--json` or `--check-social` separately.
 3. **Register the OAuth app** with that callback, exactly:
    - GitHub: Settings → Developer settings → **OAuth Apps** → New OAuth App; *Authorization callback URL* = the callback. GitHub matches the callback's host AND port, so a dev app serves one checkout's IdP port.
    - Google: Google Cloud console → APIs & Services → Credentials → Create credentials → **OAuth client ID** → *Web application*; add the callback under *Authorized redirect URIs* (Google accepts `http://localhost` for dev). Configure the consent screen first.
-4. **Store the credentials** in that env's store: `reliant forge secret set --env <env> GITHUB_CLIENT_ID` (and `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). Dev applies them on the next `forge env up`; a missing one turns that provider off with a warning naming the command. Hosted applies them on the next reconcile pass, and `status` shows each provider `applied`, `pending` or `secret_missing`.
+4. **Store the credentials** in that env's store, under the names the declaration gives: `reliant forge secret set --env <env> RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID` (and `RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET`, `RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_ID`, `RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET`). `--setup-social` prints these commands, and says to rename any key still outside `RELIANT_IDENTITY_INPUT_` first. Dev applies them on the next `forge env up`; a missing one turns that provider off with a warning naming the command. Hosted applies them on the next reconcile pass, and `status` shows each provider `applied`, `pending` or `secret_missing`.
 5. **Hosted needs the control plane's `identity.social_enabled`**: it serves the instance's public `/idps/callback` route. Without it a social declaration is refused (`status` prints `Refused:`).
 6. **Check it**: `reliant forge cloud identity status <env> --check-social` starts a sign-in with each applied provider and fails unless the authorize URL is the provider's (github.com / accounts.google.com) with a client id, scopes and `redirect_uri` equal to the printed callback. `--app <url>` starts them through your deployed login broker (`POST <url>/auth/social/start`) instead of the control plane, which also proves the release in that env offers both buttons.
 

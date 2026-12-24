@@ -19,13 +19,14 @@ import (
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
 	"github.com/reliant-labs/forge/internal/mlrecs"
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // mlSparePrepullImage is the image the spare pre-pulls as an image volume:
 // busybox 1.36's index digest, the image the run pods use.
 const mlSparePrepullImage = "docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
 
-// TestE2EMLSparesKueuePlaceholderIsPreempted proves decision 29's Kueue
+// TestE2ENightlyMLSparesKueuePlaceholderIsPreempted proves decision 29's Kueue
 // placeholder (docs/proposals/ml-remediation.md §5.1) against a REAL k3d
 // cluster of three fake-GPU nodes (run-ai/fake-gpu-operator), JobSet
 // v0.13.0 and Kueue 0.21.0 from its TestedCharts row (its values, with the
@@ -45,10 +46,10 @@ const mlSparePrepullImage = "docker.io/library/busybox@sha256:73aaf090f3d85aa34e
 //   - the Deployment re-creates the placeholder, which stays Pending, and
 //     mlrecs reports spares-depleted from a discovery snapshot.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLSpares ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyMLSpares ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2EMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
+func TestE2ENightlyMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}
@@ -60,6 +61,8 @@ func TestE2EMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-spares", "fmls")
 	name := fmt.Sprintf("fmls-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
 	kctx := "k3d-" + name
@@ -88,13 +91,13 @@ func TestE2EMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 240*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
-		"--servers", "1", "--agents", "2", "--no-lb",
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
+		"--servers", "1", "--agents", "2", "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "200s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-spares")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}
@@ -340,9 +343,13 @@ spec:
 		r, p := sparePods("Running"), sparePods("Pending")
 		return fmt.Sprintf("running=%v pending=%v", r, p), len(r) == 0 && len(p) == 1
 	})
-	time.Sleep(15 * time.Second)
-	if r, p := sparePods("Running"), sparePods("Pending"); len(r) != 0 || len(p) != 1 {
-		t.Errorf("the re-created spare did not stay Pending: running=%v pending=%v", r, p)
+	// Staying Pending is the claim, so hold it for 15s and look throughout.
+	for hold := time.Now().Add(15 * time.Second); time.Now().Before(hold); {
+		if r, p := sparePods("Running"), sparePods("Pending"); len(r) != 0 || len(p) != 1 {
+			t.Errorf("the re-created spare did not stay Pending: running=%v pending=%v", r, p)
+			break
+		}
+		time.Sleep(3 * time.Second)
 	}
 	t.Logf("pending spare: %s", kubectl("-n", "research", "get", "pods", "-l", "forge.dev/spare=true", "-o", "wide"))
 

@@ -85,7 +85,7 @@ message WorkerConfig {
 }
 `
 
-// TestE2ERunRootReadsEachRolesOwnConfig pins the roots plan's F1, F2 and F6 on
+// TestE2ENightlyRunRootReadsEachRolesOwnConfig pins the roots plan's F1, F2 and F6 on
 // a real scaffold: a binary_config project whose root config has no process
 // field, two roots whose port and drain budget live in their own command
 // configs, and a worker root declared migrate=wait.
@@ -98,7 +98,7 @@ message WorkerConfig {
 //   - the worker, against a database nobody has migrated, answers /healthz
 //     and reports /readyz 503 naming the schema — it migrates nothing — and
 //     becomes ready once the api root applies the migrations (F6).
-func TestE2ERunRootReadsEachRolesOwnConfig(t *testing.T) {
+func TestE2ENightlyRunRootReadsEachRolesOwnConfig(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

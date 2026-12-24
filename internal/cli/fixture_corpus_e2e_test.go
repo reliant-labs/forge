@@ -37,14 +37,14 @@
 //
 // Four fixtures:
 //
-//   - "cp-forge-shaped" (TestE2EFixtureCorpusCPForgeShaped): 3 services
+//   - "cp-forge-shaped" (TestE2ENightlyFixtureCorpusCPForgeShaped): 3 services
 //     (one with a webhook), 2 internal packages where one package's
 //     Deps references a repository interface satisfied by a concrete
 //     adapter living in ANOTHER package, a `forge:optional-dep` field,
 //     and a component-to-component dep — all resolved off the owned
 //     internal/app provider func (providers.go) by internal/app/compose.go.
 //
-//   - "kalshi-shaped" (TestE2EFixtureCorpusKalshiShaped): 3 workers
+//   - "kalshi-shaped" (TestE2ENightlyFixtureCorpusKalshiShaped): 3 workers
 //     with snake_case multi-word names, one implementing
 //     RunContext(ctx), one cron worker, and a worker Deps field typed
 //     as a worker-local interface satisfied by a concrete adapter in a
@@ -144,7 +144,7 @@ import (
 
 // ───────────────────────── fixture 1: cp-forge-shaped ─────────────────────────
 
-func TestE2EFixtureCorpusCPForgeShaped(t *testing.T) {
+func TestE2ENightlyFixtureCorpusCPForgeShaped(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -456,7 +456,7 @@ func assertComposeWired(t *testing.T, compose, field, want string) {
 
 // ───────────────────────── fixture 2: kalshi-shaped ─────────────────────────
 
-func TestE2EFixtureCorpusKalshiShaped(t *testing.T) {
+func TestE2ENightlyFixtureCorpusKalshiShaped(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -2189,7 +2189,7 @@ func TestCorpusCRUDLifecycle(t *testing.T) {
 }
 `
 
-// TestE2EFixtureCorpusCRUDLifecycle is the executed-lifecycle gate: the
+// TestE2ENightlyFixtureCorpusCRUDLifecycle is the executed-lifecycle gate: the
 // first corpus fixture that asserts what generated CRUD code DOES, not
 // what it renders as.
 //
@@ -2225,7 +2225,7 @@ func TestCorpusCRUDLifecycle(t *testing.T) {
 //     to the literal string "message").
 //   - the emitted migration guards the id invariant (CHECK (id <> ”))
 //     and stores timestamps as TIMESTAMPTZ, not TEXT.
-func TestE2EFixtureCorpusCRUDLifecycle(t *testing.T) {
+func TestE2ENightlyFixtureCorpusCRUDLifecycle(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

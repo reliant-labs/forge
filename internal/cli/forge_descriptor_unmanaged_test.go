@@ -273,3 +273,226 @@ func TestStepAuthProcedures_CoversUnmanagedServices(t *testing.T) {
 		t.Errorf("an auth-required rpc landed in the open set:\n%s", got)
 	}
 }
+
+// `// forge:unmanaged <Service>` in the file header — above `syntax` (path 12)
+// or `package` (path 2) — marks the named service unmanaged without a comment
+// on the service itself, which generators render into the service's API docs.
+// Every placement protobuf may give a header comment reads the same.
+func TestExtractService_UnmanagedMarkerInFileHeader(t *testing.T) {
+	cases := []struct {
+		name    string
+		comment unmanagedComment
+	}{
+		{"above syntax, leading", unmanagedComment{path: []int32{12}, leading: " forge:unmanaged ChatService — served by the adapter process.\n"}},
+		{"above syntax, detached", unmanagedComment{path: []int32{12}, detached: []string{" forge:unmanaged ChatService — served elsewhere.\n"}}},
+		{"above package, leading", unmanagedComment{path: []int32{2}, leading: " forge:unmanaged ChatService\n"}},
+		{"above package, detached", unmanagedComment{path: []int32{2}, detached: []string{" forge:unmanaged ChatService — why.\n"}}},
+		{"syntax trailing", unmanagedComment{path: []int32{12}, trailing: " forge:unmanaged ChatService\n"}},
+		// The documented form: no generator renders a trailing comment.
+		{"package trailing", unmanagedComment{path: []int32{2}, trailing: " forge:unmanaged ChatService — served elsewhere.\n"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := buildUnmanagedPlugin(t, c.comment)
+			if err := checkUnmanagedMarkers(f); err != nil {
+				t.Fatalf("checkUnmanagedMarkers: %v", err)
+			}
+			if !extractService(f, f.Services[0]).Unmanaged {
+				t.Error("ChatService: the header marker naming it was not read")
+			}
+			if extractService(f, f.Services[1]).Unmanaged {
+				t.Error("BillingService: the header names only ChatService but came out unmanaged")
+			}
+		})
+	}
+
+	t.Run("names several services", func(t *testing.T) {
+		f := buildUnmanagedPlugin(t, unmanagedComment{path: []int32{12}, leading: " forge:unmanaged ChatService — a.\n forge:unmanaged BillingService — b.\n"})
+		if err := checkUnmanagedMarkers(f); err != nil {
+			t.Fatal(err)
+		}
+		if !extractService(f, f.Services[0]).Unmanaged || !extractService(f, f.Services[1]).Unmanaged {
+			t.Error("both named services should be unmanaged")
+		}
+	})
+
+	t.Run("the service-attached form still works", func(t *testing.T) {
+		f := buildUnmanagedPlugin(t,
+			unmanagedComment{path: []int32{12}, leading: " forge:unmanaged ChatService\n"},
+			unmanagedComment{path: []int32{6, 1}, leading: " forge:unmanaged\n"})
+		if !extractService(f, f.Services[0]).Unmanaged || !extractService(f, f.Services[1]).Unmanaged {
+			t.Error("header-named and service-attached markers should both apply")
+		}
+	})
+
+	t.Run("prose after the marker is not a service name", func(t *testing.T) {
+		f := buildUnmanagedPlugin(t, unmanagedComment{path: []int32{12}, leading: " Generated for the adapter; see forge:unmanaged on the service.\n"})
+		if err := checkUnmanagedMarkers(f); err != nil {
+			t.Fatalf("a mid-sentence mention was refused: %v", err)
+		}
+		if extractService(f, f.Services[0]).Unmanaged || extractService(f, f.Services[1]).Unmanaged {
+			t.Error("a mid-sentence mention marked a service unmanaged")
+		}
+	})
+}
+
+// A header marker that would do nothing is refused, naming the fix: the
+// service it manages-out is exactly the one the author believes forge leaves
+// alone.
+func TestCheckUnmanagedMarkers_RefusesBadHeaderMarkers(t *testing.T) {
+	cases := []struct {
+		name    string
+		comment unmanagedComment
+		want    []string
+	}{
+		{
+			name:    "names a service the file does not declare",
+			comment: unmanagedComment{path: []int32{12}, leading: " forge:unmanaged RouterService — why.\n"},
+			want:    []string{"chat/v1/chat.proto", "file header", "forge:unmanaged RouterService", "does not declare", "ChatService, BillingService"},
+		},
+		{
+			name:    "bare marker above package",
+			comment: unmanagedComment{path: []int32{2}, leading: " forge:unmanaged\n"},
+			want:    []string{"file header", "names no service", "forge:unmanaged <ServiceName>", "after `package …;`"},
+		},
+		{
+			name:    "near-miss spelling",
+			comment: unmanagedComment{path: []int32{12}, leading: " forge:unmanged ChatService\n"},
+			want:    []string{"file header", `"forge:unmanged"`, `did you mean "forge:unmanaged"`},
+		},
+		{
+			name:    "lower-case name is not a service",
+			comment: unmanagedComment{path: []int32{12}, leading: " forge:unmanaged chatservice\n"},
+			want:    []string{"names no service"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := checkUnmanagedMarkers(buildUnmanagedPlugin(t, c.comment))
+			if err == nil {
+				t.Fatal("want an error, got nil")
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not mention %q", err, w)
+				}
+			}
+		})
+	}
+
+	t.Run("generateDescriptor fails the build", func(t *testing.T) {
+		f := buildUnmanagedPlugin(t, unmanagedComment{path: []int32{12}, leading: " forge:unmanaged RouterService\n"})
+		err := generateDescriptor(&protogen.Plugin{Files: []*protogen.File{f}}, filepath.Join(t.TempDir(), "gen"))
+		if err == nil || !strings.Contains(err.Error(), "does not declare") {
+			t.Fatalf("generateDescriptor error = %v, want the unknown-service refusal", err)
+		}
+	})
+}
+
+// The raw scanner and the descriptor path read the same header marker to the
+// same answer: one source, the scanner reading its text and the descriptor
+// built with the comment protobuf would attach to it.
+func TestHeaderUnmanagedMarker_TrailingScannersAgree(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		path         []int32
+	}{
+		{"syntax inline", "syntax = \"proto3\"; // forge:unmanaged BillingService\n\npackage chat.v1;\n", []int32{12}},
+		{"package inline", "syntax = \"proto3\";\npackage chat.v1; // forge:unmanaged BillingService\n", []int32{2}},
+		{"syntax block", "syntax = \"proto3\";\n// forge:unmanaged BillingService\n\npackage chat.v1;\n", []int32{12}},
+		{"package block", "syntax = \"proto3\";\npackage chat.v1;\n// forge:unmanaged BillingService\n\n", []int32{2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src := tc.header + `service ChatService {
+  rpc SendMessage(Empty) returns (Empty);
+}
+service BillingService {
+  rpc GetInvoice(Empty) returns (Empty);
+}
+message Empty {}
+`
+			if err := os.WriteFile(filepath.Join(dir, "chat.proto"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			scan, err := codegen.ScanRawProtoDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := buildUnmanagedPlugin(t, unmanagedComment{path: tc.path, trailing: " forge:unmanaged BillingService\n"})
+			for i, name := range []string{"ChatService", "BillingService"} {
+				want := name == "BillingService"
+				if raw, desc := scan.ServiceUnmanaged(name), extractService(f, f.Services[i]).Unmanaged; raw != want || desc != want {
+					t.Errorf("%s: raw=%v descriptor=%v, want %v", name, raw, desc, want)
+				}
+			}
+			rpcs := 0
+			for _, s := range scanProtos(dir) {
+				if s.Kind != "rpc" {
+					continue
+				}
+				rpcs++
+				want := strings.HasPrefix(s.Name, "BillingService.")
+				if got := strings.Contains(s.Detail, "unmanaged"); got != want {
+					t.Errorf("%s: shapes unmanaged=%v, want %v", s.Name, got, want)
+				}
+			}
+			if rpcs != 2 {
+				t.Fatalf("shapes found %d rpcs, want 2", rpcs)
+			}
+		})
+	}
+}
+
+func TestGenerateDescriptor_RefusesMixedHeaderMarkerSpellings(t *testing.T) {
+	for _, header := range []string{
+		" forge:unmanaged ChatService\n forge:unmanged BillingService\n",
+		" forge:unmanged BillingService\n forge:unmanaged ChatService\n",
+	} {
+		f := buildUnmanagedPlugin(t, unmanagedComment{path: []int32{12}, leading: header})
+		err := generateDescriptor(&protogen.Plugin{Files: []*protogen.File{f}}, filepath.Join(t.TempDir(), "gen"))
+		if err == nil || !strings.Contains(err.Error(), `did you mean "forge:unmanaged"`) {
+			t.Fatalf("generateDescriptor error = %v, want near-miss refusal", err)
+		}
+	}
+}
+
+func TestHeaderUnmanagedMarker_RawScannerAgreesWithDescriptor(t *testing.T) {
+	src := `// forge:unmanaged ChatService — served by ` + "`app adapter`" + `, not the server.
+
+syntax = "proto3";
+
+package chat.v1;
+
+option go_package = "example.com/gen/chat/v1;chatv1";
+
+// ChatService streams chat messages.
+service ChatService {
+  rpc SendMessage(Empty) returns (Empty);
+}
+
+service BillingService {
+  rpc GetInvoice(Empty) returns (Empty);
+}
+
+message Empty {}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "chat.proto"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan, err := codegen.ScanRawProtoDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := buildUnmanagedPlugin(t, unmanagedComment{path: []int32{12}, detached: []string{" forge:unmanaged ChatService — served by `app adapter`, not the server.\n"}})
+	for i, name := range []string{"ChatService", "BillingService"} {
+		raw, desc := scan.ServiceUnmanaged(name), extractService(f, f.Services[i]).Unmanaged
+		if raw != desc {
+			t.Errorf("%s: raw scanner says unmanaged=%v, descriptor says %v", name, raw, desc)
+		}
+		if want := name == "ChatService"; raw != want {
+			t.Errorf("%s: unmanaged = %v, want %v", name, raw, want)
+		}
+	}
+}

@@ -13,7 +13,7 @@ import (
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
-// TestE2EGenerateFailsOnUnrenderableDeployKCL is the end-to-end half of the
+// TestE2ENightlyGenerateFailsOnUnrenderableDeployKCL is the end-to-end half of the
 // #322 incident: a deploy tree that does not compile must make `forge generate`
 // exit NON-ZERO.
 //
@@ -28,7 +28,7 @@ import (
 // code and on the error naming the env, because a non-zero exit that does not
 // say WHICH env or WHAT kcl said has moved the discovery rather than prevented
 // it.
-func TestE2EGenerateFailsOnUnrenderableDeployKCL(t *testing.T) {
+func TestE2ENightlyGenerateFailsOnUnrenderableDeployKCL(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

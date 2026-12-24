@@ -18,7 +18,7 @@ import (
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
-// TestE2EKCLImportsForgeProjectAtGoModPin is F6 end to end: a
+// TestE2ENightlyKCLImportsForgeProjectAtGoModPin is F6 end to end: a
 // control-plane-shaped project imports a sibling forge project's scaffolded
 // deploy/kcl/workloads.k through [forge_projects] in its kcl.mod, and forge
 // reads that KCL from wherever go.mod resolves the module —
@@ -30,7 +30,7 @@ import (
 //     file:// GOPROXY), downloaded on demand and refused until go.sum holds
 //     its hash — and its content is the pinned version's, not the sibling's;
 //  3. a producer pinning a different forge: refused as version skew.
-func TestE2EKCLImportsForgeProjectAtGoModPin(t *testing.T) {
+func TestE2ENightlyKCLImportsForgeProjectAtGoModPin(t *testing.T) {
 	t.Parallel() // independent projects in their own t.TempDir; binary shared via sync.Once
 
 	forgeBin := buildforgeBinary(t)

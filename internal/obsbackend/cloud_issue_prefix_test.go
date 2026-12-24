@@ -331,14 +331,14 @@ func TestResolveIssueIDWithoutARangeLooksBack30Days(t *testing.T) {
 	now := time.Date(2026, 11, 29, 2, 0, 0, 0, time.UTC)
 	cp := &prefixIssuesCP{ids: []string{fullIssueID}}
 	c := Cloud{Env: "prod", EnvID: "env-1", OrgID: "org-1", Caller: cp}
-	id, err := c.ResolveIssueID(context.Background(), "484169c0", Narrow{Now: now})
+	id, err := c.resolveIssueID(context.Background(), "484169c0", Narrow{Now: now})
 	if err != nil || id != fullIssueID {
-		t.Fatalf("ResolveIssueID = %q, %v", id, err)
+		t.Fatalf("resolveIssueID = %q, %v", id, err)
 	}
 	if r := cp.lists[0]; !r.Start.Equal(now.Add(-30*24*time.Hour)) || !r.End.Equal(now) {
 		t.Errorf("listed %v-%v, want the 30 days before %v", r.Start, r.End, now)
 	}
-	_, err = c.ResolveIssueID(context.Background(), "deadbeef", Narrow{Now: now})
+	_, err = c.resolveIssueID(context.Background(), "deadbeef", Narrow{Now: now})
 	if err == nil || !strings.Contains(err.Error(), "seen in the last 30 days") || strings.Contains(err.Error(), "--since") {
 		t.Errorf("refusal = %v, want the 30-day range named and no --since", err)
 	}

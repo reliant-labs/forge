@@ -23,6 +23,18 @@ export interface RuntimeToastPayload {
   message: string;
   variant?: RuntimeToastVariant;
   duration?: number;
+  /**
+   * One button the toast offers ("Reload" on the update-available toast
+   * RuntimeShell shows). A toast component that renders no actions still
+   * shows the message, which says what to do.
+   */
+  action?: RuntimeToastAction;
+}
+
+/** A toast's button. */
+export interface RuntimeToastAction {
+  label: string;
+  onClick: () => void;
 }
 
 /** A toast the host is currently holding. */

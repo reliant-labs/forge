@@ -23,10 +23,12 @@ import (
 // is exit 1 with a different reason.
 func TestReleaseWhere_Hosted(t *testing.T) {
 	fake, store := hostedPromoteFixture(t, "v1", "v2")
+	// Both were cut under the env's project, and v3 under another of the org's.
+	fake.releaseProjects = map[string]string{"v1": store.project, "v2": store.project, "v3": "other"}
 	run := func(version string) (string, error) {
 		var err error
 		out := captureStdout(t, func() {
-			err = runReleaseWhere(context.Background(), version, []whereSource{{Location: "cp", Hosted: store.client}}, true, &bytes.Buffer{})
+			err = runReleaseWhere(context.Background(), version, []whereSource{hostedWhereSource(envLedger{Bindings: store, Hosted: true}, store.client)}, true, &bytes.Buffer{})
 		})
 		return out, err
 	}
@@ -41,13 +43,14 @@ func TestReleaseWhere_Hosted(t *testing.T) {
 	if len(doc.Environments) != 1 || doc.Environments[0].Env != "prod" {
 		t.Fatalf("environments = %+v, want [prod] by NAME", doc.Environments)
 	}
-	if _, err := run("v1"); exitCodeForError(err) != exitWrong {
-		t.Errorf("v1 (cut, superseded) must exit %d, got %v", exitWrong, err)
+	if _, err := run("v1"); exitCodeForError(err) != exitWrong || !strings.Contains(err.Error(), "it was cut") {
+		t.Errorf("v1 (cut, superseded) must exit %d and say it was cut, got %v", exitWrong, err)
 	}
-	if _, err := run("v404"); exitCodeForError(err) != exitWrong {
-		t.Errorf("a never-cut release must exit %d, got %v", exitWrong, err)
+	for _, v := range []string{"v404", "v3"} {
+		if _, err := run(v); exitCodeForError(err) != exitWrong || !strings.Contains(err.Error(), "never cut") {
+			t.Errorf("%s (never cut in this project) must exit %d and say so, got %v", v, exitWrong, err)
+		}
 	}
-	_ = fake
 }
 
 func TestReleaseWhere_File(t *testing.T) {

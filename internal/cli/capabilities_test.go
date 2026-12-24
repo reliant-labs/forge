@@ -81,12 +81,18 @@ func TestCapabilities_ListsHiddenAnalyzers(t *testing.T) {
 			t.Errorf("analyzers omit %q", want)
 		}
 	}
-	scaffolds, ok := byFlag["--scaffolds"]
-	if !ok {
-		t.Fatal("analyzers omit --scaffolds, a hidden analyzer no other surface names")
-	}
-	if !scaffolds.Hidden {
-		t.Error("--scaffolds is no longer hidden; the ✱ marking is now wrong")
+	for flag, hidden := range map[string]bool{
+		"--exported-vars": true,  // maintainer flag bundled into --contract
+		"--scaffolds":     false, // ownership-boundary lane is user-facing
+	} {
+		analyzer, ok := byFlag[flag]
+		if !ok {
+			t.Errorf("analyzers omit %s", flag)
+			continue
+		}
+		if analyzer.Hidden != hidden {
+			t.Errorf("%s Hidden = %v, want %v", flag, analyzer.Hidden, hidden)
+		}
 	}
 	if _, ok := byFlag["--help"]; ok {
 		t.Error("--help is listed as a lint analyzer")

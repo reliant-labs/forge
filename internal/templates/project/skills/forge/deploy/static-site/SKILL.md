@@ -206,7 +206,8 @@ release it refuses, and the error prints the cut-then-deploy command.
 Promotion re-points another env at the same digest:
 `forge env deploy staging v0.1.0` and then `forge env deploy prod v0.1.0` ship
 byte-identical sites (two hosted envs are two sites: the second needs billing,
-above). Recovery rolls forward to a new release; there is no rollback.
+above). To roll back, deploy the earlier release the same way
+(`forge env deploy prod v0.0.9`): the same frozen bytes go live again.
 
 **No account at all?** In a bare Vite app or Next.js static export, with no
 `forge.yaml` yet, one command does it:

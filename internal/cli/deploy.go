@@ -172,12 +172,22 @@ project. ` + "`forge ledger where <env>`" + ` says which, and why.
 EVERY DEPLOY IS A NEW ENTRY, NOT AN EDIT. Re-deploying the release an env
 already runs appends nothing and still applies and waits; a CI retry is safe.
 
-THERE IS NO ROLLBACK. Recovery is ROLL FORWARD: cut a release with the fix and
-deploy it. Binding an env to an OLDER release is still possible — it is an
-ordinary deploy — but it cannot undo the newer release: that release's
-migrations stay applied and the data it wrote stays written, so the older code
-runs against a schema it was never tested on. The plan labels such a move
-` + "`direction: BEHIND`" + ` and says so; read it before you write it.
+ROLLING BACK IS DEPLOYING AN EARLIER RELEASE: ` + "`forge env deploy <env> <older-version>`" + `.
+It is an ordinary deploy — planned, confirmed, compare-and-set, recorded — and
+the plan labels it ` + "`direction: BEHIND`" + `. How far back an env may go is its
+ROLLBACK FLOOR: a release below an active floor is refused
+(below_rollback_floor) before anything is built or written, by the control
+plane and by the machine ledger alike. Floors are raised automatically when
+the env is promoted to a release that declares it breaks rollback (a
+` + "`-- forge:breaks-rollback`" + ` migration, or deploy/rollback-floors/<id>.yaml), or
+set by hand (` + "`forge env floor set`" + `, deploy --floor); lifting one is its own
+recorded act (` + "`forge env floor lift|lower`" + `), never a deploy flag.
+
+Going back does not undo the newer release: there are no down migrations, so
+its migrations stay applied and the data it wrote stays written, and the older
+code runs against that schema. Nothing is rolled back automatically either: a
+failed deploy is not reverted. Cutting a release with the fix and deploying it
+(rolling forward) is the other recovery; read the BEHIND plan before you pick.
 
 SEE THE CHANGE BEFORE IT IS WRITTEN. --plan computes the ENTIRE change set and
 writes nothing: the release the env runs now versus the one it would move to,
@@ -2391,7 +2401,7 @@ func applyDeployGroups(ctx context.Context, in deployApplyInput) error {
 		})
 		registry := deploytarget.NewRegistry()
 		registry.Register(deploytarget.K8sClusterProvider{ApplyOptsBuilder: builder})
-		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), os.Stderr)
+		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), !in.dryRun, os.Stderr)
 		return dispatchDeployGroupsBeforeClusters(ctx, registry, in.groups,
 			ensureDevDatabaseHook(in.cfg, in.topologyOrEntities(), in.envName, in.dryRun))
 	}

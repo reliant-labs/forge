@@ -1,6 +1,6 @@
 ---
 name: readiness
-description: Review the production readiness of your own app and get a report card. Covers change management, releases and rollback, data, testing, observability, analytics, security, compliance evidence and the website, for any language, host and CI, with no forge project needed. Agrees the scope first, asks about what the repo can't show, has a second agent try to disprove each finding, and ends with at most three things to fix first. Use for "is my app ready for production", "review my repo before launch" or "what should we fix first".
+description: Review the production readiness of your own app and get a scored report card. 57 checks in nine areas (change management, linting, testing, releases, compatibility, data, security practices, observability, website and analytics), each with what was seen, why it matters and how to fix it, a score per area and an overall score. Any language, host or CI, with no forge project needed. Use for "is my app ready for production", "review my repo before launch" or "what should we fix first".
 emit: both
 applies: any
 keywords:
@@ -8,22 +8,27 @@ keywords:
   - production ready
   - readiness review
   - report card
+  - scorecard
   - launch checklist
   - ready to launch
 ---
 
 # Production readiness review
 
-Review an app its owner has asked you to review, and give them a report card
-they can act on. It works on any stack, and the app doesn't need to use forge.
+Review an app its owner has asked you to review, and give them a scored report
+card they can act on. It works on any stack, and the app doesn't need to use
+forge.
 
 This skill finds problems in the app as it is. To plan what forge could add to
 an existing repo, load `adopt` instead.
 
 | Load | When |
 |---|---|
-| `readiness/checks` | step 2: what to check in each area, and the traps |
-| `readiness/report-card` | step 5: the template and how to pick a result |
+| `readiness/checks` | step 2: the areas, how to pick a result, CI commands and traps |
+| `readiness/checks/code` | step 2: change management, linting, testing |
+| `readiness/checks/shipping` | step 2: releases, compatibility, data |
+| `readiness/checks/running` | step 2: security practices, observability, website and analytics |
+| `readiness/report-card` | step 5: the scoring rules, the template and a worked example |
 
 ## Rules
 
@@ -64,40 +69,43 @@ checkout may be behind, so run `git fetch origin` and read
 
 If they don't answer, carry on with reading only and list what you didn't run.
 
-## 2. Collect evidence
+## 2. Go through every check
 
-Load `readiness/checks` and cover **all nine areas**, even when one finding
-looks big. For each finding, write down:
+Load `readiness/checks`, then its three sub-skills. Cover **all nine areas**,
+even when one problem looks big. For each check, write down five parts:
 
+- the check, and whether it's key
+- the result: In place, Partly, Gap, Not visible or Does not apply
 - what you saw, with `file:line`, a commit, or a link to the run or page
-- who it affects, and what it costs them: time, money or data
-- the smallest fix
-- what would prove you wrong
+- why it matters to this product's users: time, money or data
+- how to fix it, with the smallest change that works
 
-Note what's done well too. The report needs both.
+Also list real security problems. They sit beside the score.
 
-## 3. Ask about what the repo can't show
+## 3. Ask about everything you couldn't see
 
-Alerts, backups and access often live outside the code. Ask before you write
-anything about them:
+Go through each check marked **Not visible** and ask the owner before you leave
+it unscored. Ask to be shown something: a date, a page, a screenshot. Usually:
 
+- Which checks must pass before a merge? Only an admin may see the list.
+- Who approves a release, and how would you undo a bad one? Have you done it?
+- Are backups on, and how far back can you go? When was the last test restore?
 - Which alerts exist, who gets them, and when did one last fire?
-- Are backups on? When was the last test restore, and did it work?
+- Who hears about a failed scheduled job?
 - Who can deploy, and who can read or change production data?
-- How would you undo a bad release today? Have you done it?
-- Who looks at failed scheduled jobs?
 
-Record the answers as "the owner told us", apart from what you saw yourself. No
-answer means **Not visible**, never "missing".
+"No" is a Gap. A specific answer counts, marked "the owner told us". A bare
+"yes" stays Not visible, with a note on how to confirm it.
 
-## 4. Try to disprove every finding
+## 4. Try to disprove every result
 
-Give your findings to a second agent, with the repo path, the commit and the
+Give your results to a second agent, with the repo path, the commit and the
 rules above. If your tool has no second agent, start a new session with only
-the findings, or go back to the source for each one as if someone else wrote
-it. Use this brief:
+the results, or go back to the source for each one as if someone else wrote it.
+Start with every Gap, every key check and every security finding. Use this
+brief:
 
-> Assume each finding is wrong and try to prove it. For each one, check:
+> Assume each result is wrong and try to prove it. For each one, check:
 >
 > 1. **Fixed later?** Read every later commit and migration that touches it.
 > 2. **Deliberate?** Look for a comment, issue, pull request or decision record.
@@ -105,37 +113,42 @@ it. Use this brief:
 >    database and the cloud settings.
 > 4. **Was the log read?** A red job may be harmless, and a green one can hide
 >    a failed step.
-> 5. **Overstated?** Write the most accurate one-sentence version.
-> 6. **Does it matter?** Say what it costs users. True but tiny isn't a
+> 5. **Too generous?** For In place, find the run or data that shows it working.
+> 6. **Overstated?** Write the most accurate one-sentence version.
+> 7. **Does it matter?** Say what it costs users. True but tiny isn't a
 >    priority.
 >
 > Answer CONFIRMED, WRONG or UNPROVEN for each, with evidence.
 
-Drop what's WRONG. Turn what's UNPROVEN into a question or a "to check" item.
-If a finding changes, or the check turns up a new one, check that too.
+Correct what's WRONG. Mark what's UNPROVEN as Not visible, or ask about it. If a
+result changes, check the new one too.
 
-## 5. Write the report card, then offer to fix
+## 5. Score it, then offer to fix
 
-Load `readiness/report-card` and fill in the template. Put at most three items
-under "Fix these first", ranked by effect on users, not by how easy they were to
-find. Fewer is fine.
+Load `readiness/report-card`, work out the scores and fill in the template. Put
+at most three items under "Fix these first", ranked by effect on users, not by
+how many points they add. Fewer is fine.
 
 Then offer to fix the first one. Do one at a time: agree the change, make it,
 check it worked, and only then offer the next.
 
 ## Recommending a fix
 
-Suggest the best fix for their setup, which is often a setting or a tool they
-already have. For missing alerts, that means the monitoring tool they use now.
+Suggest the best fix for their setup. It's often a setting, a tool they already
+have or a free one: say so. For missing alerts, use the monitoring tool they
+have now.
 
-Two forge commands work on a repo that doesn't use forge:
+These forge commands work on a repo that doesn't use forge:
 
 | Command | What it does | Before you run it |
 |---|---|---|
 | `forge security scan` | known vulnerabilities, secrets in files, licences and unpinned GitHub Actions, in one report | It uses the network: about 200 MB of vulnerability data, refreshed when over a day old, plus scanners. The secret scan needs Go, or the matching gitleaks version, installed. Without either, it's reported as not run |
+| `forge vuln patch <dir>` | updates vulnerable packages to a fixed version | It changes files, so use it only when fixing. `--dry-run` shows the plan |
 | `forge site audit` | search, link-preview and accessibility checks on a build directory or a live URL | On a live URL it fetches up to 100 pages, then checks up to 300 internal links and 50 to other sites. `--max-pages` lowers only the first number. Ask first |
+| `forge lint --migration-safety` | risky SQL migrations | It checks `db/migrations` only, and passes if there's nothing there. Ignore its errors about down migrations: that's forge's own rule |
+| `forge db analyze` | the locks and table rewrites a migration causes | It measures only migrations added since `--base`. It downloads Postgres on first use and runs a throwaway copy on this machine |
 
-Neither one uploads your code. Don't add `--upload` to the scan: it sends the
+None of them uploads your code. Don't add `--upload` to the scan: it sends the
 app's package list to Reliant. Set `DO_NOT_TRACK=1` when you run them, because
 the first run of a new forge install otherwise sends an anonymous usage event.
 

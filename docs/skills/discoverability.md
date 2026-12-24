@@ -287,6 +287,7 @@ before, so there is no earlier result to compare with.
 | production ready | `readiness` |
 | readiness review | `readiness` |
 | report card | `readiness` |
+| scorecard | `readiness` |
 | launch checklist | `readiness` |
 | ready to launch | `readiness` |
 

@@ -1,39 +1,58 @@
 ---
 name: readiness/report-card
-description: The report card the readiness review ends with. The five results and when to use each, the Markdown template (scope and limits, at a glance, fix these first, details by area, how sure we are), an example finding, and the checks to make before handing it over.
+description: The scored report card the readiness review ends with. The five results and their points, how to work out each area score and the overall score, the Markdown template (score, at a glance, fix these first, every check in five parts, how sure we are), a worked example, and the checks to make before handing it over.
 emit: both
 applies: any
 ---
 
 # The readiness report card
 
-Step 5 of `readiness`. Fill this in after the findings have been challenged.
+Step 5 of `readiness`. Fill this in after the results have been challenged.
 
-## Results
+## Points
 
-Give each area one result. Don't add a letter grade or an overall score: they
-hide the one thing that matters most.
+| Result | Points | Key check | Use it when |
+|---|---|---|---|
+| **In place** | 1 of 1 | 2 of 2 | You saw it working |
+| **Partly** | 0.5 of 1 | 1 of 2 | It exists with a real gap |
+| **Gap** | 0 of 1 | 0 of 2 | You looked where it would be and it isn't there, or it's there and failing |
+| **Not visible** | left out | left out | You couldn't see it, even after asking. It never lowers the score |
+| **Does not apply** | left out | left out | The product has no use for it |
 
-| Result | Use it when |
+## Scores
+
+1. **Area score** = points earned ÷ points possible × 100, on the checks you
+   could assess: In place, Partly or Gap.
+2. **Fewer than 3 checks assessed: the area is "Not scored"** and stays out of
+   the overall score. Still list its checks, and still report any Gap.
+3. **Overall score** = all points earned ÷ all points possible, across the
+   scored areas. It isn't the average of the area scores.
+4. **Always write the overall score with "based on X of Y checks".** X is the
+   assessed checks in the scored areas. Y is all 57, minus those that don't
+   apply.
+5. Round to whole numbers, and show the points so the reader can redo the sum.
+
+No letter grades, and no comparison with other companies. If no area can be
+scored, give no overall score.
+
+## Every check has five parts
+
+| Part | What to write |
 |---|---|
-| **Strong** | You saw evidence that it works well, over time |
-| **Good** | You found no problem that matters to users, only small gaps |
-| **Needs attention** | At least one confirmed finding matters to users |
-| **Partly visible** | You saw some of it, but an important part is unknown |
-| **Not visible** | You couldn't see it, and the owner hasn't told you |
+| **Check** | Its name, as in `readiness/checks`, with "(key)" if it is one |
+| **Result** | One of the five |
+| **What we saw** | The evidence, with a link or `file:line`. For a Gap, what you searched. For an owner's answer, "The owner told us" |
+| **Why it matters** | What it costs this product's users: time, money or data |
+| **How to fix** | The smallest change that works. For In place, "Nothing to do". For Not visible, what to look for and where |
 
-- A confirmed problem outranks a gap in what you could see. Use **Needs
-  attention** and list what you couldn't see in the details.
-- "Not visible" is about the review, not the app. Never write "missing" for
-  something you couldn't see. In an owner's own review it should be rare: ask
-  first, then say how to check.
-- If the product has no such area, such as a library with no website, keep the
-  row, write "Does not apply" and say why.
+If the fix is a setting, a tool they already have or a free one, say so.
 
 ## Template
 
 ```markdown
 # Production readiness report card: <product>
+
+**Overall: <score> out of 100, based on <X> of <Y> checks** (<earned> of <possible> points)
 
 **Date:** <date>
 **Covers:** <repos and commits, environments, live site>
@@ -43,17 +62,20 @@ this is a review, not a penetration test or a compliance audit.>
 
 ## At a glance
 
-| Area | Result | In one line |
-|---|---|---|
-| Change management | **<result>** | <the most useful fact> |
-| Releases and rollback | **<result>** | |
-| Data | **<result>** | |
-| Testing | **<result>** | |
-| Observability | **<result>** | |
-| Analytics | **<result>** | |
-| Security | **<result>** | |
-| Compliance evidence | **<result>** | |
-| Website | **<result>** | |
+| Area | Score | Points | Checks assessed | In one line |
+|---|---|---|---|---|
+| Change management | **<score>** | <earned> of <possible> | <n> of <n that apply> | <the most useful fact> |
+| Linting | | | | |
+| Testing | | | | |
+| Releases | | | | |
+| Compatibility | | | | |
+| Data | | | | |
+| Security practices | | | | |
+| Observability | | | | |
+| Website and analytics | | | | |
+| **Overall** | **<score>** | <earned> of <possible> | <X> of <Y> | |
+
+Key checks count double. Checks we couldn't see are left out of the score.
 
 ## Fix these first
 
@@ -61,48 +83,74 @@ this is a review, not a penetration test or a compliance audit.>
 
 ## Details
 
-### <Area>: <result>
+### <Area>: <score>
 
-- <What's good, with evidence.>
-- **<The finding, in one sentence.>** <What you saw, with a link or file:line.>
-  - **Effect:** <who it affects, and what it costs them>
-  - **Fix:** <the smallest change that solves it>
-- **The owner told us:** <answers you didn't check yourself>
-- **To check:** <what you couldn't see, and how the owner can check it>
+| Check | Result | What we saw | Why it matters | How to fix |
+|---|---|---|---|---|
+| <one row for every check in the area> | | | | |
+
+### Security findings
+
+<Real problems, each with file:line, effect and fix. Not part of the score.
+Never print a secret's value. Write "None found" or "Not looked for".>
 
 ## How sure we are
 
-<Who challenged the findings, how many were dropped and why. What rests on
-reading alone. What the owner told you that you didn't verify.>
+<Who challenged the results, and how many changed. What rests on reading alone.
+What the owner told you, and which checks it affects. Which checks were Not
+visible or Does not apply, and why.>
 ```
 
-Put at most three items under "Fix these first". They must be confirmed, matter
-to users, and appear in the details with their evidence. Write "Nothing urgent"
-if none qualify.
+**Fix these first** holds at most three items. They must be confirmed and matter
+to users. Rank them by effect, not by points: a serious security finding comes
+before a cheap way to raise the score. Write "Nothing urgent" if none qualify.
 
-## An example finding
+## A worked example
 
-From a report on an invented product, Acme Invoices:
+Acme Invoices is an invented product. Three rows from its report:
 
-> - **A failed payment notification is logged and then lost.**
->   `src/webhooks/payments.ts:48` catches the error and still answers "200 OK",
->   so the payment provider never sends it again.
->   - **Effect:** a customer pays, but their invoice stays unpaid until someone
->     spots it.
->   - **Fix:** answer with an error when saving fails, so the provider retries.
->     Ignore notifications you've already handled.
+| Check | Result | What we saw | Why it matters | How to fix |
+|---|---|---|---|---|
+| End-to-end tests run in CI (key) | **Partly** | `e2e/pay.spec.ts:12` skips unless `E2E_URL` is set, and CI doesn't set it. The other 6 tests ran | A broken payment page would reach customers | Set `E2E_URL` in the CI job. It's a one-line change |
+| A restore has been tested (key) | **Gap** | The owner told us nobody has tried one | If the data is lost, nobody knows whether the backup works, or how long customers would wait | Restore last night's backup to a new database and time it |
+| Flaky tests are tracked | **Not visible** | The CI history we could read covers only 7 days | People stop trusting tests that fail at random | Look for re-runs in the last 3 months of CI history |
 
-It says what happens, where, who it hurts and what to change. "Improve error
-handling" would say none of that.
+The sum, as if a report had only these two areas:
+
+| Testing | Result | Points |
+|---|---|---|
+| Tests run on every change (key) | In place | 2 of 2 |
+| The main branch stays green | Partly | 0.5 of 1 |
+| Supported versions and platforms are tested | Does not apply | left out |
+| End-to-end tests run in CI (key) | Partly | 1 of 2 |
+| Coverage is reported | Gap | 0 of 1 |
+| Flaky tests are tracked | Not visible | left out |
+| Performance is checked for regressions | Gap | 0 of 1 |
+| **Testing: 50** | 5 of 6 checks | **3.5 of 7** |
+
+| Data | Result | Points |
+|---|---|---|
+| Backups are on (key) | In place | 2 of 2 |
+| Point-in-time recovery | Not visible | left out |
+| A restore has been tested (key) | Gap | 0 of 2 |
+| Audit trail of who changed what | Not visible | left out |
+| Customer data can be exported and deleted | In place | 1 of 1 |
+| **Data: 60** | 3 of 5 checks | **3 of 5** |
+
+Overall: 3.5 + 3 = 6.5 points earned, of 7 + 5 = 12 possible. 6.5 ÷ 12 = **54**,
+based on 8 of 11 checks. The 11 leaves out the one check that doesn't apply. A
+full report does the same sum across all nine areas.
 
 ## Before you hand it over
 
-- Every area has a row, and every "Strong" has evidence behind it.
-- Every finding has evidence, an effect and a fix, and survived step 4.
+- Every check has a row and all five parts. Every area has a row too.
+- The points add up, and the overall score says how many checks it's based on.
+- Every In place has evidence, and every Gap says what was searched.
+- Every Not visible was asked about first.
 - No secret values, customer data or passwords appear anywhere.
 - Nothing claims the app meets or fails a standard.
-- Checks that didn't run say "not run".
+- Scans and tests that didn't run say "not run".
 - Links and line numbers match the commit named at the top.
-- The top findings are still true on the latest commit.
+- The top fixes still apply on the latest commit.
 
 Then offer to fix the first item, as `readiness` step 5 describes.

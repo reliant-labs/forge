@@ -85,7 +85,8 @@ func TestShippedSkillsDeclareAppliesAny(t *testing.T) {
 		"observability/monitoring-only", "deploy/record", "deploy/external", "db/own-migration-tool",
 		"migration/ownership", "deploy/polyrepo",
 		// The production readiness review, for an app that may never use forge.
-		"readiness", "readiness/checks", "readiness/report-card",
+		"readiness", "readiness/checks", "readiness/checks/code", "readiness/checks/shipping",
+		"readiness/checks/running", "readiness/report-card",
 	} {
 		if !applies[want] {
 			t.Errorf("skill %q must declare applies: any", want)

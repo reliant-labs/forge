@@ -52,10 +52,10 @@ These tools are free. If one is installed but unused, the fix is to turn it on.
 
 ```bash
 # switched-off rules: how many, and where
-rg -c 'eslint-disable|@ts-ignore|# noqa|# type: ignore|//nolint|rubocop:disable|@SuppressWarnings'
+rg -c 'eslint-disable|@ts-ignore|# noqa|# type: ignore|//nolint|rubocop:disable|@SuppressWarnings' .
 # hooks, and lint steps that can't fail
 ls .pre-commit-config.yaml .husky lefthook.yml .githooks 2>/dev/null
-rg -n --hidden '\|\| true|--exit-zero|continue-on-error|allow_failure' -g '!.git' -g '!node_modules'
+rg -n --hidden '\|\| true|--exit-zero|continue-on-error|allow_failure' -g '!.git' -g '!node_modules' .
 ```
 
 **Good:** each language is covered, the same command runs on laptops and in CI,
@@ -93,8 +93,8 @@ Locust put load on any web service. Never run a load test during a review.
 
 ```bash
 # skipped tests, and tests that run only when a variable is set
-rg -n '\.skip\(|\.only\(|\bxit\(|pytest\.mark\.skip|t\.Skip(f|Now)?\(|@Disabled|@Ignore'
-rg -n 'process\.env\.|os\.environ|os\.Getenv\(' -g '*test*' -g '*spec*'
+rg -n '\.skip\(|\.only\(|\bxit\(|pytest\.mark\.skip|t\.Skip(f|Now)?\(|@Disabled|@Ignore' .
+rg -n 'process\.env\.|os\.environ|os\.Getenv\(' -g '*test*' -g '*spec*' .
 git log --since='3 months ago' --oneline -i --grep='skip ci' --grep='ci skip' origin/main
 ```
 

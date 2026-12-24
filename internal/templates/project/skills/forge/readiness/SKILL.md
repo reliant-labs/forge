@@ -29,6 +29,7 @@ an existing repo, load `adopt` instead.
 | `readiness/checks/shipping` | step 2: releases, compatibility, data |
 | `readiness/checks/running` | step 2: security practices, observability, website and analytics |
 | `readiness/report-card` | step 5: the scoring rules, the template and a worked example |
+| `readiness/web-page` | step 6, only if the owner wants it: the report as a private web page |
 
 ## Rules
 
@@ -46,8 +47,8 @@ an existing repo, load `adopt` instead.
 - **Never say the app is or isn't compliant with a standard.** List the
   evidence you found.
 - **Send the report nowhere.** Give it to the owner and nobody else. Don't
-  upload it, or commit it to a repo other people can read: it may describe
-  security problems.
+  upload it, put it on a public URL, or commit it to a repo other people can
+  read: it may describe security problems.
 
 ## 1. Agree the scope
 
@@ -55,9 +56,11 @@ Look at the repo first, so you only ask what you can't find out. Then ask, in
 one message:
 
 1. Which repos make up the product? Which is the live site?
+   How does each part reach users: does every merge ship by itself, or is it
+   released separately?
 2. Which environments exist, and which version is in production now?
 3. What may I run? List each item, so they can approve them separately:
-   - a dependency and secret scan of the code
+   - a scan for vulnerable packages and secrets
    - the test suite (ask whether it can reach a real database or service)
    - loading public pages of the live site
    - reading CI history and repo settings with their login
@@ -76,7 +79,7 @@ even when one problem looks big. For each check, write down five parts:
 
 - the check, and whether it's key
 - the result: In place, Partly, Gap, Not visible or Does not apply
-- what you saw, with `file:line`, a commit, or a link to the run or page
+- what you saw and when, with `file:line`, a commit, or a link to the run or page
 - why it matters to this product's users: time, money or data
 - how to fix it, with the smallest change that works
 
@@ -113,7 +116,8 @@ brief:
 >    database and the cloud settings.
 > 4. **Was the log read?** A red job may be harmless, and a green one can hide
 >    a failed step.
-> 5. **Too generous?** For In place, find the run or data that shows it working.
+> 5. **Too generous?** For In place, find the run or data that shows it working,
+>    and its date.
 > 6. **Overstated?** Write the most accurate one-sentence version.
 > 7. **Does it matter?** Say what it costs users. True but tiny isn't a
 >    priority.
@@ -136,6 +140,12 @@ by how many points they add. Fewer is fine.
 
 Then offer to fix the first one. Do one at a time: agree the change, make it,
 check it worked, and only then offer the next.
+
+## 6. Optional: make it a web page
+
+The Markdown report is the finished product. If the owner wants a page to read
+or show a colleague, load `readiness/web-page`. It builds one private HTML file
+to open on their own machine.
 
 ## Recommending a fix
 

@@ -1,6 +1,6 @@
 ---
 name: readiness/checks/running
-description: Readiness checks for security practices, observability, and the website and analytics. Dependency scanning in CI, secrets, pinned CI steps, scheduled jobs, errors, logs, traces, alerts, real-user monitoring, profiling, 404s, link previews and product analytics, each with why it matters, how to check it and the usual fix, plus the security findings to list beside the score.
+description: Readiness checks for security practices, observability, and the website and analytics. Code and dependency scanning in CI, secrets, pinned CI steps, scheduled jobs, errors, logs, traces, alerts, real-user monitoring, profiling, 404s, link previews and product analytics, each with why it matters, how to check it and the usual fix, plus the security findings to list beside the score.
 emit: both
 applies: any
 ---
@@ -16,14 +16,19 @@ This is a review, not a penetration test. Say so in the report.
 
 | Check | Why it matters | How to check | Usual fix |
 |---|---|---|---|
-| **Dependencies are scanned in CI (key)** | Most apps run far more of other people's code than their own | Find the scan step. Does it cover every language, and can it block? | Turn on the Git host's scanner, or add one to CI |
+| **Code and dependencies are scanned in CI (key)** | Attackers look for known mistakes, in your code and in the packages you use | Find both scan steps. Does each cover every language, and can it block? | Add the one that's missing: see below |
 | **Dependencies get updated automatically** | Old versions make an urgent fix slow | Look for Dependabot or Renovate. Are its changes merged, or piling up? | Turn it on, and group small updates |
 | **Dependency versions are locked** | Otherwise two builds of the same code can differ | Is the lockfile committed, and does CI refuse to change it? | Commit it, and use the locked install in CI |
 | **Commits are checked for secrets** | A leaked key works until someone revokes it | Look for a scan in CI or push protection on the Git host | Turn on push protection, or add Gitleaks to CI |
 | **CI steps are pinned to exact versions** | A changed step can steal the release keys | Do third-party steps and images name a full commit or digest? | Pin them, and let the update tool move the pins |
 | **There is a private way to report a problem** | A finder with no contact may go public | Look for `SECURITY.md`, `security.txt`, or private reporting on the host | Add `SECURITY.md` with an address someone reads |
 
-| Language | Lockfile | Install that refuses to change it | Scanner |
+**Scoring the scans:** code scanning reads your own code, dependency scanning
+checks the packages it uses. Both is In place, one is Partly, neither is a Gap.
+Semgrep's community edition is a free code scanner for most languages. CodeQL is
+free on public GitHub repos. The table lists free dependency scanners.
+
+| Language | Lockfile | Install that refuses to change it | Dependency scanner |
 |---|---|---|---|
 | JavaScript, TypeScript | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` | `npm ci`, `--frozen-lockfile` | `npm audit` |
 | Python | `uv.lock`, `poetry.lock`, pinned requirements | `uv sync --locked`, `--require-hashes` | pip-audit |
@@ -33,11 +38,12 @@ This is a review, not a penetration test. Say so in the report.
 | Rust | `Cargo.lock` | `--locked` | cargo-audit |
 
 If the repo already has a scanner, read its latest results first. Otherwise,
-with approval, this one needs no forge project and covers all of these languages:
+with approval, this one needs no forge project. It checks dependencies in all of
+these languages, and looks for secrets. It isn't a code scanner:
 
 ```bash
 forge security scan . --json             # exit 0: nothing blocks, 1: a finding blocks, 2: something didn't run
-forge security scan . --history --json   # look for secrets in every commit too
+forge security scan . --history --json   # look for secrets in every commit; run the plain scan as well
 forge vuln patch . --dry-run             # for fixing: the updates it would make (npm, Python, Go and more)
 ```
 
@@ -74,8 +80,8 @@ reason.
   anon keys, Sentry DSNs. For Firebase and Supabase, check the access rules
   behind the key instead.
 - The plain scan reads files on disk, including ones git ignores. Run
-  `git ls-files <file>` before you call a secret committed. `--history` reads
-  commits instead.
+  `git ls-files <file>` before you call a secret committed. Use `--history` to
+  check past commits.
 - A vulnerable package may not be used at run time. Say what you know.
 - A security policy can be set in a `<meta>` tag or by the proxy, not only in
   the app.
@@ -102,9 +108,9 @@ Much of this lives in other tools, so ask before you score it.
 | **Uptime checks or a status page** | You learn it's down from outside, not from users | Ask what checks the site from outside, and where customers look | Add a free uptime check on the main page and API |
 
 ```bash
-rg -n -i 'opentelemetry|\botel|sentry|bugsnag|rollbar|datadog|newrelic|prometheus|web-vitals'
-rg -n -i 'pprof|py-spy|async-profiler|pyroscope'
-rg -nU 'catch\s*(\([^)]*\))?\s*\{\s*\}|except[^\n]*:\s*pass\b|rescue nil'   # errors thrown away
+rg -n -i 'opentelemetry|\botel|sentry|bugsnag|rollbar|datadog|newrelic|prometheus|web-vitals' .
+rg -n -i 'pprof|py-spy|async-profiler|pyroscope' .
+rg -nU 'catch\s*(\([^)]*\))?\s*\{\s*\}|except[^\n]*:\s*pass\b|rescue nil' .   # errors thrown away
 ```
 
 | Language | Structured logs | Profiler |
@@ -138,7 +144,7 @@ pricing, one feature page, one article, and one made-up address.
 | **Links show a preview when shared** | A bare link gets fewer clicks | Look for title, description and image tags in the HTML as served | Add Open Graph tags on the server or at build time |
 | **The first load is light** | Slow pages lose people on phones | Add up the compressed size of the scripts and images | Split the code, shrink images, load the rest later |
 | **HTTPS is enforced** | Visitors and passwords stay private | Does the `http://` address redirect? | Turn on the redirect at the host |
-| **Privacy policy and terms are public** | Customers and app stores ask for them | Find them, and compare them with the services the code sends data to | Publish them, and get a lawyer to read them |
+| **Privacy policy and terms are public and up to date** | Customers and app stores ask for them, and rely on what they say | Find them, and compare them with what the product does and the services it sends data to | Publish or update them, and get a lawyer to read them |
 | **Product analytics on key steps** | You can see where people give up | Follow sign-up and the main task. Is each step recorded once? Does anyone look? | Record three to five steps that answer a real question |
 
 With approval, this checks titles, previews, broken links and missing pages on
@@ -153,6 +159,10 @@ Accessibility is scored only with `--browser` and axe-core installed. Otherwise
 write "not run". `--json` leaves out the notes about skipped pages and links, so
 read the plain output too. It doesn't measure speed: use the browser's own
 Lighthouse for that.
+
+**Privacy policy and terms:** In place means public and consistent with what the
+product does. Public but out of date is Partly. If you could check only that
+they're public, say so.
 
 **Good:** pages load quickly, shared links look right, missing pages say so, and
 a few events answer real questions.

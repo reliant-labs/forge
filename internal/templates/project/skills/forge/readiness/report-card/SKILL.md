@@ -1,6 +1,6 @@
 ---
 name: readiness/report-card
-description: The scored report card the readiness review ends with. The five results and their points, how to work out each area score and the overall score, the Markdown template (score, unanswered questions, at a glance, fix these first, every check in five parts, how sure we are), a worked example, and the checks to make before handing it over.
+description: The scored report card the readiness review ends with. The points for each result, how to work out each area score and the overall score, the Markdown template (score, unanswered questions, at a glance, fix these first, every check in five parts, how sure we are), a worked example, and the checks to make before handing it over.
 emit: both
 applies: any
 ---
@@ -11,13 +11,15 @@ Step 5 of `readiness`. Fill this in after the results have been challenged.
 
 ## Points
 
-| Result | Points | Key check | Use it when |
-|---|---|---|---|
-| **In place** | 1 of 1 | 2 of 2 | You saw it working |
-| **Partly** | 0.5 of 1 | 1 of 2 | It exists with a real gap |
-| **Gap** | 0 of 1 | 0 of 2 | You looked where it would be and it isn't there, or it's there and failing |
-| **Not visible** | left out | left out | You couldn't see it, even after asking. It never lowers the score |
-| **Does not apply** | left out | left out | The product has no use for it |
+`readiness/checks` says when to use each result.
+
+| Result | Points | Key check |
+|---|---|---|
+| **In place** | 1 of 1 | 2 of 2 |
+| **Partly** | 0.5 of 1 | 1 of 2 |
+| **Gap** | 0 of 1 | 0 of 2 |
+| **Not visible** | left out | left out |
+| **Does not apply** | left out | left out |
 
 ## Scores
 
@@ -41,13 +43,17 @@ Step 5 of `readiness`. Fill this in after the results have been challenged.
 No letter grades, and no comparison with other companies. If no area can be
 scored, give no overall score.
 
+**Points don't show how serious a gap is.** A small gap costs as much as a bigger
+one, unless the bigger one is a key check. That's deliberate, so nobody picks
+weights to suit a result. "Fix these first" ranks by effect on users instead.
+
 ## Every check has five parts
 
 | Part | What to write |
 |---|---|
 | **Check** | Its name, as in `readiness/checks`, with "(key)" if it is one |
 | **Result** | One of the five |
-| **What we saw** | The evidence, with a link or `file:line`. For a Gap, what you searched. For an owner's answer, "The owner told us" |
+| **What we saw** | The evidence, with a link or `file:line`. For In place, when it was last seen working. For a Gap, what you searched. For an owner's answer, "The owner told us" |
 | **Why it matters** | What it costs this product's users: time, money or data |
 | **How to fix** | The smallest change that works. For In place, "Nothing to do". For Not visible, what to look for and where |
 
@@ -86,6 +92,9 @@ this is a review, not a penetration test or a compliance audit.>
 | **Overall** | **<score>** | <earned> of <possible> | <X> of <Y> | |
 
 Key checks count double. Checks we couldn't see are left out of the score.
+<If an area is "Not scored", write that as its score and put "–" for its points.
+Say that its points and assessed checks aren't in the Overall row, but its checks
+still count in Y.>
 
 ## Fix these first
 
@@ -93,7 +102,7 @@ Key checks count double. Checks we couldn't see are left out of the score.
 
 ## Details
 
-### <Area>: <score>
+### <Area>: <score, or "Not scored">
 
 | Check | Result | What we saw | Why it matters | How to fix |
 |---|---|---|---|---|
@@ -117,13 +126,15 @@ before a cheap way to raise the score. Write "Nothing urgent" if none qualify.
 
 ## A worked example
 
-Acme Invoices is an invented product. Three rows from its report:
+Acme Invoices is an invented product, reviewed on 12 March. Four rows from its
+report:
 
 | Check | Result | What we saw | Why it matters | How to fix |
 |---|---|---|---|---|
 | End-to-end tests run in CI (key) | **Partly** | `e2e/pay.spec.ts:12` skips unless `E2E_URL` is set, and CI doesn't set it. The other 6 tests ran | A broken payment page would reach customers | Set `E2E_URL` in the CI job. It's a one-line change |
+| Backups are on (key) | **In place** | The owner showed us a backup from 11 March in the database host's console | Without one, a mistake would lose every invoice | Nothing to do |
 | A restore has been tested (key) | **Gap** | The owner told us nobody has tried one | If the data is lost, nobody knows whether the backup works, or how long customers would wait | Restore last night's backup to a new database and time it |
-| Flaky tests are tracked | **Not visible** | The CI history we could read covers only 7 days | People stop trusting tests that fail at random | Look for re-runs in the last 3 months of CI history |
+| Flaky tests are tracked | **Not visible** | The CI history we could read covers only 7 days, and the owner wasn't sure | People stop trusting tests that fail at random | Look for re-runs in the last 3 months of CI history |
 
 The sum, as if a report had only these two areas:
 
@@ -172,7 +183,9 @@ so it gets a score:
 
 - Every check has a row and all five parts. Every area has a row too.
 - The points add up, and the overall score says how many checks it's based on.
-- Every In place has evidence, and every Gap says what was searched.
+- Every In place says when it was last seen working, and every Gap says what was
+  searched or what the owner told us.
+- Release checks name the path they score, if there's more than one.
 - Every Not visible was asked about first. The key ones are listed beside the
   overall score, with how to find each answer.
 - No secret values, customer data or passwords appear anywhere.
@@ -181,4 +194,5 @@ so it gets a score:
 - Links and line numbers match the commit named at the top.
 - The top fixes still apply on the latest commit.
 
-Then offer to fix the first item, as `readiness` step 5 describes.
+Then go back to `readiness`: offer to fix the first item (step 5), and make a web
+page only if the owner wants one (step 6).

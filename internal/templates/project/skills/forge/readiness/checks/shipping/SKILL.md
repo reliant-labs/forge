@@ -57,9 +57,18 @@ step after their deploy job tells it when the release went out (`deploy/record`)
 takes minutes and has been practised.
 
 **Trap:** before you call a release untested, look for other runs: a branch may
-have tested the same files. On a team of one, a second approver **does not apply**.
-Signing says who built something, not that it's safe. An app nobody downloads has less need for signing and an SBOM. Say so
-under "why it matters", and score what you saw.
+have tested the same files. Signing says who built something, not that it's safe. An
+app nobody downloads has less need for signing and an SBOM. Say so under "why it
+matters", and score what you saw.
+
+**When a second approver does not apply:** on a team of one, or when every merge
+ships by itself, because the review check already covers it. On a larger team, it
+still applies to anything released separately, such as a command-line tool or a
+library.
+
+**More than one way to release:** a product may ship a website on every merge and
+a command-line tool by hand. Score each check on the weakest path users depend
+on, and name the path.
 
 ## Compatibility
 
@@ -67,7 +76,7 @@ under "why it matters", and score what you saw.
 |---|---|---|---|
 | **Old saved data and clients keep working (key)** | An upgrade shouldn't break people who did nothing | Look for tests that load old files, old records or old client requests | Save samples from each release and test against them |
 | **Public API changes are checked for breaks (key)** | A library's users find out when their build fails | For a library, SDK or command-line tool: is the public API compared with the last release? | Add a comparison tool from the table below |
-| **Web API changes are checked for breaks (key)** | Old mobile apps and integrations keep calling it | For HTTP, GraphQL or RPC: is the schema compared on each change? | Same |
+| **Web API changes are checked for breaks (key)** | Old mobile apps and integrations keep calling it | For HTTP, GraphQL or RPC: is the schema compared on each change? | Add a comparison tool from the table below |
 | **Database migrations are checked before they run (key)** | One bad migration can lock or lose data | Look for a migration linter in CI, or a trial run on a copy | Add a linter from the table below |
 | **Features are deprecated before they're removed** | Users need time to move | Find something removed in the last year. Was there a warning first, and for how long? | Warn for at least one release, and name the replacement |
 | **The changelog matches what shipped** | People upgrade on what it says | Compare the last release's notes with the commits in it | Build it from merged changes, then edit by hand |
@@ -87,7 +96,8 @@ under "why it matters", and score what you saw.
 | Rails, Django migrations | strong_migrations, django-migration-linter |
 
 Two forge commands check migrations with no forge project. Both expect
-`*.up.sql` files, in `db/migrations` by default:
+`*.up.sql` files in `db/migrations`. The second takes another folder with
+`--dir`:
 
 ```bash
 forge lint --migration-safety   # drops, NOT NULL with no default, unsafe index builds
@@ -105,10 +115,13 @@ forge db analyze --base <older commit>   # runs the migrations added since then 
 change can't merge by accident.
 
 **Trap:** read every later migration before you report one, as a later file
-often fixes it. Most hosted apps have a web API and no library, SDK or
-command-line tool, so the public API check **does not apply**. For most
-libraries it's the web API check that doesn't. Score each API once. Before a
-first stable version, breaking changes may be deliberate.
+often fixes it. Before a first stable version, breaking changes may be
+deliberate.
+
+**Which API check:** a **public API** is a library, SDK or command-line tool. A
+**web API** is a set of HTTP, GraphQL or RPC endpoints. Score each API once. Most
+hosted apps have only a web API, so the public API check **does not apply**. For
+most libraries it's the other way round.
 
 ## Data
 
@@ -132,7 +145,7 @@ point-in-time recovery, except on a free unclaimed deploy.
 `forge db backups prod` shows how far back it goes. A restore creates a new
 database beside the old one.
 
-**Good:** backups run by themselves, someone restored one in the last few
+**Good:** backups run by themselves, someone restored one in the last 3
 months, and the time it took is written down.
 
 **Trap:** managed databases often have backups the repo doesn't show. A copy on

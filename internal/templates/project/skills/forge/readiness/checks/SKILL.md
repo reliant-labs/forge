@@ -35,18 +35,26 @@ checks to suit a result.
 
 | Result | Use it when |
 |---|---|
-| **In place** | You saw it working |
-| **Partly** | It exists with a real gap: it runs only on laptops, or covers some of the code |
+| **In place** | You saw it working, within about the last 3 months |
+| **Partly** | It exists with a real gap: it runs only on laptops, covers some of the code, or was last seen working too long ago |
 | **Gap** | You looked where it would be and it isn't there, or it's there and failing |
 | **Not visible** | You couldn't see it, even after asking the owner |
 | **Does not apply** | The product has no use for it. Say why |
 
 - **A Gap needs a search that would have found it.** Write down what you
   searched. After a light search, the result is Not visible.
+- **Date the evidence.** For In place, say when it was last seen working. If
+  that's more than about 3 months ago, or the setup has changed since, use
+  Partly unless something newer supports it. For a merge rule or a public page,
+  the date is the day you looked.
 - **One fact scores once.** If it fits two checks, use the one where it matters
-  most.
+  most. If the other check then has no evidence of its own, it does not apply:
+  say which check covers it.
+- **More than one way to release?** Score each check on the weakest path users
+  depend on, and name the path.
 - **Ask before you leave anything Not visible.** "No" is a Gap. A specific
-  answer counts: what, when, and where to see it. Mark it "the owner told us".
+  answer counts: what, when, and where to see it. Mark it "the owner told us",
+  and date it like any other evidence.
   A bare "yes" or "I think so" stays Not visible, and a key check left that way
   is listed beside the overall score.
 

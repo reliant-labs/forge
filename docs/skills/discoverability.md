@@ -275,6 +275,21 @@ merged, without those keywords (the DORA phrases were then keywords of
 | web vitals | `observability/site-speed` | ✅ | ✅ |
 | obs vitals | `observability/site-speed` | ✅ | ✅ |
 
+## Production readiness review
+
+`readiness` reviews an app its owner wants checked, whether or not it uses
+forge. These phrases are pinned with the skill; there was no skill for them
+before, so there is no earlier result to compare with.
+
+| Phrase | Expected first |
+|---|---|
+| production readiness | `readiness` |
+| production ready | `readiness` |
+| readiness review | `readiness` |
+| report card | `readiness` |
+| launch checklist | `readiness` |
+| ready to launch | `readiness` |
+
 ## Phrases held out of the tuning
 
 These paraphrases were written after the keywords and measured once, without

@@ -84,6 +84,8 @@ func TestShippedSkillsDeclareAppliesAny(t *testing.T) {
 		// The adopt menu's entry points that work in a repo forge does not deploy.
 		"observability/monitoring-only", "deploy/record", "deploy/external", "db/own-migration-tool",
 		"migration/ownership", "deploy/polyrepo",
+		// The production readiness review, for an app that may never use forge.
+		"readiness", "readiness/checks", "readiness/report-card",
 	} {
 		if !applies[want] {
 			t.Errorf("skill %q must declare applies: any", want)

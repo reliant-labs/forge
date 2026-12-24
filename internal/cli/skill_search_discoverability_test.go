@@ -70,6 +70,7 @@ var skillSearchInventory = []struct {
 	{"Debugger", "debug", []string{"debugger", "breakpoint"}},
 	{"License compliance", "ci/license", []string{"license compliance"}},
 	{"CI workflows", "ci", []string{"github actions"}},
+	{"Production readiness review", "readiness", []string{"production readiness", "production ready", "readiness review", "report card", "launch checklist", "ready to launch"}},
 }
 
 // An agent that searches for a feature by the words it knows (a third-party

@@ -881,7 +881,8 @@ type StoreSourceEntity struct {
 	// data from the declared keys only, or merges into what is there.
 	CreationPolicy string `json:"creation_policy,omitempty"`
 	// SecretType is the Kubernetes Secret type ESO gives the synced Secret
-	// when it is not Opaque ("kubernetes.io/basic-auth").
+	// when it is not Opaque ("kubernetes.io/basic-auth" or
+	// "kubernetes.io/dockerconfigjson").
 	SecretType string `json:"secret_type,omitempty"`
 	// Labels are put on the synced Secret.
 	Labels map[string]string `json:"labels,omitempty"`

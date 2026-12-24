@@ -145,6 +145,17 @@ drop headers, so in dev an API must not trust a forwarding header.
 an older one refuses the deploy, naming it, instead of shipping a site whose
 calls 404. Each target must be bound to `forge.OnHosted` too.
 
+**Hosted frontend, API on the control plane's own cluster.** Only for an
+operator whose control plane runs on the cluster their API does:
+`apis = {core = forge.ClusterWorkload {workload = "core-api"}}` admits an
+`OnCluster` target for that one entry. It carries a name, never an address;
+the control plane serves it only for the environments and workloads its
+operator listed, at the addresses listed there, and only then advertises
+`serves-cluster-site-apis`. Everywhere else, Reliant Cloud's tenants included,
+the deploy is refused before anything is recorded: bind the API to
+`forge.OnHosted`, or call it by its URL. Bound to a host process or
+`OnHosted` in another env, the same entry is an ordinary named API.
+
 **Elsewhere** (your own bucket, Firebase) nothing serves the route, so
 `config.js` carries each workload's own URL, called cross-origin with CORS.
 

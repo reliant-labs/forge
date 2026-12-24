@@ -11,7 +11,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/observe/metrics"
 )
 
-// TestE2EScaffoldedBinaryPrintsMetricsSchema is the end-to-end proof of the
+// TestE2ENightlyScaffoldedBinaryPrintsMetricsSchema is the end-to-end proof of the
 // declared-metrics registry (owner decision 3, contract K3):
 //
 //  1. a fresh project is born with `<bin> metrics schema`, the owned
@@ -21,7 +21,7 @@ import (
 //     built-in metrics AND the project's own declaration, with the project's
 //     service name;
 //  3. `forge obs metrics declared --binary` reads that same document back.
-func TestE2EScaffoldedBinaryPrintsMetricsSchema(t *testing.T) {
+func TestE2ENightlyScaffoldedBinaryPrintsMetricsSchema(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

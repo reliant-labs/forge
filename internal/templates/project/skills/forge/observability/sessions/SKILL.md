@@ -1,6 +1,13 @@
 ---
 name: observability/sessions
 description: Investigate what one user did — forge obs sessions to find the sessions that raised errors, forge obs session for the timeline (navigation, clicks, failed requests, errors), then the issue, trace and logs its ids lead to. What the timeline never holds, and its JSON shapes.
+keywords:
+  - user sessions
+  - what did the user do
+  - user journey
+  - session timeline
+  - fullstory
+  - logrocket
 ---
 
 # Investigate a user session

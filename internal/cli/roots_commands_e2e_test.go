@@ -18,7 +18,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
-// TestE2EOneCommandPerRoot pins composition graph PR 4 on a real scaffold: a
+// TestE2ENightlyOneCommandPerRoot pins composition graph PR 4 on a real scaffold: a
 // project that declares two roots gets two commands (cmd/<bin>/cmd/roots_gen.go),
 // and each runs only the subgraph its root reaches.
 //
@@ -28,7 +28,7 @@ import (
 //     answers /healthz and /readyz on the server address all the same (a
 //     probe-only listener), and — reaching no database — never opens one or
 //     migrates.
-func TestE2EOneCommandPerRoot(t *testing.T) {
+func TestE2ENightlyOneCommandPerRoot(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"text/template"
@@ -274,7 +276,7 @@ func generateFrontendHooks(cfg *config.ProjectConfig, services []codegen.Service
 			// delete it. See reportOrphanedHookFiles below for the
 			// legacy files this fix cannot retroactively certify.
 			outRel := filepath.Join(feDir, "src", "hooks", fileName)
-			reportHookKindFlips(projectDir, outRel, data)
+			reportHookFlips(projectDir, outRel, data)
 			if _, err := checksums.WriteGeneratedFile(projectDir, outRel, buf.Bytes(), cs, true); err != nil {
 				return fmt.Errorf("write hooks file %s: %w", outRel, err)
 			}
@@ -506,7 +508,7 @@ func generateFrontendHooksWorkspace(cfg *config.ProjectConfig, services []codege
 		// See the per-frontend loop's write for why this goes through
 		// the certification chokepoint rather than os.WriteFile.
 		outRel := filepath.Join("packages", "hooks", "src", "generated", fileName)
-		reportHookKindFlips(projectDir, outRel, data)
+		reportHookFlips(projectDir, outRel, data)
 		if _, err := checksums.WriteGeneratedFile(projectDir, outRel, buf.Bytes(), cs, true); err != nil {
 			return fmt.Errorf("write hooks file %s: %w", outRel, err)
 		}
@@ -744,13 +746,17 @@ func hookKinds(data codegen.FrontendHookTemplateData) map[string]bool {
 	return out
 }
 
-// reportHookKindFlips prints one line per hook whose kind this run changes,
-// read off the hooks file forge is about to overwrite: a call site written
-// for the old kind (`useX()` + `mutate`, or `useX(req)` + `data`) must
-// change with it. tsc catches most of them; a test that casts `as never`
-// does not. The rows of the starter test this flips are reported, with
-// their fixes, by reportStaleHookTestRows in the closing summary.
-func reportHookKindFlips(projectDir, outRel string, data codegen.FrontendHookTemplateData) {
+// reportHookFlips prints what this run changes in the hooks file forge is
+// about to overwrite, read off that file, beyond the proto's own changes.
+//
+// One line per hook whose kind flips: a call site written for the old kind
+// (`useX()` + `mutate`, or `useX(req)` + `data`) must change with it. tsc
+// catches most of them; a test that casts `as never` does not. The rows of
+// the starter test this flips are reported, with their fixes, by
+// reportStaleHookTestRows in the closing summary.
+//
+// Then the `<service>Implemented` entries that flip (reportImplementedFlips).
+func reportHookFlips(projectDir, outRel string, data codegen.FrontendHookTemplateData) {
 	prev, err := os.ReadFile(filepath.Join(projectDir, outRel))
 	if err != nil {
 		return
@@ -766,6 +772,55 @@ func reportHookKindFlips(projectDir, outRel string, data codegen.FrontendHookTem
 		if old, ok := was[name]; ok && old != now[name] {
 			fmt.Printf("  ↻ %s is now a %s (was a %s) — update every call site written for the old kind\n",
 				name, forgeconv.HookKind(now[name]), forgeconv.HookKind(old))
+		}
+	}
+	reportImplementedFlips(os.Stdout, filepath.ToSlash(outRel), string(prev), data)
+}
+
+// implementedEntryRE matches one entry of a hooks file's
+// `export const <service>Implemented = { … };` table.
+var implementedEntryRE = regexp.MustCompile(`(?m)^\s+(\w+): (true|false),$`)
+
+// implementedTableRE matches the whole `<service>Implemented` table.
+var implementedTableRE = regexp.MustCompile(`(?s)export const \w+Implemented = \{(.*?)\n\};`)
+
+// parseImplementedTable reads the `<service>Implemented` entries of a
+// generated hooks file: rpc (camelCase) → whether its handler is written.
+// A file from before the table existed yields none.
+func parseImplementedTable(src string) map[string]bool {
+	out := map[string]bool{}
+	table := implementedTableRE.FindStringSubmatch(src)
+	if table == nil {
+		return out
+	}
+	for _, m := range implementedEntryRE.FindAllStringSubmatch(table[1], -1) {
+		out[m[1]] = m[2] == "true"
+	}
+	return out
+}
+
+// reportImplementedFlips prints one line per `<service>Implemented` entry
+// this run flips, prev being the hooks file's bytes before it.
+//
+// The table is read off the handler package, not the proto
+// (applyUnwiredStubs): writing the handler of an rpc a previous run
+// scaffolded as forge's unwired stub rewrites the hooks file on the next
+// generate, with no proto change. Unexplained, that reads as generate
+// being non-deterministic — it was reported as exactly that — so the run
+// names the input that moved.
+func reportImplementedFlips(w io.Writer, outRel, prev string, data codegen.FrontendHookTemplateData) {
+	was := parseImplementedTable(prev)
+	for _, m := range data.Methods {
+		old, ok := was[m.NameCamel]
+		if !ok || old == !m.Unimplemented {
+			continue
+		}
+		if m.Unimplemented {
+			fmt.Fprintf(w, "  ↻ %s: %sImplemented.%s is now false — %s's handler is forge's unwired stub again\n",
+				outRel, data.ServiceNameCamel, m.NameCamel, m.Name)
+		} else {
+			fmt.Fprintf(w, "  ↻ %s: %sImplemented.%s is now true — %s's handler no longer carries the unwired-stub marker\n",
+				outRel, data.ServiceNameCamel, m.NameCamel, m.Name)
 		}
 	}
 }

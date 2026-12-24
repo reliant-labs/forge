@@ -135,3 +135,33 @@ func TestAnnotationTemplates(t *testing.T) {
 }
 
 func nanValue() float64 { var z float64; return z / z }
+
+// A why payload's own summary is the instance's summary annotation, so an
+// alert can name what moves between evaluations without it being a label.
+func TestBuildSeriesTakesTheSummaryFromTheWhyPayload(t *testing.T) {
+	build := func(why string, annotations map[string]string) (series, error) {
+		ss, err := buildSeries(Rule{RuleKey: RuleKey{Name: "Down"}, Annotations: annotations}, []Row{{"backend": "app/api:8080", "value": 4, "why": why}})
+		if err != nil {
+			return series{}, err
+		}
+		return ss[0], nil
+	}
+	rule := map[string]string{"summary": "{{ $labels.backend }} is failing", "runbook_url": "https://r.example.com"}
+	named, err := build(`{"detector":"uptime_check","summary":"route-a has failed 4 probes"}`, rule)
+	if err != nil || named.annotations["summary"] != "route-a has failed 4 probes" || named.annotations["runbook_url"] != "https://r.example.com" {
+		t.Errorf("annotations = %v, %v; want the payload's summary and the rule's other annotations", named.annotations, err)
+	}
+	other, err := build(`{"detector":"uptime_check","summary":"route-b has failed 4 probes"}`, rule)
+	if err != nil || other.fp != named.fp {
+		t.Errorf("another summary is another alert (%s, %s): it must never be part of the identity", other.fp, named.fp)
+	}
+	if bare, err := build(`{"summary":"route-a has failed"}`, nil); err != nil || bare.annotations["summary"] != "route-a has failed" {
+		t.Errorf("a rule with no annotations: %v, %v", bare.annotations, err)
+	}
+	for _, why := range []string{`{"detector":"x"}`, `{"summary":""}`, `{"summary":{"n":1}}`, ``} {
+		got, err := build(why, rule)
+		if err != nil || got.annotations["summary"] != "app/api:8080 is failing" {
+			t.Errorf("why %s: summary = %q, %v; want the rule's own", why, got.annotations["summary"], err)
+		}
+	}
+}

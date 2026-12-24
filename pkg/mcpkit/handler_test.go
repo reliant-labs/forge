@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 // An InvalidArgument carrying protovalidate's violations names each field,
@@ -115,23 +116,14 @@ func TestToolCancellationReleasesLimit(t *testing.T) {
 			&mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Arguments: json.RawMessage(`{}`)}})
 		close(done)
 	}()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("relay did not start")
-	}
+	testkit.Receive(t, "the relay to start", started)
 	if release, ok := h.limits.acquire(h.limitKey(c)); ok {
 		release()
 		t.Fatal("active call did not hold the in-flight permit")
 	}
 	cancel()
-	for _, ch := range []<-chan struct{}{done, finished} {
-		select {
-		case <-ch:
-		case <-time.After(time.Second):
-			t.Fatal("caller cancellation did not terminate the call and handler")
-		}
-	}
+	testkit.Receive(t, "caller cancellation to terminate the call", done)
+	testkit.Receive(t, "caller cancellation to terminate the handler", finished)
 	release, ok := h.limits.acquire(h.limitKey(c))
 	if !ok {
 		t.Fatal("canceled call retained the in-flight permit")

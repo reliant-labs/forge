@@ -134,6 +134,8 @@ type sealedTokens struct {
 	IssuerSessionID    string `json:"si,omitempty"`
 	IssuerSessionToken string `json:"st,omitempty"`
 	Channel            string `json:"c,omitempty"`
+	// Approver is Meta.Approver, sealed with the tokens.
+	Approver string `json:"ap,omitempty"`
 }
 
 // sealVersion is the first byte of every sealed blob.
@@ -149,12 +151,17 @@ func seal(k keys, t Tokens) ([]byte, error) { return sealWith(k, t, "") }
 
 // sealWith is seal, recording the session's channel beside the tokens.
 func sealWith(k keys, t Tokens, channel string) ([]byte, error) {
+	return sealMeta(k, t, channel, "")
+}
+
+// sealMeta is sealWith, also recording the approving session's handle.
+func sealMeta(k keys, t Tokens, channel, approver string) ([]byte, error) {
 	var exp int64
 	if !t.Expiry.IsZero() {
 		exp = t.Expiry.UnixMilli()
 	}
 	plain, err := json.Marshal(sealedTokens{Access: t.AccessToken, Refresh: t.RefreshToken, ID: t.IDToken, Expiry: exp,
-		IssuerSessionID: t.IssuerSessionID, IssuerSessionToken: t.IssuerSessionToken, Channel: channel})
+		IssuerSessionID: t.IssuerSessionID, IssuerSessionToken: t.IssuerSessionToken, Channel: channel, Approver: approver})
 	if err != nil {
 		return nil, err
 	}
@@ -180,28 +187,34 @@ func open(k keys, blob []byte) (Tokens, error) {
 
 // openWith reverses sealWith: the tokens and the session's channel.
 func openWith(k keys, blob []byte) (Tokens, string, error) {
+	t, channel, _, err := openMeta(k, blob)
+	return t, channel, err
+}
+
+// openMeta is openWith, also returning the approving session's handle.
+func openMeta(k keys, blob []byte) (Tokens, string, string, error) {
 	gcm, err := newGCM(k.seal)
 	if err != nil {
-		return Tokens{}, "", err
+		return Tokens{}, "", "", err
 	}
 	if len(blob) < 1+gcm.NonceSize() || blob[0] != sealVersion {
-		return Tokens{}, "", errCorrupt
+		return Tokens{}, "", "", errCorrupt
 	}
 	nonce := blob[1 : 1+gcm.NonceSize()]
 	plain, err := gcm.Open(nil, nonce, blob[1+gcm.NonceSize():], k.lookup)
 	if err != nil {
-		return Tokens{}, "", errCorrupt
+		return Tokens{}, "", "", errCorrupt
 	}
 	var s sealedTokens
 	if err := json.Unmarshal(plain, &s); err != nil {
-		return Tokens{}, "", errCorrupt
+		return Tokens{}, "", "", errCorrupt
 	}
 	t := Tokens{AccessToken: s.Access, RefreshToken: s.Refresh, IDToken: s.ID,
 		IssuerSessionID: s.IssuerSessionID, IssuerSessionToken: s.IssuerSessionToken}
 	if s.Expiry != 0 {
 		t.Expiry = time.UnixMilli(s.Expiry)
 	}
-	return t, s.Channel, nil
+	return t, s.Channel, s.Approver, nil
 }
 
 func newGCM(key []byte) (cipher.AEAD, error) {

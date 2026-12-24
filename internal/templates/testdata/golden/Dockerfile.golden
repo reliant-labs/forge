@@ -76,7 +76,8 @@ COPY . .
 # Profile-guided optimization is per binary: `-pgo=auto` (Go's default)
 # reads the committed cmd/<bin>/default.pgo when it exists, which `forge pgo
 # pull` writes. `forge build` passes `--build-arg FORGE_PGO_<BIN>=off` for a
-# binary whose KCL build declares `pgo = forge.PGO {enabled = False}`.
+# binary whose env does not opt in to PGO, or whose KCL build declares
+# `pgo = forge.PGO {enabled = False}`.
 ARG FORGE_PGO_DEMO=auto
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg \

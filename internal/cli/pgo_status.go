@@ -30,7 +30,7 @@ func newPGOStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show each Go binary's default.pgo: provenance, age and effective PGO config",
 		Long: `Show, per Go binary the env builds, the cmd/<bin>/default.pgo its build reads
-(Go's -pgo=auto), where it came from — the env, services and window ` + "`forge pgo pull`" + `
+when PGO is on for the env (` + "`pgo = forge.PGO {enabled = True}`" + ` on its Bundle), where it came from — the env, services and window ` + "`forge pgo pull`" + `
 recorded in it — how old its data is, and the effective PGO config read from
 --env's KCL (default prod). It reads only local files and the env's declaration.
 
@@ -55,9 +55,19 @@ recorded in it — how old its data is, and the effective PGO config read from
 const pgoStatusSchema = "forge.pgo.status/v1"
 
 type pgoStatusDoc struct {
-	Schema   string            `json:"schema"`
-	Env      string            `json:"env"`
+	Schema string `json:"schema"`
+	Env    string `json:"env"`
+	// Builds is what a build for the env does with a binary that declares
+	// nothing itself, and why.
+	Builds   pgoStatusBuilds   `json:"builds"`
 	Binaries []pgoStatusBinary `json:"binaries"`
+}
+
+type pgoStatusBuilds struct {
+	PGO    bool   `json:"pgo"`
+	Reason string `json:"reason"`
+	// Notice is what to declare, when no deployed env of the project does.
+	Notice string `json:"notice,omitempty"`
 }
 
 type pgoStatusBinary struct {
@@ -107,8 +117,23 @@ func runPGOStatus(ctx context.Context, d pgoDeps, o pgoStatusOpts) error {
 	if err != nil {
 		return err
 	}
+	e, err := d.Render(ctx, d.ProjectDir, env)
+	if err != nil {
+		return fmt.Errorf("render env %s: %w", env, err)
+	}
+	builds := decidePGO(env, e, func() []envRender {
+		var out []envRender
+		for _, name := range d.Envs(d.ProjectDir) {
+			if name != env {
+				other, err := d.Render(ctx, d.ProjectDir, name)
+				out = append(out, envRender{env: name, entities: other, err: err})
+			}
+		}
+		return out
+	})
 	now := d.Now()
-	doc := pgoStatusDoc{Schema: pgoStatusSchema, Env: env, Binaries: []pgoStatusBinary{}}
+	doc := pgoStatusDoc{Schema: pgoStatusSchema, Env: env, Binaries: []pgoStatusBinary{},
+		Builds: pgoStatusBuilds{PGO: builds.On, Reason: builds.Reason, Notice: builds.Notice}}
 	for _, b := range bins {
 		doc.Binaries = append(doc.Binaries, pgoBinaryStatus(d.ProjectDir, b, now))
 	}
@@ -168,6 +193,14 @@ func printPGOStatus(w io.Writer, doc pgoStatusDoc) {
 	if len(doc.Binaries) == 0 {
 		fmt.Fprintf(w, "  env %s builds no Go binary\n", doc.Env)
 		return
+	}
+	state := "off"
+	if doc.Builds.PGO {
+		state = "on"
+	}
+	fmt.Fprintf(w, "  builds for %s: PGO %s: %s\n", doc.Env, state, doc.Builds.Reason)
+	if doc.Builds.Notice != "" {
+		fmt.Fprintf(w, "      %s\n", doc.Builds.Notice)
 	}
 	missing := false
 	for _, b := range doc.Binaries {

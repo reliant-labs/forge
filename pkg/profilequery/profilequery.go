@@ -70,6 +70,14 @@ type Query struct {
 	TraceID string
 	// SpanID narrows a trace query to one span.
 	SpanID string
+	// Instance, when set, reads only one instance's samples: those whose
+	// ResourceAttributes['service.instance.id'] (the pod name on Kubernetes)
+	// is Instance. The per-minute aggregate keeps no instance, so a range of
+	// an accumulated type (cpu, ...) is then read from the raw tier (24h).
+	Instance string
+	// ProfileIDs, when set, reads exactly these snapshots (SnapshotStacksSQL),
+	// as SnapshotsSQL listed them; From and To must hold their timestamps.
+	ProfileIDs []string
 }
 
 // RangeSQL is the aggregated-flamegraph statement: stacks of one service and
@@ -166,20 +174,41 @@ ORDER BY value DESC
 FORMAT JSONEachRow`
 
 // SQL returns the statement for q and the parameter values it binds: the
-// trace's samples, a gauge's newest snapshot (IsSnapshot), or a range's sum.
+// trace's samples, the snapshots named (ProfileIDs), a gauge's newest
+// snapshot (IsSnapshot), or a range's sum; with Instance, that instance's
+// alone.
 func (q Query) SQL() (string, map[string]string) {
 	if q.TraceID != "" {
 		return TraceSQL, map[string]string{"trace": q.TraceID, "span": q.SpanID, "svc": q.Service, "type": q.SampleType}
+	}
+	if len(q.ProfileIDs) > 0 {
+		return SnapshotStacksSQL, map[string]string{
+			"svc": q.Service, "type": q.SampleType, "ids": arrayParam(q.ProfileIDs),
+			"from": fmt.Sprint(q.From.Unix()), "to": fmt.Sprint(q.To.Unix()),
+		}
 	}
 	if IsSnapshot(q.SampleType) {
 		width := q.To.Sub(q.From)
 		if width < 0 {
 			width = 0
 		}
+		if q.Instance != "" {
+			return InstanceSnapshotSQL, map[string]string{
+				"svc": q.Service, "type": q.SampleType, "env": q.Env, "pod": q.Instance,
+				"from": fmt.Sprint(q.From.Unix()), "to": fmt.Sprint(q.To.Unix()),
+				"since": fmt.Sprint(q.To.Add(-SnapshotLookback).Unix()), "width": fmt.Sprint(int64(width.Seconds())),
+			}
+		}
 		return SnapshotSQL, map[string]string{
 			"svc": q.Service, "type": q.SampleType, "env": q.Env,
 			"from": fmt.Sprint(q.From.Unix()), "to": fmt.Sprint(q.To.Unix()),
 			"since": fmt.Sprint(q.To.Add(-SnapshotLookback).Unix()), "width": fmt.Sprint(int64(width.Seconds())),
+		}
+	}
+	if q.Instance != "" {
+		return InstanceRangeSQL, map[string]string{
+			"svc": q.Service, "type": q.SampleType, "env": q.Env, "pod": q.Instance,
+			"from": fmt.Sprint(q.From.Unix()), "to": fmt.Sprint(q.To.Unix()),
 		}
 	}
 	return RangeSQL, map[string]string{
@@ -188,18 +217,24 @@ func (q Query) SQL() (string, map[string]string) {
 	}
 }
 
-// Parse reads the JSONEachRow output of RangeSQL or TraceSQL.
+// Parse reads the JSONEachRow output of any statement Query.SQL returns: a
+// row's stack is its frames array, or its stack string (frames joined by
+// StackSeparator, root first).
 func Parse(r io.Reader, q Query) (Profile, error) {
 	p := Profile{Service: q.Service, SampleType: q.SampleType, From: q.From, To: q.To}
 	dec := json.NewDecoder(r)
 	for dec.More() {
 		var row struct {
 			Frames []string    `json:"frames"`
+			Stack  string      `json:"stack"`
 			Unit   string      `json:"unit"`
 			Value  json.Number `json:"value"`
 		}
 		if err := dec.Decode(&row); err != nil {
 			return Profile{}, fmt.Errorf("decode ClickHouse row: %w", err)
+		}
+		if len(row.Frames) == 0 && row.Stack != "" {
+			row.Frames = strings.Split(row.Stack, StackSeparator)
 		}
 		v, err := row.Value.Int64()
 		if err != nil {

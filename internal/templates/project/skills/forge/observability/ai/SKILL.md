@@ -1,6 +1,12 @@
 ---
 name: observability/ai
 description: The built-in AI hub — LLM and workflow monitoring every hosted forge app gets from its OpenTelemetry GenAI spans (pkg/obsbuiltin's AI dashboards, the console's AI group) — runs, success, duration, model calls and tokens by workflow, node, agent, model, provider, user and org, errors and retries, tools; the attribute contract (gen_ai.* plus forge.ai.*), emitting it with pkg/observe/genai or its Python (reliant_forge.genai) and TypeScript (forge-web-runtime/genai) twins, why AI spans are never sampled, and what cost it shows (only a gateway-reported one).
+keywords:
+  - llm observability
+  - token usage
+  - llm cost
+  - prompt tracing
+  - agent tracing
 ---
 
 # The AI hub

@@ -357,8 +357,9 @@ func (s ObservabilityAgentSpec) common(receivers, processors map[string]any) {
 		"grpc": map[string]any{"endpoint": "0.0.0.0:4317"},
 		// Above the 90s a Go client (the OTel SDK, pkg/observe) keeps an idle
 		// connection: with the 60s default, a 60s metric export reused a
-		// connection the receiver was closing and failed with EOF.
-		"http": map[string]any{"endpoint": "0.0.0.0:4318", "idle_timeout": "5m"},
+		// connection the receiver was closing and failed with EOF. Under
+		// `keepalive` since contrib 0.160; 0.167 refuses the flat idle_timeout.
+		"http": map[string]any{"endpoint": "0.0.0.0:4318", "keepalive": map[string]any{"idle_timeout": "5m"}},
 	}}
 	processors["batch"] = map[string]any{"send_batch_size": 8192, "timeout": "5s"}
 }

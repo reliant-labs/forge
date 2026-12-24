@@ -39,6 +39,25 @@ var (
 // MaxDomains bounds a port's custom domains.
 const MaxDomains = 8
 
+// AdminPortName is the port of a workload's internal admin listener, which
+// serves the app's admin actions to the control plane's operators
+// (forge/pkg/serverkit NewAdminListener; pkg/release.AdminPortName is the
+// same name). forge's render adds it to a workload of an env that enables
+// admin actions. Nothing may route it: Validate refuses it exposed, and the
+// renderer's NetworkPolicy admits it only from Context.AdminSourceCIDRs.
+const AdminPortName = "forge-admin"
+
+// ErrAdminPortRouted is why a route to the admin port is refused.
+var ErrAdminPortRouted error = adminPortRouted{}
+
+// adminPortRouted is ErrAdminPortRouted's type: a value, so this file's
+// package-level declarations need no import the schema loader must resolve.
+type adminPortRouted struct{}
+
+func (adminPortRouted) Error() string {
+	return "admin port " + AdminPortName + " is internal: it can never be routed"
+}
+
 // MaxSourceCIDRs bounds a port's allowed source list.
 const MaxSourceCIDRs = 64
 
@@ -68,6 +87,7 @@ var kindCapabilities = map[string]map[WorkloadKind]bool{
 	"storageGiB":                    {KindService: true, KindWorker: true, KindOperator: true},
 	"namespacedRBAC":                scheduledKinds,
 	"clusterRBAC":                   scheduledKinds,
+	"configRead":                    scheduledKinds,
 	"crds":                          {KindOperator: true},
 	"group":                         {KindOperator: true},
 	"version":                       {KindOperator: true},
@@ -115,6 +135,7 @@ var kindCapabilityReasons = map[string]string{
 	"storageGiB":                    "a ReadWriteOnce volume is mounted by a long-running pod; a batch pod or a tool has nothing to keep it for",
 	"namespacedRBAC":                "a tool is never scheduled, so it has no pod to grant permission to",
 	"clusterRBAC":                   "a tool is never scheduled, so it has no pod to grant permission to",
+	"configRead":                    "a tool is never scheduled, so it has no Role to scope",
 	"crds":                          "crds names the custom resources a controller-runtime manager owns; declare kind operator",
 	"group":                         "group is the API group of an operator's CRDs; declare kind operator",
 	"version":                       "version is the API version of an operator's CRDs; declare kind operator",
@@ -181,7 +202,7 @@ func (s WorkloadSpec) Validate(p Profile) error {
 	// --- kind capabilities ---
 	if validKind {
 		for _, field := range []string{
-			"ports", "replicas", "autoscale", "probes", "storageGiB", "namespacedRBAC", "clusterRBAC", "crds", "group",
+			"ports", "replicas", "autoscale", "probes", "storageGiB", "namespacedRBAC", "clusterRBAC", "configRead", "crds", "group",
 			"version", "leaderElection", "schedule", "concurrencyPolicy", "startingDeadlineSeconds", "timeZone", "before", "deployPhase", "serviceAccountAnnotations",
 			"sidecars", "volumes", "serviceAccount", "nodeSelector", "tolerations", "podAnnotations",
 			"priorityClassName", "enableServiceLinks", "strategy", "terminationGracePeriodSeconds", "preStopSeconds",
@@ -291,6 +312,7 @@ func (s WorkloadSpec) Validate(p Profile) error {
 			}
 		}
 	}
+	errs = append(errs, s.ConfigRead.validate()...)
 
 	// --- service account annotations ---
 	for _, k := range sortedKeys(s.ServiceAccountAnnotations) {
@@ -305,7 +327,7 @@ func (s WorkloadSpec) Validate(p Profile) error {
 	if s.ServiceAccount != "" {
 		for field, set := range map[string]bool{
 			"namespacedRBAC": len(s.NamespacedRBAC) > 0, "clusterRBAC": len(s.ClusterRBAC) > 0,
-			"serviceAccountAnnotations": len(s.ServiceAccountAnnotations) > 0,
+			"configRead": s.ConfigRead != nil, "serviceAccountAnnotations": len(s.ServiceAccountAnnotations) > 0,
 		} {
 			if set {
 				errs = append(errs, fmt.Errorf("serviceAccount %q and %s are mutually exclusive: naming an existing ServiceAccount means forge renders none, so there is no generated ServiceAccount for %s to describe; grant it where that ServiceAccount is owned", s.ServiceAccount, field, field))
@@ -375,6 +397,7 @@ func (s WorkloadSpec) Validate(p Profile) error {
 	if p == ProfileRestricted {
 		errs = append(errs, restrictedSidecarErrors(s)...)
 		errs = append(errs, restrictedSMTPServerErrors(s.SMTPServers)...)
+		errs = append(errs, restrictedVolumeErrors(s.Volumes)...)
 	}
 	return errors.Join(errs...)
 }
@@ -425,6 +448,21 @@ func restrictedSMTPServerErrors(servers []SMTPServer) []error {
 	for _, srv := range servers {
 		if !slices.Contains(SMTPSubmissionPorts, srv.Port) {
 			errs = append(errs, fmt.Errorf("smtpServers %s: port %d is not allowed under the restricted profile: a hosted workload sends mail only by submission, on 587 (STARTTLS) or 465 (implicit TLS), never 25", srv.Host, srv.Port))
+		}
+	}
+	return errs
+}
+
+// restrictedVolumeErrors is what the Restricted profile adds for a volume
+// beyond its field classification (only an emptyDir source is Restricted): a
+// size limit. Without one the volume is bounded only by the node's disk; with
+// one it is bounded twice, by the limit and by the pod's ephemeral storage,
+// which an emptyDir counts against on the hosted platform.
+func restrictedVolumeErrors(volumes []Volume) []error {
+	var errs []error
+	for _, v := range volumes {
+		if ed := v.Source.EmptyDir; ed != nil && ed.SizeLimitBytes <= 0 {
+			errs = append(errs, fmt.Errorf("volumes[%s]: an emptyDir needs sizeLimitBytes under the restricted profile: hosted scratch space is bounded", v.Name))
 		}
 	}
 	return errs
@@ -500,7 +538,7 @@ func (s WorkloadSpec) autoscaleErrors() []error {
 // migrate job's namespacedRBAC look granted when it was not. Ordered for
 // deterministic errors.
 var gatingPodFields = []string{
-	"namespacedRBAC", "clusterRBAC", "serviceAccount", "serviceAccountAnnotations", "sidecars",
+	"namespacedRBAC", "clusterRBAC", "configRead", "serviceAccount", "serviceAccountAnnotations", "sidecars",
 	"volumes", "nodeSelector", "tolerations", "podAnnotations", "priorityClassName", "enableServiceLinks",
 	"terminationGracePeriodSeconds", "activeDeadlineSeconds", "securityContext",
 }
@@ -536,6 +574,8 @@ func (s WorkloadSpec) declares(field string) bool {
 		return len(s.NamespacedRBAC) > 0
 	case "clusterRBAC":
 		return len(s.ClusterRBAC) > 0
+	case "configRead":
+		return s.ConfigRead != nil
 	case "crds":
 		return len(s.CRDs) > 0
 	case "group":
@@ -702,6 +742,9 @@ func validatePorts(kind WorkloadKind, ports []Port) []error {
 		if p.AppProtocol != "" && !appProtocolRE.MatchString(p.AppProtocol) {
 			errs = append(errs, fmt.Errorf("port %s: appProtocol %q must be a protocol name (h2c, grpc, http) or a prefixed name (example.com/proto)", p.Name, p.AppProtocol))
 		}
+		if p.Expose && p.Name == AdminPortName {
+			errs = append(errs, fmt.Errorf("port %s: %s", p.Name, ErrAdminPortRouted))
+		}
 		if p.Expose {
 			exposed++
 			if kind != KindService {
@@ -834,6 +877,38 @@ func (r PolicyRule) validate(field string) error {
 		errs = append(errs, fmt.Errorf("%s.verbs must list at least one verb", field))
 	}
 	return errors.Join(errs...)
+}
+
+// validate checks a ConfigRead: a known scope, names only with Named, and
+// each name a valid object name. Nil (unset) is valid.
+func (c *ConfigRead) validate() []error {
+	if c == nil {
+		return nil
+	}
+	var errs []error
+	switch c.Scope {
+	case ConfigReadNamespace:
+		if len(c.Secrets)+len(c.ConfigMaps) > 0 {
+			errs = append(errs, errors.New("configRead.secrets and configRead.configMaps need scope Named: scope Namespace already reads every ConfigMap and Secret, so the names would narrow nothing"))
+		}
+	case ConfigReadNamed:
+	default:
+		errs = append(errs, fmt.Errorf("configRead.scope %q must be Namespace or Named", c.Scope))
+	}
+	for field, names := range map[string][]string{"configRead.secrets": c.Secrets, "configRead.configMaps": c.ConfigMaps} {
+		seen := map[string]bool{}
+		for i, n := range names {
+			if len(n) > 253 || !dnsSubdomainRE.MatchString(n) {
+				errs = append(errs, fmt.Errorf("%s[%d] %q is not a valid object name (a DNS subdomain: lowercase alphanumerics, '-' and '.', at most 253 characters)", field, i, n))
+			}
+			if seen[n] {
+				errs = append(errs, fmt.Errorf("%s lists %q twice", field, n))
+			}
+			seen[n] = true
+		}
+	}
+	slices.SortFunc(errs, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+	return errs
 }
 
 func validAnnotationKey(k string) bool {

@@ -74,7 +74,7 @@ func (r cloudEnvResolver) ResolveEnvironmentID(ctx context.Context, envName stri
 // (pullable) one by editing KCL.
 func ensureHostedEnv(ctx context.Context, client cloudCaller, ref deploytarget.HostedEnvRef) (string, error) {
 	id, _, err := deploytarget.EnsureHostedEnvironment(ctx, client, ref)
-	return id, err
+	return id, asPolicyChangeRefusal(err)
 }
 
 // declareHostedEnv is the ensure that F-DECL's declaration step makes: the

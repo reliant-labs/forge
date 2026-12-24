@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EObservedDecoratorGeneratedAndWired is the end-to-end proof of Phase 1
+// TestE2ENightlyObservedDecoratorGeneratedAndWired is the end-to-end proof of Phase 1
 // of the component-middleware feature: the per-package observability decorator
 // is GENERATED from the Service interface (replacing the former hand-written
 // observe.go), routes every method through the in-process observe.ComponentChain
@@ -20,7 +20,7 @@ import (
 //
 // Uses the corpus-style local replace so it pins CURRENT-tree behavior and
 // never skips on an unpublished pkg tag.
-func TestE2EObservedDecoratorGeneratedAndWired(t *testing.T) {
+func TestE2ENightlyObservedDecoratorGeneratedAndWired(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

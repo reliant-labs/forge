@@ -210,7 +210,7 @@ func attachStartLines(dic pprofile.ProfilesDictionary, prof pprofile.Profile) er
 }
 
 // startLines renders a stack's start lines in the order the contrib
-// clickhouse exporter (v0.162.0, exporter_profiles.go resolveStack) flattens
+// clickhouse exporter (v0.167.0, exporter_profiles.go resolveStack) flattens
 // it into FunctionNames: a location index out of range is skipped, a location
 // with no lines is one frame, and a function index out of range is a frame
 // with no name, here start line 0. leaf is how many of those frames belong to

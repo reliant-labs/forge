@@ -43,7 +43,7 @@ export PATH="$bin:$PATH"
 
 # What the test stage's lanes run. required_tools is e2e-suite.yml's "Verify
 # every required tool resolves" list (internal/ciguard holds the two equal).
-required_tools=(go node npm npx pnpm kcl golangci-lint buf protoc-gen-go protoc-gen-connect-go goimports pre-commit forge git bash task migrate docker k3d kubectl helm dlv)
+required_tools=(go node npm npx pnpm golangci-lint buf protoc-gen-go protoc-gen-connect-go goimports pre-commit forge git bash task migrate docker k3d kubectl helm dlv)
 host_tools=(go node npm npx pnpm git bash docker k3d kubectl helm)
 docker_tools=(docker k3d kubectl helm)
 

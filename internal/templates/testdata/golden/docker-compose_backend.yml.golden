@@ -327,7 +327,7 @@ services:
   otel-forwarder:
     # forge supplies the host owner's UID/GID so only it can read export secrets.
     user: "${FORGE_OTEL_USER:-10001:10001}"
-    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6
+    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     restart: unless-stopped
     # The gate lets a destination that accepts profiles get them
     # (`signals.profiles = True`); it is inert while no profiles pipeline exists.
@@ -356,7 +356,7 @@ services:
   # ── Profiles ───────────────────────────────────────────────────────────────
   # The collector inside `clickstack` is ClickStack's own build of contrib v0.155:
   # it receives profiles but cannot WRITE them. So continuous profiles take a
-  # SECOND collector, stock contrib v0.162.0 with the `service.profilesSupport`
+  # SECOND collector, stock contrib v0.167.0 with the `service.profilesSupport`
   # feature gate, writing to the ClickHouse inside `clickstack` (26.8, past the
   # 26.2 contrib's profiles exporter needs). Nothing replaces the collector above;
   # traces, metrics and logs keep their one endpoint.
@@ -376,7 +376,7 @@ services:
   #
   # Pinned by digest AND version: the profiles wire format is v1development and
   # changes between releases. pkg/observe's converter is pinned to the same
-  # v0.162.0; bump them together.
+  # v0.167.0; bump them together.
   profiles-schema:
     image: mirror.gcr.io/clickhouse/clickstack-local:2.40.0@sha256:4690fbfc2f25e2366ca496aabf4ee9e14d6cacb42119b84888b182495e6a5b74
     restart: "no"
@@ -398,7 +398,7 @@ services:
       - demo-net
 
   otel-profiles:
-    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6
+    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     restart: unless-stopped
     command:
       - --config=/etc/otelcol/profiles.yaml

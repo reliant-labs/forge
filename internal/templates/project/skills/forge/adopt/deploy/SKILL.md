@@ -1,6 +1,6 @@
 ---
 name: adopt/deploy
-description: Forge deploys an existing app in any language (Express, Django, Rails, Spring, …) from its own Dockerfile, without rewriting it, in tiers you can stop after — 1 ship it (`forge project new --in-place --kind app` writes forge.yaml + deploy/kcl from its Dockerfile and compose file — DockerBuild, managed Postgres, migrations job, secrets — then the dev loop and deploy; the templates it writes are here to review or write by hand), 2 see it (OpenTelemetry → dashboards, alerts, obs check verdicts), 3 harden it (promotion, CI, health endpoints), 4 move in (port to forge's Go stack only when it pays; a Go project beside the app is `adopt/strangler`).
+description: Deploy an existing app in any language without rewriting it, from its own Dockerfile or forge's maintained stack template. Stop after any tier — 1 ship it (`forge project new --in-place --kind app`: DockerBuild, managed Postgres, migrations, secrets, dev and deploy), 2 see it (OpenTelemetry, dashboards, alerts, obs check), 3 harden it (promotion, CI, health checks), 4 move in (port only when it pays; a Go project beside the app is `adopt/strangler`).
 emit: both
 applies: any
 ---
@@ -66,6 +66,7 @@ block appended to `.gitignore`. It refuses in a directory that already has a
 | compose env: literals, and credentials (`*_SECRET`, `*_TOKEN`, `*PASSWORD*`, `*_KEY`, `${…}`) | literals in workloads.k; each credential a `forge.ManagedSecret` on staging and prod, set with `forge secret set` |
 | a compose file with a built service | dev runs that compose file (`forge.OnCompose`), exactly as `docker compose up` did |
 | no compose file | dev runs each workload's dev command (`package.json` `dev`/`start`, the Procfile's `web`, else the Dockerfile's `CMD`) on the host, beside a forge host-native Postgres |
+| a `VOLUME`; an `EXPOSE` below 1024 with an `ENV` holding it; gunicorn / uvicorn / puma | hosted envs (uid 65532, read-only root): a 256 MiB `emptyDir` per `VOLUME`, port 8080 via that `ENV`; `--claimable` prod also runs one worker (`WEB_CONCURRENCY=1`) |
 | Redis / Valkey / Memcached in compose | a hosted workload of that image, with no volume (a restart empties it); dev tools (adminer, mailpit) and other services stay dev-only. A Redis or Valkey that holds a queue or sessions is better as a `forge.KeyValueStore` (below) |
 
 It prints what it **detected**, what it **assumed**, what it **left out**,

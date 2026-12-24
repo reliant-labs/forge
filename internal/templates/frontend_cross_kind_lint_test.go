@@ -236,6 +236,49 @@ func TestViteESLintConfigStillLoadsOnlyTheSharedNamespaces(t *testing.T) {
 	}
 }
 
+var (
+	exportsAComponent = regexp.MustCompile(`(?m)^export (?:default )?(?:function )?[A-Z]\w*[a-z]\w*\b`)
+	// exportsAHelper matches an exported function that is not a component, or
+	// an exported object or array: what react-refresh/only-export-components
+	// reports beside a component (allowConstantExport admits plain literals).
+	exportsAHelper = regexp.MustCompile(`(?m)^export (?:(?:async )?function ([a-z]\w*)|const (\w+)(?:: [^=]+)? = [{\[])`)
+)
+
+// TestViteESLintConfigExemptsComponentsThatExportAHelper: a library component
+// that exports a helper beside its components warns under the Vite config of
+// every project that installs it, unless the config exempts the file. The e2e
+// that runs the real eslint over the library
+// (TestE2ENightlyComponentLibraryLintsCleanInEveryScaffold) runs only at
+// night, and filter_toolbar shipped that way (v1.41.0).
+func TestViteESLintConfigExemptsComponentsThatExportAHelper(t *testing.T) {
+	t.Parallel()
+
+	raw, err := FrontendTemplates().Get(filepath.Join("vite-spa", "eslint.config.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := components.NewLibrary()
+	found := 0
+	for _, entry := range lib.Registry() {
+		src, err := lib.Get(entry.Name)
+		if err != nil {
+			t.Fatalf("get component %s: %v", entry.Name, err)
+		}
+		helper := exportsAHelper.FindString(src)
+		if helper == "" || !exportsAComponent.MatchString(src) {
+			continue
+		}
+		found++
+		if !strings.Contains(string(raw), `"src/components/ui/`+entry.Name+`.tsx"`) {
+			t.Errorf("%s.tsx exports a component and a helper (%q), which react-refresh/only-export-components reports in every Vite project that installs it.\n"+
+				"Move the helper to a component file of its own (as button_classes.tsx), or, when it is already released, exempt the file in vite-spa/eslint.config.mjs.", entry.Name, helper)
+		}
+	}
+	if found == 0 {
+		t.Error("no library component exports a helper beside a component, though data_table does: this guard has gone blind")
+	}
+}
+
 // a11yBaseTemplate is the one jsx-a11y base every browser frontend's eslint
 // config imports. shared-web/ renders it into both app trees; the site
 // starters reuse it (generator.siteStarterReused).

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -88,6 +90,15 @@ type CommitRange struct {
 	// how CI checks out by default — so the rest, and the count, are
 	// unknowable (Total is 0).
 	Truncated bool `json:"truncated,omitempty"`
+	// PullRequests are the numbers of the pull requests Commits merged, as
+	// GitHub writes them into a subject: a squash merge's trailing "(#123)"
+	// and a merge commit's "Merge pull request #123 from …". Read from each
+	// whole subject at the cut, before it is bounded, so a long title keeps
+	// its number. Ascending, each once; nil when no subject names one. They
+	// are the PRs of the recorded Commits: when Truncated, the range holds
+	// commits, and so perhaps pull requests, that are not listed. A claim,
+	// like the subjects it is read from; no network is asked.
+	PullRequests []int `json:"pull_requests,omitempty"`
 }
 
 // CountKnown reports whether Total is the range's real length.
@@ -104,6 +115,14 @@ func (r CommitRange) Validate() error {
 	}
 	if len(r.Commits) > MaxRangeCommits {
 		return fmt.Errorf("%w: commit range records %d commits, over the cap of %d", ErrInvalid, len(r.Commits), MaxRangeCommits)
+	}
+	if len(r.PullRequests) > len(r.Commits) {
+		return fmt.Errorf("%w: commit range names %d pull requests for %d commits", ErrInvalid, len(r.PullRequests), len(r.Commits))
+	}
+	for i, n := range r.PullRequests {
+		if n <= 0 || (i > 0 && n <= r.PullRequests[i-1]) {
+			return fmt.Errorf("%w: commit range pull requests %v are not positive, ascending and each once", ErrInvalid, r.PullRequests)
+		}
 	}
 	switch {
 	case r.Total < 0:
@@ -227,7 +246,7 @@ func CaptureCommitRange(ctx context.Context, dir, head string, earlier []Release
 		complete = false
 	}
 	if len(inRange) > 0 {
-		out.Commits, err = logCommits(ctx, top, spec, MaxRangeCommits)
+		out.Commits, out.PullRequests, err = logCommits(ctx, top, spec, MaxRangeCommits)
 		if err != nil {
 			return nil, fmt.Errorf("capture commit range: %w", err)
 		}
@@ -304,32 +323,67 @@ func boundaryWithin(boundary map[string]bool, commits []string) bool {
 // commitFields are logCommits' `git log` placeholders, in parseCommits' order.
 var commitFields = []string{"%H", "%ct", "%an", "%s"}
 
-// logCommits reads up to max commits of spec, newest first. Each commit is a
-// NUL-framed record (logRecords), so no byte of a subject or a name, and no
-// signature shown before a commit, can shift a field.
-func logCommits(ctx context.Context, top, spec string, max int) ([]Commit, error) {
+// logCommits reads up to max commits of spec, newest first, and the pull
+// requests their subjects name. Each commit is a NUL-framed record
+// (logRecords), so no byte of a subject or a name, and no signature shown
+// before a commit, can shift a field.
+func logCommits(ctx context.Context, top, spec string, max int) ([]Commit, []int, error) {
 	raw, err := gitRaw(ctx, top, nil, "log", "--no-show-signature", "--max-count="+strconv.Itoa(max),
 		"--format="+logFormat(commitFields...), spec)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return parseCommits(raw)
+	return parseCommitRecords(raw)
 }
 
-// parseCommits is logCommits' parse of `git log` output.
+// parseCommits is logCommits' parse of `git log` output, commits only.
 func parseCommits(raw []byte) ([]Commit, error) {
+	out, _, err := parseCommitRecords(raw)
+	return out, err
+}
+
+// The two ways GitHub names a pull request in the subject of the commit that
+// merged it: a squash merge's title ends "(#123)", and a merge commit's
+// subject is "Merge pull request #123 from owner/branch".
+var (
+	squashPullRequestRE = regexp.MustCompile(`\(#([1-9][0-9]{0,8})\)\s*$`)
+	mergePullRequestRE  = regexp.MustCompile(`^Merge pull request #([1-9][0-9]{0,8}) from `)
+)
+
+// PullRequestOf is the pull request number subject names as GitHub writes
+// it ([CommitRange.PullRequests]), 0 when it names none. A number quoted
+// inside a revert's subject, `Revert "feat: x (#12)"`, is not the merged PR's.
+func PullRequestOf(subject string) int {
+	m := mergePullRequestRE.FindStringSubmatch(subject)
+	if m == nil {
+		m = squashPullRequestRE.FindStringSubmatch(subject)
+	}
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+// parseCommitRecords is parseCommits, with the pull requests the commits'
+// whole subjects name, ascending and each once (nil for none).
+func parseCommitRecords(raw []byte) ([]Commit, []int, error) {
 	recs, err := logRecords(raw, len(commitFields))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := []Commit{}
+	var prs []int
 	for _, f := range recs {
 		if !ValidObjectID(f[0]) {
-			return nil, fmt.Errorf("unexpected git log record %q", f)
+			return nil, nil, fmt.Errorf("unexpected git log record %q", f)
 		}
 		secs, err := strconv.ParseInt(f[1], 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("unexpected commit time %q for %s", f[1], f[0])
+			return nil, nil, fmt.Errorf("unexpected commit time %q for %s", f[1], f[0])
+		}
+		if n := PullRequestOf(f[3]); n > 0 && !slices.Contains(prs, n) {
+			prs = append(prs, n)
 		}
 		out = append(out, Commit{
 			SHA:     f[0],
@@ -338,5 +392,6 @@ func parseCommits(raw []byte) ([]Commit, error) {
 			Subject: CommitText(f[3], MaxCommitSubjectBytes),
 		})
 	}
-	return out, nil
+	slices.Sort(prs)
+	return out, prs, nil
 }

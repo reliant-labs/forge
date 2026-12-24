@@ -730,6 +730,7 @@ _Enforced · Reliant Cloud_
 - source [`kcl/tiers/tiers_gen.k`](../kcl/tiers/tiers_gen.k)
 - command `forge db backups`
 - command `forge db restore`
+- skill `db/backups` (`forge skill load db/backups`)
 
 <a id="schema-behavior-from-columns"></a>
 
@@ -978,6 +979,9 @@ _Recorded · Forge, on any infrastructure_
 - source [`internal/templates/ci/github/ci.yml.tmpl`](../internal/templates/ci/github/ci.yml.tmpl)
 - skill `testing` (`forge skill load testing`)
 - skill `ci` (`forge skill load ci`)
+- skill `testing/code-coverage` (`forge skill load testing/code-coverage`)
+- skill `testing/flakes` (`forge skill load testing/flakes`)
+- skill `ci/test-report` (`forge skill load ci/test-report`)
 
 <a id="slow-test-enforcement"></a>
 
@@ -1419,7 +1423,7 @@ _Enforced · Forge, on any infrastructure_
 
 **Works in any repo** (no forge.yaml). **Start:** Run `forge lint --quiet` at the repo root; lanes that need a Go module or a forge project skip and say why. **Agent time:** ~10 min.
 
-**Use:** `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a slice of a shared checkout, `--json` and `--gate-json` are for machines, `--skip-frontends` is a backend-only gate, `--install` installs a frontend's missing dependencies first (lint never installs on its own: a frontend with no `node_modules` is a lane that could not run), and `lint.frontend.typecheck` dials the frontend typecheck.
+**Use:** `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a slice of a shared checkout, `--json` and `--gate-json` are for machines, `--skip-frontends` is a backend-only gate, `--skip-golangci` runs every other lane without the whole-module golangci-lint, `--lane <name>` runs any lane of the full run alone, `--install` installs a frontend's missing dependencies first (lint never installs on its own: a frontend with no `node_modules` is a lane that could not run), and `lint.frontend.typecheck` dials the frontend typecheck.
 
 **Why:** `lint.rules` in `forge.yaml` grades every forge rule `error`, `warn` or `off` identically in every output mode. Never pipe `forge lint` through `head`: the verdict is the last line.
 
@@ -1963,6 +1967,12 @@ _Enforced · Forge, on any infrastructure_
 | `forgeconv-mcp-described`            | An MCP tool rpc with no comment, a terse one or one that restates its name, or uncommented request fields, leaves a model choosing and filling the tool from names alone                                                                  | `--conventions`     |
 | `forgeconv-mcp-mutating`             | An rpc opted in to MCP that mutates without `mcp_mutating: true` is silently not served; `mcp_mutating` on a read declares nothing                                                                                                        | `--conventions`     |
 | `forgeconv-mcp-shape`                | `mcp` on a streaming rpc, two rpcs projecting to one tool name, or more than 40 tools on one listener                                                                                                                                     | `--conventions`     |
+| `forgeconv-admin-row-subject`        | An admin action's response list marked as rows of a subject no action declares, so its result table offers nothing, or a `row_subject` on a field with no rows                                                                            | `--conventions`     |
+| `forgeconv-admin-described`          | An admin action rpc, or a field of its request, with no comment, leaves an operator running a change to a live env from names alone                                                                                                       | `--conventions`     |
+| `forgeconv-admin-roles`              | An admin action naming no operator role, or a role no env can declare holders for, that only org owners can ever run                                                                                                                      | `--conventions`     |
+| `forgeconv-admin-shape`              | An admin action on a streaming rpc, a form field prefilled from no row or hidden beyond reach, an optional reason on a mutation, or a dangerous action runnable in bulk                                                                   | `--conventions`     |
+| `forgeconv-admin-subject`            | An admin action offered on rows of a table no migration creates, or prefilled from a column that table lacks                                                                                                                              | `--conventions`     |
+| `forgeconv-admin-processes`          | A hand-composed project's `forge.processes.yaml` that leaves an admin action's service served by no process, names a service no proto defines, or sits ignored beside `//forge:root` processes                                            | `--conventions`     |
 | `forge-proto-markers`                | A misspelled `// forge:` marker in a `.proto` comment is inert and warns nowhere                                                                                                                                                          | `--proto-markers`   |
 | `forge-proto-options`                | A `(forge.v1.*)` annotation naming a field this binary does not define compiles under buf and is read by nothing                                                                                                                          | `--proto-options`   |
 | `forge-proto-format`                 | A `.proto` that `buf format` would rewrite, which the scaffolded pre-commit hook refuses at commit time after `forge lint` passed                                                                                                         | `--proto-format`    |
@@ -2330,7 +2340,7 @@ Every release forge cuts records a CycloneDX SBOM of each artifact's shipped byt
 
 _Recorded · Forge, on any infrastructure_
 
-**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
+**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans the uploaded SBOMs downloads nothing, and its deploy prints the control plane's verdict after the rollout. Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
 
 **Why:** forge installs syft and grype as pinned release binaries whose sha256 is compiled into forge. An artifact it could not describe is recorded `unavailable` with the reason, and a static site's SBOM is its lockfile (it can overstate the bundle). A promotion is refused by default (`vuln-gate-self-hosted`, warn first); `mode = "audit"` records and refuses nothing. `--no-sbom` and `provenance_sbom = off` turn the SBOM off.
 
@@ -2606,6 +2616,7 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/middleware/webhook.go`](../pkg/middleware/webhook.go)
 - source [`pkg/middleware/redact.go`](../pkg/middleware/redact.go)
 - source [`pkg/middleware/audit.go`](../pkg/middleware/audit.go)
+- skill `api/rate-limit` (`forge skill load api/rate-limit`)
 
 <a id="ssrf-guard"></a>
 
@@ -3953,11 +3964,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
-**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`, `AICostSpike`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
+**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`, `AICostSpike`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `ReleaseSkewSustained`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
 
 **Evidence:**
 
@@ -4196,11 +4207,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Profile-guided builds from production
 
-`forge pgo pull` turns the CPU profiles your env collects into each Go binary's `cmd/<bin>/default.pgo`, which you commit; every build automatically uses the committed profile, so the compiler optimizes (inlining, devirtualization) the call sites production runs hot, and a build never depends on a live profile store.
+`forge pgo pull` turns the CPU profiles your env collects into each Go binary's `cmd/<bin>/default.pgo`, which you commit; the env that opts in builds its releases with it, so the compiler optimizes (inlining, devirtualization) the call sites production runs hot, while dev runs, tests and lint skip the extra compile a profile costs, and a build never depends on a live profile store.
 
 _Enforced · Forge, on any infrastructure_
 
-**Use:** `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge pgo status` shows each binary's file, source and age. A hosted env's profiles are pulled through the control plane (sign-in required). Tune or opt out per build with `forge.PGO` on `GoBuild.pgo` / `DockerBuild.pgo` in KCL. A project whose hosted env builds a Go binary gets `.github/workflows/pgo-refresh.yml` (an existing one on its next `forge generate`), which pulls weekly and opens a pull request when the env's profiles changed a binary's file.
+**Use:** Opt an env in with `pgo = forge.PGO {enabled = True}` on its Bundle (a scaffolded prod has it); it covers a release built for staging and promoted there. Then `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge pgo status` shows each binary's file, source and age. A hosted env's profiles are pulled through the control plane (sign-in required). Tune or opt out per build with `forge.PGO` on `GoBuild.pgo` / `DockerBuild.pgo` in KCL. A project whose hosted env builds a Go binary gets `.github/workflows/pgo-refresh.yml` (an existing one on its next `forge generate`), which pulls weekly and opens a pull request when the env's profiles changed a binary's file.
 
 **Why:** Go applies PGO per main package, so a binary that runs as server, worker and cron gets one profile merging all of them, weighted by CPU. A missing source, too little data or an older control plane leaves the committed file untouched and the build unaffected.
 
@@ -4265,6 +4276,23 @@ _Enforced · Reliant Cloud_
 - source [`internal/obsdash/alerts.go`](../internal/obsdash/alerts.go)
 - skill `observability/uptime` (`forge skill load observability/uptime`)
 
+<a id="uptime-results"></a>
+
+### Uptime check results from the CLI
+
+`forge obs uptime` prints each uptime check's availability, failed probes, p50 and p95 probe time, newest probe, state and incidents over a range, with every check the env declares listed even before its first probe.
+
+_Enforced · Reliant Cloud_
+
+**Why:** The Uptime dashboard and this command run the same statements over the prober's gauges, so an agent triaging an UptimeCheckFailing alert reads the outage the console shows without writing SQL.
+
+**Evidence:**
+
+- command `forge obs uptime`
+- source [`pkg/obsquery/uptime_read.go`](../pkg/obsquery/uptime_read.go)
+- source [`internal/obsbackend/uptime_clickhouse_test.go`](../internal/obsbackend/uptime_clickhouse_test.go)
+- skill `observability/uptime` (`forge skill load observability/uptime`)
+
 <a id="generated-dashboards"></a>
 
 ### Dashboards derived from code
@@ -4313,13 +4341,14 @@ _Enforced · Reliant Cloud_
 
 **Use:** Declare a change's default and variants in changes.yaml, then choose who gets it: everyone (remote config), a gradual rollout to a stable percentage, or compare versions (an A/B test measured against your own product events). The same user, account, or visitor keeps the same outcome, and ramping up only adds people. The Experiments screen and Reliant agents use the same permissions and audit trail; apps still implement both behaviors.
 
-**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
+**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen, and `forge obs experiments` prints the same readout with a decision hint. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
 
 **Evidence:**
 
 - library [`pkg/changes`](../pkg/changes)
 - library [`pkg/changes/openfeature`](../pkg/changes/openfeature)
 - library [`pkg/experimentstats`](../pkg/experimentstats)
+- command `forge obs experiments`
 - library [`pkg/observe`](../pkg/observe)
 - source [`web-runtime/src/track.ts`](../web-runtime/src/track.ts)
 - source [`web-runtime/src/changes-store.ts`](../web-runtime/src/changes-store.ts)
@@ -4385,6 +4414,23 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/obsquery/rum_sessions.go`](../pkg/obsquery/rum_sessions.go)
 - source [`pkg/obsquery/rum_replay.go`](../pkg/obsquery/rum_replay.go)
 - skill `frontend-runtime/telemetry` (`forge skill load frontend-runtime/telemetry`)
+
+<a id="web-vitals"></a>
+
+### Real-user Core Web Vitals
+
+Every page view of a forge web frontend reports LCP, INP, CLS, FCP and TTFB, and `forge obs vitals` prints their p75 per route or release, graded by the Core Web Vitals thresholds, with no Lighthouse run.
+
+_Enforced · Forge, on any infrastructure_
+
+**Why:** It is field data, the number the Core Web Vitals program grades, from the same browser SDK as sessions; the frontend dashboard grades the same p75 per route, and `FrontendLCPPoor` alerts when LCP turns poor.
+
+**Evidence:**
+
+- command `forge obs vitals`
+- source [`pkg/obsquery/vitals.go`](../pkg/obsquery/vitals.go)
+- source [`internal/obsbackend/vitals_clickhouse_test.go`](../internal/obsbackend/vitals_clickhouse_test.go)
+- skill `observability/site-speed` (`forge skill load observability/site-speed`)
 
 <a id="telemetry-anywhere"></a>
 
@@ -4590,10 +4636,17 @@ Change-failure rate and time to restore are computed from the release ledger and
 
 _Recorded · Reliant Cloud_
 
+**Use:** `forge obs dora prod` prints deployment frequency, lead time, change failure rate and time to restore, each with its definition; `--by week` adds the trend.
+
+**Why:** The CLI and the Releases dashboard's Delivery panel make the same control-plane read, so the two never disagree.
+
 **Evidence:**
 
 - `internal/dora` in the control-plane repo
 - `internal/handlers/delivery_insights` in the control-plane repo
+- command `forge obs dora`
+- source [`internal/obsbackend/dora.go`](../internal/obsbackend/dora.go)
+- skill `observability/dora` (`forge skill load observability/dora`)
 
 ---
 

@@ -65,7 +65,8 @@ points back into `src/`, or if `src` reappears in `files`.
 ### One `.d.ts` for React 18 and 19
 
 `peerDependencies` declares `react: "^18.3.0 || ^19.0.0"`, and both halves are
-real: forge's Next.js and Vite scaffolds are on 19, its Expo scaffold on 18.3.
+real: forge's Next.js, Vite and Expo (SDK 58) scaffolds are on 19; an Expo
+app still on SDK 52 pins 18.3 and keeps working until it migrates.
 
 The two `@types/react` majors disagree about where `JSX.Element` lives — 19
 declares it inside the `react` module, 18.3 declares it globally and
@@ -145,6 +146,61 @@ build — it is no longer "these are `.tsx` files" but "these modules carry
 `"use client"` and Next has to process them rather than treat the package as
 an opaque external."
 
+## Native telemetry (`/native-telemetry`)
+
+The standalone native entry sends OTLP/HTTP JSON logs without the browser SDK.
+Give it the **full logs URL**, including `/v1/logs`, printed by
+`forge obs client-key prod mobile` (not just the base URL). The key in that URL
+is publishable; never put a private ingest token or authorization header in an
+app. Outside Reliant Cloud, use a relay that keeps the ingest token server-side.
+For Expo, install `expo-application` with `npx expo install expo-application`.
+
+```ts
+import * as Application from "expo-application";
+import { fetch as expoFetch } from "expo/fetch";
+import { AppState } from "react-native";
+import { createNativeTelemetry } from "@reliantlabs/forge-web-runtime/native-telemetry";
+
+const telemetry = createNativeTelemetry({
+  endpoint: process.env.EXPO_PUBLIC_FORGE_OTEL_LOGS_URL ?? "", // full /v1/logs URL
+  serviceName: "mobile", // forge.ClientApp name
+  version: Application.nativeApplicationVersion ?? "unknown",
+  build: Application.nativeBuildVersion ?? "unknown",
+  environment: "prod",
+  transport: expoFetch,
+});
+void telemetry.flush(); // send session.start now, not after the batching interval
+
+const previous = ErrorUtils.getGlobalHandler();
+ErrorUtils.setGlobalHandler((error, fatal) => {
+  if (fatal)
+    telemetry.reportFatal(error); // sends immediately, best effort
+  else telemetry.reportError(error);
+  previous(error, fatal); // preserve React Native's handler
+});
+AppState.addEventListener("change", (state) => {
+  if (state !== "active") void telemetry.flush();
+});
+// If your engine exposes unhandled rejections, call
+// telemetry.reportRejection(reason, "checkout.rejection") from its handler.
+```
+
+An empty endpoint disables collection. The sender holds up to 1,000 records in
+memory, sends batches of up to 100 within a conservative 500 KiB size budget,
+and retries transient failures at most three attempts. Each request is aborted after 10 seconds; a custom transport must
+honor its `signal` and settle on abort. Call `stop()` to cancel scheduled work.
+Fatal delivery is best effort: the process may terminate before the request
+finishes, and the queue is not persisted.
+
+By default, exception messages and stacks are **not** sent: they can contain
+personal data. Groups use exception type and a recognized application stack
+location; without a usable frame, errors of the same type share an `unknown`
+group. Pass a stable, non-sensitive group as the second argument to any report
+method to distinguish them. To send bounded exception messages and stacks,
+explicitly set `includeExceptionDetails: true` after evaluating your privacy
+requirements. Neither native crashes nor application traces are captured by this
+entry yet.
+
 ## Browser telemetry (`/telemetry`)
 
 Raw DOM events (`mousedown`, `mouseup`, every listener a click reaches) stay in
@@ -194,6 +250,11 @@ carries `forge.error.delay_ms`. Web vitals, long tasks and the document load
 come from the browser's buffered timeline. Console output from before the
 start isn't captured. `start: "eager"` starts as soon as the page is visible,
 as before.
+
+The LCP span also says what the largest paint was: `webvitals.lcp.kind` (`text`
+or `image`), `webvitals.lcp.element` (its tag name) and
+`webvitals.lcp.component` (the nearest `data-slot`, when it is a plain lowercase
+name). Its text, URL and id are never read into telemetry.
 
 Frame stalls are recorded in every browser, iPhones included. WebKit has no
 Long Tasks API, so the runtime uses `requestAnimationFrame` instead: any frame
@@ -636,6 +697,26 @@ generated `otel_gen.ts` passes it when the runtime config says
 After `disableTelemetry()` the stage records nothing. A hand-built chain uses
 `rpcSpanInterceptor()` directly outside `traceInterceptor()`.
 
+## Version skew: the release handshake
+
+`buildRuntimeInterceptors` puts a `releaseInterceptor()` stage directly inside
+error-normalize. A tab sends the release it loaded (`x-forge-release`, from the
+runtime config's `FORGE_RELEASE`) on same-origin calls, reads the service's
+release from every reply, and when the service runs a newer one announces it
+once per release (`onUpdateAvailable(cb)`, the `forge:update-available` window
+event; `RuntimeShell` turns it into a toast with a Reload action). It never
+reloads on its own unless the frontend's `skew.reload` is `"navigation"` (the
+next client-side route change) or the service refuses the tab as
+`client_outdated` (once per release per tab session, guarded in
+`sessionStorage`). `installChunkRecovery()` (installed by the same call)
+reloads once per release when a code-split chunk fails to load. RPC spans carry
+`forge.release` and `forge.backend_release`. Every setting defaults to the
+runtime config forge renders from the frontend's KCL `skew`
+(`SKEW_HANDSHAKE`, `SKEW_RELOAD`, `SKEW_CHUNK_RELOAD`);
+`buildRuntimeInterceptors({ release: { crossOrigin: true } })` sends the header
+to cross-origin APIs too, and `release: false` leaves the stage out. The skill:
+`forge skill load frontend-runtime/skew`.
+
 ## Node and Electron-main telemetry (`/node`)
 
 `initNodeTelemetry` is the browser entry's twin for a Node process — an
@@ -894,12 +975,13 @@ when the package published its sources. That is no longer why it exists — see
 now. It stays because dead components in a mobile bundle is a separate and
 still-real cost.)
 
-React Native resolvers predate `exports`: Expo SDK 52 / React Native 0.76 runs
+Older React Native resolvers predate `exports`: Expo SDK 52 / React Native 0.76 runs
 Metro with `unstable_enablePackageExports` off, and `expo/tsconfig.base` sets
 `moduleResolution: node10`. Neither reads the `exports` map. The
 `interceptors/package.json` directory shim is what they resolve instead — same
-build output, reached the old way. Delete it and mobile breaks while web keeps
-working.
+build output, reached the old way. Expo SDK 53+ (React Native 0.79) resolves
+`exports` natively, so the forge SDK 58 scaffold no longer needs it, but apps still
+on SDK 52 do: delete it and they break while web keeps working.
 
 ## Fixture transport (`/fixture-transport`)
 

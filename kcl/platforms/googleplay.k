@@ -33,10 +33,25 @@ Application Default Credentials (Workload Identity). Set them in CI, never in
 
 Only the bundle is uploaded: store listing metadata, changelogs, images and
 screenshots are skipped, so the upload never rewrites the listing from a
-checkout's fastlane/metadata. The default track is `internal`; promotion to
-production, review and staged rollouts stay in Play Console (or a replaced
-`deploy`). A new app that has never been published only takes
-`release_status = "draft"`.
+checkout's fastlane/metadata. The default track is `internal`; promotion
+between tracks and review stay in Play Console (or a replaced `deploy`). A
+new app that has never been published only takes `release_status = "draft"`.
+
+A staged rollout ships the release to a fraction of users:
+
+    wl.android | {runtime = googleplay.Upload {
+        package_name = "com.acme.app"
+        track = "production"
+        rollout = 0.1          # 10% of users; Play marks the release inProgress
+    }}
+
+`rollout` is the user fraction, above 0 and below 1 (0, the default, is a
+full release). supply uploads the bundle with `--rollout`, which makes the
+release `inProgress` at that fraction. Widening it later (0.1 to 0.5, then
+complete) changes no bytes, so it is not a `forge env deploy`: do it in Play
+Console, or with `fastlane supply --track production --version_code <code>
+--rollout 0.5` (1 completes it). Halting it is Play Console's too. Recovery
+from a bad build is a new versionCode, never an older one.
 
 `googleplay.Upload` IS a forge.OnExternal: add a `status` that prints the
 track's latest versionCode, {"version": "<versionCode>"}, for
@@ -63,12 +78,16 @@ schema Upload(forge.OnExternal):
     # The release's status on the track: completed, or draft (required
     # while the app has never been published).
     release_status: str = "completed"
+    # A staged rollout's user fraction, above 0 and below 1: the release is
+    # uploaded as inProgress to that fraction of users. 0 is a full release.
+    rollout: float = 0
 
     deploy = ["fastlane", "supply",
         "--aab=$FORGE_ARTIFACT_FILE",
         "--package_name=" + package_name,
         "--track=" + track,
         "--release_status=" + release_status,
+    ] + (["--rollout=" + str(rollout)] if rollout > 0 else []) + [
         "--skip_upload_apk=true",
         "--skip_upload_metadata=true",
         "--skip_upload_changelogs=true",
@@ -83,3 +102,7 @@ schema Upload(forge.OnExternal):
             "googleplay.Upload.track '${track}' is not a Play track: internal, alpha, beta, production or a custom track's name"
         release_status in ["completed", "draft"], \
             "googleplay.Upload.release_status '${release_status}' is not one of completed, draft"
+        rollout == 0 or (0 < rollout < 1), \
+            "googleplay.Upload.rollout ${rollout} is not a user fraction above 0 and below 1 (0 is a full release)"
+        rollout == 0 or release_status == "completed", \
+            "googleplay.Upload.rollout needs release_status completed: Play stages a rollout of a release it publishes, never of a draft"

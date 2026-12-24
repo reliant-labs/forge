@@ -507,6 +507,12 @@ func planReleaseCoverage(in planInputs, report buildPlanReport) ([]string, error
 			would[fe.Name] = release.Artifact{Kind: release.KindGit, Mode: release.ModeSource}
 		}
 	}
+	// A workload a platform builds from git (OnExternal.from_commit): the
+	// cut pins the commit, keyed by the workload (addExternalCommitArtifacts).
+	// For an env of only such workloads that pin is the whole release.
+	for _, name := range fromCommitWorkloads(in.entities) {
+		would[name] = release.Artifact{Kind: release.KindGit, Mode: release.ModeSource}
+	}
 	names := make([]string, 0, len(would))
 	for n := range would {
 		names = append(names, n)

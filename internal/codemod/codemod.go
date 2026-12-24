@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/releasekey"
 )
 
 // Report is what one codemod run did, or (dry run) would do.
@@ -61,8 +62,12 @@ type Codemod struct {
 	Name string
 	// Version is the release that broke the shape this rewrites. It names
 	// the migration skill that tells the rest of the story
-	// (skills/forge/migrations/<Version>).
+	// (skills/forge/migrations/<Version>). A new codemod declares
+	// releasekey.Next; registering it resolves that to the release that
+	// ships it.
 	Version string
+	// unreleased: declared releasekey.Next, and no release has shipped it.
+	unreleased bool
 	// Short is the one-line summary `forge fix --help` prints.
 	Short string
 	// Long is the subcommand's help body.
@@ -104,6 +109,10 @@ type Codemod struct {
 	// Run rewrites the project at dir, as opts asks.
 	Run func(dir string, opts Options) (Report, error)
 }
+
+// Unreleased reports whether no release has shipped c yet, for the release
+// that does to record (internal/tools/releasekeys).
+func (c Codemod) Unreleased() bool { return c.unreleased }
 
 // Options is how one codemod run is asked to behave.
 type Options struct {
@@ -209,6 +218,7 @@ func register(c Codemod) {
 			panic(fmt.Sprintf("codemod %q registered twice", c.Name))
 		}
 	}
+	c.Version, c.unreleased = releasekey.Resolve(releasekey.Codemod, c.Name, c.Version)
 	c.Run = formatAfter(c.Run)
 	registry = append(registry, c)
 }

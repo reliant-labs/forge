@@ -10,14 +10,14 @@ import (
 	"testing"
 )
 
-// TestE2EGenerateVendorsForgeProtoOnDemand pins, on a scaffolded project,
+// TestE2ENightlyGenerateVendorsForgeProtoOnDemand pins, on a scaffolded project,
 // that `forge generate` supplies forge/v1/forge.proto to a project that
 // imports it but has no copy — the shape of a project that adopted forge in
 // place and whose only forge-annotated protos are config protos, where buf
 // failed on the import until the file was copied in by hand — and that a
 // project's own Go buf template targeting proto/ wholesale is refused before
 // it generates a second Go registration of the descriptor forgepb owns.
-func TestE2EGenerateVendorsForgeProtoOnDemand(t *testing.T) {
+func TestE2ENightlyGenerateVendorsForgeProtoOnDemand(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

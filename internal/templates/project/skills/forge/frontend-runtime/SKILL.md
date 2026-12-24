@@ -1,6 +1,6 @@
 ---
 name: frontend-runtime
-description: The forge frontend runtime, @reliantlabs/forge-web-runtime — the web twin of forge/pkg. Transport interceptor stack (error normalization, auth, brand, a client span per RPC with redacted failure forensics, W3C traceparent; React Query owns retries), app-shell providers (session, error boundary, toast host), the generic <Resource> data-table container, and browser telemetry (the HyperDX SDK: errors, console, network, traces — to ClickStack through a same-origin /_otel route).
+description: The forge frontend runtime, @reliantlabs/forge-web-runtime — the web twin of forge/pkg. Transport interceptor stack (error normalization, auth, brand, a client span per RPC with redacted failure forensics, W3C traceparent; React Query owns retries), app-shell providers (session, error boundary, toast host), the generic <Resource> data-table container, version-skew handling (the release handshake, an update-available toast, chunk-load recovery), and browser telemetry (the HyperDX SDK: errors, console, network, traces — to ClickStack through a same-origin /_otel route).
 ---
 
 # Frontend Runtime
@@ -73,3 +73,4 @@ must be one the bundle reads. Load `frontend-runtime/config`.
 | `<Resource>` | the data-table container: loading / error / empty / data ladder, server-side filter, cursor pagination, sorting | `frontend-runtime/resource` |
 | Browser telemetry | the HyperDX SDK, initialised for you: errors, console, network, traces to ClickStack through a same-origin `/_otel` route; source maps, replay, `reportException`, `interaction()` click-to-usable spans; cookieless product analytics by default (`identified`: nothing stored on the device; `full` only with `ANALYTICS_MODE = "full"` + `grantAnalyticsConsent()`), automatic `page_viewed` events with referrer/utm/click-id props and `page_engaged` (engaged time, scroll depth) per view and signed-in user identity (`PAGE_VIEWS` / `IDENTIFY_USER` turn them off per env), `trackExposure` + an OpenFeature hook | `frontend-runtime/telemetry` |
 | Runtime config | `config_gen.ts`, `config.js`, accepted and required `runtime_config` keys, a frontend in another repo | `frontend-runtime/config` |
+| Version skew | the release handshake (`x-forge-release` both ways), an "update available" toast when the backend runs a newer release (never a silent reload), a reload on `client_outdated`, chunk-load recovery, `forge.release` on spans — on by default, tuned by the frontend's `skew` in KCL | `frontend-runtime/skew` |

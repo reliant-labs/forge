@@ -26,6 +26,17 @@ _with = forge.render(forge.Bundle {
     }
 })
 
+_auto = forge.render(forge.Bundle {
+    project = "fixture"
+    control_plane = forge.ControlPlane {}
+    frontends = _frontends
+    status_page = forge.StatusPage {
+        title = "Status"
+        theme = "auto"
+        components = [forge.StatusComponent {name = "Website", checks = ["site"]}]
+    }
+})
+
 _without = forge.render(forge.Bundle {
     project = "fixture"
     control_plane = forge.ControlPlane {}
@@ -34,3 +45,5 @@ _without = forge.render(forge.Bundle {
 
 assert_minimal = _with.status_page == {title = "Status", components = [{name = "Website", checks = ["site"]}]}
 assert_absent = "status_page" not in _without
+# auto is the default, so it renders no key: the shape is the minimal one.
+assert_auto_is_default = _auto.status_page == _with.status_page

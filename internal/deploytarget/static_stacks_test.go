@@ -89,11 +89,11 @@ func TestStaticStacksBuildAndPublish(t *testing.T) {
 		t.Run(stack, func(t *testing.T) {
 			t.Parallel()
 			if stack == "hugo" {
-				if _, err := exec.LookPath("hugo"); err != nil {
+				if _, hugoErr := exec.LookPath("hugo"); hugoErr != nil {
 					if slices.Contains(proven, stack) {
 						t.Logf("hugo is not installed: the proof of a hosted claim cannot run here")
 					}
-					t.Skip("hugo is not installed")
+					t.Skipf("hugo is not installed: %v", hugoErr)
 				}
 			}
 			src, err := filepath.Abs(filepath.Join(staticStacksDir, stack))

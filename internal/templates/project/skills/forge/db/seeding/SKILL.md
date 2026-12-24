@@ -1,6 +1,10 @@
 ---
 name: seeding
 description: Development seed data — the runtime seeder derived from the applied schema, `forge db seed` commands, domain vocabulary in db/seeds/vocab.yaml, and hand-authored demo data in db/seeds/custom/.
+keywords:
+  - seed data
+  - fake data
+  - test data
 ---
 
 # Seeding Development Data

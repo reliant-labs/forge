@@ -22,6 +22,8 @@ func TestExpandTierDeclarationsRefusesSelfManagedDatabaseFeatures(t *testing.T) 
 	}{
 		"backup":          {map[string]any{"backup": map[string]any{"retentionDays": 14}}, `managed database "orders": backup.retentionDays applies to Reliant Cloud; on a cluster you run, forge renders no backups`},
 		"storageAutogrow": {map[string]any{"storageAutogrow": map[string]any{"maxGiB": 50}}, `managed database "orders": storageAutogrow applies to Reliant Cloud`},
+		"branchFrom":      {map[string]any{"branchFrom": map[string]any{"environment": "prod"}}, `managed database "orders": branchFrom applies to Reliant Cloud for now`},
+		"branching":       {map[string]any{"branching": map[string]any{"allow": []any{map[string]any{"environments": []any{"staging"}, "forms": []any{"schema"}}}}}, `managed database "orders": branching applies to Reliant Cloud for now`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

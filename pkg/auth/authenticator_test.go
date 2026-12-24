@@ -167,7 +167,7 @@ func TestAuthenticator_KeyValidatorErrorsAreRedacted(t *testing.T) {
 	store.err = leak
 	_, err = a.Authenticate(context.Background(), key)
 	if !errors.Is(err, ErrInvalidAPIKey) {
-		t.Fatalf("a store failure must fail with ErrInvalidAPIKey, got %v", err)
+		t.Fatalf("a store failure nothing recognises as transient must fail with ErrInvalidAPIKey, got %v", err)
 	}
 	if strings.Contains(err.Error(), "10.0.0.7") || strings.Contains(err.Error(), "s3cr3t") {
 		t.Fatalf("a store error's text reached the caller-visible message: %q", err.Error())

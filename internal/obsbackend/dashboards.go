@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/obsbackend/promread"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
@@ -393,6 +394,29 @@ func FailureOf(err error) Failure {
 		f.Class, f.Code, f.Reason = ClassNotFound, cloud.CodeNotFound, cloud.ReasonHostedProjectNotFound
 		if pu.Wire != nil {
 			f.HTTPStatus = pu.Wire.HTTPStatus
+		}
+		return f
+	}
+	var se *promread.StatusError
+	if errors.As(err, &se) {
+		// A Prometheus source's refusal: 429 and 503 are asked again after
+		// its Retry-After; 401 and 403 are the read credential.
+		f.HTTPStatus, f.RetryAfter = se.Status, se.RetryAfter
+		switch se.Status {
+		case http.StatusTooManyRequests:
+			f.Class = ClassRateLimited
+		case http.StatusUnauthorized, http.StatusForbidden:
+			f.Class = ClassAuth
+		default:
+			f.Class = ClassServer
+		}
+		return f
+	}
+	var qe *promread.QueryError
+	if errors.As(err, &qe) {
+		f.Class = ClassInvalid
+		if qe.Timeout() {
+			f.Class = ClassTimeout
 		}
 		return f
 	}

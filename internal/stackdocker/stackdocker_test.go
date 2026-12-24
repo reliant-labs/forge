@@ -139,7 +139,10 @@ func TestHostedTemplatesHaveFixtures(t *testing.T) {
 // never left reported as unverified.
 func TestFixturesAreHosted(t *testing.T) {
 	hosted := stackdetect.HostedTemplates()
-	dirs, _ := filepath.Glob("testdata/*")
+	dirs, err := filepath.Glob("testdata/*")
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("no fixtures under testdata: %v", err)
+	}
 	for _, d := range dirs {
 		if id := filepath.Base(d); !slices.Contains(hosted, id) {
 			t.Errorf("fixture testdata/%s is not in stackdetect hostedTemplates", id)

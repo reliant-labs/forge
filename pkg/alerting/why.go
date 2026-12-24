@@ -39,6 +39,13 @@ type Why struct {
 	// Signal is what was measured: error_rate, p95, throughput, issue_events,
 	// release_health.
 	Signal string `json:"signal"`
+	// Summary is the instance's one line, when the detector has a better one
+	// than the rule's `summary` annotation can say: a template can quote only
+	// labels and the value, so a fact that moves between evaluations (which
+	// checks are failing) cannot be in it without being a label, which would
+	// make each change a new alert. Set, it replaces that annotation; an
+	// evaluator that predates it posts the rule's.
+	Summary string `json:"summary,omitempty"`
 	// DedupeKey names what the alert is about, so a receiver that gets several
 	// alerts for one cause (a bad deploy raises a regression, a spike and an
 	// error-rate alert) can start one piece of work, not one per alert. Built

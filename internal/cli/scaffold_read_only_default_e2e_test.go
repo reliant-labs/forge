@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldReadOnlyColumnTakesItsSchemaDefault pins the create path
+// TestE2ENightlyScaffoldReadOnlyColumnTakesItsSchemaDefault pins the create path
 // for a column the client cannot set.
 //
 // A `// forge:read-only` field is absent from the born create request, so
@@ -33,7 +33,7 @@ import (
 // and not in a `default:` bun tag: Bun reads every zero as unset, so a tag
 // would silently store true for an explicit false on a hand-written
 // `DEFAULT true` column. A *bool can tell.
-func TestE2EScaffoldReadOnlyColumnTakesItsSchemaDefault(t *testing.T) {
+func TestE2ENightlyScaffoldReadOnlyColumnTakesItsSchemaDefault(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

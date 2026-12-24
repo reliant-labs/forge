@@ -76,6 +76,20 @@ type promoteOptions struct {
 	// env's vuln_gate and provenance_sbom refusals, recorded on the
 	// promotion with who and which findings (vuln_gate_promote.go).
 	OverrideVulnGate string
+	// OverrideFreeze is `--override-freeze "<why>"`: a person promotes
+	// through the env's deploy freeze, recorded (deploy_controls.go).
+	OverrideFreeze string
+	// OverrideHealthGate is `--override-health-gate "<why>"`, which forge
+	// reads for an env it promotes itself: it admits a promotion the
+	// health gate's soak refuses (deploy_controls.go). The control plane
+	// reads it from the acknowledged findings (withHealthGateOverride).
+	OverrideHealthGate string
+	// OverrideErrorBudget is `--override-error-budget "<why>"` and SloFix
+	// `--slo-fix "<why>"`: promote past the env's error_budget refusals, or
+	// declare the release a fix a features freeze admits. The control plane
+	// judges the error budget, so both travel on the promotion request.
+	OverrideErrorBudget string
+	SloFix              string
 
 	// Follow is the apply-and-gate stage that runs after the ledger write
 	// (deploy_promote_follow.go). NIL MEANS LEDGER-WRITE ONLY: nothing is
@@ -97,6 +111,7 @@ type promoteOptions struct {
 	// policyGates are the verdicts the env's promotion checks recorded
 	// (promote_policy_checks.go), frozen onto the promotion beside Gates.
 	policyGates []release.Gate
+	freezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
 	From        promoteFromOptions
 	// resolvedFrom is From already resolved by the caller (resolveDeployFrom),
 	// so the source is read once; nil means runPromote resolves it.
@@ -255,19 +270,32 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	checkIn := promotionCheckInput{
 		Env: env, Version: version, FromEnv: source.FromEnv, Note: opts.Note, Gates: gates, Dir: projectDir,
 		Promoter: promoterName(promoteActor(opts.Actor)),
+		Targets:  opts.Targets,
 		Ask:      !opts.DryRun && (opts.Confirm == nil || !opts.Confirm.PlanOnly),
 
-		OverrideVulnGate: opts.OverrideVulnGate,
+		OverrideVulnGate:   opts.OverrideVulnGate,
+		OverrideFreeze:     opts.OverrideFreeze,
+		OverrideHealthGate: opts.OverrideHealthGate,
+		Actor:              opts.Actor,
+		// A signing flux env's flux_verify verdict is the deploy's own,
+		// made after the approval (beforeRecordFluxDelivery): the checks
+		// that read it wait for it (policy.Pending).
+		DeployGates: fluxDeployGates(ledger, opts.Follow != nil),
 	}
 	if floorTarget != nil {
 		checkIn.Project, checkIn.Commit = floorTarget.Project, floorTarget.Git.Commit
 	}
-	policyGates, planEvals, err := checkPromotionPolicy(ctx, progressWriter(opts.JSON), projectDir, ledger, checkIn)
+	policy, err := checkPromotionPolicy(ctx, progressWriter(opts.JSON), projectDir, ledger, checkIn)
 	if err != nil {
 		return err
 	}
-	gates = append(gates, policyGates...)
-	opts.policyGates = policyGates
+	pgoNote := checkReleasePGO(ctx, projectDir, env, version, ledger.Releases)
+	if pgoNote != "" {
+		fmt.Fprintf(progressWriter(opts.JSON), "[deploy] WARNING: %s\n", pgoNote)
+	}
+	gates = append(gates, policy.Gates...)
+	opts.policyGates = policy.Gates
+	opts.freezeCheck = policy.FreezeCheck
 	if handled, err := dispatchSnapshotPromotion(ctx, env, version, ledger, opts); handled || err != nil {
 		return err
 	}
@@ -296,6 +324,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	}
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
+	plan.PGONote = pgoNote
 	// The §8.6 plan rides the document, so --json carries the digest a
 	// two-stage pipeline passes to --approve and the codes it passes to
 	// --acknowledge-destructive.
@@ -303,10 +332,14 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.Capacity = opts.Capacity
 	plan.Floor = floorVerdict
 	plan.Vulnerabilities = hostedVulnPlan(ctx, ledger, plan.Target.Release)
-	plan.Evals = planEvals
+	plan.Evals = policy.Evals
 	guard := guardFor(plan, opts.ExpectCurrent, opts.Supersede)
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
+	guard.FreezeCheck = policy.FreezeCheck
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
+	guard.FreezeOverrideReason = strings.TrimSpace(opts.OverrideFreeze)
+	guard.ErrorBudgetOverrideReason, guard.SloFixReason = strings.TrimSpace(opts.OverrideErrorBudget), strings.TrimSpace(opts.SloFix)
+	noteErrorBudgetFlags(progressWriter(opts.JSON), env, ledger.Hosted, guard)
 	if guard.ExpectUnbound {
 		plan.Expected = expectUnboundLiteral
 	} else {
@@ -318,21 +351,8 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// a release that cannot ship is refused with nothing recorded, and a
 	// reviewer sees that refusal instead of approving a plan that cannot
 	// ship. See preflightFollow.
-	if opts.Follow != nil {
-		if err := preflightFollow(ctx, env, version, projectDir, ledger, &plan, opts); err != nil {
-			// A self-hosted delivery's grant refusal is a document too:
-			// --json carries each missing permission as data, beside the
-			// plan that could not ship.
-			var refusal *fluxDeliveryGrantRefusal
-			if opts.JSON && errors.As(err, &refusal) {
-				plan.DeliveryGrants = refusal.Missing
-				plan.stamp(err)
-				if emitErr := plan.emit(ctx); emitErr != nil {
-					return emitErr
-				}
-			}
-			return err
-		}
+	if err := preflightPromotePlan(ctx, env, version, projectDir, ledger, &plan, opts); err != nil {
+		return err
 	}
 
 	// THE CONFIRMATION GATE (O-13). The plan is printed and approved before
@@ -403,13 +423,22 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			return err
 		}
 	}
-	// A FLUX env's grants and bundle push, after the approval and before
-	// the record: a failure leaves the ledger untouched
-	// (flux_delivery_deploy.go).
-	if !opts.DryRun && plan.flux != nil && opts.Follow != nil {
-		if err := beforeRecordFluxDelivery(ctx, env, plan.flux, opts.Follow.notice); err != nil {
+	// A FLUX env's grants, bundle push and signature, and the promotion
+	// checks that waited for its verdict, after the approval and before the
+	// record: a failure leaves the ledger untouched (beforePromotionRecord).
+	if !opts.DryRun {
+		if gates, err = beforePromotionRecord(ctx, env, plan.flux, policy.Pending, gates, opts); err != nil {
 			return err
 		}
+	}
+	// The control plane's scan of the release: waited for before a write
+	// its enforced vuln_gate would refuse while the scan is queued, and its
+	// verdict read after the rollout (vuln_hosted_deploy.go).
+	var vulnRead *deployVulnRead
+	if !opts.DryRun && opts.Follow != nil {
+		vulnGate := envVulnGate(ctx, projectDir, env, ledger)
+		awaitScanBeforePromote(ctx, progressWriter(opts.JSON), ledger, env, version, vulnGate, opts.OverrideVulnGate, defaultHostedScanTiming)
+		vulnRead = newDeployVulnRead(ctx, ledger, env, version, vulnGate, defaultHostedScanTiming)
 	}
 	if !opts.DryRun {
 		writeErr = applyPromotePlan(ctx, ledger.Bindings, &plan, promoteWrite{
@@ -441,6 +470,12 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		}
 		if writeErr == nil && opts.Follow != nil {
 			writeErr = followRecordedPromotion(ctx, env, projectDir, &plan, ledger, opts)
+		}
+		if writeErr == nil && vulnRead != nil {
+			if plan.Vulnerabilities == nil {
+				plan.Vulnerabilities = &promotePlanVulns{Features: []string{}}
+			}
+			plan.Vulnerabilities.Scan = vulnRead.verdict(ctx, opts.Follow.NoWait)
 		}
 	}
 	// A refused write still renders: the plan is what the write WOULD have
@@ -519,6 +554,28 @@ func followRecordedPromotion(ctx context.Context, env, projectDir string, plan *
 	return err
 }
 
+// preflightPromotePlan checks follow-through and emits structured grant refusals.
+func preflightPromotePlan(ctx context.Context, env, version, projectDir string, ledger envLedger, plan *promotePlan, opts promoteOptions) error {
+	if opts.Follow == nil {
+		return nil
+	}
+	if err := preflightFollow(ctx, env, version, projectDir, ledger, plan, opts); err != nil {
+		// A self-hosted delivery's grant refusal is a document too:
+		// --json carries each missing permission as data, beside the
+		// plan that could not ship.
+		var refusal *fluxDeliveryGrantRefusal
+		if opts.JSON && errors.As(err, &refusal) {
+			plan.DeliveryGrants = refusal.Missing
+			plan.stamp(err)
+			if emitErr := plan.emit(ctx); emitErr != nil {
+				return emitErr
+			}
+		}
+		return err
+	}
+	return nil
+}
+
 // preflightFollow runs every refusal the follow-through would otherwise meet
 // AFTER the promotion is recorded but that depends on nothing the apply does.
 // A refusal here writes nothing and ships nothing; the same refusal from the
@@ -572,6 +629,27 @@ func preflightFollow(ctx context.Context, env, version, projectDir string, ledge
 		return nil
 	}
 	return refuseUnreadyHub(ctx, env, ledger, plan.Current.Bound, follow)
+}
+
+// beforePromotionRecord is what a deploy that will write does after the
+// approval and before the record, and the gates the promotion then carries:
+// a flux env's grants, bundle push and bundle signature (its verdict riding
+// the promotion beside the policy's own gates), then the env's required_gates
+// and approval hook where they waited for the deploy's own verdicts
+// (pending), judged and asked with them. A refusal records nothing.
+func beforePromotionRecord(ctx context.Context, env string, flux *fluxDeliveryRelease, pending *pendingPolicyJudgement, gates []release.Gate, opts promoteOptions) ([]release.Gate, error) {
+	deployGatesFrom := len(gates)
+	if flux != nil && opts.Follow != nil {
+		var err error
+		if gates, err = beforeRecordFluxDelivery(ctx, env, flux, gates, opts.Follow.notice); err != nil {
+			return nil, err
+		}
+	}
+	judged, err := pending.judge(ctx, progressWriter(opts.JSON), gates[deployGatesFrom:])
+	if err != nil {
+		return nil, err
+	}
+	return append(gates, judged...), nil
 }
 
 // resolveReleaseLedger is how `forge env deploy` answers both halves of "where

@@ -33,6 +33,12 @@ const (
 	// It gates the upload.
 	hostedTestFeatureResults = "test-results"
 
+	// hostedTestFeatureLaneResources is "lane-resources": RecordTestRun
+	// takes a lane's resources, its host and no_tests, so a lane with no
+	// test results (`capture --format none`) is uploaded. Without it none of
+	// the three is sent and such a lane is not uploaded.
+	hostedTestFeatureLaneResources = "lane-resources"
+
 	testPayloadGzip = "TEST_PAYLOAD_ENCODING_GZIP"
 	testSourceCI    = "TEST_RUN_SOURCE_CI"
 	testSourceLocal = "TEST_RUN_SOURCE_LOCAL"
@@ -146,7 +152,23 @@ type wireRecordTestRunRequest struct {
 	// ListTestRuns on it. One that predates it ignores it, as above, so the
 	// mark also goes up as source and branch (applyTestEvent).
 	Event string `json:"event,omitempty"`
+	// Resources (field 22), Host (23, at most maxTestHost) and NoTests (24)
+	// are sent only to a control plane that advertises
+	// hostedTestFeatureLaneResources: to any other the request is unchanged.
+	Resources *wireTestRunResources `json:"resources,omitempty"`
+	Host      string                `json:"host,omitempty"`
+	NoTests   bool                  `json:"noTests,omitempty"`
 }
+
+// wireTestRunResources is TestRunResources.
+type wireTestRunResources struct {
+	CPUUserMS   int64 `json:"cpuUserMs"`
+	CPUSystemMS int64 `json:"cpuSystemMs"`
+	MaxRSSKB    int64 `json:"maxRssKb,omitempty"`
+}
+
+// maxTestHost is RecordTestRunRequest.host's limit.
+const maxTestHost = 128
 
 // wireTestFlakePolicy is TestFlakePolicy.
 type wireTestFlakePolicy struct {

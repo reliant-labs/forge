@@ -1,11 +1,13 @@
 # Self-hosted metrics: a read path for `forge obs check` without a Reliant control plane
 
-**Status:** proposed. The owner approved the direction on 2026-12-02 (self-hosted
+**Status:** accepted. The owner approved the direction on 2026-12-02 (self-hosted
 envs get a metrics read path so `forge obs check` can judge metrics, including
-the inference SLIs, without a Reliant control plane). This document is the
-design; implementation waits for approval of it and of the
-[open decisions](#8-open-owner-decisions).
-**Date:** 2026-12-02
+the inference SLIs, without a Reliant control plane) and on 2026-12-15 accepted
+every recommendation in [section 8](#8-owner-decisions-decided-2026-12-15)
+("I build with all 6"), so all six are the
+[Settled](#settled-owner-2026-12-15) list and the [rollout](#9-rollout) is
+being built, Prometheus first.
+**Date:** 2026-12-02; accepted 2026-12-15
 **Related:** [start-anywhere.md](start-anywhere.md) (every piece usable on its
 own; `forge.yaml` switches lower into `obsbackend.Facts`),
 [third-party-telemetry.md](third-party-telemetry.md) (`forge.Telemetry`
@@ -46,6 +48,33 @@ Hosted envs do not change: the control plane remains their read path.
 hosted observability, and it still holds: there is no claimable or anonymous
 path into Reliant's store. This proposal reads the customer's own backend with
 the customer's own credential and never contacts Reliant.
+
+## Settled (owner, 2026-12-15)
+
+The owner accepted each recommendation of
+[section 8](#8-owner-decisions-decided-2026-12-15) ("I build with all 6"):
+
+1. **Prometheus first.** A Prometheus-compatible source (the PromQL HTTP API)
+   ships first; the customer's OTLP-fed ClickHouse follows as slice 6.
+2. **Declaration shape:** one optional field on the env's observability block,
+   `read = forge.ObservabilityRead {prometheus?, clickhouse?}`, with one strict
+   schema per source kind.
+3. **The read credential** comes from an env var the declaration names
+   (`ReadCredential {token_env}`), resolved on the operator's machine or in CI
+   like the control-plane token. A kube Secret read through the operator's kube
+   access comes later, with in-cluster sources (slice 4). The env's secrets
+   provider is never a source of read credentials.
+4. **A check the source cannot answer** holds the verdict (INCONCLUSIVE,
+   `source_not_evaluated`) only when the env's `release_health.fail_on` names
+   that check explicitly. A check gated only by default is reported not
+   evaluated and does not hold the verdict.
+5. **Series with no version label** are not judged by default: version-scoped
+   checks are reported not evaluated, naming the relabel rule. Judging by time
+   window alone is an explicit opt-in on the declaration (`judge_by = "time"`)
+   and is labelled "time-only, not version-scoped" in the report.
+6. **`read` beside a control plane** is allowed: on a `self_managed` env, `read`
+   serves telemetry and the ledger stays on the control plane. `read` combined
+   with `destination.token_from_control_plane` is refused at render.
 
 ## 1. How `obs check` reads today, and why a directly-deployed env reads nothing
 
@@ -426,7 +455,7 @@ holds none of that env's telemetry.
 | Extend `observability.destination` to mean "also read from here"                       | A destination is an OTLP write endpoint; the read API is a different URL and protocol (Prometheus never accepts OTLP at its query endpoint), with a different credential. One field for both would be wrong for every Prometheus.                                                                                                                                                 |
 | Treat every check the source cannot answer as informational, as the local backend does | Simple, but a release could PASS a gate the author explicitly asked for without it being judged. Kept as option (c) of decision 4.                                                                                                                                                                                                                                                |
 
-## 8. Open owner decisions
+## 8. Owner decisions (decided 2026-12-15)
 
 | #   | Decision                                | Options                                                                                                                                                                                                                                                                                                                                 | Recommendation                                                                                                                                                                                                                                                                                                        | Blocks                                                |
 | --- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |

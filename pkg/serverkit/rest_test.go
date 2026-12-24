@@ -21,6 +21,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/reliant-labs/forge/pkg/forgepb"
 )
 
 // restEchoService is a service built at test time and registered in
@@ -52,6 +54,9 @@ var restEchoOnce = sync.OnceValue(func() protoreflect.ServiceDescriptor {
 			m.Options = &descriptorpb.MethodOptions{}
 			proto.SetExtension(m.Options, annotations.E_Http, rule)
 		}
+		if name == "Admin" {
+			proto.SetExtension(m.Options, forgepb.E_Method, &forgepb.MethodOptions{Admin: &forgepb.AdminAction{}})
+		}
 		return m
 	}
 	fdp := &descriptorpb.FileDescriptorProto{
@@ -68,6 +73,7 @@ var restEchoOnce = sync.OnceValue(func() protoreflect.ServiceDescriptor {
 				method("Echo", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/echo/{name}"}}),
 				method("Shout", &annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/shout"}, Body: "*"}),
 				method("Plain", nil),
+				method("Admin", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/admin/{name}"}}),
 			},
 		}},
 	}
@@ -149,6 +155,45 @@ func restHandlerForTest(t *testing.T) http.Handler {
 }
 
 var restAuthed = http.Header{"Authorization": {"Bearer good"}}
+
+func TestRESTHandler_LegacyComposedHandlerWithholdsAdmin(t *testing.T) {
+	mux := restEchoMux(t)
+	called := false
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		mux.ServeHTTP(w, r)
+	})
+	// Record whether even the original mux is reached for the admin RPC.
+	tracked := http.NewServeMux()
+	tracked.Handle("/"+restEchoService+"/", upstream)
+	names := []string{"/" + restEchoService + "/"}
+	h := RESTHandler(tracked, names, nil)
+	if h == nil {
+		t.Fatal("RESTHandler returned nil")
+	}
+	l, err := newListener(ListenerDeps{
+		Config: ListenerConfig{Addr: "127.0.0.1:0"},
+		Routes: &handlerRoutes{handler: h, services: names},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/v1/admin/ada", ""},
+		{http.MethodPost, "/" + restEchoService + "/Admin", `{"name":"ada"}`},
+	} {
+		header := restAuthed.Clone()
+		header.Set("Content-Type", "application/json")
+		rec := restServe(t, l.srv.Handler, tc.method, tc.path, tc.body, header)
+		if rec.Code == http.StatusOK || called {
+			t.Fatalf("admin request %s: status %d, upstream called %v", tc.path, rec.Code, called)
+		}
+	}
+	rec := restServe(t, l.srv.Handler, http.MethodGet, "/v1/echo/ada", "", restAuthed)
+	if rec.Code != http.StatusOK || !called {
+		t.Fatalf("ordinary REST call: status %d, upstream called %v", rec.Code, called)
+	}
+}
 
 // A REST URL reaches the mounted Connect handler: path and body fields
 // bind, metadata (the bearer token) and the caller's address cross the

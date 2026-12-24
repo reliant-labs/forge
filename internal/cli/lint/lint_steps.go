@@ -64,6 +64,15 @@ type lintRunCtx struct {
 	// `forge lint --skip-frontends`, for callers that want a backend-only
 	// gate without paying for the Node toolchain.
 	skipFrontends bool
+	// skipGolangci drops every golangci-lint pass — the gating lane (its
+	// default and per-build-tag passes) and the typed-config guardrail.
+	// Plumbed from `forge lint --skip-golangci`, for a gate that runs
+	// golangci-lint itself on the packages a change touches.
+	skipGolangci bool
+	// namedLanes marks a run of lanes `forge lint --lane` named: a named
+	// lane that does not apply to this project says so rather than
+	// vanishing (collectLintOutcomesFrom).
+	namedLanes bool
 	// install is `forge lint --install`: the frontend lanes install missing
 	// dependencies before they run. Off, lint never installs, and a frontend
 	// with no node_modules is a lane that could not run
@@ -86,6 +95,8 @@ type lintRunCtx struct {
 	// lanesOff are the lanes forge.yaml's lint.lanes switches off
 	// (lint_lanes.go).
 	lanesOff map[string]bool
+	// skipLanes are the lanes --skip leaves out of this run (lint_lanes.go).
+	skipLanes map[string]bool
 
 	// targeted reports that the lane was named on the command line
 	// (`forge lint --tracing`) rather than run by the full sweep. The
@@ -221,6 +232,10 @@ func lintPipeline() []linterStep {
 				// No Go module, no env reads to guard (see golangci-lint).
 				if !rc.cfg.HasGoModule() {
 					return false, ""
+				}
+				// It is a golangci-lint pass (forbidigo alone).
+				if rc.skipGolangci {
+					return false, skipGolangciMsg("typed-config guardrail")
 				}
 				// No PATH check: it shares the gating lane's resolution,
 				// which provisions a missing golangci-lint.
@@ -1264,7 +1279,19 @@ func golangciShouldRun(rc *lintRunCtx) (bool, string) {
 	if rc.cfg == nil && !rc.inGoModule() {
 		return false, noGoModuleSkip("golangci-lint")
 	}
+	// Deselected, after the lane is known to apply: a project with no Go
+	// module is not told it skipped a lane it never had.
+	if rc.skipGolangci {
+		return false, skipGolangciMsg("golangci-lint")
+	}
 	return true, ""
+}
+
+// skipGolangciMsg is how a golangci-lint pass --skip-golangci deselected is
+// named: a lane the caller chose not to run here, like --skip-frontends' —
+// never a lane that could not run.
+func skipGolangciMsg(lane string) string {
+	return "--skip-golangci — skipping " + lane
 }
 
 // noDotenvShouldRun runs the no-dotenv lane in a forge project only. The rule

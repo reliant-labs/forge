@@ -179,7 +179,16 @@ type SignIn struct {
 	// PasskeyRPID is the WebAuthn relying-party id; "" means the host of the
 	// app's sign-in origin, which the broker knows and this library does not.
 	PasskeyRPID string
+	// UserIDFormat is the id an account created on the instance gets: ""
+	// lets the instance choose, UserIDFormatUUID a random UUIDv4. It is
+	// published in the LoginPolicyDoc, so the broker creates accounts with
+	// it, and the owners and declared members Reconcile creates get it too.
+	UserIDFormat string
 }
+
+// UserIDFormatUUID is SignIn.UserIDFormat for accounts created with a random
+// UUIDv4 id: the value the broker reads (devidp.UserIDFormatUUID).
+const UserIDFormatUUID = "uuid"
 
 func (s SignIn) has(m Method) bool {
 	for _, x := range s.Methods {
@@ -719,6 +728,9 @@ func (s Spec) Validate() error {
 			if !si.has(MethodPasskey) {
 				bad("sign-in", "passkey", "a relying-party id is set but passkey is not a method")
 			}
+		}
+		if si.UserIDFormat != "" && si.UserIDFormat != UserIDFormatUUID {
+			bad("sign-in", "user id format", "%q is not %q (or empty for the instance's own ids)", si.UserIDFormat, UserIDFormatUUID)
 		}
 	}
 

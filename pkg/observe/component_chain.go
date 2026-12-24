@@ -29,6 +29,7 @@
 // the middlewares below plus any the user adds. The generated decorator never
 // names a middleware itself: the chain is a runtime / composition concern,
 // exactly like the Connect chain.
+
 package observe
 
 import (

@@ -88,7 +88,9 @@ type ReleaseScan struct {
 	// (NotApplicableOf): outside Artifacts, and outside the coverage.
 	NotApplicable []NotApplicableArtifact
 	// Notes are what the reader should know but that changed no verdict:
-	// a rescan that failed while an older scan stood in for it.
+	// a rescan that failed while an older scan stood in for it, and an
+	// SBOM recorded as not listing everything its subject holds
+	// (release.SBOMRef.Coverage).
 	Notes []string
 	// Rescanned counts the SBOMs scanned (and stored) by this call.
 	Rescanned int
@@ -103,7 +105,7 @@ type ReleaseScan struct {
 // stale: a stale one could only produce a stale verdict, and grype refuses it
 // anyway.
 func ScanRelease(ctx context.Context, store FindingsStore, scanner *Scanner, local Status, rel *release.Release, policy Rescan) (ReleaseScan, error) {
-	out := ReleaseScan{NotApplicable: NotApplicableOf(rel)}
+	out := ReleaseScan{NotApplicable: NotApplicableOf(rel), Notes: CoverageNotes(rel)}
 	names := make([]string, 0, len(rel.Artifacts))
 	for name, art := range rel.Artifacts {
 		// An artifact that ships no code (a source pin, source maps) has
@@ -163,6 +165,31 @@ func ScanRelease(ctx context.Context, store FindingsStore, scanner *Scanner, loc
 		out.Artifacts = append(out.Artifacts, a)
 	}
 	return out, nil
+}
+
+// CoverageNotes are rel's SBOM coverage notes (release.SBOMRef.Coverage),
+// each naming the SBOM it is about: every artifact's, by name, then the
+// release's source SBOM. A scan of an SBOM that does not list every package
+// its subject holds is a clean scan of what it lists, not of the subject.
+func CoverageNotes(rel *release.Release) []string {
+	if rel == nil {
+		return nil
+	}
+	var out []string
+	names := make([]string, 0, len(rel.Artifacts))
+	for name := range rel.Artifacts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if ref := rel.Artifacts[name].SBOM; ref != nil && ref.Coverage != "" {
+			out = append(out, fmt.Sprintf("%s: its SBOM is incomplete, so its scan is too: %s", name, ref.Coverage))
+		}
+	}
+	if ref := rel.SourceSBOM; ref != nil && ref.Coverage != "" {
+		out = append(out, "the release's source SBOM is incomplete: "+ref.Coverage)
+	}
+	return out
 }
 
 // scanParallelism bounds the grype scans ScanRelease runs at once. Each is a

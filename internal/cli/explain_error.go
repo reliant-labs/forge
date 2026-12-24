@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/deploytarget"
 )
 
 // forgeErrorExplanation is explain_error's answer, and `forge explain
@@ -109,6 +110,9 @@ var reasonExplanations = []reasonExplanation{
 	}},
 	{[]string{"scope_missing"}, func(c explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"The credential lacks a permission this needs (error_scopes names it). Sign in as someone who has it, or ask an organization admin for the grant.", []string{c.login}, "no"}
+	}},
+	{[]string{deploytarget.ReasonDeliveryPolicyChangeReasonRequired, deploytarget.ReasonDeliveryPolicyChangeQuorumRequired}, func(explainCtx) forgeErrorExplanation {
+		return forgeErrorExplanation{"This deploy's KCL loosens the env's delivery policy (policy_change.changes lists how), and the control plane admits that only from an org owner or admin signed in as themselves, with a reason (and, where the policy enforces approvals by several people, an owner). Nothing was recorded. Do not retry or add the flag yourself: ask your user whether the loosening is intended. If it is, they run the command themselves; if not, put the control back in the KCL. The person's command is the same one with --" + policyChangeReasonFlag + " \"<why>\".", nil, "no"}
 	}},
 	{[]string{ReasonDeliveryGrantsMissing}, func(explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"The cluster's Flux apply identities lack permissions this release needs. A cluster admin must re-run the Flux bootstrap; nothing was applied.", nil, "no"}

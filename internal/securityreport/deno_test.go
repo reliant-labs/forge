@@ -62,3 +62,34 @@ func TestWriteTextPrintsEveryFix(t *testing.T) {
 		t.Fatalf("text report:\n%s", b.String())
 	}
 }
+
+// An output's SBOM describes the output alone: a deno.lock in the source tree
+// pins nothing it lists, so the note names the importing files whatever
+// lockfile sits beside them.
+func TestDenoImportsOutsideOutput(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("functions/a/index.ts", `import x from "npm:postgres@3.4.5";`)
+	write("functions/a/deno.lock", `{"version":"4"}`)
+	write("deno.lock", `{"version":"4"}`)
+	write("functions/b/index.ts", `export const ok = 1;`)
+	if note := UnlockedDenoImports(root); note != "" {
+		t.Fatalf("the source tree's own note with a deno.lock = %q, want none", note)
+	}
+	note := DenoImportsOutsideOutput(root)
+	if !strings.Contains(note, "functions/a/index.ts") || strings.Contains(note, "functions/b") || !strings.Contains(note, "1 package specifier") {
+		t.Fatalf("note = %q", note)
+	}
+	if note := DenoImportsOutsideOutput(filepath.Join(root, "functions", "b")); note != "" {
+		t.Errorf("source with no remote import: %q", note)
+	}
+}

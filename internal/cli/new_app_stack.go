@@ -2,10 +2,10 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/stackdetect"
 	"github.com/reliant-labs/forge/internal/stackdocker"
@@ -46,7 +46,7 @@ func (d *appDetection) fromStackTemplates(root string, units []stackdetect.Unit,
 		if dir != "" {
 			name = workloadName(dir)
 		}
-		r, err := stackdocker.Render(filepath.Join(root, filepath.FromSlash(u.Dir)), u)
+		r, err := stackdocker.Render(root, u)
 		if err != nil {
 			d.skipped = append(d.skipped, fmt.Sprintf("%s (%s): forge's %s Dockerfile does not fit it: %v", emptyAs(dir, "the root"), u.Stack.Framework, u.Build.Template, err))
 			continue
@@ -114,7 +114,7 @@ func writeStackDockerfile(root string, u stackdetect.Unit, r stackdocker.Rendere
 		case dryRun:
 			fmt.Printf("\n----- %s (forge's %s template) -----\n%s", rel, r.Template, f.body)
 		default:
-			if err := os.WriteFile(path, f.body, 0o644); err != nil { //nolint:gosec // a Dockerfile is not a secret
+			if err := atomicfile.WriteFile(path, f.body, 0o644); err != nil {
 				return err
 			}
 			fmt.Printf("wrote %s (forge's %s template)\n", rel, r.Template)

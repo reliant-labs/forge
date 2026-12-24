@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestE2EEnumEntityConversionAndFilter is the acceptance gate for proto
+// TestE2ENightlyEnumEntityConversionAndFilter is the acceptance gate for proto
 // enum fields on entities, end to end — the enum siblings of the
 // optional-scalar contract. Entity birth stores enum fields as TEXT
 // columns holding the proto enum VALUE NAMES (CHECK (col IN
@@ -39,7 +39,7 @@ import (
 // idempotent + build + vet green, and proves the runtime round-trip by
 // running a Create -> Get -> List(filter) test inside the generated app
 // against real postgres.
-func TestE2EEnumEntityConversionAndFilter(t *testing.T) {
+func TestE2ENightlyEnumEntityConversionAndFilter(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -206,7 +206,7 @@ func writeEnumRoundTripTest(t *testing.T, projectDir string) {
 
 	test := fmt.Sprintf(`package orders_test
 
-// Written by forge's enum e2e (TestE2EEnumEntityConversionAndFilter):
+// Written by forge's enum e2e (TestE2ENightlyEnumEntityConversionAndFilter):
 // proves enum fields survive the executed Create -> Get -> List(filter)
 // path — names in the database, numbers on the wire.
 

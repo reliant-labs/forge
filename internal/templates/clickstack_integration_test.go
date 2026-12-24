@@ -26,6 +26,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/clickstack"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/profilequery"
 
 	collectorlogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -112,8 +113,9 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 	}
 
 	project := fmt.Sprintf("forge-cs-gate-%d", time.Now().UnixNano())
-	compose := func(args ...string) ([]byte, error) {
-		cmd := exec.Command("docker", append([]string{"compose", "-p", project, "-f", filepath.Join(root, "docker-compose.yml")}, args...)...)
+	files := []string{"-f", filepath.Join(root, "docker-compose.yml")}
+	composeCmd := func(args ...string) *exec.Cmd {
+		cmd := exec.Command("docker", append(append([]string{"compose", "-p", project}, files...), args...)...)
 		cmd.Dir = root
 		// Exactly what OnCompose.env hands the compose process in `forge env up`.
 		cmd.Env = append(os.Environ(),
@@ -122,9 +124,32 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 			clickstack.EnvUIPort+"="+uiPort,
 			clickstack.EnvProfilesOTLPPort+"="+profilesPort[1],
 		)
-		return cmd.CombinedOutput()
+		return cmd
 	}
+	compose := func(args ...string) ([]byte, error) { return composeCmd(args...).CombinedOutput() }
+	// Every service's container carries the owner labels, through an override
+	// file beside the generated one, so a stack left by a killed run is
+	// reaped by its owner process (testdocker.ComposeLabels).
+	services, err := composeCmd("config", "--services").Output()
+	if err != nil {
+		t.Fatalf("docker compose config --services: %v", err)
+	}
+	files = append(files, "-f", testdocker.ComposeLabels(t, "templates-clickstack", strings.Fields(string(services))...))
 	t.Cleanup(func() { _, _ = compose("down", "--volumes", "--remove-orphans") })
+
+	// Pull the images first, with testhost's retries: compose pulls each once
+	// with none, and a daemon losing a layer mid-pull fails `up` (forge main
+	// at a8651d8e19fb, the MinIO test's twin). compose names the images, its
+	// services' dependencies' included, one per line on stdout.
+	images, err := composeCmd("config", "--images", clickstack.Service, clickstack.ProfilesService).Output()
+	if err != nil {
+		var stderr []byte
+		if ee, ok := err.(*exec.ExitError); ok {
+			stderr = ee.Stderr
+		}
+		t.Fatalf("docker compose config --images: %v\n%s", err, stderr)
+	}
+	testhost.RequireImages(t, strings.Fields(string(images))...)
 
 	start := time.Now()
 	if out, err := compose("up", "-d", "--wait", "--wait-timeout", "300", clickstack.Service); err != nil {

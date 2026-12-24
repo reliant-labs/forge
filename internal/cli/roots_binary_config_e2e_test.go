@@ -100,7 +100,7 @@ message WorkerConfig {
 }
 `
 
-// TestE2EBinaryConfigRootsReachTheirOwnConfig pins root reach for a binary
+// TestE2ENightlyBinaryConfigRootsReachTheirOwnConfig pins root reach for a binary
 // that binds config per command: two roots on different command paths
 // (`server api`, `server worker`), each loading the binary's root config, the
 // subtree config over `server` and its own command config.
@@ -118,7 +118,7 @@ message WorkerConfig {
 //     roots_gen.go's loads, in ROOTS and in Roots(), whose Validate does
 //     not call it unreached;
 //   - the `server` group command's help is its //forge:group comment.
-func TestE2EBinaryConfigRootsReachTheirOwnConfig(t *testing.T) {
+func TestE2ENightlyBinaryConfigRootsReachTheirOwnConfig(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

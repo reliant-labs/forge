@@ -566,6 +566,13 @@ _backend_ref = lambda route: any, gw: any, bundle: any -> any {
 
     _port = route.port if route.port != Undefined else (_candidates[0] if _candidates else 0)
 
+    # An env's admin listener port (forge.AdminActions, the forge-admin port)
+    # is internal: no route reaches it, however the route names the workload.
+    _admin = bundle.admin_actions if bundle is not Undefined and bundle and bundle.admin_actions and bundle.admin_actions.enabled else None
+    _named = _w if _w else (_lookup_workload(bundle, route.service) if _admin and route.service else None)
+    assert not (_admin and _named and _port == _admin.port), \
+        "route '${route.name}' reaches workload '${_named.name if _named else ''}' on port ${_port}, but admin port forge-admin is internal: it can never be routed. The admin listener serves the control plane's operators only; route one of the workload's own ports, or move the admin listener with Bundle.admin_actions.port"
+
     # A Service backendRef states no `kind` — Gateway API defaults to
     # Service. The host backend states group+kind, and carries no port:
     # the port lives on the Backend's own fqdn endpoint.
@@ -575,6 +582,19 @@ _backend_ref = lambda route: any, gw: any, bundle: any -> any {
     _workload_ref = _cluster_ref if _rt_type == "cluster" else _host_ref
 
     _service_ref if not _wl_name else _workload_ref
+}
+
+# The backend a route sends to, as "<service>:<port>": the Service it names,
+# or the workload it targets (its Service on a cluster, its process on the
+# host), at the port _backend_ref resolves. Routes to one backend share it,
+# which is what the uptime alert defaults group a backend's checks by.
+route_backend = lambda route: any, bundle: any -> str {
+    _gw = _lookup_gateway(bundle.gateways, route.gateway)
+    _ref = _backend_ref(route, _gw, bundle)
+    _w = _lookup_workload(bundle, route.workload) if route.workload else None
+    _listen = _host_listen_ports(_w.runtime) if _w and _w.runtime and _w.runtime.type == "host" else []
+    _port = _ref.port if "port" in _ref else (route.port if route.port != Undefined else (_listen[0] if _listen else 0))
+    (route.workload if route.workload else route.service) + ":" + str(_port)
 }
 
 # True when this route's backend is the host process — the case that needs

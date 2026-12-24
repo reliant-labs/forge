@@ -42,6 +42,9 @@ func releaseCapturesNothing(projectDir string, entities *KCLEntities, targets bu
 		case w.Build.Type != "" && len(w.Build.Outputs) > 0:
 			// Declared files: the cut hashes them (harvestDeclaredOutputs).
 			return "", false
+		case w.OnRuntime(RuntimeExternal) && w.Runtime.External != nil && w.Runtime.External.FromCommit:
+			// A commit pin (addExternalCommitArtifacts).
+			return "", false
 		}
 	}
 	if len(entities.Models) > 0 {

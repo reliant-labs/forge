@@ -55,8 +55,13 @@ func IsAPIKey(ctx context.Context) bool {
 // GetUser to resolve the principal and then apply your own checks and
 // query filters. forge generates none of that, because no annotation can
 // express it.
+//
+// On an admin action (forge/pkg/adminaction) there is no user: GetUser
+// returns CodeUnauthenticated and [GetOperator] names the operator. The one
+// exception is an action that impersonates a user, where GetUser returns
+// that user's claims with [auth.Claims.ImpersonatedBy] set.
 func GetUser(ctx context.Context) (*Claims, error) {
-	claims, ok := ClaimsFromContext(ctx)
+	claims, ok := userOf(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("no authenticated user"))
 	}

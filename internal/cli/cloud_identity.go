@@ -300,9 +300,28 @@ type identityStatusDocument struct {
 	// request named it: set by forge (never read from the response), and
 	// only when the request named one.
 	Identity string `json:"identity,omitempty"`
+	// ClientApps are the mobile apps the control plane records for this
+	// identity's broker (the forge.ClientApps the env declared), as it holds
+	// them, and ClientAppSignInURL the broker's sign-in page it resolved for
+	// them. Both are empty from a control plane that predates them, and
+	// that is not a verdict: forge refuses to declare apps to one
+	// (release.CapabilityConvergesIdentityClientApps).
+	ClientApps         []identityClientAppWire `json:"clientApps,omitempty"`
+	ClientAppSignInURL string                  `json:"clientAppSignInUrl,omitempty"`
 	// SocialChecks is --check-social's verdict per provider; absent without
 	// the flag.
 	SocialChecks []socialCheck `json:"socialChecks,omitempty"`
+}
+
+// identityClientAppWire is controlplane.v1.IdentityClientApp: one mobile app
+// as the control plane records it. Redirects are the allowlist entries the
+// broker was given for it; Problem says why the control plane could not honour
+// the app (empty when it can).
+type identityClientAppWire struct {
+	Name            string   `json:"name"`
+	Redirects       []string `json:"redirects,omitempty"`
+	NativeRedirects []string `json:"nativeRedirects,omitempty"`
+	Problem         string   `json:"problem,omitempty"`
 }
 
 // identitySocialStatusWire is controlplane.v1.IdentitySocialStatus.
@@ -310,6 +329,24 @@ type identitySocialStatusWire struct {
 	Type      string `json:"type"`
 	State     string `json:"state,omitempty"`
 	AppliedAt string `json:"appliedAt,omitempty"`
+	// Reason says, in one sentence, why the provider is not applied (a
+	// secret the control plane may not read names the reserved
+	// RELIANT_IDENTITY_INPUT_ prefix). Empty from a control plane that
+	// predates it, and when there is nothing to explain.
+	Reason string `json:"reason,omitempty"`
+}
+
+// line is the provider's `status` line: its state, when it was applied, and
+// why it is not, each only when the control plane reported it.
+func (s identitySocialStatusWire) line() string {
+	l := "Social: " + s.Type + " " + s.State
+	if s.AppliedAt != "" {
+		l += " applied " + s.AppliedAt
+	}
+	if s.Reason != "" {
+		l += ": " + s.Reason
+	}
+	return l
 }
 
 // mailDeliveryText says what an invitation or a reset does on this instance.
@@ -559,6 +596,7 @@ func writeIdentityStatus(out io.Writer, doc identityStatusDocument, envID string
 		for _, app := range doc.Apps {
 			fmt.Fprintf(out, "App: %s (client %s)\n", app.Name, app.ClientID)
 		}
+		writeClientApps(out, doc)
 		for _, d := range doc.Deliveries {
 			written := ""
 			if d.LastWrittenAt != "" {
@@ -570,11 +608,7 @@ func writeIdentityStatus(out io.Writer, doc identityStatusDocument, envID string
 			fmt.Fprintf(out, "Social callback: %s (register it as the redirect URI of each OAuth client)\n", doc.SocialCallbackURL)
 		}
 		for _, s := range doc.Social {
-			applied := ""
-			if s.AppliedAt != "" {
-				applied = " applied " + s.AppliedAt
-			}
-			fmt.Fprintf(out, "Social: %s %s%s\n", s.Type, s.State, applied)
+			fmt.Fprintln(out, s.line())
 		}
 		if len(doc.OwnersPending) > 0 {
 			fmt.Fprintf(out, "Owners pending: %s (no credential yet and not invited on the last pass)\n", strings.Join(doc.OwnersPending, ", "))
@@ -796,4 +830,32 @@ that is not ready. A refusal is an error, never a fallback to a seeded password.
 	_ = cmd.MarkFlagRequired("email")
 	_ = cmd.MarkFlagRequired("role")
 	return cmd
+}
+
+// writeClientApps prints the mobile apps a hosted identity's broker signs in.
+func writeClientApps(out io.Writer, doc identityStatusDocument) {
+	for _, a := range doc.ClientApps {
+		fmt.Fprintf(out, "Mobile app: %s%s\n", a.Name, clientAppDetail(a))
+	}
+	if doc.ClientAppSignInURL != "" {
+		fmt.Fprintf(out, "Mobile sign-in page: %s\n", doc.ClientAppSignInURL)
+	}
+}
+
+// clientAppDetail is the redirects and problem of one mobile app, for a line.
+func clientAppDetail(a identityClientAppWire) string {
+	var parts []string
+	if len(a.Redirects) > 0 {
+		parts = append(parts, "redirects "+strings.Join(a.Redirects, ", "))
+	}
+	if len(a.NativeRedirects) > 0 {
+		parts = append(parts, "universal links "+strings.Join(a.NativeRedirects, ", "))
+	}
+	if a.Problem != "" {
+		parts = append(parts, "PROBLEM: "+a.Problem)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, "; ") + ")"
 }

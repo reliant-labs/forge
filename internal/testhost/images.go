@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -48,6 +49,30 @@ var imageTransportFailure = regexp.MustCompile(`(?i)\bEOF\b|connection reset by 
 func ImagePullFailed(out []byte) bool {
 	return imageTransportFailure.Match(out)
 }
+
+// imageStoreRace matches a pull the local daemon lost to its own store: the
+// containerd lease holding the half-extracted layers was collected under it
+// (`failed to prepare extraction snapshot … lease does not exist`), which a
+// concurrent pull, prune or GC on the host causes. Forge main went red on it
+// (TestE2ENightlyMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
+// k3d-proxy pull). The registry answered and the image is fine, so a fresh
+// pull succeeds: retry it, but never call it a network outage. Its sibling
+// loses the half-extracted layer's files instead (`failed to extract layer …
+// failed to Lchown "…/tmpmounts/…": no such file or directory`), which turned
+// forge main red at a8651d8e19fb (TestScaffoldedMinIOReconcilesAnonymousAccess).
+// A third loses a blob the pull had already written to the daemon's content
+// store (`NotFound: content digest sha256:…: not found`, containerd's own
+// errdefs wording, never a registry's): it turned forge main red at
+// 4dd6fd9cf09c (control-plane#5301) on k3d-proxy:5.9.0's attestation
+// manifest, a blob ghcr.io still serves. A fourth loses the download itself
+// as it is committed into the content store (`failed commit on ref "layer-…":
+// commit failed: rename …/ingest/…/data …/blobs/sha256/…: no such file or
+// directory`): it turned forge main red at 50ff5ae972c1 (TestS3AgainstMinIO).
+// A registry missing an image answers `manifest unknown`, which stays an
+// unretried failure.
+var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot|failed to extract layer|` +
+	`NotFound: content digest sha256:[0-9a-f]+: not found|` +
+	`failed commit on ref "[^"]+": commit failed: rename \S+/ingest/`)
 
 // ImagePuller makes ref present in the local image store.
 type ImagePuller func(ctx context.Context, ref string) error
@@ -92,10 +117,11 @@ func (e *RegistryUnreachableError) Error() string {
 
 func (e *RegistryUnreachableError) Unwrap() error { return e.Last }
 
-// PullImage pulls ref with pull, retrying transport failures with backoff
-// under pol. It returns nil once a pull succeeds, a *RegistryUnreachableError
-// when every attempt failed in transport, and any other failure at once,
-// unretried.
+// PullImage pulls ref with pull, retrying transport failures and the
+// daemon's store races (imageStoreRace) with backoff under pol. It returns nil
+// once a pull succeeds, a *RegistryUnreachableError when every attempt failed
+// in transport, a plain failure when the last of them lost a store race, and
+// any other failure at once, unretried.
 func PullImage(ctx context.Context, pull ImagePuller, ref string, pol PullPolicy) error {
 	attempts := max(pol.Attempts, 1)
 	sleep := pol.Sleep
@@ -117,12 +143,17 @@ func PullImage(ctx context.Context, pull ImagePuller, ref string, pol PullPolicy
 		if ctx.Err() != nil {
 			return fmt.Errorf("pull %s: %w (%w)", ref, ctx.Err(), err)
 		}
+		// raced: the daemon's own store failed, not the network.
+		raced := !timedOut && imageStoreRace.MatchString(err.Error())
 		if timedOut {
 			err = fmt.Errorf("no answer within %s: %w", pol.PerAttempt, err)
-		} else if !ImagePullFailed([]byte(err.Error())) {
+		} else if !raced && !ImagePullFailed([]byte(err.Error())) {
 			return fmt.Errorf("pull %s: %w", ref, err)
 		}
 		if attempt >= attempts {
+			if raced {
+				return fmt.Errorf("pull %s: %w (after %d attempts)", ref, err, attempt)
+			}
 			return &RegistryUnreachableError{Registry: RegistryOf(ref), Ref: ref, Attempts: attempt, Last: err}
 		}
 		if serr := sleep(ctx, backoff); serr != nil {
@@ -200,8 +231,43 @@ func RequireImages(t testing.TB, refs ...string) {
 	dockerImages.Require(t, refs...)
 }
 
+// PullDockerImage makes ref present in docker's image store now, with
+// DefaultPullPolicy's retries (PullImage). It is the one way a test or test
+// helper pulls an image: a bare `docker pull`, or a `docker run`/`compose up`
+// left to pull for itself, makes one attempt, and on a loaded host that loses
+// to a concurrent pull of the same layers. Unlike RequireImages it remembers
+// nothing, for a test that runs an image a prune may have removed since, and
+// it returns the failure, so the caller keeps its own skip-or-fail rule.
+func PullDockerImage(ctx context.Context, ref string) error {
+	return PullImage(ctx, DockerPull, ref, DefaultPullPolicy)
+}
+
+// RequireK3dImages makes every image `k3d cluster create` pulls present in
+// docker's store before the test creates a cluster (K3dImages, at the
+// installed k3d's versions), with RequireImages' retries and skip rule.
+//
+// k3d itself pulls them once per cluster, with no retry, so one EOF from
+// ghcr.io failed TestE2EDirectApplyEnvInstallsNoFlux on main (Actions run
+// 46923913273, control-plane#4636). The caller has already checked that k3d
+// and a docker daemon are there.
+func RequireK3dImages(t testing.TB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "k3d", "version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("k3d version: %v\n%s", err, out)
+	}
+	refs, err := K3dImages(string(out), os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	RequireImages(t, refs...)
+}
+
 // DockerPull makes ref present in docker's image store: nothing when it is
-// already there, else a `docker pull`.
+// already there, else one `docker pull`. Tests call PullDockerImage, which
+// retries it.
 func DockerPull(ctx context.Context, ref string) error {
 	if exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil {
 		return nil

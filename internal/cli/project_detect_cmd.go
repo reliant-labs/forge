@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/stackdetect"
@@ -119,7 +120,7 @@ func detectDockerfiles(w io.Writer, root string, units []stackdetect.Unit, write
 		}
 		n++
 		dir := filepath.Join(root, filepath.FromSlash(u.Dir))
-		r, err := stackdocker.Render(dir, u)
+		r, err := stackdocker.Render(root, u)
 		if err != nil {
 			return cliutil.WrapUserErr(cli+" project detect", fmt.Sprintf("rendering the %s Dockerfile for %s", u.Build.Template, unitWhere(u)), "",
 				"fix what the error names, or write a Dockerfile by hand", err)
@@ -141,7 +142,7 @@ func detectDockerfiles(w io.Writer, root string, units []stackdetect.Unit, write
 				fmt.Fprintf(w, "%s: %s exists, kept (--force replaces it)\n", unitWhere(u), name)
 				continue
 			}
-			if err := os.WriteFile(path, body, 0o644); err != nil { //nolint:gosec // a Dockerfile is not a secret
+			if err := atomicfile.WriteFile(path, body, 0o644); err != nil {
 				return err
 			}
 			fmt.Fprintf(w, "%s: wrote %s\n", unitWhere(u), filepath.ToSlash(filepath.Join(u.Dir, name)))

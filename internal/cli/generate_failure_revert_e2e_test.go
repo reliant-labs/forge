@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestE2EFailedGenerateRevertConsistencyAndPreservation is the
+// TestE2ENightlyFailedGenerateRevertConsistencyAndPreservation is the
 // acceptance gate for the failed-generate UX fixes, driven through the
 // REAL pipeline (buf compile + embedded postgres shadow-apply), with the
 // validation failure forced by a deliberately conflicting hand-written
@@ -32,7 +32,7 @@ import (
 //     the run's output — a `tail` of the failed run shows the error,
 //     not just revert bookkeeping.
 //  4. Cleanup: the next SUCCESSFUL generate removes the preserve dir.
-func TestE2EFailedGenerateRevertConsistencyAndPreservation(t *testing.T) {
+func TestE2ENightlyFailedGenerateRevertConsistencyAndPreservation(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

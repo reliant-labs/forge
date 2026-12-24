@@ -25,6 +25,36 @@ const (
 	cronModuleVersion = "v3.0.1"
 )
 
+// workerFiles are the files GenerateWorkerFiles renders into the worker's
+// package directory, each from the same-named template of the kind's set.
+var workerFiles = []string{"worker.go", "worker_test.go"}
+
+// WorkerPlan is what GenerateWorkerFiles would write, without writing it:
+// `forge scaffold worker --dry-run`'s report.
+type WorkerPlan struct {
+	// Files are the project-relative paths of the files it renders.
+	Files []string
+	// GoModRequire is the module@version a cron worker adds to go.mod
+	// (with `go get`), empty when go.mod needs nothing or there is none.
+	GoModRequire string
+}
+
+// PlanWorkerFiles reports what GenerateWorkerFiles(root, …, workerName, kind,
+// …) would write, from the same file list and go.mod rule.
+func PlanWorkerFiles(root, workerName, kind string) WorkerPlan {
+	var p WorkerPlan
+	dir := filepath.Join("internal", "workers", naming.ServicePackage(workerName))
+	for _, file := range workerFiles {
+		p.Files = append(p.Files, filepath.ToSlash(filepath.Join(dir, file)))
+	}
+	if kind == "cron" {
+		if missing, ok := moduleMissing(root, cronModulePath); ok && missing {
+			p.GoModRequire = cronModulePath + "@" + cronModuleVersion
+		}
+	}
+	return p
+}
+
 // GenerateWorkerFiles generates all files for a single worker:
 //   - internal/workers/<package>/worker.go       (from worker/worker.go.tmpl or worker-cron/worker.go.tmpl)
 //   - internal/workers/<package>/worker_test.go   (from worker/worker_test.go.tmpl or worker-cron/worker_test.go.tmpl)
@@ -81,22 +111,14 @@ func GenerateWorkerFiles(root, modulePath, workerName, kind, schedule string) er
 		HasDatabase:  isDir(config.MigrationsPathIn(root)),
 	}
 
-	// -- worker.go --
-	workerContent, err := renderWorkerTemplate(tmplPrefix+"/worker.go.tmpl", data)
-	if err != nil {
-		return fmt.Errorf("render worker.go: %w", err)
-	}
-	if err := atomicfile.WriteFile(filepath.Join(workerDir, "worker.go"), workerContent, 0644); err != nil {
-		return err
-	}
-
-	// -- worker_test.go --
-	testContent, err := renderWorkerTemplate(tmplPrefix+"/worker_test.go.tmpl", data)
-	if err != nil {
-		return fmt.Errorf("render worker_test.go: %w", err)
-	}
-	if err := atomicfile.WriteFile(filepath.Join(workerDir, "worker_test.go"), testContent, 0644); err != nil {
-		return err
+	for _, file := range workerFiles {
+		content, err := renderWorkerTemplate(tmplPrefix+"/"+file+".tmpl", data)
+		if err != nil {
+			return fmt.Errorf("render %s: %w", file, err)
+		}
+		if err := atomicfile.WriteFile(filepath.Join(workerDir, file), content, 0644); err != nil {
+			return err
+		}
 	}
 
 	// A cron worker compiles against forge/pkg/cronkit, which imports
@@ -128,18 +150,9 @@ func GenerateWorkerFiles(root, modulePath, workerName, kind, schedule string) er
 // before scaffolding) is a no-op, not an error. An already-required module is
 // left at whatever version the project pinned.
 func ensureModuleRequirement(root, modPath, version string) error {
-	goModPath := filepath.Join(root, "go.mod")
-	data, err := os.ReadFile(goModPath)
-	if err != nil {
-		// No module here — nothing to require against.
+	if missing, ok := moduleMissing(root, modPath); !ok || !missing {
+		// No module here — nothing to require against — or already required.
 		return nil
-	}
-	if mf, perr := modfile.Parse("go.mod", data, nil); perr == nil {
-		for _, r := range mf.Require {
-			if r.Mod.Path == modPath {
-				return nil
-			}
-		}
 	}
 
 	cmd := exec.Command("go", "get", modPath+"@"+version)
@@ -152,6 +165,24 @@ func ensureModuleRequirement(root, modPath, version string) error {
 	}
 	fmt.Printf("  ✅ added %s %s to go.mod\n", modPath, version)
 	return nil
+}
+
+// moduleMissing reports whether the module at root does not require modPath.
+// ok is false when root has no readable go.mod. A go.mod that does not parse
+// counts as missing the requirement, as ensureModuleRequirement always has.
+func moduleMissing(root, modPath string) (missing, ok bool) {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return false, false
+	}
+	if mf, perr := modfile.Parse("go.mod", data, nil); perr == nil {
+		for _, r := range mf.Require {
+			if r.Mod.Path == modPath {
+				return false, true
+			}
+		}
+	}
+	return true, true
 }
 
 // renderWorkerTemplate renders a worker template from the embedded FS.

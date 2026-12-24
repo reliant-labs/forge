@@ -25,6 +25,12 @@ func (a *Assembly) SkipAnalysis(policy skipcheck.Policy) skipcheck.Analysis {
 	}
 	out := combineAnalyses(parts, policy)
 	for i, l := range a.Lanes {
+		if l.NoTests() {
+			// These lanes have no parsed results: their exit code is
+			// their verdict, without contributing synthetic test counts.
+			out.Totals.SuiteFailed = out.Totals.SuiteFailed || l.ExitCode != 0
+			continue
+		}
 		if l.Format == testreport.LaneFormatGoJSON || a.Results[i] == nil {
 			continue
 		}

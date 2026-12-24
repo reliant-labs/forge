@@ -154,6 +154,10 @@ func DefaultMiddlewares(deps DefaultMiddlewareDeps) []connect.Interceptor {
 //
 // connect-go v2 projects use DepsV2.
 type Deps struct {
+	// Release runs after observability and before any application refusal,
+	// so errors from deadline, authentication and rate limiting carry the handshake.
+	Release connect.Interceptor
+
 	// Logger feeds RecoveryInterceptor and LoggingInterceptor. nil falls
 	// back to slog.Default — same degradation as DefaultMiddlewareDeps.
 	Logger *slog.Logger
@@ -332,6 +336,9 @@ func Chain(deps Deps) []connect.Interceptor {
 		newTracingInterceptor(deps.Tracer, newServerSpanPolicy(deps.ServerSpan)),
 		MetricsInterceptor(meter),
 	)
+	if deps.Release != nil {
+		chain = append(chain, deps.Release)
+	}
 	if deadline := deadlineSlot(deps.Deadline, deps.Logger); deadline != nil {
 		chain = append(chain, deadline)
 	}

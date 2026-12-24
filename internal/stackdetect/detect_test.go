@@ -213,7 +213,10 @@ func TestDetect_Fixtures(t *testing.T) {
 // maintained Dockerfile in hostedTemplates (internal/stackdocker's slow lane
 // builds and serves it). A workspace member is held to its workspace's proof.
 func TestDetect_OnlyProvenHostingIsClaimed(t *testing.T) {
-	entries, _ := os.ReadDir("testdata")
+	entries, err := os.ReadDir("testdata")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no fixtures under testdata: %v", err)
+	}
 	for _, e := range entries {
 		units, _ := Detect(fixture(e.Name()))
 		for _, u := range units {
@@ -253,7 +256,10 @@ func staticStackID(u Unit) string {
 
 // A port or start command read from nothing in the repo says it is a guess.
 func TestDetect_GuessesAreLabelled(t *testing.T) {
-	entries, _ := os.ReadDir("testdata")
+	entries, err := os.ReadDir("testdata")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no fixtures under testdata: %v", err)
+	}
 	for _, e := range entries {
 		units, _ := Detect(fixture(e.Name()))
 		for _, u := range units {

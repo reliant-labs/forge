@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -103,7 +104,10 @@ func buildAndServe(t *testing.T, id, fixture string) {
 	}
 
 	port := fmt.Sprint(r.Port)
-	if out, err := exec.Command("docker", "run", "-d", "--name", name, "-p", "127.0.0.1::"+port, tag).CombinedOutput(); err != nil {
+	args := []string{"run", "-d", "--name", name, "-p", "127.0.0.1::" + port}
+	args = append(args, testdocker.Labels("stackdocker")...)
+	args = append(args, tag)
+	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v: %s", err, out)
 	}
 	hostPort := ""

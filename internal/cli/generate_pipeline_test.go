@@ -83,6 +83,7 @@ func TestGenerateStepsPlanStable(t *testing.T) {
 		"internal package contracts",
 		"open-procedure set (middleware package)",
 		"MCP tool table (middleware package)",
+		"admin actions manifest (gen/forge_admin_actions/)",
 		"webhook routes",
 		"go mod tidy (pre-composition)",
 		"internal/app composition (hybrid DI)",

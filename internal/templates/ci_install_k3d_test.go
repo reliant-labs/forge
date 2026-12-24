@@ -128,10 +128,13 @@ func TestInstallK3dScript_InstallsVerifiedBinary(t *testing.T) {
 			if err != nil {
 				t.Skip("bash not on PATH")
 			}
-			for _, tool := range []string{"sha256sum", "install"} {
-				if _, err := exec.LookPath(tool); err != nil {
-					t.Skipf("%s not on PATH (coreutils)", tool)
-				}
+			// Its own directory: macOS keeps sha256sum in /sbin.
+			sha, err := exec.LookPath("sha256sum")
+			if err != nil {
+				t.Skip("sha256sum not on PATH (coreutils)")
+			}
+			if _, err := exec.LookPath("install"); err != nil {
+				t.Skip("install not on PATH (coreutils)")
 			}
 			bin := t.TempDir()
 			tmp := t.TempDir()
@@ -161,7 +164,7 @@ install -m 0755 "$4" "$INSTALL_BIN/k3d"
 			script := strings.ReplaceAll(installK3dScript(), k3dLinuxSHA256[runner.arch], fmt.Sprintf("%x", sha256.Sum256(fixture)))
 			cmd := exec.Command(bash, "-c", script)
 			cmd.Env = append(os.Environ(),
-				"PATH="+bin+string(os.PathListSeparator)+"/usr/bin:/bin",
+				"PATH="+bin+string(os.PathListSeparator)+filepath.Dir(sha)+string(os.PathListSeparator)+"/usr/bin:/bin",
 				"RUNNER_TEMP="+tmp, "FIXTURE="+fixturePath, "INSTALL_BIN="+bin,
 				"EXPECTED_URL="+k3dReleaseURL(runner.arch))
 			out, err := cmd.CombinedOutput()

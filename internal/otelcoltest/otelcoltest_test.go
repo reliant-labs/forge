@@ -13,7 +13,7 @@ import (
 )
 
 func TestImageIsPinnedByDigest(t *testing.T) {
-	if !strings.Contains(Image, "opentelemetry-collector-contrib:0.162.0@sha256:") {
+	if !strings.Contains(Image, "opentelemetry-collector-contrib:0.167.0@sha256:") {
 		t.Errorf("Image = %q: the collector must be pinned by version AND digest", Image)
 	}
 }

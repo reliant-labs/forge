@@ -15,7 +15,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
-// TestE2EEveryScaffoldedWorkloadRunsACommandOfTheBinary pins bug 42f7f65b:
+// TestE2ENightlyEveryScaffoldedWorkloadRunsACommandOfTheBinary pins bug 42f7f65b:
 // `forge project new --service orders --service payments` declared a
 // workload per service in deploy/kcl/workloads.k with `args = ["orders"]` /
 // `["payments"]`, but a project on the composition graph has one command per
@@ -27,7 +27,7 @@ import (
 // args against the built binary: a job must exit 0, a service must start and
 // answer /healthz. A declaration naming a command the binary lacks fails here
 // rather than in a cluster.
-func TestE2EEveryScaffoldedWorkloadRunsACommandOfTheBinary(t *testing.T) {
+func TestE2ENightlyEveryScaffoldedWorkloadRunsACommandOfTheBinary(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

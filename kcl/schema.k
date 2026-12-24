@@ -1444,7 +1444,7 @@ schema ManagedDatabase(Database):
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
         not (server and runtime and runtime.type == "hosted"), \
             "ManagedDatabase '${name}': `server` describes a cluster you run, and the platform runs a hosted database: drop `server`, or bind it with forge.OnCluster"
-        not server or not server.failover_quorum or spec.synchronous, \
+        not server or not server.failover_quorum or spec.synchronous not in [Undefined, None], \
             "ManagedDatabase '${name}': server.failover_quorum is a check on synchronous replication: declare `spec.synchronous`, or drop failover_quorum"
         not (dashboards and spec.dashboards), \
             "ManagedDatabase '${name}' declares dashboards twice: set `dashboards = forge.DatabaseDashboards {...}` on the ManagedDatabase, not on `spec`"

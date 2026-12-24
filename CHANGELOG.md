@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.54.0] - 2026-12-24
+
+### Added
+
+- **selfupdate:** an app can make the exec itself, and revert at once ([#3939](https://github.com/reliant-labs/forge/pull/3939))
+
+## [v1.53.2] - 2026-12-24
+
+### Fixed
+
+- **obs:** the --explain note no longer says how the control plane stores telemetry ([#3930](https://github.com/reliant-labs/forge/pull/3930))
+
+## [v1.53.1] - 2026-12-24
+
+### Fixed
+
+- **deploy:** an admission policy on a second cluster no longer makes the preflight ask it for the namespace's Secrets ([#3927](https://github.com/reliant-labs/forge/pull/3927))
+
 ## [v1.53.0] - 2026-12-23
 
 ### Added
@@ -11059,7 +11077,10 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.53.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.54.0...HEAD
+[v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0
+[v1.53.2]: https://github.com/reliant-labs/forge/compare/v1.53.1...v1.53.2
+[v1.53.1]: https://github.com/reliant-labs/forge/compare/v1.53.0...v1.53.1
 [v1.53.0]: https://github.com/reliant-labs/forge/compare/v1.52.0...v1.53.0
 [v1.52.0]: https://github.com/reliant-labs/forge/compare/v1.51.0...v1.52.0
 [v1.51.0]: https://github.com/reliant-labs/forge/compare/v1.50.0...v1.51.0

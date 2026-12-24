@@ -74,6 +74,9 @@ func copyTestFile(t *testing.T, from, to string) {
 func TestReleaseCut_FilesDeclaredDebugOutputsUnderTheShippedBuild(t *testing.T) {
 	project := t.TempDir()
 	entities := &KCLEntities{Workloads: []WorkloadEntity{androidBuild(t, project, mappingOutput, elfOutput)}}
+	// Gradle includes stripped runtime dependencies beside the app's
+	// unstripped library. A declared directory must behave like upload.
+	copyTestFile(t, symbolicateFixture("ndk/stripped/libshop.so"), filepath.Join(project, "android", elfOutput.Path, "out", "lib", "arm64-v8a", "libc++_shared.so"))
 	stubClientSymbols(t, entities)
 	calls := fakeDeclaredOutputCmds(t, map[string]string{"./version-code.sh": "412\n"}, nil)
 

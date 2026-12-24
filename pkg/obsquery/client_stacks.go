@@ -28,11 +28,15 @@ import (
 	"strings"
 )
 
+// ClientStackBuildSQL selects the build whose stack was captured. Android
+// reports a previous process's exit after restarting, possibly after an update.
+const ClientStackBuildSQL = `if(LogAttributes['` + AttrKeyAppExitBuild + `'] != '', LogAttributes['` + AttrKeyAppExitBuild + `'], ` + ClientBuildSQL + `)`
+
 // ClientStackKeySQL keys a record's stack for re-keying: service, build and a
 // hash of the stack, US-separated; ” for a record that names its own group
 // or carries no stack, which is never re-keyed.
 const ClientStackKeySQL = `if(LogAttributes['` + LogKeyErrorGroup + `'] = '' AND LogAttributes['` + LogKeyExceptionStacktrace + `'] != '', ` +
-	`concat(ServiceName, '\x1f', ` + ClientBuildSQL + `, '\x1f', lower(hex(cityHash64(LogAttributes['` + LogKeyExceptionStacktrace + `'])))), '')`
+	`concat(ServiceName, '\x1f', ` + ClientStackBuildSQL + `, '\x1f', lower(hex(cityHash64(LogAttributes['` + LogKeyExceptionStacktrace + `'])))), '')`
 
 // ClientStackKey is the Go spelling of a ClientStackKeySQL value.
 func ClientStackKey(service, build, hash string) string {
@@ -120,7 +124,7 @@ func (q ClientIssueStacks) Compile() (Stmt, error) {
 	}
 	conds = append(conds, "has("+b.strArray(q.Services)+", ServiceName)",
 		"LogAttributes['"+LogKeyErrorGroup+"'] = ''", "LogAttributes['"+LogKeyExceptionStacktrace+"'] != ''")
-	return b.stmt("SELECT ServiceName AS service, " + ClientBuildSQL + " AS build,\n" +
+	return b.stmt("SELECT ServiceName AS service, " + ClientStackBuildSQL + " AS build,\n" +
 		"       lower(hex(cityHash64(LogAttributes['" + LogKeyExceptionStacktrace + "']))) AS hash,\n" +
 		"       any(substring(LogAttributes['" + LogKeyExceptionStacktrace + "'], 1, " + strconv.Itoa(MaxClientStackBytes) + ")) AS stack,\n" +
 		"       argMax(LogAttributes['" + LogKeyExceptionType + "'], Timestamp) AS exception_type,\n" +

@@ -116,7 +116,10 @@ func ParseStack(text string) (Stack, bool) {
 		}
 		return Stack{}, false
 	}
-	for _, parse := range []func(string) (Stack, bool){parseNDK, parseApple, parseJava, parseJS} {
+	// JS locations include both a line and a column, unlike JVM locations.
+	// Recognize them first: a named V8 frame can otherwise look like a
+	// Java class and method.
+	for _, parse := range []func(string) (Stack, bool){parseNDK, parseApple, parseJS, parseJava} {
 		if s, ok := parse(t); ok {
 			return s, true
 		}

@@ -39,6 +39,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -182,9 +183,15 @@ func debugOutputBuild(ctx context.Context, own, all []declaredOutputFile, shippe
 
 // debugOutputInputs are the files of a debug output to assemble: a file
 // inside a .dSYM bundle stands for its bundle (Assemble reads the bundle's
-// DWARF; its Info.plist is no debug file), and an elf output's files are its
-// libraries.
+// DWARF; its Info.plist is no debug file). Preserve declared ELF directories
+// so Assemble can skip stripped dependencies beside the app's debug libraries.
 func debugOutputInputs(kind string, files []declaredOutputFile) []string {
+	if kind == symbolicate.KindELF && len(files) > 0 {
+		p := filepath.Join(files[0].Dir, filepath.FromSlash(files[0].Output.Path))
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			return []string{p}
+		}
+	}
 	seen := map[string]bool{}
 	var out []string
 	for _, f := range files {

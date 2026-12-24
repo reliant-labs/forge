@@ -253,7 +253,7 @@ func observeWorkloads(units []buildUnit, project string) []externalDocWorkload {
 	}
 	out := make([]externalDocWorkload, 0, len(units))
 	for _, u := range units {
-		w := externalDocWorkload{Name: u.Name, Notes: []string{fmt.Sprintf("%s, from %s", u.What, u.Marker)}}
+		w := externalDocWorkload{Name: u.Name, Notes: []string{fmt.Sprintf("%s (%s), from %s; %s", u.What, u.Detected.Stack.Framework, u.Marker, u.Detected.Summary())}}
 		if u.Kind == "worker" || u.Kind == "tool" {
 			w.Kind = u.Kind
 		}

@@ -40,6 +40,9 @@ type newAppInput struct {
 	harness     string
 	claimable   bool
 	dryRun      bool
+	// writeDockerfile: an app with no Dockerfile gets forge's written into
+	// its directory instead of rendered at build time.
+	writeDockerfile bool
 }
 
 func runNewApp(in newAppInput) error {
@@ -59,11 +62,11 @@ func runNewApp(in newAppInput) error {
 			hint = "a Vite or Next.js app with no server is a static site: " + Name() + " project new --in-place --kind site"
 		}
 		return cliutil.UserErr("forge project new --kind app",
-			fmt.Sprintf("%s has no Dockerfile (at its root or in a top-level directory) and no compose service with a build, so there is no image to deploy. Nothing was written", targetPath),
+			fmt.Sprintf("%s has no Dockerfile (at its root or in a top-level directory), no compose service with a build, and no server forge maintains a Dockerfile for (`%s project detect` says what it reads), so there is no image to deploy. Nothing was written", targetPath, Name()),
 			"",
 			hint+"; or add a Dockerfile that builds the app on its own, then run this again")
 	}
-	det, err := detectApp(targetPath, name, in.claimable)
+	det, err := detectApp(targetPath, name, in.claimable, withWriteDockerfile(in.writeDockerfile, in.dryRun))
 	if err != nil {
 		return cliutil.WrapUserErr("forge project new --kind app", "could not read the app in "+targetPath, "",
 			"fix what the error names, or write the files by hand from "+Name()+" skill load adopt/deploy", err)
@@ -162,7 +165,17 @@ func appNextSteps(det *appDetection, writeCmd string) []string {
 		lines = append(lines, fmt.Sprintf("  add %s to .dockerignore: forge's files stay out of the image, so a KCL edit keeps its digest and dev secrets never ship",
 			strings.Join(det.dockerignoreMissing, ", ")))
 	}
-	lines = append(lines, "  docker build .   (a deploy builds the Dockerfile on its own: it must not COPY anything built on your machine)")
+	stackBuilt := false
+	for _, w := range det.spec.Workloads {
+		if w.Build != nil && w.Build.Stack != "" {
+			stackBuilt = true
+		}
+	}
+	if stackBuilt {
+		lines = append(lines, "  "+cli+" project detect --dockerfile   (the Dockerfile forge renders for each app with none, at every build; --write-dockerfile writes it into the repository to own)")
+	} else {
+		lines = append(lines, "  docker build .   (a deploy builds the Dockerfile on its own: it must not COPY anything built on your machine)")
+	}
 	if det.spec.ComposeFile == "" {
 		for _, c := range det.installs {
 			lines = append(lines, "  "+c+"   (dev runs the app on the host)")

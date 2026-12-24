@@ -3,6 +3,7 @@ package obsbackend_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,56 @@ SELECT %s, 0, '%s', '', map('service.name','%s','deployment.environment.name','d
 	}
 	if ids[a.ID] != 3 || ids[b.ID] != 1 || ids[grouped.ID] != 1 || len(ids) != 3 {
 		t.Errorf("crash issues = %v, want %s:3 %s:1 %s:1", ids, a.ID, b.ID, grouped.ID)
+	}
+}
+
+func TestClientNativeExitUsesExitedBuildAgainstClickHouse(t *testing.T) {
+	testkit.Slow(t, "boots a ClickHouse container and runs the issue statements against it")
+	runner, write := obstest.Start(t)
+	text, err := os.ReadFile("../../pkg/symbolicate/testdata/ndk/abort.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	stack := strings.ReplaceAll(strings.ReplaceAll(string(text), "\\", "\\\\"), "'", "\\'")
+	// 412 reports the previous process's native exit from 411. A second
+	// record omits exit.build to exercise the resource-build fallback.
+	for _, extra := range []string{",'app.exit.build','411'", ""} {
+		write(t, fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, SeverityNumber, ServiceName, ResourceAttributes, LogAttributes, EventName)
+SELECT toDateTime64('2026-12-01 11:30:00', 9), 17, 'shop',
+map('service.name','shop','deployment.environment.name','dev','app.build','412'),
+map('exception.type','SIGABRT','exception.stacktrace','%s'%s), 'app.exit'`, stack, extra))
+	}
+	store := clientsymbols.ForEnv(t.TempDir(), "dev")
+	for build, lib := range map[string]string{"411": "libshop.so", "412": "dwarf5/libshop.so"} {
+		if _, err := store.Put("shop", build, []string{"../../pkg/symbolicate/testdata/ndk/" + lib}, symbolicate.AssembleOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := obsbackend.Local{Env: "dev", Runner: runner, Symbols: store}
+	n := obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-time.Hour), To: now}}
+	res, err := l.ListIssues(context.Background(), obsbackend.ListIssuesRequest{Narrow: n, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Issues) != 2 {
+		t.Fatalf("issues = %+v, want resolved 411 exit and unresolved fallback", res.Issues)
+	}
+	var resolved bool
+	for _, issue := range res.Issues {
+		if !strings.HasPrefix(issue.ID, obsquery.LocalSymbolicatedIssuePrefix) {
+			continue
+		}
+		resolved = true
+		got, err := l.GetIssue(context.Background(), obsbackend.GetIssueRequest{Narrow: n, ID: issue.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if issue.Events != 1 || got.Symbolication == nil || !got.Symbolication.Symbolicated || got.Symbolication.Build != "411" {
+			t.Fatalf("exit = %+v, symbolication = %+v", issue, got.Symbolication)
+		}
+	}
+	if !resolved {
+		t.Fatalf("411 exit was not symbolicated: %+v", res.Issues)
 	}
 }

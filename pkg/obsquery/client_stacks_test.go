@@ -57,10 +57,13 @@ func TestClientIssueStacksCompile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"GROUP BY service, build, hash", "LogAttributes['error.group'] = ''", "LogAttributes['exception.stacktrace'] != ''", "LIMIT 201", ClientBuildSQL} {
+	for _, want := range []string{"GROUP BY service, build, hash", "LogAttributes['error.group'] = ''", "LogAttributes['exception.stacktrace'] != ''", "LIMIT 201", "if(LogAttributes['app.exit.build'] != '', LogAttributes['app.exit.build'], " + ClientBuildSQL + ") AS build"} {
 		if !strings.Contains(st.SQL, want) {
 			t.Errorf("statement lacks %q:\n%s", want, st.SQL)
 		}
+	}
+	if !strings.Contains(ClientStackKeySQL, "if(LogAttributes['app.exit.build'] != '', LogAttributes['app.exit.build'], "+ClientBuildSQL+")") {
+		t.Errorf("rekey does not use the exited build with resource fallback: %s", ClientStackKeySQL)
 	}
 	if _, err := (ClientIssueStacks{Scope: stacksScope(), Limit: 1}).Compile(); err == nil {
 		t.Error("no app was accepted")

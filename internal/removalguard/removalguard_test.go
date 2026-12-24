@@ -476,6 +476,14 @@ var removals = []removal{
 				Paths:  []string{"docs/proposals/ml-remediation.md"},
 			},
 			{
+				Name: "Kubernetes RBAC on the forge query surface",
+				Reason: "forge-query (cmd/forge-query, internal/forgequery, pkg/queryapi) decides who may query with a " +
+					"SubjectAccessReview against Kubernetes RBAC on the cluster it runs in: cluster access to forge's " +
+					"own component, not an application's role checks. Scoped to those packages.",
+				Token: regexp.MustCompile(`\brbac\b|\bRBAC\b`),
+				Paths: []string{"internal/forgequery/", "pkg/queryapi/"},
+			},
+			{
 				Name: "Kubernetes RBAC on the ML cluster surface",
 				Reason: "forge's ML packages discover, recommend and remediate training clusters: the RBAC they name is " +
 					"the ServiceAccount, Role and ClusterRole permissions an executor or collector holds on the cluster, " +

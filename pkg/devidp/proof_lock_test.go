@@ -160,7 +160,14 @@ func TestPostgresProofLocker_OneHolderPerAccountAcrossReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held()
-	impatient := NewPostgresProofLocker(lockPool(t, dsn), PostgresProofLockerOptions{MaxWait: 200 * time.Millisecond, Logger: quietLog})
+	// MaxWait bounds taking a connection too: open one first, so the 200ms
+	// measure the wait for the lock, not a dial on a loaded host (CI once
+	// timed out connecting instead of reporting ErrProofLockBusy).
+	impatientDB := lockPool(t, dsn)
+	if err := impatientDB.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	impatient := NewPostgresProofLocker(impatientDB, PostgresProofLockerOptions{MaxWait: 200 * time.Millisecond, Logger: quietLog})
 	if _, err := impatient.LockAccount(ctx, "u1"); !errors.Is(err, ErrProofLockBusy) {
 		t.Fatalf("a wait past MaxWait: %v, want ErrProofLockBusy", err)
 	}

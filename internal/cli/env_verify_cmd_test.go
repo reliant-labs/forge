@@ -537,3 +537,54 @@ func TestEnvVerify_ArtifactAddressedWorkloadComparesVersions(t *testing.T) {
 		})
 	}
 }
+
+// A workload with no image and no file artifact (a Git-backed platform, such
+// as render.GitService) is verified by the commit its release was cut from:
+// the status hook's `commit` against the release's, an abbreviation counting.
+// A release cut from a dirty tree has no commit to compare.
+func TestEnvVerify_CommitAddressedWorkloadComparesCommits(t *testing.T) {
+	commit := strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name, running string
+		dirty         bool
+		state         verifyState
+		exit          int
+	}{
+		{"match", commit, false, verifyMatch, exitOK},
+		{"abbreviated", commit[:12], false, verifyMatch, exitOK},
+		{"drift", strings.Repeat("a", 40), false, verifyDrift, exitWrong},
+		{"no commit reported", "", false, verifyUnverified, exitUndetermined},
+		{"dirty release", commit, true, verifyUnverified, exitUndetermined},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := `{"health":"healthy"}`
+			if tc.running != "" {
+				status = `{"commit":"` + tc.running + `","health":"healthy"}`
+			}
+			rt := deploytarget.ExternalRuntime{Status: []string{"status"}, Plan: []string{"plan"}}
+			rel := &release.Release{Version: "v1.4.0", RecordOnly: true,
+				Provenance: &release.Provenance{Commit: commit, Dirty: tc.dirty}, Git: release.Git{Commit: commit, Dirty: tc.dirty}}
+			f := &verifyFixture{
+				entities: &KCLEntities{Workloads: []WorkloadEntity{externalWorkload("web", "", rt)}},
+				bindings: boundTo(nil),
+				releases: oneRelease{rel: rel},
+				hooks:    &verifyHooks{status: map[string]string{"web": status}, plan: map[string]int{"web": 0}},
+			}
+			doc, err := runVerify(t, f, envVerifyOptions{})
+			r := rowOf(t, doc, "web")
+			if r.Image.State != tc.state {
+				t.Fatalf("row image = %+v", r.Image)
+			}
+			if exitCodeForError(err) != tc.exit {
+				t.Errorf("exit %d (%v), want %d", exitCodeForError(err), err, tc.exit)
+			}
+			want := commit
+			if tc.dirty {
+				want = ""
+			}
+			if got := f.hooks.env["web:status"]["FORGE_RELEASE_COMMIT"]; got != want {
+				t.Errorf("FORGE_RELEASE_COMMIT = %q, want %q", got, want)
+			}
+		})
+	}
+}

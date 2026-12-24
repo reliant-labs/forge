@@ -164,6 +164,10 @@ type vulnPromoteInput struct {
 	// the refusal's re-cut advice with it; otherwise it is appended.
 	SBOMNote    string
 	SBOMNotKept bool
+	// ControlPlane is the endpoint whose findings the gate judges (a
+	// ledger-only env), "" for this machine's: an unscanned refusal then
+	// points at that control plane's scan, not at a local one.
+	ControlPlane string
 }
 
 // judgeVulnGates judges the release against provenance_sbom and vuln_gate, and
@@ -418,9 +422,15 @@ func vulnRefusalDetail(in vulnPromoteInput, doc vulnscan.Document, what string, 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s's delivery_policy.vuln_gate is enforce, and release %s %s", in.Env, in.Version, map[bool]string{true: "cannot be judged: ", false: "has a finding it blocks: "}[absence])
 	b.WriteString(what)
-	if absence {
+	switch {
+	case absence && in.ControlPlane != "":
+		// The findings are the control plane's: a local scan would not
+		// change them. A scan pending there finishes on its own.
+		fmt.Fprintf(&b, ".\n  The scan is the control plane's (%s), not this machine's: a scan pending there finishes on its own. "+
+			"Check it with forge vuln list %s --release %s, then retry: forge env deploy %s %s", in.ControlPlane, in.Env, in.Version, in.Env, in.Version)
+	case absence:
 		b.WriteString(".\n  Scan it: forge vuln db pull, then forge vuln scan --release " + in.Version)
-	} else {
+	default:
 		fmt.Fprintf(&b, ".\n  → forge vuln show %s %s --release %s\n", in.Env, doc.Gate.Blocking[0], in.Version)
 		fmt.Fprintf(&b, "  Fix forward in a new release; or accept one advisory, reviewed and time-boxed: forge vuln exempt %s %s --reason \"<why>\" --expires YYYY-MM-DD", in.Env, doc.Gate.Blocking[0])
 	}
@@ -454,21 +464,30 @@ func checkPromotionVulnGates(ctx context.Context, out io.Writer, projectDir stri
 	if m, ok := ledger.Releases.(machineReleaseLedger); ok {
 		src = machineVulnSource{deps: promoteVulnDeps(), store: m.store, log: out}
 	}
-	var sbomNote string
+	grades := gradeVulnRules(projectDir)
+	var sbomNote, controlPlane string
 	var sbomNotKept bool
 	if hs, ok := ledger.Bindings.(*hostedStore); ok {
+		// An enforced gate about to judge the control plane's findings
+		// waits for a scan still queued first: unscanned refuses
+		// (vuln_hosted_deploy.go).
+		var wait func()
+		if in.Ask && gradedMode(resolved.VulnGate.Mode, grades.Vuln) == release.DeliveryEnforce && strings.TrimSpace(in.OverrideVulnGate) == "" {
+			wait = func() { awaitHostedScanForGate(ctx, out, hs, in.Env, in.Version, defaultHostedScanTiming) }
+		}
 		var judgedThere bool
-		if rel, src, judgedThere = hostedPromoteVulnSource(ctx, hs, in.Env, rel); judgedThere {
+		if rel, src, judgedThere = hostedPromoteVulnSource(ctx, hs, in.Env, rel, wait); judgedThere {
 			// Its sbom_missing refusal is explained where it arrives
 			// (hostedStore.explainSBOMMissing).
 			return nil, nil
 		}
 		sbomNote, sbomNotKept = sbomNotKeptNote(ctx, hs.endpoint, hs.project, in.Version)
+		controlPlane = hs.endpoint
 	}
 	return judgeVulnGates(ctx, out, vulnPromoteInput{
 		Env: in.Env, Version: in.Version, Promoter: in.Promoter, Policy: resolved, Release: rel,
-		Grades: gradeVulnRules(projectDir), Override: in.OverrideVulnGate, Gates: in.Gates, Ask: in.Ask,
-		SBOMNote: sbomNote, SBOMNotKept: sbomNotKept,
+		Grades: grades, Override: in.OverrideVulnGate, Gates: in.Gates, Ask: in.Ask,
+		SBOMNote: sbomNote, SBOMNotKept: sbomNotKept, ControlPlane: controlPlane,
 	}, src)
 }
 
@@ -483,8 +502,10 @@ func checkPromotionVulnGates(ctx context.Context, out io.Writer, projectDir stri
 // judgedThere reports a control plane that enforces vuln_gate itself: it
 // judges the promotion in its own transaction, and forge judges nothing. A
 // control plane that serves no findings, or whose findings could not be read,
-// leaves every shipping artifact unscanned, with the reason.
-func hostedPromoteVulnSource(ctx context.Context, hs *hostedStore, env string, rel *release.Release) (_ *release.Release, _ vulnFindingsSource, judgedThere bool) {
+// leaves every shipping artifact unscanned, with the reason. wait, when set,
+// runs before the findings are read (a gate that refuses an unscanned
+// release waits for a pending scan).
+func hostedPromoteVulnSource(ctx context.Context, hs *hostedStore, env string, rel *release.Release, wait func()) (_ *release.Release, _ vulnFindingsSource, judgedThere bool) {
 	f, err := hs.vulnFeatures(ctx)
 	switch {
 	case err != nil:
@@ -493,6 +514,9 @@ func hostedPromoteVulnSource(ctx context.Context, hs *hostedStore, env string, r
 		return rel, nil, true
 	case !f.Findings:
 		return rel, unreadVulnFindings{reason: "the control plane at " + hs.endpoint + " does not serve findings yet"}, false
+	}
+	if wait != nil {
+		wait()
 	}
 	declareVulnReadScope(hs.client)
 	src := hostedVulnSource{reader: hostedVulnReader{client: hs.client, project: hs.project}, env: env}

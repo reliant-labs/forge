@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -87,6 +88,26 @@ type appendGuard struct {
 	// server ignores it: forge judged and recorded the override before the
 	// write (vuln_gate_promote.go).
 	VulnGateOverrideReason string
+	// FreezeOverrideReason is `forge env deploy --override-freeze "<why>"`,
+	// trimmed: a person promotes through the env's deploy freezes. The
+	// hosted backend sends it (PromoteReleaseRequest.freeze_override_reason)
+	// to a control plane that judges freezes, which records it with who
+	// overrode. A backend without a server ignores it: FreezeCheck judged
+	// and recorded the override.
+	FreezeOverrideReason string
+	// FreezeCheck rejudges time-sensitive admission under the machine ledger lock.
+	FreezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
+	// ErrorBudgetOverrideReason is `forge env deploy --override-error-budget
+	// "<why>"` and SloFixReason `--slo-fix "<why>"`, trimmed. The env's
+	// delivery_policy.error_budget is judged only by a control plane (one
+	// that advertises release.CapabilityEnforcesErrorBudget), in the
+	// promotion's transaction, so the hosted backend sends both
+	// (PromoteReleaseRequest.error_budget_override_reason and
+	// .slo_fix_reason) and the server records them on the promotion's
+	// release.ErrorBudgetGateName verdict. A backend without a server
+	// judges no error budget and ignores them (noteErrorBudgetFlags).
+	ErrorBudgetOverrideReason string
+	SloFixReason              string
 }
 
 // expects reports whether the guard asserts anything about the current
@@ -212,6 +233,16 @@ type promoteRefusedError struct {
 	// holds that the request did not name. Set for plan_unacknowledged, and
 	// derived from CurrentPlan so the list and the plan cannot disagree.
 	Unacknowledged []string
+	// VulnScanPending: a vuln_gate_unscanned refusal whose unjudged
+	// artifacts are all still being scanned on the control plane, so a
+	// retry can pass (DeployPromoteRefusal.vuln_scan_pending).
+	VulnScanPending bool
+	// EligibleAt is when waiting fixes the refusal: the end of the freeze
+	// (deploy_frozen) or of the soak (promotion_soak_pending). Zero for
+	// every other reason.
+	EligibleAt time.Time
+	// Freezes are the freeze periods in force (deploy_frozen).
+	Freezes []release.FreezePeriod
 	// cause is the wire error, for errors.As/Unwrap — never for display
 	// beyond what Detail already says.
 	cause error
@@ -221,6 +252,16 @@ func (e *promoteRefusedError) Error() string {
 	msg := "promote refused (" + e.Reason + ")"
 	if e.Detail != "" {
 		msg += ": " + e.Detail
+	}
+	// A control plane's refusal is its own sentence, in UTC; the time it
+	// opens and what holds it are said again here from its structured
+	// fields, in this machine's zone. forge's own refusals (cause nil)
+	// already say both in their detail.
+	if e.cause != nil && !e.EligibleAt.IsZero() {
+		msg += "\n  eligible at " + formatFreezeTime(e.EligibleAt.Local())
+	}
+	if e.cause != nil && len(e.Freezes) > 0 {
+		msg += "\n  frozen by " + describeFreezes(e.Freezes)
 	}
 	if hint := refusalHint(e.Reason); hint != "" {
 		msg += "\n  " + hint
@@ -306,8 +347,18 @@ func refusalHint(reason string) string {
 		return "an image's signature verifies under this env's delivery_policy.signing, but no SLSA provenance attestation does: it was signed outside a forge cut, or its attestation was removed. Cut and sign a new release (the cut attests provenance beside every signature), or set signing to \"audit\"."
 	case reasonProvenanceInvalid:
 		return "an image's verified SLSA provenance does not describe this release (another version, project or commit, or a builder other than forge's cut): the image was built for something else. Promote the release that built it, or cut and sign a new one."
+	case reasonSignatureUnverified:
+		return "the control plane has not verified this release's image signatures under this env's delivery_policy.signing yet (it verifies each release off the promotion path, in about a minute), or could not reach the registry or Sigstore to. Retry the same command shortly; the refusal above says which images, and why."
+	case reasonDeployFrozen:
+		return "this env is in a deploy freeze (delivery_policy.freeze, or `forge env freeze show <env>`). Retry after it clears (refusal.eligible_at); a rollback to a release this env ran is admitted while allow_rollback holds; for an incident, a person re-runs with --override-freeze \"<why>\" (recorded; never a pipeline)."
+	case reasonPromotionSoakPending:
+		return "this release has not soaked long enough in an env this one follows (delivery_policy.health_gate.min_soak). Retry after refusal.eligible_at, or override for an incident with --override-health-gate \"<why>\" (recorded)."
 	case reasonHealthGatePending:
 		return "an env this one follows runs this release but its health verdict is not in yet. Wait with `forge obs check <that env> --release <version> --wait`, then retry."
+	case reasonSloBudgetExhausted, reasonSloBurning, reasonSloThin:
+		return "this env's delivery_policy.error_budget refuses while an SLO it selects is spent, burning or too quiet to judge (`forge obs slo check <env>`). Roll back to a release this env ran; declare a fix with --slo-fix \"<why>\" (under freeze = \"features\"); a person may override with --override-error-budget \"<why>\" (recorded); or retry once the budget recovers."
+	case reasonSloStatusStale:
+		return "the control plane holds no fresh error budget for an SLO this env's delivery_policy.error_budget selects (its recorder has not judged it in the last 10 minutes, or never has), so the control fails closed. Retry shortly; `forge obs slo list <env>` shows each SLO's status and when it was computed."
 	default:
 		return ""
 	}
@@ -365,6 +416,11 @@ func (s *hostedStore) refusalFromWire(env string, err error) *promoteRefusedErro
 		out.ExpectedUnbound = w.ExpectedUnbound
 		out.ActualPhase = w.ActualPhase
 		out.Detail = w.Detail
+		out.VulnScanPending = w.VulnScanPending
+		if w.EligibleAt != nil {
+			out.EligibleAt = w.EligibleAt.UTC()
+		}
+		out.Freezes = freezePeriodsFromWire(w.Freezes)
 		out.adoptCurrentPlan(w.CurrentPlan)
 		if len(w.Floors) > 0 {
 			out.Floors = floorsFromWire(env, w.Floors)
@@ -431,6 +487,12 @@ type promoteRefusalJSON struct {
 	// Floors are the rollback floors the target fails
 	// (below_rollback_floor).
 	Floors []release.Floor `json:"floors,omitempty"`
+	// EligibleAt is when waiting fixes the refusal (deploy_frozen,
+	// promotion_soak_pending): retry from then.
+	EligibleAt *time.Time `json:"eligible_at,omitempty"`
+	// Freezes are the freezes in force (deploy_frozen): each declared
+	// window's occurrence (window) or ad-hoc freeze (freeze_id).
+	Freezes []release.FreezePeriod `json:"freezes,omitempty"`
 }
 
 func (e *promoteRefusedError) toJSON() *promoteRefusalJSON {
@@ -443,6 +505,11 @@ func (e *promoteRefusedError) toJSON() *promoteRefusalJSON {
 		CurrentPlan:                e.CurrentPlan,
 		Unacknowledged:             e.Unacknowledged,
 		Floors:                     e.Floors,
+		Freezes:                    e.Freezes,
+	}
+	if !e.EligibleAt.IsZero() {
+		at := e.EligibleAt.UTC()
+		out.EligibleAt = &at
 	}
 	if e.ActualPhase != "" {
 		out.ActualPhase = rolloutPhaseName(e.ActualPhase)

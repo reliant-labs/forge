@@ -116,6 +116,7 @@ WHERE ServiceName IN ('shop-web')
   AND ResourceAttributes['rum.sessionId'] != ''
   AND SpanName = 'webvitals'
   AND SpanAttributes['lcp'] != ''
+  AND NOT (ResourceAttributes['reliant.device.type'] = 'bot' OR match(concat(ResourceAttributes['user_agent.name'], ' ', ResourceAttributes['user_agent.original']), '(?i)(^|[^u])bot|(^|[^c])ubot|crawl|spider|headless'))
 GROUP BY ServiceName
 HAVING samples >= 100 AND value > 4000
 ORDER BY service
@@ -137,6 +138,9 @@ SELECT 1 AS value WHERE 0 /* reliant:platform observability-quota:over_150 env:{
 
 -- ReleaseRegressed (release-regressed) severity=warning for=0s interval=1m
 SELECT 1 AS value WHERE 0 /* reliant:platform release-regressed env:{reliant_env_id:String} */
+
+-- ReleaseSkewSustained (release-skew) severity=warning for=15m interval=5m
+SELECT 1 AS value WHERE 0 /* reliant:platform release-skew env:{reliant_env_id:String} */
 
 -- ServiceAnomaly (service-anomaly) severity=warning for=0s interval=5m
 SELECT 1 AS value WHERE 0 /* reliant:platform service-anomaly env:{reliant_env_id:String} */

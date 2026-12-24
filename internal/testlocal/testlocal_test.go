@@ -188,6 +188,8 @@ func TestReportExitCodes(t *testing.T) {
 		{"no results file", fxLane{name: "unit"}, 2},
 		{"exited non-zero with no failure recorded", fxLane{name: "unit", exit: 2, results: goJSON("p:TestA:pass")}, 2},
 		{"command never ran", fxLane{name: "unit", exit: 127, errorMsg: "go: not found"}, 2},
+		{"no tests, passed", fxLane{name: "lint", format: testreport.LaneFormatNone}, 0},
+		{"no tests, failed", fxLane{name: "lint", format: testreport.LaneFormatNone, exit: 1}, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

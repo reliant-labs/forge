@@ -43,6 +43,35 @@ func (m releaseMap) Get(_ context.Context, version string) (*release.Release, er
 	return nil, nil
 }
 
+func TestRefuseIrreversibleRollbackFailedBinding(t *testing.T) {
+	rels := releaseMap{}
+	for i, v := range []string{"v1", "v2", "v3"} {
+		rels[v] = storeBuildRelease(v, "4"+v[1:], i+1)
+	}
+	for _, tc := range []struct {
+		bound, live string
+		direction promoteDirection
+		refused bool
+	}{
+		{"v3", "v1", promoteDirectionBehind, false},
+		{"v1", "v3", promoteDirectionAhead, true},
+	} {
+		t.Run(tc.bound+"/"+tc.live, func(t *testing.T) {
+			plan := promotePlan{Env: "prod", Direction: tc.direction,
+				Current: promotePlanBinding{Bound: true, Release: tc.bound, NotApplied: true, LiveRelease: tc.live},
+				Target: promotePlanTarget{Release: "v2"}}
+			err := refuseIrreversibleRollback(context.Background(), plan, storeBuildEntities("cannot take builds back"), rels, nil)
+			if (err != nil) != tc.refused {
+				t.Fatalf("bound %s, live %s, target v2: %v; want refusal %v", tc.bound, tc.live, err, tc.refused)
+			}
+			plan.Scope = []string{"api"}
+			if err := refuseIrreversibleRollback(context.Background(), plan, storeBuildEntities("cannot take builds back"), rels, nil); err != nil {
+				t.Fatalf("out of scope: %v", err)
+			}
+		})
+	}
+}
+
 func TestRefuseIrreversibleRollback(t *testing.T) {
 	ctx := context.Background()
 	rels := releaseMap{

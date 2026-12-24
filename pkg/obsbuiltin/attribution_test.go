@@ -26,11 +26,11 @@ func TestAttributionCTEsForActivity(t *testing.T) {
 		{ExcludeUserIDs: []string{"staff"}, ExcludeUsersWith: []string{"internal_user"}},
 	} {
 		in := Input{Analytics: &Analytics{Channels: []ChannelRule{{Source: "partner", Channel: "Partners"}}}, Activity: activity}
-		clause := AttributionCTEsFor(in)
+		clause := BrowserAttributionCTEsFor(in)
 		if !strings.HasPrefix(panel(t, Acquisition(in), "campaigns").SQL, clause) {
 			t.Errorf("activity %+v: campaign read differs from Acquisition", activity)
 		}
-		if activity.IsZero() && clause != AttributionCTEs(in.Analytics.Channels) {
+		if activity.IsZero() && clause != BrowserAttributionCTEs(in.Analytics.Channels) {
 			t.Error("zero activity changed the default attribution fragment")
 		}
 		end := time.Date(2026, 3, 16, 12, 0, 0, 0, time.UTC)
@@ -45,7 +45,7 @@ func TestAttributionCTEsForActivity(t *testing.T) {
 // read and the dashboard count alike, and it compiles into a sql panel.
 func TestAttributionCTEsAreTheDashboards(t *testing.T) {
 	rules := []ChannelRule{{Source: "partner", Medium: "referral", Channel: "Partners"}}
-	clause := AttributionCTEs(rules)
+	clause := BrowserAttributionCTEs(rules)
 	if !strings.HasPrefix(clause, "WITH ") {
 		t.Fatalf("not a WITH clause: %.40s", clause)
 	}

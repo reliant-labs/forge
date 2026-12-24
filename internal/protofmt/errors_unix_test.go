@@ -93,6 +93,9 @@ func TestAbsRootFallsBackToTheGivenPath(t *testing.T) {
 	if err := os.Remove(gone); err != nil {
 		t.Skipf("cannot remove the working directory here: %v", err)
 	}
+	if wd, err := os.Getwd(); err == nil {
+		t.Skipf("this OS still names a removed working directory (%s)", wd)
+	}
 	if got := absRoot("rel/dir"); got != "rel/dir" {
 		t.Errorf("absRoot = %q, want the relative path unchanged", got)
 	}

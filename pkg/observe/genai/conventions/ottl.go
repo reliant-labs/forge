@@ -36,27 +36,28 @@ func OTTL() []string {
 		for mask := 0; mask < 1<<len(r.JSON.Add); mask++ {
 			j := *r.JSON
 			j.Add = nil
-			var guards []string
+			var selects []string
 			for i, key := range r.JSON.Add {
 				present := "ContainsValue(Keys(ParseJSON(" + attr(j.Attr) + ")), " + lit(key) + ")"
 				if mask&(1<<i) != 0 {
 					j.Add = append(j.Add, key)
-					guards = append(guards, present)
+					selects = append(selects, present)
 				} else {
-					guards = append(guards, "not "+present)
+					selects = append(selects, "not "+present)
 				}
 			}
 			rr := r
 			rr.JSON = &j
-			s := statement(rr)
-			parts := strings.SplitN(s, " where ", 2)
-			out = append(out, parts[0]+" where "+strings.Join(guards, " and ")+" and "+parts[1])
+			out = append(out, statement(rr, selects...))
 		}
 	}
 	return out
 }
 
-func statement(r Rule) string {
+// statement compiles one rule. selects are the conditions that pick one
+// combination of a JSON rule's optional details; they parse the source, so
+// they go with the other parsing conditions, after the cheap ones.
+func statement(r Rule, selects ...string) string {
 	var value, member string
 	conds := []string{attr(r.Set) + " == nil"}
 	switch {
@@ -88,10 +89,13 @@ func statement(r Rule) string {
 		}
 	}
 	if member != "" {
-		// Last, so the cheap conditions short-circuit before the parse: a
-		// JSON number is a double after ParseJSON, so IsDouble is false
-		// for a missing member (set would add an empty value), a string,
-		// a null or anything else that is not a number.
+		// Last, so the cheap conditions short-circuit before the parse:
+		// OTTL evaluates "and" left to right, and ParseJSON errors on a
+		// span without the source, which error_mode ignore logs. A JSON
+		// number is a double after ParseJSON, so IsDouble is false for a
+		// missing member (set would add an empty value), a string, a null
+		// or anything else that is not a number.
+		conds = append(conds, selects...)
 		conds = append(conds, "IsDouble("+member+")")
 		for _, key := range r.JSON.Add {
 			object := "ParseJSON(" + attr(r.JSON.Attr) + ")"

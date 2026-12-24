@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/goexec"
+	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // The model the e2e serves: facebook/opt-125m at a pinned revision (~251 MB,
@@ -83,7 +85,7 @@ func TestE2EMLServingKServeCPU(t *testing.T) {
 		t.Skip("creates a real k3d cluster and serves a model on CPU")
 	}
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
-	requireDockerDaemon(t)
+	requireK3dImages(t) // and a docker daemon
 
 	h := newMLServingHarness(t)
 	defer h.phase("total")()
@@ -97,6 +99,8 @@ func TestE2EMLServingKServeCPU(t *testing.T) {
 	// ── 1. The cluster and its add-ons, as dev declares them ─────────────
 	done = h.phase("cluster up (cert-manager + KServe)")
 	h.writeFixture(fixtureValues{maxModelLen: "512"})
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-serving", "fmlserve")
 	// The cluster itself is created here, from the same k3d config forge
 	// reads, with a generous timeout: on a loaded host forge's create gives
 	// k3d's client 10s before cancelling it, which can leave the server
@@ -104,8 +108,9 @@ func TestE2EMLServingKServeCPU(t *testing.T) {
 	// installs the add-ons, which is the subject.
 	h.run("k3d", "registry", "create", h.cluster+"-registry", "--delete-enabled",
 		"--port", fmt.Sprintf("0.0.0.0:%d", h.regPort))
-	h.run("k3d", "cluster", "create", "--config", filepath.Join(h.projectDir, "deploy", "k3d-"+h.cluster+".yaml"),
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false", "--wait", "--timeout", "5m")
+	h.run("k3d", append([]string{"cluster", "create", "--config", filepath.Join(h.projectDir, "deploy", "k3d-"+h.cluster+".yaml"),
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false", "--wait", "--timeout", "5m"},
+		testdocker.K3dRuntimeLabels("cli-k3d-ml-serving")...)...)
 	writeKubeconfig := h.run("k3d", "kubeconfig", "get", h.cluster)
 	mlServeWriteFileE2E(h.t, h.kubeconfig, writeKubeconfig)
 	h.forge("cluster", "up", "dev", "--wait")
@@ -431,8 +436,8 @@ func (h *mlServingHarness) localRepo(repo string) string {
 // ensureVLLMImage makes the CPU vLLM image present under its tag (k3d image
 // import keeps tags, not registry digests), pulling it by digest once.
 func (h *mlServingHarness) ensureVLLMImage() {
-	if exec.Command("docker", "image", "inspect", mlServingVLLMDigestRef).Run() != nil {
-		h.run("docker", "pull", mlServingVLLMDigestRef)
+	if err := testhost.PullDockerImage(context.Background(), mlServingVLLMDigestRef); err != nil {
+		h.t.Fatalf("pull the vLLM image: %v", err)
 	}
 	h.run("docker", "tag", mlServingVLLMDigestRef, mlServingVLLMTag)
 }

@@ -43,7 +43,7 @@ prefixed `[build] <workload>: `.
 
 ## Profile-guided builds
 
-A Go binary with a committed `cmd/<bin>/default.pgo` is built with it (Go's default `-pgo=auto`), on every runtime. `forge pgo pull --env prod` writes the file from production's CPU profiles and `forge env build` prints a `pgo:` line per binary; `pgo = forge.PGO {...}` on a `GoBuild` (or `DockerBuild.pgo`, keyed by binary) sets the source env and window, and `enabled = False` passes `-pgo=off`. Load `observability/profiles`.
+An env opts in to building Go binaries with their committed `cmd/<bin>/default.pgo` on its Bundle, `pgo = forge.PGO {enabled = True}` (a scaffolded prod does). Opting in on prod also covers a release built for staging, since prod runs those bytes; dev, tests, lint and previews never use a profile. A deploy to an env that opts in warns when the release was built without one. `forge pgo pull --env prod` writes the file from production's CPU profiles and `forge env build` prints a `pgo:` line per binary; `pgo = forge.PGO {...}` on a `GoBuild` (or `DockerBuild.pgo`, keyed by binary) sets the source env and window, and `enabled` there overrides the env. Load `observability/profiles`.
 
 A `ShellBuild` is opaque to forge, so it pulls a profile only for the binaries the build's `pgo` names, each a `forge.ShellPGO` keyed by its package path relative to `cwd`. That is how a deploy repo refreshes the profile of a binary it builds from a sibling checkout:
 

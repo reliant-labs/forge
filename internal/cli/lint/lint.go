@@ -79,13 +79,22 @@ type lintFlags struct {
 	generatedDrift    bool
 	strict            bool
 	skipFrontends     bool
+	// skipGolangci is --skip-golangci: every golangci-lint pass (the
+	// default pass, the per-build-tag passes, the typed-config guardrail)
+	// is deselected, and named in the verdict as skipped (lint_steps.go).
+	skipGolangci bool
+	// lanes is --lane: run these lanes of the full sweep, by the name the
+	// verdict prints, exactly as the sweep runs them (lint_lanes.go).
+	lanes []string
 	// install is --install: the frontend lanes install missing
 	// dependencies first. Off, lint never installs (lint_frontend_deps.go).
 	install bool
 	// allowSkip is --allow-skip: `<lane>[,<lane>…]=<reason>` values
 	// accepting that a gating lane may not run (lint_skip.go).
 	allowSkip []string
-	jsonOut   bool
+	// skip is --skip: lanes this run does not run (lint_lanes.go).
+	skip    []string
+	jsonOut bool
 	// quiet prints only failing lanes, their error findings and the
 	// verdict (lint_structured.go).
 	quiet bool
@@ -123,6 +132,8 @@ This command will:
 - Optionally run targeted rule sets (--contract, --db, --migration-safety,
   --conventions, --tests). Name several to run them all under one verdict:
   forge lint --conventions --contract
+- Or run any lane of the full sweep alone, by the name its verdict prints:
+  forge lint --lane flux-safe --lane kubernetes-inventory
 
 REPORT-ONLY BY DEFAULT. 'forge lint' is a gate, and a gate reports: it writes
 NOTHING. A file a fixer would rewrite is printed as the diff the rewrite would
@@ -166,6 +177,21 @@ Examples:
   forge lint --fix               # Apply the mechanical fixes, then gate
   forge lint --fix ./internal/x/...  # ...only in the packages you are working on
   forge lint --skip-frontends    # Backend-only gate; no Node toolchain needed
+  forge lint --skip-frontends --skip-golangci
+                                 # Every other lane of the full run, minus
+                                 # every golangci-lint pass (default, per
+                                 # build tag, typed-config guardrail) and the
+                                 # frontends — the project-wide lanes in
+                                 # minutes, for a merge gate that runs its
+                                 # own golangci-lint on the changed packages.
+                                 # The verdict names what it left out
+  forge lint --lane flux-safe --lane kubernetes-inventory
+                                 # Run lanes of the full run by name, exactly
+                                 # as the full run runs them, under one
+                                 # verdict (repeatable or comma-separated;
+                                 # the name the verdict prints, with or
+                                 # without its "-lint" suffix; an unknown
+                                 # name is refused with the full list)
   forge lint --install           # Install missing frontend dependencies first
                                  # (lint never installs on its own)
   forge lint --contract          # Run contract interface enforcement linter
@@ -469,7 +495,10 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().StringArrayVar(&flags.allowSkip, "allow-skip", nil, "Accept that a gating lane may NOT run here, by name and with a reason: LANE[,LANE...]=REASON (repeatable), e.g. --allow-skip 'frontend-typecheck=frontends typecheck in the web job'. A gating lane that could not run (a tool missing, a frontend with no node_modules) fails forge lint otherwise; an accepted one is listed as SKIPPED (allowed) in the verdict. forge.yaml lint.allow_skip is the project-level form. Accepts only could-not-run: a lane that ran and found problems still fails")
 	cmd.Flags().BoolVar(&flags.tracing, "tracing", false, "Report where a request's trace is cut: a log call made with a context in scope but not passed it (no trace_id), an *http.Client or database pool opened without forge's traced constructors, a contract package constructed without its generated decorator. With --fix, rewrites every log call to its ...Context form and every undecorated contract construction to NewInstrumented; forge.yaml lint.tracing.log_wrappers adds the project's own logging helpers")
 	cmd.Flags().BoolVar(&flags.noCache, "no-cache", false, "Run the frontend lint lane (npm run lint) even when the frontend's lint inputs are byte-identical to the ones its last pass judged; without it that lane reports \"unchanged since its last pass, cached pass\". Also FORGE_LINT_NO_CACHE=1; a CI environment (CI set) always runs it")
+	cmd.Flags().StringSliceVar(&flags.skip, "skip", nil, "Do not run `LANE` in this run (repeatable or comma-separated; the lane names --allow-skip and forge.yaml lint.lanes take, e.g. --skip golangci-lint or --skip frontend). A skipped gating lane is named in the verdict as skipped; an unknown lane is an error. For a gate that runs that lane elsewhere (a nightly whole-module golangci-lint, the frontends' own job). A lane named on the command line still runs")
+	cmd.Flags().StringSliceVar(&flags.lanes, "lane", nil, "Run only `LANE` of the full forge lint run, exactly as the full run runs it (repeatable or comma-separated; several run under one verdict, and combine with the targeted flags). LANE is the name the verdict prints, lowercased with dashes, with or without its -lint suffix: flux-safe, kubernetes-inventory, commit-policy, no-dotenv, golangci-lint, format, frontend (its three lanes). An unknown lane is an error that lists every one. A named lane runs even when --skip, --skip-frontends, --skip-golangci or forge.yaml lint.lanes would leave it out")
 	cmd.Flags().BoolVar(&flags.skipFrontends, "skip-frontends", false, "Skip the whole frontend lane (eslint/stylelint + TypeScript typecheck + static-export) for a backend-only gate that needs no Node toolchain")
+	cmd.Flags().BoolVar(&flags.skipGolangci, "skip-golangci", false, "Skip every golangci-lint pass (the default pass, the per-build-tag passes and the typed-config guardrail) and run every other lane of the run, whole project or --scope; the verdict names golangci-lint as skipped. For a gate that runs golangci-lint itself on the packages a change touches: forge lint --skip-frontends --skip-golangci runs the project-wide lanes in minutes")
 	cmd.Flags().BoolVar(&flags.install, "install", false, "Install a frontend's missing dependencies (and refresh a node_modules older than its lockfile) with its own package manager, frozen to the lockfile, before the frontend lanes run. Off by default: lint never mutates the checkout, and a frontend with no node_modules is a lane that could NOT run, named in the verdict with its install command. The install's output goes to stderr, and nowhere under --quiet unless it fails")
 	cmd.Flags().BoolVar(&flags.fix, "fix", false, "Apply the mechanical fixes in place (Go formatting, the tracing log rewrite, frontend prettier, eslint --fix), each Go rewrite type-checked and taken back if it breaks its package. Never golangci-lint fixes. Off by default: lint is a gate and reports")
 	cmd.Flags().BoolVar(&flags.check, "check", false, "Report only: write nothing, print the diff each fix would apply, and exit non-zero if any is pending. The default; beats --fix (also spelled --no-fix)")
@@ -496,7 +525,6 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	// paste-ready remediation and no false positives on a clean scaffold.
 	hideDevFlags(cmd,
 		"exported-vars",       // bundled into --contract; separate flag is for --json explicitness
-		"scaffolds",           // forge ownership-boundary enforcement
 		"banners",             // no-op outside the forge repo
 		"suggest-excludes",    // one-shot migration/setup helper
 		"suggest-buf-excepts", // one-shot migration/setup helper
@@ -513,6 +541,8 @@ type lintRunOptions struct {
 	reportFormat  bool
 	strict        bool
 	skipFrontends bool
+	// skipGolangci is --skip-golangci (lint_steps.go).
+	skipGolangci bool
 	// install is --install (lint_frontend_deps.go); installOut receives its
 	// output.
 	install    bool
@@ -525,6 +555,8 @@ type lintRunOptions struct {
 	allowSkip skipAllowances
 	// lanesOff is the resolved lint.lanes (lint_lanes.go).
 	lanesOff map[string]bool
+	// skipLanes is the resolved --skip (lint_lanes.go).
+	skipLanes map[string]bool
 	// noCache is --no-cache (lint_frontend_cache.go).
 	noCache bool
 	paths   []string
@@ -1051,7 +1083,8 @@ type lintVerdict struct {
 	// ran are the gating lanes that executed, failed ones included.
 	ran []string
 	// skipped are gating lanes that did not apply (feature off,
-	// --skip-frontends, no Go package under --scope).
+	// --skip-frontends, --skip-golangci, --skip, no Go package under
+	// --scope).
 	skipped []string
 	// unavailable are gating lanes that were supposed to execute and could
 	// not. Each fails the run (lint_skip.go).

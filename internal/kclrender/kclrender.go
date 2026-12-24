@@ -16,7 +16,9 @@ package kclrender
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,6 +27,7 @@ import (
 	kcl "kcl-lang.io/kcl-go"
 	kclapi "kcl-lang.io/kcl-go/pkg/kcl"
 
+	"github.com/reliant-labs/forge/internal/adminserve"
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/devstack"
 	"github.com/reliant-labs/forge/internal/forgecompat"
@@ -80,12 +83,47 @@ func WithRelease(ctx context.Context, version string) context.Context {
 	return context.WithValue(ctx, releaseKey{}, version)
 }
 
+type releaseSeqsKey struct{}
+
+// WithReleaseSeqs adds release order to the render: release id → sequence,
+// a larger sequence being a newer release. It surfaces in KCL as
+// option("release_seqs"), from which kcl/render.k derives FORGE_RELEASE_SEQ
+// and FORGE_MIN_CLIENT_RELEASE_SEQ — the numbers forge/pkg/serverkit compares
+// to refuse a browser tab older than a workload's skew.min_client_release.
+// Merged over any order ctx already holds; an empty map leaves ctx unchanged.
+func WithReleaseSeqs(ctx context.Context, seqs map[string]int64) context.Context {
+	if len(seqs) == 0 {
+		return ctx
+	}
+	merged := maps.Clone(ReleaseSeqs(ctx))
+	if merged == nil {
+		merged = make(map[string]int64, len(seqs))
+	}
+	maps.Copy(merged, seqs)
+	return context.WithValue(ctx, releaseSeqsKey{}, merged)
+}
+
+// ReleaseSeqs is the release order WithReleaseSeqs bound to ctx, or nil.
+// Callers must not modify it.
+func ReleaseSeqs(ctx context.Context) map[string]int64 {
+	seqs, _ := ctx.Value(releaseSeqsKey{}).(map[string]int64)
+	return seqs
+}
+
 // ReleaseDArgs is the `-D release_version=<quoted>` binding for ctx's release,
-// or nil. Quoted so an all-digit version stays a str (see image_tag).
+// then `-D release_seqs=<quoted JSON>` for its release order, or nil. Quoted
+// so an all-digit version stays a str (see image_tag), and the order a JSON
+// string render.k decodes (the snapshot pins' convention). encoding/json
+// writes map keys sorted, so one order is always the same binding.
 func ReleaseDArgs(ctx context.Context) []string {
 	var args []string
 	if v := Release(ctx); v != "" {
 		args = append(args, "release_version="+strconv.Quote(v))
+	}
+	if seqs := ReleaseSeqs(ctx); len(seqs) > 0 {
+		if data, err := json.Marshal(seqs); err == nil {
+			args = append(args, "release_seqs="+strconv.Quote(string(data)))
+		}
 	}
 	if pins, ok := ctx.Value(snapshotKey{}).([]string); ok {
 		args = append(args, pins...)
@@ -199,6 +237,34 @@ func withDevStackDArgs(dArgs []string) []string {
 	return out
 }
 
+// withAdminServeDArg appends the project's `forge_admin_serves=` binding
+// (internal/adminserve): which of its processes serve the admin actions it
+// declares, so the render gives the internal admin listener's port, env and
+// key volume only to the workloads that run one (kcl/render.k
+// _admin_serves). Bound here, for the reason withDevStackDArgs is: a render
+// forge applies from (internal/cluster) and one it reads entities from
+// (internal/cli) must agree on which workloads carry the port, or the shape
+// would name a workload the cluster never opened it on. A caller that
+// already bound the key wins.
+//
+// The project is workDir or the nearest directory above it with a
+// forge.yaml. Nothing is bound — and no workload gets an admin listener —
+// when it declares no action, which costs one directory read per render.
+func withAdminServeDArg(workDir string, dArgs []string) []string {
+	for _, existing := range dArgs {
+		if strings.HasPrefix(existing, adminserve.DArgName+"=") {
+			return dArgs
+		}
+	}
+	add := adminserve.DArg(workDir)
+	if add == "" {
+		return dArgs
+	}
+	out := make([]string, 0, len(dArgs)+1)
+	out = append(out, dArgs...)
+	return append(out, add)
+}
+
 // Run renders the KCL at source — a package directory or a single .k
 // file — and returns the raw JSON result.
 //
@@ -291,7 +357,7 @@ func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, err
 	cli := kcl.NewOption()
 	cli.Merge(
 		kcl.WithWorkDir(workDir),
-		kcl.WithOptions(withKubeconfigDArg(withDevStackDArgs(withPreviewDArgs(source, dArgs)))...),
+		kcl.WithOptions(withAdminServeDArg(workDir, withKubeconfigDArg(withDevStackDArgs(withPreviewDArgs(source, dArgs))))...),
 		kcl.WithExternalPkgs(append([]string{forgeArg}, kclprojects.ExternalPkgArgs(imports)...)...),
 		kcl.WithLogger(os.Stderr),
 	)

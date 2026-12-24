@@ -292,6 +292,10 @@ func collectLintJSON(ctx context.Context, flags lintFlags, paths []string) (*lin
 	if err != nil {
 		return nil, err
 	}
+	skip, err := parseSkipLanes(flags.skip)
+	if err != nil {
+		return nil, err
+	}
 	// Targeted lanes go through the outcome engine, which knows how each
 	// lane honours --scope, and one report covers every lane named.
 	if outcomes, targeted, err := collectTargetedOutcomes(ctx, flags, paths, cwd, store, cfg, scope, targetedOutcomeOutput{}); targeted {
@@ -310,7 +314,9 @@ func collectLintJSON(ctx context.Context, flags lintFlags, paths []string) (*lin
 	if err != nil {
 		return nil, err
 	}
-	return collectAllLintersJSON(ctx, jsonRunOptions(flags, allow, off, paths, cfg, scope), cwd)
+	opts := jsonRunOptions(flags, allow, off, paths, cfg, scope)
+	opts.skipLanes = skip
+	return collectAllLintersJSON(ctx, opts, cwd)
 }
 
 // jsonRunOptions is --json's run: the same frontend skips as text mode
@@ -321,6 +327,7 @@ func jsonRunOptions(flags lintFlags, allow skipAllowances, off map[string]bool, 
 		reportFormat:        !flags.autoFix(),
 		strict:              flags.strict,
 		skipFrontends:       run,
+		skipGolangci:        flags.skipGolangci,
 		install:             flags.install,
 		installOut:          installOutput(flags.quiet),
 		formatSkipFrontends: format,
@@ -493,10 +500,12 @@ func collectAllLintersJSON(ctx context.Context, opts lintRunOptions, cwd string)
 		fix:           false,
 		strict:        opts.strict,
 		skipFrontends: opts.skipFrontends,
+		skipGolangci:  opts.skipGolangci,
 		install:       opts.install,
 		installOut:    opts.installOut,
 		allowSkip:     opts.allowSkip,
 		lanesOff:      opts.lanesOff,
+		skipLanes:     opts.skipLanes,
 		paths:         opts.paths,
 		cfg:           opts.cfg,
 		cwd:           cwd,
@@ -507,6 +516,8 @@ func collectAllLintersJSON(ctx context.Context, opts lintRunOptions, cwd string)
 	switch {
 	case opts.lanesOff[formatLaneName]:
 		outcomes = append(outcomes, offOutcome(formatLaneName, true))
+	case opts.skipLanes[formatLaneName]:
+		outcomes = append(outcomes, skippedOutcome(formatLaneName, true))
 	case opts.reportFormat:
 		outcomes = append(outcomes, formatOutcome(ctx, cwd, opts.cfg, opts.scope, opts.paths, opts.skipFrontends || opts.formatSkipFrontends))
 	}

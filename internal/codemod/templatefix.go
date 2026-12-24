@@ -24,8 +24,9 @@ import (
 // project scaffolded before the fix keeps the old shape forever, and before
 // these codemods nothing told it.
 //
-// A template fix therefore ships as a codemod here, keyed to the release the
-// fix ships in. It reaches existing projects three ways:
+// A template fix therefore ships as a codemod here, its version releasekey.Next:
+// the release that ships it fills in which one that is. It reaches existing
+// projects three ways:
 //
 //   - `forge project upgrade` runs it on the crossing (Upgrade), and `forge
 //     generate` holds the pin back until it has (pinHopNeedsUpgrade);
@@ -65,6 +66,12 @@ type templateFix struct {
 	// says src has the old shape in a form rewrite cannot place, and the
 	// edit to make by hand.
 	rewrite func(rel string, src []byte) (out []byte, note, next string)
+	// rewriteIn is rewrite for a fix whose decision reads another file of the
+	// project (the Expo SDK a package.json pins): it is handed the project
+	// directory. Set only one rewrite callback.
+	rewriteIn func(dir, rel string, src []byte) (out []byte, note, next string)
+	// rewriteProject is for fixes that also need package declarations on disk.
+	rewriteProject func(dir, rel string, src []byte) (out []byte, note, next string)
 	// companions are project-relative paths of project templates the new
 	// shape runs (the Taskfile's FORGE runs scripts/forge.sh). A run that
 	// rewrites a candidate writes each one the project lacks, so the fix
@@ -135,7 +142,15 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 		if strings.HasSuffix(rel, ".go") && isGenerated(src) || f.tier2 && opts.LeavePristineTemplates && checksums.Verify(src) == checksums.Pristine {
 			continue
 		}
-		out, note, next := f.rewrite(rel, src)
+		var out []byte
+		var note, next string
+		if f.rewriteIn != nil {
+			out, note, next = f.rewriteIn(root, rel, src)
+		} else if f.rewriteProject != nil {
+			out, note, next = f.rewriteProject(root, rel, src)
+		} else {
+			out, note, next = f.rewrite(rel, src)
+		}
 		if next != "" {
 			rep.Next = append(rep.Next, rel+": "+next)
 		}

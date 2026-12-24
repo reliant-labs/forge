@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestE2EComponentsKCLDeclaredFromSources pins that a scaffolded project's
+// TestE2ENightlyComponentsKCLDeclaredFromSources pins that a scaffolded project's
 // deploy/kcl/workloads.k declares what the project runs (its services ride
 // the one `_api` process, not a workload each), and that the envs render
 // from the tracked tree with NOTHING generated first.
@@ -18,7 +18,7 @@ import (
 // artifact before rendering, which is what a fresh clone actually looks like.
 // The predecessor design read its component list from a gitignored generated
 // file, and so rendered ZERO manifests SILENTLY at that point.
-func TestE2EComponentsKCLDeclaredFromSources(t *testing.T) {
+func TestE2ENightlyComponentsKCLDeclaredFromSources(t *testing.T) {
 	t.Parallel()
 
 	forgeBin := buildforgeBinary(t)
@@ -79,8 +79,7 @@ func TestE2EComponentsKCLDeclaredFromSources(t *testing.T) {
 	// its input was gitignored, so a clean checkout rendered `app_config`
 	// and nothing else, with no error to explain why.
 	//
-	// kcl is REQUIRED here: skipped by name on a laptop, hard failure in CI.
-	requireTool(t, "kcl")
+	// No kcl CLI is needed: forge renders through the KCL runtime it links.
 	runCmd(t, projectDir, "git", "clean", "-xdf", "--", "deploy")
 
 	// Render THROUGH FORGE: the project's KCL imports kcl_plugin.forge, a

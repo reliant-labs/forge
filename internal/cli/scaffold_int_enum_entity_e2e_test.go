@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestE2EIntegerEnumColumns is the acceptance gate for a proto enum stored in
+// TestE2ENightlyIntegerEnumColumns is the acceptance gate for a proto enum stored in
 // an INTEGER column — the wire number, reliant's choice for Task.status.
 // forge births enum columns as TEXT holding value names, but SQL is the
 // schema: a column the author declared integer used to fail generate with
@@ -22,7 +22,7 @@ import (
 // column, and a `repeated` enum over INTEGER[] — and an `optional` enum list
 // filter. Runs the real pipeline, requires build + vet green, and proves the
 // runtime round-trip (Create → Get → List(filter)) against real postgres.
-func TestE2EIntegerEnumColumns(t *testing.T) {
+func TestE2ENightlyIntegerEnumColumns(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -134,7 +134,7 @@ func writeIntEnumRoundTripTest(t *testing.T, projectDir string) {
 	}
 	test := fmt.Sprintf(`package tasks_test
 
-// Written by forge's integer-enum e2e (TestE2EIntegerEnumColumns): enum
+// Written by forge's integer-enum e2e (TestE2ENightlyIntegerEnumColumns): enum
 // fields survive Create -> Get -> List(filter) stored as wire NUMBERS.
 
 import (

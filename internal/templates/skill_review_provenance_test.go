@@ -84,3 +84,28 @@ func TestDebugSkillsPinScopeAndProvenance(t *testing.T) {
 		t.Error("debug/investigate must start from debug's Step 0")
 	}
 }
+
+// TestAgentSkillsFetchBeforeActing gives general-agent and planning-methodology
+// the short form of the same preflight: an agent that plans or acts on a
+// checkout hundreds of commits behind origin builds on code that is gone, and
+// one that pulls into a checkout it does not own destroys someone's work.
+func TestAgentSkillsFetchBeforeActing(t *testing.T) {
+	t.Parallel()
+	skills := shippedSkills(t)
+	for _, rel := range []string{"general/general-agent/SKILL.md", "general/planning-methodology/SKILL.md"} {
+		body, ok := skills[rel]
+		if !ok {
+			t.Fatalf("skills/%s is not shipped", rel)
+		}
+		for _, want := range []string{
+			"git fetch --prune origin",
+			"git rev-list --left-right --count HEAD...$def",
+			"read the remote ref",
+			"Never pull, reset or switch branches in a checkout you did not create",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("skills/%s must contain %q", rel, want)
+			}
+		}
+	}
+}

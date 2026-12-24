@@ -10,6 +10,7 @@
 AnyServiceDefaults
 BASE_PATH
 MockEntityDescriptor
+Number
 ServiceCallContext
 String
 a

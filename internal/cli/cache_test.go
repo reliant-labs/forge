@@ -47,7 +47,7 @@ func TestCacheSeedChildEnv(t *testing.T) {
 	want := map[string]string{
 		"GOENV":      "off",
 		"GOCACHE":    "/trusted",
-		"GOFLAGS":    "-trimpath",
+		"GOFLAGS":    "-trimpath -pgo=off",
 		"GOPROXY":    "https://proxy.example", // the environment wins over the file
 		"GOMODCACHE": "/var/cache/workspace/go-mod",
 		"HOME":       "/home/u",

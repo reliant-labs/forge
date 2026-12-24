@@ -23,7 +23,10 @@ signed.
 A control that a control plane must JUDGE, not merely decode, is sent only to
 one that advertises it, and refused (never stripped) for any other:
 `required_gates` and `approval_hook` at enforce need `enforces-promotion-checks`,
-and `license_gate` (any mode but off) needs `enforces-license-gate`.
+and `license_gate` (any mode but off) needs `enforces-license-gate`. Likewise
+an enforcing `freeze`, soak, approvals rule or `error_budget` needs
+`enforces-deploy-freeze`, `enforces-promotion-soak`, `enforces-approvals` or
+`enforces-error-budget`.
 
 ## Next
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 {{- if .HasConfig}}
 
@@ -13,41 +14,47 @@ import (
 {{- end}}
 )
 
+// TestCronWorkerStartStop runs in a synctest bubble, whose clock is fake: the test
+// waits for the worker to settle, never for a fixed time.
 func TestCronWorkerStartStop(t *testing.T) {
-	w := New(Deps{
-		Logger: slog.Default(),
+	synctest.Test(t, func(t *testing.T) {
+		w := New(Deps{
+			Logger: slog.Default(),
 {{- if .HasConfig}}
-		Config: &config.Config{},
+			Config: &config.Config{},
 {{- end}}
-	})
+		})
 
-	ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	done := make(chan error, 1)
-	go func() {
-		done <- w.Start(ctx)
-	}()
+		done := make(chan error, 1)
+		go func() {
+			done <- w.Start(ctx)
+		}()
 
-	// Give the cron scheduler time to start
-	time.Sleep(50 * time.Millisecond)
+		// Wait until every goroutine in the bubble is blocked: Start is
+		// now idle in its schedule, and must not have returned on its own.
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("Start returned before shutdown: %v", err)
+		default:
+		}
 
-	// Trigger shutdown
-	cancel()
-
-	select {
-	case err := <-done:
-		if err != nil {
+		// Shutdown: Start returns promptly once ctx is cancelled. If it
+		// never does, synctest reports the bubble deadlocked.
+		cancel()
+		if err := <-done; err != nil {
 			t.Fatalf("Start returned error: %v", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("worker did not stop within timeout")
-	}
 
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer stopCancel()
-	if err := w.Stop(stopCtx); err != nil {
-		t.Fatalf("Stop returned error: %v", err)
-	}
+		stopCtx, stopCancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer stopCancel()
+		if err := w.Stop(stopCtx); err != nil {
+			t.Fatalf("Stop returned error: %v", err)
+		}
+	})
 }
 
 func TestCronWorkerName(t *testing.T) {

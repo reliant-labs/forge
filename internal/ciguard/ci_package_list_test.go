@@ -40,6 +40,7 @@ func TestCIPackageListPreservesArgumentsAndFailsClosed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("executes the workflow steps in Bash against package-list fixtures; runs in task test")
 	}
+	requireBash4(t)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skipf("needs Bash: %v", err)

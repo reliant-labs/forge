@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -39,7 +38,7 @@ type SharedInput struct {
 	Remote, Ref string
 	// Publish makes Publish push this run's PASSes.
 	Publish bool
-	// Host names this machine in published records; "" is os.Hostname.
+	// Host names this machine in published records (os.Hostname).
 	Host string
 }
 
@@ -79,9 +78,6 @@ func (v *VerdictCache) Share(ctx context.Context, in SharedInput) (int, string) 
 		return 0, "no remote named"
 	}
 	host := in.Host
-	if host == "" {
-		host, _ = os.Hostname()
-	}
 	notes := VerdictNotes{Dir: v.root, Remote: in.Remote, Ref: in.Ref}
 	if err := notes.Fetch(ctx); err != nil && !errors.Is(err, ErrNoRemoteVerdicts) {
 		return 0, fmt.Sprintf("cannot fetch %s from %s: %v", notes.ref(), in.Remote, err)

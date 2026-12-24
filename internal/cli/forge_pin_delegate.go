@@ -609,7 +609,7 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 		// the version, so today's stamp silenced every rebuild after the
 		// first.
 		_, _ = fmt.Fprint(w, localBuildHandOffNotice(t, res))
-	} else if pinNoticeDue("handoff", projectRoot, t.String(), t.binary, inv.quiet) {
+	} else if handOffNoticeDue(res, t.String(), t.binary, inv.quiet) {
 		_, _ = fmt.Fprint(w, handOffNotice(t, res))
 	}
 	return true, execPinned(t, res, args, rewritten, resolved)
@@ -713,10 +713,10 @@ type PinnedForge = forgepin.Forge
 // is linked: pkg/forgepin cannot import this package, whose closure is the
 // whole CLI.
 func init() {
-	forgepinhook.Resolve = func(ctx context.Context, projectRoot, command string, log io.Writer) (forgepinhook.Result, bool, error) {
+	forgepinhook.SetResolve(func(ctx context.Context, projectRoot, command string, log io.Writer) (forgepinhook.Result, bool, error) {
 		pf, ok, err := ResolvePinnedForge(ctx, projectRoot, command, log)
 		return forgepinhook.Result(pf), ok, err
-	}
+	})
 }
 
 // ResolvePinnedForge is the hand-off's decision and resolution without the

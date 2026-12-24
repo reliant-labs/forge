@@ -125,14 +125,18 @@ func NamedSiteAPIPath(name string) string {
 }
 
 // SameOriginSiteAPIs is the `apis` object of a hosted site's config.js: each
-// named API at its same-origin path ([NamedSiteAPIPath]). Nil for none.
-func SameOriginSiteAPIs(apis map[string]v1alpha1.WorkloadURLRef) map[string]string {
-	if len(apis) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(apis))
-	for name := range apis {
-		out[name] = NamedSiteAPIPath(name)
+// named API of every map given (StaticSiteSpec.APIs, ClusterAPIs) at its
+// same-origin path ([NamedSiteAPIPath]). Nil for none. Which workload serves
+// a name, and where it runs, is not the browser's to know.
+func SameOriginSiteAPIs(apis ...map[string]v1alpha1.WorkloadURLRef) map[string]string {
+	var out map[string]string
+	for _, m := range apis {
+		for name := range m {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[name] = NamedSiteAPIPath(name)
+		}
 	}
 	return out
 }

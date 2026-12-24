@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -112,6 +113,9 @@ func applyTestUpload(ctx context.Context, errOut io.Writer, rep *testreport.Repo
 		for _, o := range up.omitted() {
 			fmt.Fprintf(errOut, "%s: warning: lane %s of run %s was uploaded without its %s: %s\n", verb, o.Lane, o.Run, o.Part, o.Reason)
 		}
+		if lanes := up.noTestsSkipped(); len(lanes) > 0 {
+			fmt.Fprintf(errOut, "%s: note: lane(s) %s not uploaded: %s\n", verb, strings.Join(lanes, ", "), testsNoTestsNotRecordedMsg)
+		}
 		fmt.Fprintln(errOut, testUploadNoteAs(verb, up))
 		testUploadAnnotate(errOut, verb, up)
 	case why != "":
@@ -175,6 +179,18 @@ func (u *testUpload) omitted() []testreport.UploadOmission {
 	return *u.Omitted
 }
 
+// noTestsSkipped are the lanes not uploaded for having no tests, which the
+// control plane does not record yet.
+func (u *testUpload) noTestsSkipped() []string {
+	var out []string
+	for _, r := range u.Runs {
+		if r.Status == testUploadSkipped && r.Error == testsNoTestsNotRecordedMsg && !slices.Contains(out, r.Lane) {
+			out = append(out, r.Lane)
+		}
+	}
+	return out
+}
+
 // testUploadRun is one lane run's upload.
 type testUploadRun struct {
 	ID, Lane string
@@ -205,6 +221,9 @@ type testUploadInput struct {
 	event, defaultBranch string
 	// verb prefixes the upload's stderr lines; "" is forge test report.
 	verb string
+	// laneResources is the control plane's "lane-resources": each lane's
+	// resources, host and no_tests go up, and so does a lane with no tests.
+	laneResources bool
 }
 
 // verbName is the command the upload's lines name.
@@ -281,6 +300,7 @@ func uploadTestReport(ctx context.Context, in testUploadInput) *testUpload {
 	if !containsString(features, hostedTestFeatureResults) {
 		return finish(testUploadSkipped, hostedTestsNotStoredMsg+" ("+ep.URL+")")
 	}
+	in.laneResources = containsString(features, hostedTestFeatureLaneResources)
 
 	console := deployConsole(ep.URL, in.project)
 	diff := testUploadDiff(in.a)
@@ -460,6 +480,16 @@ func testUploadRequest(ctx context.Context, in testUploadInput, r *testlocal.Run
 		t := l.FinishedAt.UTC()
 		req.FinishedAt = &t
 	}
+	if l.NoTests() && !in.laneResources {
+		return nil, nil, testsNoTestsNotRecordedMsg, nil
+	}
+	if in.laneResources {
+		req.NoTests = l.NoTests()
+		req.Host = testUploadHost(r.Host)
+		if res := l.Resources; res != nil {
+			req.Resources = &wireTestRunResources{CPUUserMS: res.CPUUserMS, CPUSystemMS: res.CPUSystemMS, MaxRSSKB: res.MaxRSSKB}
+		}
+	}
 
 	// The lane alone, for its own coverage (and its results when they are
 	// in no format the control plane reads raw).
@@ -536,6 +566,16 @@ func testUploadCoverageOmitted(l *testlocal.Lane, la *testlocal.Assembly, err er
 // results file as captured (secret-scrubbed) when it is a format the control
 // plane ingests raw, else forge's normalised document.
 func testUploadResults(l *testlocal.Lane, la *testlocal.Assembly) ([]byte, string, string, error) {
+	if l.NoTests() {
+		// A lane with no tests by design: an empty results document, and
+		// no_tests says its exit code is its verdict.
+		b, err := json.Marshal(&testreport.Results{
+			Head: testreport.Head{Schema: testreport.SchemaResults, OK: true},
+			Lane: testreport.Lane(l.Lane), Format: testreport.Format(testreport.LaneFormatNone),
+			Packages: []testreport.PackageResult{}, Cases: []testreport.Case{},
+		})
+		return b, testFormatResults, "", err
+	}
 	if why := l.ResultsProblem(); why != "" {
 		// capture.json names a file outside the lane directory: an artifact
 		// of unreviewed code must not make this job read, and upload,
@@ -569,6 +609,24 @@ func testUploadResults(l *testlocal.Lane, la *testlocal.Assembly) ([]byte, strin
 	}
 	b, err := json.Marshal(la.Results[0])
 	return b, testFormatResults, "", err
+}
+
+// testsNoTestsNotRecordedMsg is why a lane with no tests is not uploaded to
+// a control plane without "lane-resources".
+const testsNoTestsNotRecordedMsg = "this control plane does not record lanes without tests yet"
+
+// testUploadHost is the host a lane run is recorded on: $FORGE_TEST_HOST
+// when set (a gate names its machine), else the run's own (a hash), at most
+// maxTestHost bytes.
+func testUploadHost(runHost string) string {
+	h := strings.TrimSpace(os.Getenv("FORGE_TEST_HOST"))
+	if h == "" {
+		h = runHost
+	}
+	if len(h) > maxTestHost {
+		h = strings.ToValidUTF8(h[:maxTestHost], "")
+	}
+	return h
 }
 
 // testGitLine runs one git command through the test verbs' git.

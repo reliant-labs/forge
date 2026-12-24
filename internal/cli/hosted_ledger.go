@@ -182,6 +182,36 @@ type wireRelease struct {
 	// field never sends it, which reads as a release forge built — true of
 	// every release such a server could hold.
 	RecordOnly bool `json:"recordOnly,omitempty"`
+	// ComponentVersions is DeployRelease.component_versions: the versions
+	// of the separately versioned products the release ships
+	// (release.Release.ComponentVersions), sent beside the release at the
+	// cut. A control plane that predates the field drops it on write and
+	// never returns it, which reads as "none recorded".
+	ComponentVersions map[string]string `json:"componentVersions,omitempty"`
+	// PGO is release.Release.PGO, sent beside the release at the cut like
+	// ComponentVersions and ahead of the control plane storing it: one that
+	// predates the field drops it and never returns it, which reads as "not
+	// recorded", never as "built without".
+	PGO map[string]release.ImagePGO `json:"pgo,omitempty"`
+}
+
+// componentVersionsFromWire is the component versions a control plane
+// returned, or nil when it returned none or a set that does not validate —
+// evidence about the release, never a reason its ledger cannot be read.
+func componentVersionsFromWire(m map[string]string) map[string]string {
+	if len(m) == 0 || release.ValidateComponentVersions(m) != nil {
+		return nil
+	}
+	return m
+}
+
+// pgoFromWire is the profile record a control plane returned, or nil, under
+// the rule of componentVersionsFromWire.
+func pgoFromWire(m map[string]release.ImagePGO) map[string]release.ImagePGO {
+	if len(m) == 0 || release.ValidatePGO(m) != nil {
+		return nil
+	}
+	return m
 }
 
 // migrationsFromWire is the manifest a control plane returned, or nil when it
@@ -203,6 +233,10 @@ type wireCommitRange struct {
 	Commits     []wireCommit `json:"commits,omitempty"`
 	Total       int          `json:"total,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// PullRequests is DeployCommitRange.pull_requests: the PR numbers the
+	// commits' subjects name (release.CommitRange.PullRequests). A control
+	// plane that predates the field drops it on write and never returns it.
+	PullRequests []int `json:"pullRequests,omitempty"`
 }
 
 // wireCommit is controlplane.v1.DeployCommit.
@@ -214,7 +248,7 @@ type wireCommit struct {
 }
 
 func commitRangeToWire(r release.CommitRange) wireCommitRange {
-	w := wireCommitRange{BaseRelease: r.BaseRelease, BaseCommit: r.BaseCommit, Total: r.Total, Truncated: r.Truncated}
+	w := wireCommitRange{BaseRelease: r.BaseRelease, BaseCommit: r.BaseCommit, Total: r.Total, Truncated: r.Truncated, PullRequests: r.PullRequests}
 	for _, c := range r.Commits {
 		w.Commits = append(w.Commits, wireCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, Time: c.Time.UTC()})
 	}
@@ -227,7 +261,7 @@ func commitRangeFromWire(w *wireCommitRange) *release.CommitRange {
 	}
 	r := &release.CommitRange{
 		BaseRelease: w.BaseRelease, BaseCommit: w.BaseCommit,
-		Commits: []release.Commit{}, Total: w.Total, Truncated: w.Truncated,
+		Commits: []release.Commit{}, Total: w.Total, Truncated: w.Truncated, PullRequests: w.PullRequests,
 	}
 	for _, c := range w.Commits {
 		r.Commits = append(r.Commits, release.Commit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, Time: c.Time.UTC()})
@@ -534,6 +568,18 @@ type wirePromoteRefusal struct {
 	// Floors are the rollback floors the target fails, sent with
 	// below_rollback_floor (DeployPromoteRefusal tag 9).
 	Floors []wireRollbackFloor `json:"floors,omitempty"`
+	// VulnScanPending is sent with vuln_gate_unscanned (DeployPromoteRefusal
+	// tag 10): every artifact the gate could not judge has its scan queued
+	// or running on the control plane, so the refusal clears on its own. A
+	// control plane that predates the field sends false: a final refusal.
+	VulnScanPending bool `json:"vulnScanPending,omitempty"`
+	// EligibleAt is when waiting fixes the refusal (DeployPromoteRefusal
+	// tag 11): the first instant no freeze holds (deploy_frozen), or when
+	// the release will have soaked (promotion_soak_pending).
+	EligibleAt *time.Time `json:"eligibleAt,omitempty"`
+	// Freezes are the freezes in force, sent with deploy_frozen
+	// (DeployPromoteRefusal tag 12).
+	Freezes []wireFreezePeriod `json:"freezes,omitempty"`
 }
 
 // promoteRefusalType is the protobuf full name under which a refusal rides
@@ -729,6 +775,13 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 		if err == nil && r.Migrations == nil {
 			r.Migrations = migrationsFromWire(w.Migrations)
 		}
+		// The component versions ride beside the document the same way.
+		if err == nil && len(r.ComponentVersions) == 0 {
+			r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
+		}
+		if err == nil && len(r.PGO) == 0 {
+			r.PGO = pgoFromWire(w.PGO)
+		}
 		return r, err
 	}
 	r := release.Release{
@@ -757,6 +810,8 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 		r.Commits = commits
 	}
 	r.Migrations = migrationsFromWire(w.Migrations)
+	r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
+	r.PGO = pgoFromWire(w.PGO)
 	for _, row := range w.Artifacts {
 		a, seen := r.Artifacts[row.Name]
 		if !seen {
@@ -842,6 +897,10 @@ type hostedStore struct {
 	// floorsCap is GetCapabilities.rollback_floors, asked once per process
 	// (floor.go); nil until asked.
 	floorsCap *bool
+	// controlCaps is GetCapabilities.bundle_document_features, asked once
+	// per process for what the control plane enforces
+	// (deploy_controls_hosted.go); nil until asked.
+	controlCaps *[]string
 	// source is the checkout this ledger records from (code_source.go):
 	// sent with every cut and deploy attempt. Nil when the ledger was opened
 	// with no checkout behind it, which sends none.
@@ -854,6 +913,14 @@ type hostedStore struct {
 	// vulnCaps is GetCapabilities.vulnerability_features, asked once per
 	// process (hosted_vuln.go); nil until asked.
 	vulnCaps *hostedVulnFeatures
+	// scanPending is release version → the artifacts the control plane was
+	// still scanning when this process stopped waiting for them before a
+	// promote (vuln_hosted_deploy.go), under mu.
+	scanPending map[string]string
+	// scanDeadlines is release version → when this process stops waiting
+	// for the control plane's scan of it: one budget shared by the wait
+	// before a promote and the promote's retries, under mu.
+	scanDeadlines map[string]time.Time
 	// sboms opens the machine ledger a cut's SBOM bytes are read from to
 	// upload them (hosted_vuln.go). Nil uploads none.
 	sboms func() (sbomLedger, error)
@@ -1137,6 +1204,32 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	if guard.VulnGateOverrideReason != "" {
 		req["vulnGateOverrideReason"] = guard.VulnGateOverrideReason
 	}
+	// `deploy --override-freeze` (PromoteReleaseRequest tag 19): a person
+	// promotes through the env's deploy freezes, judged and recorded by the
+	// control plane in the promotion's transaction. Sent only when set, and
+	// set only once checkPromotionPolicy saw the control plane advertise
+	// release.CapabilityEnforcesDeployFreeze: one that predates freezes
+	// would discard it.
+	if guard.FreezeOverrideReason != "" {
+		req["freezeOverrideReason"] = guard.FreezeOverrideReason
+	}
+	// `deploy --override-error-budget` and `--slo-fix`
+	// (PromoteReleaseRequest error_budget_override_reason and
+	// slo_fix_reason): the control plane judges delivery_policy.error_budget
+	// in the promotion's transaction once it advertises
+	// enforces-error-budget, admits a refused promotion on an override and
+	// a declared fix under freeze = "features", and records either reason
+	// on the @forge/error_budget gate. Sent only when set; a control plane
+	// that judges no error budget discards them as unknown fields and has
+	// nothing to relax. Its refusals (slo_budget_exhausted, slo_burning,
+	// slo_thin, slo_status_stale) come back through refusalFromWire as
+	// exitRefused.
+	if guard.ErrorBudgetOverrideReason != "" {
+		req["errorBudgetOverrideReason"] = guard.ErrorBudgetOverrideReason
+	}
+	if guard.SloFixReason != "" {
+		req["sloFixReason"] = guard.SloFixReason
+	}
 	var resp struct {
 		Promotion wirePromotion `json:"promotion"`
 		// Holds is non-empty when the control plane ACCEPTED and RECORDED
@@ -1145,9 +1238,13 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		// extra call, even under --no-wait.
 		Holds []deploytarget.HostedHold `json:"holds,omitempty"`
 	}
-	if err := s.client.Call(ctx, procPromote, req, &resp); err != nil {
+	// A vuln_gate_unscanned refusal whose scans are still running on the
+	// control plane is retried within the scan wait's budget
+	// (vuln_hosted_deploy.go): a refused promote wrote nothing.
+	if err := s.promoteRetryingPendingScan(ctx, p.Env, p.Release, req, &resp, defaultHostedScanTiming); err != nil {
 		if refused := s.refusalFromWire(p.Env, err); refused != nil {
 			s.explainSBOMMissing(ctx, p.Release, refused)
+			s.explainScanPending(p.Env, p.Release, refused)
 			return release.Promotion{}, refused
 		}
 		return release.Promotion{}, err
@@ -1251,10 +1348,25 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 		// without them; a deploy finds the copy by the repository the cut
 		// pushed it to (materializeReleaseFile).
 		doc.Artifacts = artifactsWithoutSize(r.Artifacts)
+		// The component versions and profiles too: evidence a server
+		// pinned to an older forge's Release would refuse inside the
+		// document.
+		doc.ComponentVersions, doc.PGO = nil, nil
 		req = map[string]any{"version": r.Version, "project": r.Project, "snapshotRelease": doc}
 	}
 	if r.Migrations != nil {
 		req["migrations"] = r.Migrations
+	}
+	// The versions of the separately versioned products the release ships
+	// (CutReleaseRequest.component_versions), beside the snapshot document
+	// for the reason the manifest is, and on every cut. Evidence, not
+	// identity: the control plane records them when the release has none
+	// and never replaces them. One that predates the field ignores it.
+	if len(r.ComponentVersions) > 0 {
+		req["componentVersions"] = r.ComponentVersions
+	}
+	if len(r.PGO) > 0 {
+		req["pgo"] = r.PGO
 	}
 	// Where the release came from (code_source.go), beside the snapshot
 	// document as the manifest is, and for the same reason: a control plane

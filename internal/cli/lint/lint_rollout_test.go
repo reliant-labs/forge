@@ -16,6 +16,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/releasekey"
 )
 
 // A rule that joins forge lint, or is tightened, must not turn a consumer's
@@ -85,11 +86,14 @@ func TestRolloutRowsAreWellFormed(t *testing.T) {
 			t.Errorf("%v: shipped rules may not reopen a grace window", g.Rules)
 		}
 	}
-	last, next := repoVersion(t, "VERSION"), repoVersion(t, "NEXT_VERSION")
+	last := repoVersion(t, "VERSION")
+	if semver.Compare(last, lastHandKeyedRelease) < 0 {
+		last = lastHandKeyedRelease
+	}
 	seen := make(map[string]bool)
 	for _, groups := range [][]rolloutGroup{shippedRules, newRules} {
 		for _, g := range groups {
-			if err := validateRolloutGroup(g, last, next); err != nil {
+			if err := validateRolloutGroup(g, last); err != nil {
 				t.Errorf("%v: %v", g.Rules, err)
 			}
 			for _, rule := range g.Rules {
@@ -106,27 +110,38 @@ func TestRolloutRowsAreWellFormed(t *testing.T) {
 // every warning window declared before it, and none reopens.
 const firstGraceRelease = "v1.10.0"
 
-// validateRolloutGroup checks one row against the release bookkeeping: last
-// is VERSION (the newest release cut), next is NEXT_VERSION.
+// lastHandKeyedRelease is the last release main's rows were keyed to by hand,
+// before it was cut: nextRelease replaced that. A new rule keyed to it is still
+// refused (TestRulesThisChangeAddsAreKeyedToNextVersion).
+const lastHandKeyedRelease = "v1.50.0"
+
+// validateRolloutGroup checks one declared row against last, VERSION (the
+// newest release cut).
 //
-// A row names a release no later than next. A grace row names next — the
-// release a rule not yet in any tag ships in — or a release already cut
+// A row says nextRelease, or names a release already cut
 // (TestGraceRowsNameAReleaseThatCarriesTheirRule proves that tag carries the
-// rule), and gates from the minor after it. That is the owner's rule for a
-// rule whose commit missed the tag its row named (2026-11-21, forge#2638,
-// "Move whole cohort"): it ships in the next release and warns through it.
-func validateRolloutGroup(g rolloutGroup, last, next string) error {
+// rule) and gates from the minor after it. A release not cut yet is refused
+// even when NEXT_VERSION names it: the tag can be made before the row merges,
+// and NEXT_VERSION moves only later (forge#3874). NEXT_VERSION is not read
+// here, so the verdict is the same on either side of a tag.
+func validateRolloutGroup(g rolloutGroup, last string) error {
 	switch {
+	case g.IntroducedIn == nextRelease && g.Grace == nil:
+		return nil
+	case g.IntroducedIn == nextRelease && strings.TrimSpace(g.Grace.Reason) == "":
+		return fmt.Errorf("Grace requires a non-empty Reason")
+	case g.IntroducedIn == nextRelease && g.Grace.Until != "":
+		return fmt.Errorf("Grace.Until %q: a nextRelease row gates from the minor after the release that ships it; leave Until out", g.Grace.Until)
+	case g.IntroducedIn == nextRelease:
+		return nil
 	case !semver.IsValid(g.IntroducedIn):
 		return fmt.Errorf("introduced_in %q is not a vX.Y.Z version", g.IntroducedIn)
-	case semver.Compare(g.IntroducedIn, next) > 0:
-		return fmt.Errorf("introduced_in %s is past NEXT_VERSION %s; ask the owner before declaring its policy", g.IntroducedIn, next)
+	case semver.Compare(g.IntroducedIn, last) > 0:
+		return fmt.Errorf("introduced_in %s is not cut yet (VERSION %s), and the row may merge after its tag: write IntroducedIn: nextRelease, with no Grace.Until", g.IntroducedIn, last)
 	case g.Grace == nil:
 		return nil
 	case semver.Compare(g.IntroducedIn, firstGraceRelease) < 0:
 		return fmt.Errorf("Grace is not allowed for %s: #2410 closed every window before %s", g.IntroducedIn, firstGraceRelease)
-	case g.IntroducedIn != next && semver.Compare(g.IntroducedIn, last) > 0:
-		return fmt.Errorf("Grace is only allowed for a rule introduced in NEXT_VERSION %s or in a release already cut (VERSION %s), not %s", next, last, g.IntroducedIn)
 	case strings.TrimSpace(g.Grace.Reason) == "":
 		return fmt.Errorf("Grace requires a non-empty Reason")
 	case g.Grace.Until != nextMinor(g.IntroducedIn):
@@ -182,9 +197,9 @@ func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 	}
 	last := repoVersion(t, "VERSION")
 	byTag := make(map[string][]string)
-	for _, g := range newRules {
-		if semver.Compare(g.IntroducedIn, last) > 0 {
-			continue // not cut yet: NEXT_VERSION, which TestRolloutRowsAreWellFormed checks
+	for _, g := range resolvedRows {
+		if g.Grace == nil || g.unreleased || semver.Compare(g.IntroducedIn, last) > 0 {
+			continue // no window, or not cut yet
 		}
 		byTag[g.IntroducedIn] = append(byTag[g.IntroducedIn], g.Rules...)
 	}
@@ -200,7 +215,7 @@ func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 		for _, rule := range byTag[tag] {
 			if !carried[rule] {
 				t.Errorf("%s: its row names %s, but that tag does not carry the rule (no %q in its Go source): "+
-					"a rule that missed the tag ships in NEXT_VERSION, so key its row there", rule, tag, rule)
+					"a rule that missed the tag ships in the next release, so key its row nextRelease", rule, tag, rule)
 			}
 		}
 	}
@@ -220,7 +235,9 @@ func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 // newest GREEN commit, so a rule keyed to NEXT_VERSION that merged after that
 // commit misses the tag its row names. Either way the rule first ships a
 // release later than its row says, with its grace window already spent: it
-// gates on arrival. Neither is visible to a tagless clone.
+// gates on arrival. Neither is visible to a tagless clone. A nextRelease row
+// can do neither: it is main's still-unreleased rule, and this cut's or a
+// later one's bookkeeping names its release, so its carrier is not judged.
 //
 // scripts/release-forge.sh runs this test before it tags, with the tags
 // present, setting FORGE_RELEASE_CUT to the version it cuts,
@@ -247,8 +264,14 @@ func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
 	if !semver.IsValid(release) || commit == "" {
 		t.Fatalf("FORGE_RELEASE_CUT=%q must be a vX.Y.Z version and FORGE_RELEASE_CUT_COMMIT=%q a commit", release, commit)
 	}
+	var graced []rolloutGroup
+	for _, g := range resolvedRows {
+		if g.Grace != nil {
+			graced = append(graced, g)
+		}
+	}
 	revs := make(map[string]string) // release -> the rev that carries it
-	for _, g := range newRules {
+	for _, g := range graced {
 		switch c := semver.Compare(g.IntroducedIn, release); {
 		case c > 0:
 			continue // a later release: not this cut's to judge
@@ -266,14 +289,14 @@ func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
 	carried := make(map[string]map[string]bool, len(revs))
 	for v, rev := range revs {
 		var rules []string
-		for _, g := range newRules {
+		for _, g := range graced {
 			if g.IntroducedIn == v {
 				rules = append(rules, g.Rules...)
 			}
 		}
 		carried[v] = rulesCarriedBy(t, rev, rules)
 	}
-	for _, msg := range releaseCutFindings(newRules, release, commit, carried) {
+	for _, msg := range releaseCutFindings(graced, release, commit, carried) {
 		t.Error(msg)
 	}
 
@@ -358,7 +381,7 @@ func TestArrivalFindings(t *testing.T) {
 func releaseCutFindings(groups []rolloutGroup, release, commit string, carried map[string]map[string]bool) []string {
 	var out []string
 	for _, g := range groups {
-		if semver.Compare(g.IntroducedIn, release) > 0 {
+		if g.unreleased || semver.Compare(g.IntroducedIn, release) > 0 {
 			continue
 		}
 		have, ok := carried[g.IntroducedIn]
@@ -382,7 +405,7 @@ func releaseCutFindings(groups []rolloutGroup, release, commit string, carried m
 				"or (the owner's call, --owner-override) re-key the row to the next minor once this release's bookkeeping lands",
 				strings.Join(missed, ", "), release, commit, release))
 		} else {
-			out = append(out, fmt.Sprintf("%s: its row names %s, but that tag does not carry the rule, so it ships in a later release: key the row to NEXT_VERSION",
+			out = append(out, fmt.Sprintf("%s: its row names %s, but that tag does not carry the rule, so it ships in a later release: key the row nextRelease",
 				strings.Join(missed, ", "), g.IntroducedIn))
 		}
 	}
@@ -404,6 +427,8 @@ func TestReleaseCutFindings(t *testing.T) {
 		row("v1.12.0", "old-rule"),
 		row("v1.15.0", "next-rule"),
 		row("v1.11.0", "fine-rule"),
+		// Merged to main after the commit cut: the next release's to record.
+		{IntroducedIn: "v1.14.0", Grace: &rolloutGrace{Until: "v1.15.0", Reason: "new"}, Rules: []string{"after-the-commit"}, unreleased: true},
 	}
 	carried := map[string]map[string]bool{
 		"v1.14.0": {"blocking-primary-key-build": true},
@@ -436,9 +461,11 @@ func TestReleaseCutFindings(t *testing.T) {
 }
 
 // A rule this change adds is carried by no release yet: every tag is on a
-// commit main already has, so the first release that can carry it is the
-// one NEXT_VERSION names, and its row must name NEXT_VERSION. A row keyed to
-// a release already cut ships the rule with a grace window that ended before
+// commit main already has, so its row says nextRelease and the release that
+// carries it fills in the version. A row keyed to NEXT_VERSION's value is wrong
+// too once that release is tagged, which this tree cannot see until the
+// bookkeeping lands (forge#3874 passed here, five minutes after the tag). A row
+// keyed to a release already cut ships the rule with a grace window that ended before
 // any release warned: the --seo lane (#3005) was keyed v1.12.0 a day after
 // that tag, and TestGraceRowsNameAReleaseThatCarriesTheirRule, which needs
 // the tags, could not see it in a tagless clone, so it shipped in v1.14.0
@@ -457,7 +484,6 @@ func TestRulesThisChangeAddsAreKeyedToNextVersion(t *testing.T) {
 		t.Skip("git is not on PATH")
 	}
 	base := rolloutChangeBase(t)
-	next := repoVersion(t, "NEXT_VERSION")
 
 	var rules []string
 	for _, groups := range [][]rolloutGroup{shippedRules, newRules} {
@@ -477,17 +503,19 @@ func TestRulesThisChangeAddsAreKeyedToNextVersion(t *testing.T) {
 	}
 
 	carried := rulesCarriedBy(t, base, rules)
-	for _, msg := range addedRulesOffNextVersion(append(slices.Clone(shippedRules), newRules...), next, base, here, carried) {
+	for _, msg := range addedRulesOffNextVersion(resolvedRows, base, here, carried) {
 		t.Error(msg)
 	}
 }
 
 // addedRulesOffNextVersion names each rule a change adds (in the tree, here,
-// but not in the base, carried) whose row is keyed to anything but next.
-func addedRulesOffNextVersion(groups []rolloutGroup, next, base string, here, carried map[string]bool) []string {
+// but not in the base, carried) whose row says anything but nextRelease, or
+// whose nextRelease a release has already answered: a rule that shipped, was
+// reverted and comes back would gate on the window it had then.
+func addedRulesOffNextVersion(groups []rolloutGroup, base string, here, carried map[string]bool) []string {
 	var out []string
 	for _, g := range groups {
-		if g.IntroducedIn == next {
+		if g.unreleased {
 			continue
 		}
 		var added []string
@@ -497,20 +525,22 @@ func addedRulesOffNextVersion(groups []rolloutGroup, next, base string, here, ca
 			}
 		}
 		if len(added) > 0 {
-			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), so they ship in NEXT_VERSION %s, "+
-				"but their row names %s: key the row to %s", strings.Join(added, ", "), base, next, g.IntroducedIn, next))
+			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), "+
+				"but their row names %s, which may be tagged before this merges: write IntroducedIn: nextRelease, with no Grace.Until (and drop the rule from %s if it is listed there)",
+				strings.Join(added, ", "), base, g.IntroducedIn, releasekey.LedgerFile))
 		}
 	}
 	return out
 }
 
-// The --seo lane's PR (#3005), as the guard saw it: VERSION v1.12.0,
-// NEXT_VERSION v1.13.0, its rules in the tree but not in the base, its row
-// keyed v1.12.0, a release already cut. The guard names it; keyed to
-// NEXT_VERSION it passes, and so does a rule the base already carries
-// whatever release its row names.
+// The --seo lane's PR (#3005), as the guard saw it: its rules in the tree but
+// not in the base, its row keyed v1.12.0, a release already cut. The guard
+// names it, and names it keyed to v1.13.0, NEXT_VERSION that day, as well:
+// forge#3874 was keyed so and merged after the tag. Said as nextRelease it
+// passes, and so does a rule the base already carries whatever release its row
+// names.
 func TestAddedRulesOffNextVersion(t *testing.T) {
-	const next, base = "v1.13.0", "3e5290eb9"
+	const base = "3e5290eb9"
 	here := map[string]bool{"seo-title-missing": true, "frontend-no-install": true}
 	carried := map[string]bool{"frontend-no-install": true}
 	seoRow := func(v string) rolloutGroup {
@@ -518,16 +548,28 @@ func TestAddedRulesOffNextVersion(t *testing.T) {
 	}
 	old := rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "old"}, Rules: []string{"frontend-no-install"}}
 
-	got := addedRulesOffNextVersion([]rolloutGroup{seoRow("v1.12.0"), old}, next, base, here, carried)
-	if len(got) != 1 || !strings.Contains(got[0], "seo-title-missing") || !strings.Contains(got[0], "key the row to v1.13.0") {
-		t.Errorf("a new rule keyed to the release already cut: got %q, want one finding naming it and NEXT_VERSION", got)
+	for _, v := range []string{"v1.12.0", "v1.13.0"} {
+		got := addedRulesOffNextVersion([]rolloutGroup{seoRow(v), old}, base, here, carried)
+		if len(got) != 1 || !strings.Contains(got[0], "seo-title-missing") || !strings.Contains(got[0], "write IntroducedIn: nextRelease") {
+			t.Errorf("a new rule keyed to %s: got %q, want one finding naming it and nextRelease", v, got)
+		}
 	}
-	if got := addedRulesOffNextVersion([]rolloutGroup{seoRow(next), old}, next, base, here, carried); len(got) != 0 {
-		t.Errorf("a new rule keyed to NEXT_VERSION: got %q, want none", got)
+	next := func(ledger string) []rolloutGroup {
+		book, err := releasekey.Parse("v1.13.0", ledger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resolveRows(book.Resolve, []rolloutGroup{{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "new"}, Rules: []string{"seo-title-missing"}}, old})
+	}
+	if got := addedRulesOffNextVersion(next(""), base, here, carried); len(got) != 0 {
+		t.Errorf("a new rule keyed nextRelease: got %q, want none", got)
+	}
+	if got := addedRulesOffNextVersion(next("lint-rule seo-title-missing v1.11.0\n"), base, here, carried); len(got) != 1 || !strings.Contains(got[0], "drop the rule from internal/releasekey/released.txt") {
+		t.Errorf("a rule that shipped in v1.11.0, was reverted and comes back: got %q, want one finding naming the ledger", got)
 	}
 	// A rule this tree cannot see as a literal is reported by the caller,
 	// never as an added rule.
-	if got := addedRulesOffNextVersion([]rolloutGroup{seoRow("v1.12.0")}, next, base, map[string]bool{}, carried); len(got) != 0 {
+	if got := addedRulesOffNextVersion([]rolloutGroup{seoRow("v1.12.0")}, base, map[string]bool{}, carried); len(got) != 0 {
 		t.Errorf("a rule the tree does not show: got %q, want none", got)
 	}
 }
@@ -616,34 +658,38 @@ func TestLinkedFixtureRows(t *testing.T) {
 }
 
 // The guard reads the release bookkeeping, so it is pinned here at a fixed
-// VERSION v1.10.0 / NEXT_VERSION v1.11.0, the state that moved
-// crud-table-unowned: a rule not yet in a tag is keyed to NEXT_VERSION, a
-// released one to its tag, and nothing else takes grace.
+// VERSION v1.10.0: a rule not yet in a tag says nextRelease, a released one
+// names its tag, and nothing else is accepted, the version NEXT_VERSION holds
+// (v1.11.0) included.
 func TestRolloutGraceRequiresAnExplicitOptIn(t *testing.T) {
-	const last, next = "v1.10.0", "v1.11.0"
+	const last = "v1.10.0"
 	for _, tc := range []struct {
 		name string
 		row  rolloutGroup
 		want string // "" accepts the row
 	}{
-		{name: "NEXT_VERSION rule", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "missed the v1.10.0 tag"}}},
+		{name: "nextRelease rule", row: rolloutGroup{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "new"}}},
+		{name: "unmarked nextRelease rule", row: rolloutGroup{IntroducedIn: nextRelease}},
+		{name: "nextRelease with a deadline", row: rolloutGroup{IntroducedIn: nextRelease, Grace: &rolloutGrace{Until: "v1.12.0", Reason: "new"}}, want: "Grace.Until"},
+		{name: "nextRelease with no reason", row: rolloutGroup{IntroducedIn: nextRelease, Grace: &rolloutGrace{}}, want: "Reason"},
+		{name: "NEXT_VERSION's value", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "missed the v1.10.0 tag"}}, want: "nextRelease"},
 		{name: "released rule", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "in tag v1.10.0"}}},
-		{name: "unmarked NEXT_VERSION rule", row: rolloutGroup{IntroducedIn: "v1.11.0"}},
+		{name: "unmarked rule keyed to NEXT_VERSION's value", row: rolloutGroup{IntroducedIn: "v1.11.0"}, want: "nextRelease"},
 		{name: "old rule", row: rolloutGroup{IntroducedIn: "v1.8.0", Grace: &rolloutGrace{Until: "v1.9.0", Reason: "old"}}, want: "#2410"},
 		{name: "the v1.9.0 cohort's old declaration", row: rolloutGroup{IntroducedIn: "v1.9.0", Grace: &rolloutGrace{Until: "v1.10.0", Reason: "missed the tag"}}, want: "#2410"},
-		{name: "a patch between the releases", row: rolloutGroup{IntroducedIn: "v1.10.1", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "patch"}}, want: "only allowed"},
-		{name: "past NEXT_VERSION", row: rolloutGroup{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "later"}}, want: "past NEXT_VERSION"},
-		{name: "unmarked rule past NEXT_VERSION", row: rolloutGroup{IntroducedIn: "v1.12.0"}, want: "past NEXT_VERSION"},
-		{name: "missing reason", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: " \t"}}, want: "Reason"},
-		{name: "missing deadline", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Reason: "test"}}, want: "Grace.Until"},
-		{name: "invalid deadline", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "later", Reason: "test"}}, want: "Grace.Until"},
-		{name: "same release", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "test"}}, want: "Grace.Until"},
-		{name: "patch deadline", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.11.1", Reason: "test"}}, want: "Grace.Until"},
-		{name: "later deadline", row: rolloutGroup{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "test"}}, want: "Grace.Until"},
+		{name: "a patch between the releases", row: rolloutGroup{IntroducedIn: "v1.10.1", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "patch"}}, want: "nextRelease"},
+		{name: "past NEXT_VERSION", row: rolloutGroup{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "later"}}, want: "nextRelease"},
+		{name: "unmarked rule past NEXT_VERSION", row: rolloutGroup{IntroducedIn: "v1.12.0"}, want: "nextRelease"},
+		{name: "missing reason", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: " \t"}}, want: "Reason"},
+		{name: "missing deadline", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Reason: "test"}}, want: "Grace.Until"},
+		{name: "invalid deadline", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "later", Reason: "test"}}, want: "Grace.Until"},
+		{name: "same release", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.10.0", Reason: "test"}}, want: "Grace.Until"},
+		{name: "patch deadline", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.10.1", Reason: "test"}}, want: "Grace.Until"},
+		{name: "later deadline", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "test"}}, want: "Grace.Until"},
 		{name: "a released rule's stale deadline", row: rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "test"}}, want: "Grace.Until"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateRolloutGroup(tc.row, last, next)
+			err := validateRolloutGroup(tc.row, last)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("validateRolloutGroup: %v, want the row accepted", err)
@@ -657,9 +703,43 @@ func TestRolloutGraceRequiresAnExplicitOptIn(t *testing.T) {
 	}
 }
 
+// A nextRelease row through the grading path, across the releases that decide
+// it: unreleased it follows NEXT_VERSION, and once its release records it, it
+// warns at that release and gates from the next minor. Two rules of one row
+// can have shipped apart.
+func TestNextReleaseRowsFollowTheReleaseThatShipsThem(t *testing.T) {
+	declared := []rolloutGroup{{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "new"}, Fix: "forge fix x", Rules: []string{rolloutRule, "late-rule"}}}
+	table := func(next, ledger string) map[string]ruleRollout {
+		t.Helper()
+		book, err := releasekey.Parse(next, ledger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return buildRollouts(resolveRows(book.Resolve, declared))
+	}
+	want := func(when string, got map[string]ruleRollout, rule, introduced, gates string) {
+		t.Helper()
+		if ro := got[rule]; ro != (ruleRollout{IntroducedIn: introduced, GatesFrom: gates, Fix: "forge fix x"}) {
+			t.Errorf("%s: %s is %+v, want introduced %s, gating from %s", when, rule, ro, introduced, gates)
+		}
+	}
+
+	tagged := table("v1.49.0", "")
+	want("in the tagged commit", tagged, rolloutRule, "v1.49.0", "v1.50.0")
+	main := table("v1.50.0", "lint-rule "+rolloutRule+" v1.49.0\n")
+	want("after the bookkeeping", main, rolloutRule, "v1.49.0", "v1.50.0")
+	want("merged after the tag", main, "late-rule", "v1.50.0", "v1.51.0")
+
+	for pin, gates := range map[string]bool{"v1.49.0": false, "v1.49.3": false, "v1.50.0": true} {
+		if _, gated := gradeProjectLaneWith(main, pinnedCfg(pin, nil), []lintJSONFinding{rolloutFinding(lintSevError)}, true); gated != gates {
+			t.Errorf("a project pinned to %s: gated=%v, want %v", pin, gated, gates)
+		}
+	}
+}
+
 func TestExplicitRolloutGraceWarnsUntilNextMinor(t *testing.T) {
 	g := rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "New findings need time to fix"}, Rules: []string{rolloutRule}}
-	if err := validateRolloutGroup(g, "v1.9.0", "v1.10.0"); err != nil {
+	if err := validateRolloutGroup(g, "v1.10.0"); err != nil {
 		t.Fatal(err)
 	}
 	table := buildRollouts([]rolloutGroup{g})
@@ -1416,8 +1496,10 @@ func TestGraceRowsWarnThroughTheReleaseThatShipsThem(t *testing.T) {
 		}
 	}
 	var graced []string
-	for _, g := range newRules {
-		graced = append(graced, g.Rules...)
+	for _, g := range resolvedRows {
+		if g.Grace != nil {
+			graced = append(graced, g.Rules...)
+		}
 	}
 	for _, rule := range graced {
 		ro := lintRollouts[rule]

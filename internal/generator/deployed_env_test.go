@@ -17,7 +17,7 @@ import (
 //
 // The projects have no service: the tree lane finds services through the
 // proto descriptor, which the generate pipeline `project new` runs next
-// extracts, and this test scaffolds without it. TestE2EScaffoldDevOnlyProject
+// extracts, and this test scaffolds without it. TestE2ENightlyScaffoldDevOnlyProject
 // covers a project with a service, after a real `forge project new`.
 func TestRenderDeployedEnvIsWhatProjectNewWrites(t *testing.T) {
 	testkit.Slow(t, "scaffolds four projects")

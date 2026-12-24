@@ -6,11 +6,13 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -164,6 +166,50 @@ func TestPackStaticSiteTreeIsDeterministic(t *testing.T) {
 	}
 	if _, err := PackStaticSiteTree(t.TempDir()); err == nil {
 		t.Fatal("an empty site packed")
+	}
+}
+
+// rendezvousTarget holds every blob push until both of an artifact's blobs
+// (its layer and its config) are in flight, and records when the manifest
+// arrives: blobs go up together, the manifest after them.
+type rendezvousTarget struct {
+	*memory.Store
+	arrived sync.WaitGroup
+	mu      sync.Mutex
+	blobs   int // blobs pushed when the manifest arrived
+	pushed  int
+}
+
+func (r *rendezvousTarget) Push(ctx context.Context, desc ocispec.Descriptor, rd io.Reader) error {
+	if desc.MediaType == ocispec.MediaTypeImageManifest {
+		r.mu.Lock()
+		r.blobs = r.pushed
+		r.mu.Unlock()
+		return r.Store.Push(ctx, desc, rd)
+	}
+	r.arrived.Done()
+	done := make(chan struct{})
+	go func() { r.arrived.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		return errors.New("the artifact's other blob was never pushed beside this one: blobs go up one at a time")
+	}
+	err := r.Store.Push(ctx, desc, rd)
+	r.mu.Lock()
+	r.pushed++
+	r.mu.Unlock()
+	return err
+}
+
+func TestPushStaticSiteSendsBlobsTogetherAndTheManifestLast(t *testing.T) {
+	target := &rendezvousTarget{Store: memory.New()}
+	target.arrived.Add(2)
+	if _, err := pushStaticSite(context.Background(), target, []byte("layer-bytes")); err != nil {
+		t.Fatal(err)
+	}
+	if target.blobs != 2 {
+		t.Fatalf("the manifest was pushed when %d of its 2 blobs were in; it must go last", target.blobs)
 	}
 }
 

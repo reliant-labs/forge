@@ -70,7 +70,7 @@ type HostRule struct {
 
 var defaultHostRules = []HostRule{
 	{Name: "network", Regexp: regexp.MustCompile(`(?i)dial tcp|dial udp|connection refused|connection reset by peer|no such host|i/o timeout|tls handshake timeout|temporary failure in name resolution|network is unreachable|server misbehaving|proxyconnect|econnreset|econnrefused|etimedout|eai_again|failed to download|error downloading|npm err! network`)},
-	{Name: "rate_limit", Regexp: regexp.MustCompile(`(?i)toomanyrequests|429 too many requests|rate limit exceeded|api rate limit`)},
+	{Name: "rate_limit", Regexp: regexp.MustCompile(`(?i)toomanyrequests|429 too many requests|rate limit exceeded|api rate limit|error from registry: rate exceeded`)},
 	{Name: "disk", Regexp: regexp.MustCompile(`(?i)no space left on device|enospc|disk quota exceeded|edquot`)},
 	{Name: "port", Regexp: regexp.MustCompile(`(?i)address already in use|eaddrinuse`)},
 	{Name: "docker", Regexp: regexp.MustCompile(`(?i)cannot connect to the docker daemon|error response from daemon|docker[^\n]{0,200}(?:timeout|timed out|deadline exceeded)`)},
@@ -80,7 +80,8 @@ var defaultHostRules = []HostRule{
 }
 
 // DefaultHostRules is the host signature list: network and download errors,
-// registry rate limits (`toomanyrequests`), ENOSPC and quota, address already
+// registry rate limits (`toomanyrequests`, or docker 29's `error from
+// registry: Rate exceeded` with no code), ENOSPC and quota, address already
 // in use, docker CLI failures and timeouts, exhausted file descriptors or
 // inotify watches, memory, and `panic: test timed out` (on a loaded host the
 // common cause; a deadlocked test is still caught when it times out again on

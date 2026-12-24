@@ -31,7 +31,7 @@ The consumer's typed config fields are filled; the env var is the upper-cased fi
 - `omit = ["scopes", "roles_claim", "login_uri", "jwks", "login_policy"]` declines outputs the app's config has no field for. Without it every standard output is projected under its standard name, as env nothing reads. Only those five may be omitted: issuer, audience and the native-broker outputs define the identity (use `deliver_only` to project none). An output cannot be both mapped in `fields` and omitted, and one omitted twice is refused. The delivered Secrets still carry every key, and the shape records `omit` (absent when empty, so existing shapes hash unchanged).
 - `deliver_only = True` delivers the Secrets and projects nothing, for a workload still on its legacy config.
 
-The control plane is the only writer of `forge-identity-*` and `RELIANT_IDENTITY_*`; nobody sets them, and `forge secret` never asks.
+The control plane is the only writer of `forge-identity-*` and `RELIANT_IDENTITY_*`; nobody sets them, and `forge secret` never asks. The one exception is `RELIANT_IDENTITY_INPUT_*`: a hosted identity's inputs (social client secrets, the smtp password), which you set and the control plane only reads (`deploy/managed-identity`).
 
 ## Derived control-plane secrets
 

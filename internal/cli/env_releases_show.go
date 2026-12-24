@@ -414,7 +414,7 @@ func suggestFromShow(env string, doc releasesShowDoc) []string {
 
 func renderReleasesShow(w io.Writer, doc releasesShowDoc) {
 	e := doc.Entry
-	fmt.Fprintf(w, "%s  %s in %s\n", e.Version, entryWhat(e), doc.Env)
+	fmt.Fprintf(w, "%s  %s in %s\n", release.VersionLabel(e.Version, e.ComponentVersions), entryWhat(e), doc.Env)
 	kv := func(k, v string) {
 		if v != "" {
 			fmt.Fprintf(w, "  %-10s %s\n", k, v)

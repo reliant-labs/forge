@@ -22,6 +22,8 @@
 //
 // Each finding's rule is "seo-" plus its siteaudit code in kebab case
 // (seo-title-missing), so lint.rules dials each one.
+//
+//forge:exclude-contract: a pure analysis of a site's files (pkg/siteaudit's raw-HTML rules over pages read from the tree); its one exported method is the Page record's At, and nothing substitutes it
 package seo
 
 import (

@@ -137,6 +137,41 @@
       "since": "v0.1.45"
     },
     {
+      "name": "forge.observe.relay.rejected_payloads",
+      "type": "counter",
+      "unit": "{payload}",
+      "description": "Relayed span payloads observe.TraceForwarder refused whole, undecoded: too_large (over the policy's size limit) or malformed (not an OTLP ExportTraceServiceRequest).",
+      "attributes": [
+        {
+          "key": "reason",
+          "values": [
+            "too_large",
+            "malformed"
+          ]
+        }
+      ],
+      "stability": "experimental",
+      "since": "v1.38.0"
+    },
+    {
+      "name": "forge.observe.relay.spans",
+      "type": "counter",
+      "unit": "{span}",
+      "description": "Spans an edge relayed to this server (observe.TraceForwarder), by outcome: accepted (forwarded to the collector, or valid with export off), dropped (refused by the relay policy: an invalid id, a trace it does not allow, past the span limit) or failed (the collector send failed).",
+      "attributes": [
+        {
+          "key": "outcome",
+          "values": [
+            "accepted",
+            "dropped",
+            "failed"
+          ]
+        }
+      ],
+      "stability": "experimental",
+      "since": "v1.38.0"
+    },
+    {
       "name": "forge.process.file_descriptor.limit",
       "type": "gauge",
       "unit": "{fd}",
@@ -188,6 +223,25 @@
       ],
       "stability": "experimental",
       "since": "v1.10.0"
+    },
+    {
+      "name": "forge.rpc.release_skew",
+      "type": "counter",
+      "unit": "{call}",
+      "description": "RPC calls by how the release the caller loaded compares with the server's own (serverkit.ReleaseInterceptor): same, skewed (another release — a tab opened before a deploy, or a newer frontend reaching a pod the rollout has not replaced yet), outdated (older than the service's declared floor, refused client_outdated) or unknown (the caller or the server names no release).",
+      "attributes": [
+        {
+          "key": "forge.release.skew",
+          "values": [
+            "same",
+            "skewed",
+            "outdated",
+            "unknown"
+          ]
+        }
+      ],
+      "stability": "experimental",
+      "since": "v1.37.0"
     },
     {
       "name": "forge.server.drain.duration",

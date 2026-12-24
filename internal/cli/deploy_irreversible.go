@@ -117,7 +117,7 @@ func refuseIrreversibleRollback(ctx context.Context, plan promotePlan, entities 
 			continue
 		}
 		current := get(running)
-		if current == nil || !releaseIsBehind(plan, envRuns, *current, *target) {
+		if current == nil || !releaseIsBehind(plan, plan.Current.Release, *current, *target) {
 			continue
 		}
 		have := workloadArtifactIdentity(*current, w)
@@ -168,6 +168,16 @@ func releaseIsBehind(plan promotePlan, envRuns string, running, target release.R
 	return target.CreatedAt.Before(running.CreatedAt)
 }
 
+const irreversibleUploadGateName = "external_upload/"
+
+func irreversibleUploadGate(workload string) release.Gate {
+	return release.Gate{
+		Name: irreversibleUploadGateName + workload, Status: release.GateStatusPassed,
+		Summary: "Irreversible deploy hook completed successfully",
+		Details: map[string]any{"workload": workload},
+	}
+}
+
 // workloadRuns answers the release a workload runs, as far as the env's
 // promotion history says: known is false when the history cannot say (no
 // history reader, an unreadable ledger, or a history longer than is read), and
@@ -216,7 +226,23 @@ func workloadRunsFromLedger(ctx context.Context, bindings bindingStore, projectD
 			load()
 		}
 		for _, p := range history {
-			if p.Moved(workload) && !applyOf(projectDir, env, p).Failed {
+			if !p.Moved(workload) {
+				continue
+			}
+			gates := p.AllGates()
+			if m, ok := bindings.(machineBindingStore); ok {
+				recorded, err := m.store.Gates(env, p.ID)
+				if err != nil {
+					return "", false
+				}
+				gates = append(gates, recorded...)
+			}
+			for _, g := range gates {
+				if g.Name == irreversibleUploadGate(workload).Name && g.Status == release.GateStatusPassed && g.Details["workload"] == workload {
+					return p.Release, true
+				}
+			}
+			if !applyOf(projectDir, env, p).Failed {
 				return p.Release, true
 			}
 		}

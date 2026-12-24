@@ -38,6 +38,7 @@ var emittedAppLayerFiles = map[string]string{
 	"internal/app/mounts_services_gen.go": "project/mounts_services_gen.go.tmpl",
 	"internal/app/auth.go":                "project/app-auth.go.tmpl",
 	"internal/app/login_broker.go":        "project/app-login-broker.go.tmpl",
+	"internal/app/admin_listener.go":      "project/app-admin-listener.go.tmpl",
 	"internal/app/inject_gen.go":          "", // internal/codegen/inject_gen.go, no template
 	// The composition graph (graph mode): providers.go and compose.go are
 	// the graph-mode renders of the same owned files.

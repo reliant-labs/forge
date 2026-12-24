@@ -68,7 +68,8 @@ type Assembly struct {
 	Changed []testreport.ChangedFile
 	// Undetermined are lane-level facts that could not be obtained: a lane
 	// with no readable results, or a lane that exited non-zero with no
-	// failure in its results. Any of them makes the report undetermined.
+	// failure in its results. A lane with no tests by design (Lane.NoTests)
+	// is never one: its exit code is its verdict. Any of them makes the report undetermined.
 	Undetermined []string
 	// Notes are things worth saying that change no verdict.
 	Notes []string
@@ -129,7 +130,8 @@ func Assemble(ctx context.Context, opts Options) (*Assembly, error) {
 			if opts.Lane != "" && l.Lane != opts.Lane {
 				continue
 			}
-			a.Runs = append(a.Runs, testreport.RunRef{ID: r.ID, Lane: testreport.Lane(l.Lane), Source: r.Source(), URL: r.URL(), ExitCode: l.ExitCode})
+			a.Runs = append(a.Runs, testreport.RunRef{ID: r.ID, Lane: testreport.Lane(l.Lane), Source: r.Source(), URL: r.URL(), ExitCode: l.ExitCode,
+				NoTests: l.NoTests(), Resources: l.Resources})
 			a.Lanes = append(a.Lanes, l)
 			res, why := readResults(opts.ProjectRoot, l)
 			a.Results = append(a.Results, res)
@@ -235,6 +237,9 @@ func short(s string) string {
 func readResults(projectRoot string, l *Lane) (*testreport.Results, string) {
 	if l.Error != "" {
 		return nil, "the command did not run: " + l.Error
+	}
+	if l.NoTests() {
+		return nil, "" // no results by design: its exit code is its verdict
 	}
 	if why := l.ResultsProblem(); why != "" {
 		return nil, why

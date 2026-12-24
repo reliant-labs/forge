@@ -33,7 +33,8 @@ A dry run fetches nothing.
 
 No copy is kept for an output that declares `keep_copy = False` (your
 pipeline publishes it: record where with `uri_cmd` and have the hook fetch
-`FORGE_ARTIFACT_URI`), nor for an `irreversible` workload. A registry that
+`FORGE_ARTIFACT_URI`). Irreversible workloads keep copies too: a forward
+promotion from a clean runner still needs the release's bytes. A registry that
 refuses the copy (a size limit, a registry that takes only images, a
 repository that must exist first) does not fail the cut: the copy is kept on
 this machine instead, and the cut prints why and the fix. When no copy can be

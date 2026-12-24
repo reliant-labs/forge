@@ -83,8 +83,8 @@ var scanGOOS = []string{"linux", "darwin", "windows"}
 
 // scanWith loads, extracts and DROPS one target OS at a time.
 //
-// Each load is a whole program — syntax and type information for every
-// package, dependencies included — and holding all of them at once is what
+// Each load is a whole program — the module from source, its dependencies
+// from export data — and holding all of them at once is what
 // made this guard the largest allocation in the test suite: three live
 // whole-program loads peaked at ~23 GB RSS under -race, and on a 16 GB CI
 // runner that took the whole Test job down ("The runner has received a
@@ -163,9 +163,10 @@ func scanEnv(extraEnv []string, goos string) []string {
 
 func loadForScan(root string, extraEnv []string) ([]*packages.Package, error) {
 	cfg := &packages.Config{
+		// No NeedDeps: only ./... can name a judged field, so dependencies
+		// load from export data (the build cache), not source.
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
-			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedDeps |
-			packages.NeedImports,
+			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 		Dir: root,
 		Env: goexec.Env(),
 		// Tests must be loaded: "written only by tests" is half the

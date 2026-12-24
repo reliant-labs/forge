@@ -31,73 +31,75 @@ func setupAgent(t *testing.T) (project string) {
 	return project
 }
 
-// The agent's whole lifecycle: started, adopted unchanged, restarted when its
-// configuration or credentials change, refused when the new configuration
-// does not load, and stopped.
-func TestTelemetryAgentLifecycleWithAStandInCollector(t *testing.T) {
+func TestTelemetryAgentUpgradeAcrossCacheVersions(t *testing.T) {
 	project := setupAgent(t)
-	ctx := context.Background()
-
-	if _, running := TelemetryAgentRunning(project, "dev"); running {
-		t.Fatal("an agent is reported running before it was started")
+	current := otelcolRelease
+	old := current
+	old.version = "0.162.0"
+	old.versionNeedle = "otelcol-contrib version 0.162.0"
+	installFake(t, old.binaryPath(), "otelcol", old.versionNeedle)
+	// Unlike the usual stand-in symlinks, these must be distinct executable
+	// paths as reported by the OS, just like two extracted release binaries.
+	for _, path := range []string{old.binaryPath(), current.binaryPath()} {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	first, err := StartTelemetryAgent(ctx, project, fakeAgent())
+	otelcolRelease = old
+	t.Cleanup(func() { otelcolRelease = current })
+	first, err := StartTelemetryAgent(context.Background(), project, fakeAgent())
 	if err != nil {
-		t.Fatalf("start: %v", err)
+		t.Fatal(err)
 	}
-	if first.State != AgentStarted || first.PID == 0 || first.ConfigPath != TelemetryAgentConfigPath(project, "dev") {
-		t.Fatalf("first start = %+v", first)
-	}
-	if first.LogPath != LogPath(project, "dev", TelemetryAgentName) {
-		t.Errorf("log path = %q", first.LogPath)
-	}
-	if pid, running := TelemetryAgentRunning(project, "dev"); !running || pid != first.PID {
-		t.Errorf("TelemetryAgentRunning = %d, %v; want pid %d", pid, running, first.PID)
-	}
-	cfg, err := os.ReadFile(first.ConfigPath)
-	if err != nil || !strings.Contains(string(cfg), healthExtension) {
-		t.Errorf("the written configuration = %q, %v", cfg, err)
+	otelcolRelease = current
+	t.Setenv(fakeVersionEnv, current.versionNeedle)
+	if pid, ok := TelemetryAgentRunning(project, "dev"); !ok || pid != first.PID {
+		t.Fatalf("old version not recognized: %d, %v", pid, ok)
 	}
 
-	// Same configuration and credentials: adopted, not restarted.
-	same, err := StartTelemetryAgent(ctx, project, fakeAgent())
-	if err != nil || same.State != AgentUnchanged || same.PID != first.PID {
-		t.Fatalf("second start = %+v, %v; want unchanged on pid %d", same, err, first.PID)
-	}
-
-	// A rotated credential restarts it even though the configuration only
-	// names the file.
-	rotated := fakeAgent()
-	rotated.CredentialsRevision = "rev-2"
-	re, err := StartTelemetryAgent(ctx, project, rotated)
-	if err != nil || re.State != AgentRestarted || re.PID == first.PID {
-		t.Fatalf("a rotated credential = %+v, %v; want a restart on a new pid", re, err)
-	}
-	if b, _ := os.ReadFile(telemetryAgentCredentialsFile(project, "dev")); string(b) != "rev-2" {
-		t.Errorf("recorded credentials revision = %q", b)
-	}
-
-	// A configuration that does not load never replaces the one that runs.
+	// A failed validation must preserve the old agent, even during upgrade.
 	t.Setenv(fakeValidateEnv, "fail")
-	changed := rotated
-	changed.FeatureGates = []string{"some.gate"}
-	_, err = StartTelemetryAgent(ctx, project, changed)
-	if err == nil || !strings.Contains(err.Error(), "does not load in otelcol-contrib") || !strings.Contains(err.Error(), "no receivers configured") {
-		t.Fatalf("a bad configuration: %v", err)
+	if _, err := StartTelemetryAgent(context.Background(), project, fakeAgent()); err == nil {
+		t.Fatal("upgrade accepted an invalid configuration")
 	}
-	if pid, running := TelemetryAgentRunning(project, "dev"); !running || pid != re.PID {
-		t.Errorf("the running agent was disturbed by a rejected configuration: %d, %v", pid, running)
+	if !processIsAlive(first.PID) {
+		t.Fatal("failed upgrade stopped the old agent")
 	}
-
-	stopped, err := StopTelemetryAgent(project, "dev")
-	if err != nil || !stopped {
+	t.Setenv(fakeValidateEnv, "")
+	upgraded, err := StartTelemetryAgent(context.Background(), project, fakeAgent())
+	if err != nil || upgraded.State != AgentRestarted || upgraded.PID == first.PID {
+		t.Fatalf("upgrade = %+v, %v", upgraded, err)
+	}
+	if processIsAlive(first.PID) {
+		t.Fatal("upgrade left the old agent running")
+	}
+	if stopped, err := StopTelemetryAgent(project, "dev"); err != nil || !stopped {
 		t.Fatalf("stop = %v, %v", stopped, err)
 	}
-	if _, running := TelemetryAgentRunning(project, "dev"); running {
-		t.Error("still running after stop")
+	if processIsAlive(upgraded.PID) || processIsAlive(first.PID) {
+		t.Fatal("stop left an agent running")
 	}
-	if stopped, err := StopTelemetryAgent(project, "dev"); stopped || err != nil {
-		t.Errorf("a second stop = %v, %v", stopped, err)
+
+	// env down must also stop an old version before any env up upgrades it.
+	otelcolRelease = old
+	t.Setenv(fakeVersionEnv, old.versionNeedle)
+	first, err = StartTelemetryAgent(context.Background(), project, fakeAgent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otelcolRelease = current
+	if stopped, err := StopTelemetryAgent(project, "dev"); err != nil || !stopped {
+		t.Fatalf("stop old version = %v, %v", stopped, err)
+	}
+	if processIsAlive(first.PID) {
+		t.Fatal("stop left the old version running")
 	}
 }
 

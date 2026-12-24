@@ -183,6 +183,62 @@ func TestStore_HierarchicalScopes(t *testing.T) {
 	}
 }
 
+// ExcludeTargetKinds is applied in the query: every page is full and keyset
+// paging walks exactly the kinds left, however the hidden ones interleave.
+func TestStore_ExcludeTargetKinds(t *testing.T) {
+	store, _ := newPGStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	kinds := []string{"release", "member", "access_token", "release", "member", "environment", "access_token", "release"}
+	for i, k := range kinds {
+		ev := Event{OccurredAt: base.Add(time.Duration(i) * time.Minute), Scope: "org_1", Actor: User("u", "u"), Verb: "v", Target: Target{Kind: k, ID: k + "-" + string(rune('a'+i))}}
+		if err := store.Write(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hidden := []string{"member", "access_token"}
+
+	var seen []string
+	f := Filter{Scope: "org_1", ExcludeTargetKinds: hidden, PageSize: 2}
+	for {
+		page, err := store.List(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.NextPageToken != "" && len(page.Events) != 2 {
+			t.Errorf("a page with a next page holds %d events, want a full 2", len(page.Events))
+		}
+		for _, ev := range page.Events {
+			seen = append(seen, ev.Target.ID)
+		}
+		if page.NextPageToken == "" {
+			break
+		}
+		f.PageToken = page.NextPageToken
+	}
+	if want := []string{"release-h", "environment-f", "release-d", "release-a"}; !slices.Equal(seen, want) {
+		t.Errorf("paged = %v, want %v", seen, want)
+	}
+
+	for _, tc := range []struct {
+		name string
+		f    Filter
+		want int
+	}{
+		{"asking for a hidden kind finds nothing", Filter{Scope: "org_1", TargetKind: "member", ExcludeTargetKinds: hidden}, 0},
+		{"a kind not hidden is unaffected", Filter{Scope: "org_1", TargetKind: "release", ExcludeTargetKinds: hidden}, 3},
+		{"empty excludes nothing", Filter{Scope: "org_1", ExcludeTargetKinds: []string{}}, len(kinds)},
+	} {
+		page, err := store.List(ctx, tc.f)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if len(page.Events) != tc.want {
+			t.Errorf("%s: %d events, want %d", tc.name, len(page.Events), tc.want)
+		}
+	}
+}
+
 func TestScopeSet(t *testing.T) {
 	if got := scopeSet(Filter{Scope: "a/b/c", IncludeAncestors: true}); !slices.Equal(got, []string{"a/b/c", "a/b", "a"}) {
 		t.Errorf("ancestors = %v", got)

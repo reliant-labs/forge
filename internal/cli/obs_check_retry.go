@@ -35,6 +35,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/internal/obsbackend/promread"
 	"github.com/reliant-labs/forge/internal/obsout"
 )
 
@@ -96,6 +97,30 @@ type checkRetry struct {
 // failure no later read can change.
 func checkRetryOf(err error, now time.Time, faults int) (r checkRetry, ok bool) {
 	f := obsbackend.FailureOf(err)
+	var se *promread.StatusError
+	if errors.As(err, &se) {
+		// A declared Prometheus source: 429 waits out its Retry-After, 503
+		// is a transient fault; 401 and 403 are final.
+		switch {
+		case se.Status == http.StatusTooManyRequests:
+			r.code, r.why = checkReasonRateLimited, se.Host+" is throttling this caller"
+			r.wait = se.RetryAfter
+			if r.wait <= 0 {
+				r.wait = obsCheckRefusalWait
+			} else {
+				r.at = now.Add(se.RetryAfter)
+			}
+			return r, true
+		case se.Retryable():
+			r.why = fmt.Sprintf("%s answered HTTP %d", se.Host, se.Status)
+			r.wait = se.RetryAfter
+			if r.wait <= 0 {
+				r.wait = min(obsCheckPollEvery<<min(max(faults-1, 0), 4), obsCheckMaxFaultWait)
+			}
+			return r, true
+		}
+		return r, false
+	}
 	if f.Code == cloud.CodeResourceExhausted || f.HTTPStatus == http.StatusTooManyRequests {
 		switch {
 		case f.Class == obsbackend.ClassQuota && (f.RetryAfter > 0 || !f.ResetsAt.IsZero() || f.Reason != ""):

@@ -104,7 +104,7 @@ ORDER BY "Views" DESC, "Route" LIMIT 50`, dashspec.Display{Color: colorVisitors}
 			with(web, visitsCTE, stitchCTE(inRange), suCTE(from, to), suhCTE)+`
 SELECT entry_route AS "Entry page", count() AS "Visits",
        round(100 * avg(views = 1 AND actions = 0), 1) AS "Bounce %",
-       round(100 * countIf(`+visitor+` IN (SELECT EnvId, h FROM su_h WHERE h != '')) / count(), 1) AS "Sign-up %"
+       round(100 * countIf(`+visitor+` IN (SELECT h FROM su_h WHERE h != '')) / count(), 1) AS "Sign-up %"
 FROM visits WHERE entry_route != ''
 GROUP BY entry_route ORDER BY "Visits" DESC, "Entry page" LIMIT 50`, dashspec.Display{Color: colorVisitors}, 12, 9),
 		ranking("pages", "exit-pages", "Exit pages",
@@ -151,7 +151,7 @@ GROUP BY entity ORDER BY count() DESC, entity LIMIT 20`,
 		activation,
 		figure("funnels", "signups-from-visit", "Sign-ups from a visit",
 			"The share of the range's sign-ups linked to a visit: the sign-up carried a visitor hash, or a same-day sign-in links one to the user. The rest signed up through the API or on another device.",
-			with(stitchCTE(inRange), suCTE(from, to), suhCTE)+`
+			with(vmapCTE(inRange), stitchCTE(inRange), suCTE(from, to), suhCTE)+`
 SELECT round(countIf(h != '') / nullIf(count(), 0), 4) AS "From a visit" FROM su_h`, "", dashspec.UnitPercent, colorSignups),
 	)
 	for _, f := range in.Funnels {

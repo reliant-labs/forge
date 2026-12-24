@@ -15,11 +15,11 @@
 // Written FAILING FIRST against the manifest mechanism. Each test
 // asserts the DESIRED post-redesign behavior:
 //
-//  1. TestE2ESelfCertCloneReproduces — THE kalshi scenario, made nasty:
+//  1. TestE2ENightlySelfCertCloneReproduces — THE kalshi scenario, made nasty:
 //     scaffold → generate → hand-edit ONE generated file → commit →
 //     fresh `git clone` → `forge generate` must fail naming exactly the
 //     hand-edited file; after restoring it, generate must run clean.
-//  2. TestE2ESelfCertParallelLaneSubsetCommit — the WIP-lane corruption:
+//  2. TestE2ENightlySelfCertParallelLaneSubsetCommit — the WIP-lane corruption:
 //     green HEAD, then a second lane regenerates with extra uncommitted
 //     changes and only a SUBSET (the .forge/ state) is committed. A
 //     clone of HEAD must still reproduce itself cleanly.
@@ -191,12 +191,12 @@ func assertTier1DriftIsExactly(t *testing.T, out string, want ...string) {
 	}
 }
 
-// TestE2ESelfCertCloneReproduces is THE kalshi scenario with the nasty
+// TestE2ENightlySelfCertCloneReproduces is THE kalshi scenario with the nasty
 // twist: one generated file is hand-edited before the commit. The
 // clone-side guard must name exactly that file — using only state that
 // travels with the files themselves — and after restoring the pristine
 // bytes the clone must regenerate cleanly with no residual complaints.
-func TestE2ESelfCertCloneReproduces(t *testing.T) {
+func TestE2ENightlySelfCertCloneReproduces(t *testing.T) {
 	t.Parallel()
 	projectDir, forgeBin := scaffoldSelfCertProject(t, "selfcertclone")
 
@@ -247,7 +247,7 @@ func TestE2ESelfCertCloneReproduces(t *testing.T) {
 	}
 }
 
-// TestE2ESelfCertParallelLaneSubsetCommit reproduces the WIP-lane
+// TestE2ENightlySelfCertParallelLaneSubsetCommit reproduces the WIP-lane
 // corruption that produced kalshi fr-9a54388f0b: a second lane
 // regenerates with extra (uncommitted) input changes, and only the
 // .forge/ bookkeeping subset of the resulting diff gets committed.
@@ -256,7 +256,7 @@ func TestE2ESelfCertCloneReproduces(t *testing.T) {
 // hard-refuses to generate. Under self-certifying files, committed
 // Tier-1 files carry their own proof of pristineness — the clone must
 // regenerate cleanly no matter what stale bookkeeping was committed.
-func TestE2ESelfCertParallelLaneSubsetCommit(t *testing.T) {
+func TestE2ENightlySelfCertParallelLaneSubsetCommit(t *testing.T) {
 	t.Parallel()
 	projectDir, forgeBin := scaffoldSelfCertProject(t, "selfcertlane")
 	initGitRepoE2E(t, projectDir, "green HEAD")
@@ -508,7 +508,7 @@ func synthesizeLegacyManifest(t *testing.T, projectDir string) {
 	}
 }
 
-// TestE2EGenerateRollbackOnValidateFailure pins the stage-then-validate
+// TestE2ENightlyGenerateRollbackOnValidateFailure pins the stage-then-validate
 // rollback (fr-40f7ec9bd9): when `forge generate` rewrites Tier-1 files
 // and then its own `go build` validate step fails, the tree must be left
 // EXACTLY as it was before the run — not mid-regen with recovery left to
@@ -521,7 +521,7 @@ func synthesizeLegacyManifest(t *testing.T, projectDir string) {
 // fails even on a pre-existing user error in an untouched package (the default
 // keeps generated output in that case). Rollback must restore the pre-run bytes,
 // so `git status` is clean except for the deliberate user-file edit.
-func TestE2EGenerateRollbackOnValidateFailure(t *testing.T) {
+func TestE2ENightlyGenerateRollbackOnValidateFailure(t *testing.T) {
 	t.Parallel()
 	projectDir, forgeBin := scaffoldSelfCertProject(t, "genrollback")
 	initGitRepoE2E(t, projectDir, "green HEAD")

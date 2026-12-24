@@ -57,19 +57,19 @@ import (
 // collector as the cluster agent's image (kcl/base.k OTEL_COLLECTOR_IMAGE),
 // so a configuration pkg/telemetry/collector renders behaves the same on a
 // laptop and on a node.
-const OtelcolContribVersion = "0.162.0"
+const OtelcolContribVersion = "0.167.0"
 
 // otelcolChecksums is each release archive's sha256, copied from the
 // `<asset>.sha256` files published beside each asset of
 //
-//	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.162.0
+//	https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0
 var otelcolChecksums = map[string]string{
-	"otelcol-contrib_0.162.0_darwin_amd64.tar.gz":  "91a6e7a0f5e1981986c897db4535de5ba8d7fc45d4205809aecb9ebebf68c71c",
-	"otelcol-contrib_0.162.0_darwin_arm64.tar.gz":  "d5e11974d2e4adac3cc001a25137aad52f6e77ec3034ba7735cac7c219a5f97a",
-	"otelcol-contrib_0.162.0_linux_amd64.tar.gz":   "fcc063749f730f8c21fe29f2d340ff174f5f1c5885bd3156fb6c985a3036fcc3",
-	"otelcol-contrib_0.162.0_linux_arm64.tar.gz":   "ecf6a917e2b53beb1703b19a84bc4e112a2fcaba549639cf6b0ba58446bfd7d2",
-	"otelcol-contrib_0.162.0_windows_amd64.tar.gz": "b371829181e89947a1a6570b8b6c38c20d85e2d215b76bf042f89b365b9e5c3d",
-	"otelcol-contrib_0.162.0_windows_arm64.tar.gz": "391e0556c1b1933a5079714b241889e34c84c59e22152e384d94af33e076528b",
+	"otelcol-contrib_0.167.0_darwin_amd64.tar.gz":  "9178fbdcd8ea5a1cad80bb5bfa9d5c979304967e5a76444bb540e439a562e788",
+	"otelcol-contrib_0.167.0_darwin_arm64.tar.gz":  "0b4da1f3a069c99d4c065ddead9247c8a10a85c10879b439231ff4057db1b798",
+	"otelcol-contrib_0.167.0_linux_amd64.tar.gz":   "d18d46290e760f6bdd3bed1a5d867e3431609532f429976d70082f37418872b8",
+	"otelcol-contrib_0.167.0_linux_arm64.tar.gz":   "2d5c09d39b8bfb3d5d86c6d5646388ffbd59c08262129e1efa0e24a969ee14ad",
+	"otelcol-contrib_0.167.0_windows_amd64.tar.gz": "ef35fd842f49c3627c3b252a4ff59842114753160fd97fdac877b3dc218dd51a",
+	"otelcol-contrib_0.167.0_windows_arm64.tar.gz": "ceeeb186648fbb4b5424da6fcf598cd17294791d602be486cfed410bd7b6b6c0",
 }
 
 var otelcolRelease = binaryRelease{
@@ -223,7 +223,7 @@ func StartTelemetryAgent(ctx context.Context, projectDir string, a TelemetryAgen
 	revFile := telemetryAgentCredentialsFile(projectDir, a.Env)
 	if running {
 		cur, rerr := os.ReadFile(res.ConfigPath) // #nosec G304 -- forge's own file
-		if rerr == nil && bytes.Equal(cur, doc) && readRevision(revFile) == a.CredentialsRevision {
+		if verifyRecordedPid(pid, pidFile, bin) == verdictOurs && rerr == nil && bytes.Equal(cur, doc) && readRevision(revFile) == a.CredentialsRevision {
 			if err := waitAgentHealthy(ctx, pid, port); err != nil {
 				return res, fmt.Errorf("telemetry agent (pid %d): %w\n  logs: %s", pid, err, shortPath(projectDir, res.LogPath))
 			}
@@ -380,6 +380,31 @@ func validateAgentConfig(ctx context.Context, bin, dir string, doc []byte, gates
 	return nil
 }
 
+// verifyAgentPid accepts a collector from another version of the same cache
+// entry, but retains the executable and pidfile start-time identity checks.
+// Adoption still requires the exact current executable; an older one is replaced.
+func verifyAgentPid(pid int, pidFile, bin string) pidVerdict {
+	info, err := os.Stat(pidFile)
+	if err != nil {
+		return verdictUnknown
+	}
+	return classifyAgentPid(readProcFacts(pid), info.ModTime(), bin)
+}
+
+func classifyAgentPid(facts procFacts, mtime time.Time, bin string) pidVerdict {
+	if facts.exeOK && bin != "" {
+		// Cache layout: <engine>/<version>/<os-arch>/<binary>. Only the
+		// version may differ, never the engine, platform or executable name.
+		exe := strings.TrimSuffix(facts.exe, " (deleted)")
+		version := filepath.Base(filepath.Dir(filepath.Dir(exe)))
+		previous := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(bin))), version, filepath.Base(filepath.Dir(bin)), filepath.Base(bin))
+		if samePath(exe, previous) {
+			return classifyPid(facts, mtime, previous)
+		}
+	}
+	return classifyPid(facts, mtime, bin)
+}
+
 // runningAgent reads the pidfile: the pid and health port of a live agent
 // that is provably the one this project started.
 func runningAgent(pidFile, bin string) (pid, port int, ok bool) {
@@ -387,7 +412,7 @@ func runningAgent(pidFile, bin string) (pid, port int, ok bool) {
 	if !recorded || !processIsAlive(pid) {
 		return 0, 0, false
 	}
-	if verifyRecordedPid(pid, pidFile, bin) != verdictOurs {
+	if verifyAgentPid(pid, pidFile, bin) != verdictOurs {
 		return 0, 0, false
 	}
 	return pid, port, true
@@ -400,7 +425,7 @@ func stopAgent(pidFile, bin string) (bool, error) {
 		_ = os.Remove(pidFile)
 		return false, nil
 	}
-	switch verifyRecordedPid(pid, pidFile, bin) {
+	switch verifyAgentPid(pid, pidFile, bin) {
 	case verdictForeign:
 		_ = os.Remove(pidFile)
 		return false, nil
@@ -423,7 +448,7 @@ func stopAgent(pidFile, bin string) (bool, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if verifyRecordedPid(pid, pidFile, bin) == verdictOurs {
+	if verifyAgentPid(pid, pidFile, bin) == verdictOurs {
 		_ = killProcess(pid)
 	}
 	_ = os.Remove(pidFile)

@@ -17,7 +17,7 @@ import (
 // unsupported corner.
 //
 // It was born red on codegen, which also made the frontend-only shape
-// (TestE2EFrontendOnlyLifecycle's) unusable: `project new` already printed
+// (TestE2ENightlyFrontendOnlyLifecycle's) unusable: `project new` already printed
 // "initial code generation failed", because
 //
 //   - go.mod required and replaced a gen module (`<mod>/gen => ./gen`) that a
@@ -70,7 +70,7 @@ func TestE2EProjectNewDisableShapes(t *testing.T) {
 		{name: "runbooks", disable: "runbooks", components: both},
 		// A frontend whose users sign in through another provider.
 		{name: "sign_in", disable: "sign_in", components: both},
-		// TestE2EFrontendOnlyLifecycle's shape: a static site with no backend.
+		// TestE2ENightlyFrontendOnlyLifecycle's shape: a static site with no backend.
 		{name: "frontend-only", disable: "orm,migrations,codegen,observability,ci,contracts",
 			components: slices.Concat(frontend, []string{"--output", "static", "--routes", "none"})},
 	}

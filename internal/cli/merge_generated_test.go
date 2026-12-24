@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -236,17 +237,58 @@ func TestMergeGenerated_HandEditedSideStaysModified(t *testing.T) {
 // is what makes committedRoutesCover skip the per-clone copy, so a pattern
 // missing from it would route that file nowhere in a scaffolded project.
 func TestGitattributesTemplateDeclaresTheDriver(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "templates", "project", ".gitattributes"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if !slices.Contains(generatedMergePatterns, "forge_service_catalog.json") {
 		t.Fatal("gen/forge_service_catalog.json is not routed to the driver")
 	}
-	for _, p := range generatedMergePatterns {
-		if want := p + " merge=forge-generated"; !strings.Contains(string(b), want) {
-			t.Errorf(".gitattributes template lacks %q", want)
+	for _, runbooks := range []bool{true, false} {
+		b := scaffoldedGitattributes(t, runbooks)
+		for _, p := range generatedMergePatterns {
+			want := p + " merge=forge-generated"
+			// Runbook pages are routed exactly where forge writes them.
+			if has := strings.Contains(b, want); has != (runbooks || p != runbookPagesPattern) {
+				t.Errorf("runbooks %v: .gitattributes routes %q = %v", runbooks, p, has)
+			}
 		}
+	}
+}
+
+// scaffoldedGitattributes is the .gitattributes a project is scaffolded
+// with, for features.runbooks on or off.
+func scaffoldedGitattributes(t *testing.T, runbooks bool) string {
+	t.Helper()
+	b, err := templates.ProjectTemplates().Render(".gitattributes.tmpl", struct{ NoRunbooks bool }{!runbooks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// A project with runbooks off needs no route for runbook pages: its committed
+// .gitattributes covers forge's routes without one (the scaffold for such a
+// project has none), and with one (every older scaffold has it). With
+// runbooks on, a .gitattributes without the route does not cover them, so
+// the per-clone block still routes the pages.
+func TestCommittedRoutesCover_RunbookPagesFollowTheFeature(t *testing.T) {
+	cases := []struct {
+		name        string
+		features    string
+		attrsRoutes bool
+		want        bool
+	}{
+		{"runbooks off, route dropped", "features:\n  runbooks: false\n", false, true},
+		{"runbooks off, route kept", "features:\n  runbooks: false\n", true, true},
+		{"runbooks on, route dropped", "features:\n  observability: true\n", false, false},
+		{"runbooks on, route kept", "features:\n  observability: true\n", true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTreeFileT(t, filepath.Join(root, "forge.yaml"), "name: svc\nmodule_path: example.com/svc\n"+tc.features)
+			writeTreeFileT(t, filepath.Join(root, ".gitattributes"), scaffoldedGitattributes(t, tc.attrsRoutes))
+			if got := committedRoutesCover(root); got != tc.want {
+				t.Errorf("committedRoutesCover = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -759,11 +801,7 @@ func TestEnsureGeneratedMergeDriver_CommittedRoutesNeedNoSharedCopy(t *testing.T
 	repo := t.TempDir()
 	gitT(t, repo, "init", "-q", "-b", "main")
 	writeTreeFileT(t, filepath.Join(repo, "forge.yaml"), "name: svc\nmodule_path: example.com/svc\ngit:\n  merge_driver: auto\n")
-	attrs, err := os.ReadFile(filepath.Join("..", "templates", "project", ".gitattributes"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTreeFileT(t, filepath.Join(repo, ".gitattributes"), string(attrs))
+	writeTreeFileT(t, filepath.Join(repo, ".gitattributes"), scaffoldedGitattributes(t, true))
 	prev := mergeDriverExecutable
 	t.Cleanup(func() { mergeDriverExecutable = prev })
 	mergeDriverExecutable = func() (string, error) { return "/opt/forge/bin/forge", nil }
@@ -972,11 +1010,7 @@ func TestMergeGenerated_KCLRenderIsRoutedAndMerged(t *testing.T) {
 	const rel = "deploy/kcl/config_gen.k"
 
 	repo := t.TempDir()
-	attrs, err := os.ReadFile(filepath.Join("..", "templates", "project", ".gitattributes"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, ".gitattributes"), attrs, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte(scaffoldedGitattributes(t, true)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {

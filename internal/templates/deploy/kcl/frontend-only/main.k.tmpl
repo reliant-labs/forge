@@ -60,6 +60,12 @@ _bundle = forge.Bundle {
 {{if eq .EnvName "dev"}}        _on_host_frontend(_{{.FrontendIdent}}_frontend)
 {{else}}        _hosted_frontend(_{{.FrontendIdent}}_frontend)
 {{end}}    ]
+{{end}}{{if eq .EnvName "prod"}}    # What counts as a failed change in this env's delivery (DORA) figures:
+    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It
+    # blocks nothing (forge skill load deploy/delivery-policy/dora).
+    delivery_policy = forge.DeliveryPolicy {
+        dora = forge.DoraPolicy {count_as_failure = ["rollback", "obs_check_regressed"]}
+    }
 {{end}}    secret_provider = {{if eq .EnvName "dev"}}forge.FileSecrets {path = "secrets/dev.yaml"}{{else}}forge.HostedSecrets {}{{end}}
 }
 output = forge.render(_bundle)

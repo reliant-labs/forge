@@ -14,7 +14,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
 
-// TestE2EMLRemediationExecutorRunTriggers runs the executor's image in mode
+// TestE2ENightlyMLRemediationExecutorRunTriggers runs the executor's image in mode
 // act on a k3d cluster with fake GPUs and a one-pod CPU JobSet, against a
 // stub control plane on the host that serves the run signals (slice 6), and
 // proves, in order:
@@ -29,8 +29,8 @@ import (
 //     pod and its node; the executor cordons that node (replace cordons
 //     first), deletes the rank's pod, and the run restarts off the node.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2EMLRemediationExecutorRunTriggers ./internal/cli/
-func TestE2EMLRemediationExecutorRunTriggers(t *testing.T) {
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2ENightlyMLRemediationExecutorRunTriggers ./internal/cli/
+func TestE2ENightlyMLRemediationExecutorRunTriggers(t *testing.T) {
 	c := newMLRCluster(t, "fmlr", 2)
 	cp := startMLRStubCP(t)
 	t.Cleanup(func() {

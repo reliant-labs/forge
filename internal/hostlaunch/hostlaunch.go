@@ -93,8 +93,8 @@ type RunnerSpec struct {
 	// and delve execute. Empty falls back to the workload name, which is
 	// what `forge build` names a binary with no output_name.
 	OutputName string
-	// PGOOff is true when the env builds GoPkg with PGO disabled (KCL
-	// `pgo = forge.PGO {enabled = False}`). The runners that compile on
+	// PGOOff is true unless the env or the build opts GoPkg in to PGO (KCL
+	// `pgo = forge.PGO {enabled = True}`). The runners that compile on
 	// launch (go-run, air) then build with -pgo=off: see WithPGO.
 	PGOOff bool
 	// GoBuildFlags are extra `go build` flags for the runners that compile
@@ -412,32 +412,30 @@ func buildCmdFor(ctx context.Context, goos, name string, spec RunnerSpec) (*exec
 }
 
 // WithPGO returns env with `-pgo=off` appended to GOFLAGS when spec's binary
-// builds with PGO disabled and its runner compiles it on launch — go-run, or
-// air, whose `go build` inherits the environment. Go's default -pgo=auto
-// would otherwise read a committed cmd/<bin>/default.pgo. The binary and
-// delve runners execute what `forge build` compiled, which already passed
-// -pgo=off. GOFLAGS the environment already carries is kept, and a -pgo in
-// it is the user's choice and wins. env is not modified.
-func WithPGO(spec RunnerSpec, env []string) []string {
+// builds without PGO and its runner compiles it on launch — go-run, or air,
+// whose `go build` inherits the environment. Go's default -pgo=auto would
+// otherwise read a committed cmd/<bin>/default.pgo. The binary and delve
+// runners execute what `forge build` compiled, which already passed its own
+// -pgo. goflags is the GOFLAGS the runner's go command reads, from env or the
+// go env file: it is kept, since setting the variable replaces the file's, and
+// a -pgo in it is the user's choice and wins. env is not modified.
+func WithPGO(spec RunnerSpec, env []string, goflags string) []string {
 	if !spec.PGOOff || !spec.CompilesOnLaunch() {
 		return env
 	}
 	const key = "GOFLAGS="
-	out := make([]string, 0, len(env)+1)
-	flags := ""
-	for _, kv := range env {
-		if strings.HasPrefix(kv, key) {
-			flags = strings.TrimPrefix(kv, key) // the last one is what the go tool reads
-			continue
-		}
-		out = append(out, kv)
-	}
-	for _, f := range strings.Fields(flags) {
+	for _, f := range strings.Fields(goflags) {
 		if name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "="); strings.HasPrefix(f, "-") && name == "pgo" {
 			return env
 		}
 	}
-	return append(out, key+strings.TrimSpace(flags+" -pgo=off"))
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, key) {
+			out = append(out, kv)
+		}
+	}
+	return append(out, key+strings.TrimSpace(goflags+" -pgo=off"))
 }
 
 // CompilesOnLaunch reports whether s's runner runs `go build` itself: air

@@ -68,7 +68,17 @@ forge env deploy prod v1.7.1      # deploy a release that already exists; builds
 forge env deploy prod --dry-run   # render/print without applying
 forge env status prod             # verify: bound release, running digests, rollout, health
 forge env verify prod             # would a deploy change anything? read-only parity, per workload
+forge obs check prod --wait --json   # judge the release: 0 PASS, 1 FAIL, 2 not proven, 8 check later
 ```
+
+After a deploy, `forge obs check <env> --wait --json` judges the release by its
+traffic. A quiet env (too few requests before the promotion to compare
+against) is not waited on: the check answers at once, exit 2 with `reason_code`
+`thin_baseline` or `no_request_telemetry`, and `serving.state: serving` when it
+verified the env serves the release (pinned workloads on their digests, static
+sites' release markers through the CDN). Report that as live and verified, not
+proven by traffic; `serving.state: not_serving` is exit 1
+(`observability/check`).
 
 Nothing is written until the plan is confirmed: with no terminal and no
 `--yes`, deploy exits **5** having built, pushed and cut. Rolling back is
@@ -89,7 +99,8 @@ exactly as it reads a rendered KCL one: `env render`, `env status`,
 `env deploy`, `env verify`, `obs`, `release record`, `build`. `forge env validate
 [<env>|<file>]` checks one offline (schema, lowering, the render's refusals, hosted
 admission) with no forge.yaml and no control plane: exit 0 valid, 1 not, with each
-error's field path.
+error's field path. An env named only by forge.yaml's legacy `envs:` is checked as
+well.
 
 ```yaml
 apiVersion: forge.dev/env/v1
@@ -147,15 +158,18 @@ tool.
 | stop, start or delete a hosted env; list or purge kept databases (`forge env retained`); stop, tear down or delete the whole app (`forge app stop\|teardown\|delete`) | `deploy/lifecycle` |
 | a frontend's runtime (`OnHost`, `OnHosted`, `OnBucket`, `OnFirebase`), runtime config; a site alone | `deploy/frontends`, `deploy/static-site` |
 | a custom hostname | `deploy/domains` |
+| who may load a hosted URL: team sign-in, bypass tokens, a password; previews gated by default | `deploy/protection` |
 | reading the plan; release gates (`health_gate_*`, signing) | `deploy/plan`, `deploy/delivery-policy` |
 | gate a promotion on any command's exit (`forge gate run <name> -- <cmd>`, then `--gate`) | `deploy/gate-run` |
 | what an env declares, and who applies it (`applier`, `hub_converges`) | `deploy/shape`, `deploy/flux`, `deploy/flux-safe`, `deploy/delivery-units` |
 | routes and per-route traffic policy | `deploy/routes` |
 | extra Kubernetes objects (`Bundle.manifests`), your own chart or YAML | `deploy/byo-yaml` |
 | changing one field of an object forge renders (`Bundle.overrides`) | `deploy/overrides` |
+| a workload's ServiceAccount, Role and ClusterRole; narrowing its default Secret/ConfigMap read (`configRead`) | `deploy/rbac` |
 | another cluster's API server; letting the control plane deploy into yours | `deploy/cluster-access`, `deploy/cluster-connect` |
 | secrets beyond `config_secrets` | `deploy/control-plane-secret`, `deploy/external-secrets`, `deploy/openbao` |
 | users and sign-in declared in KCL | `deploy/managed-identity` |
+| let operators run an app's admin rpcs against an env (`Bundle.admin_actions`, off by default) | `deploy/admin-actions` |
 | a Redis-protocol store (Valkey): a job queue (Sidekiq, BullMQ, Celery), a cache, sessions | `deploy/key-value-store` |
 | a replica range scaled on CPU (`forge.Autoscale`); why a hosted deploy refuses it | `deploy/autoscale` |
 | early access: declare a GPU cluster's ML components (`forge.MLStack`, `forge.Adopt`, `forge.Install`) | `deploy/ml-stack` |
@@ -163,6 +177,7 @@ tool.
 | a KCL value from a script; another project's `workloads.k` | `deploy/kcl-eval`, `deploy/kcl-imports` |
 | several repos, any language: a shared infra/envs repo, or one deploy repo building N app repos at pinned refs | `deploy/polyrepo` |
 | "never deploy older than X"; a `below_rollback_floor` refusal; declaring an API/feature/data change that cannot be rolled back past | `deploy/rollback-floor` |
+| "no deploys this weekend / until Monday"; a `deploy_frozen` refusal; `forge env freeze`, `--override-freeze` | `deploy/delivery-policy/freeze` |
 | a cut that died mid-push; control plane unreachable; the k3d registry mirror | `deploy/interrupted-cut`, `deploy/offline-ledger`, `deploy/k3d-registry` |
 | your own CI deploys; forge only records each deploy (`forge release record`) for monitoring | `deploy/record` |
 | what a release is known to be vulnerable to: its SBOMs, `forge vuln list`, the `vuln_gate` | `vuln` |

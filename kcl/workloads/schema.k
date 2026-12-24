@@ -95,6 +95,7 @@ Autoscale = tiers.Autoscale
 Resources = tiers.Resources
 Probes = tiers.Probes
 PolicyRule = tiers.PolicyRule
+ConfigRead = tiers.ConfigRead
 Container = tiers.Container
 Volume = tiers.Volume
 VolumeSource = tiers.VolumeSource

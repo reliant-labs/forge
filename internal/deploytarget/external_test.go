@@ -66,6 +66,45 @@ func (f *fakeHooks) hooksRun() []string {
 	return out
 }
 
+func TestExternalUploadEvidenceBeforeLaterFailure(t *testing.T) {
+	for _, stage := range []string{"health", "later service", "deploy"} {
+		t.Run(stage, func(t *testing.T) {
+			fake := &fakeHooks{}
+			app := fullSpec()
+			app.Workload = "app"
+			app.Runtime.Status = nil
+			app.Runtime.Irreversible = "store upload"
+			group := extGroup(app)
+			switch stage {
+			case "health":
+				fake.health.code = 1
+			case "later service":
+				// An invalid following service fails after app's hook.
+				group.Services = append(group.Services, ResolvedService{Name: "broken"})
+			case "deploy":
+				fake.deploy.code = 1
+			}
+			var uploaded []string
+			ctx := WithExternalUploadRecorder(context.Background(), func(_ context.Context, name string) error {
+				if got := fake.hooksRun(); got[len(got)-1] != HookDeploy {
+					t.Fatalf("evidence recorded after %v, not immediately after deploy", got)
+				}
+				uploaded = append(uploaded, name)
+				return nil
+			})
+			err := (ExternalProvider{Hooks: ExternalHooks{Runner: fake, Stderr: io.Discard}, Out: io.Discard}).Deploy(ctx, group)
+			if err == nil {
+				t.Fatal("expected apply failure")
+			}
+			if stage == "deploy" {
+				if len(uploaded) != 0 { t.Fatalf("failed upload recorded: %v", uploaded) }
+			} else if len(uploaded) != 1 || uploaded[0] != "app" {
+				t.Fatalf("successful upload not recorded: %v", uploaded)
+			}
+		})
+	}
+}
+
 const (
 	extDigestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	extDigestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -481,5 +520,81 @@ func TestExternalSpec_AddressedByVersionOnlyWithoutAnImage(t *testing.T) {
 	s.Artifact = nil
 	if s.AddressedByVersion() {
 		t.Error("no artifact, no version identity")
+	}
+}
+
+// gitSpec is an external workload with no image and no file artifact whose
+// release was cut from a clean commit: a platform that builds from git (a
+// Git-backed Render service) is deployed and read back by that commit.
+func gitSpec() ExternalSpec {
+	s := fullSpec()
+	s.Workload, s.Image, s.Artifact = "web", "", nil
+	s.Commit = strings.Repeat("b", 40)
+	s.Runtime.Deploy = []string{"render", "deploys", "create", "srv-1", "--commit", "$FORGE_RELEASE_COMMIT"}
+	return s
+}
+
+func gitStatus(commit string) string { return `{"commit":"` + commit + `","health":"healthy"}` }
+
+// The hooks are handed the release's commit, and a deploy confirms the commit
+// the status hook reports (an abbreviation of it counts), as it confirms a
+// digest or an artifact's version.
+func TestExternalProvider_DeploysACommitAddressedWorkload(t *testing.T) {
+	fake := &fakeHooks{status: []fakeAnswer{{stdout: gitStatus(strings.Repeat("a", 40))}, {stdout: gitStatus("bbbbbbb")}}}
+	var out bytes.Buffer
+	p := ExternalProvider{Hooks: ExternalHooks{Runner: fake, Stderr: io.Discard}, Out: &out}
+	if err := p.Deploy(context.Background(), extGroup(gitSpec())); err != nil {
+		t.Fatal(err)
+	}
+	deploy := fake.calls[1]
+	if got := deploy.Env["FORGE_RELEASE_COMMIT"]; got != strings.Repeat("b", 40) {
+		t.Errorf("FORGE_RELEASE_COMMIT = %q", got)
+	}
+	if !slices.Equal(deploy.Argv, []string{"render", "deploys", "create", "srv-1", "--commit", strings.Repeat("b", 40)}) {
+		t.Errorf("deploy argv = %q", deploy.Argv)
+	}
+	if !strings.Contains(out.String(), "running "+strings.Repeat("b", 40)) {
+		t.Errorf("a confirmed deploy names the commit now running; printed %q", out.String())
+	}
+
+	fake = &fakeHooks{status: []fakeAnswer{{stdout: gitStatus(strings.Repeat("a", 40))}}}
+	out.Reset()
+	p = ExternalProvider{Hooks: ExternalHooks{Runner: fake, Stderr: io.Discard}, Out: &out}
+	if err := p.Deploy(context.Background(), extGroup(gitSpec())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "status reports "+strings.Repeat("a", 40)+" running, not "+strings.Repeat("b", 40)) {
+		t.Errorf("an unconverged commit warns; printed %q", out.String())
+	}
+}
+
+// Commit identity is the last resort: an image or a versioned artifact wins,
+// and a release with no clean commit has none.
+func TestExternalSpec_AddressedByCommit(t *testing.T) {
+	if !gitSpec().AddressedByCommit() {
+		t.Error("an image-less, artifact-less workload with a release commit is addressed by commit")
+	}
+	s := gitSpec()
+	s.Image = "ghcr.io/acme/web@sha256:" + strings.Repeat("d", 64)
+	if s.AddressedByCommit() {
+		t.Error("an image wins over the commit")
+	}
+	s = appSpec()
+	s.Commit = strings.Repeat("b", 40)
+	if s.AddressedByCommit() {
+		t.Error("a versioned artifact wins over the commit")
+	}
+	s = gitSpec()
+	s.Commit = ""
+	if s.AddressedByCommit() {
+		t.Error("no commit, no commit identity")
+	}
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"abcdef0", "ABCDEF0123", true}, {"abcdef", "abcdef0123", false}, {"abcdef0123", "abcdef0124", false}, {"", "", false}} {
+		if got := SameCommit(c.a, c.b); got != c.want {
+			t.Errorf("SameCommit(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
 	}
 }

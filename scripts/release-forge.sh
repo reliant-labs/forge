@@ -382,8 +382,9 @@ fi
 # ── 4b. Every lint rollout row names a release that carries its rule ─
 # A rule's row (internal/cli/lint/lint_rollout_table.go) names the release
 # that ships it; the rule warns through that release and gates from the
-# next. A tagless clone (the merge queue's) cannot see two ways the row can
-# name a release that does not carry the rule (forge#3156's known gap):
+# next. A row that says nextRelease cannot name the wrong one: step 7 records
+# which release shipped it. A row with a version can, in two ways a tagless
+# clone (the merge queue's) cannot see (forge#3156's known gap):
 #   - between a release's tag and its bookkeeping PR, NEXT_VERSION still
 #     names the release just tagged, so a rule merged then is keyed to it;
 #   - this cut tags main's newest GREEN commit (step 2a), so a rule keyed to
@@ -473,7 +474,7 @@ for rollout_side in "${ROLLOUT_SIDES[@]}"; do
   if [ "$OWNER_OVERRIDE" = 1 ]; then
     echo "  continuing by the owner's --owner-override: re-key these rows to $NEXT_AFTER once this release's bookkeeping lands" >&2
   else
-    echo "hint: cut a commit that carries the rules and their rows (once its full CI is green, or --commit <sha>), or re-key the rows to $NEXT_FILE in a pull request first" >&2
+    echo "hint: cut a commit that carries the rules and their rows (once its full CI is green, or --commit <sha>), or key the rows nextRelease in a pull request first" >&2
     exit 1
   fi
 done
@@ -640,6 +641,9 @@ RESTORE_ON_EXIT=0
 CHANGELOG_FILE="CHANGELOG.md"
 NPM_MANIFEST="npm/package.json"
 TOUCHED=("${VERSION_FILES[@]}" "$NEXT_FILE" "$CHANGELOG_FILE")
+# The lint rules and codemods each release first shipped (internal/releasekey).
+KEYS_LEDGER="internal/releasekey/released.txt"
+[ -f "$KEYS_LEDGER" ] && TOUCHED+=("$KEYS_LEDGER")
 [ -f "$NPM_MANIFEST" ] && TOUCHED+=("$NPM_MANIFEST")
 # The MCP registry listing (npm/server.json) names the npm package's version.
 MCP_SERVER_JSON="npm/server.json"
@@ -768,6 +772,15 @@ done
 if [ "$NEXT_AFTER" != "$NEXT" ]; then
   echo "→ $NEXT_FILE: $NEXT → $NEXT_AFTER"
   printf '%s\n' "$NEXT_AFTER" > "$NEXT_FILE"
+  # This tree is the tagged commit's, so the keys it declares releasekey.Next
+  # are the ones $VERSION ships. Recorded here, in the commit that moves
+  # NEXT_VERSION (a patch or a pre-release records nothing): a key merged to main after $COMMIT is not in this tree, stays
+  # unrecorded, and is the next release's. Before that ledger such a key was
+  # stranded on $VERSION, and every later cut was refused (control-plane#2405).
+  if [ -f "$KEYS_LEDGER" ]; then
+    echo "→ recording the lint rules and codemods $VERSION first ships in $KEYS_LEDGER"
+    go run ./internal/tools/releasekeys -version "$VERSION"
+  fi
 fi
 
 # The npm shim's version IS the forge version it downloads. Only the manifest's

@@ -162,7 +162,14 @@ type ChainDepsV2 struct {
 	LogOptions []observe.LogOption
 	ServerSpan []observe.ServerSpanOption
 
-	// Extras are the project's own interceptors, after RateLimit and before
+	// Release is the release handshake, after observability and before Deadline
+	// (ChainDeps.Release). nil is
+	// ReleaseInterceptorV2(ReleaseConfigFromEnv()) on Meter and Logger.
+	Release connectv2.ServerInterceptor
+	// NoRelease drops the Release slot.
+	NoRelease bool
+
+	// Extras are the project's own interceptors, after Release and before
 	// Activity, the stream drain and protovalidate.
 	Extras []connectv2.ServerInterceptor
 
@@ -202,7 +209,7 @@ type ChainV2 struct {
 }
 
 // NewChainV2 builds the chain, outermost first: Outer → trace → recovery →
-// request-id → logging → tracing → metrics → deadline → auth → audit →
+// request-id → logging → tracing → metrics → release → deadline → auth → audit →
 // rate-limit → extras → activity → stream-drain → protovalidate → svcerr —
 // NewChain's order. It fails as NewChain does (no Auth, no audience, a
 // default that cannot be built, an invalid Deadline, a nil Outer or Extras
@@ -245,6 +252,14 @@ func NewChainV2(deps ChainDepsV2) (*ChainV2, error) {
 	if err != nil {
 		return nil, err
 	}
+	release, err := chainSlotV2(deps.Release, deps.NoRelease, NoRelease, func() (connectv2.ServerInterceptor, error) {
+		cfg := ReleaseConfigFromEnv()
+		cfg.Meter, cfg.Logger = deps.Meter, logger
+		return ReleaseInterceptorV2(cfg), nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	extras := make([]connectv2.ServerInterceptor, 0, len(deps.Extras)+3)
 	extras = append(extras, deps.Extras...)
@@ -255,6 +270,7 @@ func NewChainV2(deps ChainDepsV2) (*ChainV2, error) {
 	}
 	// observe.ChainV2 appends svcerr.InterceptorV2 after these, innermost.
 	interceptors := observe.ChainV2(observe.DepsV2{
+		Release:          release,
 		Logger:           logger,
 		Trace:            trace,
 		Meter:            deps.Meter,
@@ -310,6 +326,7 @@ func validateChainDepsV2(deps ChainDepsV2) error {
 		{"Activity", deps.Activity != nil, deps.NoActivity},
 		{"StreamDrain", deps.StreamDrain != nil, deps.NoStreamDrain},
 		{"Validate", deps.Validate != nil, deps.NoValidate},
+		{"Release", deps.Release != nil, deps.NoRelease},
 	} {
 		if s.set && s.drop {
 			errs = append(errs, fmt.Errorf("ChainDepsV2.%s is set and No%s drops it: set one", s.field, s.field))

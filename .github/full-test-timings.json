@@ -1,7 +1,6 @@
 {
   "github.com/reliant-labs/forge": 77,
   "github.com/reliant-labs/forge/cli": 2,
-  "github.com/reliant-labs/forge/internal/apigate": 2,
   "github.com/reliant-labs/forge/internal/assets": 2,
   "github.com/reliant-labs/forge/internal/atomicfile": 2,
   "github.com/reliant-labs/forge/internal/bugreport": 5,
@@ -27,7 +26,6 @@
   "github.com/reliant-labs/forge/internal/commitpolicy": 2,
   "github.com/reliant-labs/forge/internal/config": 2,
   "github.com/reliant-labs/forge/internal/configproto": 2,
-  "github.com/reliant-labs/forge/internal/consumercanary": 6,
   "github.com/reliant-labs/forge/internal/contractcheck": 3,
   "github.com/reliant-labs/forge/internal/database": 2,
   "github.com/reliant-labs/forge/internal/debug": 2,
@@ -43,7 +41,6 @@
   "github.com/reliant-labs/forge/internal/flux": 2,
   "github.com/reliant-labs/forge/internal/forgecompat": 2,
   "github.com/reliant-labs/forge/internal/forgedelegate": 5,
-  "github.com/reliant-labs/forge/internal/forgereach": 2,
   "github.com/reliant-labs/forge/internal/frontenddeps": 5,
   "github.com/reliant-labs/forge/internal/generator": 67,
   "github.com/reliant-labs/forge/internal/generator/contract": 13,

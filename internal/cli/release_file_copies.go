@@ -29,9 +29,8 @@ package cli
 // (FileCopy.Reason), so a rollback months later explains itself.
 //
 // NOT EVERY FILE. An output that declares keep_copy = False (its pipeline
-// publishes it, and uri_cmd records where) keeps none, and neither does a
-// workload whose platform never takes a build back (OnExternal.irreversible):
-// a rollback of it is refused, so nothing could ever deploy the copy.
+// publishes it, and uri_cmd records where) keeps none. Irreversible workloads
+// still need copies for forward promotions from clean runners.
 
 import (
 	"context"
@@ -112,10 +111,6 @@ type fileKeeper struct {
 func (k *fileKeeper) keep(ctx context.Context, f declaredOutputFile, a release.Artifact) *release.FileCopy {
 	if !f.Output.KeepsCopy() {
 		return &release.FileCopy{Store: release.FileCopyNone, Reason: "the build output declares keep_copy = False"}
-	}
-	if w := k.workload(f.Workload); w != nil && w.Runtime.External != nil && strings.TrimSpace(w.Runtime.External.Irreversible) != "" {
-		return &release.FileCopy{Store: release.FileCopyNone, Reason: fmt.Sprintf(
-			"%s's platform never takes a build back (irreversible), so no deploy could hand it these bytes again", f.Workload)}
 	}
 	var fallback string
 	if k.cut.Hosted && platformRegistryHost(k.cut.Entities) != "" {

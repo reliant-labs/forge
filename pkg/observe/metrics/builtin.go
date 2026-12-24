@@ -11,6 +11,11 @@ const (
 	drainSince = "v0.1.46"
 	// resourceSince is the release pkg/resmetrics first reported in.
 	resourceSince = "v1.10.0"
+	// releaseSkewSince is the release serverkit's release handshake first
+	// counted skewed requests in.
+	releaseSkewSince = "v1.37.0"
+	// relaySince is the release observe.TraceForwarder first counted in.
+	relaySince = "v1.38.0"
 )
 
 const rejectedName = "forge.metrics.rejected_attributes"
@@ -32,6 +37,7 @@ func attr(key string, values ...string) Attribute { return Attribute{Key: key, V
 //   - go.*: the Go runtime instrumentation and the SQL pool/query metrics,
 //     created by those libraries and described here with the units they emit;
 //   - forge.metrics.*: the registry's own bookkeeping;
+//   - forge.observe.relay.*: the span relay's forwarder (pkg/observe);
 //   - process.*, system.*, forge.process.*, forge.system.*, forge.cgroup.*
 //     and forge.resource.scope: the process and host resource metrics of
 //     pkg/resmetrics (resourceSpecs).
@@ -65,6 +71,10 @@ func builtinSpecs() []Spec {
 		{Name: "go.sql.connections_closed_max_lifetime", Type: Counter, Unit: "{connection}", Description: "Connections closed because of SetConnMaxLifetime.", Attributes: []Attribute{attr("db.system")}, Stability: Stable, Since: legacySince},
 
 		{Name: "forge.server.drain.duration", Type: Histogram, Unit: "s", Description: "How long each phase of a graceful shutdown took: the pre-stop pause, the listener drain (unary requests and long-lived streams), stopping workers and operators, the caller's teardown, each node a lifecyclekit supervisor stops (node), and the whole shutdown (total).", Attributes: []Attribute{attr("phase", "pre_stop", "listener", "workers", "operators", "teardown", "node", "total")}, Stability: Experimental, Since: drainSince},
+
+		{Name: "forge.rpc.release_skew", Type: Counter, Unit: "{call}", Description: "RPC calls by how the release the caller loaded compares with the server's own (serverkit.ReleaseInterceptor): same, skewed (another release — a tab opened before a deploy, or a newer frontend reaching a pod the rollout has not replaced yet), outdated (older than the service's declared floor, refused client_outdated) or unknown (the caller or the server names no release).", Attributes: []Attribute{attr("forge.release.skew", "same", "skewed", "outdated", "unknown")}, Stability: Experimental, Since: releaseSkewSince},
+		{Name: "forge.observe.relay.spans", Type: Counter, Unit: "{span}", Description: "Spans an edge relayed to this server (observe.TraceForwarder), by outcome: accepted (forwarded to the collector, or valid with export off), dropped (refused by the relay policy: an invalid id, a trace it does not allow, past the span limit) or failed (the collector send failed).", Attributes: []Attribute{attr("outcome", "accepted", "dropped", "failed")}, Stability: Experimental, Since: relaySince},
+		{Name: "forge.observe.relay.rejected_payloads", Type: Counter, Unit: "{payload}", Description: "Relayed span payloads observe.TraceForwarder refused whole, undecoded: too_large (over the policy's size limit) or malformed (not an OTLP ExportTraceServiceRequest).", Attributes: []Attribute{attr("reason", "too_large", "malformed")}, Stability: Experimental, Since: relaySince},
 
 		{Name: rejectedName, Type: Counter, Unit: "{attribute}", Description: "Measurements whose attribute was not in the metric's declaration, corrected before export. A rising value means code records an attribute the schema does not list.", Attributes: []Attribute{attr("metric"), attr("reason", RejectUndeclaredKey, RejectUndeclaredValue)}, Stability: Experimental, Since: builtinSince},
 	}, resourceSpecs()...)

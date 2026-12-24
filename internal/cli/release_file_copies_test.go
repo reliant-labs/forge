@@ -121,6 +121,15 @@ func TestBehindDeployFromACleanCheckout_HandsTheHookTheReleasesBytes(t *testing.
 // by the recorded ref, and, when the control plane did not return the ref
 // (one that does not store it yet), by the repository the cut pushes to.
 func TestBehindDeployOnAnotherMachine_FetchesTheRegistryCopy(t *testing.T) {
+	for _, reason := range []string{"", "App Store Connect refuses a build number it has seen"} {
+		t.Run(emptyAsNone(reason), func(t *testing.T) {
+			testRegistryCopyOnAnotherMachine(t, reason)
+		})
+	}
+}
+
+func testRegistryCopyOnAnotherMachine(t *testing.T, irreversible string) {
+	t.Helper()
 	reg := ocitest.New(t, nil)
 	base := reg.Host() + "/org-1/acme"
 	prev := fileCopyRegistryBase
@@ -128,7 +137,7 @@ func TestBehindDeployOnAnotherMachine_FetchesTheRegistryCopy(t *testing.T) {
 	t.Cleanup(func() { fileCopyRegistryBase = prev })
 
 	built := newLedgerTestProject(t, "acme")
-	entities := fileCopyEntities("", nil)
+	entities := fileCopyEntities(irreversible, nil)
 	entities.ControlPlane = &ControlPlaneEntity{Endpoint: "https://cp.example.test", RegistryHost: reg.Host()}
 	v1, _ := cutWithFile(t, built, "v1", "bundle of v1", entities, true)
 	c := v1.Artifacts["edge/dist/functions.tgz"].Copy
@@ -195,8 +204,8 @@ func TestKeepReleaseFileCopies_ARegistryRefusalFallsBackToThisMachine(t *testing
 }
 
 // No copy is kept for an output whose pipeline publishes it (keep_copy =
-// False), nor for a workload whose platform never takes a build back; the
-// release says why, and a rollback's warning repeats it.
+// False), including irreversible workloads; the release says why, and a
+// later deploy's warning repeats it.
 func TestKeepReleaseFileCopies_KeepsNoneWhereNoneIsWanted(t *testing.T) {
 	no := false
 	for name, c := range map[string]struct {
@@ -204,7 +213,7 @@ func TestKeepReleaseFileCopies_KeepsNoneWhereNoneIsWanted(t *testing.T) {
 		why      string
 	}{
 		"keep_copy = False": {fileCopyEntities("", &no), "keep_copy = False"},
-		"irreversible":      {fileCopyEntities("App Store Connect refuses a build number it has seen", nil), "never takes a build back"},
+		"irreversible opt-out": {fileCopyEntities("App Store Connect refuses a build number it has seen", &no), "keep_copy = False"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := newLedgerTestProject(t, "acme")

@@ -3,11 +3,14 @@
 package pgtest
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -107,6 +110,61 @@ func TestNew_SucceedsAfterTheSharedServerLosesItsData(t *testing.T) {
 	}
 	if now := readPoolState(); now.Port == st.Port {
 		t.Errorf("the pool still records the broken server on %d", st.Port)
+	}
+}
+
+// The public path heals a shared server that goes away between a scratch
+// database's CREATE and its first ping, on a real server: New re-attaches and
+// makes the database again, instead of failing `forge generate`'s shadow
+// database (reliant's v1.58.0-rc.27, v1.60.0-rc.2 and v1.60.0-rc.3 release
+// gates: `pgtest: ping forge_test_…: 57P03`, control-plane#5298).
+func TestNew_SucceedsWhenTheSharedServerStopsAtTheFirstPing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("boots two embedded postgres servers; runs in task test")
+	}
+	privatePool(t)
+	Shutdown()
+	t.Cleanup(Shutdown)
+
+	db, cleanup, err := New()
+	if err != nil {
+		t.Fatalf("first New: %v", err)
+	}
+	cleanup()
+	_ = db.Close()
+	st := readPoolState()
+	if st.Port == 0 {
+		t.Fatal("no shared server recorded after New")
+	}
+
+	saved := sharedScratch
+	t.Cleanup(func() { sharedScratch = saved })
+	connects := 0
+	sharedScratch.connect = func(dsn string) (*sql.DB, error) {
+		connects++
+		if connects == 1 {
+			// The database was just created; the server stops before the ping.
+			if !stopSharedByPort(st.Port) {
+				t.Fatalf("stop the shared server on %d", st.Port)
+			}
+		}
+		return connectScratch(dsn)
+	}
+
+	db, cleanup, err = New()
+	if err != nil {
+		t.Fatalf("New when the shared server stopped at the first ping: %v", err)
+	}
+	defer cleanup()
+	defer func() { _ = db.Close() }()
+	if err := db.Ping(); err != nil {
+		t.Fatalf("ping the healed scratch database: %v", err)
+	}
+	if connects != 2 {
+		t.Errorf("connected %d times, want the failed first ping and one on the healed server", connects)
+	}
+	if now := readPoolState(); now.Port == st.Port {
+		t.Errorf("the pool still records the stopped server on %d", st.Port)
 	}
 }
 
@@ -229,6 +287,126 @@ func TestPooledServerReplaceable_OnlyWhenProvenUnusable(t *testing.T) {
 	}
 	if !pooledServerReplaceable(port) {
 		t.Error("a server whose postmaster is gone was judged not replaceable")
+	}
+}
+
+// A recorded server that refuses connections as shutting down is proven
+// unusable: it never serves again. One refusing them as starting up is not:
+// it will.
+func TestPooledServerReplaceable_AServerShuttingDown(t *testing.T) {
+	privatePool(t)
+	if err := os.MkdirAll(poolRoot(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const port = 54996
+	fakeServerDir(t, port)
+
+	starting, _ := refusingServer(t, "the database system is starting up")
+	writePoolState(poolState{URL: starting, Port: port})
+	if pooledServerReplaceable(port) {
+		t.Error("a server starting up was judged replaceable")
+	}
+	down, _ := shuttingDownServer(t)
+	writePoolState(poolState{URL: down, Port: port})
+	if !pooledServerReplaceable(port) {
+		t.Error("a server shutting down was judged not replaceable")
+	}
+}
+
+// A pooled server that neither answers nor is proven unusable is waited on
+// only until the heal's deadline, and the failure names the server and its
+// last answer.
+func TestHealShared_GivesUpAtTheDeadlineNamingTheCause(t *testing.T) {
+	privatePool(t)
+	t.Setenv(EnvBaseURL, "")
+	if err := os.MkdirAll(poolRoot(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const port = 54995
+	fakeServerDir(t, port)
+	starting, refused := refusingServer(t, "the database system is starting up")
+	writePoolState(poolState{URL: starting, Port: port})
+
+	localMu.Lock()
+	prevMode, prevPort, prevURL := poolMode, poolPort, poolURL
+	poolMode, poolPort, poolURL = poolModePooled, port, starting
+	localMu.Unlock()
+	t.Cleanup(func() {
+		localMu.Lock()
+		poolMode, poolPort, poolURL = prevMode, prevPort, prevURL
+		localMu.Unlock()
+	})
+
+	start := time.Now()
+	err := healShared(start.Add(300 * time.Millisecond))
+	took := time.Since(start)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "57P03" || !strings.Contains(err.Error(), strconv.Itoa(port)) {
+		t.Fatalf("healShared on a server that never answers: %v, want its 57P03 naming port %d", err, port)
+	}
+	if took > 10*time.Second {
+		t.Errorf("healShared gave up after %s, want it to stop at its 300ms deadline, not wait on", took)
+	}
+	if refused.Load() < 2 {
+		t.Errorf("the server was probed %d times, want it re-probed until the deadline", refused.Load())
+	}
+}
+
+// The public path gets past a shared server stuck shutting down, on a real
+// server: a smart shutdown (SIGTERM) waits for every open session, this
+// process's own maintenance connections included, so the server refuses
+// every new connection with 57P03 while a CREATE DATABASE on a surviving
+// connection still succeeds. That is how `forge generate`'s shadow database
+// failed reliant's main (control-plane#5542): the one retry ran on the same
+// server and its first connect got 57P03 again. Now the server is proven
+// shutting down and replaced, even while another user holds it.
+func TestNew_ReplacesASharedServerStuckShuttingDown(t *testing.T) {
+	if testing.Short() {
+		t.Skip("boots two embedded postgres servers; runs in task test")
+	}
+	privatePool(t)
+	Shutdown()
+	t.Cleanup(Shutdown)
+	port, url, pid := sharedPostmaster(t) // another user holds it
+
+	db, cleanup, err := New()
+	if err != nil {
+		t.Fatalf("first New: %v", err)
+	}
+	cleanup()
+	_ = db.Close()
+	if st := readPoolState(); st.Port != port {
+		t.Fatalf("New bound to port %d, want the shared server's %d", st.Port, port)
+	}
+
+	// Another user's open session keeps the smart shutdown from ending.
+	held, err := openBase(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Close() })
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !shuttingDownError(reachErr(url)) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the shared server never refused a connection as shutting down: %v", reachErr(url))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	db, cleanup, err = New()
+	if err != nil {
+		t.Fatalf("New while the shared server is stuck shutting down: %v", err)
+	}
+	defer cleanup()
+	defer func() { _ = db.Close() }()
+	if err := db.Ping(); err != nil {
+		t.Fatalf("ping the healed scratch database: %v", err)
+	}
+	if now := readPoolState(); now.Port == port || now.Port == 0 {
+		t.Errorf("the pool records port %d, want a server replacing the one shutting down on %d", now.Port, port)
 	}
 }
 

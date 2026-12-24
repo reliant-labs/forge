@@ -16,6 +16,9 @@ import (
 const (
 	BackendLocal = "local"
 	BackendCloud = "cloud"
+	// BackendPrometheus reads the env's declared Prometheus-compatible
+	// source (Observability.read.prometheus) directly.
+	BackendPrometheus = "prometheus"
 )
 
 // Info says what a backend is bound to.
@@ -26,6 +29,9 @@ type Info struct {
 	EnvID string
 	// Instances is the dev-instance narrowing every read applies.
 	Instances Instances
+	// Source names a declared read source and its host ("prometheus
+	// prom.example.com:9090"); "" for the local and cloud backends.
+	Source string
 }
 
 // Range is the half-open time range of a query, in UTC.

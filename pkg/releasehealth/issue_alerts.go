@@ -64,7 +64,21 @@ func (a Alert) IssueCode() string {
 // rule judged, so it adds nothing of its own (above).
 func mirrorsJudgedIssue(a Alert, notEvaluated []string) bool {
 	code := a.IssueCode()
-	return code != "" && !a.Critical() && !a.Excluded() && !slices.Contains(notEvaluated, code)
+	return code != "" && !a.Critical() && !a.Excluded() && !slices.ContainsFunc(notEvaluated, func(e string) bool { return NotEvaluatedCode(e) == code })
+}
+
+// NotEvaluatedCode is the finding code a not_evaluated entry names: the entry
+// itself when it is a bare code ("regressed_issue"), or the code before
+// ": not evaluated" ("new_issue: not evaluated (the prometheus source holds
+// no logs)"); "" for every other entry.
+func NotEvaluatedCode(e string) string {
+	if c, _, ok := strings.Cut(e, ": not evaluated"); ok && slices.Contains(release.HealthFindings, c) {
+		return c
+	}
+	if slices.Contains(release.HealthFindings, e) {
+		return e
+	}
+	return ""
 }
 
 // WithIssueThresholds applies the issue thresholds and the issue-alert rule

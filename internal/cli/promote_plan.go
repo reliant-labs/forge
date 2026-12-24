@@ -567,6 +567,10 @@ type promotePlan struct {
 	// would make the one field mean two things, and a reader could not
 	// tell a warning from boilerplate.
 	SourceNote string `json:"source_note,omitempty"`
+	// PGONote warns that the env opts in to PGO and the release was built
+	// without it (pgoPromotionNote). Printed before the
+	// plan, so a snapshot promotion, which renders its own, shows it too.
+	PGONote string `json:"pgo_note,omitempty"`
 	// ok / exit_code / error: F0's one envelope, stamped from the SAME
 	// error the command returns, so the document and the process status
 	// cannot disagree. A backwards move is not a failure; a refusal is

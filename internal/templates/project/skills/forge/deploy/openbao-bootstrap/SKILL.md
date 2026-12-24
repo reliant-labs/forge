@@ -142,6 +142,38 @@ The Job's NetworkPolicy gains egress to the GKE metadata server
 source is declared; without it a default-deny policy leaves the Job unable to
 get a token.
 
+### Rotating the seal key
+
+`StaticSeal.previous` gives the store a second key it can decrypt with. A
+rotation is three releases; wait for each rollout to finish before the next.
+
+| Release | `seal.key` / `key_id` | `seal.previous` | What happens |
+|---|---|---|---|
+| 1 | old | **new** | every pod learns the new key; nothing is re-encrypted |
+| 2 | **new** | old | the active node re-encrypts the root and recovery keys as it unseals (`upgrading stored keys` in its log) |
+| 3 | new | removed | the store opens with the new key alone |
+
+```kcl
+# release 2
+seal = forge.StaticSeal {
+    key_id = "prod-2"
+    key = forge.BootstrapSecret {name = "openbao-unseal-prod-2", generate = forge.GeneratedSecret {bytes = 32, encoding = "hex"}}
+    previous = forge.StaticSealKey {key_id = "prod-1", key = forge.BootstrapSecret {name = "openbao-unseal-prod"}}
+}
+```
+
+- The new key is a **second** BootstrapSecret with its own `key_id`. Before
+  release 1, create its container and grant `reader_gsa` `secretAccessor` on it,
+  as for the first.
+- Take a backup first, and rehearse on a throwaway store.
+- Roll back release 2 only to release 1, never past it: a pod without the new
+  key cannot open a store already re-encrypted to it.
+- While `previous` is declared the `<name>-unseal` Secret holds `static-key`
+  (the current key) and `static-key-<key_id>` for each of the two. Under
+  `OutOfBand` you provide all three, and before release 3 `static-key` must hold
+  the new key.
+- Keep the old key escrowed while a backup taken under it must stay readable.
+
 ## `forge.OutOfBand` and the escrow warning
 
 Under `OutOfBand` (the default), `<name>-unseal` and, for Postgres,

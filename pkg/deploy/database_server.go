@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -35,6 +36,74 @@ type DatabaseServer struct {
 
 	// Parameters are the Postgres settings changed from their defaults.
 	Parameters *PostgresParameters `json:"parameters,omitempty"`
+
+	// Certificate, when set, has a cert-manager issuer sign the server
+	// certificate. Nil leaves CloudNativePG's own CA per cluster.
+	Certificate *DatabaseCertificate `json:"certificate,omitempty"`
+}
+
+// DatabaseCertificate names the cert-manager issuer of a database's server
+// certificate.
+type DatabaseCertificate struct {
+	// Issuer is the issuer's name. It must write ca.crt into the Secrets it
+	// issues: clients and CloudNativePG verify the server against it.
+	Issuer string `json:"issuer"`
+
+	// IssuerKind is ClusterIssuer (the default) or Issuer, the latter in the
+	// database's namespace.
+	IssuerKind string `json:"issuerKind,omitempty"`
+}
+
+// DatabaseServerCertificateSecret is the Secret that holds the server
+// certificate and its CA (ca.crt) of a database that declares a
+// DatabaseCertificate. The Certificate has the same name.
+func DatabaseServerCertificateSecret(name string) string { return name + "-server-tls" }
+
+// cnpgReloadLabel makes CloudNativePG reload a Secret it did not create when it
+// changes, so a renewed certificate is served without a restart.
+const cnpgReloadLabel = "cnpg.io/reload"
+
+// databaseCertificate points the Cluster at a certificate from c's issuer and
+// returns the Certificate that asks for it. The client CA is left to
+// CloudNativePG, which needs its key to sign the replication certificate.
+func databaseCertificate(name string, clusterSpec map[string]any, c DatabaseCertificate, ctx Context) (*unstructured.Unstructured, error) {
+	if c.Issuer == "" {
+		return nil, errors.New("certificate needs an issuer")
+	}
+	kind := c.IssuerKind
+	if kind == "" {
+		kind = "ClusterIssuer"
+	}
+	secret := DatabaseServerCertificateSecret(name)
+	clusterSpec["certificates"] = map[string]any{"serverTLSSecret": secret, "serverCASecret": secret}
+
+	// The names CloudNativePG puts in the certificates it makes itself.
+	var dnsNames []any
+	for _, suffix := range []string{"-rw", "-r", "-ro"} {
+		service := name + suffix
+		dnsNames = append(dnsNames,
+			service,
+			service+"."+ctx.Namespace,
+			service+"."+ctx.Namespace+".svc",
+			service+"."+ctx.Namespace+".svc.cluster.local")
+	}
+	labels := map[string]any{}
+	for k, v := range managedLabels(name, ctx.PartOf) {
+		labels[k] = v
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "cert-manager.io/v1",
+		"kind":       "Certificate",
+		"metadata":   map[string]any{"name": secret, "namespace": ctx.Namespace, "labels": labels},
+		"spec": map[string]any{
+			"secretName":     secret,
+			"secretTemplate": map[string]any{"labels": map[string]any{cnpgReloadLabel: ""}},
+			"dnsNames":       dnsNames,
+			"usages":         []any{"server auth"},
+			"privateKey":     map[string]any{"algorithm": "ECDSA", "size": int64(256), "rotationPolicy": "Always"},
+			"issuerRef":      map[string]any{"group": "cert-manager.io", "kind": kind, "name": c.Issuer},
+		},
+	}}, nil
 }
 
 // PostgresParameters is the closed list of Postgres settings a database may

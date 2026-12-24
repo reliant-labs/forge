@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,5 +68,57 @@ func TestRenderManagedDatabaseFailoverQuorumNeedsSynchronous(t *testing.T) {
 	_, err := RenderManagedDatabase("orders", v1alpha1.ManagedDatabaseSpec{}, ctx)
 	if err == nil || !strings.Contains(err.Error(), "failoverQuorum needs spec.synchronous") {
 		t.Fatalf("render = %v, want failoverQuorum refused without spec.synchronous", err)
+	}
+}
+
+// A declared certificate renders a Certificate for the database's Services and
+// points the Cluster's server side at it, leaving the client CA to
+// CloudNativePG.
+func TestRenderManagedDatabaseCertificate(t *testing.T) {
+	ctx := goldenCtx
+	ctx.DatabaseServer = &DatabaseServer{Certificate: &DatabaseCertificate{Issuer: "databases-ca"}}
+	objs, err := RenderManagedDatabase("orders", v1alpha1.ManagedDatabaseSpec{}, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := objects(t, objs)
+	secret := DatabaseServerCertificateSecret("orders")
+
+	want := map[string]any{"serverTLSSecret": secret, "serverCASecret": secret}
+	if got := get(byName["Cluster/orders"], "spec", "certificates"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Cluster spec.certificates = %#v, want %#v", got, want)
+	}
+	certificate, ok := byName["Certificate/"+secret]
+	if !ok {
+		t.Fatalf("no Certificate/%s", secret)
+	}
+	for _, c := range []struct {
+		path []any
+		want any
+	}{
+		{[]any{"spec", "secretName"}, secret},
+		{[]any{"spec", "secretTemplate", "labels"}, map[string]any{"cnpg.io/reload": ""}},
+		{[]any{"spec", "usages"}, []any{"server auth"}},
+		{[]any{"spec", "issuerRef"}, map[string]any{"group": "cert-manager.io", "kind": "ClusterIssuer", "name": "databases-ca"}},
+	} {
+		if got := get(certificate, c.path...); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%v = %#v, want %#v", c.path, got, c.want)
+		}
+	}
+	names, _ := get(certificate, "spec", "dnsNames").([]any)
+	for _, service := range []string{"orders-rw", "orders-r", "orders-ro"} {
+		host := service + "." + ctx.Namespace + ".svc"
+		if !slices.Contains(names, any(host)) {
+			t.Errorf("dnsNames %v lack %s", names, host)
+		}
+	}
+}
+
+func TestRenderManagedDatabaseCertificateNeedsAnIssuer(t *testing.T) {
+	ctx := goldenCtx
+	ctx.DatabaseServer = &DatabaseServer{Certificate: &DatabaseCertificate{}}
+	_, err := RenderManagedDatabase("orders", v1alpha1.ManagedDatabaseSpec{}, ctx)
+	if err == nil || !strings.Contains(err.Error(), "certificate needs an issuer") {
+		t.Fatalf("render = %v, want a certificate without an issuer refused", err)
 	}
 }

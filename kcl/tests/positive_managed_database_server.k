@@ -24,6 +24,7 @@ _out = forge.render(forge.Bundle {
                 locale = "en_US.UTF8"
                 failover_quorum = True
                 parameters = forge.PostgresParameters {max_connections = 100, shared_buffers = "2GB"}
+                certificate = forge.DatabaseCertificate {issuer = "databases-ca"}
             }
         }
         forge.ManagedDatabase {name = "empty", server = forge.DatabaseServer {}}
@@ -45,3 +46,6 @@ assert_toleration = _settings.placement.tolerations[0].value == "database"
 assert_empty_block_adds_nothing = "clusterSettings" not in _records["empty"]
 assert_not_in_spec = "server" not in _records["orders"].spec
 assert_not_in_entity = "server" not in _out.databases[0].spec
+assert_certificate = _settings.server.certificate == {issuer = "databases-ca", issuerKind = "ClusterIssuer"}
+assert_server_ca = _out.databases[0].server_ca_secret == "orders-server-tls"
+assert_no_server_ca = "server_ca_secret" not in _out.databases[1]

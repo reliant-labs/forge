@@ -714,6 +714,15 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if p := spec.Pooler; p != nil {
 		objs = append(objs, renderDatabasePooler(name, *p, ctx))
 	}
+	// Sets spec.certificates on the Cluster above and adds the Certificate
+	// it names.
+	if s := ctx.DatabaseServer; s != nil && s.Certificate != nil {
+		certificate, err := databaseCertificate(name, clusterSpec, *s.Certificate, ctx)
+		if err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+		objs = append(objs, certificate)
+	}
 	stampEnv(objs, ctx.Env)
 	return objs, nil
 }

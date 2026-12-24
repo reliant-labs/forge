@@ -65,13 +65,15 @@ type Credentials struct {
 	// Username is the role's name unless the Secret says otherwise.
 	Username string
 	Password string
-	// CAPEM is the cluster CA certificate (ca.crt of <db>-ca).
+	// CAPEM is the server's CA certificate (ca.crt of <db>-ca, or of
+	// Database.ServerCASecret).
 	CAPEM []byte
 }
 
 // Credentials reads the read-only role's basic-auth Secret
-// (dbgrants.SecretName) and the cluster CA (CASecretName, key ca.crt) of db.
-// Only those two Secrets are read, and only those two keys are kept.
+// (dbgrants.SecretName) and the server's CA (key ca.crt of CASecretName, or of
+// db.ServerCASecret) of db. Only those two Secrets are read, and of the CA's
+// only ca.crt is kept.
 func (c *Client) Credentials(ctx context.Context, db Database) (*Credentials, error) {
 	return c.CredentialsFor(ctx, db, RoleReadOnly)
 }
@@ -99,7 +101,7 @@ func (c *Client) CredentialsFor(ctx context.Context, db Database, role Role) (*C
 		return nil, fmt.Errorf("kubedial: secret %s/%s has no password: %w", db.Namespace, secretName, rs.missing)
 	}
 
-	caName := CASecretName(db.Name)
+	caName := db.caSecret()
 	ca, err := c.cs.CoreV1().Secrets(db.Namespace).Get(ctx, caName, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):

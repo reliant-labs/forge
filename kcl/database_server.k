@@ -56,6 +56,33 @@ schema PostgresParameters:
         effective_io_concurrency == Undefined or effective_io_concurrency == None or (effective_io_concurrency >= 0 and effective_io_concurrency <= 1000), \
             "PostgresParameters.effective_io_concurrency must be 0..1000"
 
+schema DatabaseCertificate:
+    """The server certificate of a database on a cluster you run, issued by a
+    cert-manager issuer you already have, instead of the CA CloudNativePG makes
+    for each cluster.
+
+        certificate = forge.DatabaseCertificate {issuer = "databases-ca"}
+
+    forge renders a Certificate `<name>-server-tls` for the database's `-rw`,
+    `-r` and `-ro` Services, and the Cluster serves it. Clients verify the
+    server against `ca.crt` of that Secret, so one issuer gives every database
+    the same CA. CloudNativePG keeps issuing the client certificates its
+    replication uses.
+
+      * `issuer`: the issuer's name. It must write `ca.crt` into the Secrets
+        it issues, as a cert-manager `ca` issuer does; an ACME issuer does not.
+      * `issuer_kind`: `ClusterIssuer`, or an `Issuer` in the database's
+        namespace.
+
+    On a database that already runs, adding or changing this changes the CA its
+    clients must trust."""
+    issuer: str
+    issuer_kind: "ClusterIssuer" | "Issuer" = "ClusterIssuer"
+
+    check:
+        regex.match(issuer, r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"), \
+            "DatabaseCertificate.issuer '${issuer}' is not a Kubernetes object name"
+
 schema DatabaseServer:
     """How a forge.ManagedDatabase's instances run on a cluster you run. Set on
     `ManagedDatabase.server`; every attribute is optional, and an unset one
@@ -74,6 +101,7 @@ schema DatabaseServer:
                 locale = "en_US.UTF8"
                 failover_quorum = True
                 parameters = forge.PostgresParameters {max_connections = 100}
+                certificate = forge.DatabaseCertificate {issuer = "databases-ca"}
             }
         }
 
@@ -94,6 +122,8 @@ schema DatabaseServer:
       * `failover_quorum`: CloudNativePG promotes a standby only when a quorum
         check says it holds every acknowledged write. Needs `spec.synchronous`.
       * `parameters`: Postgres settings (PostgresParameters).
+      * `certificate`: the server certificate comes from your cert-manager
+        issuer (DatabaseCertificate). Needs cert-manager in the cluster.
 
     It describes a cluster you run, so a hosted database refuses it."""
     image?: str
@@ -105,6 +135,7 @@ schema DatabaseServer:
     locale?: str
     failover_quorum: bool = False
     parameters?: PostgresParameters
+    certificate?: DatabaseCertificate
 
     check:
         image == Undefined or image == None or regex.match(image, r"^[^\s@]+:[0-9][A-Za-z0-9_.-]*(@sha256:[0-9a-f]{64})?$"), \
@@ -146,6 +177,7 @@ _database_server_settings = lambda db: any -> {str:} {
         "locale": _s.locale if _s.locale else Undefined
         "failoverQuorum": True if _s.failover_quorum else Undefined
         "parameters": _postgres_parameters(_s.parameters) if _s.parameters else Undefined
+        "certificate": {"issuer": _s.certificate.issuer, "issuerKind": _s.certificate.issuer_kind} if _s.certificate else Undefined
     } if v != Undefined} if _s else {}
     {k: v for k, v in {
         "placement": _placement if _placement else Undefined

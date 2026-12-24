@@ -142,6 +142,28 @@ The Job's NetworkPolicy gains egress to the GKE metadata server
 source is declared; without it a default-deny policy leaves the Job unable to
 get a token.
 
+## A Postgres you run: verify its certificate
+
+`OpenBaoPostgres {host = ...}` dials with `sslmode=require`: encrypted, not
+authenticated. Name the CA that signed the server certificate, in a ConfigMap
+or a Secret in the store's namespace (at `ca_key`, default `ca.crt`), and the
+connection is `sslmode=verify-full`:
+
+```python
+storage = forge.OpenBaoPostgres {
+    host = "openbao-pg-rw.db.svc"      # must be a SAN of the server certificate
+    ca_configmap = "openbao-pg-ca"     # or ca_secret; only ca_key is mounted
+    password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+}
+```
+
+forge mounts that one key, sets `PGSSLMODE` / `PGSSLROOTCERT`, and writes both
+into the DSN it composes. A DSN you provide yourself (`OutOfBand`) should say
+`sslmode=verify-full`; one that still says `require` checks the certificate
+chain but not the host name. The pod that rolls out with the CA can read the
+previous DSN if it starts before the operator rewrites it: restart the store
+once after that deploy.
+
 ## `forge.OutOfBand` and the escrow warning
 
 Under `OutOfBand` (the default), `<name>-unseal` and, for Postgres,

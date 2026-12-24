@@ -3979,24 +3979,12 @@ func checkServiceDockerContext(projectDir, svcName string, d *DockerBuild) error
 		return nil
 	}
 	ctxPath := strings.TrimSpace(d.Context)
-	if filepath.IsAbs(ctxPath) {
-		return fmt.Errorf(
-			"service %q declares build context %q, which is absolute: "+
-				"DockerBuild.context is a directory RELATIVE to the project root, so it stays "+
-				"valid on another machine and in CI", svcName, ctxPath)
+	if err := buildtarget.DockerContextPathError(projectDir, svcName, ctxPath); err != nil {
+		return err
 	}
-	root, err := filepath.Abs(projectDir)
+	full, err := filepath.Abs(filepath.Join(projectDir, ctxPath))
 	if err != nil {
-		return fmt.Errorf("service %q: resolving the project root %q: %w", svcName, projectDir, err)
-	}
-	full := filepath.Join(root, ctxPath)
-	rel, err := filepath.Rel(root, full)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf(
-			"service %q declares build context %q, which escapes the project root: "+
-				"DockerBuild.context must name a directory inside the project. "+
-				"To pull in a sibling checkout, declare a NAMED build_contexts entry "+
-				"the Dockerfile COPY --from=s instead", svcName, ctxPath)
+		return fmt.Errorf("service %q: resolving build context %q: %w", svcName, ctxPath, err)
 	}
 	info, err := os.Stat(full)
 	if err != nil {

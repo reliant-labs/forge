@@ -1,3 +1,5 @@
+//go:build !windows
+
 package cluster
 
 // What each way of writing a Secret does to a last-applied-configuration

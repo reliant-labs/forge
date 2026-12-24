@@ -7530,7 +7530,10 @@ schema OpenBaoConsumer:
     principal may author `auth/jwt-*` mounts and `sys/policies/acl/env-*`
     policies (and nothing under `secret/`). That is for an app, such as a
     hosted control plane, that converges per-binding grants itself through
-    pkg/secretaccess."""
+    pkg/secretaccess. The policy is denied the config, tune and disable paths
+    of the store's own login mount.
+
+    `delegated` means the consumer is trusted with the whole store."""
     name: str
     # The workload (service account) that logs in.
     workload: str

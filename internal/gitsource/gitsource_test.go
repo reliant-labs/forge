@@ -399,7 +399,7 @@ func TestRefresh_DropsTheCacheEntry(t *testing.T) {
 	if _, err := r.Resolve(context.Background(), src); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if err := r.Refresh(src); err != nil {
+	if err := r.Refresh(context.Background(), src); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
 	if _, err := r.Resolve(context.Background(), src); err != nil {

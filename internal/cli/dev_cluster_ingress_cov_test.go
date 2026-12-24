@@ -155,7 +155,7 @@ func TestCovC_KubectlApplyBytes(t *testing.T) {
 	if err := kubectlApplyBytes(context.Background(), "k3d-cp", []byte("kind: Secret\n")); err != nil {
 		t.Fatal(err)
 	}
-	if calls := covCCalls(t, logPath); len(calls) != 1 || calls[0] != "kubectl --context k3d-cp apply -f -" {
+	if calls := covCCalls(t, logPath); len(calls) != 1 || calls[0] != "kubectl --context k3d-cp apply --server-side --force-conflicts --field-manager forge-cluster-up -f -" {
 		t.Fatalf("calls = %v", calls)
 	}
 	if b, _ := os.ReadFile(logPath + ".stdin"); string(b) != "kind: Secret\n" {

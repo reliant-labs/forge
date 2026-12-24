@@ -264,6 +264,37 @@ func TestAccessAdminHasNoSecretCapability(t *testing.T) {
 	}
 }
 
+// A delegated principal adds roles on the mount the store's own principals log
+// in on, but cannot rewrite how it verifies them. The converge Job can: it is
+// what configures the mount.
+//
+// Mutation that fails it: drop denyMountRewrite from the access-admin policy,
+// or add it to accessAdminRules (which converge-admin is built from).
+func TestAccessAdminCannotRewriteItsOwnLoginMount(t *testing.T) {
+	spec := accessSpec()
+	doc, err := BuildAccess(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount := "jwt-" + spec.Access.SelfCluster
+	denied := func(policy, path string) bool {
+		for _, r := range findPolicy(t, doc, policy).Rules {
+			if r.Path == path {
+				return len(r.Capabilities) == 1 && r.Capabilities[0] == "deny"
+			}
+		}
+		return false
+	}
+	for _, path := range []string{"auth/" + mount + "/config", "sys/auth/" + mount, "sys/auth/" + mount + "/*"} {
+		if !denied(PolicyAccessAdmin, path) {
+			t.Errorf("access-admin is not denied %s", path)
+		}
+		if denied(PolicyConverge, path) {
+			t.Errorf("converge-admin is denied %s: it could no longer configure the mount", path)
+		}
+	}
+}
+
 func TestBuildAccess_Refusals(t *testing.T) {
 	s := accessSpec()
 	s.Access.Clusters[1].OIDCDiscoveryURL = ""

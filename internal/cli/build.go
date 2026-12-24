@@ -2068,12 +2068,19 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	mergeReleaseArtifacts(artifacts, models)
-	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	// Workloads a platform builds from git pin the commit, which is all a
 	// release of only them carries.
 	if err := addExternalCommitArtifacts(ctx, projectDir, entities, artifacts); err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
+	// An env that builds no image ships only published ones: record them, or
+	// its release would name nothing (release_declared_images.go).
+	if err := timedStep(ctx, "declared-images", func(ctx context.Context) error {
+		return recordDeclaredImages(ctx, entities, artifacts)
+	}); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
+	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+
 			"  A release pins immutable digests, which require a registry push — re-run with --push\n"+

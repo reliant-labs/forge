@@ -987,6 +987,9 @@ type WorkloadEntity struct {
 	DeliveryUnit        string
 	ReleaseDependencies map[string]string
 	ReleaseInputs       map[string]string
+	// PublishedImages are the images it runs that forge does not build, as
+	// declared (spec.image carries the env's tag on an untagged one).
+	PublishedImages []string
 	// Requires names the workloads this one is only useful beside; it is
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
@@ -2267,11 +2270,13 @@ type kclWorkloadRaw struct {
 	Image string `json:"image"`
 	// BuildImage is the build identity: Image plus the tag the workload
 	// pins, if any. Emitted for every built workload on every runtime.
-	BuildImage string            `json:"build_image"`
-	Build      json.RawMessage   `json:"build"`
-	FlowChecks []FlowCheckEntity `json:"flow_checks"`
-	Runtime    json.RawMessage   `json:"runtime"`
-	Spec       json.RawMessage   `json:"spec"`
+	BuildImage string `json:"build_image"`
+	// PublishedImages are the images forge does not build, as declared.
+	PublishedImages []string          `json:"published_images,omitempty"`
+	Build           json.RawMessage   `json:"build"`
+	FlowChecks      []FlowCheckEntity `json:"flow_checks"`
+	Runtime         json.RawMessage   `json:"runtime"`
+	Spec            json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
 	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
 	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
@@ -2789,7 +2794,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, PublishedImages: w.PublishedImages, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

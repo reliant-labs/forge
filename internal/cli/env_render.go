@@ -426,6 +426,9 @@ func renderEnvTo(cmd *cobra.Command, out io.Writer, envName string, opts envRend
 		if perr := checkReleasePinned(entities, digests, boundRelease, envName); perr != nil {
 			return perr
 		}
+		if perr := checkDeclaredImagesMatchRelease(ctx, ledger.Releases, entities, boundRelease, envName); perr != nil {
+			return perr
+		}
 	}
 	// A hosted image the control plane would refuse to publish, reported HERE
 	// rather than at publish time.

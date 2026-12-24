@@ -208,12 +208,21 @@ func kubeContextArgs(kctx string) []string {
 	return []string{"--context", kctx}
 }
 
-// kubectlApplyBytes runs `kubectl apply -f -` with the given YAML
-// piped in via stdin. When kctx is non-empty it targets that context
-// explicitly (`--context <kctx>`); kctx == "" inherits the current
-// pinned context (caller pins it via pinKubectlContext first).
+// clusterUpFieldManager owns what `forge cluster up` applies itself.
+const clusterUpFieldManager = "forge-cluster-up"
+
+// kubectlApplyBytes server-side applies the given YAML, piped in via
+// stdin, as forge's own field manager. A client-side apply would copy the
+// manifest into the last-applied-configuration annotation, and for a TLS
+// Secret that is its private key; a server-side one under kubectl's default
+// manager keeps an annotation already there up to date.
+//
+// When kctx is non-empty it targets that context explicitly
+// (`--context <kctx>`); kctx == "" inherits the current pinned context
+// (caller pins it via pinKubectlContext first).
 func kubectlApplyBytes(ctx context.Context, kctx string, yamlBytes []byte) error {
-	args := append(kubeContextArgs(kctx), "apply", "-f", "-")
+	args := append(kubeContextArgs(kctx), "apply", "--server-side", "--force-conflicts",
+		"--field-manager", clusterUpFieldManager, "-f", "-")
 	cmd := cluster.KubectlCommand(ctx, args...)
 	cmd.Stdin = strings.NewReader(string(yamlBytes))
 	cmd.Stdout = os.Stdout

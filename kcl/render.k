@@ -2668,6 +2668,7 @@ _render_runtime = lambda w: any, rt: any, bundle: Bundle -> any {
         "working_dir": rt.working_dir if rt.working_dir else None
         "timeout": rt.timeout
         "platform": rt.platform
+        "irreversible": rt.irreversible if rt.irreversible else None
         "from_commit": True if rt.from_commit else None
     } if rt.type == "external" else {
         "type": "build-only"
@@ -4489,6 +4490,9 @@ _render_external_database = lambda x: any, bundle: Bundle -> any {
             "tls_server_name": x.tls_server_name
         "reach": x.reach
         "port": x.port
+        # Only the CLI reads it, so the default is left out.
+        if x.query_via != "port_forward":
+            "query_via": x.query_via
     } | _render_database_schema(x)
 }
 
@@ -5799,8 +5803,8 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
         "dev_runner": f.dev_runner
         "port": f.port if f.port != Undefined else None
         "env_file": f.env_file if f.env_file else None
-        "env_vars": [_render_frontend_env_var(e, f, bundle) for e in f.env_vars if not (_obs_browser_off(bundle) and e.name == _otel_endpoint_var(f))] \
-            + ([_render_env_var(EnvVar {name = _otel_endpoint_var(f), value = "off"})] if _obs_browser_off(bundle) else [])
+        "env_vars": [_render_frontend_env_var(e, f, bundle) for e in f.env_vars if not (_obs_browser_off(bundle) and f.type != "static" and e.name == _otel_endpoint_var(f))] \
+            + ([_render_env_var(EnvVar {name = _otel_endpoint_var(f), value = "off"})] if _obs_browser_off(bundle) and f.type != "static" else [])
         "config": _render_frontend_config(f.config) if f.config else None
         "runtime": _render_frontend_runtime(f.runtime)
         # Where an OnHosted frontend's release is pushed: the reference the
@@ -5828,6 +5832,8 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
       | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
       | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"build_cmd": f.build_cmd} if f.build_cmd else {}) \
+      | ({"dev_cmd": f.dev_cmd} if f.dev_cmd else {}) \
       | ({"skew": _render_frontend_skew(f.skew)} if f.skew else {}) \
       | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
@@ -5930,12 +5936,14 @@ _pgo_is_default = lambda p: PGO -> bool {
 
 # A build's declared outputs (kcl/schema.k BuildOutput). A build that
 # declares none renders no `outputs` key, so every existing render is
-# byte-identical; an output's optional fields are emitted only when set.
+# byte-identical; an output's optional fields are emitted only when set, and
+# keep_copy only when it moves off its default (True).
 _render_build_outputs = lambda outputs: [BuildOutput] -> any {
     [{"path": o.path} | ({"platform": o.platform} if o.platform else {}) \
         | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
         | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
-        | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) for o in outputs]
+        | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) \
+        | ({"keep_copy": False} if not o.keep_copy else {}) for o in outputs]
 }
 
 _render_go_build = lambda b: GoBuild -> any {
@@ -5993,6 +6001,10 @@ _render_docker_build = lambda b: DockerBuild -> any {
         # absent when none are declared.
         if b.inputs:
             "inputs": b.inputs
+        # The stack whose maintained Dockerfile forge renders at build time;
+        # absent for a Dockerfile of the repository's own.
+        if b.stack:
+            "stack": b.stack
     }
 }
 

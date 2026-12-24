@@ -97,6 +97,10 @@ type Config struct {
 	// default 5 minutes.
 	DrainTimeout time.Duration
 	SwapMode     SwapMode
+	// Exec replaces the exec of the swapped binary; nil is exec(2). See
+	// [ExecFunc]. Set [BootOptions.Exec] to the same func, or a revert execs
+	// without it.
+	Exec ExecFunc
 
 	// ArchiveName names the release asset for a platform; default
 	// "<Binary>_<goos>_<goarch>.tar.gz", forge's own naming. A name without
@@ -119,6 +123,38 @@ type Config struct {
 	// [DetectOptions.Container]; nil keeps the default probe.
 	Container func() (owner, hint, reason string, ok bool)
 	Logger    *slog.Logger
+}
+
+// ExecFunc replaces this process's image with the binary at path. An app sets
+// one to hand state to the next image in the exec itself, such as descriptors
+// that must stay open, or to exec on a thread of its choosing. It must behave
+// as syscall.Exec does: it returns only on failure, with this image able to
+// run on. It runs once the swap (or the revert) is on disk, and again when it
+// fails with ETXTBSY.
+type ExecFunc func(path string, argv, env []string) error
+
+// execWith is hook with exec(2)'s ETXTBSY retry, or the platform's own exec
+// when hook is nil.
+func execWith(hook ExecFunc) func(path string, argv, env []string) error {
+	if hook == nil {
+		return execBinary
+	}
+	return func(path string, argv, env []string) error {
+		return retryTextBusy(func() error { return hook(path, argv, env) })
+	}
+}
+
+// retryTextBusy runs start until it fails with anything but ETXTBSY: a child
+// forked elsewhere in this process still holds a just-written binary open for
+// writing (golang/go#22315); it closes within milliseconds.
+func retryTextBusy(start func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := start()
+		if !isTextBusy(err) || attempt == 20 {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // Staged is a release verified, extracted and probed under StateDir.
@@ -225,7 +261,7 @@ func New(cfg Config) (*Updater, error) {
 		cfg.Logger.Warn("selfupdate: INSECURE: release signatures are not verified (Config.InsecureAllowUnsigned); a tampered release would be installed",
 			"binary", cfg.Binary)
 	}
-	return &Updater{cfg: cfg, log: cfg.Logger, detectEnv: defaultDetectEnv(), now: time.Now, backupFn: backupBinary, execFn: execBinary, exitFn: os.Exit}, nil
+	return &Updater{cfg: cfg, log: cfg.Logger, detectEnv: defaultDetectEnv(), now: time.Now, backupFn: backupBinary, execFn: execWith(cfg.Exec), exitFn: os.Exit}, nil
 }
 
 // Check asks the Source for the channel's release and decides what to do.

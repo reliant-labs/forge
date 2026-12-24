@@ -43,6 +43,9 @@ var (
 	subjectForm = regexp.MustCompile(`^system:serviceaccount:[a-z0-9]([-a-z0-9]*[a-z0-9])?:[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 )
 
+// ValidClusterID reports whether id can name a cluster and its mount.
+func ValidClusterID(id string) bool { return clusterIDForm.MatchString(id) }
+
 // Layout is what one store decides about every grant.
 type Layout struct {
 	// KVMount is the KV-v2 mount. Default [DefaultKVMount].
@@ -135,6 +138,9 @@ type NamespaceReadRequest struct {
 // Grant derives the policy and role through [Derive], so a grant written for a
 // request is the grant a converge run writes for the same binding.
 func (r NamespaceReadRequest) Grant(l Layout) (Grant, error) {
+	if l.ClusterAudienceBase == "" {
+		return Grant{}, errors.New("the layout needs a cluster audience base")
+	}
 	if err := checkSecretNames(r.Names); err != nil {
 		return Grant{}, err
 	}

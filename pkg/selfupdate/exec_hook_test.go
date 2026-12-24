@@ -41,3 +41,13 @@ func TestExecHook(t *testing.T) {
 		})
 	}
 }
+
+// Nothing to revert: no swap, or one already confirmed or reverted.
+func TestRevertNeedsAnUnconfirmedSwap(t *testing.T) {
+	var none *Pending
+	for name, p := range map[string]*Pending{"nil": none, "no swap": {}, "settled": {Swapped: true, done: true}} {
+		if err := p.Revert("why"); !errors.Is(err, ErrNotPending) {
+			t.Errorf("%s: err = %v, want ErrNotPending", name, err)
+		}
+	}
+}

@@ -2856,6 +2856,11 @@ benefits:
         bug_class: >-
           An image naming a registry host on a hosted workload, where the
           platform admits only its own subtree
+      - id: docker-build-context/outside-project
+        lane: ""
+        bug_class: >-
+          A `DockerBuild.context` that `forge env build` refuses, in an env that
+          renders cleanly, so it is found only when a release is cut
       - id: flux-job-ttl
         lane: ""
         bug_class: >-

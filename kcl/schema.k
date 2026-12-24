@@ -7531,7 +7531,10 @@ schema OpenBaoConsumer:
     policies (and nothing under `secret/`). That is for an app, such as a
     hosted control plane, that converges per-binding grants itself through
     pkg/secretaccess. The policy is denied the config, tune and disable paths
-    of the store's own login mount.
+    of the store's own login mount, and the KV directory of the env that runs
+    the store (`tenants/<project>/<env>/`): a `grants` glob that spans envs
+    does not reach that one. A grant that names it, or a path inside it,
+    still applies.
 
     `delegated` means the consumer is trusted with the whole store."""
     name: str

@@ -3,6 +3,7 @@ package openbao
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -257,6 +258,9 @@ func TestAccessAdminHasNoSecretCapability(t *testing.T) {
 	}
 	for _, name := range []string{PolicyAccessAdmin, PolicyConverge} {
 		for _, r := range findPolicy(t, doc, name).Rules {
+			if slices.Equal(r.Capabilities, []string{"deny"}) {
+				continue
+			}
 			if strings.HasPrefix(r.Path, "secret/data") || strings.HasPrefix(r.Path, "secret/metadata") {
 				t.Errorf("%s has a capability under the KV data: %s", name, r.Path)
 			}
@@ -292,6 +296,53 @@ func TestAccessAdminCannotRewriteItsOwnLoginMount(t *testing.T) {
 		if denied(PolicyConverge, path) {
 			t.Errorf("converge-admin is denied %s: it could no longer configure the mount", path)
 		}
+	}
+}
+
+// A delegated consumer's token is denied the directory of the env that runs the
+// store, under every KV operation; the converge Job's and the writer's are not.
+// A consumer that declares one of those exact paths keeps its grant: a deny on
+// the same path would take it away.
+//
+// Mutation that fails it: drop denyStoreDir from the access-admin policy.
+func TestAccessAdminIsDeniedTheStoresOwnEnvDirectory(t *testing.T) {
+	dir := "/tenants/" + testOrg + "/" + testEnv + "/*"
+	denied := func(s Spec, policy string) (paths []string) {
+		doc, err := BuildAccess(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range findPolicy(t, doc, policy).Rules {
+			if strings.HasSuffix(r.Path, dir) && slices.Equal(r.Capabilities, []string{"deny"}) {
+				paths = append(paths, r.Path)
+			}
+		}
+		return paths
+	}
+	want := []string{}
+	for _, op := range []string{"data", "delete", "destroy", "detailed-metadata", "metadata", "subkeys", "undelete"} {
+		want = append(want, "secret/"+op+dir)
+	}
+	if got := denied(accessSpec(), PolicyAccessAdmin); !slices.Equal(got, want) {
+		t.Errorf("access-admin denies %v, want %v", got, want)
+	}
+	for _, policy := range []string{PolicyConverge, PolicyWriter} {
+		if got := denied(accessSpec(), policy); len(got) != 0 {
+			t.Errorf("%s is denied %v", policy, got)
+		}
+	}
+
+	declared := Grant{Path: "secret/data" + dir, Capabilities: []string{"read"}, WildcardReadReason: "it reads this env"}
+	s := accessSpec()
+	s.Consumers[1].Grants = []Grant{declared}
+	if got := denied(s, PolicyAccessAdmin); !slices.Equal(got, want[1:]) {
+		t.Errorf("with %s declared by a delegated consumer, access-admin denies %v, want %v", declared.Path, got, want[1:])
+	}
+	// A consumer that does not hold access-admin has no say over it.
+	s = accessSpec()
+	s.Consumers[0].Grants = []Grant{declared}
+	if got := denied(s, PolicyAccessAdmin); !slices.Equal(got, want) {
+		t.Errorf("a grant of a non-delegated consumer changed access-admin: denies %v", got)
 	}
 }
 

@@ -4910,6 +4910,9 @@ func provisionedByDeployForPreflight(entities *KCLEntities) []cluster.Provisione
 	// dependency: that would refuse every first deploy, on a Secret whose
 	// deliverer is waiting for this deploy to record it.
 	for _, c := range delivered {
+		if c.objectKind() != "Secret" {
+			continue // a delivered ConfigMap supplies no Secret
+		}
 		out = append(out, cluster.ProvisionedSecret{
 			Name:      c.Name,
 			Namespace: c.Namespace,
@@ -4930,6 +4933,9 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 	// is deliberately NOT a RequiredSecret, so the live check never demands it
 	// before the control plane has had a chance to write it.
 	for _, c := range entities.ControlPlaneSecrets {
+		if c.objectKind() != "Secret" {
+			continue
+		}
 		out = append(out, cluster.SecretSupply{
 			Name:      c.Name,
 			Namespace: c.Namespace,

@@ -228,6 +228,10 @@ type ConfigMapVolumeSource struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	Items []KeyToPath `json:"items,omitempty"`
+	// Optional lets the pod start while the ConfigMap does not exist yet; the
+	// kubelet fills the volume in once it appears.
+	// +optional
+	Optional bool `json:"optional,omitempty"`
 }
 
 // KeyToPath projects one key to a file path relative to the mount.

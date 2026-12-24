@@ -150,7 +150,7 @@ it):
 | port | `forge-admin` at `port` (9444), `appProtocol: h2c`, never exposed, no domain |
 | `FORGE_ADMIN_ADDR` | `:9444` — the app's admin listener binds only when it is set |
 | `FORGE_ADMIN_IMPERSONATION` | `true`, only when `impersonation = True` |
-| keys, issuer, audience | a cluster workload: files `FORGE_ADMIN_{JWKS,ISSUER,AUDIENCE}_FILE` under `/var/run/secrets/forge/admin`, an optional volume of the Secret `forge-admin-jwks`; a hosted one: optional managed secrets `RELIANT_ADMIN_JWKS`, `RELIANT_ADMIN_ISSUER`, `RELIANT_ADMIN_AUDIENCE` |
+| keys, issuer, audience | a cluster workload: files `FORGE_ADMIN_{JWKS,ISSUER,AUDIENCE}_FILE` under `/var/run/secrets/forge/admin`, an optional volume of the Secret `forge-admin-jwks` (or the ConfigMap of that name, with `keys_object = "config_map"`); a hosted one: optional managed secrets `RELIANT_ADMIN_JWKS`, `RELIANT_ADMIN_ISSUER`, `RELIANT_ADMIN_AUDIENCE` |
 | NetworkPolicy | the workload's ingress policy admits `forge-admin` only from the control plane's executor range on Reliant Cloud, and from no one on a cluster you operate (the control plane reaches it by port-forward, which NetworkPolicy does not govern); never from the namespace |
 
 Everything is optional to the pod: it starts before the first key delivery,
@@ -168,6 +168,14 @@ cluster namespace (listed in the env's `control_plane_secrets`, so the
 cluster must be connected), or the managed secrets above on Reliant Cloud. It
 is **derived** from this block; declaring one in `Bundle.control_plane_secrets`
 is refused. `enabled = False` withdraws it, which refuses every operator token.
+
+`keys_object = "config_map"` makes that object a ConfigMap instead of a
+Secret: the document is public, and a control plane or cluster policy that
+keeps Secret writes to one tool (External Secrets, say) can deliver it without
+an exception. It needs a control plane advertising
+`delivers-admin-keys-config-map`; `forge env deploy` refuses it otherwise. The
+default is `"secret"`. Either way, write access to the object decides which
+keys the app trusts, so grant it as narrowly.
 
 ## Loosening is a policy change
 

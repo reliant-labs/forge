@@ -116,6 +116,9 @@ type ProvidedSecret struct {
 	Namespace string   `json:"namespace"`
 	Cluster   string   `json:"cluster"`
 	Keys      []string `json:"keys"`
+	// Object is "config_map" for a delivery that writes a ConfigMap, which
+	// supplies no Secret.
+	Object string `json:"object"`
 }
 
 // RenderedSecret is a Secret forge applies from declared sources.

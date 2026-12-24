@@ -1455,7 +1455,9 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
 #          ADMIN_DIR on a cluster (the admin_jwks Secret, re-read when the
 #          control plane re-delivers it), managed secrets on hosted
 #   keys   one admin_jwks ControlPlaneSecret per cluster namespace that runs
-#          one (_admin_cps), which the control plane delivers
+#          one (_admin_cps), which the control plane delivers. With
+#          AdminActions.keys_object = "config_map" the object delivered and
+#          mounted is a ConfigMap of the same name
 #
 # All three are optional to the pod: it starts before the first delivery, and
 # the admin listener answers Unavailable until the keys arrive. A disabled
@@ -1518,6 +1520,7 @@ _admin_cps = lambda workloads: [any], a: any -> [ControlPlaneSecret] {
         name = ADMIN_JWKS_SECRET_NAME
         cluster = t
         kind = ADMIN_JWKS_SECRET_KIND
+        object = a.keys_object
         keys = CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]
         reason = "admin actions: the env's operator-token signing keys, issuer and audience"
     } for _, t in _targets]
@@ -1551,19 +1554,20 @@ _admin_env = lambda w: any, rt: any, bundle: Bundle, env: {str:} -> {str:} {
     {k: v for d in [_base, _imp, _files, _managed] for k, v in d if not _env_set(env, k)}
 }
 
-# The admin_jwks Secret a cluster workload mounts at ADMIN_DIR: optional, so
+# The admin_jwks object a cluster workload mounts at ADMIN_DIR: optional, so
 # the pod starts before the control plane's first delivery.
 _admin_volumes = lambda w: any, rt: any, bundle: Bundle -> [tiers.Volume] {
     [tiers.Volume {
         name = ADMIN_PORT_NAME
         mountPath = ADMIN_DIR
         readOnly = True
-        source = tiers.VolumeSource {secret = tiers.SecretVolumeSource {
-            name = ADMIN_JWKS_SECRET_NAME
-            optional = True
-            items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
-        }}
+        source = _admin_keys_source(bundle.admin_actions.keys_object)
     }] if _admin_serves(w, rt, bundle) and rt.type == "cluster" else []
+}
+
+_admin_keys_source = lambda object: str -> tiers.VolumeSource {
+    _items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
+    tiers.VolumeSource {configMap = tiers.ConfigMapVolumeSource {name = ADMIN_JWKS_SECRET_NAME, optional = True, items = _items}} if object == "config_map" else tiers.VolumeSource {secret = tiers.SecretVolumeSource {name = ADMIN_JWKS_SECRET_NAME, optional = True, items = _items}}
 }
 
 # The env w runs with on rt: its own, then the derived defaults. A blank
@@ -6629,6 +6633,9 @@ _render_control_plane_secret = lambda s: ControlPlaneSecret, bundle: Bundle -> a
         "keys": s.keys if s.keys else CONTROL_PLANE_SECRET_KINDS[s.kind]
         "required": s.required if s.required else None
         "reason": s.reason if s.reason else None
+        # Absent for a Secret, which keeps every existing record as it was.
+        if s.object != "secret":
+            "object": s.object
         # A store-delivered Secret says so and carries the source ESO reads, so
         # the shape can derive the namespace's read policy. Absent for a push
         # Secret, which keeps every existing record as it was.

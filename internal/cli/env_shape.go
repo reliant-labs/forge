@@ -755,6 +755,7 @@ func shapeControlPlaneSecretsOf(e *KCLEntities) []release.ShapeControlPlaneSecre
 			Keys:             c.Keys,
 			Delivery:         c.Delivery,
 			Required:         c.Required,
+			Object:           c.Object,
 		})
 	}
 	return out
@@ -1489,7 +1490,11 @@ func writeShapeSummary(w io.Writer, doc envShapeDoc) {
 	if len(doc.Shape.ControlPlaneSecrets) > 0 {
 		fmt.Fprintf(w, "  delivered by the control plane: %d (names only; the control plane mints and renews them)\n", len(doc.Shape.ControlPlaneSecrets))
 		for _, c := range doc.Shape.ControlPlaneSecrets {
-			fmt.Fprintf(w, "    %s/%s [%s] on %s via %s\n", c.Namespace, c.Name, c.Kind, c.Cluster, c.ConnectedCluster)
+			object := ""
+			if c.Object == release.ControlPlaneSecretObjectConfigMap {
+				object = " as a ConfigMap"
+			}
+			fmt.Fprintf(w, "    %s/%s [%s]%s on %s via %s\n", c.Namespace, c.Name, c.Kind, object, c.Cluster, c.ConnectedCluster)
 		}
 	}
 	for _, id := range doc.Shape.AllIdentities() {

@@ -96,8 +96,8 @@ included, from the Service URL to `https://<host>`. On a store that had no
 
 **Removing** an entry disables its mount on the next converge, revoking the
 tokens it issued. Its name is then free; do not let anything else write a mount
-of the same name while it is declared (a `delegated` consumer is refused the
-config and tune paths of every mount the component converges).
+of the same name while it is declared (the `access-admin` policy is denied the
+config, tune and disable paths of every mount the component converges).
 
 ## Adopting a live store: ship the clients' JWT flips in the SAME release
 

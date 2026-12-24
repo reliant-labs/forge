@@ -17,6 +17,7 @@ Exercises:
 import forge
 import forge.workloads as fw
 import json
+import forge.lib.projected_kubeconfig as pkc
 
 _cp = forge.Cluster {name = "cp"}
 _target = forge.ClusterTarget {cluster = "k3d-cp", namespace = "dev"}
@@ -88,20 +89,22 @@ assert_server = _kc.clusters[0].cluster == {server = "https://kubernetes.default
 assert_credential_is_a_file = _kc.users[0].user == {tokenFile = "token"}
 assert_context = _kc["current-context"] == "hub" and _kc.contexts[0].context.namespace == "dev"
 
-_role = _named("ClusterRole", "forge-kubeconfig-dev-hub-kubeconfig")
+_hub_rbac = pkc.rbac_name("dev", "hub-kubeconfig")
+_reader_rbac = pkc.rbac_name("dev", "reader-kubeconfig")
+_role = _named("ClusterRole", _hub_rbac)
 assert_rules = len(_role) == 1 and _role[0].rules == [
     {apiGroups = [""], resources = ["namespaces"], verbs = ["get"]}
     {apiGroups = ["rbac.authorization.k8s.io"], resources = ["clusterroles"], verbs = ["bind"], resourceNames = ["hub-source"]}
 ]
-_binding = _named("ClusterRoleBinding", "forge-kubeconfig-dev-hub-kubeconfig")[0]
+_binding = _named("ClusterRoleBinding", _hub_rbac)[0]
 assert_both_readers = [s.name for s in _binding.subjects] == ["converger", "proxy-identity"]
 assert_reader_namespace = all s in _binding.subjects {s.namespace == "dev"}
 assert_cluster_label = _binding.metadata.labels["forge.dev/cluster"] == "k3d-cp"
 # Shared by two workloads, so neither owns it.
 assert_shared_unowned = "app.kubernetes.io/name" not in _binding.metadata.labels
 
-_roles = _named("Role", "forge-kubeconfig-dev-reader-kubeconfig")
+_roles = _named("Role", _reader_rbac)
 assert_namespaced = sorted([r.metadata.namespace for r in _roles]) == ["app-a", "app-b"]
-assert_namespaced_bindings = len(_named("RoleBinding", "forge-kubeconfig-dev-reader-kubeconfig")) == 2
-assert_no_cluster_role_when_namespaced = len(_named("ClusterRole", "forge-kubeconfig-dev-reader-kubeconfig")) == 0
+assert_namespaced_bindings = len(_named("RoleBinding", _reader_rbac)) == 2
+assert_no_cluster_role_when_namespaced = len(_named("ClusterRole", _reader_rbac)) == 0
 assert_sole_reader_owns = _named("ConfigMap", "reader-kubeconfig")[0].metadata.labels["app.kubernetes.io/name"] == "converger"

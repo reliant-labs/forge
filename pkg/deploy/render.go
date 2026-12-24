@@ -70,6 +70,14 @@ type Context struct {
 	// secrets with the SA's own.
 	ImagePullSecrets []string
 
+	// DatabaseOwner names a ManagedDatabase's owner role and the Secret
+	// holding its password. Nil keeps the derived role and the Secret
+	// CloudNativePG generates.
+	DatabaseOwner *DatabaseOwner
+
+	// DatabaseRoles are roles CloudNativePG keeps beside the owner.
+	DatabaseRoles []DatabaseRole
+
 	// DatabaseBackup, when set, is the object store a ManagedDatabase
 	// archives WAL and base backups to. Nil renders a Cluster with no
 	// backup stanza — see RenderManagedDatabase for why that stayed the
@@ -88,14 +96,6 @@ type Context struct {
 	// StorageClass. Empty renders no placement, which is what a single-pool
 	// cluster wants.
 	DatabasePlacement *DatabasePlacement
-
-	// DatabaseOwner names a ManagedDatabase's owner role and the Secret
-	// holding its password. Nil keeps the derived role and the Secret
-	// CloudNativePG generates.
-	DatabaseOwner *DatabaseOwner
-
-	// DatabaseRoles are roles CloudNativePG keeps beside the owner.
-	DatabaseRoles []DatabaseRole
 
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
 	// the workloads being rendered and the collector that pulls it: each

@@ -28,7 +28,8 @@ schema DatabaseOwner:
         }
 
       * `role`: the role that owns the database, default `<name>_app` (hyphens
-        folded). A database restored with `spec.restore` holds its source's
+        folded). Set it when the database is created: changing it later renames
+        nothing. A database restored with `spec.restore` holds its source's
         data, so declare the source's role.
       * `credential`: the password, named in your secret store (you write it
         there). forge renders an ExternalSecret `<name>-app` and CloudNativePG

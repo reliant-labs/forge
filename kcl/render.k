@@ -4490,6 +4490,9 @@ _render_external_database = lambda x: any, bundle: Bundle -> any {
             "tls_server_name": x.tls_server_name
         "reach": x.reach
         "port": x.port
+        # Only the CLI reads it, so the default is left out.
+        if x.query_via != "port_forward":
+            "query_via": x.query_via
     } | _render_database_schema(x)
 }
 

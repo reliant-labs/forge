@@ -23,7 +23,9 @@ package cli
 //	                     forge_ro and audits the call (db_query_cloud.go)
 //	ExternalDatabase     a port-forward to the Service in front of a database
 //	                     forge does not run, as the role it declares, on any
-//	                     env: declaring it is the opt-in (db_query_cluster.go)
+//	                     env: declaring it is the opt-in (db_query_cluster.go).
+//	                     With query_via = "control_plane" it is the control
+//	                     plane's call instead, as for OnHosted
 //	--addr host:port     the user's own route (a VPN, a kubectl port-forward, a
 //	                     bastion): forge dials that address and nothing else,
 //	                     for any database it cannot route to itself. Not for a
@@ -125,7 +127,14 @@ The connection follows the workload (` + "`--workload`" + `, default "api"):
                       a port-forward to that Service with your kube context.
                       Reachable on a real env too (declaring it is the
                       opt-in); --database <name> picks it, no --workload
-                      needed
+                      needed. One that declares query_via = "control_plane"
+                      is queried by the env's control plane instead, as for
+                      OnHosted: it checks the db:query grant, --confirm-env
+                      and --reason and keeps the audit log, and you need no
+                      kube access. forge never falls back to the port-forward
+Where forge reads a real env itself (no server query route), one line on stderr
+says so: the grant is not checked there and the audit record is local.
+
 A ManagedDatabase of a real (not scratch) cluster env is not reachable from
 forge yet (exit 2), unless you bring your own route: --addr.
 
@@ -137,8 +146,9 @@ its Secret through your kube context, an OnHost / OnCompose workload keeps its
 DATABASE_URL with the host and port replaced. TLS is sslmode=verify-full against
 the cluster CA (<database>-ca) with server name <database>-rw.<namespace>.svc, a
 name CloudNativePG's certificate carries, so it verifies through a tunnel to
-localhost; --sslmode require|disable overrides it. A hosted env refuses --addr:
-the control plane executes its queries.
+localhost; --sslmode require|disable overrides it. A hosted env, and an external
+database with query_via = "control_plane", refuse --addr: the control plane
+executes their queries.
 
 The env's data_access policy (forge.DataAccess) decides who may query:
 open (the default of a local or ephemeral env), audited (the default of any
@@ -322,6 +332,11 @@ func runDBQuery(ctx context.Context, stdin io.Reader, out, errOut io.Writer, o d
 		}
 		if err := checkDBQueryPolicy(o, target.scope.Policy); err != nil {
 			return nil, err
+		}
+		// A real env forge reads itself has no server in the way: say that
+		// the policy and the record are this machine's word only.
+		if !target.scratch {
+			fmt.Fprintf(errOut, "note: %s has no server query route for this database, so forge reads it from this machine: no db:query grant is checked and the audit record is local (advisory)\n", o.env)
 		}
 		auditPath, err := dbQueryAuditPath(projectDirForKCL(), o.env)
 		if err != nil {

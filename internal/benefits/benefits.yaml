@@ -5575,17 +5575,15 @@ benefits:
     claim: >-
       A scheduled job forge does not run (a pg_cron job, a GitHub Actions
       schedule, a Supabase cron, a nightly script) checks in with `forge obs
-      checkin` or one OTLP log record, and a `forge.Heartbeat` on the env
-      raises HeartbeatMissed when a run is late or reports an error.
+      checkin` or one OTLP log record, and a `forge.Heartbeat` on an env forge
+      deploys raises HeartbeatMissed when a run is late or reports an error.
     availability: forge
-    scope: any
     use: >-
-      Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under
-      `observability.alerts` in the env (or `schedule:` with the job's cron
-      line), then end the job with `forge obs checkin prod nightly`, or wrap
-      it: `forge obs checkin prod nightly -- ./job.sh`.
-    adopt: "Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`"
-    estimate: "~15 min"
+      Add `forge.Heartbeat {name = "nightly", every = "24h", grace = "30m"}` to
+      the env's `forge.Alerts.heartbeats` (or `schedule` with the job's cron
+      line), run `forge env deploy prod`, then end the job with `forge obs
+      checkin prod nightly`, or wrap it: `forge obs checkin prod nightly --
+      ./job.sh`. A monitoring-only env (`forge obs init`) cannot use one.
     why: >-
       A job forge does not run leaves nothing forge can see, so it reports in.
       The check-in needs no forge sign-in, only the ingest token the app
@@ -6090,6 +6088,23 @@ limits:
     evidence:
       - skill: deploy/hosting
       - path: pkg/deploy/v1alpha1/profile.go
+  - id: heartbeats-need-deployed-env
+    title: Heartbeats need a deployed env
+    claim: >-
+      The control plane reads an env's heartbeats from the declaration `forge
+      env deploy` records. `forge obs init` and `forge release record` do not
+      send them, so a monitoring-only env gets no alert when a scheduled job
+      never starts.
+    instead: >-
+      log an ERROR with `exception.*` when a run fails, which becomes an issue,
+      and watch for runs that never start in the scheduler itself; or let
+      `forge env deploy` drive the env, through your own deploy tool if you
+      like (`forge.OnExternal`).
+    evidence:
+      - skill: observability/heartbeats
+      - skill: observability/monitoring-only
+      - path: internal/cli/obs_init.go
+      - external: control-plane:internal/handlers/deploy/document_observability.go
   - id: codegen-is-go
     title: Codegen is Go and TypeScript
     claim: >-

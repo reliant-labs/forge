@@ -97,7 +97,9 @@ func TestExternalUploadEvidenceBeforeLaterFailure(t *testing.T) {
 				t.Fatal("expected apply failure")
 			}
 			if stage == "deploy" {
-				if len(uploaded) != 0 { t.Fatalf("failed upload recorded: %v", uploaded) }
+				if len(uploaded) != 0 {
+					t.Fatalf("failed upload recorded: %v", uploaded)
+				}
 			} else if len(uploaded) != 1 || uploaded[0] != "app" {
 				t.Fatalf("successful upload not recorded: %v", uploaded)
 			}

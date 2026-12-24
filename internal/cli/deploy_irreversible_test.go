@@ -50,8 +50,8 @@ func TestRefuseIrreversibleRollbackFailedBinding(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		bound, live string
-		direction promoteDirection
-		refused bool
+		direction   promoteDirection
+		refused     bool
 	}{
 		{"v3", "v1", promoteDirectionBehind, false},
 		{"v1", "v3", promoteDirectionAhead, true},
@@ -59,7 +59,7 @@ func TestRefuseIrreversibleRollbackFailedBinding(t *testing.T) {
 		t.Run(tc.bound+"/"+tc.live, func(t *testing.T) {
 			plan := promotePlan{Env: "prod", Direction: tc.direction,
 				Current: promotePlanBinding{Bound: true, Release: tc.bound, NotApplied: true, LiveRelease: tc.live},
-				Target: promotePlanTarget{Release: "v2"}}
+				Target:  promotePlanTarget{Release: "v2"}}
 			err := refuseIrreversibleRollback(context.Background(), plan, storeBuildEntities("cannot take builds back"), rels, nil)
 			if (err != nil) != tc.refused {
 				t.Fatalf("bound %s, live %s, target v2: %v; want refusal %v", tc.bound, tc.live, err, tc.refused)

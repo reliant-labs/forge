@@ -212,7 +212,7 @@ func TestKeepReleaseFileCopies_KeepsNoneWhereNoneIsWanted(t *testing.T) {
 		entities *KCLEntities
 		why      string
 	}{
-		"keep_copy = False": {fileCopyEntities("", &no), "keep_copy = False"},
+		"keep_copy = False":    {fileCopyEntities("", &no), "keep_copy = False"},
 		"irreversible opt-out": {fileCopyEntities("App Store Connect refuses a build number it has seen", &no), "keep_copy = False"},
 	} {
 		t.Run(name, func(t *testing.T) {

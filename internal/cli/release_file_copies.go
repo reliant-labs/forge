@@ -114,7 +114,7 @@ func (k *fileKeeper) keep(ctx context.Context, f declaredOutputFile, a release.A
 	}
 	var fallback string
 	if k.cut.Hosted && platformRegistryHost(k.cut.Entities) != "" {
-		ref, err := k.pushRegistry(ctx, f, a)
+		ref, err := k.pushFileCopy(ctx, f, a)
 		if err == nil {
 			return &release.FileCopy{Store: release.FileCopyRegistry, Ref: ref}
 		}
@@ -131,19 +131,7 @@ func (k *fileKeeper) keep(ctx context.Context, f declaredOutputFile, a release.A
 	return &release.FileCopy{Store: release.FileCopyMachine, Reason: fallback}
 }
 
-func (k *fileKeeper) workload(name string) *WorkloadEntity {
-	if k.cut.Entities == nil {
-		return nil
-	}
-	for i := range k.cut.Entities.Workloads {
-		if k.cut.Entities.Workloads[i].Name == name {
-			return &k.cut.Entities.Workloads[i]
-		}
-	}
-	return nil
-}
-
-func (k *fileKeeper) pushRegistry(ctx context.Context, f declaredOutputFile, a release.Artifact) (string, error) {
+func (k *fileKeeper) pushFileCopy(ctx context.Context, f declaredOutputFile, a release.Artifact) (string, error) {
 	if !k.registryRead {
 		k.registryRead = true
 		k.registryBase, k.registryErr = fileCopyRegistryBase(ctx, k.cut.Env, k.cut.Entities)

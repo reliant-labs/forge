@@ -185,9 +185,20 @@ func TestRecordDeclaredImages(t *testing.T) {
 		}
 	})
 
-	t.Run("an untagged one does not stop a release that holds other images", func(t *testing.T) {
-		artifacts := map[string]releasepkg.Artifact{"ghcr.io/acme/site": {Kind: releasepkg.KindOCI}}
-		entities := &KCLEntities{Workloads: []WorkloadEntity{cluster("web", "docker.io/library/nginx")}}
+	t.Run("a release that already pins an image is left as it was", func(t *testing.T) {
+		stubDeclaredRegistry(t)
+		artifacts := map[string]releasepkg.Artifact{"ghcr.io/acme/base": {
+			Kind: releasepkg.KindOCI, Mode: releasepkg.ModeShared,
+			Digests: map[string]string{releasepkg.SharedVariant: declaredTagDigest},
+		}}
+		entities := &KCLEntities{Workloads: []WorkloadEntity{cluster("web", "docker.io/library/nginx:nope")}}
+		// A model release is promotable on its own too.
+		models := map[string]releasepkg.Artifact{releasepkg.VariantArtifactName(testCarRepo, releasepkg.ModelcarVariant("m")): {
+			Kind: releasepkg.KindOCI, Mode: releasepkg.ModeVariant, Digests: map[string]string{releasepkg.ModelcarVariant("m"): declaredTagDigest},
+		}}
+		if err := recordDeclaredImages(context.Background(), entities, models); err != nil || len(models) != 1 {
+			t.Fatalf("artifacts = %+v, err = %v, want the model release left as it was", models, err)
+		}
 		if err := recordDeclaredImages(context.Background(), entities, artifacts); err != nil || len(artifacts) != 1 {
 			t.Fatalf("artifacts = %+v, err = %v, want the release left as it was", artifacts, err)
 		}

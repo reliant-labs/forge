@@ -15,12 +15,12 @@ package cli
 // render can pin exactly that reference and nothing else: an env that declares
 // another tag is refused, never given the old tag's bytes under the new name.
 //
-// A reference with neither is refused when the release would hold nothing
-// without it: forge gives it the env's tag, which at a release is the release
-// version, so no two releases would mean the same.
+// A reference with neither is refused: forge gives it the env's tag, which at
+// a release is the release version, so no two releases would mean the same.
 //
-// An env that builds an image is untouched: its published images stay as
-// declared and in no release, as before.
+// Only a release that could not be promoted without them records them. An env
+// that builds an image, or whose release already pins one (a hosted workload's)
+// or carries only models, is untouched: it cuts the release it always did.
 
 import (
 	"context"
@@ -115,23 +115,17 @@ func declaredPins(artifacts map[string]release.Artifact) map[string]string {
 }
 
 // recordDeclaredImages adds env's published images to artifacts when the env
-// builds no image. A repository the build state already captured wins, as it
-// does for a hosted workload.
+// builds no image and the release could not be promoted without them: it pins
+// no image and is not a model release.
 func recordDeclaredImages(ctx context.Context, entities *KCLEntities, artifacts map[string]release.Artifact) error {
-	if !envBuildsNoImage(entities) {
+	held := release.Release{Artifacts: artifacts}
+	if !envBuildsNoImage(entities) || len(held.SharedDigests()) > 0 || releaseOnlyModels(held) {
 		return nil
-	}
-	captured, alreadyHeld := map[string]bool{}, len(artifacts)
-	for name := range artifacts {
-		captured[name] = true
 	}
 	first := map[string]publishedImage{}
 	var errs []string
 	for _, image := range publishedImages(entities) {
 		repo, pin := imageRepository(image.ref), declaredPin(image.ref)
-		if captured[repo] {
-			continue
-		}
 		if prev, ok := first[repo]; ok {
 			if declaredPin(prev.ref) != pin {
 				errs = append(errs, fmt.Sprintf("%s declares %s and %s declares %s: a release pins one image per repository, so give both the same reference",
@@ -141,10 +135,6 @@ func recordDeclaredImages(ctx context.Context, entities *KCLEntities, artifacts 
 		}
 		first[repo] = image
 		if pin == "" {
-			if alreadyHeld > 0 {
-				// The release can be cut without it, as it always could.
-				continue
-			}
 			errs = append(errs, fmt.Sprintf("%s: image %s names no tag or digest, so forge would give it a different tag at every release. "+
 				"This env builds nothing, so say which published image it runs", image.workload, image.ref))
 			continue
@@ -173,8 +163,8 @@ func recordDeclaredImages(ctx context.Context, entities *KCLEntities, artifacts 
 	return nil
 }
 
-// declaredImageGaps is every published image of entities that artifacts holds
-// under another declaration, or, for a release of declarations, lacks.
+// declaredImageGaps is, for a release that recorded declarations, every
+// published image of entities it holds under another one or lacks.
 func declaredImageGaps(entities *KCLEntities, artifacts map[string]release.Artifact) []string {
 	pins := declaredPins(artifacts)
 	if len(pins) == 0 {
@@ -193,9 +183,7 @@ func declaredImageGaps(entities *KCLEntities, artifacts map[string]release.Artif
 		case declared && recorded != declaredPin(image.ref):
 			gaps = append(gaps, fmt.Sprintf("%s (image, used by %s: the release recorded %q and the env declares %s)",
 				repo, image.workload, recorded, image.ref))
-		case !held && envBuildsNoImage(entities) && declaredPin(image.ref) != "":
-			// An untagged one the release was cut without is not a gap:
-			// recordDeclaredImages refuses it where that matters.
+		case !held && envBuildsNoImage(entities):
 			gaps = append(gaps, fmt.Sprintf("%s (image, used by %s)", repo, image.workload))
 		}
 	}

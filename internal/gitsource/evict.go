@@ -259,35 +259,7 @@ func Evict(root string, now time.Time, policy EvictPolicy, apply bool, out io.Wr
 		return result, fmt.Errorf("read source cache %s: %w", root, err)
 	}
 
-	var usable []candidate
-	var leftovers, fetches []string
-
-	for _, de := range dirEntries {
-		if !de.IsDir() {
-			continue
-		}
-		if strings.HasPrefix(de.Name(), evictingPrefix) {
-			leftovers = append(leftovers, de.Name())
-			continue
-		}
-		if strings.HasPrefix(de.Name(), fetchingPrefix) {
-			fetches = append(fetches, de.Name())
-			continue
-		}
-		entry := filepath.Join(root, de.Name())
-		if _, ok := readMetadata(entry); !ok {
-			result.Kept++
-			printf(out, "keep source cache %s (no readable %s — not a complete entry)\n", entry, MetadataFile)
-			continue
-		}
-		info, statErr := os.Stat(filepath.Join(entry, MetadataFile))
-		if statErr != nil {
-			result.Kept++
-			printf(out, "keep source cache %s (cannot read last-use time: %v)\n", entry, statErr)
-			continue
-		}
-		usable = append(usable, candidate{name: de.Name(), slug: entrySlug(de.Name()), lastUse: info.ModTime()})
-	}
+	usable, leftovers, fetches := scanCache(root, dirEntries, &result, out)
 
 	bySlug := map[string][]candidate{}
 	for _, c := range usable {
@@ -376,6 +348,39 @@ func Evict(root string, now time.Time, policy EvictPolicy, apply bool, out io.Wr
 	}
 	err = ep.evict(doomed, sizeOf)
 	return result, err
+}
+
+// scanCache sorts the cache root's directories into complete entries, evictions
+// that did not finish, and fetch directories. What it cannot read is counted as
+// kept in result.
+func scanCache(root string, dirEntries []fs.DirEntry, result *Eviction, out io.Writer) (usable []candidate, leftovers, fetches []string) {
+	for _, de := range dirEntries {
+		if !de.IsDir() {
+			continue
+		}
+		if strings.HasPrefix(de.Name(), evictingPrefix) {
+			leftovers = append(leftovers, de.Name())
+			continue
+		}
+		if strings.HasPrefix(de.Name(), fetchingPrefix) {
+			fetches = append(fetches, de.Name())
+			continue
+		}
+		entry := filepath.Join(root, de.Name())
+		if _, ok := readMetadata(entry); !ok {
+			result.Kept++
+			printf(out, "keep source cache %s (no readable %s — not a complete entry)\n", entry, MetadataFile)
+			continue
+		}
+		info, statErr := os.Stat(filepath.Join(entry, MetadataFile))
+		if statErr != nil {
+			result.Kept++
+			printf(out, "keep source cache %s (cannot read last-use time: %v)\n", entry, statErr)
+			continue
+		}
+		usable = append(usable, candidate{name: de.Name(), slug: entrySlug(de.Name()), lastUse: info.ModTime()})
+	}
+	return usable, leftovers, fetches
 }
 
 // evictPass is what removing entries shares: where, when, whether to really

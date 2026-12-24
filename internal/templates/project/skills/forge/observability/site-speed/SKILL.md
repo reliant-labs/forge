@@ -9,6 +9,8 @@ keywords:
   - slow page loads
   - core web vitals
   - pagespeed insights
+  - web vitals
+  - obs vitals
 ---
 
 # Site speed: real-user Core Web Vitals

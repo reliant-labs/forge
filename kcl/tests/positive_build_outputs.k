@@ -92,6 +92,17 @@ _bundle = fw.Workload {
     }
 }
 
+# A file the author's pipeline publishes itself (uri_cmd): no copy kept.
+_published = fw.Workload {
+    name = "published"
+    kind = "tool"
+    runtime = forge.OnExternal {deploy = ["./deploy.sh", "$FORGE_ARTIFACT_URI"]}
+    build = forge.ShellBuild {
+        cmd = "./scripts/publish.sh"
+        outputs = [forge.BuildOutput {path = "dist/app.zip", uri_cmd = ["./scripts/url.sh"], keep_copy = False}]
+    }
+}
+
 # Outputs on a cluster workload never drop its image.
 _api = fw.Workload {
     name = "api"
@@ -103,7 +114,7 @@ _api = fw.Workload {
 
 output = forge.render(forge.Bundle {
     project = "acme"
-    workloads = [_cli, _agent, _installer, _legacy, _api, _ios, _bundle]
+    workloads = [_cli, _agent, _installer, _legacy, _api, _ios, _bundle, _published]
 })
 _w = {w.name: w for w in output.workloads}
 
@@ -127,3 +138,5 @@ assert_ios_identity = _w["ios-app"].build.outputs == [{
 assert_ios_files_only = _w["ios-app"].image == ""
 assert_external_files_only = _w["edge-bundle"].image == "" and _w["edge-bundle"].build_image == None and _w["edge-bundle"].runtime.type == "external"
 assert_cluster_keeps_image = _w["api"].image == "localhost:5051/api" and _w["api"].build.outputs == [{"path": "sbom.json"}]
+assert_keep_copy_default_renders_nothing = "keep_copy" not in _w["edge-bundle"].build.outputs[0]
+assert_keep_copy_off = _w["published"].build.outputs == [{"path": "dist/app.zip", "uri_cmd": ["./scripts/url.sh"], "keep_copy": False}]

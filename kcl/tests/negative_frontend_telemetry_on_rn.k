@@ -3,7 +3,7 @@ Negative test — a react-native frontend runs no browser SDK, so it takes no
 browser telemetry declaration.
 """
 
-# expect: runs no browser SDK
+# expect: configures forge's browser SDK, which a 'rn' frontend does not run
 
 import forge
 

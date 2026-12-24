@@ -226,6 +226,26 @@ func TestSmoke_ConvergeAgainstARealOpenBao(t *testing.T) {
 	if code, _ := s.api(adm, http.MethodPost, "sys/auth/jwt-delegated-x/../../sys/mounts/evil", map[string]any{"type": "kv"}); code/100 == 2 {
 		t.Errorf("a delegated principal mounted a secrets engine: %d", code)
 	}
+	// Its own login mount: roles yes; config, tune and disable no.
+	for _, c := range []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{http.MethodPost, "auth/jwt-local/config", map[string]any{"jwt_validation_pubkeys": []string{}}},
+		{http.MethodGet, "auth/jwt-local/config", nil},
+		{http.MethodPost, "sys/auth/jwt-local/tune", map[string]any{"default_lease_ttl": "1h"}},
+		{http.MethodPost, "sys/auth/jwt-local", map[string]any{"type": "jwt"}},
+		{http.MethodDelete, "sys/auth/jwt-local", nil},
+	} {
+		if code, _ := s.api(adm, c.method, c.path, c.body); code != 403 {
+			t.Errorf("a delegated principal reached %s %s on the store's own mount: %d, want 403", c.method, c.path, code)
+		}
+	}
+	s.must(adm, http.MethodPut, "auth/jwt-local/role/env-added", map[string]any{
+		"role_type": "jwt", "user_claim": "sub", "bound_audiences": []string{s.audience()},
+		"bound_subject": "system:serviceaccount:env:reliant-secrets", "token_policies": []string{"env-x"},
+	})
+	s.must(adm, http.MethodPost, "sys/auth/jwt-delegated-x/tune", map[string]any{"default_lease_ttl": "1h"})
 
 	// ---- 6. a rerun converges as the Job's own token, and changes nothing
 	out = s.converge(PhaseConverge, 0)

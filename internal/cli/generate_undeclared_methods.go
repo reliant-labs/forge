@@ -145,6 +145,6 @@ func undeclaredMethodsHint(missing []undeclaredMethod) string {
 	return fmt.Sprintf("hand-written code calls %d method(s) its interface does not declare yet: %s. "+
 		"That file is yours (forge never writes a package's consumer-declared interfaces; it only mocks them): "+
 		"add each method to its interface there, then re-run '%s generate', which regenerates the mocks to match. "+
-		"To keep this run's generated files while that code is unfinished, run '%s generate --keep-on-build-failure' instead",
+		"If the run rolled back (another error is in generated code), '%s generate --keep-on-build-failure' keeps its generated files while that code is unfinished",
 		len(missing), strings.Join(groups, "; "), Name(), Name())
 }

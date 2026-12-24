@@ -124,9 +124,32 @@ type Page struct {
 	// AccentColor is a #rrggbb colour for the page's decoration. It is never
 	// a text or state colour, so it cannot break the page's contrast.
 	AccentColor string `json:"accent_color,omitempty"`
+	// Theme is the page's palette: [ThemeAuto] (the visitor's light or
+	// dark preference), [ThemeDark] or [ThemeLight]. Empty is auto, and
+	// the canonical form writes auto as empty, so status.json carries a
+	// theme only when one is fixed.
+	Theme Theme `json:"theme,omitempty"`
 	// Links are shown in the page header (support, the app, a blog).
 	Links []Link `json:"links,omitempty"`
 }
+
+// Theme is a page's palette.
+type Theme string
+
+// The themes. Each palette is designed for its background, not derived
+// from the other, and both meet the same contrast rules.
+const (
+	// ThemeAuto follows the visitor's prefers-color-scheme, light when
+	// they state no preference.
+	ThemeAuto Theme = "auto"
+	// ThemeDark is always dark.
+	ThemeDark Theme = "dark"
+	// ThemeLight is always light.
+	ThemeLight Theme = "light"
+)
+
+// Themes is every [Theme].
+var Themes = []Theme{ThemeAuto, ThemeDark, ThemeLight}
 
 // Link is one header link.
 type Link struct {
@@ -145,6 +168,16 @@ type Component struct {
 	// Overridden is true when a person set State instead of the probes.
 	// The page says so.
 	Overridden bool `json:"overridden,omitempty"`
+	// Since is when the current state began, for a component that is not
+	// operational; never after the document's GeneratedAt. The page says
+	// "since" only when it is set: it never invents a time.
+	Since *time.Time `json:"since,omitempty"`
+	// Availability is the share of all the probes in the shown days that
+	// passed, 0 to 1, probes inside a published maintenance window
+	// excluded. Preferred: the page shows it as the component's uptime.
+	// Without it the page shows the mean of the daily figures, labelled
+	// as such, which weighs a day only minutes old as much as a full one.
+	Availability *float64 `json:"availability,omitempty"`
 	// Days are the daily availability bars, oldest first, one per UTC day,
 	// at most [MaxDays].
 	Days []Day `json:"days"`

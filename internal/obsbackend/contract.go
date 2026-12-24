@@ -215,6 +215,17 @@ type DoraReader interface {
 	Dora(ctx context.Context, req DoraRequest) (DoraResult, error)
 }
 
+// ReleaseSkewReader reads which releases the callers of an env's services
+// run over a range, and the release each service answered with: the release
+// handshake's server spans as the control plane's GetReleaseSkew reads them,
+// joined to its promotion ledger (`forge obs skew`). Only the cloud backend
+// implements it: the figures are the control plane's.
+//
+//forge:contract
+type ReleaseSkewReader interface {
+	ReleaseSkew(ctx context.Context, req ReleaseSkewRequest) (ReleaseSkew, error)
+}
+
 // PromotionGateReader reads every gate recorded on a promotion, the
 // pre-promote ones and those appended after it: what says when an attempt of
 // it shipped (`forge obs check`, releasehealth.LiveAt). Only the cloud backend
@@ -284,4 +295,44 @@ type FlamegraphReader interface {
 //forge:contract
 type PGOExporter interface {
 	ExportPGOProfile(ctx context.Context, req ExportPGORequest) (ExportPGOResult, error)
+}
+
+// StatusPageWriter lists an env's status page incidents and drafts them: a
+// new incident with its first update, and a new update of one (`forge obs
+// statuspage incident`). Only the cloud backend implements it: the status
+// page is the control plane's StatusService, and nothing it drafts is public.
+//
+//forge:contract
+type StatusPageWriter interface {
+	ListStatusIncidents(ctx context.Context, req ListStatusIncidentsRequest) (ListStatusIncidentsResult, error)
+	CreateStatusIncident(ctx context.Context, req CreateStatusIncidentRequest) (StatusDraftResult, error)
+	DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error)
+}
+
+// SloStatusReader reads the SLO status the control plane records for an env
+// (its SloService, advertised as release.CapabilityServesSloStatus): every
+// SLO's budget and burn as of its recorder's last pass, and one SLO's with
+// the releases that served its window (`forge obs slo list|show|check`). Only
+// the cloud backend implements it: local backends calculate budgets from
+// raw metrics.
+//
+//forge:contract
+type SloStatusReader interface {
+	ListSloStatuses(ctx context.Context, workload string) (SloStatusList, error)
+	GetSloStatus(ctx context.Context, key string) (SloStatusDetail, error)
+}
+
+// StatusMaintenanceWriter lists an env's status page maintenance windows and
+// drafts them: a new window with its first update, a change to an
+// unpublished window, its cancellation, and a new update of one (`forge obs
+// statuspage maintenance`). Only the cloud backend implements it; nothing it
+// drafts is public, and a published window is a person's to change.
+//
+//forge:contract
+type StatusMaintenanceWriter interface {
+	ListStatusMaintenance(ctx context.Context, req ListStatusMaintenanceRequest) (ListStatusMaintenanceResult, error)
+	ScheduleMaintenance(ctx context.Context, req ScheduleMaintenanceRequest) (StatusMaintenanceResult, error)
+	UpdateMaintenance(ctx context.Context, req UpdateMaintenanceRequest) (StatusMaintenanceResult, error)
+	CancelMaintenance(ctx context.Context, req CancelMaintenanceRequest) (StatusMaintenanceResult, error)
+	DraftMaintenanceUpdate(ctx context.Context, req DraftMaintenanceUpdateRequest) (StatusMaintenanceResult, error)
 }

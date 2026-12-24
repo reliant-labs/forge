@@ -184,7 +184,7 @@ func moduleTests(ctx context.Context, in AffectedInput, list func(context.Contex
 	// at the project root, rather than the root graph (which omits them).
 	ruleGraph := *g
 	ruleGraph.root = in.Root
-	rulePkgs := map[string]bool{}
+	rulePkgs, changed := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
 		for _, rule := range in.Rules {
 			if matched, _ := ruleMatch(f, rule); !matched {
@@ -201,9 +201,11 @@ func moduleTests(ctx context.Context, in AffectedInput, list func(context.Contex
 			for _, pkg := range ruleGraph.rulePackages(f, rule) {
 				rulePkgs[pkg] = true
 			}
+			for _, pkg := range ruleGraph.ruleChanged(f, rule) {
+				changed[pkg] = true
+			}
 		}
 	}
-	changed := map[string]bool{}
 	for _, rel := range rels {
 		pkg, ok := g.owner(rel)
 		if !ok {

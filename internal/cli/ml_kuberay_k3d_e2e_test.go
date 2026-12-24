@@ -53,6 +53,8 @@ func TestE2ENightlyRaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 
 	rayImage := rayE2EImageArchive(ctx, t, dir)
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-kuberay", "fray")
 	name := fmt.Sprintf("fray-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
 	kctx := "k3d-" + name
@@ -125,8 +127,14 @@ func TestE2ENightlyRaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	runCluster(ctx, t, nil, "helm", "upgrade", "-i", kuberay.Name, kuberay.Chart, "--repo", kuberay.Repo, "--version", kuberay.Version,
 		"--kube-context", kctx, "--namespace", kuberay.Namespace, "--create-namespace", "-f", tmpl.values(t, "kuberay"))
 	available(kuberay.Namespace, "deployment/"+kuberay.Name, "KubeRay "+kuberay.Version)
+	// Kueue's controller requests 500m of CPU. The template as printed needs
+	// 3.5 (a head, two workers, and KubeRay's 500m submitter), so with the
+	// add-ons it asked for 4.3 of the nightly runner's 4: the submitter stayed
+	// Pending and the RayJob never ran. The template is what is under test, so
+	// the controller asks for less here.
 	runCluster(ctx, t, nil, "helm", "upgrade", "-i", kueue.Name, kueue.OCI, "--version", kueue.Version,
-		"--kube-context", kctx, "--namespace", kueue.Namespace, "--create-namespace", "-f", tmpl.values(t, "kueue"))
+		"--kube-context", kctx, "--namespace", kueue.Namespace, "--create-namespace", "-f", tmpl.values(t, "kueue"),
+		"--set", "controllerManager.manager.resources.requests.cpu=100m")
 	available(kueue.Namespace, "deployment/"+kueue.Name+"-controller-manager", "Kueue "+kueue.Version)
 	// Kueue's RayJob webhook serves only once its endpoints are ready.
 	if out, err := kubectl("-n", kueue.Namespace, "wait", "pods", "--all", "--for=condition=Ready", "--timeout=3m"); err != nil {
@@ -156,7 +164,7 @@ func TestE2ENightlyRaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	if out, err := kubectl("-n", "ml", "wait", rayjob, "--for=jsonpath={.status.jobStatus}=SUCCEEDED", "--timeout=12m"); err != nil {
 		desc, _ := kubectl("-n", "ml", "get", "rayjobs,rayclusters,workloads,pods", "-o", "wide")
 		st, _ := kubectl("-n", "ml", "get", rayjob, "-o", "jsonpath={.status}")
-		t.Fatalf("the template's RayJob did not succeed: %v\n%s\nstatus: %s\n%s", err, out, st, desc)
+		t.Fatalf("the template's RayJob did not succeed: %v\n%s\nstatus: %s\n%s\nunschedulable:\n%s", err, out, st, desc, rayUnschedulable(kubectl, "ml"))
 	}
 	// The template's env reaches every Ray node, resolved: KubeRay labels the
 	// head and worker pods with ray.io/cluster, which reliant_forge.train.ray
@@ -241,6 +249,14 @@ func TestE2ENightlyRaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	if out, err := kubectl("-n", "ml", "apply", "--dry-run=server", "-f", badFile); err == nil || !strings.Contains(out, "shutdownAfterJobFinishes") {
 		t.Errorf("Kueue admitted a queued RayJob with shutdownAfterJobFinishes = false (err=%v):\n%s", err, out)
 	}
+}
+
+// rayUnschedulable lists namespace's FailedScheduling events: a pod the node has
+// no room for shows only as a RayJob that never starts.
+func rayUnschedulable(kubectl func(...string) (string, error), namespace string) string {
+	out, _ := kubectl("-n", namespace, "get", "events", "--field-selector", "reason=FailedScheduling",
+		"-o", "custom-columns=POD:.involvedObject.name,MESSAGE:.message")
+	return out
 }
 
 // rayE2EImageArchive pulls the Ray image once on the host (~1 GB) and saves

@@ -200,7 +200,7 @@ tasks:
     # render tests when the branch touches the KCL schema, a KCL template or
     # a composition root (scripts/ci-render-tests.sh), and the checks job
     # (generated code, KCL, pre-commit over the changed files, licenses, the
-    # CHANGELOG and pkg/ API guards) — run concurrently (in two waves under 8
+    # CHANGELOG guard) — run concurrently (in two waves under 8
     # CPUs), in one table, non-zero if any step failed or was skipped.
     # scripts/ci-premerge.sh says what each step runs and what it leaves to
     # main (`task test`, lint, e2e).
@@ -212,7 +212,6 @@ tasks:
     #
     #   task ci                     the branch against its merge base with origin/main
     #   task ci -- <base>           against another base (a stacked branch's parent)
-    #   PR=<n> task ci              also read pull request n's labels and body (apigate)
     #   CI_SKIP=pre-commit task ci  waive a step that cannot run here (still listed)
     #   CI_GATE_IN_PLACE=1 task ci  run in this checkout, not the gate checkout
     #
@@ -344,7 +343,7 @@ tasks:
           fi
 
   lint:
-    desc: Run golangci-lint over the repo, then pkg/ under its own config
+    desc: "Run golangci-lint over the repo, then pkg/ under its own config (forge's own lint lanes are task lint:forge: run it before a PR)"
     cmds:
       - golangci-lint run
       # THIS REPO ONLY: the root config excludes pkg/, which answers to
@@ -353,16 +352,29 @@ tasks:
       # directory, so it is only read by a run from pkg/. CI runs the same
       # pair: ci.yml's lint job runs both.
       - cmd: cd pkg && golangci-lint run
+      - cmd: echo "golangci-lint only. forge's own lint lanes (contract, test-waits, ...), which main's gate runs, are task lint:forge"
+        silent: true
+
+  lint:forge:
+    # `forge lint` over forge itself, built from this checkout: the
+    # forge_lint lane of main's gate (scripts/gate.sh lint; control-plane's
+    # ci:full step lint.forge_lint), which `task lint` does not run. Its
+    # contract, test-waits and per-build-tag golangci lanes are where main
+    # goes red on what golangci-lint alone passes (forge#3840). The pinned
+    # golangci-lint is linked into .forge/tools/bin for it: nothing to put on
+    # PATH. Not part of `task lint`: it is minutes, where `task lint` is the
+    # quick check, and it runs golangci-lint again per build tag.
+    # scripts/forge-lint.sh says what it builds and provisions.
+    desc: "forge lint over forge itself (main gate's forge_lint lane), with the pinned golangci-lint; run before a PR: task lint:forge [-- --contract]"
+    cmds:
+      - scripts/forge-lint.sh {{.CLI_ARGS}}
 
   fmt:
     desc: Format Go source
     cmds:
-      - cmd: |
-          if ! command -v goimports >/dev/null 2>&1; then
-            echo "goimports not installed — run: go install golang.org/x/tools/cmd/goimports@latest" >&2
-            exit 1
-          fi
-          goimports -w .
+      # goimports is go.mod's `tool`, at the x/tools version forge requires:
+      # nothing to install, and every checkout formats alike.
+      - go tool goimports -w .
       - go mod tidy
 
   fmt:web:
@@ -386,17 +398,6 @@ tasks:
     cmds:
       - go test -count=1 ./internal/benefits -run TestRenderedFilesAreCurrent -update
       - scripts/prettier.sh --check docs/benefits.md docs/why-forge.md README.md
-
-  apigate:
-    # The API-compatibility gate for pkg/ (dev-docs/api-breaks.md): an
-    # incompatible change to an exported API fails unless the PR declares it
-    # (`api-break` label or an `API-BREAK:` line) and ships a codemod or a
-    # migration playbook. Locally, pass the declaration with flags:
-    #   task apigate -- -body-file /tmp/pr-body.md
-    #   task apigate -- -label api-break
-    desc: "Fail on an undeclared incompatible change to forge/pkg: task apigate [-- -base REV -body-file FILE -label L]"
-    cmds:
-      - go run ./internal/apigate -base "$(git merge-base HEAD origin/main)" {{.CLI_ARGS}}
 
   vet:
     desc: Run go vet across the module

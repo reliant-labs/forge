@@ -1,8 +1,13 @@
 package codegen
 
 import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +111,78 @@ func TestOpenProcedures_ImportsAreOnePerConnectPackage(t *testing.T) {
 		if n != 1 {
 			t.Errorf("connect package %s imported %d times — the generated file will not compile", path, n)
 		}
+	}
+}
+
+// Type-check the rendered file, not just its syntax: duplicate aliases and
+// references to a constant in the wrong package are both otherwise valid Go syntax.
+func TestRenderOpenProcedures_SharedPackageNamesCompile(t *testing.T) {
+	for _, projection := range []string{"admin", "open", "deadline", "all"} {
+		t.Run(projection, func(t *testing.T) {
+			method := Method{Name: "Run", AuthRequired: true}
+			if projection == "admin" || projection == "all" {
+				method.Admin = &MethodAdmin{Roles: []string{"operator"}}
+			}
+			if projection == "open" || projection == "all" {
+				method.AuthRequired = false
+			}
+			if projection == "deadline" || projection == "all" {
+				method.Timeout = time.Second
+			}
+			svcs := []ServiceDef{
+				{Name: "OrdersService", Package: "orders.v1", GoPackage: "example.com/app/gen/orders/v1", PkgName: "v1", Methods: []Method{method}},
+				{Name: "BillingService", Package: "billing.v1", GoPackage: "example.com/app/gen/billing/v1", PkgName: "v1", Methods: []Method{method}},
+				{Name: "SiblingService", Package: "orders.v1", GoPackage: "example.com/app/gen/orders/v1", PkgName: "v1", Methods: []Method{method}},
+			}
+			content, err := RenderOpenProcedures(svcs, "example.com/app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := BuildOpenProcedures(svcs, "example.com/app")
+			if len(data.Imports) != 2 || data.Imports[0].Alias == data.Imports[1].Alias {
+				t.Fatalf("want two distinct import aliases: %+v", data.Imports)
+			}
+			// Each fixture package exports only its own procedure constants.
+			pkgs := map[string]*types.Package{}
+			for _, svc := range svcs {
+				_, path := connectPackageFor(svc, "example.com/app")
+				pkg := pkgs[path]
+				if pkg == nil {
+					pkg = types.NewPackage(path, "v1connect")
+					pkgs[path] = pkg
+				}
+				name := svc.Name + "RunProcedure"
+				pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, name, types.Typ[types.UntypedString], constant.MakeString("/"+svc.Package+"."+svc.Name+"/Run")))
+				pkg.MarkComplete()
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "procedures_gen.go", content, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdlib := importer.Default()
+			cfg := types.Config{Importer: importerFunc(func(path string) (*types.Package, error) {
+				if pkg := pkgs[path]; pkg != nil {
+					return pkg, nil
+				}
+				if path == "time" {
+					return stdlib.Import(path)
+				}
+				return nil, fmt.Errorf("unexpected import %q", path)
+			})}
+			if _, err := cfg.Check("example.com/app/internal/middleware", fset, []*ast.File{file}, nil); err != nil {
+				t.Fatalf("generated procedures do not compile: %v\n%s", err, content)
+			}
+			svcs[0], svcs[2] = svcs[2], svcs[0]
+			svcs[0], svcs[1] = svcs[1], svcs[0]
+			reversed, err := RenderOpenProcedures(svcs, "example.com/app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(content) != string(reversed) {
+				t.Fatal("alias allocation depends on service order")
+			}
+		})
 	}
 }
 
@@ -233,5 +310,61 @@ func TestRenderOpenProcedures_IsDeterministic(t *testing.T) {
 	}
 	if string(first) != string(second) {
 		t.Errorf("render is order-dependent:\n--- first ---\n%s\n--- second ---\n%s", first, second)
+	}
+}
+
+// `(forge.v1.method).admin` projects onto AdminProcedures (every unary rpc
+// declaring an action) and AdminOnlyProcedures (those not user_callable),
+// whose services' connect packages are imported though nothing else of
+// theirs is in the file. A streaming rpc declaring admin is left out
+// (AdminActions refuses it), and an rpc declaring none is in neither.
+func TestOpenProcedures_ProjectsAdminActions(t *testing.T) {
+	svcs := adminFixtureServices()
+	svcs[0].Methods = append(svcs[0].Methods, Method{Name: "WatchRefunds", ServerStreaming: true, AuthRequired: true, Admin: &MethodAdmin{Roles: []string{"billing"}}})
+	data := BuildOpenProcedures(svcs, "example.com/x")
+
+	consts := func(es []AdminProcedureEntry) string {
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Const)
+		}
+		return strings.Join(out, ",")
+	}
+	if got, want := consts(data.Admin), "ordersv1connect.OrderServiceLookupCustomerProcedure,ordersv1connect.OrderServiceRefundOrderProcedure,usersv1connect.UserServiceResetMFAProcedure"; got != want {
+		t.Errorf("Admin = %s, want %s", got, want)
+	}
+	if got, want := consts(data.AdminOnly), "ordersv1connect.OrderServiceRefundOrderProcedure,usersv1connect.UserServiceResetMFAProcedure"; got != want {
+		t.Errorf("AdminOnly = %s, want %s (LookupCustomer is user_callable)", got, want)
+	}
+	if len(data.Imports) != 2 {
+		t.Errorf("imports = %+v, want both services' connect packages", data.Imports)
+	}
+
+	content, err := RenderOpenProcedures(svcs, "example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(content)
+	if _, err := parser.ParseFile(token.NewFileSet(), "procedures_gen.go", src, parser.SkipObjectResolution); err != nil {
+		t.Fatalf("generated file is not valid Go: %v\n----\n%s", err, src)
+	}
+	for _, want := range []string{
+		"var AdminProcedures = map[string]struct{}{",
+		"\tordersv1connect.OrderServiceLookupCustomerProcedure: {}, // orders.v1.OrderService/LookupCustomer — admin, user_callable",
+		"var AdminOnlyProcedures = map[string]struct{}{\n\tordersv1connect.OrderServiceRefundOrderProcedure: {}, // orders.v1.OrderService/RefundOrder\n\tusersv1connect.UserServiceResetMFAProcedure: {}, // users.v1.UserService/ResetMFA\n}",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("procedures_gen.go lacks %q:\n%s", want, src)
+		}
+	}
+
+	empty, err := RenderOpenProcedures(nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"var AdminProcedures = map[string]struct{}{\n}", "var AdminOnlyProcedures = map[string]struct{}{\n}"} {
+		if !strings.Contains(string(empty), want) {
+			t.Errorf("a project with no actions lacks %q:\n%s", want, empty)
+		}
 	}
 }

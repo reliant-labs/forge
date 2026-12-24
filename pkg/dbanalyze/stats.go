@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // StatsSchemaVersion names StatsSnapshot's JSON shape. A consumer that stores
@@ -18,7 +20,8 @@ const StatsSchemaVersion = "forge.db-stats/v1"
 
 // StatsSnapshot is one database's catalog and statistics counters at a moment,
 // as a plain value: what [Advise] judges. It is read from a live connection
-// ([Source.StatsSnapshot], [Session.StatsSnapshot]), or decoded from JSON a
+// ([Source.StatsSnapshot], [Session.StatsSnapshot], or [ReadStatsSnapshot] on
+// a connection the caller opened), or decoded from JSON a
 // sampler stored earlier, so the same rules run before a merge on a clone and
 // after a deploy on what production reported.
 //
@@ -222,7 +225,30 @@ type ForeignKey struct {
 // database nothing may write to: production, through a role granted
 // pg_monitor (pg_read_all_stats) so every counter is visible.
 func (s *Source) StatsSnapshot(ctx context.Context) (*StatsSnapshot, error) {
-	return readStatsSnapshot(ctx, pgxQuerier{s.conn})
+	return ReadStatsSnapshot(ctx, s.conn)
+}
+
+// PgxQuerier is a pgx connection a snapshot is read over: a *pgx.Conn, a
+// pgx.Tx, a *pgxpool.Conn or a *pgxpool.Pool.
+type PgxQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// ReadStatsSnapshot reads the catalog and statistics counters over a
+// connection the caller already opened — dialled with its own TLS config
+// (a pod IP verified against the Service name the certificate names, an
+// in-memory CA) that a connection string cannot spell. It is what
+// [Source.StatsSnapshot] reads.
+//
+// It only reads (catalog and pg_stat_* SELECTs) and changes no session
+// setting; the caller owns the connection, so making it read-only
+// (default_transaction_read_only in the config's RuntimeParams, or a
+// BEGIN READ ONLY transaction passed as conn) and bounding it
+// (statement_timeout, lock_timeout) are the caller's. Through a role granted
+// pg_monitor (pg_read_all_stats) every counter and statement text is
+// visible; without it, StatementsNote says what is hidden.
+func ReadStatsSnapshot(ctx context.Context, conn PgxQuerier) (*StatsSnapshot, error) {
+	return readStatsSnapshot(ctx, pgxQuerier{conn})
 }
 
 // StatsSnapshot reads the session database's catalog and statistics

@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
 // The control plane's QueryPanel replies, as it splits a sql panel's row into
@@ -20,8 +23,11 @@ func vitalsReply(keyed bool) string {
 	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
 		cols += `{"name":"` + m + `_samples","numeric":true},{"name":"` + m + `_p75","numeric":true},`
 	}
+	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
+		cols += `{"name":"` + m + `_bot_samples","numeric":true},`
+	}
 	cols = strings.TrimSuffix(cols, ",")
-	return `{"sqlColumns":[` + cols + `],"rows":[{"group":` + group + `,"values":[412,2100.4,0,0,398,0.18,415,1500,415,1900]}]}`
+	return `{"sqlColumns":[` + cols + `],"rows":[{"group":` + group + `,"values":[412,2100.4,0,0,398,0.18,415,1500,415,1900,162,0,0,150,160]}]}`
 }
 
 func runVitalsCloud(t *testing.T, args ...string) (string, *trafficCaller, error) {
@@ -170,8 +176,139 @@ func TestObsVitalsFieldsSelectsOneMetric(t *testing.T) {
 	}
 }
 
+// The default document is what the command printed before there was a --class
+// (testdata/obs/vitals_default_v1.golden.json, written by that code), for a
+// caller that ignores the added fields: no field is gone, no value differs,
+// no row is added or lost.
+func TestObsVitalsDefaultDocumentIsUnchanged(t *testing.T) {
+	golden, err := os.ReadFile("testdata/obs/vitals_default_v1.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, tc, err := runVitalsCloud(t, "vitals", "prod", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Name is how this binary was run, known once the command has.
+	want := decode(t, strings.ReplaceAll(string(golden), `"forge obs `, `"`+Name()+` obs `))
+	var added []string
+	var same func(path string, want, got any)
+	same = func(path string, want, got any) {
+		switch w := want.(type) {
+		case map[string]any:
+			g, _ := got.(map[string]any)
+			for k, v := range w {
+				same(path+"."+k, v, g[k])
+			}
+			for k := range g {
+				if _, ok := w[k]; !ok {
+					added = append(added, k)
+				}
+			}
+		case []any:
+			g, _ := got.([]any)
+			if len(g) != len(w) {
+				t.Errorf("%s has %d entries, want %d", path, len(g), len(w))
+				return
+			}
+			for i := range w {
+				same(path+"[]", w[i], g[i])
+			}
+		default:
+			if got != want {
+				t.Errorf("%s = %v, want %v", path, got, want)
+			}
+		}
+	}
+	same("", want, decode(t, js))
+	slices.Sort(added)
+	if added = slices.Compact(added); !slices.Equal(added, []string{"bot_samples", "class"}) {
+		t.Errorf("added fields = %v, want bot_samples and class alone", added)
+	}
+	for _, sql := range tc.sqls {
+		if strings.Contains(sql, "AND NOT (ResourceAttributes['reliant.device.type']") || strings.Contains(sql, "HAVING") {
+			t.Errorf("the default read leaves measurements out:\n%s", sql)
+		}
+	}
+}
+
+// The default read counts bots in and says so: how many of each metric's
+// measurements are bots', per frontend, in the text and on every --json
+// reading, and the flag that leaves them out. --class human leaves them out
+// and still says how many.
+func TestObsVitalsSaysHowManyAreBots(t *testing.T) {
+	out, _, err := runVitalsCloud(t, "vitals", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "bots counted in (--class human leaves them out): shop-web 162 of 412 LCP, 150 of 415 FCP, 160 of 415 TTFB measurements\n"; !strings.Contains(out, want) {
+		t.Errorf("missing %q:\n%s", want, out)
+	}
+	if strings.Contains(out, "MOSTLY BOTS") {
+		t.Errorf("162 of 412 is not most:\n%s", out)
+	}
+	human, tc, err := runVitalsCloud(t, "vitals", "prod", "--class", "human")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "bots left out (--class all counts them): shop-web 162 LCP, 150 FCP, 160 TTFB measurements"; !strings.Contains(human, want) {
+		t.Errorf("missing %q:\n%s", want, human)
+	}
+	for _, sql := range tc.sqls {
+		if !strings.Contains(sql, "AND NOT (ResourceAttributes['reliant.device.type'] = 'bot'") {
+			t.Errorf("--class human counts bots:\n%s", sql)
+		}
+	}
+	for class, args := range map[string][]string{"all": nil, "human": {"--class", "human"}} {
+		js, _, err := runVitalsCloud(t, append([]string{"vitals", "prod", "--json"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := decode(t, js)
+		if doc["class"] != class {
+			t.Errorf("%v: class = %v, want %s", args, doc["class"], class)
+		}
+		// The next command reads the same class.
+		if s := doc["suggested"].([]any)[0].(string); strings.Contains(s, "--class human") != (class == "human") {
+			t.Errorf("%v: suggested %q", args, s)
+		}
+		for _, section := range []string{"totals", "rows"} {
+			r := doc[section].([]any)[0].(map[string]any)
+			if b := r["lcp"].(map[string]any)["bot_samples"]; b != float64(162) {
+				t.Errorf("%s lcp.bot_samples = %v, want 162", section, b)
+			}
+			if b := r["inp"].(map[string]any)["bot_samples"]; b != float64(0) {
+				t.Errorf("%s inp.bot_samples = %v, want 0 (present, not omitted)", section, b)
+			}
+		}
+	}
+}
+
+// A p75 most of whose measurements are bots' is called out by frontend and
+// metric; exactly half is not most.
+func TestVitalsBotsLineSaysWhenMostAreBots(t *testing.T) {
+	doc := obsVitalsDoc{Class: string(obsquery.VitalsAll), Totals: []obsquery.VitalsRow{
+		{Service: "demo-web", LCP: obsquery.VitalReading{Samples: 1211, BotSamples: 1162}, FCP: obsquery.VitalReading{Samples: 300, BotSamples: 150}},
+		{Service: "shop-web", LCP: obsquery.VitalReading{Samples: 40}},
+	}}
+	want := "bots counted in (--class human leaves them out): demo-web 1,162 of 1,211 LCP, 150 of 300 FCP measurements\n" +
+		"MOSTLY BOTS: demo-web LCP. These p75s describe bots more than visitors; for visitors, pass --class human"
+	if got := vitalsBotsLine(doc); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	doc.Class = string(obsquery.VitalsBot)
+	if got := vitalsBotsLine(doc); got != "" {
+		t.Errorf("--class bot: %q, want nothing", got)
+	}
+	doc.Class, doc.Totals = string(obsquery.VitalsAll), doc.Totals[1:]
+	if got := vitalsBotsLine(doc); got != "" {
+		t.Errorf("no bots: %q, want nothing", got)
+	}
+}
+
 func TestObsVitalsRefusesBadFlags(t *testing.T) {
 	for _, args := range [][]string{
+		{"--class", "crawler"},
 		{"--by", "page"},
 		{"--filter", "a=b"},
 		{"--limit", "0"},
@@ -192,6 +329,10 @@ func TestObsVitalsLocalRunsTheStatementsOnClickStack(t *testing.T) {
 	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
 		cols = append(cols, obsbackend.Column{Name: m + "_samples"}, obsbackend.Column{Name: m + "_p75"})
 		vals = append(vals, jn("0"), jn("0"))
+	}
+	for _, m := range []string{"lcp", "inp", "cls", "fcp", "ttfb"} {
+		cols = append(cols, obsbackend.Column{Name: m + "_bot_samples"})
+		vals = append(vals, jn("0"))
 	}
 	vals[1], vals[2] = jn("9"), jn("4500")
 	runner := &scriptedRunner{answers: []scriptedAnswer{{contains: "GROUP BY service ORDER", res: obsbackend.Result{Columns: cols, Rows: [][]any{vals}}}}}

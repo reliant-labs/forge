@@ -21,6 +21,7 @@ func gateFixture(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux gate uses bash and Unix tools")
 	}
+	requireBash4(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not installed")
 	}
@@ -35,6 +36,12 @@ func gateFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	fixtureFile(t, root, "scripts/gate.sh", string(data))
+	// The recorded go_lane runs go test through it (THE RECORD).
+	data, err = os.ReadFile(filepath.Join("..", "..", "scripts", "ci-go-test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtureFile(t, root, "scripts/ci-go-test.sh", string(data))
 	skip, err := os.ReadFile(filepath.Join("..", "..", "scripts", "ci-quarantine-skip.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +81,7 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 	// running this test exports to its lanes, influence the fixture.
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
-		if key != "PATH" && key != "GOFLAGS" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") && !strings.HasPrefix(key, "CI_QUARANTINE_") {
+		if key != "PATH" && key != "GOFLAGS" && key != "GO_TEST_VET" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") && !strings.HasPrefix(key, "CI_QUARANTINE_") {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}
@@ -214,7 +221,7 @@ func TestGateSkipsQuarantinedTestsInEveryLane(t *testing.T) {
 			env := []string{"FORGE_TESTS=off", "GATE_THREADS=off"}
 			if tc.forge != "" {
 				fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
-				env = append(env, "STUB_QUARANTINE="+tc.forge)
+				env = append(env, "QUARANTINED="+tc.forge)
 			}
 			if tc.entries {
 				for _, entry := range []string{"internal/storage/TestFlaky.yaml", "_root/TestOverdue.yaml"} {
@@ -244,7 +251,7 @@ func TestGateSkipsQuarantinedTestsInEveryLane(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(guards, "\n-skip\n"+tc.want+"\n./fixture/guards\n") {
+			if !strings.Contains(guards, "\n-skip\n"+tc.want+"\n") || !strings.HasSuffix(guards, "\n./fixture/guards\n") {
 				t.Errorf("the guards lane must skip %s: %q", tc.want, guards)
 			}
 			if !strings.Contains(e2e, "\n-skip\n^TestE2ENightly|"+tc.want+"\n") {

@@ -87,6 +87,9 @@ func runSnapshotPromote(ctx context.Context, env string, r release.Release, ledg
 			r.Version, env, shortDigest(record.Digest), record.SnapshotDigest, r.SnapshotIntents[env])
 	}
 	s := record.Snapshot
+	if err := requireSnapshotResourceFeatures(ctx, store.client, s.Resources); err != nil {
+		return err
+	}
 	if s.Project != r.Project || s.Environment != env {
 		return fmt.Errorf("sealed snapshot project/environment mismatch")
 	}
@@ -204,8 +207,9 @@ func executeSnapshotPromotion(ctx context.Context, r release.Release, ledger env
 			return nil
 		}
 	}
-	guard := appendGuard{ExpectedCurrentID: expected, SupersedeInFlight: opts.Supersede, RaiseFloorReason: opts.RaiseFloorReason,
-		VulnGateOverrideReason: strings.TrimSpace(opts.OverrideVulnGate)}
+	guard := appendGuard{ExpectedCurrentID: expected, SupersedeInFlight: opts.Supersede, RaiseFloorReason: opts.RaiseFloorReason, FreezeCheck: opts.freezeCheck,
+		VulnGateOverrideReason: strings.TrimSpace(opts.OverrideVulnGate), FreezeOverrideReason: strings.TrimSpace(opts.OverrideFreeze),
+		ErrorBudgetOverrideReason: strings.TrimSpace(opts.OverrideErrorBudget), SloFixReason: strings.TrimSpace(opts.SloFix)}
 	if expected == expectUnboundLiteral {
 		guard.ExpectedCurrentID = ""
 		guard.ExpectUnbound = true

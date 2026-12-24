@@ -35,6 +35,8 @@ func (f *fakeRows) Scan(dest ...any) error {
 			*p = row[i].(uint8)
 		case *int32:
 			*p = row[i].(int32)
+		case *int64:
+			*p = row[i].(int64)
 		case *uint64:
 			*p = row[i].(uint64)
 		case *uint32:

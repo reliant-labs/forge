@@ -20,7 +20,9 @@ package cli
 //
 //   - An error in a package the run wrote into, or in a forge-owned file
 //     anywhere, is the run's, as before: rolled back (or kept, under
-//     --keep-on-build-failure, and the run exits non-zero).
+//     --keep-on-build-failure, and the run exits non-zero). A run's failure
+//     whose every error is in hand-written code is kept the same way without
+//     the flag (generate_validate_handwritten.go).
 //   - Every other failing package — the candidates, the packages this run
 //     did not write — is compiled once more with each file the run changed
 //     overlaid by its pre-run bytes (or removed, when the run created it).
@@ -134,8 +136,60 @@ func (s *generateWriteScope) attribute(projectDir string, pkgs []*listedPackage)
 	for _, rel := range s.written {
 		wroteInto[path.Dir(rel)] = true
 	}
-	var candidates []*listedPackage
-	own := map[string]string{}
+	hw, ok := handWrittenErrors(projectDir, root, pkgs)
+	if !ok {
+		return nil, false
+	}
+	for _, p := range hw.packages {
+		if dir, _ := projectRelDir(root, p.Dir); wroteInto[dir] {
+			return nil, false
+		}
+	}
+	if len(s.written) > 0 {
+		before, err := s.compileBefore(projectDir, root, hw.packages)
+		if err != nil {
+			return nil, false
+		}
+		for _, p := range hw.packages {
+			if !errorsReproduce(hw.own[p.ImportPath], before[p.ImportPath]) {
+				return nil, false
+			}
+		}
+	}
+
+	fc := &foreignCompile{}
+	var texts []string
+	for _, p := range hw.packages {
+		texts = append(texts, hw.own[p.ImportPath])
+		fc.packages = append(fc.packages, p.ImportPath)
+		fc.errors += max(1, len(compilerErrorLines(hw.own[p.ImportPath])))
+	}
+	fc.output = strings.Join(texts, "\n") + "\n"
+	fc.unverified = uncompiledReaders(root, pkgs, wroteInto)
+	return fc, true
+}
+
+// failingHandWritten is a non-test build failure every error of which cites
+// a hand-written Go file of the failing package itself.
+type failingHandWritten struct {
+	// packages are the failing packages, in pkgs order.
+	packages []*listedPackage
+	// own is each failing package's own errors, by import path.
+	own map[string]string
+	// files are the project-relative (slash form) files the errors cite,
+	// sorted and deduplicated.
+	files []string
+}
+
+// handWrittenErrors returns the non-test build failure in pkgs when every
+// one of its errors cites a hand-written Go source of its own package inside
+// the project, and those errors are the whole of the build verdict.
+// ok=false when any error cites a generated or reconciled file, a file the
+// package does not compile, an unreadable file, or no file at all, or when
+// part of the verdict is not accounted for by a failing package's own errors.
+func handWrittenErrors(projectDir, root string, pkgs []*listedPackage) (_ *failingHandWritten, ok bool) {
+	hw := &failingHandWritten{own: map[string]string{}}
+	cited := map[string]bool{}
 	for _, p := range pkgs {
 		if p.testBuild() {
 			continue // test variants: validateTestFiles judges their files
@@ -144,13 +198,12 @@ func (s *generateWriteScope) attribute(projectDir string, pkgs []*listedPackage)
 		if text == "" {
 			continue
 		}
-		dir, inside := projectRelDir(root, p.Dir)
-		if !inside || wroteInto[dir] {
+		if _, inside := projectRelDir(root, p.Dir); !inside {
 			return nil, false
 		}
 		mapped := 0
 		// Do not use compilerErrorLines here: it drops diagnostics without
-		// a file location, which cannot establish pre-existing breakage.
+		// a file location, which cannot establish who owns the error.
 		for _, line := range strings.Split(text, "\n") {
 			if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "# ") ||
 				strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") ||
@@ -169,57 +222,49 @@ func (s *generateWriteScope) attribute(projectDir string, pkgs []*listedPackage)
 				(!slices.Contains(p.GoFiles, name) && !slices.Contains(p.CgoFiles, name)) {
 				return nil, false
 			}
-			// goSourceOriginOf treats unreadable files as hand-written for
-			// remediation hints; attribution must instead fail closed.
-			if _, err := os.ReadFile(file); err != nil {
+			if !isHandWrittenSource(file) {
 				return nil, false
 			}
-			if goSourceOriginOf(file) != originHandWritten {
-				return nil, false
+			if rel, inside := projectRelDir(root, file); inside {
+				cited[rel] = true
 			}
 			mapped++
 		}
 		if mapped == 0 {
 			return nil, false
 		}
-		candidates = append(candidates, p)
-		own[p.ImportPath] = text
+		hw.packages = append(hw.packages, p)
+		hw.own[p.ImportPath] = text
 	}
-	if len(candidates) == 0 {
+	if len(hw.packages) == 0 {
 		return nil, false
 	}
 	// Dependency errors need not have a corresponding package Error in
 	// go list's output. Do not waive any part of the build verdict that
-	// was not included in the candidates we are about to prove.
-	var candidateErrors []string
-	for _, p := range candidates {
-		candidateErrors = append(candidateErrors, own[p.ImportPath])
+	// is not one of the failing packages' own errors.
+	var texts []string
+	for _, p := range hw.packages {
+		texts = append(texts, hw.own[p.ImportPath])
 	}
-	if !errorsReproduce(classifyCompile(projectDir, pkgs).Build, strings.Join(candidateErrors, "\n")) {
+	if !errorsReproduce(classifyCompile(projectDir, pkgs).Build, strings.Join(texts, "\n")) {
 		return nil, false
 	}
-	if len(s.written) > 0 {
-		before, err := s.compileBefore(projectDir, root, candidates)
-		if err != nil {
-			return nil, false
-		}
-		for _, p := range candidates {
-			if !errorsReproduce(own[p.ImportPath], before[p.ImportPath]) {
-				return nil, false
-			}
-		}
+	for rel := range cited {
+		hw.files = append(hw.files, rel)
 	}
+	slices.Sort(hw.files)
+	return hw, true
+}
 
-	fc := &foreignCompile{}
-	var texts []string
-	for _, p := range candidates {
-		texts = append(texts, own[p.ImportPath])
-		fc.packages = append(fc.packages, p.ImportPath)
-		fc.errors += max(1, len(compilerErrorLines(own[p.ImportPath])))
+// isHandWrittenSource reports whether file is a readable Go source neither
+// generated nor reconciled by forge. goSourceOriginOf treats unreadable files
+// as hand-written for remediation hints; a verdict built on ownership must
+// instead fail closed.
+func isHandWrittenSource(file string) bool {
+	if _, err := os.ReadFile(file); err != nil {
+		return false
 	}
-	fc.output = strings.Join(texts, "\n") + "\n"
-	fc.unverified = uncompiledReaders(root, pkgs, wroteInto)
-	return fc, true
+	return goSourceOriginOf(file) == originHandWritten
 }
 
 // uncompiledReaders returns the packages whose compile the run's writes

@@ -282,16 +282,16 @@ func TestBundleContents(t *testing.T) {
 			ScopeInboxRead, ScopeInboxManage, ScopeQuestionsAnswer,
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
 			ScopeSBOMWrite, ScopeConnectionsManage,
-			ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview,
-			ScopeStatusWrite,
+			ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview, ScopeEventsRead,
+			ScopeStatusWrite, ScopeAdminRead,
 		},
 		BundleAdmin: {
 			ScopeDeployRead, ScopeDeployWrite, ScopeBillingRead, ScopeClusterManage,
 			ScopeSecretRead, ScopeDomainRead, ScopeDomainWrite, ScopeIdentityRead,
 			ScopeObsRead, ScopeObsTriage, ScopeObsWrite,
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
-			ScopeSBOMWrite, ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview,
-			ScopeStatusWrite, ScopeStatusPublish,
+			ScopeSBOMWrite, ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview, ScopeEventsRead,
+			ScopeStatusWrite, ScopeStatusPublish, ScopeAdminRead, ScopeAdminInvoke,
 		},
 	}
 	for b, scopes := range want {

@@ -128,7 +128,7 @@ func shellBuildPGODigests(svc WorkloadEntity, projectDir string) map[string]stri
 	}
 	out := map[string]string{}
 	for _, k := range sortedKeys(sh.PGO) {
-		pkg, s, err := shellPGOBinary(sh, k, "")
+		pkg, s, err := shellPGOBinary(sh, k, "", nil)
 		if err != nil {
 			continue // refused at render (ResolvePGOBinaries)
 		}

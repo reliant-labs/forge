@@ -335,7 +335,7 @@ func CommittedStatePaths(root string) []string {
 	if err != nil {
 		abs = root
 	}
-	_, _, entries := readScaffoldLedger(abs)
+	_, entries := readScaffoldLedger(abs)
 	for entryRel := range entries {
 		out = append(out, entryRel)
 	}

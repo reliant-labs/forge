@@ -75,6 +75,9 @@ var defaultWorktreeRebuildable = []string{
 	// successful run) and the proto descriptor. Holding them held ~25 of the
 	// unregistered worktrees on one machine (2026-11-07).
 	".forge/generate-hooks", ".forge/fixtures", ".forge/generate-memo.json",
+	// Which absent scaffolds this checkout was told about: a lost copy is
+	// re-seeded from git.
+	".forge/scaffolded-absent.json",
 	".forge/failed-generate", "/gen/forge_descriptor",
 	// A frontend's dev runtime document, written per machine by `forge env
 	// up` and never committed (commitpolicy).

@@ -2,7 +2,9 @@ package pgtest
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 )
 
 // A scratch database can be created on the shared server and then fail its
@@ -16,18 +18,23 @@ import (
 // that (`test database (template reliant_…): pgtest: ping …: 57P03`).
 //
 // So the connect is healed like the create: a server failing it for a reason a
-// fresh server fixes (brokenServerError, lostServerError) has its binding
-// healed (healShared) and the scratch database made again, ONCE, on the
-// re-attached server.
+// fresh server fixes (brokenServerError, lostServerError) is healed
+// (healShared) and the scratch database made again on the server that then
+// answers, as often as healBudget allows. Once was not enough: a server stuck
+// shutting down answered the one retry's connect with 57P03 again
+// (control-plane#5542), so healShared now waits until the server answers or is
+// proven unusable and replaced, and the attempts go on until healPatience.
 
 // scratchOpener makes a scratch database on the shared server and connects to
 // it. Its steps are fields so a test can fail one without a server.
 type scratchOpener struct {
 	// connect opens a handle on dsn and waits for the database to answer.
 	connect func(dsn string) (*sql.DB, error)
-	// heal drops a broken binding so the next boot re-attaches (healShared),
-	// reporting whether a retry is worth making.
-	heal func() bool
+	// heal heals the shared server before another attempt (healShared),
+	// returning nil when one is worth making.
+	heal func(deadline time.Time) error
+	// patience bounds the attempts (healBudget); 0 is healPatience.
+	patience time.Duration
 }
 
 var sharedScratch = scratchOpener{connect: connectScratch, heal: healShared}
@@ -35,10 +42,17 @@ var sharedScratch = scratchOpener{connect: connectScratch, heal: healShared}
 // open creates a database under a fresh scratch name with create, which
 // returns the server it made it on, and connects to it. A connect the server
 // fails for a reason a fresh server fixes drops the database, heals the
-// binding and makes a new database on the re-attached server, once; any other
-// failure, a create's included, is returned as it is.
+// server and makes a new database on the one that then answers, until the
+// budget runs out; the error then names the server's last answer and why the
+// attempts stopped. Any other failure, a create's included, is returned as it
+// is.
 func (o scratchOpener) open(create func(name string) (*server, error)) (*server, string, *sql.DB, error) {
-	for attempt := 0; ; attempt++ {
+	patience := o.patience
+	if patience == 0 {
+		patience = healPatience
+	}
+	budget := newHealBudget(patience)
+	for {
 		name := scratchName(scratchTestPrefix)
 		s, err := create(name)
 		if err != nil {
@@ -51,8 +65,14 @@ func (o scratchOpener) open(create func(name string) (*server, error)) (*server,
 		if s.baseDB != nil {
 			_, _ = s.baseDB.Exec("DROP DATABASE IF EXISTS " + name)
 		}
-		if attempt > 0 || !(brokenServerError(err) || lostServerError(err)) || !o.heal() {
+		if !(brokenServerError(err) || lostServerError(err)) {
 			return nil, "", nil, fmt.Errorf("pgtest: ping %s: %w", name, err)
+		}
+		if herr := budget.heal(o.heal); herr != nil {
+			if errors.Is(herr, errNotHealable) {
+				return nil, "", nil, fmt.Errorf("pgtest: ping %s: %w", name, err)
+			}
+			return nil, "", nil, fmt.Errorf("pgtest: ping %s: %w (%w)", name, err, herr)
 		}
 	}
 }

@@ -1,6 +1,9 @@
 ---
 name: observability/dashboards
 description: Process/role dashboards derived from deployed executable and composition commands, metric-backed overview, the built-in Product overview, Users, Product and Acquisition dashboards and the Overview's Traffic and Users sections (pkg/obsbuiltin), renderer-neutral sections and targeted filters, safe retirement and overrides, and HyperDX delivery.
+keywords:
+  - dashboards
+  - grafana
 ---
 
 # Observability: generated dashboards
@@ -150,6 +153,8 @@ is) and, for `promotions` and `delivery`, the range; a service selection does
 not narrow them. A control plane pinned to a forge older than the one that
 added them cannot save a copy of a dashboard that uses them; it still shows the
 release's dashboard.
+
+What counts as a failed change in `delivery` is per env: `deploy/delivery-policy/dora`.
 
 `limit` (1 to 200) also keeps the top rows of a `table`. A `sql` statement runs
 under the alert-rule guard and limits (one SELECT; no writes, DDL, `SETTINGS`,

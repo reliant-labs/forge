@@ -390,9 +390,7 @@ func TestGateLanesSeeTheirActionsJobsTools(t *testing.T) {
 	}
 
 	// job_path itself: run the function from gate.sh over a PATH of two dirs.
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash is not installed")
-	}
+	requireBash4(t)
 	start := strings.Index(gate, "\njob_path() {")
 	end := strings.Index(gate[start+1:], "\n}\n")
 	fn := gate[start : start+1+end+3]

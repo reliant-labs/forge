@@ -236,6 +236,12 @@ type componentSpec struct {
 	// its exact wording (cron schedule, operator group/version, …).
 	announce func(cfg *config.ProjectConfig)
 
+	// plan, when set, is a --dry-run: it runs after every check a real run
+	// makes (name, project, preflight, conflict), prints what the run would
+	// write, and ends the command in place of announce, scaffold,
+	// postScaffold and the workload declaration. It writes nothing.
+	plan func(cfg *config.ProjectConfig, root string) error
+
 	// scaffold writes the kind's scaffold files (service.go, worker.go,
 	// operator skeleton, binary glue). root + cfg give it everything it
 	// needs; it returns the generator error verbatim so callers keep their
@@ -306,6 +312,10 @@ func scaffoldComponent(spec componentSpec) error {
 	}
 	if err := checkConflict(inv, spec.name, spec.ctxLabel); err != nil {
 		return err
+	}
+
+	if spec.plan != nil {
+		return spec.plan(cfg, root)
 	}
 
 	if spec.announce != nil {
@@ -1240,7 +1250,7 @@ func packageNewThenGenerate(f *factory.Factory) func(*cobra.Command, []string) e
 func newWorkerCmd(f *factory.Factory) *cobra.Command {
 	var kind string
 	var schedule string
-	var noGenerate bool
+	var noGenerate, dryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "worker <name>",
@@ -1259,25 +1269,33 @@ forge-add-worker-runs-full-pipeline). Pass --no-generate when staging
 scaffold-only changes in a multi-lane round and follow up with an explicit
 ` + "`forge generate`" + ` at a coordination point.
 
+--dry-run prints every file the scaffold would write or edit (the worker's
+package, go.mod for a cron worker, the cmd/<bin> subcommand and main.go
+wiring, deploy/kcl) and the generate run that would follow, and writes
+nothing. It makes the same checks a real run does, so a name that is taken
+fails it too.
+
 Example:
   forge scaffold worker email_sender
+  forge scaffold worker email_sender --dry-run
   forge scaffold worker order_processor
   forge scaffold worker cleanup --kind cron --schedule "*/5 * * * *"
   forge scaffold worker engine_shadow --kind cron --schedule "0 3 * * *" --no-generate`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runWorker(f, args[0], kind, schedule, noGenerate)
+			return runWorker(f, args[0], kind, schedule, noGenerate, dryRun)
 		},
 	}
 
 	cmd.Flags().StringVar(&kind, "kind", "", "worker kind (use cron for scheduled workers)")
 	cmd.Flags().StringVar(&schedule, "schedule", "", "cron schedule for --kind cron workers")
 	cmd.Flags().BoolVar(&noGenerate, "no-generate", false, "skip the post-scaffold 'forge generate' run (scaffold-only mode for parallel-agent rounds)")
+	cmd.Flags().BoolVar(&dryRun, cmdutil.DryRunFlag, false, "print the files and edits the scaffold would make (worker package, go.mod, cmd main.go wiring, deploy/kcl), and write nothing")
 
 	return cmd
 }
 
-func runWorker(f *factory.Factory, name, kind, schedule string, noGenerate bool) error {
+func runWorker(f *factory.Factory, name, kind, schedule string, noGenerate, dryRun bool) error {
 	ctxLabel := fmt.Sprintf("forge scaffold worker %s", name)
 	if err := validatePackageName(name); err != nil {
 		return cliutil.WrapUserErr(ctxLabel, "invalid worker name", "",
@@ -1310,10 +1328,19 @@ func runWorker(f *factory.Factory, name, kind, schedule string, noGenerate bool)
 			"either drop --schedule (long-running worker) or add --kind cron")
 	}
 
+	var plan func(cfg *config.ProjectConfig, root string) error
+	if dryRun {
+		plan = func(cfg *config.ProjectConfig, root string) error {
+			printWorkerPlan(cfg, root, name, kind, schedule, noGenerate)
+			return nil
+		}
+	}
+
 	return scaffoldComponent(componentSpec{
 		name:     name,
 		ctxLabel: ctxLabel,
 		validate: func(string) error { return nil }, // name already validated above (cron flag rules need to run first)
+		plan:     plan,
 		announce: func(cfg *config.ProjectConfig) {
 			if kind == "cron" {
 				fmt.Printf("Adding cron worker '%s' (schedule %q)...\n", name, schedule)
@@ -1874,19 +1901,30 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	if err := requireServiceKind(root, "frontend"); err != nil {
 		return err
 	}
-	// React Native has no browser route guard to omit — it ships the mock
-	// auth provider either way — so the public/gated choice is web-only.
+	// Native sign-in also depends on the app's ClientApp declaration, resolved below.
 	if kind != "mobile" {
 		authMode = resolveFrontendAuthMode(root, authMode)
 	}
 
-	cfg, _, err := readProject(root, ctxLabel)
+	cfg, inv, err := readProject(root, ctxLabel)
 	if err != nil {
 		return err
 	}
 
 	if err := checkFrontendNameConflict(ctxLabel, name, cfg.Frontends); err != nil {
 		return err
+	}
+
+	if kind == "mobile" {
+		// Declare first so an existing ClientApp without sign_in remains public.
+		declareFrontendInKCL(root, cfg.Name, name, kclFrontendType("react-native"), port, routes)
+		if codegen.ProjectDeclaredAuthNone(root) || (cfg.Features.Pinned(config.FeatureSignIn) && !cfg.Features.SignInEnabled()) || !frontendSignsIn(root, cfg.Name, name) {
+			authMode = authModeNone
+		} else if authMode == "" {
+			// Unlike web, mobile can grow the broker into a backend-only project.
+			authMode = authModeNative
+		}
+		authMode = resolveFrontendAuthMode(root, authMode)
 	}
 
 	// Port 0 = EPHEMERAL, and it stays that way. `forge project new` already
@@ -2023,6 +2061,11 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	// `forge project new --frontend` does: without this the dev loop has no
 	// KCL-resolved port for it and `forge env up` falls back to a literal.
 	declareFrontendInKCL(root, cfg.Name, name, kclFrontendType(frontendType), port, routes)
+	if kind == "mobile" && authMode != authModeNone {
+		if err := growSignInForNativeFrontend(root, cfg, inv, name); err != nil {
+			return err
+		}
+	}
 
 	// Install the new frontend's npm dependencies so the user can run
 	// the dev server (or `forge generate` post-codegen for the hooks

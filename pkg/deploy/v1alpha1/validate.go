@@ -176,7 +176,7 @@ func ValidateRuntimeConfig(rc map[string]RuntimeConfigValue) error {
 // siteAPINameRE is SiteAPINamePattern, compiled.
 var siteAPINameRE = regexp.MustCompile(SiteAPINamePattern)
 
-// MaxSiteAPIs bounds StaticSiteSpec.APIs.
+// MaxSiteAPIs bounds StaticSiteSpec.APIs and ClusterAPIs together.
 const MaxSiteAPIs = 16
 
 // ValidateSiteAPIName checks one named API's name.
@@ -208,6 +208,28 @@ func ValidateSiteAPIs(apis map[string]WorkloadURLRef, rc map[string]RuntimeConfi
 	}
 	if _, ok := rc[RuntimeConfigAPIsKey]; ok {
 		errs = append(errs, fmt.Errorf("runtimeConfig.%s collides with the named APIs, which config.js publishes under that key: rename the entry", RuntimeConfigAPIsKey))
+	}
+	return errors.Join(errs...)
+}
+
+// ValidateNamedAPIs checks both of a StaticSite's named API maps, APIs and
+// ClusterAPIs: each as [ValidateSiteAPIs] does, no name in both (one route
+// cannot reach two workloads), and the bound over the two together.
+func (s StaticSiteSpec) ValidateNamedAPIs() error {
+	errs := []error{ValidateSiteAPIs(s.APIs, s.RuntimeConfig)}
+	if len(s.ClusterAPIs) == 0 {
+		return errs[0]
+	}
+	if err := ValidateSiteAPIs(s.ClusterAPIs, s.RuntimeConfig); err != nil {
+		errs = append(errs, fmt.Errorf("clusterAPIs: %w", err))
+	}
+	for _, name := range sortedKeys(s.ClusterAPIs) {
+		if _, ok := s.APIs[name]; ok {
+			errs = append(errs, fmt.Errorf("clusterAPIs.%s is also in apis: a name reaches one workload", name))
+		}
+	}
+	if n := len(s.APIs) + len(s.ClusterAPIs); n > MaxSiteAPIs {
+		errs = append(errs, fmt.Errorf("apis and clusterAPIs have %d entries together; at most %d are allowed", n, MaxSiteAPIs))
 	}
 	return errors.Join(errs...)
 }
@@ -320,6 +342,33 @@ func validateAssetDir(dir string) error {
 	return nil
 }
 
+// wellKnownNameRE is one path segment: no separator, no leading dot, so a
+// file name cannot traverse out of /.well-known/ or hide.
+var wellKnownNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// ValidateWellKnown checks a StaticSite's well-known files: legal file names
+// and bounded sizes.
+func ValidateWellKnown(files map[string]string) error {
+	var errs []error
+	if len(files) > MaxWellKnownFiles {
+		errs = append(errs, fmt.Errorf("wellKnown has %d files; at most %d are allowed", len(files), MaxWellKnownFiles))
+	}
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if !wellKnownNameRE.MatchString(n) || strings.Contains(n, "..") {
+			errs = append(errs, fmt.Errorf("wellKnown file name %q must be one path segment (%s) with no \"..\"", n, wellKnownNameRE))
+		}
+		if len(files[n]) > MaxWellKnownFileBytes {
+			errs = append(errs, fmt.Errorf("wellKnown file %q is %d bytes; at most %d are allowed", n, len(files[n]), MaxWellKnownFileBytes))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Validate checks a StaticSite spec.
 func (s StaticSiteSpec) Validate() error {
 	var errs []error
@@ -380,7 +429,10 @@ func (s StaticSiteSpec) Validate() error {
 	if err := ValidateRuntimeConfig(s.RuntimeConfig); err != nil {
 		errs = append(errs, err)
 	}
-	if err := ValidateSiteAPIs(s.APIs, s.RuntimeConfig); err != nil {
+	if err := s.ValidateNamedAPIs(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := ValidateWellKnown(s.WellKnown); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -437,6 +489,19 @@ func (s ManagedDatabaseSpec) Validate() error {
 			errs = append(errs, fmt.Errorf("synchronous needs instances >= %d (it has %d): a commit waits for a standby, and a single instance has none", MinSynchronousInstances, d.Instances))
 		case y.DataDurability == DatabaseDurabilityRequired && d.Instances < MinRequiredDurabilityInstances:
 			errs = append(errs, fmt.Errorf("synchronous.dataDurability required needs instances >= %d (it has %d): with one standby, losing it blocks every write; use preferred, or raise instances", MinRequiredDurabilityInstances, d.Instances))
+		}
+	}
+	if d.Restore != nil && d.BranchFrom != nil {
+		errs = append(errs, errors.New("restore and branchFrom are both declared: a database bootstraps once, from a backup of this env or from a branch of another env; declare one"))
+	}
+	if b := d.BranchFrom; b != nil {
+		if err := b.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if b := d.Branching; b != nil {
+		if err := b.Validate(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if r := d.Restore; r != nil {

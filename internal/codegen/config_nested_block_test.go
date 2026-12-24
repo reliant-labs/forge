@@ -3,12 +3,11 @@ package codegen
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -35,11 +34,11 @@ func nestedBlockMessages() []ConfigMessage {
 
 // Nested config messages project as NESTED KCL schemas — not flattened into
 // AppConfig ("nested schemas are not yet projected"), which made same-named
-// leaves in two blocks collide. Proven by evaluating the module with real kcl:
+// leaves in two blocks collide. Proven by evaluating the module through forge's KCL runtime:
 // each block's leaf is independently settable by path and lands on its own
 // env var, and the sensitive leaf still routes through the secret channel.
 func TestNestedConfigBlocks_ProjectAsNestedSchemas(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 	fields := FlattenBlockLeaves(nestedBlockMessages(), "AppConfig")
 	module, err := GenerateConfigKCL(fields, "hounders")
 	if err != nil {
@@ -59,9 +58,6 @@ func TestNestedConfigBlocks_ProjectAsNestedSchemas(t *testing.T) {
 		t.Errorf("blocks must no longer be flattened:\n%s", module)
 	}
 
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping the evaluation half")
-	}
 	dir := t.TempDir()
 	write := func(name, body string) {
 		t.Helper()
@@ -75,8 +71,6 @@ func TestNestedConfigBlocks_ProjectAsNestedSchemas(t *testing.T) {
 	}
 	write("kcl.mod", "[package]\nname = \"nested_proof\"\n")
 	write(ConfigSchemaModule+".k", module)
-	write("forge/kcl.mod", "[package]\nname = \"forge\"\n")
-	write("forge/core.k", "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n")
 	write("main.k", `import `+ConfigSchemaModule+` as config_gen
 
 _c = config_gen.AppConfig {
@@ -88,7 +82,7 @@ assert_mailer_site_default = str(_env["MAILER_SITE_URL"]) == "http://mail"
 assert_secret = _env["STRIPE_SECRET_KEY"].key == "stripe_secret_key"
 assert_secret_optional = _env["STRIPE_SECRET_KEY"].optional == True
 `)
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s", err, out)
 	}

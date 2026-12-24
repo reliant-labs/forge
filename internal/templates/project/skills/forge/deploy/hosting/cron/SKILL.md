@@ -1,6 +1,10 @@
 ---
 name: deploy/hosting/cron
 description: Hosted cron jobs on Reliant Cloud — a `kind = "cron"` workload as a CronJob in the env's namespace, billed per second of each run, its smallest shape (125m CPU / 512 MiB; the hosted shape band refuses 125m / 128 MiB), a minimal working example, the bounds the control plane holds it to (UTC default, no overlapping runs, run time limit 1h default / 24h max, at most one run a minute), and the per-env switch it needs.
+keywords:
+  - scheduled job
+  - cron job
+  - scheduled task
 ---
 
 # Hosted cron jobs

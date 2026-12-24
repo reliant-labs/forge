@@ -35,7 +35,8 @@ const (
 	// the test runs recorded against it (tests:read), read its captured
 	// GenAI content (obs:content:read), fence its training runs'
 	// checkpoints (ml:ledger, which must be bound) or draft and publish its
-	// status page incidents (status:write, status:publish), and no other
+	// status page incidents (status:write, status:publish), or read and
+	// invoke its admin actions (admin:read, admin:invoke), and no other
 	// env of the org.
 	ResourceEnvironment ResourceKind = "environment"
 )
@@ -113,11 +114,19 @@ var scopeResourceRules = map[Scope]struct {
 	// obs:content:read reads one env's captured GenAI content when bound:
 	// a grant for prod's prompts reads no other env's.
 	ScopeObsContentRead: {kind: ResourceEnvironment, required: false},
+	// events:read reads one env's platform events when bound: an
+	// automation that follows prod's feed sees no other env's.
+	ScopeEventsRead: {kind: ResourceEnvironment, required: false},
 	// A status page belongs to one environment, so both status scopes may
 	// be confined to one: an agent's token that drafts prod's incidents
 	// only, or a publish grant for one product's page and no other's.
 	ScopeStatusWrite:   {kind: ResourceEnvironment, required: false},
 	ScopeStatusPublish: {kind: ResourceEnvironment, required: false},
+	// Admin actions run against one environment's pods, so both admin
+	// scopes may be confined to one: a support person who operates prod
+	// and no other env, or a workflow's token for the one env it names.
+	ScopeAdminRead:   {kind: ResourceEnvironment, required: false},
+	ScopeAdminInvoke: {kind: ResourceEnvironment, required: false},
 }
 
 // admitsOnDaemon reports whether scope may ride a token bound to a DAEMON:

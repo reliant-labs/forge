@@ -222,7 +222,7 @@ func runDebugStartService(ctx context.Context, f *factory.Factory, target string
 	// an ABSOLUTE file path first, and a trimmed binary records only
 	// module-relative ones.
 	buildCmd := goexec.Graceful(exec.CommandContext(ctx, "go", "build", "-gcflags=all=-N -l", "-trimpath=false", "-o", outputBinary, buildPath))
-	buildCmd.Env = goexec.Env()
+	buildCmd.Env = goexec.WithPGOOff(goexec.Env())
 	buildCmd.Stdout = progress
 	buildCmd.Stderr = os.Stderr
 	if err := buildCmd.Run(); err != nil {

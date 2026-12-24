@@ -8,7 +8,6 @@
 package cli
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +41,10 @@ func runPipelineOK(t *testing.T, dir string) string {
 }
 
 // TestGenerate_ChangeCountIncludesTheScaffoldLedger is F17: a run whose only
-// change is the birth ledger recording a newly absent scaffold printed "0
-// changed".
+// change was a scaffold ledger write printed "0 changed". The ledger is
+// written only when a scaffold is born, declined or re-adopted (noticing an
+// absent one no longer rewrites it: scaffold_absent_noticed.go), so the
+// run's only change here is a birth record.
 func TestGenerate_ChangeCountIncludesTheScaffoldLedger(t *testing.T) {
 	testkit.Slow(t, "execs git")
 	dir := t.TempDir()
@@ -51,35 +52,33 @@ func TestGenerate_ChangeCountIncludesTheScaffoldLedger(t *testing.T) {
 	checksums.ResetScaffoldLedgerCache()
 	t.Cleanup(checksums.ResetScaffoldLedgerCache)
 
-	report := GenStep{
-		Name: "report missing scaffolds",
+	born := false
+	birth := GenStep{
+		Name: "record a scaffold birth",
 		Gate: always,
-		Tag:  "validate",
+		Tag:  "codegen",
 		Run: func(ctx *pipelineContext) error {
-			reportMissingScaffolds(io.Discard, ctx.AbsPath)
+			if born {
+				checksums.RecordScaffold(ctx.AbsPath, "internal/born.go")
+			}
 			return nil
 		},
 	}
-	withPipelineSteps(t, []GenStep{fixedPointWriter(), report})
+	withPipelineSteps(t, []GenStep{fixedPointWriter(), birth})
 	runPipelineOK(t, dir) // first run: creates internal/x_gen.go
 
-	// A scaffold forge recorded is now gone, and no run has reported it:
-	// the next run records it as reported, rewriting the ledger.
-	entry := filepath.Join(dir, filepath.FromSlash(checksums.ScaffoldEntryPath("internal/gone.go")))
-	writeTreeFileT(t, entry, "{}\n")
-	checksums.ResetScaffoldLedgerCache()
-	before, _ := os.ReadFile(entry)
-
+	// The next run's only write is the birth record in the ledger.
+	born = true
+	entry := filepath.Join(dir, filepath.FromSlash(checksums.ScaffoldEntryPath("internal/born.go")))
 	out := runPipelineOK(t, dir)
-	after, _ := os.ReadFile(entry)
-	if string(before) == string(after) {
-		t.Fatalf("precondition: the run must rewrite %s:\n%s", entry, after)
+	if _, err := os.Stat(entry); err != nil {
+		t.Fatalf("precondition: the run must write %s: %v\n%s", entry, err, out)
 	}
 	if strings.Contains(out, "0 changed") {
-		t.Errorf("generate rewrote %s and reported \"0 changed\":\n%s", entry, out)
+		t.Errorf("generate wrote %s and reported \"0 changed\":\n%s", entry, out)
 	}
-	if !strings.Contains(out, "1 changed (0 new, 1 updated)") {
-		t.Errorf("want the ledger counted as 1 updated file:\n%s", out)
+	if !strings.Contains(out, "1 changed (1 new, 0 updated)") {
+		t.Errorf("want the ledger entry counted as 1 new file:\n%s", out)
 	}
 }
 

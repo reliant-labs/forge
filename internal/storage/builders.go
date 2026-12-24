@@ -1,9 +1,14 @@
 package storage
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -275,11 +280,75 @@ func (r Runner) builderGC(ctx context.Context, builder string, apply bool) error
 	if !apply {
 		return nil
 	}
-	b, err := r.builderRunner(info).docker(ctx, "buildx", "prune", "--builder", builder, "--force", "--max-used-space", fmt.Sprintf("%dB", p.MaxUsed), "--filter", "until="+p.Until)
+	bound := r.builderRunner(info)
+	maxUsed, extra := p.MaxUsed, []string(nil)
+	if r.Pressure {
+		if mounts, err := bound.cacheMountBytes(ctx, builder); err != nil {
+			r.print("builder %s: cannot read its cache mounts (%v), so they are pruned like the rest\n", builder, err)
+		} else if mounts > 0 && mounts <= pressureCacheMountMax {
+			r.print("builder %s: keeping %s of cache mounts beside it\n", builder, formatBytes(mounts))
+			maxUsed, extra = maxUsed+mounts, []string{"--filter", "type!=" + cacheMountType}
+		}
+	}
+	args := append([]string{"buildx", "prune", "--builder", builder, "--force", "--max-used-space", fmt.Sprintf("%dB", maxUsed), "--filter", "until=" + p.Until}, extra...)
+	b, err := bound.docker(ctx, args...)
 	if err == nil {
 		r.print("%s\n", b)
 	}
 	return err
+}
+
+// cacheMountType is the BuildKit record type of a RUN --mount=type=cache mount.
+const cacheMountType = "exec.cachemount"
+
+// pressureCacheMountMax is how much of a builder's cache mounts a pressure pass
+// leaves alone. They hold the compiler and module caches every image build
+// shares: without them each build compiles and downloads everything again,
+// which refills the disk the pass was relieving (2026-12-22: a pressure pass
+// toward 15 GiB took a 15.9 GB Go build mount used minutes before). Past this
+// they are pruned like any other record.
+const pressureCacheMountMax = 40 * 1000 * 1000 * 1000
+
+// cacheMountBytes is what builder's cache mounts hold. BuildKit counts them
+// toward --max-used-space even when a filter leaves them out, so a prune that
+// spares them must add this to its target.
+func (r Runner) cacheMountBytes(ctx context.Context, builder string) (uint64, error) {
+	b, err := r.docker(ctx, "buildx", "du", "--builder", builder, "--filter", "type="+cacheMountType, "--format", "json")
+	if err != nil {
+		return 0, err
+	}
+	var total uint64
+	for dec := json.NewDecoder(bytes.NewReader(b)); ; {
+		var rec struct {
+			Size string `json:"Size"`
+			Type string `json:"Type"`
+		}
+		if err := dec.Decode(&rec); errors.Is(err, io.EOF) {
+			return total, nil
+		} else if err != nil {
+			return 0, fmt.Errorf("read `docker buildx du`: %w", err)
+		}
+		if rec.Type != cacheMountType {
+			return 0, fmt.Errorf("`docker buildx du` ignored its type filter: got a %q record", rec.Type)
+		}
+		n, err := parseDecimalSize(rec.Size)
+		if err != nil {
+			return 0, err
+		}
+		total += n
+	}
+}
+
+// parseDecimalSize reads the size buildx prints ("15.87GB", "724.8MB", "0B"):
+// decimal units, four significant digits.
+func parseDecimalSize(s string) (uint64, error) {
+	unit := strings.TrimLeft(s, "0123456789.")
+	scale, ok := map[string]float64{"B": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[unit]
+	n, err := strconv.ParseFloat(strings.TrimSuffix(s, unit), 64)
+	if !ok || err != nil {
+		return 0, fmt.Errorf("unrecognised size %q", s)
+	}
+	return uint64(n * scale), nil
 }
 
 // builderUsage is `docker buildx du` for one builder, run in its own context.

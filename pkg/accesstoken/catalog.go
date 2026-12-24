@@ -264,6 +264,23 @@ var catalog = []scopeEntry{
 	// publishes every one (proposal decision 4).
 	{scope: ScopeStatusWrite, class: ClassStandard, bundles: inDeveloperAndUp},
 	{scope: ScopeStatusPublish, class: ClassStandard, bundles: inAdminOnly, neverOnDaemon: true, notElevatable: true},
+	// The platform event feed: a developer or an admin follows it (their
+	// Reliant automations' connections are minted with it), as they read
+	// the org's tests. Not in ci: a deploying CI gates on obs:read and
+	// vuln:read, and following every event of the org is not its job.
+	// Elevatable and allowed on a daemon like any standard read.
+	{scope: ScopeEventsRead, class: ClassStandard, bundles: inDeveloperAndUp},
+	// Admin actions: a developer or an admin reads an env's actions and
+	// runs, as they read its tests. Invoking is an admin's, or a grant's:
+	// it reaches the app's own procedures, which change users' data. Not
+	// sensitive: the scope admits a caller to the gateway, and the action's
+	// KCL roles, confirm, reason and approvals decide each call, so an
+	// admin holding it through the bundle still invokes nothing their role
+	// does not cover. Both ride a daemon and an exchange: an agent's tool
+	// invokes as its person, under the same checks. Neither is in ci: a
+	// deploying CI invokes no support procedure.
+	{scope: ScopeAdminRead, class: ClassStandard, bundles: inDeveloperAndUp},
+	{scope: ScopeAdminInvoke, class: ClassStandard, bundles: inAdminOnly},
 }
 
 // entryOf returns scope's catalog row.

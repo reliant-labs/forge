@@ -1,6 +1,11 @@
 ---
 name: observability/metrics
 description: Declaring your own metrics with forge/pkg/observe/metrics — the Spec (name, type, UCUM unit, attribute keys, stability, since), the declared-attribute check, and which gauge to use. A per-entity value (per tenant, per job this replica leads) is a KeyedGauge you Set and Delete, so its series stops when the entity goes; a value cheapest to read when asked for is an observable gauge with a callback; RegisterCallback observes several at once.
+keywords:
+  - custom metrics
+  - prometheus metrics
+  - counter
+  - histogram
 ---
 
 # Declaring your own metrics

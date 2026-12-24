@@ -33,6 +33,15 @@ const (
 	// CapabilityReplicatesDatabaseSynchronously: the control plane applies
 	// a hosted database's declared synchronous replication.
 	CapabilityReplicatesDatabaseSynchronously = "replicates-database-synchronously"
+	// CapabilityBranchesDatabases: the control plane admits a hosted
+	// database's branchFrom against the source's recorded branching, copies
+	// the data across envs, and records a source's branching declaration.
+	CapabilityBranchesDatabases = "branches-databases"
+	// CapabilityMasksDatabaseBranches: the control plane keeps a masked base
+	// of every hosted database whose branching offers the masked form,
+	// rebuilt on its refreshEvery with forge/pkg/dbmask, and branches the
+	// masked form from it.
+	CapabilityMasksDatabaseBranches = "masks-database-branches"
 )
 
 // databaseFeatureCapabilities maps each optional managed-database feature
@@ -44,6 +53,10 @@ var databaseFeatureCapabilities = map[string]string{
 	"pooler":               CapabilityPoolsDatabaseConnections,
 	"synchronous":          CapabilityReplicatesDatabaseSynchronously,
 	"databaseRef.pooled":   CapabilityPoolsDatabaseConnections,
+	"branchFrom":           CapabilityBranchesDatabases,
+	"branchFrom.masked":    CapabilityMasksDatabaseBranches,
+	"branching":            CapabilityBranchesDatabases,
+	"branching.masked":     CapabilityMasksDatabaseBranches,
 }
 
 // ManagedDatabaseFeatureCapability is the capability a control plane

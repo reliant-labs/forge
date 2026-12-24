@@ -97,7 +97,7 @@ schema Telemetry:
     panels) is yours; forge knows none of them and ships no presets.
 
         forge.Workload {
-            name = "temporal", image = "temporalio/server:1.26.2"
+            name = "temporal", image = "temporalio/server:1.32.3"
             ports = [{name = "metrics", port = 9090}]
             telemetry = forge.Telemetry {
                 metrics = [forge.MetricsScrape {port = "metrics", allow = _TEMPORAL_ALLOW}]

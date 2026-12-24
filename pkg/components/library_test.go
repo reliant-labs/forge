@@ -72,7 +72,7 @@ func TestLibraryCategories(t *testing.T) {
 		CategoryCharts:   5,
 		CategoryDiagrams: 6,
 		CategoryDeck:     7,
-		CategoryUI:       56,
+		CategoryUI:       57,
 	}
 
 	for cat, want := range expected {
@@ -113,6 +113,7 @@ func TestLibraryDependencies(t *testing.T) {
 		"sidebar_layout": {"link", "modal_dialog"},
 		"modal":          {"modal_dialog"},
 		"dropdown_menu":  {"link", "popover"},
+		"filter_toolbar": {"dropdown_menu", "link", "popover"},
 		"context_menu":   {"dropdown_menu", "link", "popover"},
 		"combobox":       {"form_field_context", "popover"},
 		"badge":          nil,
@@ -314,8 +315,8 @@ func TestLibraryList(t *testing.T) {
 
 	// List all
 	all := lib.List("", "")
-	if len(all) != 89 {
-		t.Errorf("list all should return 89 components, got %d", len(all))
+	if len(all) != 90 {
+		t.Errorf("list all should return 90 components, got %d", len(all))
 	}
 
 	// List filtered by category

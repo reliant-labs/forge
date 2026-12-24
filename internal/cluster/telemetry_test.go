@@ -51,7 +51,7 @@ func telemetryDoc(own bool) map[string]any {
 		"spec": map[string]any{
 			"endpoint": "https://otlp.example.com", "protocol": "http/protobuf",
 			"signals": map[string]any{"traces": true, "metrics": true, "logs": true, "profiles": false},
-			"image":   "otel/opentelemetry-collector-contrib:0.162.0",
+			"image":   "otel/opentelemetry-collector-contrib:0.167.0",
 		},
 	}
 	if !own {

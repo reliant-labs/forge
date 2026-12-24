@@ -516,6 +516,34 @@ const (
 	// token's binding would claim a confinement no token use enforces).
 	ScopeSecretUse Scope = "secret:use"
 
+	// ScopeEventsRead reads the org's platform event feed: the ordered log
+	// of what happened to its releases, promotions, gates, health
+	// verdicts, alerts, issues, tests and the rest, one typed event per
+	// state change (control-plane PlatformEventService). It is what a
+	// Reliant automation's connection holds to follow the feed, and what
+	// `forge events` reads with.
+	//
+	// AN UMBRELLA FOR READING THE FEED, NOT FOR WHAT AN EVENT IS ABOUT. An
+	// event summarises a change; it never carries what the family's own
+	// read returns (a test's failure output, a trace, a config value). A
+	// control plane admits it on the feed's rpcs and decides, per event
+	// family, which events its holder sees: a family whose own reads are
+	// sensitive (vulnerabilities, billing) may require that family's own
+	// scope beside this one. So it implies nothing and nothing implies it:
+	//
+	//   - not deploy:read, obs:read or tests:read, either way. Following
+	//     the feed is not reading a release, a trace or a run, and a holder
+	//     of those families' scopes reads the feed only once a store grants
+	//     it this one, explicitly, rather than through an implication every
+	//     future token would inherit (the vuln:read rule).
+	//   - not vuln:read or billing:read. Their events stay behind their own
+	//     scopes, server-side.
+	//
+	// Like obs:read it may be bound to one environment, confining the token
+	// to that env's events. It acts as no person, so an org automation token
+	// may carry it.
+	ScopeEventsRead Scope = "events:read"
+
 	// The two scopes below are a status page's posted incidents: the words
 	// an organization publishes to its own users about an outage
 	// (control-plane StatusService; docs/proposals/status-page.md, section
@@ -538,6 +566,33 @@ const (
 	// check, made with the credential's identity, and the scope alone never
 	// satisfies it.
 	ScopeStatusPublish Scope = "status:publish"
+
+	// The two scopes below are an app's admin actions: the support and
+	// operations procedures an app declares in its proto and KCL (refund an
+	// order, resend an invite) that a control plane's AdminActionService
+	// invokes on a person's behalf. See admin.go for the rpc mapping.
+
+	// ScopeAdminRead lists an environment's admin actions and reads their
+	// runs: who invoked what, when, and how it ended (never a request or
+	// response body; a control plane stores neither). It is also the read
+	// scope of the platform event family `admin`. It implies nothing and
+	// nothing but admin:invoke implies it: reading a run is not reading the
+	// app's data, nor a release, a trace or a database row.
+	ScopeAdminRead Scope = "admin:read"
+	// ScopeAdminInvoke invokes an environment's admin actions: one, a
+	// batch, or a dry run, and mints the operator token a CLI uses to
+	// reach a cluster the control plane cannot dial. Bound to one
+	// environment, it is the grant that decides who may operate that env
+	// at all. It is NOT the whole authorization: a control plane also
+	// requires the caller to hold one of the action's roles (declared per
+	// env in KCL), and applies the action's own confirm, reason, approval
+	// and rate policy, so the scope admits a caller to the gateway and the
+	// action decides the rest. Implies admin:read at the point of use (an
+	// invoker reads the list it invokes from and the runs it started).
+	// Held by grant (the admin bundle) and allowed on a daemon and through
+	// an exchange: an agent's tool or a workflow step invokes as its
+	// person, under the same role and approval checks.
+	ScopeAdminInvoke Scope = "admin:invoke"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -598,6 +653,9 @@ var AllScopes = []Scope{
 	ScopeMLRemediate,
 	ScopeStatusWrite,
 	ScopeStatusPublish,
+	ScopeEventsRead,
+	ScopeAdminRead,
+	ScopeAdminInvoke,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an
@@ -708,6 +766,8 @@ func (s Set) Permits(want Scope) bool {
 		return s.Has(ScopeRunbooksWrite)
 	case ScopeStatusWrite:
 		return s.Has(ScopeStatusPublish)
+	case ScopeAdminRead:
+		return s.Has(ScopeAdminInvoke)
 	default:
 		return false
 	}

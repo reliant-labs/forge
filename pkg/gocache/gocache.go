@@ -49,21 +49,28 @@ const (
 	MinFloor = time.Hour + 5*time.Minute
 
 	// PressureFloor is the youngest last use a trim removes when the disk
-	// itself is running out (the volume's free space under the machine's
-	// pressure line): then a build that fails on a vanished entry, and
-	// succeeds on a rerun, is the lesser harm, because a full disk fails
-	// every build and every service on the machine. Inside it are the
-	// entries of the builds running right now, which a trim must leave to
-	// them; it removes from the oldest up, only as much as brings the free
-	// space back.
-	PressureFloor = 15 * time.Minute
+	// itself is running out (the volume's free space under the machine's hard
+	// pressure line). It removes from the oldest up, only as much as brings the
+	// free space back, and never an entry a running build may hold.
+	//
+	// It is MinFloor, never less. cmd/go restamps an entry only once its mtime
+	// is more than an hour stale, so an entry every running build is reading
+	// right now (the standard library's export data and vet facts) can carry
+	// an mtime up to an hour old: a floor inside that hour removes entries in
+	// use this minute, not only the older ones a long build resolved. At 15
+	// minutes (until 2026-12-18) every hard-pressure pass on an 878 GiB build
+	// box removed 12-35 GiB of such entries and failed the builds running
+	// then, `go vet` of every package at once on fmt's vet facts ("can't
+	// import facts for package \"fmt\": open …-d: no such file or
+	// directory"); the builds rewrote what it took, and the disk stayed where
+	// it was.
+	PressureFloor = MinFloor
 
 	// DefaultSoftPressureFreePercent is the default soft pressure line as a
 	// share of the cache's volume: while the volume has less than this share
 	// free, a trim of a cache over its LowWater mark reaches inside Floor
 	// down to MinFloor, but never past a running build's entries. A share, so
-	// the line sits well before full on any disk size. Only the hard line
-	// (the disk nearly full) reaches down to PressureFloor.
+	// the line sits well before full on any disk size.
 	DefaultSoftPressureFreePercent = 35
 
 	// DefaultUnused is the age rule: an entry unused this long is removed

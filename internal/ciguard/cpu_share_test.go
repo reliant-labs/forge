@@ -25,6 +25,7 @@ import (
 // The child reads a copy of the script this process wrote, so the short tier's
 // cache sees an edit to it.
 func TestGateCPUShare(t *testing.T) {
+	requireBash4(t)
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq is not on PATH: the script reads the slot status with it")
 	}

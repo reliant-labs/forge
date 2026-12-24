@@ -726,6 +726,11 @@ func (s machineBindingStore) Append(_ context.Context, p release.Promotion, guar
 			}
 			return release.PromoteRaises(release.ActiveFloors(floors), promoted.Env, *guard.Target, guard.RaiseFloorReason,
 				promoted.PromotedBy, time.Time{}, promoted.ID)
+		}, func(history []release.Promotion, freezes []release.DeployFreeze, req *release.Promotion) error {
+			if guard.FreezeCheck != nil {
+				return guard.FreezeCheck(history, freezes, req)
+			}
+			return nil
 		})
 }
 

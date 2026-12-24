@@ -28,7 +28,12 @@ type ScopeDeclarer interface {
 // (issues, rum), both obs:read; dashboard reads need obs:read
 // (dashboard.authorizeMachine); UpdateIssueStatus, AddIssueComment,
 // UpdateIssueComment, DeleteIssueComment and AssignIssue admit with Triage
-// (issues admitWrite), which is obs:triage.
+// (issues admitWrite), which is obs:triage. StatusService (forge
+// docs/proposals/status-page.md §8): ListStatusIncidents and
+// ListStatusMaintenance need obs:read; CreateStatusIncident,
+// DraftStatusUpdate, ScheduleMaintenance, UpdateMaintenance and
+// CancelMaintenance need status:write (a published window's change needs a
+// person's console session besides, which no CLI credential is).
 func DeclareCloudScopes(c ScopeDeclarer) {
 	c.DeclareScope("obs:read",
 		procSearchLogs, procListTraces, procGetTrace, procListMetrics, procQueryPanel,
@@ -40,10 +45,22 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procListDashboards, procGetDashboard,
 		procExportPGOProfile, procGetFlamegraph,
 		procGetDoraMetrics,
+		// GetReleaseSkew admits obs:read like every observability read
+		// (control-plane cli_login_scopes.go).
+		procGetReleaseSkew,
+		// SloService admits obs:read or deploy:read (control-plane
+		// slo.proto, SCOPE).
+		procListSlos, procGetSlo,
 		// ChangesService admits obs:read for its reads, and GetChangeReadout
 		// requires it (control-plane changes.proto, WHO MAY DO WHAT).
 		procListChanges, procGetChangeReadout,
+		procListStatusIncidents, procListStatusMaintenance,
 	)
+	// Drafting a status incident, a maintenance window or an update needs
+	// status:write; publishing one is a person's, in a browser session, and
+	// forge never calls it.
+	c.DeclareScope("status:write", procCreateStatusIncident, procDraftStatusUpdate,
+		procScheduleMaintenance, procUpdateMaintenance, procCancelMaintenance)
 	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue)
 	// Captured GenAI content is its own scope, never obs:read's: an exchange
 	// yields it only while the person behind the credential holds the env's

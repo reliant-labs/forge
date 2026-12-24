@@ -3,6 +3,8 @@ package obsquery
 import (
 	"errors"
 	"math"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -104,7 +106,9 @@ func TestVitalGrades(t *testing.T) {
 // graded before its display value is rounded.
 func TestParseVitals(t *testing.T) {
 	// samples then p75, in Vitals' order: lcp, inp, cls, fcp, ttfb.
-	vals := []any{uint64(120), 2500.4, uint64(0), 0.0, uint64(118), 0.10049, uint64(121), 3200.6, uint64(121), math.NaN()}
+	// then each metric's bot samples.
+	vals := []any{uint64(120), 2500.4, uint64(0), 0.0, uint64(118), 0.10049, uint64(121), 3200.6, uint64(121), math.NaN(),
+		uint64(162), uint64(0), uint64(3), uint64(0), uint64(7)}
 	totals, err := ParseVitalsTotals(&fakeRows{rows: [][]any{append([]any{"shop-web"}, vals...)}})
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +135,98 @@ func TestParseVitals(t *testing.T) {
 	}
 	if r.TTFB.P75 != nil || r.TTFB.Samples != 121 {
 		t.Errorf("ttfb with a nan p75 = %+v, want no p75", r.TTFB)
+	}
+	if r.LCP.BotSamples != 162 || r.INP.BotSamples != 0 || r.CLS.BotSamples != 3 || r.TTFB.BotSamples != 7 || totals[0].LCP.BotSamples != 162 {
+		t.Errorf("bot samples = %+v, want each metric's own count", r)
+	}
+}
+
+// The default read is what every vitals read was before there was a class
+// (testdata/vitals_default_v1.golden.sql, written by that code): the same
+// scope, samples, p75s, rows and order. It only counts the bots beside them.
+func TestVitalsDefaultStatementsAreUnchanged(t *testing.T) {
+	golden, err := os.ReadFile("testdata/vitals_default_v1.golden.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, part := range strings.Split(string(golden), "-- ")[1:] {
+		purpose, sql, _ := strings.Cut(part, "\n")
+		want[purpose] = strings.TrimSuffix(sql, "\n")
+	}
+	botColumn := regexp.MustCompile(`,\n +countIf\([^\n]*\) AS [a-z]+_bot_samples`)
+	unchanged := func(name, purpose, sql string) {
+		t.Helper()
+		if n := len(botColumn.FindAllString(sql, -1)); n != len(Vitals) {
+			t.Errorf("%s: %d bot columns, want one per metric:\n%s", name, n, sql)
+		}
+		if got := botColumn.ReplaceAllString(sql, ""); want[purpose] == "" || got != want[purpose] {
+			t.Errorf("%s changed for a caller that names no class:\n%s\nwant\n%s", name, got, want[purpose])
+		}
+	}
+	for _, by := range VitalsBys {
+		for _, class := range []VitalsClass{"", VitalsAll} {
+			sts, err := VitalsQuery{By: by, Class: class}.Statements()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, st := range sts {
+				unchanged(st.Purpose, st.Purpose, st.SQL)
+			}
+		}
+	}
+	unchanged("VitalsTotalsSQL", "totals", VitalsTotalsSQL())
+	unchanged("VitalsByRouteSQL", "route", VitalsByRouteSQL())
+}
+
+// A class narrows every sample count and p75, and the order of the rows, to
+// its own measurements (human keeps a client of no known type), while each
+// metric's bot count is read whatever the class. The scope never names bots,
+// so a frontend only bots measured keeps its totals row.
+func TestVitalsClasses(t *testing.T) {
+	bot := BotClientSQL()
+	for _, w := range []string{"ResourceAttributes['reliant.device.type'] = 'bot'", "ResourceAttributes['user_agent.original']", "headless"} {
+		if !strings.Contains(bot, w) {
+			t.Errorf("BotClientSQL lacks %q: %s", w, bot)
+		}
+	}
+	for class, cond := range map[VitalsClass]string{VitalsAll: "", VitalsHuman: "NOT " + bot, VitalsBot: bot} {
+		for _, by := range VitalsBys {
+			sts, err := VitalsQuery{By: by, Class: class}.Statements()
+			if err != nil {
+				t.Fatalf("class %q: %v", class, err)
+			}
+			for _, st := range sts {
+				compileTraffic(t, st.SQL) // still a guarded, scoped sql panel
+				lcp := "countIf(SpanAttributes['lcp'] != ''"
+				wants := []string{lcp + " AND " + bot + ") AS lcp_bot_samples"}
+				if cond == "" {
+					wants = append(wants, lcp+") AS lcp_samples")
+				} else {
+					wants = append(wants, lcp+" AND "+cond+") AS lcp_samples")
+					switch st.Purpose {
+					case "totals":
+						wants = append(wants, "ORDER BY countIf("+cond+") DESC, count() DESC")
+					case string(VitalsByRoute):
+						wants = append(wants, "HAVING countIf("+cond+") > 0 ORDER BY countIf("+cond+") DESC")
+					case string(VitalsByRelease):
+						wants = append(wants, "HAVING countIf("+cond+") > 0 ORDER BY maxIf(Timestamp, "+cond+") DESC")
+					}
+				}
+				for _, want := range wants {
+					if !strings.Contains(st.SQL, want) {
+						t.Errorf("class %q %s: missing %q:\n%s", class, st.Purpose, want, st.SQL)
+					}
+				}
+				where := st.SQL[strings.Index(st.SQL, "WHERE"):strings.Index(st.SQL, "GROUP BY")]
+				if strings.Contains(where, "reliant.device.type") {
+					t.Errorf("class %q %s: the scope drops bot rows, so a frontend only bots measured vanishes:\n%s", class, st.Purpose, where)
+				}
+			}
+		}
+	}
+	if _, err := (VitalsQuery{Class: "crawler"}).Statements(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("class crawler: err = %v, want ErrInvalid", err)
 	}
 }
 
@@ -200,5 +296,34 @@ func TestVitalsColumnsMatchTheStatements(t *testing.T) {
 			}
 			at += i
 		}
+	}
+}
+
+// A User-Agent is a bot's only when it names itself one: every crawler here
+// matches, and a phone whose brand ends in "bot" (CUBOT) or a plain Linux
+// desktop does not.
+func TestBotUserAgentPattern(t *testing.T) {
+	re := regexp.MustCompile(botUserAgentPattern)
+	for ua, bot := range map[string]bool{
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                                                                     true,
+		"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)":                                                                      true,
+		"AdsBot-Google (+http://www.google.com/adsbot.html)":                                                                                           true,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot":                             true,
+		"Mozilla/5.0 (compatible; ExaSearchBot)":                                                                                                       true,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot":                                       true,
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1.1 Safari/605.1.15 (Applebot/0.1)":       true,
+		"Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; Bytespider)":                        true,
+		"Mozilla/5.0 (compatible; Baiduspider-render/2.0; +http://www.baidu.com/search/spider.html)":                                                   true,
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36":                                true,
+		"Mozilla/5.0 (Linux; Android 13; CUBOT X70) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36":                      false,
+		"Chrome Mobile Mozilla/5.0 (Linux; Android 13; CUBOT KINGKONG 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36": false,
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36":                                        false,
+	} {
+		if got := re.MatchString(ua); got != bot {
+			t.Errorf("bot = %v, want %v: %s", got, bot, ua)
+		}
+	}
+	if !strings.Contains(BotClientSQL(), "'"+botUserAgentPattern+"'") {
+		t.Errorf("BotClientSQL does not use the pattern: %s", BotClientSQL())
 	}
 }

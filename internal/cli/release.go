@@ -235,6 +235,35 @@ func harvestReleaseArtifacts(projectDir, envName string) map[string]release.Arti
 	return out
 }
 
+// harvestReleasePGO is the profile record of the images in artifacts, from the
+// same build states harvestReleaseArtifacts read their digests from. A state
+// whose image the release does not hold is another build's, and is left out.
+func harvestReleasePGO(projectDir, envName string, artifacts map[string]release.Artifact) map[string]release.ImagePGO {
+	out := map[string]release.ImagePGO{}
+	add := func(image, digest string, pgo map[string]string) {
+		if d, ok := artifacts[image].SharedDigest(); ok && d == digest && len(pgo) > 0 {
+			out[image] = release.ImagePGO{Binaries: pgo}
+		}
+	}
+	for _, key := range buildStateLookupEnvs(envName) {
+		if st, err := ReadBuildState(projectDir, key); err == nil && st != nil {
+			add(st.Image, st.Digest, st.PGO)
+		}
+		prefix := "build-" + statefile.SafeSegment(key) + "-"
+		matches, _ := filepath.Glob(filepath.Join(projectDir, statefile.DirRel, prefix+"*.json"))
+		for _, path := range matches {
+			service := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), prefix), ".json")
+			if st, err := buildtarget.ReadState(projectDir, key, service); err == nil && st != nil {
+				add(st.Image, st.Digest, st.PGO)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // harvestedBuildCommits is every distinct commit the env's AGGREGATE build
 // state records, sorted. Empty when no state names one (an older forge wrote
 // none). Per-service external-build states carry no commit; they are built in

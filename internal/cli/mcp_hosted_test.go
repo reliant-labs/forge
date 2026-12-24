@@ -95,6 +95,20 @@ func staticToken(tok string) func(context.Context, *mcp.CallToolRequest) (string
 	return func(context.Context, *mcp.CallToolRequest) (string, error) { return tok, nil }
 }
 
+// The hosted server names itself as the connector people added, Reliant
+// Cloud (owner, 2026-12-18), and still says it serves forge's tools.
+func TestHostedInstructionsNameReliantCloud(t *testing.T) {
+	got := HostedInstructions()
+	for _, want := range []string{"This is Reliant Cloud, the hosted forge MCP server", "github.com/reliant-labs/forge", "Atlassian Forge"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("HostedInstructions() lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Reliant Forge") {
+		t.Errorf("HostedInstructions() still names the connector Reliant Forge:\n%s", got)
+	}
+}
+
 func TestHostedToolsListAndAnnotations(t *testing.T) {
 	cs := connectHosted(t, AccountToolsOptions{ControlPlaneURL: "http://cp.invalid", Token: staticToken("t")})
 	res, err := cs.ListTools(context.Background(), nil)

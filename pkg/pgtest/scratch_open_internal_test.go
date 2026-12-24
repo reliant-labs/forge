@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
@@ -17,6 +19,14 @@ import (
 // `forge generate` on the loaded gate host (control-plane#5222). It returns
 // the server's DSN and a count of the connections it refused.
 func shuttingDownServer(t *testing.T) (string, *atomic.Int32) {
+	t.Helper()
+	return refusingServer(t, "the database system is shutting down")
+}
+
+// refusingServer is shuttingDownServer answering 57P03 with message, as a
+// server starting up ("the database system is starting up") or recovering
+// does too.
+func refusingServer(t *testing.T, message string) (string, *atomic.Int32) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -38,7 +48,7 @@ func shuttingDownServer(t *testing.T) (string, *atomic.Int32) {
 				}
 				refused.Add(1)
 				be.Send(&pgproto3.ErrorResponse{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P03",
-					Message: "the database system is shutting down"})
+					Message: message})
 				_ = be.Flush()
 			}()
 		}
@@ -62,7 +72,7 @@ func TestScratchOpen_HealsAServerShuttingDownAtTheFirstPing(t *testing.T) {
 			}
 			return open(dsn)
 		},
-		heal: func() bool { healed++; return true },
+		heal: func(time.Time) error { healed++; return nil },
 	}
 	s, name, db, err := o.open(func(name string) (*server, error) {
 		created = append(created, name)
@@ -83,22 +93,99 @@ func TestScratchOpen_HealsAServerShuttingDownAtTheFirstPing(t *testing.T) {
 	}
 }
 
-// A server that keeps failing the connect is healed once, and the caller gets
-// the server's own error.
-func TestScratchOpen_ReturnsTheServersErrorAfterOneHeal(t *testing.T) {
+// A server that fails the connect several times is healed after each, and the
+// database made again until one connects: one retry was not enough for a
+// server still shutting down (control-plane#5542).
+func TestScratchOpen_RetriesUntilTheServerConnects(t *testing.T) {
+	const failures = 3
+	var created []string
+	healed := 0
+	o := scratchOpener{
+		connect: func(dsn string) (*sql.DB, error) {
+			if len(created) <= failures {
+				return nil, &pgconn.PgError{Severity: "FATAL", Code: "57P03", Message: "the database system is shutting down"}
+			}
+			return open(dsn) // unpinged: nothing listens
+		},
+		heal: func(time.Time) error { healed++; return nil },
+	}
+	_, name, db, err := o.open(func(name string) (*server, error) {
+		created = append(created, name)
+		return &server{baseURL: "postgres://forge:forge@127.0.0.1:1/postgres?sslmode=disable"}, nil
+	})
+	if err != nil {
+		t.Fatalf("open on a server that failed %d connects: %v", failures, err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if healed != failures || len(created) != failures+1 {
+		t.Fatalf("healed %d times and created %d databases, want %d heals and %d databases", healed, len(created), failures, failures+1)
+	}
+	if name != created[failures] {
+		t.Errorf("open returned %q, want the last database made, %q", name, created[failures])
+	}
+}
+
+// A server that stays shutting down through every heal fails the open before
+// its deadline, with the server's own 57P03 and why the attempts stopped.
+func TestScratchOpen_GivesUpOnAServerThatStaysShuttingDown(t *testing.T) {
 	down, _ := shuttingDownServer(t)
-	created, healed := 0, 0
-	o := scratchOpener{connect: connectScratch, heal: func() bool { healed++; return true }}
+	const patience = 300 * time.Millisecond
+	created := 0
+	o := scratchOpener{
+		connect:  connectScratch,
+		heal:     func(time.Time) error { time.Sleep(50 * time.Millisecond); return nil },
+		patience: patience,
+	}
+	start := time.Now()
 	_, _, _, err := o.open(func(string) (*server, error) {
 		created++
 		return &server{baseURL: down}, nil
 	})
+	took := time.Since(start)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "57P03" {
-		t.Fatalf("open on a server that stays down: %v, want its 57P03", err)
+		t.Fatalf("open on a server that stays shutting down: %v, want its 57P03", err)
 	}
-	if healed != 1 || created != 2 {
-		t.Errorf("healed %d times and created %d databases, want one heal and one retry", healed, created)
+	if !strings.Contains(err.Error(), "shutting down") || !strings.Contains(err.Error(), "gave up after") {
+		t.Errorf("open: %v, want the cause and why the attempts stopped", err)
+	}
+	if created < 2 {
+		t.Errorf("created %d databases, want more than one attempt", created)
+	}
+	if took > 10*time.Second {
+		t.Errorf("open gave up after %s, want it to stop at its %s deadline, not wait on", took, patience)
+	}
+}
+
+// A heal that answers at once never makes the open spin: the attempts stop
+// at maxHealAttempts.
+func TestScratchOpen_AttemptsAreCapped(t *testing.T) {
+	created := 0
+	o := scratchOpener{
+		connect: func(string) (*sql.DB, error) { return nil, &pgconn.PgError{Code: "57P03"} },
+		heal:    func(time.Time) error { return nil },
+	}
+	_, _, _, err := o.open(func(string) (*server, error) {
+		created++
+		return &server{baseURL: "postgres://forge@127.0.0.1:1/postgres"}, nil
+	})
+	if err == nil || created != maxHealAttempts {
+		t.Fatalf("open: %v after %d creates, want a failure after %d", err, created, maxHealAttempts)
+	}
+}
+
+// A heal that runs out of time is the open's error too, naming its reason.
+func TestScratchOpen_ReportsAFailedHeal(t *testing.T) {
+	healErr := errors.New("the shared server on port 1 neither answered nor went away")
+	o := scratchOpener{
+		connect: func(string) (*sql.DB, error) { return nil, &pgconn.PgError{Code: "57P03"} },
+		heal:    func(time.Time) error { return healErr },
+	}
+	_, _, _, err := o.open(func(string) (*server, error) {
+		return &server{baseURL: "postgres://forge@127.0.0.1:1/postgres"}, nil
+	})
+	if !errors.Is(err, healErr) {
+		t.Fatalf("open: %v, want the heal's reason", err)
 	}
 }
 
@@ -107,16 +194,16 @@ func TestScratchOpen_ReturnsTheServersErrorAfterOneHeal(t *testing.T) {
 func TestScratchOpen_RetriesOnlyAHealableServerFailure(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error
-		heal bool
+		heal error
 	}{
-		"not a server failure": {errors.New("password authentication failed"), true},
-		"an external server":   {&pgconn.PgError{Code: "57P03"}, false},
+		"not a server failure": {errors.New("password authentication failed"), nil},
+		"an external server":   {&pgconn.PgError{Code: "57P03"}, errNotHealable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			created, healed := 0, 0
 			o := scratchOpener{
 				connect: func(string) (*sql.DB, error) { return nil, tc.err },
-				heal:    func() bool { healed++; return tc.heal },
+				heal:    func(time.Time) error { healed++; return tc.heal },
 			}
 			_, _, _, err := o.open(func(string) (*server, error) {
 				created++
@@ -135,7 +222,7 @@ func TestScratchOpen_ReturnsACreateFailureUnchanged(t *testing.T) {
 	want := errors.New("boot failed")
 	o := scratchOpener{
 		connect: func(string) (*sql.DB, error) { t.Fatal("connected after a failed create"); return nil, nil },
-		heal:    func() bool { t.Fatal("healed after a failed create"); return false },
+		heal:    func(time.Time) error { t.Fatal("healed after a failed create"); return nil },
 	}
 	if _, _, _, err := o.open(func(string) (*server, error) { return nil, want }); err != want {
 		t.Fatalf("open: %v, want the create's own error", err)

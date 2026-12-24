@@ -962,3 +962,32 @@ func TestCredentialsForDashboardRole(t *testing.T) {
 		}
 	})
 }
+
+func TestReadyPodsByPortName(t *testing.T) {
+	// The Service publishes http (8080) and forge-admin (9444); slices carry
+	// the pod-side port under the Service port's name.
+	admin := func(name string, pods ...string) *discoveryv1.EndpointSlice {
+		s := slice("ns", "api", 8080, pods...)
+		s.Name = name
+		s.Ports = []discoveryv1.EndpointPort{{Name: ptr("http"), Port: ptr(int32(8080))}, {Name: ptr("forge-admin"), Port: ptr(int32(9444))}}
+		return s
+	}
+	noAdmin := slice("ns", "api", 8080, "api-c")
+	noAdmin.Name = "api-noadmin"
+	c := NewWithClientset(fake.NewClientset(admin("api-1", "api-b", "!api-x"), admin("api-2", "api-a", "api-b"), noAdmin), &fakePods{})
+
+	got, err := c.ReadyPods(context.Background(), Target{Namespace: "ns", Service: "api"}, "forge-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []PodPort{{Pod: "api-a", Port: 9444}, {Pod: "api-b", Port: 9444}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ReadyPods = %v, want %v (ready, named port only, each pod once, sorted)", got, want)
+	}
+	if _, err := c.ReadyPods(context.Background(), Target{Namespace: "ns", Service: "api"}, "metrics"); !errors.Is(err, ErrNoReadyEndpoint) {
+		t.Errorf("no slice carries the port: %v, want ErrNoReadyEndpoint", err)
+	}
+	if _, err := c.ReadyPods(context.Background(), Target{Namespace: "ns"}, "forge-admin"); err == nil {
+		t.Error("a target with no service must be refused")
+	}
+}

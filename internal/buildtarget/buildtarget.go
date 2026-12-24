@@ -420,6 +420,10 @@ type State struct {
 	// coverage. The release records it as the image's cover variant. Empty
 	// otherwise.
 	CoverDigest string `json:"cover_digest,omitempty"`
+	// PGO is the committed profile each Go binary of the image was compiled
+	// with (release.ImagePGO.Binaries), for the release to record. Empty for
+	// a ShellBuild, which forge cannot see into, and when none has one.
+	PGO map[string]string `json:"pgo,omitempty"`
 }
 
 // statePath returns the absolute path to the per-service build-state

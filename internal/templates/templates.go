@@ -27,7 +27,11 @@ var templateFS embed.FS
 func FuncMap() template.FuncMap {
 	caser := cases.Title(language.English)
 	return template.FuncMap{
-		"lower":                     strings.ToLower,
+		"lower": strings.ToLower,
+		// nativeAppID is the one reverse-DNS id of a mobile app: its iOS
+		// bundle identifier, Android package and sign-in redirect scheme
+		// (NativeAppID).
+		"nativeAppID":               NativeAppID,
 		"browserReplayPrivacyGuard": func() string { return browserReplayPrivacyGuard },
 		// taskfileTrimpathGOFLAGS is the Taskfile env's GOFLAGS entry
 		// (TaskfileTrimpathGOFLAGS), shared with `forge fix trimpath-default`.
@@ -1213,4 +1217,31 @@ func columnFromFK(fk string) string {
 		return parts[1]
 	}
 	return "id"
+}
+
+// NativeAppID is a mobile app's single identity: com.<project>.<frontend>,
+// each part lower-cased with everything but letters and digits dropped, so
+// the one string is a valid iOS bundle identifier, a valid Android package
+// name and a valid private-use URL scheme (RFC 8252 §7.1), which is also what
+// the login broker's handoff allowlist and forge.ClientApp.app_id name. A part
+// with no letter or digit falls back to "app", and one starting with a digit
+// gets a leading "a" (an Android package segment must start with a letter).
+func NativeAppID(project, frontend string) string {
+	part := func(s string) string {
+		var b strings.Builder
+		for _, r := range strings.ToLower(s) {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			}
+		}
+		out := b.String()
+		if out == "" {
+			return "app"
+		}
+		if out[0] >= '0' && out[0] <= '9' {
+			out = "a" + out
+		}
+		return out
+	}
+	return "com." + part(project) + "." + part(frontend)
 }

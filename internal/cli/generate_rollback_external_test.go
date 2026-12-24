@@ -294,6 +294,8 @@ func TestGenerateStepsDeclareExternalToolOutputs(t *testing.T) {
 		"OpenAPI specs (protoc-gen-connect-openapi)",
 		"TypeScript stubs (frontends)",
 		"go mod tidy (pre-composition)",
+		// tidies before composing a fresh project's graph again (composeGraphTyped)
+		"internal/app composition (hybrid DI)",
 		"go mod tidy (pre-wiring)",
 		"generate input hooks (forge.yaml)",
 		"generate hooks (forge.yaml)",

@@ -1,6 +1,13 @@
 ---
 name: observability/alerts
 description: Alert rules declared in KCL per env — `forge.AlertRule` (Prometheus rule shape, the condition inside a native ClickHouse SQL `expr`), `forge.AlertRoute` (labels to a receiver NAME), `forge.AlertDefault` (tune or disable forge's generated defaults, including the customer-metadata and platform ones), the local loop (`forge env up` evaluates rules continuously and delivers them through a local Alertmanager rendered by the control plane's own renderer; `forge.AlertReceiver`; `.forge/logs/<env>/alerts.log`), what render refuses, and what lands in the release shape for the control plane.
+keywords:
+  - alerting
+  - pagerduty
+  - slack alerts
+  - notify me when errors spike
+  - on-call alerts
+  - opsgenie
 ---
 
 # Alerts
@@ -75,48 +82,18 @@ script on a build machine) is declared as a `forge.Heartbeat` on
 `HeartbeatMissed` per heartbeat while it is late or its newest check-in failed:
 `observability/heartbeats`.
 
+## SLO burn-rate alerts
+
+A workload's `forge.Slo` generates burn-rate rules. Configuration, names,
+labels and tuning: `observability/slo`.
+
 ## Routing
 
 `forge.AlertRoute {match, receiver, continue}`: an alert goes to the first route whose `match` labels it carries; `continue = True` keeps matching so one alert can reach several receivers. A **receiver is a name**, resolved by the control plane to a Slack channel, PagerDuty service and so on. With **no routes declared** the shape records `reliant-inapp` then `slack`: in-app plus Slack, **never a pager**. Declaring routes replaces that, and you own paging.
 
 ## Alerts fire locally too
 
-`forge env up dev` closes the loop on your machine, with the same routing as production:
-
-- **`alerts`** (a host workload in `deploy/kcl/dev/main.k`, running `forge obs alerts run`) evaluates the env's rules continuously against the local ClickStack, `for` applied, and posts what fires to the local Alertmanager. It labels alerts `reliant_org_id="local"`, `reliant_env_id=<env>`.
-- **`alertmanager`** (docker-compose.yml) routes them. `forge env up` renders its configuration into `.forge/observability/alertmanager/` with **`forge/pkg/alerting/amconfig`**, the renderer the control plane uses for every org. So a route that reaches `hook` here reaches `hook` there.
-- **`reliant-inapp`** is always present, and locally it is the evaluator's own sink. Every alert it receives becomes one INFO record in **`.forge/logs/dev/alerts.log`** (JSON, like every forge process's log, so the collector stores it at its real level), whose message reads:
-
-  ```
-  ALERT firing   OrdersBacklog severity=critical service=orders — orders backlog is 812
-  ```
-
-  `forge obs logs dev --service alerts` lists them; `grep 'ALERT firing' .forge/logs/dev/alerts.log` finds them on disk. They are not issues: the fault an alert reports is logged by the service that has it.
-
-Other receivers are declared on the env as `forge.AlertReceiver` entries. Only local stacks use them: a hosted env's receivers live in the control-plane console, and this list is ignored there.
-
-```python
-alerts = forge.Alerts {
-    receivers = [
-        forge.AlertReceiver {name = "hook", type = "webhook", url = "http://localhost:9999/alerts"}
-        forge.AlertReceiver {name = "slack", type = "slack", secret = "SLACK_WEBHOOK_URL"}
-        forge.AlertReceiver {name = "autopilot", type = "autopilot", url = "http://localhost:8080/hooks/<id>", secret = "AUTOPILOT_TOKEN"}
-    ]
-    routes = [
-        forge.AlertRoute {match = {severity = "critical"}, receiver = "hook", continue = True}
-        forge.AlertRoute {match = {}, receiver = "reliant-inapp"}
-    ]
-}
-```
-
-- **`secret` names a key in the env's secret store**, never a value: `forge secret set --env dev SLACK_WEBHOOK_URL` (the value is read from stdin).
-  - forge writes the value as a file that the config references through `*_file`. The value never enters KCL or the config.
-  - A key that is missing leaves its receiver out, and `forge env up` names the key and the fix.
-- **Localhost URLs are rewritten for the container.** forge rewrites `localhost` / `127.0.0.1` to `host.docker.internal`, because Alertmanager runs in a container. A receiver on your machine must therefore listen on `0.0.0.0`.
-- **`autopilot` observes rather than routes.** Each alert whose `severity` is in `severities` (default `critical`, `error`), or whose alertname is in `always_alertnames` (the issue alerts), reaches the automation. The alert then carries on through your routes. No route names an autopilot receiver.
-- **A route to a receiver this env lacks is dropped and reported.** The default `slack` route, with no `slack` receiver declared, is the usual example. It is reported as `not routed: …` and does not fail anything.
-
-Check: `curl -s localhost:<alertmanager port>/api/v2/alerts` shows what is active and which receivers it reached. The port is in the `forge env up` summary. To turn local delivery off, drop the `alerts` and `alertmanager` workloads. `forge obs alerts check` (evaluate once, print what returns now) works either way.
+`forge env up dev` closes the loop on your machine with production's routing: an `alerts` workload (`forge obs alerts run`) evaluates the rules against the local ClickStack and a local Alertmanager, rendered by the control plane's own renderer, routes them; `reliant-inapp` writes `.forge/logs/dev/alerts.log`. Local receivers (webhook, Slack, PagerDuty, Autopilot) are `forge.AlertReceiver` entries whose `secret` names a key in the env's secret store: `observability/alerts/local`.
 
 ## The built-in alerts
 
@@ -130,13 +107,14 @@ Check: `curl -s localhost:<alertmanager port>/api/v2/alerts` shows what is activ
 | `p95-latency` | `ServiceLatencyP95High` (warning, 10m) | rpc metrics | p95 of `rpc.server.duration` > 1s over 5m, per service, at least 20 requests | same |
 | `service-silent` | `ServiceSilent` (warning) | rpc metrics | Checked every 5m: no request for 10m by a service that served requests in at least 18 of the previous 24 hours. A service is judged when it served one of the project's rpcs in that day, and every call it serves counts as a request, whatever package the procedure is in | same |
 | `frontend-js-errors` | `FrontendJSErrorSpike` (warning, 10m) | browser spans | JS error spans in the last 10m > 3x the rate of the 60m before, at least 10; fetch/XHR failures and string-only `console.error("text")` (no exception event) are not counted | same |
-| `frontend-lcp-poor` | `FrontendLCPPoor` (info, 10m) | browser spans | p75 of `webvitals` LCP over 30m > 4000 ms, at least 100 measurements | same |
+| `frontend-lcp-poor` | `FrontendLCPPoor` (info, 10m) | browser spans | p75 of `webvitals` LCP over 30m > 4000 ms, at least 100 measurements, bots' left out. `forge obs vitals` counts them unless you pass `--class human`: compare the alert with that (`observability/site-speed`) | same |
 | `ai-error-rate`, `ai-tool-errors`, `ai-latency`, `ai-cost-spike` | `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`, `AICostSpike` (warning) | GenAI spans | `observability/ai` | same |
 | `new-issue` | `NewIssue` (warning) | **platform** | the control plane's issue registry opened an issue in the last hour (an error first seen within the last day, not ignored or resolved). It fires once per issue and resolves when the hour passes. A **client-side timeout** issue (the browser gave up on a request, `RpcTimeout`, or several of one tab's requests hung together, `RpcStall`) opens at once but pages only when its `client_timeout_min_sessions`-th distinct browser session (default 2) hits it, and the hour then runs from that moment: one dead connection in one tab is not a page. Release health judges it as its issue, not as an `alert_firing` finding, unless it is critical (`observability/release-health`) | same |
 | `issue-regressed` | `IssueRegressed` (warning) | **platform** | in the last hour, a resolved issue got an event from a release shipped after it was resolved. Judged by release health as its issue, like `NewIssue` | same |
 | `issue-spike` | `IssueSpike` (warning, every 5m) | **platform** | an open issue's events per hour over the last one to two hours are at least 5 times its hourly rate over the day before, and at least 20 events (the thresholds are the control plane's, not tunable params) | same |
 | `release-regressed` | `ReleaseRegressed` (warning) | **platform** | a promotion's after-window closed and its release-health verdict is FAIL: any finding in the env's `release_health.fail_on` (default: `alert_firing`, `error_rate`, `new_issue`, `regressed_issue`). It fires once per promotion, and stays silent on PASS and on INCONCLUSIVE (too little traffic to judge). Its why-fired payload names the findings, the release and its commit range; `forge obs check <env> --release <v>` reproduces the verdict. The verdict (pass, fail or inconclusive) is stored once per promotion, append-only, and is what an env's promotion health gate reads (`deploy/delivery-policy`): disabling this alert's notifications does not stop the verdict being recorded | same |
 | `service-anomaly` | `ServiceAnomaly` (warning, every 5m) | **platform** | a service's request rate, error rate or p95 (from the `rpc.server.*` metrics, never spans) is more than 4 MADs from the median of the same hour of the week over the previous 4 weeks, and above the floors: at least 50 requests in the 15m window, plus a 1 point (and 5 errors) error-rate rise, or a 1.5x (and 50 ms) p95 rise, or a 2x request-rate change. A service with under 7 days of history is never judged. The limits are `obsquery.DefaultAnomalyParams`, not tunable params; disable it with `defaults = {"service-anomaly": forge.AlertDefault {enabled = False}}`. Its why-fired payload has the figures and `forge obs` commands to run next; an Autopilot receiver gets it by default | same |
+| `release-skew` | `ReleaseSkewSustained` (warning, 15m, every 5m) | **platform** | 30 minutes or more after the env's current promotion, a service's `skewed` + `outdated` calls are at least 5% of the calls whose caller named a release, over the last 15 minutes and at least 50 such calls (the release handshake's `forge.rpc.release_skew` counter, never spans; callers that name no release count on neither side). Labels `service`, `env`, `release` (the one in force); value the mismatched percentage. Silent for an env whose deploys no ledger records. The thresholds are the control plane's, not tunable params. Open tabs that never reload (`skew.reload = "off"`, a runtime without the handshake) or a pod still on an old release raise it; `forge obs skew <env>` lists the releases the callers run (`frontend-runtime/skew`) | same |
 | `uptime-check-failing` | `UptimeCheckFailing` (warning), `UptimeCheckDown` (critical) | uptime metrics | an uptime check's last probes failed 3 in a row (warning), then 10 in a row (critical); only for an env that has uptime checks (`observability/uptime`), static sites included (see below). Its why-fired payload names the last status or how the probe failed, its latency, the certificate's expiry and when the failure began | same |
 | `certificate-expiring` | `CertificateExpiring` (warning), `CertificateExpiringSoon` (critical) | uptime metrics | the certificate an https check last saw expires within 14 days (warning) or 3 days (critical, an expired one included) | same |
 | `crash-loop` | `WorkloadCrashLooping` (critical) | customer metadata | a container's `k8s.container.restarts` grew by at least 3 in 10m, **or** a `CrashLoopBackOff` / "restarting failed container" `BackOff` event in 10m | same, or `signals.metadata = False` |
@@ -180,6 +158,12 @@ Quota and deploy alerts go through the same routes, receivers, silences and aler
 
 The hosted gateway tail-samples traces: **every error trace is kept, healthy traces are sampled**, and it writes no sample-rate attribute. So a count of non-error spans reports a fraction of the traffic, and an errors-over-spans ratio over-states the error rate. The defaults therefore read the **rpc server metrics** (`rpc.server.*`, not sampled) for rate, errors and latency. The one span-based default counts only error spans and compares them with themselves, so sampling cancels. In your own rules, count metrics, or error spans; do not divide by a count of healthy spans.
 
+Uptime alerts are one per backend, not one per route check (label `backend`;
+certificates one per `host`), and name the failing routes in their summary. A
+url or target check keeps its own alert, labelled `check`. The v1.50.0 param
+`min_grouped_checks` is deprecated and does nothing: `observability/uptime`,
+"One outage, one alert".
+
 Counters are cumulative, so a rule that sums `Value` over a window is wrong; difference per series (grouped by `ResourceAttributes, Attributes`), treating a drop as a restart. `error-rate`'s SQL is the worked example.
 
 ## What is recorded
@@ -194,3 +178,7 @@ Counters are cumulative, so a rule that sums `Value` over a window is wrong; dif
 ```
 
 The rule fields are `pkg/alerting`'s `RuleSpec` JSON, so the same document feeds an evaluator directly. Disabled rules and defaults are not recorded. Routes keep their order. Shapes with no alerts encode as before.
+
+## Platform events and automations
+
+Which alerts (and other platform events) may reach Reliant automations is `forge.AgentEvents`, on the env, a workload, frontend, database, `AlertRule` or `AlertDefault`. It only narrows, never turns an automation on: `reliant forge skill load observability/agent-events`.

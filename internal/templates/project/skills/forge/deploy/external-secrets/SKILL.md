@@ -173,6 +173,13 @@ give the Secret an owner). A `value_group` is compared by store name and pinned 
 deploying identity needs `get` and `list` on pods, deployments, statefulsets, daemonsets, cronjobs, jobs,
 externalsecrets, certificates and clusters.postgresql.cnpg.io.
 
+Images are checked with the deploying machine's own registry login. One the registry refuses, and nothing live is
+running, is pulled by the cluster: the deploy creates a short `forge-pull-probe-*` pod with the workload's
+`imagePullSecrets`, reads whether the kubelet pulled each image, and deletes it. Nothing from the image runs (the
+command does not exist). It needs `create`, `get` and `delete` on pods. `--plan` and `--dry-run` create nothing and
+warn instead. The arch gate cannot read a refused image and warns, so log the deploying machine into the registry to
+keep it.
+
 ## Rotation without a PR: followed names
 
 A pinned store name rotates by a reviewed pin bump, and the deploy that ships it

@@ -428,6 +428,11 @@ func preflightBeforeRecord(ctx context.Context, env, version string, ledger envL
 	opts := o.clientDeploy
 	opts.dryRun = true
 	opts.preflightOnly = true
+	// A preview's context is already write-fenced here; a real deploy's
+	// pre-record pass may probe image pulls, so a refused pull is refused
+	// before the promotion is recorded.
+	_, preview := cluster.WritesFenced(ctx)
+	opts.probePulls = !nonBinding && !preview
 	var findings []frontendPreflightFinding
 	if nonBinding {
 		opts.frontendFindings = &findings

@@ -189,7 +189,9 @@ func lowerImages(w, spec map[string]any, rt, statedTag, tag string, opts Options
 	}
 	sidecars, _ := spec["sidecars"].([]any)
 	// render.k `published_images`: what it runs that forge does not build, as
-	// stated, read before a snapshot's pins replace it.
+	// stated, read before a snapshot's pins replace it. Always forge's own
+	// derivation: a written value could name an image the workload does not run.
+	delete(w, "published_images")
 	if published := publishedImages(w, spec, sidecars); opts.ReportPublishedImages && len(published) > 0 {
 		w["published_images"] = published
 	}

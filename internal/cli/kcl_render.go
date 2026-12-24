@@ -2271,7 +2271,8 @@ type kclWorkloadRaw struct {
 	// BuildImage is the build identity: Image plus the tag the workload
 	// pins, if any. Emitted for every built workload on every runtime.
 	BuildImage string `json:"build_image"`
-	// PublishedImages are the images forge does not build, as declared.
+	// PublishedImages are the images forge does not build, as declared. Forge
+	// derives it from image and sidecars: a written value is ignored.
 	PublishedImages []string          `json:"published_images,omitempty"`
 	Build           json.RawMessage   `json:"build"`
 	FlowChecks      []FlowCheckEntity `json:"flow_checks"`

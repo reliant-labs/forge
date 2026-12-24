@@ -17,6 +17,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     applier                   "forge" for a real env forge applies by
                               declaration, until its units move (transitional),
                               else null
+    secret_checks             "declared" when the deploy checks Secrets by
+                              owner and reads none, present only then
     hub_converges             the delivery units the hub converges, present only
                               when declared (a list, possibly empty)
     clusters, cluster_target, kubeconfig_secrets, connected_clusters
@@ -4982,6 +4984,11 @@ render = lambda bundle: Bundle -> any {
         # platform's own env), "flux" for one an in-cluster Flux forge installs
         # reconciles, else null. See Bundle.applier.
         "applier": bundle.applier if bundle.applier else None
+        # "declared" keeps the deploy's checks off Secret objects
+        # (Bundle.secret_checks). Absent otherwise, so an env that never set
+        # it renders as before.
+        if bundle.secret_checks == "declared":
+            "secret_checks": bundle.secret_checks
         # The self-hosted delivery of an `applier = "flux"` env, resolved
         # (_render_flux_delivery). Absent for every other env.
         if bundle.applier == "flux":

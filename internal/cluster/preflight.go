@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -867,6 +869,11 @@ type PreflightOpts struct {
 	// KEY SET; only the live byte equality needs cluster reads).
 	SecretValues SecretValueGetter
 
+	// Owners, when set, is Bundle.secret_checks = "declared": Secrets are
+	// judged by who writes them and never read (secret_owners.go). Secrets,
+	// SecretValues and PullCreds are then ignored.
+	Owners SecretOwnerReader
+
 	// ProvisionedByDeploy are the Secrets THIS deploy creates AFTER the
 	// preflight runs, so the live existence check must not demand them
 	// up-front. Today that is exactly the forge.KubeconfigSecret declarations
@@ -941,6 +948,9 @@ type RequiredSecret struct {
 	// prerequisites are checked in (RequiredSecretContexts, else Context), the
 	// conservative choice for a Secret nothing attributes to a cluster.
 	Contexts []string
+	// StoreReads names, per key, the store value and version a store-backed
+	// declaration reads. Declared mode compares a value_group by it.
+	StoreReads map[string]string
 }
 
 // ProvisionedSecret is one Secret THIS deploy creates after the preflight, so
@@ -1126,6 +1136,13 @@ type PreflightResult struct {
 	// no-cluster check that ALWAYS runs (incl. dry-run / local clusters) — it's
 	// the complement to the live Secret preflight. See CheckSecretSupply.
 	UndeclaredSecretMounts []UndeclaredSecretMount
+	// UnverifiedNewSecretKeys is declared mode's refusal, keyed like
+	// MissingSecretKeys: keys this release is the first to reference that
+	// nothing readable proves. These BLOCK.
+	UnverifiedNewSecretKeys map[string][]string
+	// SecretWarnings are declared mode's other unproven keys and value
+	// groups. They do NOT block.
+	SecretWarnings []string
 	// Store is the store-source preflight: gaps in how store-backed Secrets
 	// would be delivered (CRDs, operator owner, store readiness, values the
 	// store lacks). Its blocking findings BLOCK; Store.Warnings do not.
@@ -1145,6 +1162,7 @@ func (r PreflightResult) OK() bool {
 		len(r.MissingRequiredSecretKeys) == 0 &&
 		len(r.ByteMatchMismatches) == 0 &&
 		len(r.UndeclaredSecretMounts) == 0 &&
+		len(r.UnverifiedNewSecretKeys) == 0 &&
 		r.Store.Empty()
 }
 
@@ -1208,6 +1226,9 @@ func PreflightReport(ctx context.Context, opts PreflightOpts) (PreflightResult, 
 	for _, w := range result.OptionalKeyWarnings {
 		fmt.Printf("preflight: %s\n", w)
 	}
+	for _, w := range result.SecretWarnings {
+		fmt.Printf("preflight: %s\n", w)
+	}
 	for _, w := range result.Store.Warnings {
 		fmt.Printf("preflight: %s\n", w)
 	}
@@ -1263,7 +1284,10 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 		MissingSecretKeys:         map[string][]string{},
 		MissingConfigMapKeys:      map[string][]string{},
 		MissingRequiredSecretKeys: map[string][]string{},
+		UnverifiedNewSecretKeys:   map[string][]string{},
 	}
+
+	lookup := opts.useOwners()
 
 	hasContext := strings.TrimSpace(opts.Context) != ""
 
@@ -1283,7 +1307,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	// cluster-provided Secret the bundle deliberately doesn't render). Gating it
 	// to the no-cluster path keeps the two checks non-overlapping: live check
 	// when a cluster is present, render-time back-prop when it isn't.
-	if opts.Secrets == nil || !hasContext {
+	if (opts.Secrets == nil && lookup == nil) || !hasContext {
 		if misses := CheckSecretSupply(opts.Manifests, opts.SecretSupply); len(misses) > 0 {
 			result.UndeclaredSecretMounts = misses
 		}
@@ -1411,6 +1435,9 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	if opts.Secrets != nil && len(opts.RequiredSecrets) > 0 && len(requiredSecretContexts(opts)) > 0 {
 		checkRequiredSecrets(ctx, opts, refs, &wg, sink)
 	}
+	if lookup != nil {
+		checkSecretsByOwner(ctx, lookup, opts, refs, &wg, sink)
+	}
 
 	// Store-backed Secrets (forge.StoreSource): the operator and its CRDs, the
 	// store's readiness and whether it holds the names read. Each expectation
@@ -1455,6 +1482,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	sort.Strings(result.VolumeResizeRefusals)
 	sort.Strings(result.VolumeResizeWarnings)
 	sort.Strings(result.OptionalKeyWarnings)
+	result.finishSecretWarnings(opts)
 	return result, nil
 }
 
@@ -2376,8 +2404,7 @@ func FormatPreflightReport(r PreflightResult) string {
 	var b strings.Builder
 	b.WriteString("deploy preflight failed — the live target is missing dependencies the rendered manifests require:\n")
 
-	writeMissingKeyBlock(&b, "Secret", r.MissingSecretKeys)
-	writeMissingKeyBlock(&b, "ConfigMap", r.MissingConfigMapKeys)
+	writeReferencedKeyBlocks(&b, r)
 
 	if len(r.MissingImages) > 0 {
 		b.WriteString("\n  Images not found:\n")
@@ -2471,7 +2498,7 @@ func FormatPreflightReport(r PreflightResult) string {
 		b.WriteString("      local cluster alone — it would diverge dev from the cloud.\n")
 	}
 	writeVolumeResizeFix(&b, r)
-	writeUndeclaredSecretFix(&b, r)
+	writeSecretSupplyFixes(&b, r)
 	if len(r.MissingRequiredSecretKeys) > 0 {
 		b.WriteString("  - provision the DECLARED external Secret(s) above out-of-band in their\n")
 		b.WriteString("      namespace (e.g. the cert-manager `cloudflare-api-token`); forge does\n")
@@ -2488,6 +2515,41 @@ func FormatPreflightReport(r PreflightResult) string {
 	}
 	b.WriteString("  - or pass --skip-preflight to bypass this check (you accept the risk of a crash-on-apply).")
 	return b.String()
+}
+
+// writeReferencedKeyBlocks lists the referenced Secret and ConfigMap keys that
+// block: absent ones, then declared mode's unproven new ones.
+func writeReferencedKeyBlocks(b *strings.Builder, r PreflightResult) {
+	writeMissingKeyBlock(b, "Secret", r.MissingSecretKeys)
+	writeMissingKeyBlock(b, "ConfigMap", r.MissingConfigMapKeys)
+	writeUnverifiedSecretBlock(b, r)
+}
+
+// writeSecretSupplyFixes is the remedies for Secrets nothing provides or proves.
+func writeSecretSupplyFixes(b *strings.Builder, r PreflightResult) {
+	writeUndeclaredSecretFix(b, r)
+	writeUnverifiedSecretFix(b, r)
+}
+
+// writeUnverifiedSecretBlock lists declared mode's refusals.
+func writeUnverifiedSecretBlock(b *strings.Builder, r PreflightResult) {
+	if len(r.UnverifiedNewSecretKeys) == 0 {
+		return
+	}
+	b.WriteString("\n  Secret keys this release is the first to reference, which nothing but the Secret itself can prove (secret_checks = \"declared\" reads none):\n")
+	for _, name := range slices.Sorted(maps.Keys(r.UnverifiedNewSecretKeys)) {
+		fmt.Fprintf(b, "    - Secret %s: %s\n", name, strings.Join(r.UnverifiedNewSecretKeys[name], ", "))
+	}
+}
+
+// writeUnverifiedSecretFix is the remedy for [writeUnverifiedSecretBlock].
+func writeUnverifiedSecretFix(b *strings.Builder, r PreflightResult) {
+	if len(r.UnverifiedNewSecretKeys) == 0 {
+		return
+	}
+	b.WriteString("  - give each unproven Secret an owner forge can ask: a forge.ExternalSecret with a `source`, a\n")
+	b.WriteString("      cert-manager Certificate or a CloudNativePG Cluster. For one you provision by hand, deploy\n")
+	b.WriteString("      this release once with secret_checks = \"live\", as an identity that may read Secrets.\n")
 }
 
 // writeMissingKeyBlock renders one "<kind> <ns/name> missing keys: [...]"

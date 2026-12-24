@@ -35,6 +35,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -81,7 +82,11 @@ var deployPlanSecretPresence = func(ctx context.Context, projectDir, env string,
 	}
 	ctx, cancel := context.WithTimeout(ctx, planSecretReadBudget)
 	defer cancel()
-	return clusterSecretPresence(ctx, checks, cluster.KubectlSecretGetter{})
+	var getter secretKeyGetter = cluster.KubectlSecretGetter{}
+	if declaredSecretChecks(entities) {
+		getter = newOwnerKeyGetter(cluster.KubectlSecretOwners{}, checks)
+	}
+	return clusterSecretPresence(ctx, checks, getter)
 }
 
 func declaresExternalSecret(shape release.Shape) bool {
@@ -190,6 +195,47 @@ func externalSecretChecks(e *KCLEntities, shape release.Shape) []secretCheck {
 		}
 	}
 	return checks
+}
+
+// ownerKeyGetter answers a presence read in secret_checks = "declared" from
+// what writes the Secret, never from the Secret. A requirement nothing proves
+// either way is an error, which leaves the name UNVERIFIABLE.
+type ownerKeyGetter struct {
+	lookup func(ctx context.Context, kctx, namespace string) (cluster.SecretEvidence, error)
+	want   map[string][]string // secret name -> every key any check requires
+}
+
+func newOwnerKeyGetter(reader cluster.SecretOwnerReader, checks []secretCheck) ownerKeyGetter {
+	g := ownerKeyGetter{lookup: cluster.NewSecretEvidenceCache(reader), want: map[string][]string{}}
+	for _, c := range checks {
+		g.want[c.Name] = append(g.want[c.Name], c.Keys...)
+	}
+	return g
+}
+
+func (g ownerKeyGetter) GetSecretKeys(ctx context.Context, kctx, namespace, name string) (map[string]struct{}, bool, error) {
+	evidence, err := g.lookup(ctx, kctx, namespace)
+	if err != nil {
+		return nil, false, err
+	}
+	keys := map[string]struct{}{}
+	missing := false
+	for _, key := range g.want[name] {
+		switch v := evidence.Judge(name, key); v.State {
+		case cluster.SecretProven:
+			keys[key] = struct{}{}
+		case cluster.SecretMissing:
+			missing = true
+		default:
+			return nil, false, fmt.Errorf("secret %s/%s key %q is unverified: %s", namespace, name, key, v.Why)
+		}
+	}
+	if len(keys) == 0 && !missing {
+		if v := evidence.Judge(name, ""); v.State != cluster.SecretProven {
+			return nil, false, fmt.Errorf("secret %s/%s is unverified: %s", namespace, name, v.Why)
+		}
+	}
+	return keys, true, nil
 }
 
 // clusterSecretPresence runs the checks and folds them into BuildPlan's

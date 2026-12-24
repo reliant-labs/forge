@@ -4815,10 +4815,27 @@ func requiredSecretsForPreflight(entities *KCLEntities) []cluster.RequiredSecret
 			Namespace:  s.Namespace,
 			Keys:       s.Keys,
 			ValueGroup: s.ValueGroup,
+			StoreReads: pinnedStoreReads(s.Source),
 			// A declared placement is the author's answer and is never
 			// re-inferred (scopeRequiredSecretsToClusters keeps it).
 			Contexts: append([]string(nil), s.Clusters...),
 		})
+	}
+	return out
+}
+
+// pinnedStoreReads names what each key of a store-backed Secret copies, for the
+// keys read at a pinned version: two Secrets with the same answer hold the same
+// value. A floating read or a template proves nothing.
+func pinnedStoreReads(src *StoreSourceEntity) map[string]string {
+	if src == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for key, name := range src.Data {
+		if v := src.Pin[name]; v > 0 {
+			out[key] = fmt.Sprintf("%s/%s/%s@%d", src.Store.Type, src.Store.Project, name, v)
+		}
 	}
 	return out
 }
@@ -4960,6 +4977,12 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 		}
 	}
 	return out
+}
+
+// declaredSecretChecks reports Bundle.secret_checks = "declared": no check may
+// read a Secret object.
+func declaredSecretChecks(e *KCLEntities) bool {
+	return e != nil && e.SecretChecks == cluster.SecretChecksDeclared
 }
 
 // runDeployPreflight renders the env's manifest bundle and runs the
@@ -5145,6 +5168,12 @@ func runDeployPreflight(ctx context.Context, in deployPreflightInput) error {
 		if opts.Secrets == nil {
 			opts.Secrets = cluster.KubectlSecretGetter{}
 		}
+	}
+	// secret_checks = "declared": the same references, judged by who writes
+	// each Secret. No getter is left wired, so nothing here can read one.
+	if declaredSecretChecks(in.entities) {
+		opts.Owners = cluster.KubectlSecretOwners{}
+		opts.Secrets, opts.SecretValues, opts.PullCreds = nil, nil, nil
 	}
 	// PreflightReport returns the SAME error Preflight would (it is the one
 	// implementation; Preflight is a projection of it), plus the structured

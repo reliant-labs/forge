@@ -150,6 +150,29 @@ A hub-reconciled env (`ControlPlane`) is not refused for a Secret the operator
 delivers; for one nothing delivers, the refusal names `source = forge.StoreSource`
 first, then `forge env secrets sync`. `--skip-preflight` bypasses all of it.
 
+## Checks without reading a Secret
+
+By default the preflight and `--plan` read each referenced Secret, so the deploying identity needs `get secrets`, and
+Kubernetes has no keys-only read. `secret_checks = "declared"` on the Bundle asks the objects around a Secret instead
+and never gets, lists or patches one:
+
+```python
+forge.Bundle {secret_checks = "declared"}
+```
+
+| What writes the Secret | Proven when |
+|---|---|
+| ExternalSecret | Ready for its current spec, and the spec lists the key (ESO's status lists none) |
+| cert-manager Certificate | Ready |
+| CloudNativePG Cluster (`-app`, `-superuser`, `-ca`, `-server` it generated) | Ready |
+| anything else | a Ready pod already uses the same key |
+
+An owner that does not write the key is a refusal. What nothing proves is `unverified`: a warning when a live pod or
+controller already references the key, a refusal when this release is the first to (deploy that one with `"live"`, or
+give the Secret an owner). A `value_group` is compared by store name and pinned version, so pin its members. The
+deploying identity needs `get` and `list` on pods, deployments, statefulsets, daemonsets, cronjobs, jobs,
+externalsecrets, certificates and clusters.postgresql.cnpg.io.
+
 ## Rotation without a PR: followed names
 
 A pinned store name rotates by a reviewed pin bump, and the deploy that ships it

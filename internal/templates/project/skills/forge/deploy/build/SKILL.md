@@ -129,8 +129,11 @@ After the build forge records every matched file in the release as a `file`
 artifact keyed `<workload>/<path>`: sha256, size and the declared platform.
 `forge env releases show <env> <v>` lists them under `files`, and a compare
 reports a file only when its bytes change. A `--release` build refuses an
-output that matched no file; a plain build warns. forge hashes the files and
-never uploads them: publishing stays the build's (or CI's) job. Any GoBuild,
+output that matched no file; a plain build warns. forge does not publish the
+files (that stays the build's, or CI's, job), but the cut keeps a copy of each
+by hash so a later deploy of the release (a rollback) gets the same bytes:
+in the platform registry for a control-plane env, else in this machine's
+ledger (`keep_copy = False` opts an output out; `deploy/external/rollback`). Any GoBuild,
 DockerBuild or ShellBuild may declare outputs (an image build that also writes
 an SBOM keeps its image); a RemoteBuild cannot.
 

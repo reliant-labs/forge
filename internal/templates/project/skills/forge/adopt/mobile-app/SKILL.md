@@ -146,7 +146,9 @@ A TestFlight upload can be forge's: the app is a workload whose
 (`deploy/external`, "Platform presets"). `forge env deploy ios` cuts the
 release and uploads exactly its `.ipa`; an env with no image deploys this
 way. Review, external testing and the store release stay in App Store
-Connect, and a build cannot be un-shipped. Run it on the macOS machine that
+Connect, and a build cannot be taken back: the preset is `irreversible`, so
+rolling the env back to an earlier release is refused for the app (the rest of
+the env rolls back with `--target`). Run it on the macOS machine that
 builds. A Google Play upload is the same shape: the `.aab` declared with its
 versionCode as `version_cmd`, bound to `forge.platforms.googleplay.Upload`,
 which uploads exactly the release's bundle with `fastlane supply` to the

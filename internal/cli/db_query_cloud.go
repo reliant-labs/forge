@@ -1,7 +1,8 @@
 package cli
 
-// The hosted transport of `forge db query`: a workload that runs OnHosted
-// keeps its database inside the platform, and the control plane's
+// The control-plane transport of `forge db query`: a workload that runs
+// OnHosted, or a forge.ExternalDatabase that declares query_via =
+// "control_plane" (resolveDBQueryServerRoute). A hosted workload keeps its database inside the platform, and the control plane's
 // AppDatabaseService.QueryDatabase runs the statement there, as the env's
 // forge_ro role, with the same forge/pkg/dbquery core the other transports
 // run locally (DESIGN §7.2). forge vendors none of the control plane's
@@ -117,6 +118,24 @@ func resolveDBQueryHosted(ctx context.Context, o dbQueryOptions, scope dbQuerySc
 	return dbQueryTarget{scope: scope, remote: func(ctx context.Context, sql string) (*dbquery.Result, *dbQueryAudit, string, error) {
 		return queryDatabaseHosted(ctx, caller, envID, o, sql)
 	}}, nil
+}
+
+// externalDatabaseViaControlPlane is the query_via of a
+// forge.ExternalDatabase whose queries the env's control plane runs.
+const externalDatabaseViaControlPlane = "control_plane"
+
+// resolveDBQueryServerRoute is the target of an external database that
+// declares query_via = "control_plane": a self-run env's database that its
+// control plane serves. It is the hosted transport, naming the database, so
+// the control plane checks the db:query grant, the confirmation and the reason
+// against the env's recorded policy and writes the audit log; forge reads no
+// Secret and needs no kube access.
+func resolveDBQueryServerRoute(ctx context.Context, o dbQueryOptions, x ExternalDatabaseEntity, workload string) (dbQueryTarget, error) {
+	if o.addr != "" {
+		return dbQueryTarget{}, exitCodeError{code: exitWrong, msg: fmt.Sprintf("--addr cannot be used on external database %q: it declares query_via = %q, so the control plane executes the query and audits it; drop --addr", x.Name, externalDatabaseViaControlPlane)}
+	}
+	o.database = x.Name
+	return resolveDBQueryHosted(ctx, o, dbQueryScope{Env: o.env, Workload: workload})
 }
 
 type wireQueryDatabase struct {

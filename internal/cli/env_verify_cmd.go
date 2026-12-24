@@ -420,7 +420,9 @@ func (v *envVerifier) external(w WorkloadEntity) (img, cfg verifyCheck) {
 	}
 	// Hooks receive the release's file artifact alongside any image, just as
 	// during deploy. AddressedByVersion decides which identity to compare.
-	spec.Artifact = externalArtifactFor(v.ctx, v.projectDir, w.Name, v.releaseRecord(), v.entities, v.deps.Stderr)
+	// A read-only check never downloads a release's files: a status hook
+	// reads the identity (version, integrity), not the bytes.
+	spec.Artifact = externalArtifactFor(v.ctx, v.projectDir, w.Name, v.releaseRecord(), v.entities, false, v.deps.Stderr)
 	spec.Commit = externalReleaseCommit(v.releaseRecord(), w.Name)
 
 	switch {

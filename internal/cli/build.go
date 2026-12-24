@@ -2199,10 +2199,20 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 }
 
 // recordCutEvidence attaches a cut's evidence to rel, each step its own timed
-// stage: the artifacts' SBOMs, the commit's test report and the advisory vuln
+// stage: where its files' copies are kept, the artifacts' SBOMs, the commit's test report and the advisory vuln
 // scan of those SBOMs, whose verdict it returns. None of them fails the cut.
 // Extracted to hold cutReleaseFromBuildState under its statement budget.
 func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, ledger envLedger, noVulnDBPull bool) *cutVulnVerdict {
+	// A copy of each declared output's bytes, kept where the env's later
+	// deploys can reach it, so deploying this release from a checkout that
+	// never built it (a rollback) hands the hook the same bytes
+	// (release_file_copies.go). Never refuses the cut.
+	_ = timedStep(ctx, "file-copies", func(ctx context.Context) error {
+		keepReleaseFileCopies(ctx, fileCopyCut{
+			ProjectDir: cut.ProjectDir, Env: cut.Env, Version: cut.Version, Entities: cut.Entities, Hosted: ledger.Hosted, Log: os.Stdout,
+		}, rel.Artifacts)
+		return nil
+	})
 	// LAST before the record, after every check that can refuse the cut:
 	// an SBOM costs seconds per artifact, and a refused cut should not pay
 	// for them (build_sbom.go).

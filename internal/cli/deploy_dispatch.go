@@ -314,8 +314,9 @@ type rolloutApplier interface {
 // before it runs, so a group still starts only once every group ahead of it
 // has finished, exactly as before.
 //
-// A failed group is NOT reverted: there is no rollback. The failure is
-// returned as-is and recovery is roll forward — fix, then deploy again.
+// A failed group is NOT reverted: nothing rolls back automatically. The
+// failure is returned as-is and recovery is another deploy — a fix, or an
+// earlier release above the env's rollback floor.
 func dispatchDeployGroups(ctx context.Context, registry *deploytarget.Registry, groups []deploytarget.ServiceGroup) error {
 	return dispatchDeployGroupsBeforeClusters(ctx, registry, groups, nil)
 }

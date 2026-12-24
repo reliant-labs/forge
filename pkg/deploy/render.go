@@ -89,6 +89,14 @@ type Context struct {
 	// cluster wants.
 	DatabasePlacement *DatabasePlacement
 
+	// DatabaseOwner names a ManagedDatabase's owner role and the Secret
+	// holding its password. Nil keeps the derived role and the Secret
+	// CloudNativePG generates.
+	DatabaseOwner *DatabaseOwner
+
+	// DatabaseRoles are roles CloudNativePG keeps beside the owner.
+	DatabaseRoles []DatabaseRole
+
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
 	// the workloads being rendered and the collector that pulls it: each
 	// Workload target that admits its collector (Target.AdmitCollector) adds
@@ -683,6 +691,11 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 				},
 			},
 		}}
+	}
+
+	// After spec.restore, which replaces the bootstrap the owner is named in.
+	if err := applyDatabaseRoles(clusterSpec, ctx.DatabaseOwner, ctx.DatabaseRoles); err != nil {
+		return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
 	}
 
 	cluster := &unstructured.Unstructured{Object: map[string]any{

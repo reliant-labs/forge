@@ -397,7 +397,7 @@ kcl/
   workload.k           # fw.Workload, env references, the runtimes
   schema.k             # the Bundle and every env-level declaration
   telemetry.k          # forge.Telemetry: declared telemetry for systems forge did not build
-  database_cluster.k   # what a ManagedDatabase declares about a cluster you run (database_server.k, database_backups.k)
+  database_cluster.k   # what a ManagedDatabase declares about a cluster you run (database_server.k, database_backups.k, database_roles.k)
   database_telemetry.k # the default Telemetry of a ManagedDatabase and its CloudNativePG operator
   key_value_store_telemetry.k # the default Telemetry of a KeyValueStore (its Valkey and redis_exporter)
   ml.k                 # forge.MLStack: a cluster's ML components, each adopted or installed

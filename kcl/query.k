@@ -47,7 +47,7 @@ _database_credential_secrets = lambda b: any -> [any] {
             refresh = x.credential.refresh
             cluster = _external_database_placement(b, x).cluster
         }
-    } for x in b.external_databases if x.credential]
+    } for x in b.external_databases if x.credential] + _managed_database_secrets(b)
 }
 
 _external_database_placement = lambda b: any, x: any -> any {

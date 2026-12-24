@@ -1355,6 +1355,11 @@ schema ManagedDatabase(Database):
     (`Bundle.cluster_target`, else the first cluster-bound workload's), in
     `namespace` when set.
 
+    OWNER AND ROLES, on a cluster you run. By default the database is owned by
+    `<name>_app` (hyphens folded) and CloudNativePG generates its password into
+    the Secret `<name>-app`. `owner` names the role, keeps its password in your
+    secret store, or both (DatabaseOwner); `roles` adds more (DatabaseRole).
+
     BRANCHES on `spec`: `branchFrom` bootstraps the database as a copy of
     another env's database (full, masked or schema; once, like `restore`,
     and never beside it), and `branching` is what this database offers other
@@ -1405,6 +1410,10 @@ schema ManagedDatabase(Database):
     """
     name: str
     runtime?: OnCluster | OnHosted
+    # The owner role and where its password is (DatabaseOwner), and further
+    # roles (DatabaseRole). A cluster you run only.
+    owner?: DatabaseOwner
+    roles: [DatabaseRole] = []
     # Overrides the cluster target's namespace. Refused when hosted.
     # Defaulted rather than optional: an unset attribute read by bare name
     # in a check falls through to the module's `namespace` lambda.
@@ -1436,6 +1445,13 @@ schema ManagedDatabase(Database):
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
         not (dashboards and spec.dashboards), \
             "ManagedDatabase '${name}' declares dashboards twice: set `dashboards = forge.DatabaseDashboards {...}` on the ManagedDatabase, not on `spec`"
+        not ((owner or roles) and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `owner` and `roles` are for a cluster you run, and the platform owns a hosted database's roles: drop them, or bind it with forge.OnCluster"
+        len({r.name: 0 for r in roles}) == len(roles), \
+            "ManagedDatabase '${name}': roles names one role twice"
+        all r in roles {
+            r.name != (owner.role if owner and owner.role else name.replace("-", "_") + "_app")
+        }, "ManagedDatabase '${name}': a role in `roles` has the owner's name; the owner is declared with `owner`"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
             "ManagedDatabase.name '${name}' must be an RFC-1123 label of at most 40 characters: it becomes the Cluster name and, hyphens folded, the Postgres database name, which Postgres would silently truncate past 63 bytes"
         not (runtime and runtime.type == "hosted" and namespace), \

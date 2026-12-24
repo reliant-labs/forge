@@ -14,6 +14,7 @@ package deploy
 type DatabaseClusterSettings struct {
 	DatabaseServerSettings
 	DatabaseBackupSettings
+	DatabaseRoleSettings
 }
 
 // Apply returns ctx with these settings on it. Settings that declare nothing
@@ -21,5 +22,6 @@ type DatabaseClusterSettings struct {
 func (s DatabaseClusterSettings) Apply(ctx Context) Context {
 	s.DatabaseServerSettings.apply(&ctx)
 	s.DatabaseBackupSettings.apply(&ctx)
+	s.DatabaseRoleSettings.apply(&ctx)
 	return ctx
 }

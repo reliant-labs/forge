@@ -1,0 +1,6 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/4f84ab80a17e-553955/lanes/forge-gate.u9Xem1/e2e.log
+=== FAIL go TestE2EDebugEnvUpAttachAndStart (e2e.log)
+--- FAIL: TestE2EDebugEnvUpAttachAndStart (309.05s)
+  idp: ready on :41565 (pid 1766925)
+    debug_e2e_test.go:281: Echo on :41919 never answered: status 404: 404 page not found
+         

@@ -1,0 +1,22 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/4f84ab80a17e-553955/lanes/forge-gate.u9Xem1/e2e.log
+=== FAIL go TestE2EDebugEnvUpAttachAndStart (e2e.log)
+--- FAIL: TestE2EDebugEnvUpAttachAndStart (309.05s)
+  idp: ready on :41565 (pid 1766925)
+    debug_e2e_test.go:281: Echo on :41919 never answered: status 404: 404 page not found
+         
+### /home/workspace/.cache/main-gate/forge/logs/4f84ab80a17e-553955/lanes/forge-gate.u9Xem1/e2e.log: its last bytes
+--- FAIL: TestE2EDebugEnvUpAttachAndStart (309.05s)
+  idp: ready on :41565 (pid 1766925)
+    debug_e2e_test.go:281: Echo on :41919 never answered: status 404: 404 page not found
+         
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-3946345733
+cli: kept fixture tree /tmp/npmoverlay-724449865
+cli: kept fixture tree /tmp/forge-e2e-shared-project-2508014867
+cli: kept fixture tree /tmp/forge-e2e-shared-project-3017538601
+cli: kept fixture tree /tmp/forge-e2e-shared-project-677136673
+cli: kept fixture tree /tmp/forge-runtime-fixture-571706124
+cli: kept fixture tree /tmp/forge-e2e-shared-project-4192741822
+FAIL	github.com/reliant-labs/forge/internal/cli	1067.330s
+forge test capture: lane e2e: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/4f84ab80a17e-553955/lanes/forge-gate.u9Xem1/runs/e2e/e2e)
+

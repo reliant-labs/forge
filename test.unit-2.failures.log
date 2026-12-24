@@ -1,0 +1,28 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/4f84ab80a17e-553955/lanes/forge-gate.u9Xem1/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/templates TestKCLModule_NegativeChecks/negative_frontend_telemetry_on_rn.k (unit-2.json)
+=== RUN   TestKCLModule_NegativeChecks/negative_frontend_telemetry_on_rn.k
+=== PAUSE TestKCLModule_NegativeChecks/negative_frontend_telemetry_on_rn.k
+=== CONT  TestKCLModule_NegativeChecks/negative_frontend_telemetry_on_rn.k
+    kcl_module_test.go:361: negative_frontend_telemetry_on_rn.k: refusal does not name runs no browser SDK:
+        kcl run /home/workspace/.cache/main-gate/forge/src/kcl/tests/negative_frontend_telemetry_on_rn.k: EvaluationError
+        --> /home/workspace/.cache/main-gate/forge/src/kcl/tests/negative_frontend_telemetry_on_rn.k:12:18
+        |
+        |                  ^ Instance check failed
+        |
+        
+        --> /tmp/forge-kcl-module-test-3595702007/7723116949db2cc4246ae729/schema.k:6332:1
+        |
+        |  Check failed on the condition: Frontend 'mobile'.telemetry configures forge's browser SDK, which a 'rn' frontend does not run
+        |
+--- FAIL: TestKCLModule_NegativeChecks/negative_frontend_telemetry_on_rn.k (1.89s)
+=== FAIL go github.com/reliant-labs/forge/internal/templates TestKCLModule_NegativeChecks (unit-2.json)
+=== RUN   TestKCLModule_NegativeChecks
+=== PAUSE TestKCLModule_NegativeChecks
+=== CONT  TestKCLModule_NegativeChecks
+--- FAIL: TestKCLModule_NegativeChecks (0.21s)
+=== FAIL go github.com/reliant-labs/forge/internal/templates (unit-2.json)
+FAIL
+coverage: 87.5% of statements
+templates: kept fixture tree /tmp/forge-skill-validate-2429152633
+templates: kept fixture tree /tmp/forge-kcl-module-test-3595702007
+FAIL	github.com/reliant-labs/forge/internal/templates	718.483s

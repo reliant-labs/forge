@@ -1,0 +1,3 @@
+--- FAIL: TestKCLModule_NegativeChecks/negative_frontend_telemetry_on_rn.k
+--- FAIL: TestKCLModule_NegativeChecks
+FAIL github.com/reliant-labs/forge/internal/templates

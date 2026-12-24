@@ -100,7 +100,8 @@ func RenderWorkloads(ws []v1alpha1.Workload, p v1alpha1.Profile, ctx Context) ([
 		out = append(out, u...)
 	}
 	if ctx.Network != nil {
-		u, err := toUnstructured(envNetworkPolicies(ctx.Namespace, *ctx.Network, set.list))
+		u, err := toUnstructured(append(envNetworkPolicies(ctx.Namespace, *ctx.Network, set.list),
+			databaseNetworkPolicies(ctx.Namespace, *ctx.Network, ctx.Databases)...))
 		if err != nil {
 			return nil, err
 		}
@@ -1642,6 +1643,72 @@ func telemetryIngressRules(name string, tel *WorkloadTelemetry) []networkingv1.N
 			panic(fmt.Sprintf("telemetry ingress rule: %v", err))
 		}
 		out = append(out, rule)
+	}
+	return out
+}
+
+// CloudNativePG's ports on an instance pod, as its networking guide names
+// them: the operator reads each instance's status on 8000 and connects on 5432.
+const (
+	cnpgStatusPort   = 8000
+	cnpgPostgresPort = 5432
+	cnpgOperatorName = "cloudnative-pg"
+)
+
+// databaseNetworkPolicies admits what the instances of the namespace's
+// ManagedDatabases need under default-deny:
+//
+//   - egress to the API server, which an instance reads its Cluster from
+//     before it starts Postgres. 443 is the Service's port and 6443 the port
+//     many clusters serve it on, which is the one a CNI that filters after
+//     the Service's address translation sees. No address is known at render
+//     time, so the rule is by port;
+//   - ingress from the CloudNativePG operator, in its own namespace.
+//
+// Clients and replicas in the namespace are already covered by allow-internal.
+func databaseNetworkPolicies(namespace string, n EnvNetworkPolicy, databases []string) []runtime.Object {
+	if len(databases) == 0 {
+		return nil
+	}
+	names := slices.Sorted(slices.Values(databases))
+	instances := metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{
+		Key: cnpgClusterLabel, Operator: metav1.LabelSelectorOpIn, Values: names,
+	}}}
+	tcp := corev1.ProtocolTCP
+	ports := func(numbers ...int32) []networkingv1.NetworkPolicyPort {
+		out := make([]networkingv1.NetworkPolicyPort, 0, len(numbers))
+		for _, number := range numbers {
+			value := intstr.FromInt32(number)
+			out = append(out, networkingv1.NetworkPolicyPort{Protocol: &tcp, Port: &value})
+		}
+		return out
+	}
+	policy := func(name string, spec networkingv1.NetworkPolicySpec) *networkingv1.NetworkPolicy {
+		spec.PodSelector = instances
+		return &networkingv1.NetworkPolicy{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Spec:       spec,
+		}
+	}
+	out := []runtime.Object{policy("allow-database-apiserver", networkingv1.NetworkPolicySpec{
+		PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+		Egress: []networkingv1.NetworkPolicyEgressRule{{
+			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}},
+			Ports: ports(443, 6443),
+		}},
+	})}
+	if n.DatabaseOperatorNamespace != "" {
+		out = append(out, policy("allow-database-operator", networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+			Ingress: []networkingv1.NetworkPolicyIngressRule{{
+				From: []networkingv1.NetworkPolicyPeer{{
+					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": n.DatabaseOperatorNamespace}},
+					PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{LabelName: cnpgOperatorName}},
+				}},
+				Ports: ports(cnpgStatusPort, cnpgPostgresPort),
+			}},
+		}))
 	}
 	return out
 }

@@ -11466,6 +11466,11 @@ schema NetworkPolicy:
     # The namespace running the Gateway API / ingress controller that
     # terminates public traffic. "" = no ingress-controller policy.
     ingress_namespace: str = ""
+    # The namespace running the CloudNativePG operator, which reaches the
+    # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
+    # "cnpg-system", its upstream install; "" = no operator policy. The
+    # instances also get egress to the API server (443, 6443).
+    database_operator_namespace?: str
 
     check:
         all p in egress_ports { p > 0 and p < 65536 }, "NetworkPolicy.egress_ports entries must be 1..65535"

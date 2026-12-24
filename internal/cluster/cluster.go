@@ -1743,6 +1743,10 @@ func decodePullSecrets(raw any) (map[workloadGroupKey][]string, error) {
 	return out, nil
 }
 
+// defaultDatabaseOperatorNamespace is where CloudNativePG's upstream install
+// runs its operator.
+const defaultDatabaseOperatorNamespace = "cnpg-system"
+
 // decodeNetworkPolicy reads `output.network_policy`: the env-wide
 // NetworkPolicy bundle (default-deny plus the DNS / same-namespace /
 // external-egress / telemetry / ingress-controller allows). nil means the env
@@ -1762,7 +1766,14 @@ func decodeNetworkPolicy(raw any) (*deploy.EnvNetworkPolicy, error) {
 	if err := dec.Decode(&np); err != nil {
 		return nil, fmt.Errorf("decode output.network_policy: %w", err)
 	}
-	return &deploy.EnvNetworkPolicy{EgressPorts: np.EgressPorts, TelemetryNamespace: np.TelemetryNamespace, IngressNamespace: np.IngressNamespace}, nil
+	operator := defaultDatabaseOperatorNamespace
+	if np.DatabaseOperatorNamespace != nil {
+		operator = *np.DatabaseOperatorNamespace
+	}
+	return &deploy.EnvNetworkPolicy{
+		EgressPorts: np.EgressPorts, TelemetryNamespace: np.TelemetryNamespace,
+		IngressNamespace: np.IngressNamespace, DatabaseOperatorNamespace: operator,
+	}, nil
 }
 
 // workloadGroupKey is one RenderWorkloads call: the Workload records that
@@ -1868,6 +1879,7 @@ func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, p
 	if err := checkDatabaseIdentityNames(items, groups); err != nil {
 		return nil, err
 	}
+	databases, _ := databaseRecordNames(items)
 	rendered := map[workloadGroupKey][]any{}
 	for _, key := range order {
 		g := groups[key]
@@ -1877,6 +1889,7 @@ func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, p
 			Env:              g.labels[deploy.LabelEnv],
 			Version:          g.labels[deploy.LabelVersion],
 			Network:          network,
+			Databases:        databases[key],
 			ImagePullSecrets: pullSecrets[key],
 			Telemetry:        tel.workloads(key.cluster, collectors),
 		})
@@ -1936,14 +1949,11 @@ func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, p
 	return out, nil
 }
 
-// checkDatabaseIdentityNames refuses a ManagedDatabase record that shares its
-// name with a Workload record in the same cluster and namespace: both would
-// run as one ServiceAccount (deploy.CheckDatabaseIdentityNames). It also
-// refuses a name that collides with what a database's declared pooler creates
-// there (deploy.CheckDatabasePoolerNames).
-func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*workloadGroup) error {
-	databases := map[workloadGroupKey][]string{}
-	pooled := map[workloadGroupKey][]string{}
+// databaseRecordNames are the ManagedDatabase records of the stream by the
+// cluster and namespace they render into, and the ones declaring a pooler.
+func databaseRecordNames(items []any) (databases, pooled map[workloadGroupKey][]string) {
+	databases = map[workloadGroupKey][]string{}
+	pooled = map[workloadGroupKey][]string{}
 	for _, it := range items {
 		m, ok := it.(map[string]any)
 		if !ok || m["apiVersion"] != deployv1alpha1.GroupVersion.String() || m["kind"] != "ManagedDatabase" {
@@ -1960,6 +1970,16 @@ func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*worklo
 			pooled[key] = append(pooled[key], name)
 		}
 	}
+	return databases, pooled
+}
+
+// checkDatabaseIdentityNames refuses a ManagedDatabase record that shares its
+// name with a Workload record in the same cluster and namespace: both would
+// run as one ServiceAccount (deploy.CheckDatabaseIdentityNames). It also
+// refuses a name that collides with what a database's declared pooler creates
+// there (deploy.CheckDatabasePoolerNames).
+func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*workloadGroup) error {
+	databases, pooled := databaseRecordNames(items)
 	for key, names := range databases {
 		var workloads []string
 		if g, ok := groups[key]; ok {

@@ -1254,6 +1254,10 @@ type GoBuild struct {
 // when unset, so a single-image project keeps declaring them once at the top
 // level. KCL renders per env, so these are per-service AND per-env.
 type DockerBuild struct {
+	// Stack names the Dockerfile forge maintains for the build's stack
+	// (kcl/schema.k DockerBuild.stack); "" for the repository's own.
+	// resolveStackDockerfile renders it and sets DockerfilePath.
+	Stack      string `json:"stack,omitempty"`
 	OutputName string `json:"output_name,omitempty"`
 	Dockerfile string `json:"dockerfile,omitempty"`
 	// Context is the MAIN `docker build` context directory, relative to the
@@ -1542,7 +1546,7 @@ func variantOutputName(workload string, v BuildVariant) string {
 type FrontendEntity struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	Name                string            `json:"name"`
-	Type                string            `json:"type,omitempty"` // "nextjs" | "vite-spa" | "react-native"
+	Type                string            `json:"type,omitempty"` // "nextjs" | "vite" | "rn" | "static" (forge.yaml spellings vite-spa / react-native too)
 	// Path is the frontend's directory in THIS repository. Empty exactly
 	// when Source is set — a cross-repo frontend has no directory here
 	// until the source resolver materializes one.
@@ -1565,6 +1569,11 @@ type FrontendEntity struct {
 	// frontend renders byte-identically.
 	ReleaseURLs *bool  `json:"release_urls,omitempty"`
 	DevRunner   string `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
+	// BuildCmd and DevCmd are the declared production build and dev server
+	// argvs (kcl/schema.k Frontend.build_cmd / dev_cmd); nil when the
+	// frontend declares none and the `<runner> run build|dev` default holds.
+	BuildCmd []string `json:"build_cmd,omitempty"`
+	DevCmd   []string `json:"dev_cmd,omitempty"`
 	// Port is the dev server's port: the KCL `port`, which defaults to 3000.
 	// Zero (rendered null) only for a native frontend that set
 	// `dev_port_auto` and declared no port, where `forge env up` picks one.

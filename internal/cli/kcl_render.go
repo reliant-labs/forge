@@ -1217,7 +1217,17 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
+	// a later deploy of the release (a rollback from a checkout that never
+	// built it) hands the hook those bytes. Default true; false when your
+	// pipeline publishes the file itself (uri_cmd). Read it through
+	// KeepsCopy: unset is true.
+	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// KeepsCopy reports whether the cut keeps a copy of the output's bytes
+// (release.FileCopy): keep_copy, default true.
+func (o BuildOutput) KeepsCopy() bool { return o.KeepCopy == nil || *o.KeepCopy }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
 // package (e.g. "./cmd/trader"); the rest are the cross-compile + flag
@@ -1494,10 +1504,15 @@ type ExternalDatabaseEntity struct {
 	TLSServerName  string `json:"tls_server_name,omitempty"`
 	// Reach is how a control plane dials it: "port_forward" (the default,
 	// through the kube API) or "direct" (<service>.<namespace>.svc:<port>
-	// from inside the cluster). forge db query always port-forwards.
+	// from inside the cluster). forge's own transport always port-forwards.
 	Reach string `json:"reach,omitempty"`
 	// Port is the Service port, 0 when undeclared.
 	Port int `json:"port,omitempty"`
+	// QueryVia is who runs `forge db query`: "control_plane" (the env's
+	// control plane) or "" (forge, over a port-forward). The CLI's alone:
+	// the recorded shape does not carry it, so a control plane's route
+	// allowlist matches the route unchanged.
+	QueryVia string `json:"query_via,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }

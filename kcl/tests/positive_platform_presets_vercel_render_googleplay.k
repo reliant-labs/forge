@@ -104,3 +104,5 @@ assert_googleplay_track = _rt["android-beta"].deploy[3:6] == ["--package_name=co
 assert_googleplay_timeout = _rt["android-app"].timeout == 3600 and _rt["android-app"].status == None
 assert_googleplay_own_fields_not_rendered = "package_name" not in _rt["android-app"] and "track" not in _rt["android-app"]
 assert_deploy_is_replaceable = _rt["worker"].deploy == ["./scripts/render-deploy.sh", "$FORGE_IMAGE"]
+assert_googleplay_irreversible = "refuses a versionCode it has seen" in _rt["android-app"].irreversible
+assert_vercel_render_not_irreversible = _rt["web"].irreversible == None and _rt["api"].irreversible == None

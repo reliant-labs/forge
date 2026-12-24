@@ -1383,8 +1383,9 @@ schema ManagedDatabase(Database):
         }
 
       * `backup` is how long backups are kept. On a cluster you run it needs
-        `backups` (DatabaseBackups), which says where they go; without it a
-        cluster deploy refuses it.
+        `backups` (DatabaseBackups), which says where they go and turns on
+        WAL archiving, scheduled base backups and `spec.restore`; without it
+        a cluster deploy refuses `backup`.
       * `storageAutogrow` applies to Reliant Cloud only: on a cluster you run
         forge runs no controller to grow a volume, so a cluster deploy
         refuses it.
@@ -1403,10 +1404,6 @@ schema ManagedDatabase(Database):
     `forge.OnHosted {}` the control plane must advertise the feature, and a
     cluster deploy refuses what forge does not yet render there.
 
-    ON A CLUSTER YOU RUN, `backups` turns on continuous WAL archiving and
-    scheduled base backups to an object store, which is also what
-    `spec.restore` reads (DatabaseBackups).
-
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).
     """
@@ -1420,10 +1417,6 @@ schema ManagedDatabase(Database):
     # Live dashboard panels over this database's data (DatabaseDashboards).
     # Absent means disabled.
     dashboards?: DatabaseDashboards
-    # Where the database archives to on a cluster you run (DatabaseBackups).
-    # Absent means no backups there. Refused when hosted, which backs every
-    # database up itself.
-    backups?: DatabaseBackups
     # How the database itself is watched. Unset, it gets
     # forge.managed_database_telemetry(name) (kcl/database_telemetry.k): its
     # instances' metrics with a bounded allow list, its Postgres logs, a
@@ -1439,20 +1432,24 @@ schema ManagedDatabase(Database):
     # the CloudNativePG operator's (a cluster's operator is watched while any
     # database on it keeps the default). A declared `telemetry` still renders.
     default_telemetry: bool = True
+    # Where the database archives to on a cluster you run (DatabaseBackups).
+    # Absent means no backups there. Refused when hosted, which backs every
+    # database up itself.
+    backups?: DatabaseBackups
 
     check:
         not _declares_protection(runtime), \
             "ManagedDatabase '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a database has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
-        not (backups and runtime and runtime.type == "hosted"), \
-            "ManagedDatabase '${name}': `backups` names a store for a cluster you run, and the platform backs a hosted database up itself: drop `backups`, or set how long it keeps them with `spec.backup.retentionDays`"
         not (dashboards and spec.dashboards), \
             "ManagedDatabase '${name}' declares dashboards twice: set `dashboards = forge.DatabaseDashboards {...}` on the ManagedDatabase, not on `spec`"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
             "ManagedDatabase.name '${name}' must be an RFC-1123 label of at most 40 characters: it becomes the Cluster name and, hyphens folded, the Postgres database name, which Postgres would silently truncate past 63 bytes"
         not (runtime and runtime.type == "hosted" and namespace), \
             "ManagedDatabase.namespace must NOT be set on the hosted runtime ('${name}'): the control plane allocates it. Remove it"
+        not (backups and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `backups` names a store for a cluster you run, and the platform backs a hosted database up itself: drop `backups`, or set how long it keeps them with `spec.backup.retentionDays`"
 
 _EXTERNAL_DATABASE_SSLMODES = ["require", "disable", "verify-full"]
 _EXTERNAL_DATABASE_REACHES = ["port_forward", "direct"]

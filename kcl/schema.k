@@ -7492,6 +7492,9 @@ schema OpenBaoConsumer:
         forge.OpenBaoConsumer {name = "control-plane-service", workload = "admin-server",
             grants = [forge.OpenBaoGrant {path = "secret/data/*", capabilities = ["create", "update"]}]}
 
+    It cannot change the login mount of the cluster the store runs on beyond
+    adding roles there.
+
     `delegated = True` additionally grants the access-admin policy: the
     principal may author `auth/jwt-*` mounts and `sys/policies/acl/env-*`
     policies (and nothing under `secret/`). That is for an app, such as a

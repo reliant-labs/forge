@@ -164,7 +164,7 @@ func TestReleaseCut_PushesDebugOutputsForAHostedEnv(t *testing.T) {
 	if err := fileReleaseClientSymbols(context.Background(), &out, project, "prod", entities, plan); err != nil {
 		t.Fatalf("filing: %v", err)
 	}
-	if repo != "registry.example/org-1/shop/shop-android-symbols" || tag != "412" {
+	if repo != "registry.example/org-1/shop/shop-handroid-symbols" || tag != "412" {
 		t.Errorf("pushed %s:%s", repo, tag)
 	}
 

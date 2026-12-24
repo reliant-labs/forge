@@ -78,14 +78,6 @@ func ClientBuilds(ctx context.Context, b Backend, req ClientBuildsRequest) (Clie
 	return res, nil
 }
 
-// ClientRekeyer is a backend that groups a mobile app's issues by
-// symbolicated frames at query time (the local backend, with debug files
-// filed): ClientCrashIssues groups crashes the way its issue list does. The
-// control plane groups at ingest and is not one.
-type ClientRekeyer interface {
-	ClientRekey(ctx context.Context, n Narrow) (obsquery.ClientRekey, []Statement, error)
-}
-
 // ClientRekey implements ClientRekeyer.
 func (l Local) ClientRekey(ctx context.Context, n Narrow) (obsquery.ClientRekey, []Statement, error) {
 	n.Services = nil

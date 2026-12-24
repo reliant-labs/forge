@@ -32,6 +32,9 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
+// publishedImagesDArg asks a render for each workload's published images.
+const publishedImagesDArg = "forge_published_images=true"
+
 // publishedImage is one image reference an env pulls that forge does not build.
 type publishedImage struct{ workload, ref string }
 
@@ -221,4 +224,14 @@ func checkDeclaredImagesMatchRelease(ctx context.Context, releases releaseLedger
 	return fmt.Errorf("environment %q is promoted to release %s, which does not hold what the env declares now:\n  %s\n"+
 		"Cut a release of this declaration: forge env build %s --release <version> && forge env deploy %s <version>",
 		envName, boundRelease, strings.Join(gaps, "\n  "), envName, envName)
+}
+
+// checkReleaseHonoured refuses a release-bound render that would not be the
+// release: an image forge builds with no digest (checkReleasePinned), or, in an
+// env that builds none, another declaration than the release recorded.
+func checkReleaseHonoured(ctx context.Context, releases releaseLedger, entities *KCLEntities, digests map[string]string, boundRelease, envName string) error {
+	if err := checkReleasePinned(entities, digests, boundRelease, envName); err != nil {
+		return err
+	}
+	return checkDeclaredImagesMatchRelease(ctx, releases, entities, boundRelease, envName)
 }

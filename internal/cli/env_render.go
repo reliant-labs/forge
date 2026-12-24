@@ -423,10 +423,7 @@ func renderEnvTo(cmd *cobra.Command, out io.Writer, envName string, opts envRend
 	// operator diffs against the cluster, so a wrong answer here is worse
 	// than no answer.
 	if derr == nil {
-		if perr := checkReleasePinned(entities, digests, boundRelease, envName); perr != nil {
-			return perr
-		}
-		if perr := checkDeclaredImagesMatchRelease(ctx, ledger.Releases, entities, boundRelease, envName); perr != nil {
+		if perr := checkReleaseHonoured(ctx, ledger.Releases, entities, digests, boundRelease, envName); perr != nil {
 			return perr
 		}
 	}

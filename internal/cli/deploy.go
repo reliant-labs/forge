@@ -2296,10 +2296,7 @@ func resolveDeployTags(ctx context.Context, projectDir, envName string, opts dep
 		if eerr != nil {
 			return deployTagResolution{}, fmt.Errorf("read env %q's declaration to verify release %s pins every image: %w", envName, boundRel, eerr)
 		}
-		if perr := checkReleasePinned(entities, digests, boundRel, envName); perr != nil {
-			return deployTagResolution{}, perr
-		}
-		if perr := checkDeclaredImagesMatchRelease(ctx, ledger.Releases, entities, boundRel, envName); perr != nil {
+		if perr := checkReleaseHonoured(ctx, ledger.Releases, entities, digests, boundRel, envName); perr != nil {
 			return deployTagResolution{}, perr
 		}
 		res.releaseSeqs = releaseSeqs(ctx, ledger.Releases, boundRel, skewFloorsOf(entities), os.Stderr)

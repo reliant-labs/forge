@@ -188,6 +188,11 @@ func lowerImages(w, spec map[string]any, rt, statedTag, tag string, opts Options
 		}
 	}
 	sidecars, _ := spec["sidecars"].([]any)
+	// render.k `published_images`: what it runs that forge does not build, as
+	// stated, read before a snapshot's pins replace it.
+	if published := publishedImages(w, spec, sidecars); opts.ReportPublishedImages && len(published) > 0 {
+		w["published_images"] = published
+	}
 	for _, raw := range sidecars {
 		s, ok := raw.(map[string]any)
 		if !ok {
@@ -244,4 +249,20 @@ func lowerImages(w, spec map[string]any, rt, statedTag, tag string, opts Options
 	}
 
 	return problems
+}
+
+// publishedImages is the workload's own image when it declares no build, and
+// its sidecars'.
+func publishedImages(w, spec map[string]any, sidecars []any) []any {
+	var out []any
+	if image, _ := spec["image"].(string); !hasBuild(w) && image != "" && image != "-" {
+		out = append(out, image)
+	}
+	for _, raw := range sidecars {
+		s, _ := raw.(map[string]any)
+		if image, _ := s["image"].(string); image != "" {
+			out = append(out, image)
+		}
+	}
+	return out
 }

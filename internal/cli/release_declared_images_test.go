@@ -218,3 +218,27 @@ func TestRecordDeclaredImages(t *testing.T) {
 		}
 	})
 }
+
+// An env declared as a document rather than KCL reports them the same way.
+func TestImageOnlyEnv_AnEnvDocumentReportsPublishedImages(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "deploy", "envs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "deploy", "envs", "prod.json"), []byte(`{
+  "apiVersion": "forge.dev/env/v1",
+  "project": "imageonly",
+  "env": "prod",
+  "workloads": [{"name": "web", "kind": "service", "spec": {"kind": "service", "image": "`+declaredTagRef+`"},
+    "runtime": {"type": "cluster", "cluster": "k3d-imageonly", "namespace": "imageonly-prod"}}]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entities, err := RenderKCL(context.Background(), dir, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := publishedImages(entities); len(got) != 1 || got[0].ref != declaredTagRef {
+		t.Errorf("published images = %+v, want %s", got, declaredTagRef)
+	}
+}

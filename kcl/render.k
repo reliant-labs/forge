@@ -2690,7 +2690,9 @@ _lower = lambda w: any, bundle: Bundle -> any {
         # The images this workload runs that forge does not build, AS
         # DECLARED: spec.image has the env's tag appended to an untagged one,
         # and a release of an env that builds nothing pins declarations.
-        if (w.image and not w.build) or w.sidecars:
+        # Emitted only when forge asks, so the contract of any other render
+        # is unchanged.
+        if option("forge_published_images") and ((w.image and not w.build) or w.sidecars):
             "published_images": ([w.image] if w.image and not w.build else []) + [s.image for s in (w.sidecars or [])]
         "build": _render_build(w.build)
         if w.release_dependencies is not Undefined:

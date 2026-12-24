@@ -62,6 +62,7 @@ var obsCheckSchema = obsout.Schema{
 		"version_share", "window_not_live", "rollout_incomplete", "unjudgeable",
 		"serving", "serving.state", "serving.release", "serving.detail", "serving.targets", "serving.targets.name", "serving.targets.check",
 		"serving.targets.state", "serving.targets.url", "serving.targets.served", "serving.targets.detail",
+		"serving.queued", "serving.queued.waiting_on", "serving.queued.holds", "serving.queued.holds.action_url",
 		"runs", "runs.workloads", "runs.succeeded", "runs.failed", "runs.running",
 		"runs.runs", "runs.runs.name", "runs.runs.workload", "runs.runs.result", "runs.runs.reason", "runs.runs.release", "runs.runs.started_at", "runs.runs.finished_at",
 		"new_issues", "regressed_issues", "firing_alerts", "standing_critical_alerts", "issue_alerts", "baseline_alerts", "pre_existing_alerts", "workload_findings",

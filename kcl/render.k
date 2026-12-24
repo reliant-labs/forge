@@ -4585,6 +4585,12 @@ _openbao = lambda b: Bundle -> any {
         # for. Pinned together by TestOpenBaoAndExternalSecretAgreeOnTheClusterID.
         cluster_id = _store_cluster_id(b, _target) if _target else ""
         secrets = b.required_secrets
+        # Which other cluster a store-backed Secret is delivered to ("" = the
+        # store's own), by the same rule its SecretStore is rendered with: the
+        # grant follows the login.
+        remote_cluster_of = lambda src: any -> str {
+            es_lib.remote_cluster_id(b, _primary_target(b), src, _target.cluster if _target else "", _store_cluster_id(b, _target) if _target else "")
+        }
         eso_namespaces = [e.namespace for e in b.external_secrets_operators if _target and _eso_context(e) == _target.cluster]
         bootstrap_source = b.bootstrap_source
         gateways = b.gateways

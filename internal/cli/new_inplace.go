@@ -574,7 +574,7 @@ func detectExistingFrontendAppsIn(root string, candidates []string) []existingFr
 		switch {
 		case has("next"):
 			typ = "nextjs"
-		case has("vite"):
+		case has("vite") && !config.DependsOnViteMetaFramework(filepath.Join(root, filepath.FromSlash(dir))):
 			typ = "vite-spa"
 		default:
 			continue

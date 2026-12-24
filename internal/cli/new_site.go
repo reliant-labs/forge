@@ -17,6 +17,7 @@ import (
 	"github.com/reliant-labs/forge/internal/linter/finding"
 	"github.com/reliant-labs/forge/internal/linter/staticexport"
 	"github.com/reliant-labs/forge/internal/linter/suppress"
+	"github.com/reliant-labs/forge/internal/stackdetect"
 )
 
 // `forge project new --kind site` — a static site (a landing page, a
@@ -83,11 +84,14 @@ type newSiteInput struct {
 }
 
 // siteFrontendAt reports the static frontend at the root of dir, and whether
-// there is one.
+// there is one: a Vite or Next.js app, or any other static site the stack
+// detector reads there (Astro, SvelteKit adapter-static, Nuxt generate,
+// Eleventy, Hugo, Remix or React Router SPA mode, a folder of HTML), declared
+// as a "static" frontend with its build_cmd and public_dir.
 func siteFrontendAt(dir string) (generator.SiteFrontend, bool) {
 	apps := detectExistingFrontendAppsIn(dir, []string{"."})
 	if len(apps) == 0 {
-		return generator.SiteFrontend{}, false
+		return staticSiteFrontendAt(dir)
 	}
 	fe := generator.SiteFrontend{Name: config.RootFrontendName}
 	switch apps[0].typ {
@@ -104,6 +108,51 @@ func siteFrontendAt(dir string) (generator.SiteFrontend, bool) {
 		}
 	}
 	return fe, true
+}
+
+// staticSiteFrontendAt is the "static" frontend for a site generator at the
+// root of dir, as stackdetect reads it.
+func staticSiteFrontendAt(dir string) (generator.SiteFrontend, bool) {
+	units, _ := stackdetect.Detect(dir)
+	if len(units) == 0 || units[0].Dir != "." {
+		return generator.SiteFrontend{}, false
+	}
+	u := units[0]
+	if u.Build.Kind != stackdetect.BuildFrontend || u.Build.FrontendType != stackdetect.StaticFrontendType {
+		return generator.SiteFrontend{}, false
+	}
+	fe := generator.SiteFrontend{Name: config.RootFrontendName, Type: stackdetect.StaticFrontendType, PublicDir: u.Build.Output, Framework: u.Stack.Framework}
+	if u.Build.Command != "npm run build" {
+		fe.BuildCmd = stackdetect.BuildArgv(u.Build)
+	}
+	fe.DevCmd = staticDevCmd(u)
+	return fe, true
+}
+
+// staticDevCmd is the dev server of a static site's framework, its port the
+// one `forge env up dev` resolves (generator.DevPortToken): each of these
+// takes the port as a flag rather than reading PORT.
+func staticDevCmd(u stackdetect.Unit) []string {
+	p := generator.DevPortToken
+	switch {
+	case u.Stack.ID == "astro":
+		return []string{"npx", "astro", "dev", "--port", p}
+	case u.Stack.ID == "sveltekit":
+		return []string{"npx", "vite", "dev", "--port", p, "--strictPort"}
+	case u.Stack.ID == "nuxt":
+		return []string{"npx", "nuxt", "dev", "--port", p}
+	case u.Stack.ID == "eleventy":
+		return []string{"npx", "@11ty/eleventy", "--serve", "--port", p}
+	case u.Stack.ID == "remix":
+		return []string{"npx", "remix", "vite:dev", "--port", p}
+	case u.Stack.ID == "react-router":
+		return []string{"npx", "react-router", "dev", "--port", p}
+	case u.Stack.ID == "hugo":
+		return []string{"hugo", "server", "--port", p, "--bind", "127.0.0.1"}
+	case u.Stack.ID == "html":
+		return []string{"python3", "-m", "http.server", p, "--bind", "127.0.0.1"}
+	}
+	return nil
 }
 
 // viteConfigNames are the files Vite reads its config from, in its order.
@@ -269,7 +318,7 @@ func adoptSite(in newSiteInput, fe generator.SiteFrontend) error {
 	}
 	if in.dryRun {
 		fmt.Printf("Dry run: adopting %s as static site %q would write the files below. Nothing was written.\n\n", in.targetPath, in.projectName)
-		fmt.Printf("frontend %q: the %s app at the root (path \".\", builds into %s/)\n", fe.Name, fe.Type, fe.PublicDir)
+		fmt.Printf("frontend %q: the %s app at the root (path \".\", builds into %s/)\n", fe.Name, fe.Label(), fe.PublicDir)
 		printAdoptedSiteNotes(in.targetPath, fe)
 		if err := previewScaffoldMerge(os.Stdout, staging, in.targetPath, in.force, nil); err != nil {
 			return err
@@ -283,14 +332,16 @@ func adoptSite(in newSiteInput, fe generator.SiteFrontend) error {
 	}
 
 	fmt.Printf("✅ Static site '%s' adopted at %s\n", in.projectName, in.targetPath)
-	fmt.Printf("   frontend %q: the %s app at the root (path \".\", builds into %s/)\n", fe.Name, fe.Type, fe.PublicDir)
+	fmt.Printf("   frontend %q: the %s app at the root (path \".\", builds into %s/)\n", fe.Name, fe.Label(), fe.PublicDir)
 	fmt.Println("   wrote forge.yaml, deploy/kcl/kcl.mod (+ its empty kcl.mod.lock), deploy/kcl/{dev,staging,prod}/main.k, a gitleaks .pre-commit-config.yaml — no Go, no server")
-	fmt.Println("   Existing app: session recording remains off. To opt in, initialize browser telemetry and enable _session_replay in each env (forge skill load frontend-runtime/telemetry).")
+	if fe.Type != stackdetect.StaticFrontendType {
+		fmt.Println("   Existing app: session recording remains off. To opt in, initialize browser telemetry and enable _session_replay in each env (forge skill load frontend-runtime/telemetry).")
+	}
 	for _, line := range inPlaceMergeSummary(merged) {
 		fmt.Println(line)
 	}
 	printAdoptedSiteNotes(in.targetPath, fe)
-	printSiteNextSteps("", fe.Type)
+	printSiteNextSteps("", fe.Type, fe.BuildCmd)
 	return nil
 }
 
@@ -310,13 +361,19 @@ func printAdoptedSiteNotes(dir string, fe generator.SiteFrontend) {
 		notes = append(notes, fmt.Sprintf("dev port: %s does not read PORT, so deploy/kcl/dev/main.k declares the port Vite listens on, %d (its server.port, or Vite's default). "+
 			"To let `%s env up dev` pick a free port per checkout, read process.env.PORT in %s (the comment above that `port` line shows how)", cfg, fe.DevPort, cli, cfg))
 	}
-	devlog := "browser console in .forge/logs/dev/: call `installDevLogging({ dev: true })` from `@reliantlabs/forge-web-runtime/devlog` in the browser (that subpath needs no other package)"
-	if fe.Type == "vite" {
-		devlog += ", and add the `forgeDevLog()` plugin from `@reliantlabs/forge-web-runtime/vite` to vite.config, its dev-server receiver"
-	} else {
-		devlog += "; its dev-server receiver is a route (`" + cli + " skill load debug`)"
+	switch fe.Type {
+	case stackdetect.StaticFrontendType:
+		notes = append(notes, fmt.Sprintf("a %s site is a \"static\" frontend: forge runs %s and publishes %s/ as it is, and generates no TypeScript into it. "+
+			"deploy/kcl/dev/main.k's dev_cmd starts its dev server; edit build_cmd and dev_cmd there if the site builds differently", fe.Label(), siteBuildLabel(fe.BuildCmd, hasPackageJSON(dir)), fe.PublicDir))
+	default:
+		devlog := "browser console in .forge/logs/dev/: call `installDevLogging({ dev: true })` from `@reliantlabs/forge-web-runtime/devlog` in the browser (that subpath needs no other package)"
+		if fe.Type == "vite" {
+			devlog += ", and add the `forgeDevLog()` plugin from `@reliantlabs/forge-web-runtime/vite` to vite.config, its dev-server receiver"
+		} else {
+			devlog += "; its dev-server receiver is a route (`" + cli + " skill load debug`)"
+		}
+		notes = append(notes, devlog)
 	}
-	notes = append(notes, devlog)
 	findings := adoptedSiteExportFindings(dir, fe)
 	fmt.Println()
 	fmt.Println("Before it runs and ships as declared (none of your files were changed):")
@@ -541,7 +598,7 @@ func greenfieldSite(ctx context.Context, in newSiteInput) error {
 	if !in.inPlace {
 		cd = filepath.Base(in.targetPath)
 	}
-	printSiteNextSteps(cd, fe.Type)
+	printSiteNextSteps(cd, fe.Type, nil)
 	return nil
 }
 
@@ -553,12 +610,27 @@ func siteStarterLabel(kind string) string {
 }
 
 // printSiteNextSteps prints siteNextSteps.
-func printSiteNextSteps(cd, feType string) {
+func printSiteNextSteps(cd, feType string, buildCmd []string) {
 	fmt.Println()
-	for _, line := range siteNextSteps(cd, feType) {
+	for _, line := range siteNextStepsFor(cd, feType, buildCmd) {
 		fmt.Println(line)
 	}
 }
+
+// siteBuildLabel is a static site's build for a person: its build_cmd, else
+// `npm run build` when it has a package.json, else nothing to build.
+func siteBuildLabel(buildCmd []string, hasManifest bool) string {
+	switch {
+	case len(buildCmd) > 0:
+		return "`" + strings.Join(buildCmd, " ") + "`"
+	case hasManifest:
+		return "`npm run build`"
+	}
+	return "no build"
+}
+
+// hasPackageJSON reports whether dir holds a package.json.
+func hasPackageJSON(dir string) bool { return fileExists(filepath.Join(dir, "package.json")) }
 
 // siteNextSteps is what to do with a site `project new` just made or
 // adopted: the skill that covers the whole flow, run it, ship it. cd, when
@@ -567,18 +639,35 @@ func printSiteNextSteps(cd, feType string) {
 // export check is its own `npm run build`. Every command in it resolves in the
 // command tree (TestSiteNextStepsArePasteable).
 func siteNextSteps(cd, feType string) []string {
+	return siteNextStepsFor(cd, feType, nil)
+}
+
+// siteNextStepsFor is siteNextSteps for a frontend whose build is buildCmd
+// (a "static" site's build_cmd; nil for the default).
+func siteNextStepsFor(cd, feType string, buildCmd []string) []string {
 	cli := Name()
 	lines := []string{"Next steps:"}
 	if cd != "" {
 		lines = append(lines, "  cd "+cd)
 	}
 	exportCheck := [2]string{cli + " lint --static-export", "what a static export cannot serve, with file:line"}
-	if feType == "vite" {
+	switch feType {
+	case "vite":
 		exportCheck = [2]string{"npm run build", "the export's only check: a Vite build is already static (lint --static-export checks Next.js)"}
+	case stackdetect.StaticFrontendType:
+		build := "npm run build"
+		if len(buildCmd) > 0 {
+			build = strings.Join(buildCmd, " ")
+		}
+		exportCheck = [2]string{build, "the build forge runs: a static site's only check (lint --static-export checks Next.js)"}
+	}
+	devServer := "the dev server (browser console mirrored to .forge/logs/dev/)"
+	if feType == stackdetect.StaticFrontendType {
+		devServer = "the dev server (its output in .forge/logs/dev/)"
 	}
 	steps := [][2]string{
 		{cli + " skill load deploy/static-site", "the whole flow: envs, releases, hosting, domains"},
-		{cli + " env up dev", "the dev server (browser console mirrored to .forge/logs/dev/)"},
+		{cli + " env up dev", devServer},
 		exportCheck,
 		{cli + " env build prod --release v0.1.0", "build once, push, record the release"},
 		{cli + " env deploy prod v0.1.0", "publish to Reliant Cloud static hosting (free in one organization per person, every env's site)"},
@@ -587,7 +676,11 @@ func siteNextSteps(cd, feType string) []string {
 	for _, s := range steps {
 		lines = append(lines, "  "+s[0], "      ↳ "+s[1])
 	}
+	buildVars := "  build-time config (VITE_* / NEXT_PUBLIC_*): `env_vars` on the frontend in each env's main.k"
+	if feType == stackdetect.StaticFrontendType {
+		buildVars = "  build-time variables: `env_vars` on the frontend in each env's main.k (set as named; forge adds no prefix)"
+	}
 	return append(lines,
-		"  build-time config (VITE_* / NEXT_PUBLIC_*): `env_vars` on the frontend in each env's main.k",
+		buildVars,
 		fmt.Sprintf("  the starter page is yours to replace: get a brief, then `%s skill load frontend/design`", cli))
 }

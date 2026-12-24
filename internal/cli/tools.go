@@ -229,7 +229,11 @@ Examples:
   forge tools install syft grype
   forge tools install kcl`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			goErr := runToolsInstall(cmd.Context(), version, force, args...)
+			projectDir, err := projectRoot()
+			if err != nil {
+				projectDir = "."
+			}
+			goErr := runToolsInstall(cmd.Context(), projectDir, version, force, args...)
 			if len(args) > 0 {
 				return goErr
 			}
@@ -376,7 +380,7 @@ func installFetchedTool(ctx context.Context, t toolfetch.Tool) error {
 // runToolsInstall installs the named tools — the required codegen tools when
 // none are named. Returns the first install error (if any) but always tries
 // every tool so users see the full picture.
-func runToolsInstall(ctx context.Context, version string, force bool, names ...string) error {
+func runToolsInstall(ctx context.Context, projectDir, version string, force bool, names ...string) error {
 	fetched := fetchedTools()
 	needsGo := len(names) == 0
 	for _, n := range names {
@@ -391,27 +395,21 @@ func runToolsInstall(ctx context.Context, version string, force bool, names ...s
 		"buf": func() error {
 			// The buf this project pins (go.mod's, else forge's): the one
 			// `forge generate` and `forge ci gate` run.
-			root, _ := projectRoot()
-			return goInstallTool(ctx, "buf", bufModulePath+"@"+toolpin.BufFor(root).Version, force)
+			return goInstallTool(ctx, "buf", bufModulePath+"@"+toolpin.BufFor(projectDir).Version, force)
 		},
 		"golangci-lint": func() error { return installPinnedGolangciLint(ctx, force) },
 	}
 	var order []string
-	// The project's own set: a connect-go v2 project installs the v2
-	// protoc-gen-connect-go. Outside a project (no forge.yaml above), the
-	// module in the working directory decides, else the v1 default.
-	majorDir := "."
-	if root, err := projectRoot(); err == nil {
-		majorDir = root
-	}
-	for _, t := range projectProtoTools(majorDir) {
+	// A newly scaffolded project may be outside the current directory.
+	// Pick both the Connect major and the versions from the target module.
+	for _, t := range projectProtoTools(projectDir) {
 		known[t.Binary] = func() error {
 			reinstall := force
 			if other, ok := otherConnectMajorOnPath(ctx, t); ok && !force {
 				fmt.Printf("🔁 %-26s on PATH is connect-go %s's; this project uses %s — reinstalling\n", t.Binary, other, t.VersionModule)
 				reinstall = true
 			}
-			return goInstallTool(ctx, t.Binary, t.Module+"@"+resolveToolVersion(ctx, ".", t, version), reinstall)
+			return goInstallTool(ctx, t.Binary, t.Module+"@"+resolveToolVersion(ctx, projectDir, t, version), reinstall)
 		}
 		order = append(order, t.Binary)
 	}

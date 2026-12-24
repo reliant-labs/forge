@@ -193,8 +193,9 @@ CMD ["server"]
 # ── Production stage (default) ──
 FROM alpine:3.24 AS production
 
+# Refresh the published base's packages from the stable Alpine repository.
 # Named time zones must work without the builder's GOROOT zoneinfo archive.
-RUN apk --no-cache add ca-certificates tzdata
+RUN apk --no-cache upgrade && apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 

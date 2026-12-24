@@ -132,7 +132,7 @@ var declaredControlPlanes = func(ctx context.Context) (planes []declaredControlP
 	for _, env := range envs {
 		entities, rerr := RenderKCL(ctx, projectDir, env)
 		if rerr != nil {
-			skipped = append(skipped, fmt.Sprintf("%s (render failed: %v)", env, rerr))
+			skipped = append(skipped, fmt.Sprintf("%s (render failed: %s)", env, firstLine(rerr.Error())))
 			continue
 		}
 		decls = append(decls, envDeclaration{Env: env, Decl: declarationFromEntities(entities)})
@@ -228,7 +228,7 @@ func loginTargets(ctx context.Context, endpoint string, errOut io.Writer) ([]dec
 	}
 	if len(skipped) > 0 {
 		return nil, fmt.Errorf("no env that rendered declares a control plane, and %d did not render — one of those may declare a different one\n"+
-			"fix: repair the env's KCL (forge env render <env>), or name the control plane directly: forge login --endpoint https://…",
+			"fix: finish bootstrap with forge generate if the project is new, or inspect the full error with forge env render <env>. To sign in now, name the control plane directly: forge login --endpoint https://…",
 			len(skipped))
 	}
 	ep, err := cloud.ResolveEndpoint("", &cloud.Declaration{Endpoint: cloud.DefaultEndpoint})

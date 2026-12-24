@@ -62,7 +62,7 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	p := selfupdate.Boot(selfupdate.BootOptions{Binary: "reexec", StateDir: *state, Logger: log})
+	p := selfupdate.Boot(selfupdate.BootOptions{Binary: "reexec", StateDir: *state, Logger: log, Exec: hookedExec})
 	fmt.Printf("boot pid=%d version=%s swapped=%v reverted=%s\n", os.Getpid(), version, p.Swapped, p.Reverted)
 
 	if p.Swapped {
@@ -112,6 +112,7 @@ func main() {
 		ConfirmWithin: *within,
 		HTTPClient:    client,
 		Logger:        log,
+		Exec:          hookedExec,
 	})
 	if err != nil {
 		fail("new", err)
@@ -133,6 +134,13 @@ func main() {
 	}
 	<-ctx.Done() // the app's teardown would run here
 	fail("exec", u.ExecPending())
+}
+
+// hookedExec is the app's own exec: the test looks for its line at the swap
+// and at each revert.
+func hookedExec(path string, argv, env []string) error {
+	fmt.Println("hooked exec from", version)
+	return syscall.Exec(path, argv, env)
 }
 
 func fail(step string, err error) {

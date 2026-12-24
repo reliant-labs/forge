@@ -17,6 +17,10 @@ type BootOptions struct {
 	Binary   string
 	StateDir string // default DefaultStateDir(Binary)
 	Logger   *slog.Logger
+	// Exec replaces the exec of the previous binary at a revert, as
+	// [Config.Exec] does at the swap; nil is exec(2). The previous binary
+	// may be older than whatever state the func hands over.
+	Exec ExecFunc
 }
 
 // Pending is what [Boot] found. Its zero value (no swap in flight) is inert:
@@ -63,7 +67,7 @@ type bootEnv struct {
 // without confirming (the boot-loop guard). Errors are logged, never fatal:
 // a broken state directory must not stop the app from starting.
 func Boot(opts BootOptions) *Pending {
-	env := bootEnv{pid: os.Getpid(), exec: execBinary, alive: processAlive}
+	env := bootEnv{pid: os.Getpid(), exec: execWith(opts.Exec), alive: processAlive}
 	if exe, err := os.Executable(); err == nil {
 		env.exe = exe
 	}

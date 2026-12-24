@@ -108,6 +108,7 @@ func TestReexecEndToEnd(t *testing.T) {
 			t.Fatalf("exit %d, boots %v; output:\n%s", code, boots, out)
 		}
 		samePID(t, boots, out)
+		hookedExecs(t, out, "1.0.0")
 		if boots[0].version != "1.0.0" || boots[1].version != "2.0.0" || boots[1].swapped != "true" {
 			t.Fatalf("boots = %+v; output:\n%s", boots, out)
 		}
@@ -136,6 +137,7 @@ func TestReexecEndToEnd(t *testing.T) {
 			t.Fatalf("exit %d, boots %v; output:\n%s", code, boots, out)
 		}
 		samePID(t, boots, out)
+		hookedExecs(t, out, "1.0.0", "2.0.0")
 		if boots[1].version != "2.0.0" || boots[2].version != "1.0.0" || boots[2].reverted != "2.0.0" {
 			t.Fatalf("boots = %+v", boots)
 		}
@@ -185,6 +187,21 @@ func TestReexecEndToEnd(t *testing.T) {
 			t.Fatal("v1 is not back in place")
 		}
 	})
+}
+
+// hookedExecs checks that the app's Config.Exec and BootOptions.Exec made
+// every exec, in order: the swap by from[0], the revert by from[1].
+func hookedExecs(t *testing.T, out string, from ...string) {
+	t.Helper()
+	var got []string
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "hooked exec from "); ok {
+			got = append(got, v)
+		}
+	}
+	if strings.Join(got, ",") != strings.Join(from, ",") {
+		t.Fatalf("hooked execs from %v, want %v; output:\n%s", got, from, out)
+	}
 }
 
 func samePID(t *testing.T, boots []bootLine, out string) {

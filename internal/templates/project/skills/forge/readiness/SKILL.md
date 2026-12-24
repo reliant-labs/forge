@@ -117,6 +117,8 @@ brief:
 > 6. **Overstated?** Write the most accurate one-sentence version.
 > 7. **Does it matter?** Say what it costs users. True but tiny isn't a
 >    priority.
+> 8. **Would the fix work here?** Look for something in their setup that it
+>    would break.
 >
 > Answer CONFIRMED, WRONG or UNPROVEN for each, with evidence.
 
@@ -140,6 +142,10 @@ check it worked, and only then offer the next.
 Suggest the best fix for their setup. It's often a setting, a tool they already
 have or a free one: say so. For missing alerts, use the monitoring tool they
 have now.
+
+Check that the fix works with their setup before you write it down. For example,
+required checks can block pull requests opened by a bot, because some hosts
+don't start CI for those.
 
 These forge commands work on a repo that doesn't use forge:
 

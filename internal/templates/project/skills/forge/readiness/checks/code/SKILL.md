@@ -14,7 +14,7 @@ every area. Read it first.
 
 | Check | Why it matters | How to check | Usual fix |
 |---|---|---|---|
-| **A second person reviews changes (key)** | One person's mistake reaches users unseen | Count human approvals on the last 40 merged changes. Leave bots out | Require one approval in the Git host's settings |
+| **A second person reviews changes (key)** | One person's mistake reaches users unseen | Count human approvals on the last 40 changes merged to the main branch. Leave bots out, and say which branch the count covers | Require one approval in the Git host's settings |
 | **Checks run on every change** | A problem is cheapest to fix before it merges | Compare the last 40 merged changes with their CI runs. Look for paths or branches that skip CI | Run CI on every pull or merge request |
 | **Checks must pass before merging (key)** | A check nobody has to pass gets ignored | Compare the checks that run with the list of required ones | Mark them as required in the Git host's settings |
 
@@ -63,7 +63,8 @@ and a finding blocks the merge.
 
 **Trap:** a config file proves nothing until you see the command run. Check what
 it leaves out: a linter can pass because it skips most of the code. Generated
-code is fine to skip. For a compiled language, types are In place if every
+code is fine to skip. Custom rules may be ordinary tests, so search the tests
+before you call them a Gap. For a compiled language, types are In place if every
 change is built in CI.
 
 ## Testing

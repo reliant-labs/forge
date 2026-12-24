@@ -23,14 +23,15 @@ Step 5 of `readiness`. Fill this in after the results have been challenged.
 
 1. **Area score** = points earned ÷ points possible × 100, on the checks you
    could assess: In place, Partly or Gap.
-2. **An area needs at least 3 checks that are assessed or don't apply**, and at
-   least one of them must be assessed. Otherwise it's **"Not scored"** and stays
-   out of the overall score. Still list its checks, and still report any Gap.
+2. **An area needs at least 3 settled checks, and at least 2 of them must be
+   assessed.** Settled means assessed or Does not apply. Otherwise the area is
+   **"Not scored"** and stays out of the overall score, so one result never sets
+   an area's score. Still list its checks, and still report any Gap.
 3. **Overall score** = all points earned ÷ all points possible, across the
    scored areas. It isn't the average of the area scores.
-4. **Always write the overall score with "based on X of Y checks".** X is the
-   assessed checks in the scored areas. Y is all 57, minus those that don't
-   apply.
+4. **Always write the overall score with "based on X of Y checks".** X counts
+   only the checks that affect the score: In place, Partly or Gap, in a scored
+   area. Y is all 57, minus those that don't apply.
 5. **List every key check that's still Not visible right beside the overall
    score**, in any area, scored or not. This is an owner's review, so call them
    "Unanswered questions" and say how to find each answer. Leaving a check out
@@ -157,7 +158,8 @@ score:
 > - Are backups on? Look for the latest backup in your database host's console.
 
 **Working alone:** Acme has one developer, so "A second person reviews changes"
-doesn't apply. It still counts towards the 3 checks the area needs:
+doesn't apply. The area still has 3 settled checks, and 2 of them are assessed,
+so it gets a score:
 
 | Change management | Result | Points |
 |---|---|---|

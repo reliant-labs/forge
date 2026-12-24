@@ -57,7 +57,7 @@ default branch. On another host, use its API or web pages, or ask for an export.
 
 ```bash
 # GitHub
-gh pr list --state merged --limit 40 --json number,title,author,mergedBy,latestReviews,statusCheckRollup
+gh pr list --state merged --base main --limit 40 --json number,title,author,mergedBy,latestReviews,statusCheckRollup
 gh pr checks <number> --required                          # which checks had to pass
 gh api 'repos/{owner}/{repo}/rules/branches/main'         # rules on the branch
 gh api 'repos/{owner}/{repo}/branches/main/protection'    # needs admin access
@@ -67,7 +67,7 @@ gh run view <run id> --log                                # read it for green ru
 gh run view <run id> --attempt 1                          # the first try of a re-run
 
 # GitLab
-glab api 'projects/:id/merge_requests?state=merged&per_page=40'
+glab api 'projects/:id/merge_requests?state=merged&target_branch=main&per_page=40'
 glab api 'projects/:id/protected_branches'
 glab api 'projects/:id/pipelines?ref=main&per_page=100'
 glab api 'projects/:id/pipelines?source=schedule&per_page=50'
@@ -80,6 +80,8 @@ Check these before you give any CI check **In place**.
 | Trap | How to catch it |
 |---|---|
 | A job passes while its log is full of failures | Open the log of a green run. Look for `\|\| true`, `continue-on-error` and `allow_failure` |
+| A test step passes but ran nothing | Look for "skipped", "0 collected" or "no tests" in its log, and compare the number that ran with the number that exist |
+| One failure looks like many | Count distinct failures, not log lines. The same one can be logged several times |
 | A job starts commands in the background, then waits | A plain shell `wait` succeeds even if they failed. Each one must be waited for by its ID |
 | Browser tests skip in CI unless a variable is set | Compare how many tests ran with how many exist. Search the tests for skips that read the environment |
 | A word in the commit message skips the tests | Search recent commits for `[skip ci]`, and the CI files for conditions on the message |

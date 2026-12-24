@@ -3,6 +3,7 @@ package dbgrants
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,5 +52,29 @@ func TestSQLStateReadsWrappedDriverErrors(t *testing.T) {
 func TestEnsureRoleRefusesAnUnrenderableName(t *testing.T) {
 	if _, err := EnsureRole(t.Context(), nil, "x\ny"); err == nil {
 		t.Fatal("EnsureRole accepted a name with a newline")
+	}
+}
+
+// Only the privilege nobody granted, Postgres 14's CREATE on public through
+// PUBLIC, is downgraded, and only while the role cannot log in.
+func TestEnforcedViolations(t *testing.T) {
+	create := func(priv, object, target string, public bool) Violation {
+		return violation("forge_dash", "privilege", object, target, priv, "postgres", public, false)
+	}
+	stock := create("CREATE", "schema public", "SCHEMA public", true)
+	others := []Violation{
+		create("CREATE", "schema public", "SCHEMA public", false), // granted to the role itself
+		create("CREATE", "schema billing", "SCHEMA billing", true),
+		create("INSERT", "table users", "TABLE users", true),
+	}
+	all := append([]Violation{stock}, others...)
+
+	fail, warn := EnforcedViolations(all, false)
+	if !slices.Equal(warn, []Violation{stock}) || !slices.Equal(fail, others) {
+		t.Errorf("cannot log in: fail %v, warn %v; want only Postgres's default to warn", fail, warn)
+	}
+	fail, warn = EnforcedViolations(all, true)
+	if len(warn) != 0 || !slices.Equal(fail, all) {
+		t.Errorf("can log in: fail %v, warn %v; want all to fail", fail, warn)
 	}
 }

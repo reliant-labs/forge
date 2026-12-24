@@ -97,6 +97,29 @@ type Violation struct {
 	What string
 	// Fix is the statement that takes it away, for the failure message.
 	Fix string
+	// postgresDefault marks a privilege every role holds on a server nobody
+	// has changed: CREATE on schema public through PUBLIC, before Postgres 15.
+	postgresDefault bool
+}
+
+// EnforcedViolations splits violations into the ones that must fail a run and
+// the ones to warn about, given whether the role can log in.
+//
+// A role that cannot log in cannot use anything it holds, so the one privilege
+// nobody gave it, Postgres 14 and older letting PUBLIC create in schema
+// public, only warns until it can: otherwise the first migration of every
+// project on a stock Postgres 14 fails over a role that is switched off.
+// Everything else fails either way, so a migration that over-grants is caught
+// where the role is switched off (a laptop, CI) and not first in production.
+func EnforcedViolations(violations []Violation, canLogin bool) (fail, warn []Violation) {
+	for _, v := range violations {
+		if v.postgresDefault && !canLogin {
+			warn = append(warn, v)
+			continue
+		}
+		fail = append(fail, v)
+	}
+	return fail, warn
 }
 
 func (v Violation) String() string { return v.What + " (fix: " + v.Fix + ")" }
@@ -203,23 +226,23 @@ func violation(role, kind, object, target, priv, owner string, public, whole boo
 	}
 	switch kind {
 	case "attribute":
-		return Violation{"role attribute " + priv, "ALTER ROLE " + quoteIdent(role) + " NO" + priv}
+		return Violation{What: "role attribute " + priv, Fix: "ALTER ROLE " + quoteIdent(role) + " NO" + priv}
 	case "membership":
-		return Violation{"membership in role " + object, "REVOKE " + object + " FROM " + quoteIdent(role)}
+		return Violation{What: "membership in role " + object, Fix: "REVOKE " + object + " FROM " + quoteIdent(role)}
 	case "owner":
-		return Violation{"owns " + object, "give it to the role that should own it (ALTER ... OWNER TO ...), or drop it"}
+		return Violation{What: "owns " + object, Fix: "give it to the role that should own it (ALTER ... OWNER TO ...), or drop it"}
 	case "public-select":
 		what := "SELECT on some columns of " + object + " is granted to PUBLIC, so " + role + " reads them whatever the migrations granted"
 		if whole {
 			what = "SELECT on " + object + " is granted to PUBLIC, so " + role + " reads all of it"
 		}
-		return Violation{what, "REVOKE SELECT ON " + target + " FROM PUBLIC, then grant the roles that need it"}
+		return Violation{What: what, Fix: "REVOKE SELECT ON " + target + " FROM PUBLIC, then grant the roles that need it"}
 	case "default":
 		to := role
 		if public {
 			to = "PUBLIC"
 		}
-		return Violation{object + " grant " + priv + " to " + to, "ALTER DEFAULT PRIVILEGES " + target + " FROM " + from}
+		return Violation{What: object + " grant " + priv + " to " + to, Fix: "ALTER DEFAULT PRIVILEGES " + target + " FROM " + from}
 	}
 	fix := revoke(priv)
 	if public && owner != "" {
@@ -228,7 +251,12 @@ func violation(role, kind, object, target, priv, owner string, public, whole boo
 		// nothing. On Postgres 14 public's owner is the bootstrap superuser.
 		fix += ", run as the owner of " + target + " (" + owner + "): any other role's REVOKE only warns \"no privileges could be revoked\" and changes nothing"
 	}
-	return Violation{priv + " on " + object + held, fix}
+	postgresDefault := public && priv == "CREATE" && target == "SCHEMA public"
+	if postgresDefault {
+		// The REVOKE takes it from the role that migrates too.
+		fix += "; then, unless the role that migrates owns the schema or is a superuser, GRANT CREATE ON SCHEMA public TO it"
+	}
+	return Violation{What: priv + " on " + object + held, Fix: fix, postgresDefault: postgresDefault}
 }
 
 // violationsSQL is the effective-privilege query for a server_version_num:

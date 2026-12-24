@@ -410,13 +410,49 @@ func handOn(grant, took, undo string) string {
 	return "DO $$ BEGIN " + grant + "; IF NOT (" + took + ") THEN RAISE EXCEPTION 'nothing was granted'; END IF; " + undo + "; END $$"
 }
 
+// TestPostgres14DefaultOnlyWarnsWhileTheRoleCannotLogIn: PUBLIC may create in
+// schema public on a stock Postgres 14, which the role inherits without anyone
+// granting it anything. A first run succeeds and says so; once the role can log
+// in, the same database fails.
+func TestPostgres14DefaultOnlyWarnsWhileTheRoleCannotLogIn(t *testing.T) {
+	dsn := requirePG(t)
+	dash := useDashboardRole(t, dsn)
+	if _, err := openRecordDB(t, dsn).Exec(`GRANT CREATE ON SCHEMA public TO PUBLIC`); err != nil {
+		t.Fatal(err)
+	}
+	up := func() (Result, error) {
+		mg, err := Open(Options{FS: release(map[string]string{"1_users.up.sql": usersSQL}), Dir: "migrations", DSN: dsn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = mg.Close() }()
+		return mg.Up()
+	}
+	for _, run := range []string{"first run", "next run"} {
+		res, err := up()
+		if err != nil {
+			t.Fatalf("%s: %v", run, err)
+		}
+		d := res.Dashboard
+		if d == nil || len(d.Warnings) != 1 || !strings.Contains(d.Warnings[0].String(), "REVOKE CREATE ON SCHEMA public FROM PUBLIC") {
+			t.Fatalf("%s: Dashboard = %+v, want one warning naming the REVOKE", run, d)
+		}
+	}
+
+	enableLogin(t, dsn, dash)
+	var priv *DashboardPrivilegeError
+	if _, err := up(); !errors.As(err, &priv) || !strings.Contains(err.Error(), "GRANT CREATE ON SCHEMA public TO it") {
+		t.Fatalf("once the role can log in: up = %v, want a DashboardPrivilegeError with both statements", err)
+	}
+}
+
 // TestRevokingAWriteGrantLetsTheRunFinish: the fix the error names works.
 func TestRevokingAWriteGrantLetsTheRunFinish(t *testing.T) {
 	dsn := requirePG(t)
 	dash := useDashboardRole(t, dsn)
 	files := map[string]string{
 		"1_users.up.sql":     usersSQL,
-		"2_dashboard.up.sql": grantDashboard(dash) + "\nGRANT CREATE ON SCHEMA public TO PUBLIC;",
+		"2_dashboard.up.sql": grantDashboard(dash) + "\nGRANT INSERT ON users TO " + dash + ";",
 	}
 	up := func() (Result, error) {
 		mg, err := Open(Options{FS: release(files), Dir: "migrations", DSN: dsn})
@@ -427,14 +463,14 @@ func TestRevokingAWriteGrantLetsTheRunFinish(t *testing.T) {
 		return mg.Up()
 	}
 	if _, err := up(); err == nil {
-		t.Fatal("a run after GRANT CREATE ON SCHEMA public TO PUBLIC succeeded")
+		t.Fatal("a run after granting the role INSERT succeeded")
 	}
-	files["3_revoke.up.sql"] = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;"
+	files["3_revoke.up.sql"] = "REVOKE INSERT ON users FROM " + dash + ";"
 	if res, err := up(); err != nil || res.After.Version != 3 {
 		t.Fatalf("after the revoking migration: version %d err %v, want 3 and no error", res.After.Version, err)
 	}
 	pw := enableLogin(t, dsn, dash)
-	wantDenied(t, loginAs(t, dsn, dash, pw, `CREATE TABLE public.dash_owned (i int)`), "CREATE in public after the revoke")
+	wantDenied(t, loginAs(t, dsn, dash, pw, `INSERT INTO users (id, email) VALUES ('u9', 'w@example.test')`), "INSERT after the revoke")
 }
 
 // TestApplyEnsuresTheDashboardRoleToo: the boot path (AutoMigrate -> Apply)

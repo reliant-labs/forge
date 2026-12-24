@@ -1659,10 +1659,12 @@ const (
 // ManagedDatabases need under default-deny:
 //
 //   - egress to the API server, which an instance reads its Cluster from
-//     before it starts Postgres. 443 is the Service's port and 6443 the port
-//     many clusters serve it on, which is the one a CNI that filters after
-//     the Service's address translation sees. No address is known at render
-//     time, so the rule is by port;
+//     before it starts Postgres, and a pooler's PgBouncer reads its Pooler
+//     from. 443 is the Service's port and 6443 the port many clusters serve
+//     it on, which is the one a CNI that filters after the Service's address
+//     translation sees. No address is known at render time, so the rule is by
+//     port: these pods may reach ANY IPv4 address on 443 and 6443, not only
+//     the API server;
 //   - ingress from the CloudNativePG operator, in its own namespace.
 //
 // Clients and replicas in the namespace are already covered by allow-internal.

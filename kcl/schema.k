@@ -11468,8 +11468,12 @@ schema NetworkPolicy:
     ingress_namespace: str = ""
     # The namespace running the CloudNativePG operator, which reaches the
     # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
-    # "cnpg-system", its upstream install; "" = no operator policy. The
-    # instances also get egress to the API server (443, 6443).
+    # "cnpg-system", its upstream install; "" = no operator policy.
+    #
+    # The database's pods (instances and a declared pooler's) also read the
+    # API server, so allow-database-apiserver lets THEM reach ANY IPv4
+    # address on 443 and 6443, not only the API server: its address is not
+    # known at render time. A workload's pods get nothing from that rule.
     database_operator_namespace?: str
 
     check:

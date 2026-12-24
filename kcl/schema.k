@@ -3493,14 +3493,14 @@ schema KubeconfigServiceAccount:
                        Default [] (cluster-wide). Prefer listing
                        namespaces when the consumer's reach is known.
     """
-    name: str
-    namespace: str
+    # Required for a minted credential (checked on KubeconfigSecret, which
+    # knows whether it is one); credential = "projected" uses neither.
+    name: str = ""
+    namespace: str = ""
     rules: [KubeconfigPolicyRule]
     namespaces: [str] = []
 
     check:
-        name, "KubeconfigServiceAccount.name is required"
-        namespace, "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
         len(rules) > 0, \
             "KubeconfigServiceAccount.rules is required — a minted credential with no rules can do nothing"
 
@@ -3516,6 +3516,22 @@ schema KubeconfigSecret:
     and committed to git goes stale the moment the cluster is recreated.
     Instead forge resolves the endpoint at mint time (never persisting
     the IP) and writes the kubeconfig into a Secret the workload mounts.
+
+    Projected: no Secret at all
+    ===========================
+
+    `credential = "projected"` is for a reader in the SAME cluster it
+    reaches. forge renders, with the release, a ConfigMap `name` holding a
+    kubeconfig in each reading workload's namespace, and binds
+    `service_account.rules` to that workload's own ServiceAccount. The
+    workload mounts it with a volume whose source is
+    `fw.KubeconfigVolumeSource {configMap = <name>}`, which puts the
+    pod's rotating token and the cluster CA beside the kubeconfig. Nothing is
+    minted, and neither the deploy nor the reader reads a Secret.
+    `service_account` carries only `rules` (and `namespaces`): the identity is
+    the reader's, so leave `name` and `namespace` unset. Any other reader (another cluster, a process on a machine) is
+    refused: give it a credential from a secret store instead
+    (forge.ExternalSecret with a source).
 
     Two credential models, and the reason there are two
     ====================================================
@@ -3588,6 +3604,11 @@ schema KubeconfigSecret:
                            KubeconfigServiceAccount. Unset (default) keeps
                            the copy-the-kubeconfig behaviour, which is
                            correct for k3d.
+      * `credential`     — "projected" renders the Secret-free kubeconfig
+                           above; it needs reachability = "in-cluster", a
+                           target that is `in_cluster`, and at least one
+                           workload mounting it. Unset (default) is one of
+                           the two models above.
       * `target_context` — kubectl context for the TARGET cluster. Unset
                            (default) derives `k3d-<target_cluster>` and
                            resolves it with `k3d kubeconfig get`, which is
@@ -3607,6 +3628,8 @@ schema KubeconfigSecret:
     # Mint a credential on the target rather than copying the operator's.
     # This is what makes a non-k3d target (GKE) work at all.
     service_account?: KubeconfigServiceAccount
+    # "projected": a ConfigMap kubeconfig for the reader's own token, no Secret.
+    credential?: str
     # The target's kubectl context. Unset => the k3d derivation.
     target_context?: str
 
@@ -3621,6 +3644,14 @@ schema KubeconfigSecret:
             "KubeconfigSecret.reachability = 'in-cluster' requires service_account: the reader is a pod, and a pod cannot present the operator's credential (an exec plugin or a client cert it has no access to)"
         reachability != "in-network" or not service_account, \
             "KubeconfigSecret.service_account is not supported with reachability = 'in-network': the in-network rewrite is a k3d docker-network seam that mints no credential. Use 'endpoint' or 'in-cluster'"
+        not service_account or credential == "projected" or service_account.name, \
+            "KubeconfigServiceAccount.name is required"
+        not service_account or credential == "projected" or service_account.namespace, \
+            "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
+        not credential or credential == "projected", \
+            "KubeconfigSecret.credential must be 'projected' or unset"
+        credential != "projected" or (reachability == "in-cluster" and (target_context or "k3d-" + target_cluster) == in_cluster), \
+            "KubeconfigSecret '${name}': credential = 'projected' is the reading pod's own token, so it only reaches the cluster that pod runs in: set reachability = 'in-cluster' and a target that is in_cluster ('${in_cluster}'). For any other reader, keep the credential in a secret store and declare a forge.ExternalSecret with a source"
 
 schema ClusterClient:
     """A workload's cross-cluster client wiring, stated ONCE.

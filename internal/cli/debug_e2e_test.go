@@ -251,9 +251,28 @@ func TestE2EDebugEnvUpAttachAndStart(t *testing.T) {
 	// The free port is released before the debug build binds it, and on a
 	// shared CI host another process can take it in between: start checks
 	// the port before its build, so the service only fails to bind once it
-	// runs (CI once saw a stranger answer 404 on it for the whole wait). A
+	// runs. A
 	// start whose service could not bind its port is retried on another.
 	programLog := filepath.Join(project, ".forge", "logs", "dev", "debug_api.log")
+	// A service still in boot answers 404 on every rpc and names what it waits
+	// for on /readyz, so its silence alone looks like a stranger on the port.
+	whyNotServing := func(port int) string {
+		ready := "no answer"
+		if resp, err := (&http.Client{Timeout: 5 * time.Second}).Get(fmt.Sprintf("http://127.0.0.1:%d/readyz", port)); err == nil {
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			ready = fmt.Sprintf("%d %s", resp.StatusCode, body)
+		}
+		out := "/readyz: " + ready
+		for _, name := range []string{"debug_api.log", "postgres.log"} {
+			log, err := os.ReadFile(filepath.Join(filepath.Dir(programLog), name))
+			if err != nil {
+				log = []byte(err.Error())
+			}
+			out += fmt.Sprintf("\n%s (its end):\n%s", name, log[max(0, len(log)-4000):])
+		}
+		return out
+	}
 	startEcho := func() (int, bool) {
 		t.Helper()
 		_ = os.Remove(programLog)
@@ -273,7 +292,7 @@ func TestE2EDebugEnvUpAttachAndStart(t *testing.T) {
 				return port, false
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("Echo on :%d never answered: %v %s", port, err, body)
+				t.Fatalf("Echo on :%d never answered: %v %s\n%s", port, err, body, whyNotServing(port))
 			}
 			time.Sleep(200 * time.Millisecond)
 		}

@@ -21,12 +21,12 @@ check them and the usual fix.
 | | Linting | 6 | 2 | 8 |
 | | Testing | 7 | 2 | 9 |
 | `readiness/checks/shipping` | Releases | 10 | 2 | 12 |
-| | Compatibility | 6 | 3 | 9 |
+| | Compatibility | 6 | 4 | 10 |
 | | Data | 5 | 2 | 7 |
 | `readiness/checks/running` | Security practices | 6 | 1 | 7 |
 | | Observability | 8 | 3 | 11 |
 | | Website and analytics | 6 | 0 | 6 |
-| | **All** | **57** | **17** | **74** |
+| | **All** | **57** | **18** | **75** |
 
 Key checks are marked **(key)** and count double. Don't add, drop or re-weight
 checks to suit a result.
@@ -47,7 +47,8 @@ checks to suit a result.
   most.
 - **Ask before you leave anything Not visible.** "No" is a Gap. A specific
   answer counts: what, when, and where to see it. Mark it "the owner told us".
-  A bare "yes" or "I think so" stays Not visible.
+  A bare "yes" or "I think so" stays Not visible, and a key check left that way
+  is listed beside the overall score.
 
 ## Read CI history and merge rules
 

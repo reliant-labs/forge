@@ -125,9 +125,12 @@ result changes, check the new one too.
 
 ## 5. Score it, then offer to fix
 
-Load `readiness/report-card`, work out the scores and fill in the template. Put
-at most three items under "Fix these first", ranked by effect on users, not by
-how many points they add. Fewer is fine.
+Load `readiness/report-card`, work out the scores and fill in the template. List
+the key checks nobody could answer beside the overall score, with how to find
+each answer.
+
+Put at most three items under "Fix these first", ranked by effect on users, not
+by how many points they add. Fewer is fine.
 
 Then offer to fix the first one. Do one at a time: agree the change, make it,
 check it worked, and only then offer the next.

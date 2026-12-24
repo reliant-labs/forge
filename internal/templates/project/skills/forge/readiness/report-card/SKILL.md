@@ -1,6 +1,6 @@
 ---
 name: readiness/report-card
-description: The scored report card the readiness review ends with. The five results and their points, how to work out each area score and the overall score, the Markdown template (score, at a glance, fix these first, every check in five parts, how sure we are), a worked example, and the checks to make before handing it over.
+description: The scored report card the readiness review ends with. The five results and their points, how to work out each area score and the overall score, the Markdown template (score, unanswered questions, at a glance, fix these first, every check in five parts, how sure we are), a worked example, and the checks to make before handing it over.
 emit: both
 applies: any
 ---
@@ -23,14 +23,19 @@ Step 5 of `readiness`. Fill this in after the results have been challenged.
 
 1. **Area score** = points earned ÷ points possible × 100, on the checks you
    could assess: In place, Partly or Gap.
-2. **Fewer than 3 checks assessed: the area is "Not scored"** and stays out of
-   the overall score. Still list its checks, and still report any Gap.
+2. **An area needs at least 3 checks that are assessed or don't apply**, and at
+   least one of them must be assessed. Otherwise it's **"Not scored"** and stays
+   out of the overall score. Still list its checks, and still report any Gap.
 3. **Overall score** = all points earned ÷ all points possible, across the
    scored areas. It isn't the average of the area scores.
 4. **Always write the overall score with "based on X of Y checks".** X is the
    assessed checks in the scored areas. Y is all 57, minus those that don't
    apply.
-5. Round to whole numbers, and show the points so the reader can redo the sum.
+5. **List every key check that's still Not visible right beside the overall
+   score**, in any area, scored or not. This is an owner's review, so call them
+   "Unanswered questions" and say how to find each answer. Leaving a check out
+   can make a score look better than it should.
+6. Round to whole numbers, and show the points so the reader can redo the sum.
 
 No letter grades, and no comparison with other companies. If no area can be
 scored, give no overall score.
@@ -53,6 +58,10 @@ If the fix is a setting, a tool they already have or a free one, say so.
 # Production readiness report card: <product>
 
 **Overall: <score> out of 100, based on <X> of <Y> checks** (<earned> of <possible> points)
+
+**Unanswered questions:** <how many, or "None">. These key checks aren't in the score.
+
+- <The key check, as a question.> <Where to look, or who to ask.>
 
 **Date:** <date>
 **Covers:** <repos and commits, environments, live site>
@@ -141,12 +150,29 @@ Overall: 3.5 + 3 = 6.5 points earned, of 7 + 5 = 12 possible. 6.5 ÷ 12 = **54**
 based on 8 of 11 checks. The 11 leaves out the one check that doesn't apply. A
 full report does the same sum across all nine areas.
 
+**Unanswered questions:** none here, as all four key checks have a result. If
+nobody could say whether backups are on, the report would list this beside the
+score:
+
+> - Are backups on? Look for the latest backup in your database host's console.
+
+**Working alone:** Acme has one developer, so "A second person reviews changes"
+doesn't apply. It still counts towards the 3 checks the area needs:
+
+| Change management | Result | Points |
+|---|---|---|
+| A second person reviews changes (key) | Does not apply | left out |
+| Checks run on every change | In place | 1 of 1 |
+| Checks must pass before merging (key) | Partly | 1 of 2 |
+| **Change management: 67** | 2 of 2 checks | **2 of 3** |
+
 ## Before you hand it over
 
 - Every check has a row and all five parts. Every area has a row too.
 - The points add up, and the overall score says how many checks it's based on.
 - Every In place has evidence, and every Gap says what was searched.
-- Every Not visible was asked about first.
+- Every Not visible was asked about first. The key ones are listed beside the
+  overall score, with how to find each answer.
 - No secret values, customer data or passwords appear anywhere.
 - Nothing claims the app meets or fails a standard.
 - Scans and tests that didn't run say "not run".

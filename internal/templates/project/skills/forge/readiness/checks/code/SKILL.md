@@ -21,9 +21,10 @@ every area. Read it first.
 **Good:** every change is checked, the checks that matter can block it, and
 someone else reads it.
 
-**Trap:** on a team of one, a second reviewer **does not apply**. An automated
-review is useful, but it isn't a second person. The list of required checks may
-be visible only to admins, so ask before you call it a Gap.
+**Trap:** on a team of one, a second reviewer **does not apply**, and the area
+can still be scored on the other two checks. An automated review is useful, but
+it isn't a second person. The list of required checks may be visible only to
+admins, so ask before you call it a Gap.
 
 ## Linting
 

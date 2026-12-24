@@ -258,7 +258,7 @@ func runImportSupabase(ctx context.Context, w io.Writer, opts supabaseImportOpti
 		Functions:     fns,
 		FunctionsMode: opts.Functions,
 		AuthRoutines:  cat.AuthRoutines, AuthTriggers: cat.AuthTriggers,
-		CronJobs: cat.CronJobs, RealtimeTables: cat.RealtimeTables,
+		CronJobs: supabaseimport.SummarizeCronJobs(cat.CronJobs), RealtimeTables: cat.RealtimeTables,
 		MFAFactors: cat.MFAFactors, StoragePolicy: cat.StoragePolicies,
 	}
 	for _, t := range cat.Tables {
@@ -395,6 +395,9 @@ func planImportFiles(root, migDir string, opts supabaseImportOptions, rep *supab
 		supabaseimport.OutputFile{Path: f.Data, What: fmt.Sprintf("rows of %d tables", len(cat.Tables)), Private: true},
 		supabaseimport.OutputFile{Path: f.Users, What: fmt.Sprintf("identity import file, %d users", len(rep.Users.Rows)), Private: true},
 	)
+	if len(cat.CronJobs) > 0 {
+		rep.Files = append(rep.Files, supabaseimport.OutputFile{Path: supabaseimport.CronCommandsPath, What: "cron SQL for manual porting; may contain credentials", Private: true})
+	}
 	if rep.Storage.Objects > 0 {
 		rep.Files = append(rep.Files, supabaseimport.OutputFile{Path: f.Storage + "/", What: fmt.Sprintf("%d objects", rep.Storage.Objects), Private: true})
 	}
@@ -498,7 +501,14 @@ type importRun struct {
 // project: the storage copy, the upload, the data load.
 func (run importRun) write(ctx context.Context, w io.Writer, contents map[string][]byte) error {
 	root, opts, image, cat, rep, files := run.root, run.opts, run.image, run.cat, run.rep, run.files
-	private := map[string]bool{files.Data: true, files.Users: true}
+	private := map[string]bool{files.Data: true, files.Users: true, supabaseimport.CronCommandsPath: true}
+	if len(cat.CronJobs) > 0 {
+		body, err := json.Marshal(cat.CronJobs)
+		if err != nil {
+			return err
+		}
+		contents[supabaseimport.CronCommandsPath] = body
+	}
 	for path, body := range contents {
 		if err := writeSupabaseImportFile(filepath.Join(root, path), body, private[path]); err != nil {
 			return err

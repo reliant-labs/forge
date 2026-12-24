@@ -120,7 +120,13 @@ func DownloadObject(ctx context.Context, client *http.Client, apiURL, serviceKey
 	}
 	req.Header.Set("Authorization", "Bearer "+serviceKey)
 	req.Header.Set("apikey", serviceKey)
-	resp, err := client.Do(req)
+	// Clone rather than mutate the caller's client: neither credential may
+	// follow redirects, including apikey which net/http does not strip.
+	confined := *client
+	confined.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := confined.Do(req)
 	if err != nil {
 		return 0, err
 	}

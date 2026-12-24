@@ -76,13 +76,13 @@ forge declares row ownership on the table, and the generated CRUD scopes every
 read and write to the caller. The import translates the policies that say
 exactly that:
 
-| Policy (as `pg_policies` shows it)                                                                                             | Becomes                                       |
-| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| every policy is `auth.uid() = user_id` (`(SELECT auth.uid())` and casts included)                                              | `forge:owner=user_id`                         |
-| `EXISTS (SELECT 1 FROM projects p WHERE p.id = tasks.project_id AND p.owner_id = auth.uid())`, with `project_id` a foreign key | `forge:owner=project_id>owner_id`             |
-| only `FOR SELECT USING (true)`                                                                                                 | `forge:public`                                |
-| RLS on with no policy                                                                                                          | `forge:unscoped`                              |
-| anything else                                                                                                                  | listed verbatim in the report to port by hand |
+| Policy (as `pg_policies` shows it)                                                                                             | Becomes                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| every policy is `auth.uid() = user_id` (`(SELECT auth.uid())` and casts included)                                              | `forge:owner=user_id`                                                |
+| `EXISTS (SELECT 1 FROM projects p WHERE p.id = tasks.project_id AND p.owner_id = auth.uid())`, with `project_id` a foreign key | `forge:owner=project_id>owner_id`                                    |
+| only `FOR SELECT USING (true)`                                                                                                 | `forge:public`                                                       |
+| RLS on with no policy                                                                                                          | unresolved; no scope exemption (hand-port denial before client CRUD) |
+| anything else                                                                                                                  | listed verbatim in the report to port by hand                        |
 
 A table with RLS off gets no marker; forge's `crud-table-unowned` lint asks
 who owns it.

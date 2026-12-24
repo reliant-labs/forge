@@ -38,18 +38,35 @@ type Report struct {
 	Functions     []Function `json:"functions"`
 	FunctionsMode string     `json:"functions_mode"`
 
-	AuthRoutines   []Routine `json:"auth_routines,omitempty"`
-	AuthTriggers   []Trigger `json:"auth_triggers,omitempty"`
-	CronJobs       []CronJob `json:"cron_jobs,omitempty"`
-	RealtimeTables []string  `json:"realtime_tables,omitempty"`
-	MFAFactors     int       `json:"mfa_factors,omitempty"`
-	StoragePolicy  []Policy  `json:"storage_policies,omitempty"`
+	AuthRoutines   []Routine        `json:"auth_routines,omitempty"`
+	AuthTriggers   []Trigger        `json:"auth_triggers,omitempty"`
+	CronJobs       []CronJobSummary `json:"cron_jobs,omitempty"`
+	RealtimeTables []string         `json:"realtime_tables,omitempty"`
+	MFAFactors     int              `json:"mfa_factors,omitempty"`
+	StoragePolicy  []Policy         `json:"storage_policies,omitempty"`
 
 	// DataLoaded is set when --data-dsn loaded the rows into a database.
 	DataLoaded string `json:"data_loaded_into,omitempty"`
 
 	Left   []LeftItem `json:"left"`
 	Verify []string   `json:"verify"`
+}
+
+// CronCommandsPath is a private, gitignored artifact, never report content.
+const CronCommandsPath = ".forge/import/supabase/cron-jobs.json"
+
+// CronJobSummary deliberately cannot hold SQL, which may embed credentials.
+type CronJobSummary struct {
+	Name, Schedule string
+}
+
+// SummarizeCronJobs copies only public metadata out of the catalog.
+func SummarizeCronJobs(jobs []CronJob) []CronJobSummary {
+	out := make([]CronJobSummary, 0, len(jobs))
+	for _, j := range jobs {
+		out = append(out, CronJobSummary{Name: j.Name, Schedule: j.Schedule})
+	}
+	return out
 }
 
 // Source describes the Supabase project read.
@@ -118,6 +135,8 @@ func (r *Report) CompileLeft() {
 	}
 	for _, ta := range r.RowAccess {
 		switch ta.Access {
+		case AccessDenyAll:
+			add("row access", ta.Table, "RLS denied every client; denial is unresolved", strings.Join(ta.Notes, " "))
 		case AccessHandPort:
 			add("row access", ta.Table, plural(len(ta.Policies), "policy does", "policies do")+" not map onto one owner", strings.Join(ta.Notes, " "))
 		case AccessNoRLS:
@@ -160,7 +179,7 @@ func (r *Report) CompileLeft() {
 		add("auth", "MFA", fmt.Sprintf("%d enrolled factors are not carried", r.MFAFactors), "users enrol again on the new identity")
 	}
 	for _, j := range r.CronJobs {
-		add("jobs", "pg_cron "+j.Name, fmt.Sprintf("%#q: %s", j.Schedule, oneLine(j.Command)), "a cron worker (`forge scaffold worker`, schedule in its declaration) running the same statement")
+		add("jobs", "pg_cron "+j.Name, fmt.Sprintf("schedule %#q; SQL omitted because it may contain credentials", j.Schedule), "manually port to a cron worker (`forge scaffold worker`); write mode saves SQL privately at "+CronCommandsPath+" (gitignored, 0600; never commit it)")
 	}
 	if len(r.RealtimeTables) > 0 {
 		add("realtime", strings.Join(r.RealtimeTables, ", "), "in Supabase's realtime publication", "forge has no realtime subscriptions yet: poll, or stream from a server-streaming rpc")

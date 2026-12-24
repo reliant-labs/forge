@@ -19,7 +19,7 @@ const (
 	// It becomes `forge:public`.
 	AccessPublicRead Access = "public-read"
 	// AccessDenyAll means RLS is on with no policy, so only the service role read
-	// it. It becomes `forge:unscoped`, with the reason.
+	// it. It stays unresolved: ownership lint must require intervention.
 	AccessDenyAll Access = "deny-all"
 	// AccessNoRLS means RLS is off. Supabase served it to every client its grants
 	// allowed; forge leaves it unmarked, so `crud-table-unowned` asks.
@@ -232,7 +232,7 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 	}
 	if len(ps) == 0 {
 		ta.Access = AccessDenyAll
-		ta.Marker = "forge:unscoped: Supabase RLS denied every client (no policy); only the service role reached it. Serve it through no client rpc, or an admin-only one."
+		ta.Notes = append(ta.Notes, "Unresolved: Supabase RLS denied every client (no policy). Do not expose client CRUD; implement an enforceable denial before serving this table. No scope exemption is emitted, so crud-table-unowned continues to require intervention.")
 		return ta
 	}
 
@@ -254,13 +254,11 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 		if !onlyClients {
 			uniform, publicRead = false, false
 		}
-		if !(p.Command == "SELECT" && normalizeExpr(p.Using) == "true" && p.WithCheck == "") {
+		predicates := effectivePredicates(p)
+		if !(p.Command == "SELECT" && len(predicates) == 1 && normalizeExpr(predicates[0]) == "true") {
 			publicRead = false
 		}
-		for _, e := range []string{p.Using, p.WithCheck} {
-			if e == "" {
-				continue
-			}
+		for _, e := range predicates {
 			o := ownerPredicate(e, t.Name, cat, t.Schema)
 			switch {
 			case o == "":
@@ -291,6 +289,24 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 	return ta
 }
 
+// effectivePredicates resolves PostgreSQL's omitted policy expressions for
+// each command. UPDATE/ALL reuse USING for an absent WITH CHECK; INSERT
+// without WITH CHECK and any absent USING allow every row.
+func effectivePredicates(p Policy) []string {
+	using := firstNonEmpty(strings.TrimSpace(p.Using), "true")
+	check := strings.TrimSpace(p.WithCheck)
+	switch p.Command {
+	case "SELECT", "DELETE":
+		return []string{using}
+	case "INSERT":
+		return []string{firstNonEmpty(check, "true")}
+	case "UPDATE", "ALL":
+		return []string{using, firstNonEmpty(check, using)}
+	default:
+		return []string{"true"} // unknown commands must not imply ownership
+	}
+}
+
 // handPortHint says what the policies amount to when they are close to a
 // marker: an owner on writes with a public read (the posts shape).
 func handPortHint(ps []Policy, t Table, cat *Catalog) string {
@@ -298,13 +314,10 @@ func handPortHint(ps []Policy, t Table, cat *Catalog) string {
 	var reads []string
 	for _, p := range ps {
 		if p.Command == "SELECT" {
-			reads = append(reads, normalizeExpr(p.Using))
+			reads = append(reads, normalizeExpr(effectivePredicates(p)[0]))
 			continue
 		}
-		for _, e := range []string{p.Using, p.WithCheck} {
-			if e == "" {
-				continue
-			}
+		for _, e := range effectivePredicates(p) {
 			if o := ownerPredicate(e, t.Name, cat, t.Schema); o != "" && (writeOwner == "" || writeOwner == o) {
 				writeOwner = o
 			} else {

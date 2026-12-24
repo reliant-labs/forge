@@ -63,7 +63,7 @@ func TestTranslateRowAccess(t *testing.T) {
 		{"public.posts", AccessHandPort, ""},
 		{"public.announcements", AccessPublicRead, "forge:public"},
 		{"public.audit_log", AccessHandPort, ""},
-		{"public.secrets", AccessDenyAll, "forge:unscoped"},
+		{"public.secrets", AccessDenyAll, ""},
 		{"public.countries", AccessNoRLS, ""},
 		{"public.notes", AccessOwner, "forge:owner=user_id"},
 	}
@@ -120,14 +120,47 @@ func TestRowAccessMigrationKeepsAnExistingComment(t *testing.T) {
 		`COMMENT ON TABLE "public"."projects" IS 'Workspaces. forge:owner=owner_id';`,
 		`COMMENT ON TABLE "public"."tasks" IS 'forge:owner=project_id>owner_id';`,
 		`COMMENT ON TABLE "public"."announcements" IS 'forge:public: `,
-		`COMMENT ON TABLE "public"."secrets" IS 'forge:unscoped: `,
 	} {
 		if !strings.Contains(sql, want) {
 			t.Errorf("row access migration lacks %q:\n%s", want, sql)
 		}
 	}
-	if strings.Contains(sql, "posts") || strings.Contains(sql, "countries") {
+	if strings.Contains(sql, "posts") || strings.Contains(sql, "countries") || strings.Contains(sql, "secrets") {
 		t.Errorf("a hand-port or no-RLS table got a marker:\n%s", sql)
+	}
+}
+
+func TestOmittedPolicyExpressions(t *testing.T) {
+	owner := "user_id = auth.uid()"
+	for _, tc := range []struct {
+		command, using, check string
+		want                  Access
+	}{
+		{"ALL", "", "", AccessHandPort},
+		{"SELECT", "", "", AccessHandPort},
+		{"INSERT", "", "", AccessHandPort},
+		{"UPDATE", "", "", AccessHandPort},
+		{"DELETE", "", "", AccessHandPort},
+		{"UPDATE", "", owner, AccessHandPort},
+		{"ALL", "", owner, AccessHandPort},
+		{"UPDATE", owner, "", AccessOwner},
+		{"ALL", owner, "", AccessOwner},
+		{"INSERT", "", owner, AccessOwner},
+	} {
+		t.Run(tc.command+"/"+tc.using+"/"+tc.check, func(t *testing.T) {
+			cat := &Catalog{Tables: []Table{{Schema: "public", Name: "items", RLS: true}}}
+			cat.Policies = []Policy{
+				{Schema: "public", Table: "items", Command: "SELECT", Using: owner, Permissive: true, Roles: []string{"public"}},
+				{Schema: "public", Table: "items", Command: tc.command, Using: tc.using, WithCheck: tc.check, Permissive: true, Roles: []string{"public"}},
+			}
+			ta := TranslateRowAccess(cat)[0]
+			if ta.Access != tc.want {
+				t.Fatalf("got %+v, want %s", ta, tc.want)
+			}
+			if tc.want == AccessHandPort && strings.Contains(strings.Join(ta.Notes, " "), "Writes are owner-only") {
+				t.Fatalf("unrestricted policy reported as owner-only: %+v", ta)
+			}
+		})
 	}
 }
 

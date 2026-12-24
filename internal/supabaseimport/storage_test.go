@@ -11,6 +11,35 @@ import (
 	"testing"
 )
 
+func TestDownloadObjectRefusesRedirects(t *testing.T) {
+	requests := make(chan http.Header, 1)
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer destination.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("apikey") != "service-secret" || r.Header.Get("Authorization") != "Bearer service-secret" {
+			t.Error("source did not receive credentials")
+		}
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	defer source.Close()
+	client := source.Client()
+	var body bytes.Buffer
+	if _, err := DownloadObject(context.Background(), client, source.URL, "service-secret", "private", "object", &body); err == nil {
+		t.Fatal("redirect must fail the download")
+	}
+	select {
+	case headers := <-requests:
+		t.Fatalf("redirect destination was contacted: %v", headers)
+	default:
+	}
+	if client.CheckRedirect != nil {
+		t.Fatal("caller's client was mutated")
+	}
+}
+
 func TestPlanBuckets(t *testing.T) {
 	plans := PlanBuckets([]Bucket{
 		{ID: "avatars", Public: true},

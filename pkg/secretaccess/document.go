@@ -105,6 +105,9 @@ type Rule struct {
 type Policy struct {
 	Name  string
 	Rules []Rule
+	// TTL, when set ("10m"), is how long the store keeps the policy: it
+	// removes it itself afterwards, and tokens carrying it lose its grants.
+	TTL string
 }
 
 func (p *Policy) sort() {
@@ -115,7 +118,13 @@ func (p *Policy) sort() {
 func (p Policy) Path() string { return "sys/policies/acl/" + p.Name }
 
 // Payload is the policy's body.
-func (p Policy) Payload() map[string]any { return map[string]any{"policy": p.HCL()} }
+func (p Policy) Payload() map[string]any {
+	body := map[string]any{"policy": p.HCL()}
+	if p.TTL != "" {
+		body["ttl"] = p.TTL
+	}
+	return body
+}
 
 // HCL renders the policy. Rules are sorted by path, so the text is stable.
 func (p Policy) HCL() string {

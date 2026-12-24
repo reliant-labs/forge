@@ -42,7 +42,7 @@ import (
 )
 
 const (
-	obsTargetVersion = 9
+	obsTargetVersion = 10
 	// obsTargetMaxAge bounds how long a stamp is trusted even when every input
 	// it names is unchanged: a main.k may read a file outside deploy/kcl, which
 	// the stamp cannot see.
@@ -71,6 +71,8 @@ func (t obsTarget) Declaration() *cloud.Declaration {
 func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 	f := obsbackend.Facts{Env: env, HasHosted: e.HasHosted(), HasLocal: e.HasLocal(), ReleaseHealth: e.ReleaseHealth,
 		LocalLifecycle: e.Lifecycle == lifecycleLocal || e.Lifecycle == lifecycleEphemeral}
+	// The KCL declaration was read, so its uptime checks are the whole list.
+	f.UptimeRead, f.UptimeChecks = true, e.UptimeChecks
 	serves := len(e.Frontends) > 0
 	var runs []string
 	namespaces := map[string]bool{}
@@ -110,10 +112,10 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 		if d := o.Destination; d != nil {
 			f.Destination = &obsbackend.Destination{Endpoint: d.Endpoint, TokenFromControlPlane: d.TokenFromControlPlane}
 		}
-		for _, a := range o.ClientApps {
-			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
-		}
 		f.Read = readSourceOf(o.Read)
+	}
+	for _, a := range e.AllClientApps() {
+		f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
 	}
 	t := obsTarget{Facts: f}
 	if e.ControlPlane != nil {
@@ -166,6 +168,10 @@ type obsTargetFile struct {
 	Read *obsbackend.ReadSource `json:"read,omitempty"`
 	// Namespaces is Facts.Namespaces.
 	Namespaces []string `json:"namespaces,omitempty"`
+	// UptimeRead is Facts.UptimeRead.
+	UptimeRead bool `json:"uptime_read,omitempty"`
+	// UptimeChecks is Facts.UptimeChecks.
+	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
 }
 
 func obsTargetPath(projectDir, env string) string {
@@ -274,7 +280,7 @@ func readObsTarget(projectDir, env, fingerprint string) (obsTarget, bool) {
 			Env: env, Declared: f.Declared, Enabled: f.Enabled, Destination: f.Destination,
 			HasHosted: f.HasHosted, HasLocal: f.HasLocal, HasCluster: f.HasCluster, LocalLifecycle: f.LocalLifecycle, NoLocalStore: f.NoLocalStore, ControlPlane: f.ControlPlane, ReleaseHealth: f.Health,
 			SelfInstrumented: f.SelfInstrumented, RunWorkloads: f.RunWorkloads, ClientApps: f.ClientApps, Read: f.Read,
-			Namespaces: f.Namespaces,
+			Namespaces: f.Namespaces, UptimeRead: f.UptimeRead, UptimeChecks: f.UptimeChecks,
 		},
 	}, true
 }
@@ -290,7 +296,7 @@ func writeObsTarget(projectDir, env, fingerprint string, t obsTarget) {
 		Declared: t.Facts.Declared, Enabled: t.Facts.Enabled, Destination: t.Facts.Destination,
 		HasHosted: t.Facts.HasHosted, HasLocal: t.Facts.HasLocal, HasCluster: t.Facts.HasCluster, LocalLifecycle: t.Facts.LocalLifecycle, NoLocalStore: t.Facts.NoLocalStore, ControlPlane: t.Facts.ControlPlane, TokenEnv: t.TokenEnv,
 		Health: t.Facts.ReleaseHealth, SelfInstrumented: t.Facts.SelfInstrumented, RunWorkloads: t.Facts.RunWorkloads, ClientApps: t.Facts.ClientApps,
-		Read: t.Facts.Read, Namespaces: t.Facts.Namespaces,
+		Read: t.Facts.Read, Namespaces: t.Facts.Namespaces, UptimeRead: t.Facts.UptimeRead, UptimeChecks: t.Facts.UptimeChecks,
 	})
 	if err != nil {
 		return

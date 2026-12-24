@@ -95,6 +95,11 @@ type StaticSiteFrontend struct {
 	// install command.
 	DevRunner string
 
+	// BuildCmd is the declared build argv; nil means `npm run build`.
+	// Static is a "static" type frontend (see StageInput.Static).
+	BuildCmd []string
+	Static   bool
+
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*).
 	BuildEnv map[string]string
@@ -144,6 +149,11 @@ type StaticSiteFrontend struct {
 	// env's observability is hosted, kept on disk otherwise. nil files nothing
 	// (the maps are still extracted, and never served).
 	SourcemapPublisher SourcemapPublisher
+
+	// WellKnown are this ENVIRONMENT's files for the host root's
+	// /.well-known/ (a mobile app's association files), written into the
+	// assembled tree and uploaded as application/json. See wellknown.go.
+	WellKnown map[string]string
 
 	// Spec is the StaticSite deploy config.
 	Spec StaticSiteSpec
@@ -312,12 +322,15 @@ func (p StaticSiteProvider) stageInput(fe StaticSiteFrontend) StageInput {
 		Name:               fe.Name,
 		Path:               fe.Path,
 		DevRunner:          fe.DevRunner,
+		BuildCmd:           fe.BuildCmd,
+		Static:             fe.Static,
 		BuildEnv:           fe.BuildEnv,
 		PublicDir:          fe.Spec.PublicDir,
 		BasePath:           fe.Spec.BasePath,
 		Bundle:             fe.Spec.Bundle,
 		RuntimeConfigJS:    fe.RuntimeConfigJS,
 		StripRuntimeConfig: fe.StripRuntimeConfig,
+		WellKnown:          fe.WellKnown,
 		ProjectDir:         p.ProjectDir,
 		StagingRoot:        staging,
 		Project:            fe.Project,

@@ -5,8 +5,11 @@
 # Intended for devcontainer postCreateCommand and new-contributor setup.
 set -euo pipefail
 
-# The KCL CLI release to install. Kept equal to CI's pin and to the
-# kcl-lang.io modules in go.mod by TestKCLVersionIsPinnedEverywhere.
+# The KCL CLI release to install: templates.KCLCLIVersion, which
+# TestKCLVersionIsPinnedEverywhere holds it to. forge renders through the KCL
+# runtime it links, never this CLI; it runs the CLI only to resolve a kcl.mod's
+# git, OCI or registry dependencies (and fetches its own copy when none is on
+# PATH), so this install is a convenience for the tests of that path.
 KCL_VERSION=v0.13.3
 
 log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -79,7 +82,7 @@ main() {
   # v2 module path and an explicit version: `.../golangci-lint/cmd/...@latest`
   # is the v1 module (v1.64.8), which cannot read a `version: "2"` config.
   # Kept equal to CI's pin by TestGolangciLintVersionIsPinnedEverywhere.
-  install_go_tool golangci-lint            github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+  install_go_tool golangci-lint            github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   install_go_tool goimports                golang.org/x/tools/cmd/goimports@latest
   install_go_tool govulncheck              golang.org/x/vuln/cmd/govulncheck@latest
 

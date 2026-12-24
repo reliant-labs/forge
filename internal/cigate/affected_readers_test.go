@@ -100,7 +100,7 @@ func TestAffectedReaders(t *testing.T) {
 func TestAffectedReaders_GoSourceWithoutImport(t *testing.T) {
 	for _, tc := range []struct {
 		name, changed string
-		readers       bool
+		readers, keep bool
 		ignore        []string
 		want          []string
 		deferred      []string
@@ -111,6 +111,8 @@ func TestAffectedReaders_GoSourceWithoutImport(t *testing.T) {
 		{name: "opt in still required", changed: "a/a.go",
 			want: []string{"ex.com/m/a"}, deferred: []string{"ex.com/m/b"}},
 		{name: "ignore still wins", changed: "a/a.go", readers: true, ignore: []string{"a/a.go"}},
+		{name: "ignore keeps readers, not the owner", changed: "a/a.go", readers: true, keep: true, ignore: []string{"a/a.go"},
+			want: []string{"ex.com/m/c"}},
 		{name: "unplaced Go still falls back", changed: "outside/source.go", readers: true, full: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,7 +134,7 @@ func TestSource(t *testing.T) {
 			write(t, root, "outside/source.go", "package outside\n")
 			git := readerGit{fakeGit: fakeGit{branch: "f", changed: []string{tc.changed}}, tracked: []string{"a/a.go", "c/c_test.go", "outside/source.go"}}
 			a := ComputeAffected(context.Background(), AffectedInput{Root: root, Git: git.run, GoList: listed(root),
-				Readers: tc.readers, Ignore: tc.ignore, Reach: &config.CIGateAffectedReach{Mode: ReachDirect}})
+				Readers: tc.readers, Ignore: tc.ignore, IgnoreKeepsReaders: tc.keep, Reach: &config.CIGateAffectedReach{Mode: ReachDirect}})
 			if a.Full != tc.full || !slices.Equal(a.Packages, tc.want) || !slices.Equal(a.Deferred, tc.deferred) {
 				t.Fatalf("full=%v (%s), packages=%v, deferred=%v; want full=%v, packages=%v, deferred=%v",
 					a.Full, a.Reason, a.Packages, a.Deferred, tc.full, tc.want, tc.deferred)

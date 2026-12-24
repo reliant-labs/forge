@@ -278,6 +278,16 @@ func TestStaticSiteValidateAndRetention(t *testing.T) {
 			t.Errorf("EffectiveKeepReleases(%v) = %d, want %d", c.keep, got, c.want)
 		}
 	}
+	for _, c := range []struct {
+		keep *int32
+		want int32
+	}{{nil, DefaultKeepAssetReleases}, {ptr(int32(1)), MinKeepAssetReleases}, {ptr(int32(4)), 4}, {ptr(int32(40)), MaxKeepAssetReleases}} {
+		if got := (StaticSiteSpec{KeepAssetReleases: c.keep}).EffectiveKeepAssetReleases(); got != c.want {
+			t.Errorf("EffectiveKeepAssetReleases(%v) = %d, want %d", c.keep, got, c.want)
+		}
+	}
+	mustFail(t, StaticSiteSpec{KeepAssetReleases: ptr(int32(1))}.Validate(), "keepAssetReleases 1 must be between 2 and 16")
+	mustFail(t, StaticSiteSpec{KeepAssetReleases: ptr(int32(17))}.Validate(), "keepAssetReleases 17 must be between 2 and 16")
 	if (StaticSiteCDN{}).EffectiveInvalidate() != InvalidateEntrypoints {
 		t.Error("an unset invalidate policy must mean entrypoints, never all")
 	}

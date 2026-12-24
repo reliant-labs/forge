@@ -82,6 +82,13 @@ type LoginPolicy struct {
 	// Password is the instance's complexity policy as last converged, for
 	// the sign-up checklist. Nil when the document carries none.
 	Password *LoginPolicyPassword `json:"password,omitempty"`
+	// UserIDFormat is the id an account the broker creates gets:
+	// UserIDFormatUUID for a random UUIDv4 the broker supplies, ""
+	// (absent) or UserIDFormatIssuer for the issuer's own (KCL
+	// ManagedIdentity.user_id_format). A broker that predates the key
+	// ignores it, so the control plane delivering "uuid" must only be
+	// paired with a broker built from a forge that reads it.
+	UserIDFormat string `json:"user_id_format,omitempty"`
 }
 
 // LoginPolicySocial is one social sign-in button.
@@ -166,6 +173,9 @@ func (p LoginPolicy) validate() error {
 		if s.Type == "" || s.IdPID == "" {
 			return fmt.Errorf("a social entry has no type or idp_id")
 		}
+	}
+	if !validUserIDFormat(p.UserIDFormat) {
+		return fmt.Errorf("unknown user_id_format %q", p.UserIDFormat)
 	}
 	return nil
 }

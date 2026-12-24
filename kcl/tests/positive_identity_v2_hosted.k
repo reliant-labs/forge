@@ -23,8 +23,8 @@ output = forge.render(forge.Bundle {
         methods = ["password", "passkey", "magic_link"]
         passkey_rp_id = "acme.test"
         social = [
-            forge.IdentityGoogle {client_id = "1234.apps.googleusercontent.com", client_secret = forge.ManagedSecret {name = "GOOGLE_CLIENT_SECRET"}}
-            forge.IdentityGitHub {client_id = forge.ManagedSecret {name = "GITHUB_CLIENT_ID"}, client_secret = forge.ManagedSecret {name = "GITHUB_CLIENT_SECRET"}}
+            forge.IdentityGoogle {client_id = "1234.apps.googleusercontent.com", client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"}}
+            forge.IdentityGitHub {client_id = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID"}, client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET"}}
         ]
         email = forge.IdentityEmail {from_name = "Acme", reply_to = "help@acme.test"}
     }
@@ -40,9 +40,9 @@ assert_signup = _id.signup.mode == "domain" and _id.signup.domains == ["acme.tes
 assert_methods = _id.methods == ["password", "passkey", "magic_link"]
 assert_passkey_rp_id = _id.passkey_rp_id == "acme.test"
 assert_google_literal_client_id = _social["google"].client_id == "1234.apps.googleusercontent.com" and not _social["google"].client_id_secret
-assert_google_secret_is_a_name = _social["google"].client_secret_secret == "GOOGLE_CLIENT_SECRET"
+assert_google_secret_is_a_name = _social["google"].client_secret_secret == "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"
 assert_google_default_scopes = _social["google"].scopes == ["openid", "profile", "email"]
-assert_github_client_id_is_a_name = _social["github"].client_id_secret == "GITHUB_CLIENT_ID" and not _social["github"].client_id
+assert_github_client_id_is_a_name = _social["github"].client_id_secret == "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID" and not _social["github"].client_id
 assert_github_default_scopes = _social["github"].scopes == ["read:user", "user:email"]
 assert_pass_tokens_off_by_default = "pass_tokens" not in _social["google"] and "pass_tokens" not in _social["github"]
 assert_email_platform_by_default = _id.email.delivery == "platform" and _id.email.from_local == "no-reply" and _id.email.from_name == "Acme" and _id.email.reply_to == "help@acme.test"
@@ -54,6 +54,6 @@ assert_login_policy_is_optional = _env["IDP_LOGIN_POLICY"].managedSecret.name ==
 assert_login_policy_in_the_shape = "RELIANT_IDENTITY_IDENTITY_LOGIN_POLICY" in _id.managed_secrets
 
 # SOCIAL SECRETS NEVER REACH A POD: no env value names them.
-_names = ["GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_SECRET", "GITHUB_CLIENT_ID"]
+_names = ["RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET", "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET", "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID"]
 assert_no_workload_reads_a_social_secret = all k, e in _env { not e.managedSecret or e.managedSecret.name not in _names }
 assert_nothing_delivered_to_a_cluster = len(output.control_plane_secrets) == 0

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -104,6 +105,24 @@ func alertDefaultsInput(projectDir string) (obsdash.AlertInput, bool, error) {
 	return obsdash.ReadAlertInput(projectDir)
 }
 
+// alertTuning is how the env tunes the generated defaults, validated. A tuned
+// param that no longer has an effect is reported on warn, which may be nil.
+func alertTuning(warn io.Writer, envName string, decl *AlertsEntity) (map[string]obsdash.AlertTuning, error) {
+	tuning := map[string]obsdash.AlertTuning{}
+	for id, d := range decl.Defaults {
+		tuning[id] = obsdash.AlertTuning{Enabled: d.Enabled, Labels: d.Labels, For: d.For, Params: d.Params}
+	}
+	if err := obsdash.ValidateAlertTuning(tuning); err != nil {
+		return nil, err
+	}
+	if warn != nil {
+		for _, d := range obsdash.AlertTuningDeprecations(tuning) {
+			fmt.Fprintf(warn, "Warning (deprecated): env %s: %s\n", envName, d)
+		}
+	}
+	return tuning, nil
+}
+
 // resolveShapeAlerts is the env's alert rules as the release shape records
 // them: its own enabled rules plus the generated defaults it did not disable,
 // and its routes (the in-app + Slack fan-out when it declares none).
@@ -131,18 +150,15 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	if err != nil {
 		return nil, nil, err
 	}
-	tuning := map[string]obsdash.AlertTuning{}
-	for id, d := range decl.Defaults {
-		tuning[id] = obsdash.AlertTuning{Enabled: d.Enabled, Labels: d.Labels, For: d.For, Params: d.Params}
-	}
-	if err := obsdash.ValidateAlertTuning(tuning); err != nil {
+	tuning, err := alertTuning(warn, envName, decl)
+	if err != nil {
 		return nil, nil, err
 	}
 	var disabled []string
 	if e.Observability.Policy != nil {
 		disabled = e.Observability.Policy.Disabled
 	}
-	uptimeChecks := uptimeCheckNames(e)
+	uptimeChecks, uptimeBackends := uptimeCheckNames(e), uptimeCheckBackends(e)
 	telemetryTargets := obsdash.AlertTelemetryTargetsOf(e.Telemetry)
 	heartbeats, err := alertHeartbeats(decl)
 	if err != nil {
@@ -170,6 +186,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		}
 		in.Services = obsdash.ComposeAlertServices(in.Services, composed...)
 		in.UptimeChecks = uptimeChecks
+		in.UptimeBackends = uptimeBackends
 		in.TelemetryTargets = telemetryTargets
 		in.Remediation = remediation
 		in.RemediationClusters = clusters
@@ -181,7 +198,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		// No generated defaults (a static site, an app forge only monitors),
 		// but the uptime, declared-telemetry, remediation and heartbeat
 		// defaults read only the env's own render.
-		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters, Heartbeats: heartbeats}, envName, tuning, disabled); err != nil {
+		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, UptimeBackends: uptimeBackends, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters, Heartbeats: heartbeats}, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -200,6 +217,19 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 			Labels: r.Labels, Annotations: r.Annotations, Source: release.AlertSourceUser,
 		})
 		taken[r.Alert] = true
+	}
+	// The SLOs' burn-rate alerts are rules the env's SLOs declare: a rule of
+	// the env's own may not take one's name.
+	burns, err := sloBurnAlerts(envName, e)
+	if err != nil {
+		return nil, nil, fmt.Errorf("slos: %w", err)
+	}
+	for _, b := range burns {
+		if taken[b.Alert] {
+			return nil, nil, fmt.Errorf("observability.alerts: rule %q reuses the name of the burn-rate alert of slo %q; rename the rule", b.Alert, b.Labels[obsdash.SloLabel])
+		}
+		out = append(out, b)
+		taken[b.Alert] = true
 	}
 	for _, name := range obsdash.AlertDefaultAlertNames() {
 		if taken[name] {
@@ -330,12 +360,37 @@ func fillRunbookURLs(alerts []release.ShapeAlert, console cloud.Console, env str
 	}
 }
 
-// uptimeCheckNames are the names of the env's uptime checks, in the order
-// the render resolved them.
+// uptimeCheckNames are the names of the env's uptime checks that arm the
+// uptime alert defaults, in the order the render resolved them: a check
+// declared with default_alerts = False is probed and recorded but never read
+// by an alert.
 func uptimeCheckNames(e *KCLEntities) []string {
 	var out []string
 	for _, c := range e.UptimeChecks {
-		out = append(out, c.Name)
+		if c.AlertsArmed() {
+			out = append(out, c.Name)
+		}
+	}
+	return out
+}
+
+// uptimeCheckBackends are the backend and host of each armed check that
+// records a backend (a route check), by name: what the uptime defaults group
+// a backend's failing checks, and a host's certificate, by.
+func uptimeCheckBackends(e *KCLEntities) map[string]obsdash.AlertUptimeBackend {
+	var out map[string]obsdash.AlertUptimeBackend
+	for _, c := range e.UptimeChecks {
+		if !c.AlertsArmed() || c.Backend == "" {
+			continue
+		}
+		var host string
+		if u, err := url.Parse(c.URL); err == nil {
+			host = u.Hostname()
+		}
+		if out == nil {
+			out = map[string]obsdash.AlertUptimeBackend{}
+		}
+		out[c.Name] = obsdash.AlertUptimeBackend{Backend: c.Backend, Host: host}
 	}
 	return out
 }

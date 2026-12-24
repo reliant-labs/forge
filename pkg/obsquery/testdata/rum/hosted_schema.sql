@@ -5,7 +5,7 @@
 -- 010 without its org filter and DEFINER. Statements are separated by a blank line.
 CREATE DATABASE {{DB}};
 
--- The ClickHouse exporter's tables (v0.162.0) as the local ClickStack creates them, trimmed to
+-- The ClickHouse exporter's tables (v0.167.0) as the local ClickStack creates them, trimmed to
 
 CREATE TABLE {{DB}}.otel_logs
 (
@@ -41,32 +41,36 @@ SETTINGS index_granularity = 8192;
 
 CREATE TABLE {{DB}}.otel_traces
 (
-    `Timestamp` DateTime64(9) CODEC(Delta(8), ZSTD(1)),
-    `TraceId` String CODEC(ZSTD(1)),
-    `SpanId` String CODEC(ZSTD(1)),
-    `ParentSpanId` String CODEC(ZSTD(1)),
-    `TraceState` String CODEC(ZSTD(1)),
-    `SpanName` LowCardinality(String) CODEC(ZSTD(1)),
-    `SpanKind` LowCardinality(String) CODEC(ZSTD(1)),
-    `ServiceName` LowCardinality(String) CODEC(ZSTD(1)),
-    `ResourceAttributes` Map(LowCardinality(String), String) CODEC(ZSTD(1)),
-    `ScopeName` String CODEC(ZSTD(1)),
-    `ScopeVersion` String CODEC(ZSTD(1)),
-    `SpanAttributes` Map(LowCardinality(String), String) CODEC(ZSTD(1)),
-    `Duration` UInt64 CODEC(ZSTD(1)),
-    `StatusCode` LowCardinality(String) CODEC(ZSTD(1)),
-    `StatusMessage` String CODEC(ZSTD(1)),
-    `Events.Timestamp` Array(DateTime64(9)) CODEC(ZSTD(1)),
-    `Events.Name` Array(LowCardinality(String)) CODEC(ZSTD(1)),
-    `Events.Attributes` Array(Map(LowCardinality(String), String)) CODEC(ZSTD(1)),
-    `Links.TraceId` Array(String) CODEC(ZSTD(1)),
-    `Links.SpanId` Array(String) CODEC(ZSTD(1)),
-    `Links.TraceState` Array(String) CODEC(ZSTD(1)),
-    `Links.Attributes` Array(Map(LowCardinality(String), String)) CODEC(ZSTD(1))
+    `Timestamp` DateTime64(9) CODEC(Delta(8), ZSTD(3)),
+    `TraceId` String CODEC(ZSTD(3)),
+    `SpanId` String CODEC(ZSTD(3)),
+    `ParentSpanId` String CODEC(ZSTD(3)),
+    `TraceState` String CODEC(ZSTD(3)),
+    `SpanName` LowCardinality(String) CODEC(ZSTD(3)),
+    `SpanKind` LowCardinality(String) CODEC(ZSTD(3)),
+    `ServiceName` LowCardinality(String) CODEC(ZSTD(3)),
+    `ResourceAttributes` Map(LowCardinality(String), String) CODEC(ZSTD(3)),
+    `ScopeName` String CODEC(ZSTD(3)),
+    `ScopeVersion` String CODEC(ZSTD(3)),
+    `ScopeAttributes` Map(LowCardinality(String), String) CODEC(ZSTD(3)),
+    `SpanAttributes` Map(LowCardinality(String), String) CODEC(ZSTD(3)),
+    `Duration` UInt64 CODEC(T64, ZSTD(3)),
+    `StatusCode` LowCardinality(String) CODEC(ZSTD(3)),
+    `StatusMessage` String CODEC(ZSTD(3)),
+    `Events.Timestamp` Array(DateTime64(9)) CODEC(ZSTD(3)),
+    `Events.Name` Array(LowCardinality(String)) CODEC(ZSTD(3)),
+    `Events.Attributes` Array(Map(LowCardinality(String), String)) CODEC(ZSTD(3)),
+    `Links.TraceId` Array(String) CODEC(ZSTD(3)),
+    `Links.SpanId` Array(String) CODEC(ZSTD(3)),
+    `Links.TraceState` Array(String) CODEC(ZSTD(3)),
+    `Links.Attributes` Array(Map(LowCardinality(String), String)) CODEC(ZSTD(3)),
+    `ResourceAttributeItems` Array(String) ALIAS arrayMap(kv -> concat(kv.1, '=', kv.2), CAST(ResourceAttributes, 'Array(Tuple(String, String))')),
+    `SpanAttributeItems` Array(String) ALIAS arrayMap(kv -> concat(kv.1, '=', kv.2), CAST(SpanAttributes, 'Array(Tuple(String, String))'))
 )
 ENGINE = MergeTree
 PARTITION BY toDate(Timestamp)
-ORDER BY (ServiceName, SpanName, toDateTime(Timestamp))
+PRIMARY KEY (ServiceName, SpanName, toDateTime(Timestamp))
+ORDER BY (ServiceName, SpanName, toDateTime(Timestamp), Timestamp)
 SETTINGS index_granularity = 8192;
 
 CREATE TABLE IF NOT EXISTS {{DB}}.rum_replay

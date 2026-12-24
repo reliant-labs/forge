@@ -33,9 +33,11 @@ shape (`internal/templates/self_defaulting_test.go`; worked example in `docs/wor
 
 ## Semver at major 1, and the PR title is the changelog
 
-A public surface (`pkg/` API, CLI commands, flags, exit codes, `--json`, `forge.yaml`/KCL schemas, `proto/forge`
-options, generated-code contracts, lint rules) never changes incompatibly: keep the old path, deprecate it for at
-least 2 minors; removal waits for an owner-cut major (`docs/versioning.md`, "Semver at major 1").
+A public surface (CLI commands, flags, exit codes, `--json`, `forge.yaml`/KCL schemas, `proto/forge` options,
+generated-code contracts, lint rules) never changes incompatibly: keep the old path, deprecate it for at least 2
+minors; removal waits for an owner-cut major (`docs/versioning.md`, "Semver at major 1"). The Go API of `pkg/` is
+not one (owner, 2026-12-17): only reliant and control-plane import it, so change it in a minor with no deprecation
+and fix their importers at the next pin bump; code nothing outside forge imports goes in `internal/`.
 
 **Never edit `CHANGELOG.md` in a pull request** (`scripts/check-changelog-untouched.sh` fails it). The release writes
 it from merged PR titles, so the title is the entry: `feat(scope): what a user can now do` → Added, a minor;
@@ -50,13 +52,14 @@ lines and fails the Checks job (`CONTRIBUTING.md`).
 ## New lint rules warn before they gate
 
 A new rule or lane, or a severity raised to error, gets a row in `internal/cli/lint/lint_rollout_table.go`
-(`IntroducedIn` = next release, `GatesFrom` = the one after; tightening moves its ID from `shippedRules` to
-`newRules`). A rule that must gate on arrival is the owner's call: ask first. Detail: `docs/working-on-forge.md`.
+(`IntroducedIn: nextRelease` plus a `Grace` reason, never a version: the release that ships it fills that in;
+tightening moves its ID from `shippedRules` to `newRules`). A rule that must gate on arrival is the owner's call: ask first. Detail:
+`docs/working-on-forge.md`.
 
 ## A fix to a template a project owns ships a codemod
 
 Changing a scaffold-once file's or an edited Tier-2 starter's template reaches only new projects, so it ships a
-template-fix codemod (`registerTemplateFix` in `internal/codemod/templatefix.go`, keyed to `NEXT_VERSION`) in the
+template-fix codemod (`registerTemplateFix` in `internal/codemod/templatefix.go`, version `releasekey.Next`) in the
 same PR or right after; a cosmetic change needs none. Detail: `docs/working-on-forge.md`.
 
 ## Testing tiers
@@ -67,6 +70,8 @@ Cheapest tier first (full rules: `docs/ci.md`, "Testing tiers"):
 2. **Before committing:** `task test -- ./internal/<pkg>/...` (full mode, `-race`). For `internal/cli` name your
    tests: `task test -- ./internal/cli/ -run '^(TestA|TestB)$'`.
 3. **Once, at the end:** `task test` plus `task test:e2e`, in the background (both exceed ~2 minutes).
+4. **Before a PR:** `task lint:forge`: `forge lint` over forge with the pinned golangci-lint (main gate's `forge_lint`
+   lane; `task lint` is golangci-lint alone). One lane while iterating: `task lint:forge -- --contract`.
 
 - A test over 2s skips under `testing.Short()` (`t.Skip("<why>; runs in task test")`): gate, never weaken the assertion.
 - A `-short` test must be cache-sound: if a child process reads repo files, skip under `-short` or stat the inputs.
@@ -77,6 +82,8 @@ Cheapest tier first (full rules: `docs/ci.md`, "Testing tiers"):
 ## CI
 
 control-plane's `pr` workflow checks the head merged onto main, reviews it and the bot squash-merges; no merge queue.
+Open a PR with `../control-plane/scripts/pr-open.sh` (a draft goes ready with `scripts/pr-ready.sh` there): it first
+runs the preflight, that check's cheap steps on your pushed head merged onto main, and refuses on a failure.
 Main is judged by control-plane's main-gate workflow on our runners (`task gate`, `gate:lint`, `gate:build`; where
 `testing.Short()`-gated tests first run), its verdict a note on `refs/notes/ci-full`; a red opens `main-red: forge` and
 stops the line. Actions runs only the Windows job on a push to main. Lanes, budgets, caches, Windows: `docs/ci.md`, "CI: what runs where".

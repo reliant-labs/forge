@@ -432,7 +432,12 @@
                 "image": "z",
                 "name": "y"
               },
-              null
+              {
+                "image": null,
+                "name": [
+                  "l"
+                ]
+              }
             ]
           }
         }

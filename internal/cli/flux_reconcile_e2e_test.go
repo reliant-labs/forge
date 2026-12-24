@@ -1,4 +1,4 @@
-//go:build e2e
+//go:build e2e && ml_serving_e2e
 
 package cli
 

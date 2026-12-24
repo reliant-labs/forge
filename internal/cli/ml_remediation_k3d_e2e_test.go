@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
 
@@ -27,10 +28,10 @@ const jobsetManifests = "https://github.com/kubernetes-sigs/jobset/releases/down
 // (forge#3474, 2026-12-09) failed there on that CRD.
 const jobsetK3sImage = "rancher/k3s:v1.35.5-k3s1"
 
-// TestE2EMLRemediationPlanAgainstFakeGPUs runs the built forge binary's
+// TestE2ENightlyMLRemediationPlanAgainstFakeGPUs runs the built forge binary's
 // `forge ml remediation plan --context <k3d> --json` against a REAL k3d
 // cluster of two fake-GPU nodes (run-ai/fake-gpu-operator, as
-// TestE2EMLDiscoverAgainstFakeGPUs) running a JobSet, and proves:
+// TestE2ENightlyMLDiscoverAgainstFakeGPUs) running a JobSet, and proves:
 //
 //   - healthy: exit 0, no action;
 //
@@ -42,10 +43,10 @@ const jobsetK3sImage = "rancher/k3s:v1.35.5-k3s1"
 //   - the cluster is unchanged afterwards: the node is still schedulable and
 //     the JobSet's pods still run.
 //
-//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLRemediationPlan ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ENightlyMLRemediationPlan ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
-func TestE2EMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
+func TestE2ENightlyMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
 	}
@@ -58,6 +59,8 @@ func TestE2EMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-remediation", "fmlr")
 	name := fmt.Sprintf("fmlr-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := t.TempDir() + "/kubeconfig"
 	kctx := "k3d-" + name
@@ -86,13 +89,13 @@ func TestE2EMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "1", "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-remediation")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

@@ -122,13 +122,25 @@ the releases and activity in it, the top issues, and the commands to run
 next). ` + "`forge obs status <env> --service <service>`" + ` shows it now;
 ` + "`forge obs traces <env> --service <service> --errors`" + ` lists the failing
 requests.`},
+	"release-skew": {scopeServices,
+		`A service keeps answering pages loaded from another release than the one
+it runs, well after a promotion: from 30 minutes after it, at least 5% of the
+calls whose caller named its release were skewed (another release) or
+outdated (refused by the service's ` + "`skew.min_client_release`" + ` floor), held
+for 15 minutes. Open tabs are not reloading (a frontend whose ` + "`skew.reload`" + `
+is ` + "`off`" + `, or a runtime without the handshake), or a pod still runs an old
+release. A warning that never pages.`,
+		"`forge obs skew <env>` lists the releases the callers run, with their sessions\nand share; `forge env status <env>` shows whether every workload runs the\nlive release; `forge obs traces <env> --filter span.attr.forge.release.skew=skewed`\nlists the mismatched requests."},
 	"uptime-check-failing": {scopeProject,
 		`The platform's prober requested the check's address several times in a
 row and got no acceptable answer: no response, a status the check does not
 accept, or a body without the expected text. Three failures in a row is a
-warning (UptimeCheckFailing), ten a critical UptimeCheckDown. The alert's
-` + "`check`" + ` label names it.`,
-		`The ` + "`why`" + ` payload names the last status (or how the probe failed: ` + "`timeout`" + `,
+warning (UptimeCheckFailing), ten a critical UptimeCheckDown. The route checks
+of one backend are one alert (label ` + "`backend`" + `); any other check has its own
+(label ` + "`check`" + `). The summary names what fails.`,
+		`Most routes of the backend failing (` + "`scope=backend`" + ` on UptimeCheckDown)
+points at the service; fewer (` + "`scope=route`" + `) at those routes.
+The ` + "`why`" + ` payload names each one's last status (or how the probe failed: ` + "`timeout`" + `,
 ` + "`dns`, `connect`, `tls`, `status`, `body`" + `), the latency and when the failures
 began. ` + "`forge obs metrics query <env> uptime.check.up --group-by check --since 3h`" + `
 shows the run. A failure that started at a promotion points at that release

@@ -275,6 +275,9 @@ func TestGateLogDirPrefersIgnoredLocations(t *testing.T) {
 	covBRequireTool(t, "git")
 	root := t.TempDir()
 	t.Setenv("CI_LOG_DIR", "")
+	// The developer's own global gitignore may list tmp/.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if got, want := gateLogDir(root, "checks"), filepath.Join(root, ".forge", "ci", "checks"); got != want {
 		t.Errorf("outside a git repo the fallback is %s, got %s", want, got)
 	}

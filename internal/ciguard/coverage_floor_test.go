@@ -166,6 +166,7 @@ func TestCoverageFloorIsAPercentage(t *testing.T) {
 // the total cleared the floor.
 func TestCoverageFloorScript(t *testing.T) {
 	testkit.Slow(t, "execs bash and git")
+	requireBash4(t)
 	script := readText(t, coverageFloorScript)
 
 	const mod = "example.test/m"
@@ -314,6 +315,7 @@ func TestCoverageFloorScript(t *testing.T) {
 // floor below 82 fails the first case.
 func TestCheckedInCoverageFloorRejectsWhatItRaisedPast(t *testing.T) {
 	testkit.Slow(t, "execs bash and git")
+	requireBash4(t)
 	script := readText(t, coverageFloorScript)
 	floorText := readText(t, coverageFloorFile)
 	var floor float64

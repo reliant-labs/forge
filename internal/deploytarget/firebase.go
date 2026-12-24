@@ -98,8 +98,13 @@ type FirebaseFrontend struct {
 	Path string
 
 	// DevRunner is "npm" (default) | "pnpm" | "yarn"; selects the
-	// install command. The build command is always `<runner> run build`.
+	// install command.
 	DevRunner string
+
+	// BuildCmd is the declared build argv; nil means `npm run build`.
+	// Static is a "static" type frontend (see StageInput.Static).
+	BuildCmd []string
+	Static   bool
 
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*). Layered on top of os.Environ().
@@ -116,6 +121,11 @@ type FirebaseFrontend struct {
 	// Sourcemaps is "publish" (default), "public" or "off". See the
 	// Sourcemaps* constants.
 	Sourcemaps string
+
+	// WellKnown are this ENVIRONMENT's files for the host root's
+	// /.well-known/ (a mobile app's association files), written into the
+	// assembled tree and served as application/json (firebase.json headers).
+	WellKnown map[string]string
 
 	// RuntimeConfigJS is this ENVIRONMENT's rendered runtime config
 	// document — the `window.__FORGE_CONFIG__ = {...}` script the browser
@@ -163,6 +173,11 @@ type FirebaseHostingSpec struct {
 	// Next.js export). Empty means the build declares none: no immutable
 	// cache rule and no asset retention.
 	AssetDir string
+
+	// wellKnown names the association files served at /.well-known/, which
+	// get a Content-Type header. Unexported: set from the frontend's
+	// WellKnown by withWellKnown, never declared.
+	wellKnown []string
 
 	// KeepAssetReleases is how many releases' hashed assets the live site
 	// serves, the new one included. Zero means the default (10); the floor
@@ -292,11 +307,14 @@ func (p FirebaseProvider) stageInput(fe FirebaseFrontend) StageInput {
 		Name:            fe.Name,
 		Path:            fe.Path,
 		DevRunner:       fe.DevRunner,
+		BuildCmd:        fe.BuildCmd,
+		Static:          fe.Static,
 		BuildEnv:        fe.BuildEnv,
 		PublicDir:       fe.Spec.PublicDir,
 		BasePath:        fe.Spec.BasePath,
 		Bundle:          fe.Spec.Bundle,
 		RuntimeConfigJS: fe.RuntimeConfigJS,
+		WellKnown:       fe.WellKnown,
 		ProjectDir:      p.ProjectDir,
 		StagingRoot:     staging,
 		Project:         fe.Project,
@@ -313,7 +331,7 @@ func (p FirebaseProvider) buildPlan(fe FirebaseFrontend) (firebasePlan, error) {
 		return firebasePlan{}, fmt.Errorf("firebase %s: %w", fe.Name, err)
 	}
 
-	fbJSON, err := renderFirebaseJSON(stage.StagingDir, fe.Spec)
+	fbJSON, err := renderFirebaseJSON(stage.StagingDir, fe.Spec.withWellKnown(fe.WellKnown))
 	if err != nil {
 		return firebasePlan{}, fmt.Errorf("firebase %s: render firebase.json: %w", fe.Name, err)
 	}
@@ -433,6 +451,11 @@ type BuildOnlyFrontend struct {
 	// install command.
 	DevRunner string
 
+	// BuildCmd is the declared build argv; nil means `npm run build`.
+	// Static is a "static" type frontend (see StageInput.Static).
+	BuildCmd []string
+	Static   bool
+
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*). Layered over NODE_ENV=production.
 	BuildEnv map[string]string
@@ -474,11 +497,12 @@ func (p FirebaseProvider) buildOnlyPlanFor(fe BuildOnlyFrontend) (buildOnlyPlan,
 	if emitted != "" && !filepath.IsAbs(emitted) {
 		emitted = filepath.Join(frontendDir, fe.PublicDir)
 	}
+	installCmd, buildCmd := frontendBuildCmds(frontendDir, fe.DevRunner, fe.BuildCmd, fe.Static)
 	return buildOnlyPlan{
 		Name:        fe.Name,
 		FrontendDir: frontendDir,
-		InstallCmd:  frontendInstallCmd(frontendDir, fe.DevRunner),
-		BuildCmd:    []string{"npm", "run", "build"},
+		InstallCmd:  installCmd,
+		BuildCmd:    buildCmd,
 		BuildEnv:    buildTimeEnv(fe.BuildEnv),
 		EmittedDir:  emitted,
 	}, nil
@@ -499,7 +523,7 @@ func (p FirebaseProvider) BuildOnly(ctx context.Context, fes []BuildOnlyFrontend
 			printBuildOnlyPlan(os.Stdout, plan)
 			continue
 		}
-		fmt.Printf("  [build-only] %s: building (%s) in %s...\n", plan.Name, strings.Join(plan.BuildCmd, " "), plan.FrontendDir)
+		fmt.Printf("  [build-only] %s: building (%s) in %s...\n", plan.Name, planCmd(plan.BuildCmd), plan.FrontendDir)
 		if err := runFrontendBuild(ctx, p.runner(), plan.Name, plan.FrontendDir, plan.InstallCmd, plan.BuildCmd, fe.BuildEnv); err != nil {
 			return err
 		}
@@ -519,11 +543,11 @@ func (p FirebaseProvider) BuildOnly(ctx context.Context, fes []BuildOnlyFrontend
 func printBuildOnlyPlan(w io.Writer, plan buildOnlyPlan) {
 	_, _ = fmt.Fprintf(w, "  [DRY-RUN] build-only plan for frontend %q:\n", plan.Name)
 	_, _ = fmt.Fprintf(w, "    build dir:    %s\n", plan.FrontendDir)
-	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", strings.Join(plan.InstallCmd, " "))
+	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", planCmd(plan.InstallCmd))
 	if len(plan.BuildEnv) > 0 {
 		_, _ = fmt.Fprintf(w, "    build env:    %s\n", formatBuildEnv(plan.BuildEnv))
 	}
-	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s (NODE_ENV=production)\n", strings.Join(plan.BuildCmd, " "))
+	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s (NODE_ENV=production)\n", planCmd(plan.BuildCmd))
 	if plan.EmittedDir != "" {
 		_, _ = fmt.Fprintf(w, "    emits dir:    %s\n", plan.EmittedDir)
 	}
@@ -539,7 +563,7 @@ func printBuildOnlyPlan(w io.Writer, plan buildOnlyPlan) {
 func renderFirebaseJSON(stagingDir string, spec FirebaseHostingSpec) (string, error) {
 	hosting := map[string]any{
 		"public": filepath.Base(stagingDir),
-		"ignore": []string{"firebase.json", "**/.*", "**/node_modules/**"},
+		"ignore": firebaseUploadIgnores(spec.wellKnown),
 	}
 	// site and target are MUTUALLY EXCLUSIVE in a firebase.json hosting
 	// config — the firebase CLI errors out ("Cannot have both site and
@@ -558,13 +582,31 @@ func renderFirebaseJSON(stagingDir string, spec FirebaseHostingSpec) (string, er
 	if len(rewrites) > 0 {
 		hosting["rewrites"] = rewrites
 	}
-	hosting["headers"] = firebaseHeaders(spec.CacheControl, spec.assetRel())
+	hosting["headers"] = append(firebaseHeaders(spec.CacheControl, spec.assetRel()), firebaseWellKnownHeaders(spec.wellKnown)...)
 	doc := map[string]any{"hosting": hosting}
 	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return "", err
 	}
 	return string(b) + "\n", nil
+}
+
+// firebaseUploadIgnores is consumed by firebase-tools listFiles: glob("**/*",
+// {dot:true, ignore:[...]}). Ignore entries are exclusions, not gitignore
+// rules, so a negated entry cannot re-include a child of an ignored directory.
+// Replace the dot-directory rule only for a generated association overlay:
+// exclude other root dot entries, every nested dot entry, and all children of
+// .well-known except the exact generated file names (glob extglob exclusion).
+func firebaseUploadIgnores(wellKnown []string) []string {
+	if len(wellKnown) == 0 {
+		return []string{"firebase.json", "**/.*", "**/node_modules/**"}
+	}
+	return []string{
+		"firebase.json", "**/node_modules/**",
+		".!(well-known)", ".!(well-known)/**", "*/**/.*", "*/**/.*/**",
+		".well-known/!(" + strings.Join(wellKnown, "|") + ")",
+		".well-known/*/*", ".well-known/*/*/**",
+	}
 }
 
 // renderFirebaseRC builds the .firebaserc contents: the default project
@@ -615,4 +657,11 @@ func printFirebasePlan(w io.Writer, plan firebasePlan) {
 	}
 	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec (cwd %s): %s\n",
 		plan.DeployWorkdir, strings.Join(plan.DeployCmd, " "))
+}
+
+// withWellKnown returns the spec with the names of the files the deploy writes
+// under /.well-known/, so firebase.json pins their Content-Type.
+func (s FirebaseHostingSpec) withWellKnown(files map[string]string) FirebaseHostingSpec {
+	s.wellKnown = sortedWellKnownNames(files)
+	return s
 }

@@ -56,3 +56,46 @@ func TestStaticSiteSpec_NamedAPIsWire(t *testing.T) {
 		t.Error("DeepCopy shares the apis map")
 	}
 }
+
+// APIs on the executor's own cluster (StaticSiteSpec.ClusterAPIs) follow the
+// same rules, share the names and the bound with APIs, and are additive on
+// the wire.
+func TestStaticSiteSpec_ClusterAPIs(t *testing.T) {
+	ref := func(name string) map[string]WorkloadURLRef {
+		return map[string]WorkloadURLRef{name: {Name: "core-api"}}
+	}
+	in := StaticSiteSpec{APIs: ref("billing"), ClusterAPIs: ref("core")}
+	if err := in.Validate(); err != nil {
+		t.Fatalf("valid clusterAPIs refused: %v", err)
+	}
+	mustFail(t, StaticSiteSpec{ClusterAPIs: ref("Core")}.Validate(), "clusterAPIs: apis: api name")
+	mustFail(t, StaticSiteSpec{ClusterAPIs: map[string]WorkloadURLRef{"core": {Name: "http://core-api:9090"}}}.Validate(), "workloadURL.name")
+	mustFail(t, StaticSiteSpec{APIs: ref("core"), ClusterAPIs: ref("core")}.Validate(), "clusterAPIs.core is also in apis")
+	lit := "x"
+	mustFail(t, StaticSiteSpec{ClusterAPIs: ref("core"), RuntimeConfig: map[string]RuntimeConfigValue{"apis": {Value: &lit}}}.Validate(), "runtimeConfig.apis collides")
+	half := func(prefix string, n int) map[string]WorkloadURLRef {
+		m := map[string]WorkloadURLRef{}
+		for i := range n {
+			m[fmt.Sprintf("%s%d", prefix, i)] = WorkloadURLRef{Name: "api"}
+		}
+		return m
+	}
+	if err := (StaticSiteSpec{APIs: half("a", 8), ClusterAPIs: half("c", 8)}).Validate(); err != nil {
+		t.Errorf("16 names together refused: %v", err)
+	}
+	mustFail(t, StaticSiteSpec{APIs: half("a", 8), ClusterAPIs: half("c", 9)}.Validate(), "17 entries together")
+
+	b, _ := json.Marshal(StaticSiteSpec{APIs: ref("billing")})
+	if strings.Contains(string(b), "clusterAPIs") {
+		t.Errorf("a spec without clusterAPIs encodes the key: %s", b)
+	}
+	b, _ = json.Marshal(StaticSiteSpec{ClusterAPIs: ref("core")})
+	if want := `{"clusterAPIs":{"core":{"name":"core-api"}}}`; string(b) != want {
+		t.Errorf("wire = %s, want %s", b, want)
+	}
+	out := in.DeepCopy()
+	out.ClusterAPIs["core"] = WorkloadURLRef{Name: "changed"}
+	if in.ClusterAPIs["core"].Name != "core-api" {
+		t.Error("DeepCopy shares the clusterAPIs map")
+	}
+}

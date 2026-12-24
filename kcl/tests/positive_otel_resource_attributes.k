@@ -52,8 +52,9 @@ _ATTRS = "deployment.environment.name=staging,service.namespace=acme,service.ver
 assert_host_attrs = _env("host-api").OTEL_RESOURCE_ATTRIBUTES == _ATTRS
 assert_cluster_attrs = _env("cluster-worker").OTEL_RESOURCE_ATTRIBUTES == _ATTRS
 assert_hosted_attrs = _env("hosted-api").OTEL_RESOURCE_ATTRIBUTES == _ATTRS
-# Derived after the service name, and both after the author's own keys.
-assert_derived_order = [e.name for e in _w["host-api"].spec.env] == ["OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES"]
+# Derived after the service name, and both after the author's own keys
+# (FORGE_RELEASE is the release handshake's, positive_release_env.k).
+assert_derived_order = [e.name for e in _w["host-api"].spec.env] == ["OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "FORGE_RELEASE"]
 
 # The cluster record (what kubectl applies) carries the same value.
 _rec = [m for m in output.manifests if m.kind == "Workload" and m.metadata.name == "cluster-worker"][0]
@@ -66,7 +67,7 @@ assert_build_only_none = _env("built-only") == {}
 assert_author_value_whole = _env("author-attrs").OTEL_RESOURCE_ATTRIBUTES == "team=payments"
 assert_author_name_still_derived = _env("author-attrs").OTEL_SERVICE_NAME == "author-attrs"
 assert_blank_derived = _env("blank-attrs").OTEL_RESOURCE_ATTRIBUTES == _ATTRS
-assert_blank_keeps_position = [e.name for e in _w["blank-attrs"].spec.env] == ["OTEL_RESOURCE_ATTRIBUTES", "LOG_LEVEL", "OTEL_SERVICE_NAME"]
+assert_blank_keeps_position = [e.name for e in _w["blank-attrs"].spec.env] == ["OTEL_RESOURCE_ATTRIBUTES", "LOG_LEVEL", "OTEL_SERVICE_NAME", "FORGE_RELEASE"]
 
 # Forge reports only what it knows.
 _wl = fw.Workload {name = "api", build = _go, args = ["server"], runtime = forge.OnHost {}}

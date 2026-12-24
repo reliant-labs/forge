@@ -116,6 +116,10 @@ linters:
         # `shadow` flags idiomatic `if err := f(); err != nil` patterns in
         # nested scopes that Go style allows — dozens of non-bug findings.
         - shadow
+        # `findcall` is a demo analyzer: it reports calls to the function its
+        # -name flag names, and that flag is empty, so it can never report.
+        # It still computes facts over every dependency package on a cold cache.
+        - findcall
     revive:
       rules:
         - name: blank-imports

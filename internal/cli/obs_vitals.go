@@ -27,7 +27,7 @@ var obsVitalsSchema = obsout.Schema{
 	Name: schemaObsVitals,
 	Fields: append([]string{
 		"scope", "scope.env", "scope.backend", "scope.env_id", "scope.from", "scope.to", "scope.services", "scope.instance", "scope.instance.id", "scope.instance.label", "scope.instance.user",
-		"query_mode", "by",
+		"query_mode", "by", "class",
 		"thresholds", "thresholds.metric", "thresholds.unit", "thresholds.good", "thresholds.poor",
 		"totals", "totals.service",
 		"rows", "rows.service", "rows.key",
@@ -42,7 +42,7 @@ func vitalsReadingFields() []string {
 	for _, section := range []string{"totals", "rows"} {
 		for _, v := range obsquery.Vitals {
 			p := section + "." + v.Name
-			out = append(out, p, p+".p75", p+".samples", p+".grade")
+			out = append(out, p, p+".p75", p+".samples", p+".grade", p+".bot_samples")
 		}
 	}
 	return out
@@ -51,12 +51,17 @@ func vitalsReadingFields() []string {
 // obsVitalsDoc is forge.obs.vitals/v1. totals is one row per frontend over
 // the range; rows one per frontend and route (the page's path) or release
 // (its service.version), as by says. Both are [] when nothing was measured.
-// thresholds are the p75 bounds each grade is judged by.
+// thresholds are the p75 bounds each grade is judged by. class is whose
+// measurements the samples and p75s count: all (the default, what the document
+// has always counted), human (bots left out) or bot. Each reading's bot_samples
+// counts the bots' measurements whatever the class, so a consumer can tell how
+// many are in a number, or were left out of it.
 type obsVitalsDoc struct {
 	obsout.Head
 	Scope      obsout.Scope           `json:"scope"`
 	QueryMode  string                 `json:"query_mode"`
 	By         string                 `json:"by"`
+	Class      string                 `json:"class"`
 	Thresholds []obsquery.Vital       `json:"thresholds"`
 	Totals     []obsquery.VitalsRow   `json:"totals"`
 	Rows       []obsquery.VitalsRow   `json:"rows"`
@@ -67,7 +72,8 @@ type obsVitalsDoc struct {
 
 type obsVitalsOpts struct {
 	obsCommon
-	by string
+	by    string
+	class string
 }
 
 func newObsVitalsCmd() *cobra.Command {
@@ -75,8 +81,8 @@ func newObsVitalsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vitals [env]",
 		Short: "Real-user Core Web Vitals: p75 LCP, INP, CLS, FCP and TTFB per route or release, graded",
-		Long: `Read how fast the env's web frontends are for the people using them: the p75
-of each Core Web Vital, measured on every real page view by the browser SDK
+		Long: `Read how fast the env's web frontends load in the browsers that open them: the
+p75 of each Core Web Vital, measured on every page view by the browser SDK
 forge scaffolds (its webvitals spans), per frontend and per route or release.
 This is field data, the number the Core Web Vitals program grades, not a lab
 run: no Lighthouse or PageSpeed needed. [env] defaults to dev; --since
@@ -85,6 +91,22 @@ defaults to 7d (at most 30d).
   ` + Name() + ` obs vitals prod
   ` + Name() + ` obs vitals prod --by release --since 30d
   ` + Name() + ` obs vitals prod --service shop-web --json
+  ` + Name() + ` obs vitals prod --class human
+
+To judge how fast a site is for its visitors, pass --class human. By default
+every measurement counts, bots' included: a crawler that renders a page runs
+the browser SDK like a visitor, and a slow one can own a frontend's p75. The
+output says how many of each frontend's measurements are bots' ("bots counted
+in", and bot_samples on every reading in --json), and when most are.
+--class human leaves them out, as the FrontendLCPPoor alert does; a frontend
+only bots measured then keeps its row with no p75. --class bot reads only the
+bots.
+
+A measurement is a bot's when Reliant Cloud's ingest typed its User-Agent a
+bot (reliant.device.type) or the User-Agent names a bot, crawler, spider or
+headless browser. Nothing is inferred from the platform, and one with no
+device type and no User-Agent (the local ClickStack, another backend) counts
+as a person.
 
 Each p75 is graded as the web-vitals library rates a value: good at or below
 the first bound, poor above the second, needs-improvement between them.
@@ -116,6 +138,7 @@ credential bound to one environment may not run.
 	}
 	o.register(cmd, 7*24*time.Hour, obsquery.DefaultVitalsLimit)
 	cmd.Flags().StringVar(&o.by, "by", string(obsquery.VitalsByRoute), "group the table by route or release")
+	cmd.Flags().StringVar(&o.class, "class", string(obsquery.VitalsAll), "whose measurements count: all, human (bots left out) or bot")
 	return cmd
 }
 
@@ -130,6 +153,11 @@ func (o obsVitalsOpts) validate() error {
 	case obsquery.VitalsByRoute, obsquery.VitalsByRelease:
 	default:
 		return obsbackend.Wrong("--by %q: use route or release", o.by)
+	}
+	switch obsquery.VitalsClass(o.class) {
+	case obsquery.VitalsAll, obsquery.VitalsHuman, obsquery.VitalsBot:
+	default:
+		return obsbackend.Wrong("--class %q: use all, human or bot", o.class)
 	}
 	return nil
 }
@@ -157,17 +185,17 @@ func runObsVitals(ctx context.Context, d obsDeps, env string, o obsVitalsOpts) e
 	if err != nil {
 		return fail(err)
 	}
-	by := obsquery.VitalsBy(o.by)
-	res, err := obsbackend.Vitals(ctx, b, obsbackend.VitalsRequest{Narrow: n, By: by, Limit: o.out.Limit})
+	by, class := obsquery.VitalsBy(o.by), obsquery.VitalsClass(o.class)
+	res, err := obsbackend.Vitals(ctx, b, obsbackend.VitalsRequest{Narrow: n, By: by, Limit: o.out.Limit, Class: class})
 	if err != nil {
 		return fail(err)
 	}
-	doc := vitalsDoc(obsScope(b.Info(), n), by, res)
+	doc := vitalsDoc(obsScope(b.Info(), n), by, class, res)
 	if n.Explain {
 		doc.Statements = res.Statements
 	}
 	doc.Page = obsout.Page{Truncated: res.Truncated}
-	doc.Suggested = o.inst.carrySuggested(vitalsSuggestions(env, by, res))
+	doc.Suggested = o.inst.carrySuggested(vitalsSuggestions(env, by, class, res))
 	doc.Stamp(schemaObsVitals, nil)
 	if done, err := o.out.Emit(d.Stdout, obsVitalsSchema, doc, fields); done || err != nil {
 		return err
@@ -181,23 +209,29 @@ func runObsVitals(ctx context.Context, d obsDeps, env string, o obsVitalsOpts) e
 }
 
 // vitalsDoc builds the document; totals and rows are [] when empty.
-func vitalsDoc(scope obsout.Scope, by obsquery.VitalsBy, res obsbackend.VitalsResult) obsVitalsDoc {
+func vitalsDoc(scope obsout.Scope, by obsquery.VitalsBy, class obsquery.VitalsClass, res obsbackend.VitalsResult) obsVitalsDoc {
 	return obsVitalsDoc{
-		Scope: scope, QueryMode: QueryModeStructured, By: string(by),
+		Scope: scope, QueryMode: QueryModeStructured, By: string(by), Class: string(class),
 		Thresholds: append([]obsquery.Vital{}, obsquery.Vitals...),
 		Totals:     append([]obsquery.VitalsRow{}, res.Totals...),
 		Rows:       append([]obsquery.VitalsRow{}, res.Rows...),
 	}
 }
 
-func vitalsSuggestions(env string, by obsquery.VitalsBy, res obsbackend.VitalsResult) []string {
+// vitalsSuggestions is the other grouping of the same read, for the same class.
+func vitalsSuggestions(env string, by obsquery.VitalsBy, class obsquery.VitalsClass, res obsbackend.VitalsResult) []string {
 	if len(res.Totals) == 0 {
 		return []string{Name() + " skill load frontend-runtime/telemetry"}
 	}
+	other := obsquery.VitalsByRelease
 	if by == obsquery.VitalsByRelease {
-		return []string{Name() + " obs vitals " + env + " --by route"}
+		other = obsquery.VitalsByRoute
 	}
-	return []string{Name() + " obs vitals " + env + " --by release"}
+	cmd := Name() + " obs vitals " + env + " --by " + string(other)
+	if class != obsquery.VitalsAll {
+		cmd += " --class " + string(class)
+	}
+	return []string{cmd}
 }
 
 func renderVitals(w io.Writer, doc obsVitalsDoc) {
@@ -224,6 +258,9 @@ func renderVitals(w io.Writer, doc obsVitalsDoc) {
 		totals[i] = cells(r, r.Service)
 	}
 	obsout.Table(w, header("FRONTEND"), totals, 40)
+	if line := vitalsBotsLine(doc); line != "" {
+		fmt.Fprintln(w, line)
+	}
 	fmt.Fprintln(w)
 	key := "ROUTE"
 	if doc.By == string(obsquery.VitalsByRelease) {
@@ -242,6 +279,53 @@ func renderVitals(w io.Writer, doc obsVitalsDoc) {
 	if doc.Truncated {
 		fmt.Fprintln(w, "\n(more rows: raise --limit)")
 	}
+}
+
+// vitalsBotsLine says how many of each frontend's measurements are bots':
+// counted in the tables under --class all (the default), "bots counted in
+// (--class human leaves them out): demo-web 162 of 211 LCP measurements", or
+// left out of them under --class human. When bots made most of a metric's
+// measurements a second line says so, since that p75 is theirs. "" when no bot
+// measured anything, or under --class bot, where every measurement is a bot's.
+func vitalsBotsLine(doc obsVitalsDoc) string {
+	all := obsquery.VitalsClass(doc.Class) == obsquery.VitalsAll
+	if !all && obsquery.VitalsClass(doc.Class) != obsquery.VitalsHuman {
+		return ""
+	}
+	var per, mostly []string
+	for _, r := range doc.Totals {
+		var counts, most []string
+		for i, rd := range r.Readings() {
+			if rd.BotSamples == 0 {
+				continue
+			}
+			name, n := strings.ToUpper(obsquery.Vitals[i].Name), thousands(int(rd.BotSamples))
+			if all {
+				n += " of " + thousands(int(rd.Samples))
+				if 2*rd.BotSamples > rd.Samples {
+					most = append(most, name)
+				}
+			}
+			counts = append(counts, n+" "+name)
+		}
+		if len(counts) > 0 {
+			per = append(per, r.Service+" "+strings.Join(counts, ", "))
+		}
+		if len(most) > 0 {
+			mostly = append(mostly, r.Service+" "+strings.Join(most, ", "))
+		}
+	}
+	switch {
+	case len(per) == 0:
+		return ""
+	case !all:
+		return "bots left out (--class all counts them): " + strings.Join(per, "; ") + " measurements"
+	}
+	line := "bots counted in (--class human leaves them out): " + strings.Join(per, "; ") + " measurements"
+	if len(mostly) > 0 {
+		line += "\nMOSTLY BOTS: " + strings.Join(mostly, "; ") + ". These p75s describe bots more than visitors; for visitors, pass --class human"
+	}
+	return line
 }
 
 // vitalCell is one p75 and its grade: "2100ms good", "0.12 improve", "-".

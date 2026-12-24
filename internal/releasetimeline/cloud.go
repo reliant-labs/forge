@@ -35,6 +35,16 @@ var Scopes = []string{"deploy:read", "obs:read"}
 // pageLimit is how many promotions one ListPromotions page asks for.
 const pageLimit = 100
 
+// releasePageLimit is how many releases one ListReleases page asks for. A
+// release carries its migration file list, commits and artifacts, so one
+// request for all of them outgrew the control plane's response cap and every
+// timeline lost its directions (2026-12-22).
+const releasePageLimit = 100
+
+// maxReleases is how many releases a timeline reads: what the single request
+// it used to make was answered with.
+const maxReleases = 500
+
 // Caller is the one method the cloud source needs; *cloud.Client satisfies it.
 type Caller interface {
 	Call(ctx context.Context, procedure string, req, out any) error
@@ -113,6 +123,9 @@ type wireRelease struct {
 		Total       int          `json:"total"`
 		Truncated   bool         `json:"truncated"`
 	} `json:"commits"`
+	// ComponentVersions is DeployRelease.component_versions, absent from a
+	// control plane that predates it.
+	ComponentVersions map[string]string `json:"componentVersions"`
 }
 
 type wireConvergence struct {
@@ -190,18 +203,9 @@ func (c Cloud) Load(ctx context.Context, env string, since time.Time) (Data, err
 		d.Promotions = append(d.Promotions, promotionFromWire(env, newestFirst[i]))
 	}
 
-	var rels struct {
-		Releases []wireRelease `json:"releases"`
-	}
-	relReq := map[string]any{"limit": 1000}
-	if c.Project != "" {
-		relReq["project"] = c.Project
-	}
-	if err := c.Client.Call(ctx, procListReleases, relReq, &rels); err != nil {
+	d.Releases, err = c.releases(ctx)
+	if err != nil {
 		d.Warnings = append(d.Warnings, fmt.Sprintf("releases unreadable, directions fall back to unknown: %v", err))
-	}
-	for _, r := range rels.Releases {
-		d.Releases = append(d.Releases, releaseFromWire(r))
 	}
 
 	var convs struct {
@@ -219,6 +223,44 @@ func (c Cloud) Load(ctx context.Context, env string, since time.Time) (Data, err
 		d.Warnings = append(d.Warnings, fmt.Sprintf("activity unreadable, who/via comes from the ledger only: %v", err))
 	}
 	return d, nil
+}
+
+// releases reads the project's newest maxReleases releases, a page at a time.
+// A page the control plane cut short is not the last: only an empty cursor is.
+// On an error it returns the pages it had read, so a promotion of a recent
+// release keeps its direction.
+func (c Cloud) releases(ctx context.Context) ([]release.Release, error) {
+	var out []release.Release
+	before := ""
+	seen := map[string]bool{}
+	for {
+		req := map[string]any{"limit": releasePageLimit}
+		if c.Project != "" {
+			req["project"] = c.Project
+		}
+		if before != "" {
+			req["beforeReleaseId"] = before
+		}
+		var resp struct {
+			Releases []wireRelease `json:"releases"`
+			Next     string        `json:"nextBeforeReleaseId"`
+		}
+		if err := c.Client.Call(ctx, procListReleases, req, &resp); err != nil {
+			return out, err
+		}
+		for _, r := range resp.Releases {
+			out = append(out, releaseFromWire(r))
+		}
+		if resp.Next == "" || len(out) >= maxReleases {
+			return out, nil
+		}
+		// A cursor seen before would page forever.
+		if seen[resp.Next] {
+			return out, fmt.Errorf("the control plane's ListReleases named page %q twice", resp.Next)
+		}
+		seen[resp.Next] = true
+		before = resp.Next
+	}
 }
 
 // CompareReleases asks the control plane what changed between two releases,
@@ -331,6 +373,11 @@ func releaseFromWire(w wireRelease) release.Release {
 			cr.Commits = append(cr.Commits, release.Commit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, Time: c.Time})
 		}
 		r.Commits = cr
+	}
+	// Evidence, never a reason the timeline cannot be read: a set that does
+	// not validate is dropped.
+	if len(w.ComponentVersions) > 0 && release.ValidateComponentVersions(w.ComponentVersions) == nil {
+		r.ComponentVersions = w.ComponentVersions
 	}
 	return r
 }

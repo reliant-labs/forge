@@ -191,12 +191,17 @@ func selectExternalDatabase(e *KCLEntities, name string) (ExternalDatabaseEntity
 	return ExternalDatabaseEntity{}, false, exitCodeError{code: exitWrong, msg: fmt.Sprintf("the env declares %d databases (%s): pick one with --database", managed+len(e.ExternalDatabases), databaseNames(clusterDBs, e.ExternalDatabases))}
 }
 
-// resolveDBQueryExternal is the port-forward transport for a
-// forge.ExternalDatabase: a tunnel to a ready pod behind its Service, signed
+// resolveDBQueryExternal is the target of a forge.ExternalDatabase. Unless it
+// declares query_via = "control_plane", it is the port-forward transport: a tunnel to a ready pod behind its Service, signed
 // in as its declared role. Unlike a ManagedDatabase it is reachable on a real
 // env: no control plane runs it, and declaring it is the env's opt-in. The
 // env's data_access policy still decides who may ask (checked by the caller).
 func resolveDBQueryExternal(ctx context.Context, o dbQueryOptions, e *KCLEntities, x ExternalDatabaseEntity, workload string) (dbQueryTarget, error) {
+	// A declared server route is the only route: a fallback to the
+	// port-forward would skip the grant and the audit it exists for.
+	if x.QueryVia == externalDatabaseViaControlPlane {
+		return resolveDBQueryServerRoute(ctx, o, x, workload)
+	}
 	if o.addr != "" {
 		return dbQueryTarget{}, exitCodeError{code: exitWrong, msg: fmt.Sprintf("--addr does not apply to external database %q: forge reaches it through its service %s/%s; drop --addr", x.Name, x.Namespace, x.Service)}
 	}

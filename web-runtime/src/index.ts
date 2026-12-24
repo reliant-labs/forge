@@ -35,6 +35,29 @@ export {
 } from "./interceptors.js";
 
 /**
+ * Version skew: the release handshake with the backend (x-forge-release),
+ * update announcements (`onUpdateAvailable`, the `forge:update-available`
+ * event), the client_outdated reload and chunk-load recovery. On by default
+ * through buildRuntimeInterceptors, configured by the frontend's `skew`
+ * declaration in KCL; RuntimeShell shows the update as a toast.
+ */
+export {
+  CLIENT_OUTDATED_REASON,
+  installChunkRecovery,
+  isChunkLoadError,
+  onUpdateAvailable,
+  RELEASE_CONFIG_KEYS,
+  RELEASE_HEADER,
+  RELEASE_SEQ_HEADER,
+  releaseInterceptor,
+  resolveReleaseHandshake,
+  UPDATE_AVAILABLE_EVENT,
+  type ReleaseHandshakeConfig,
+  type SkewReload,
+  type UpdateAvailable,
+} from "./release.js";
+
+/**
  * Typed client errors, and the backend-framing strippers every surface that
  * SHOWS an error goes through.
  */
@@ -132,7 +155,11 @@ export {
 } from "./session.js";
 
 /** The app-shell provider set: session + error boundary + toast host in one. */
-export { RuntimeShell, type RuntimeShellProps } from "./providers.js";
+export {
+  RuntimeShell,
+  updateAvailableToast,
+  type RuntimeShellProps,
+} from "./providers.js";
 
 /** Error boundary with a designed crash fallback, for a route or a subtree. */
 export {
@@ -145,6 +172,7 @@ export {
   RuntimeToastHost,
   type RuntimeToast,
   type RuntimeToastHostProps,
+  type RuntimeToastAction,
   type RuntimeToastPayload,
   type RuntimeToastSink,
   type RuntimeToastVariant,

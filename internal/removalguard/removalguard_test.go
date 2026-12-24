@@ -328,6 +328,12 @@ var removals = []removal{
 				Paths:  []string{"internal/templates/project/skills/forge/deploy/openbao/SKILL.md", "internal/templates/project/skills/forge/deploy/plan/SKILL.md"},
 			},
 			{
+				Name:   "Kubernetes workload identity skill",
+				Reason: "This skill describes ServiceAccount, Role and ClusterRole permissions for the Kubernetes API, not application role authorization. The lowercase spelling is the skill's name.",
+				Token:  regexp.MustCompile(`(?i)\brbac\b`),
+				Paths:  []string{"internal/templates/project/skills/forge/deploy/rbac/SKILL.md"},
+			},
+			{
 				Name: "Kubernetes RBAC objects in the Flux delivery templates",
 				Reason: "pkg/fluxdelivery renders and checks the Kubernetes objects one delivery binding may " +
 					"create (a ResourceSet's Roles and RoleBindings, `flux_delivery_rbac`), and asserts that it " +
@@ -1829,6 +1835,9 @@ var removals = []removal{
 					"web-runtime/src/node.test.ts",
 					"web-runtime/src/node-otlp.ts",
 					"web-runtime/src/node-otlp.test.ts",
+					// The native entry sends OTLP/JSON logs using the same AnyValue wire field.
+					"web-runtime/src/native-telemetry.ts",
+					"web-runtime/src/native-telemetry.test.ts",
 					"web-runtime/src/telemetry.test.ts",
 					// The replay recorder sends its session-replay logs as OTLP/JSON too.
 					"web-runtime/src/replay-recorder.ts",
@@ -2354,6 +2363,33 @@ var removals = []removal{
 					"constructor pattern is not allowed here.",
 				Token: regexp.MustCompile(`\bforge\s+env\s+(?:wait|rollout|topology|history)\b`),
 				Paths: []string{"internal/cli/env_status_cmd_test.go"},
+			},
+		},
+	},
+	{
+		Name: "the pkg/ API gate (internal/apigate)",
+		Why: "The owner decided on 2026-12-17 that the Go API of forge's pkg/ is no compatibility " +
+			"surface: only reliant and control-plane import it, and a break ships in a minor with no " +
+			"deprecation, approval label or codemod (docs/versioning.md). internal/apigate, which " +
+			"failed an undeclared pkg/ break, its `task apigate`, its ci.yml and ci-premerge.sh steps " +
+			"and its `api-break` label / `API-BREAK:` declaration went with it. A surviving reference " +
+			"tells an agent to declare a break nothing reads, or to run a command that is gone.",
+		Patterns: []*regexp.Regexp{
+			regexp.MustCompile(`internal/apigate\b|\btask apigate\b|\bAPIGATE_[A-Z_]+\b`),
+			regexp.MustCompile("`api-break`|\\bAPI-BREAK:"),
+		},
+		Allowances: []allowance{
+			{
+				Name:   "the changelog entries that record the gate",
+				Reason: "The CHANGELOG is the history of what each release shipped, and the gate shipped.",
+				Paths:  []string{"CHANGELOG.md"},
+			},
+			{
+				Name: "the release cut's note that the old marker counts for nothing",
+				Reason: "semver-next.sh says an `API-BREAK:` line no longer makes a commit breaking, and " +
+					"its self-test commits one to prove it.",
+				Token: regexp.MustCompile(`API-BREAK:`),
+				Paths: []string{"scripts/semver-next.sh", "scripts/test-semver-next.sh"},
 			},
 		},
 	},

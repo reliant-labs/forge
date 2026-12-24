@@ -393,12 +393,96 @@ schema OnHosted:
     reliant platform's node pools are amd64), so a hosted image's arch is
     a property of the platform, never of the machine running `forge build`
     (an arm64 Mac would otherwise push an arm64 image the nodes cannot exec).
-    Override only for a control plane whose pools are arm64."""
+    Override only for a control plane whose pools are arm64.
+
+    `protection` puts an access gate in front of the binding's platform
+    URL (forge.Protection): who may load it before the app sees a request.
+    Only a workload or a frontend has a URL to gate, so every other schema
+    that binds OnHosted (a database, bucket, store, LLM, email, identity)
+    refuses it. Unset, a binding in a preview instance (Bundle.preview) is
+    protected by default and every other binding is public; load
+    `deploy/protection`.
+
+    `keep_asset_releases` is the one field a FRONTEND binding reads and a
+    workload binding refuses: how many releases' content-hashed assets
+    (the frontend's `asset_dir`) the hosted site serves, the release going
+    live included. A tab opened before a deploy keeps lazy-loading the
+    chunks its release built; the platform serves a missing one from the
+    newest earlier release that has it. The same field, and the same count,
+    as OnFirebase.keep_asset_releases. Unset: 10. At least 2 (the release
+    going live plus the one open tabs run), at most 16 (how far back the
+    platform's origin looks). The env keeps at least that many archived
+    releases. Declaring it needs a control plane that honours it
+    ("honors-keep-asset-releases"); one that does not is refused at deploy,
+    naming it, rather than silently serving its own default."""
     type: "hosted" = "hosted"
     platform: str = "amd64"
+    protection?: Protection
+    keep_asset_releases?: int
 
     check:
         platform in ["amd64", "arm64"], "OnHosted.platform must be 'amd64' or 'arm64' (the GOARCH of the control plane's platform's nodes)"
+        keep_asset_releases == Undefined or keep_asset_releases == None or (keep_asset_releases >= 2 and keep_asset_releases <= 16), \
+            "OnHosted.keep_asset_releases must be between 2 and 16 — at least the release going live plus the one open tabs are still running (fewer deletes the chunks those tabs lazy-load next), at most the 16 releases the platform's origin looks back through"
+
+schema Protection:
+    """Who may load a hosted URL before the app sees the request: the
+    platform's access gate in front of a workload or frontend on
+    `forge.OnHosted`, declared per env on its runtime binding.
+
+        web | {runtime = forge.OnHosted {protection = forge.Protection {}}}   # team only
+        web | {runtime = forge.OnHosted {protection = forge.Protection {modes = []}}}  # public
+        web | {runtime = forge.OnHosted {protection = forge.Protection {
+            modes = ["org_members", "password"]
+            password = forge.ManagedSecret {name = "PREVIEW_PASSWORD"}
+        }}}
+
+    `modes` are alternatives; any one admits a visitor:
+
+      * "org_members"  — signed in to the platform as a member of the org
+                         that owns the env.
+      * "bypass_token" — a token minted for this env, for CI, end-to-end
+                         tests, webhooks and probes.
+      * "password"     — a shared password, read from the env's secret
+                         store (`password`, a forge.ManagedSecret), never
+                         from KCL. A paid-plan feature on Reliant Cloud.
+
+    An empty `modes` is an explicit "public". `exempt_paths` are path
+    prefixes served without the gate (a webhook receiver, /.well-known);
+    `session_hours` is how long a visitor stays admitted after passing it.
+
+    The gate is the PLATFORM's, in front of the app: it never reads,
+    consumes or replaces the app's own sign-in (the request's
+    Authorization header reaches the app untouched).
+
+    Unset on a binding, a preview instance (Bundle.preview, which `forge
+    env preview create` binds) resolves to `forge.Protection {}` (org
+    members and bypass tokens) and every other env to public. The resolved
+    gate of each binding is recorded in the release shape (`protection`).
+    The control plane enforces it once it advertises `enforces-protection`;
+    load `deploy/protection`.
+    """
+    modes: ["org_members" | "bypass_token" | "password"] = ["org_members", "bypass_token"]
+    password?: ManagedSecret
+    exempt_paths: [str] = []
+    session_hours: int = 168
+
+    check:
+        len(modes) == len({m = None for m in modes}), "Protection.modes ${modes} lists a mode twice"
+        ("password" in modes) == bool(password), \
+            "Protection.password is required exactly when modes includes \"password\": name the env's secret-store value, password = forge.ManagedSecret {name = \"PREVIEW_PASSWORD\"}"
+        not password or not password.optional, "Protection.password cannot be optional: a gate with no password would admit nobody, or everybody"
+        all p in exempt_paths { p.startswith("/") and p != "/" }, \
+            "Protection.exempt_paths ${exempt_paths}: each entry is a path prefix starting with / and never / itself (a public binding is modes = [])"
+        len(exempt_paths) == len({p = None for p in exempt_paths}), "Protection.exempt_paths ${exempt_paths} lists a path twice"
+        1 <= session_hours <= 720, "Protection.session_hours ${session_hours} must be 1..720 (30 days)"
+
+# Whether a runtime binding declares a forge.Protection: only a hosted
+# workload or frontend may. Every other schema that binds OnHosted refuses it
+# with this, in its own check block.
+_declares_protection = lambda rt: any -> bool {
+    bool(rt and rt.type == "hosted" and rt.protection)
+}
 
 # Match hostlaunch.ExeName for a declared target. Do not append a second
 # extension when the output name already ends in .exe (in any casing).
@@ -500,8 +584,11 @@ schema OnExternal:
                              its path)
       FORGE_ARTIFACT_URI     its URI (BuildOutput.uri_cmd's); "" when none
       FORGE_ARTIFACT_INTEGRITY  sha256:<hex> of its bytes
-      FORGE_ARTIFACT_FILE    the file in this checkout, only when its bytes
-                             hash to FORGE_ARTIFACT_INTEGRITY; else ""
+      FORGE_ARTIFACT_FILE    a file holding exactly those bytes: the one in
+                             this checkout when it hashes to
+                             FORGE_ARTIFACT_INTEGRITY, else the copy the cut
+                             kept (BuildOutput.keep_copy), fetched and
+                             verified; "" when neither exists
       FORGE_PREVIOUS_VERSION the `version` `status` reported before this
                              deploy
 
@@ -510,6 +597,16 @@ schema OnExternal:
     name (a secret it cannot resolve is named on stderr, never passed
     empty). Off by default: deploy tooling rarely needs the app's env, and
     secrets should not reach a process that did not ask for them.
+
+    ROLLING BACK is deploying an earlier release (`forge env deploy <env>
+    <older-release>`, labelled `direction: BEHIND` in the plan and bounded by
+    the env's rollback floors, like every runtime): `deploy` runs again with
+    that release's image (FORGE_IMAGE) or file artifact (FORGE_ARTIFACT_*).
+    A workload whose platform can never take a shipped artifact back (an app
+    store keeps every build it accepts) sets `irreversible` to say why: a
+    deploy that would move it to an earlier release's artifact is then
+    refused with that reason before anything is written, and the rest of the
+    env can still roll back without it (`--target`).
 
     It is a runtime BINDING, like OnCluster: the workload stays declared
     once in workloads.k, and staging may bind it OnCluster while prod binds
@@ -534,6 +631,12 @@ schema OnExternal:
     # when it builds the image (the same fact as OnHosted.platform): an arm64
     # laptop building for an amd64 Cloud Run must still produce amd64.
     platform: str = "amd64"
+    # Why an artifact this workload shipped can never be taken back (an app
+    # store refuses a build number it has seen). Set: a deploy that moves it
+    # to an EARLIER release's artifact (direction BEHIND) is refused with
+    # this reason. "" (the default): rolling back runs `deploy` again with
+    # the earlier release's artifact.
+    irreversible: str = ""
     # The platform builds this workload from git, not from an image or a
     # file forge built (a Git-backed Render service, a git-push PaaS). The
     # release then pins the commit it was cut from as the workload's
@@ -599,6 +702,36 @@ schema FlowCheck:
     check:
         path.startswith("/"), "FlowCheck.path must start with '/' (e.g. '/flow-health') — got '${path}'"
 
+# ---------------------------------------------------------------------------
+# A test lane that tests the workload's code.
+# ---------------------------------------------------------------------------
+
+schema TestLane:
+    """A test lane whose runs cover this workload's code, by the name its
+    runs are captured under (`forge test capture --lane <name>`):
+
+        test_lanes = [forge.TestLane {name = "unit", required = True}, forge.TestLane {name = "e2e"}]
+
+    It ties the lane's runs, flakes and coverage to the workload they test,
+    which a lane name alone cannot. `required = True` says a release of the
+    workload is expected to carry a passing run of the lane: recorded in the
+    release shape for the control plane to flag a release without one. It
+    refuses no promotion; gate one on a lane with `required_gates`.
+    """
+    name: str
+    required: bool = False
+
+    check:
+        # pkg/testreport.ValidateLaneName's rule: a lane is one path segment.
+        regex.match(name, r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"), \
+            "TestLane.name '${name}' is not a lane name: letters, digits, '-' and '_', starting with a letter or digit, at most 64 (e.g. unit or integration)"
+
+# The lane names a workload's test_lanes declare more than once.
+_dup_lane_names = lambda lanes: [TestLane] -> [str] {
+    _names = [l.name for l in lanes]
+    sorted({n: 0 for i, n in _names if n in _names[:i]})
+}
+
 # The values of FORGE_OBSERVE_RESOURCE_METRICS (forge/pkg/observe): which of
 # the process and host resource metrics a Go workload reports. Workload's and
 # ObservabilitySignals' `resource_metrics`.
@@ -614,20 +747,28 @@ schema Profiling:
     runtime's defaults (forge/pkg/observe, PROFILES.md) for this workload.
 
     Unset, a workload built on forge/pkg/observe captures a CPU profile of
-    5s every 5 minutes and a live-heap snapshot every two hours. Allocation
-    counters, goroutine, mutex and block profiles are off: allocation
-    counters are cumulative since process start, so each snapshot repeats
-    every allocation site the process ever had and grows with uptime (they
-    were 97.7% of production's stored profile rows).
+    5s every 5 minutes, a live-heap snapshot and its goroutine stacks every
+    two hours, and both also at once when the process passes 80% of its
+    memory limit. Allocation counters, mutex and block profiles are off: allocation counters are cumulative since process
+    start, so each snapshot repeats every allocation site the process ever
+    had and grows with uptime (they were 97.7% of production's stored
+    profile rows).
 
     Declare it to turn a type on for a while, or the heap cadence up:
 
         wl.worker | {profiling = forge.Profiling {alloc = True, heap_interval = "1m"}}
 
-    It renders FORGE_PROFILES (the selected types) and
-    FORGE_PROFILES_HEAP_INTERVAL, which the runtime reads at start; a value
-    the workload's own `env` sets wins. It never turns profiling on: with
-    profiles off for the env (OTEL_PROFILES_EXPORTER=none) nothing is
+    or to take the goroutine stacks every cycle (continuously) instead of
+    with the heap snapshot:
+
+        wl.worker | {profiling = forge.Profiling {goroutine_interval = "5m"}}
+
+    It renders FORGE_PROFILES (the selected types),
+    FORGE_PROFILES_HEAP_INTERVAL and, when set, goroutine_interval as
+    FORGE_PROFILES_GOROUTINE_INTERVAL and memory_pressure_percent as
+    FORGE_PROFILES_MEMORY_PRESSURE, which the runtime reads at start; a
+    value the workload's own `env` sets wins. It never turns profiling on:
+    with profiles off for the env (OTEL_PROFILES_EXPORTER=none) nothing is
     captured whatever this says.
     """
     # A 5s CPU profile every cycle (every 5 minutes; FORGE_PROFILES_CPU_INTERVAL
@@ -641,18 +782,85 @@ schema Profiling:
     # Cumulative allocation counters (alloc_space, alloc_objects), with the
     # heap snapshot. Exported cumulative, never as deltas.
     alloc: bool = False
-    # Every goroutine's stack, every cycle.
-    goroutine: bool = False
+    # Every goroutine's stack (grouped by stack, so a profile is one row per
+    # distinct stack), every goroutine_interval and on memory pressure.
+    goroutine: bool = True
+    # How often the goroutine profile is taken: whole minutes or hours, "1m"
+    # to "24h". Unset: every capture cycle, preserving the cadence of
+    # explicit FORGE_PROFILES selections rendered by this block. Without a
+    # profiling block or explicit FORGE_PROFILES, the runtime follows the heap.
+    goroutine_interval?: str
     # Mutex contention, every cycle. Also sets the runtime's mutex sampling
     # rate while the process profiles.
     mutex: bool = False
     # Time blocked on channels and sync primitives, every cycle. Also sets the
     # runtime's block sampling rate while the process profiles.
     block: bool = False
+    # The share of the memory limit (the container's, or GOMEMLIMIT,
+    # whichever the process is nearer), in percent, at which the process
+    # captures its heap and goroutine profiles at once, marked
+    # forge.profile.trigger=memory_pressure. Unset: the runtime's default,
+    # 80. 0 turns it off. Rendered as FORGE_PROFILES_MEMORY_PRESSURE.
+    memory_pressure_percent?: int
 
     check:
         _profiling_minutes(heap_interval) >= 1 and _profiling_minutes(heap_interval) <= 1440, \
             "Profiling.heap_interval must be whole minutes or hours between 1m and 24h (e.g. \"15m\", \"1h\") — got '${heap_interval}'"
+        goroutine_interval == Undefined or goroutine_interval == None or (_profiling_minutes(goroutine_interval) >= 1 and _profiling_minutes(goroutine_interval) <= 1440), \
+            "Profiling.goroutine_interval must be whole minutes or hours between 1m and 24h (e.g. \"5m\", \"2h\") — got '${goroutine_interval}'"
+        memory_pressure_percent == Undefined or memory_pressure_percent == None or (memory_pressure_percent >= 0 and memory_pressure_percent <= 100), \
+            "Profiling.memory_pressure_percent must be 0 (off) or 1..100 — got ${memory_pressure_percent}"
+
+schema WorkloadSkew:
+    """Which frontend releases a service still serves: the backend half of
+    version-skew handling (the frontend half is forge.FrontendSkew).
+
+        skew = forge.WorkloadSkew {min_client_release = "20261216.211217-ee274516d5d8"}
+
+    `min_client_release` is the OLDEST release a browser tab may have
+    loaded and still be answered: a forge release id, the version `forge
+    env deploy` cuts (`20261216.211217-ee274516d5d8`, or the `--release` a
+    project names). It is the same id the service reports as FORGE_RELEASE
+    and a tab sends as `x-forge-release` (the release its runtime config
+    was rendered for), so both sides of the handshake speak one namespace.
+    A tab on an older release is answered FailedPrecondition with
+    `x-forge-error-reason: client_outdated`, and its runtime reloads onto
+    the live release. Raise it deliberately, when a contract older tabs
+    still call is retired. Unset: no floor. A client that sends no release
+    (an older runtime, curl, another service) is never refused.
+
+    Release ids are not orderable, so "older" is decided on SEQUENCES:
+    the render passes the floor as FORGE_MIN_CLIENT_RELEASE and, when the
+    `release_seqs` render option names it, its sequence as
+    FORGE_MIN_CLIENT_RELEASE_SEQ (forge/pkg/serverkit). `forge env deploy`
+    (and the bundle a `--release` build seals) binds `release_seqs` from
+    the env's release ledger: a release's sequence is its cut time, the
+    order rollback floors use. A floor the ledger does not hold, or a
+    render with no release or no readable ledger, leaves the floor named
+    to the service but NOT enforced; the deploy warns, and the service
+    logs it once.
+
+    PINNING (`pin_window`, `pin_max_replicas`) is declared here and NOT
+    AVAILABLE YET: the render refuses either. It would keep the previous
+    release's pods serving the sessions that loaded it for `pin_window`
+    after a rollout (hosted only), at the cost of a second ReplicaSet and a
+    longer window in which two releases share one database schema.
+    """
+    min_client_release?: str
+    # Phase 3, refused by the render today: how long the previous release
+    # keeps serving the sessions pinned to it ("30m", "2h").
+    pin_window?: str
+    # Phase 3, refused by the render today: the previous release's replica
+    # cap during the window. Default 1.
+    pin_max_replicas?: int
+
+    check:
+        not min_client_release or (regex.match(min_client_release, r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$") and len(min_client_release) <= 128), \
+            "WorkloadSkew.min_client_release '${min_client_release}' must be a release id: the version `forge env deploy` cuts (letters, digits, `_`, `.`, `+`, `-`; at most 128 characters)"
+        not pin_window or regex.match(pin_window, r"^[1-9][0-9]*[mh]$"), \
+            "WorkloadSkew.pin_window must be whole minutes or hours, like \"30m\" or \"2h\" — got '${pin_window}'"
+        pin_max_replicas == Undefined or pin_max_replicas == None or pin_max_replicas >= 1, \
+            "WorkloadSkew.pin_max_replicas must be at least 1"
 
 # ---------------------------------------------------------------------------
 # The workload.
@@ -705,6 +913,11 @@ schema Workload:
     # App-flow health checks `forge env smoke` runs against this workload.
     # See FlowCheck.
     flow_checks: [FlowCheck] = []
+    # The test lanes that test this workload's code (`forge test capture
+    # --lane <name>`), so a lane's runs read against the workload they
+    # cover. Recorded in the release shape; nothing renders from it.
+    # See TestLane.
+    test_lanes: [TestLane] = []
     # The components this workload's process runs besides the one it is
     # named for, by component name. A subcommand that mounts several
     # components (control-plane's `admin-api` serves six admin services) is
@@ -748,9 +961,12 @@ schema Workload:
     # mapped binary).
     go_memory_limit_percent?: int
     # Continuous-profiling override for this workload (see Profiling).
-    # Unset: the runtime's defaults, a 5s CPU profile every 5 minutes and the
-    # live heap every two hours. Rendered as FORGE_PROFILES / FORGE_PROFILES_HEAP_INTERVAL on
-    # every runtime that runs a process; the workload's own `env` wins.
+    # Unset: the runtime's defaults, a 5s CPU profile every 5 minutes, the
+    # live heap and the goroutine stacks every two hours, and both also at
+    # once past 80% of the memory limit. Rendered as FORGE_PROFILES /
+    # FORGE_PROFILES_HEAP_INTERVAL / FORGE_PROFILES_GOROUTINE_INTERVAL /
+    # FORGE_PROFILES_MEMORY_PRESSURE on every runtime that runs a process;
+    # the workload's own `env` wins.
     profiling?: Profiling
     # Which process and host resource metrics this workload reports (CPU, RSS,
     # fds, threads; the machine's CPU, load, memory and volumes, or in a pod
@@ -773,6 +989,22 @@ schema Workload:
     # its service name, pods and ports come from it. Authoring-only: it
     # renders into output.telemetry, never into the spec.
     telemetry?: Telemetry
+    # Service level objectives for the rpcs this workload serves (see
+    # forge.Slo): each generates burn-rate alerts, and a control plane
+    # computes its error budget. An env patches one by name with
+    # forge.patch_slos (a target, or enabled = False). Authoring-only: it
+    # renders into output.slos, never into the spec.
+    slos: [Slo] = []
+    # Which platform events about this workload (its alerts, issues,
+    # crash loops ...) may reach Reliant automations; it only narrows (see
+    # forge.AgentEvents). Authoring-only: it renders into the env's
+    # output.agent_events, never into the spec. UNSET = every event about it
+    # is eligible.
+    agent_events?: AgentEvents
+    # Which frontend releases this service still answers (see
+    # WorkloadSkew). Service kind only. Authoring-only: it renders as the
+    # workload's `skew`, never into the spec.
+    skew?: WorkloadSkew
 
     # --- v1alpha1.WorkloadSpec ---
     kind: str = "service"
@@ -808,6 +1040,15 @@ schema Workload:
     deployPhase?: str
     namespacedRBAC?: [tiers.PolicyRule]
     clusterRBAC?: [tiers.PolicyRule]
+    # The config-read defaults of the workload's namespaced Role: unset, get,
+    # list and watch on every ConfigMap and Secret in its namespace. The
+    # least-privilege form names what it reads, or nothing:
+    #
+    #   configRead = forge.ConfigRead {scope = "Named", secrets = ["app-tls"]}
+    #   configRead = forge.ConfigRead {scope = "Named"}     # reads none
+    #
+    # Declared RBAC and an operator's leader-election lease are unaffected.
+    configRead?: tiers.ConfigRead
     # The custom resource kinds an operator's manager owns; forge derives its
     # ClusterRole rules on them (with `group`). May be empty — see the check.
     crds?: [str]
@@ -884,6 +1125,10 @@ schema Workload:
         replicas > 0, "Workload '${name}': replicas must be positive"
         not telemetry or _tel_targets_self(telemetry), \
             "Workload '${name}': telemetry targets this workload itself, so selector, namespaces, cluster and address are refused (they come from its runtime)"
+        isunique([s.name for s in slos]), \
+            "Workload '${name}': an SLO name is unique within the workload; ${[s.name for s in slos]} repeats one"
+        not slos or kind == "service", \
+            "Workload '${name}': slos count the rpcs a service serves (rpc.server.* metrics), and a '${kind}' serves none. Declare them on the service workload"
         not telemetry or kind != "tool", \
             "Workload '${name}': telemetry is not supported for kind='tool' — a tool is never scheduled, so there is nothing to observe"
         go_memory_limit_percent == Undefined or go_memory_limit_percent == None or (go_memory_limit_percent >= 0 and go_memory_limit_percent <= 95), \
@@ -897,6 +1142,10 @@ schema Workload:
         kind != "cron" or schedule, "Workload '${name}': kind='cron' requires a schedule"
         not schedule or schedule in ["@hourly", "@daily", "@weekly", "@monthly", "@yearly"] or len(schedule.split(" ")) == 5, \
             "Workload.schedule must be a named expression (@hourly, @daily, ...) or a 5-field cron expression — got '${schedule}'"
+
+        # --- test lanes ---
+        len(_dup_lane_names(test_lanes)) == 0, \
+            "Workload '${name}': test_lanes names ${_dup_lane_names(test_lanes)} twice"
 
         # --- root ---
         not root or build, \
@@ -936,6 +1185,14 @@ schema Workload:
             "Workload.namespacedRBAC is not supported on a gating job (before = ${before}): it runs as an initContainer in each dependent's pod, under the DEPENDENT's ServiceAccount, so a Role for '${name}' would bind nothing. Grant the rules on the dependents, or drop `before` to run '${name}' as a standalone Job with its own identity."
         not clusterRBAC or caps.supports(kind, caps.CAP_CLUSTER_RBAC), \
             "Workload.clusterRBAC is not supported for kind='${kind}' — a tool is never scheduled, so it has no pod to grant permission to."
+        not configRead or caps.supports(kind, caps.CAP_NAMESPACED_RBAC), \
+            "Workload.configRead is not supported for kind='${kind}' — a tool is never scheduled, so it has no Role to scope."
+        not configRead or not before, \
+            "Workload.configRead is not supported on a gating job (before = ${before}): it runs as an initContainer under the DEPENDENT's ServiceAccount, so '${name}' has no Role to scope."
+        not configRead or configRead.scope in ["Namespace", "Named"], \
+            "Workload '${name}': configRead.scope must be \"Namespace\" or \"Named\""
+        not configRead or configRead.scope == "Named" or not (configRead.secrets or configRead.configMaps), \
+            "Workload '${name}': configRead.secrets and configRead.configMaps need scope = \"Named\" — scope \"Namespace\" already reads every ConfigMap and Secret, so the names would narrow nothing."
         not activeDeadlineSeconds or kind in ["job", "cron"], \
             "Workload.activeDeadlineSeconds bounds a run to completion — only kind='job' or 'cron' completes; '${name}' is a '${kind}'"
         (successfulJobsHistoryLimit == Undefined and failedJobsHistoryLimit == Undefined and ttlSecondsAfterFinished == Undefined) or kind == "cron", \
@@ -952,7 +1209,7 @@ schema Workload:
             "Workload.serviceAccountAnnotations is not supported for kind='${kind}' — a tool is never scheduled, so forge renders no ServiceAccount to annotate."
         len(_invalid_annotation_keys(serviceAccountAnnotations)) == 0, \
             "Workload '${name}': serviceAccountAnnotations has invalid annotation key(s) ${_invalid_annotation_keys(serviceAccountAnnotations)}: a key is `[prefix/]name`, where name is <= 63 chars of [A-Za-z0-9-_.] starting and ending alphanumeric, and prefix is a DNS subdomain (e.g. iam.gke.io/gcp-service-account)"
-        not (serviceAccount and (serviceAccountAnnotations or namespacedRBAC or clusterRBAC)), \
+        not (serviceAccount and (serviceAccountAnnotations or namespacedRBAC or clusterRBAC or configRead)), \
             "Workload '${name}': serviceAccount = '${serviceAccount}' runs the pod as an EXISTING identity, so forge generates none — serviceAccountAnnotations and RBAC would land nowhere. Put them on '${serviceAccount}' where it is provisioned."
         not crds or caps.supports(kind, caps.CAP_CRDS), \
             "Workload.crds is only supported for kind='operator' — got '${kind}'. `crds` names the custom resources a controller-runtime manager owns."
@@ -975,3 +1232,7 @@ schema Workload:
 # writes `autoscale = forge.Autoscale {minReplicas = 2, maxReplicas = 6}`
 # without a second import (fw.Autoscale is the same schema).
 Autoscale = tiers.Autoscale
+
+# forge.ConfigRead: the generated tiers.ConfigRead, re-exported for
+# `configRead = forge.ConfigRead {scope = "Named", secrets = [...]}`.
+ConfigRead = tiers.ConfigRead

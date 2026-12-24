@@ -7,7 +7,10 @@ import {
   Text,
 } from "{{.UINativePackage}}";
 
+import { useAuth } from "../src/lib/auth/use-auth";
+
 export default function HomeScreen() {
+  const { identity, logout } = useAuth();
   return (
     <SafeAreaView>
       <Stack gap={4} style={ {{"{"}} flex: 1, padding: 24, justifyContent: "center" {{"}"}} }>
@@ -18,7 +21,8 @@ export default function HomeScreen() {
         <Card padding="md">
           <Stack gap={3}>
             <Text>Edit app/index.tsx to start building your app.</Text>
-            <Button onPress={() => {{"{"}}{{"}"}}}>Hello, world</Button>
+            <Text tone="muted">Signed in as {identity.email ?? identity.name ?? identity.subject ?? "you"}</Text>
+            <Button onPress={() => void logout()}>Sign out</Button>
           </Stack>
         </Card>
       </Stack>
@@ -26,14 +30,21 @@ export default function HomeScreen() {
   );
 }
 {{- else -}}
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { useAuth } from "../src/lib/auth/use-auth";
 
 export default function HomeScreen() {
+  const { identity, logout } = useAuth();
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{{.FrontendName}}</Text>
       <Text style={styles.subtitle}>Part of the {{.ProjectName}} project</Text>
       <Text style={styles.hint}>Edit app/index.tsx to start building your app</Text>
+      <Text style={styles.hint}>Signed in as {identity.email ?? identity.name ?? identity.subject ?? "you"}</Text>
+      <Pressable accessibilityRole="button" onPress={() => void logout()}>
+        <Text style={styles.hint}>Sign out</Text>
+      </Pressable>
     </View>
   );
 }

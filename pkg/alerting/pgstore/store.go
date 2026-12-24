@@ -7,6 +7,13 @@
 // and a consumer with its own migration tool copies that into a migration file
 // (and pins it with a test comparing the file to SchemaSQL). Migrate applies it
 // directly for a deployment that has no migration tool of its own.
+//
+// Apply writes each change set in one transaction of its own. A consumer that
+// records something of its own with every transition (an activity event, an
+// outbox row) adds a TxHook with WithTxHook: the hook runs inside that
+// transaction, after the changes are written and before the commit, so its
+// writes commit with the transition or not at all, and its error rolls the
+// whole Apply back.
 package pgstore
 
 import (
@@ -56,6 +63,31 @@ func Migrate(ctx context.Context, db *sql.DB, schema string) error {
 type Store struct {
 	db *sql.DB
 	q  queries
+	// hooks is a pointer so Store stays comparable, as it was before hooks;
+	// WithTxHook replaces it, never appends to it in place.
+	hooks *[]TxHook
+}
+
+// TxHook runs inside Apply's transaction, after ch is written and before the
+// commit. Its statements belong on tx, never on the *sql.DB: a statement on
+// the pool runs outside the transaction (and blocks on any row it has
+// locked). ch is the change set Apply was given; its Events are the
+// transitions. A non-nil error rolls the whole Apply back, and Apply returns
+// it wrapped.
+type TxHook func(ctx context.Context, tx *sql.Tx, ch alerting.Changes) error
+
+// WithTxHook returns a copy of s whose Apply also runs hook in its
+// transaction, after any hooks s already runs. s itself is unchanged. Every
+// Apply runs its hooks, an empty change set's included.
+func (s *Store) WithTxHook(hook TxHook) *Store {
+	var hooks []TxHook
+	if s.hooks != nil {
+		hooks = append(hooks, *s.hooks...)
+	}
+	hooks = append(hooks, hook)
+	c := *s
+	c.hooks = &hooks
+	return &c
 }
 
 // queries are the statements with the schema prefix already applied, built once
@@ -150,7 +182,8 @@ func (s *Store) Owners(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Apply implements alerting.StateStore. One transaction per call.
+// Apply implements alerting.StateStore. One transaction per call, which the
+// store's TxHooks run in (WithTxHook).
 func (s *Store) Apply(ctx context.Context, ch alerting.Changes) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -189,7 +222,20 @@ func (s *Store) Apply(ctx context.Context, ch alerting.Changes) error {
 			return fmt.Errorf("pgstore: recording event: %w", err)
 		}
 	}
+	for _, hook := range s.txHooks() {
+		if err := hook(ctx, tx, ch); err != nil {
+			return fmt.Errorf("pgstore: tx hook: %w", err)
+		}
+	}
 	return tx.Commit()
+}
+
+// txHooks are the hooks Apply runs, in order.
+func (s *Store) txHooks() []TxHook {
+	if s.hooks == nil {
+		return nil
+	}
+	return *s.hooks
 }
 
 // Events implements alerting.StateStore.

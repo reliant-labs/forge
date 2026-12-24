@@ -4,7 +4,8 @@
 // "@reliantlabs/forge-web-runtime/interceptors". It is the DOM-free, React-free
 // half of the runtime: the transport layer and nothing else. Importing it
 // pulls in exactly ./errors, ./trace, ./telemetry-gate,
-// ./interaction-context, ./rpc-failure-log, ./rpc-span and ./rpc-forensics —
+// ./interaction-context, ./rpc-failure-log, ./rpc-span, ./rpc-forensics,
+// ./release and ./runtime-config —
 // no React, no @types/react, no window/document. That matters for React
 // Native, where Expo pins React 18 while the package's components are typed
 // against React 19: a mobile app importing the full barrel would typecheck
@@ -17,8 +18,14 @@
 // createConnectTransport by the app's own connect module. Order (outermost
 // first):
 //
-//   error-normalize → [per-service] → auth → brand headers → rpc span →
-//   traceparent
+//   error-normalize → release → [per-service] → auth → brand headers →
+//   rpc span → traceparent
+//
+// release is the release handshake (release.ts): it sends the release this
+// tab loaded, reads the service's, and offers an update or reloads when they
+// differ. It sits inside error-normalize so it reads the service's raw error
+// metadata (client_outdated), and outside the rpc span so the span records
+// the header it set.
 //
 // [per-service] is the app's own: RuntimeInterceptorConfig.serviceInterceptors,
 // each list scoped to one service by forService (below), absent when unset.
@@ -46,6 +53,11 @@ import { context } from "@opentelemetry/api";
 
 import { ConnectClientError, normalizeError } from "./errors.js";
 import { stampCallEntry } from "./interaction-context.js";
+import {
+  installChunkRecovery,
+  releaseInterceptor,
+  type ReleaseHandshakeConfig,
+} from "./release.js";
 import { logRpcFailure } from "./rpc-failure-log.js";
 import { rpcSpanInterceptor } from "./rpc-span.js";
 import { telemetryReady } from "./telemetry-gate.js";
@@ -89,13 +101,22 @@ export interface RuntimeInterceptorConfig {
    * fully-qualified proto name (`DescService.typeName`, e.g.
    * "obs.v1.ObservabilityService"). Each list runs, in order, only for that
    * service's RPCs, as `forService(name, ...list)`; other services' calls
-   * pass straight through. They sit directly inside error-normalize, ahead
+   * pass straight through. They sit inside error-normalize and the release stage, ahead
    * of auth, the rpc span and traceparent: what they throw reaches callers
    * as a ConnectClientError, a header they set is on the wire, and time a
    * stage spends waiting (a scheduler, a quota guard) is not counted in the
    * RPC's span.
    */
   serviceInterceptors?: Readonly<Record<string, readonly Interceptor[]>>;
+  /**
+   * The release handshake (release.ts): send the release this tab loaded,
+   * read the service's, prompt or reload on a mismatch, and reload once on a
+   * failed chunk load. Every setting defaults to the runtime config forge
+   * renders from the frontend's `skew` declaration (FORGE_RELEASE,
+   * SKEW_RELOAD, …), so leave it unset. `false` leaves the stage — and the
+   * chunk-load recovery — out.
+   */
+  release?: ReleaseHandshakeConfig | false;
 }
 
 /**
@@ -326,13 +347,22 @@ export function retryInterceptor(cfg: RuntimeInterceptorConfig): Interceptor {
  * retry owner (see the retry-ownership note at the top of this file).
  *
  * `cfg.serviceInterceptors` adds one forService stage per service, directly
- * inside error-normalize (RuntimeInterceptorConfig.serviceInterceptors).
+ * inside the release stage (RuntimeInterceptorConfig.serviceInterceptors).
+ *
+ * It also installs the page's chunk-load recovery (installChunkRecovery)
+ * unless `cfg.release` is false.
  */
 export function buildRuntimeInterceptors(
   cfg: RuntimeInterceptorConfig = {},
 ): Interceptor[] {
+  if (cfg.release !== false) {
+    // Page-level, once: a failed chunk load reloads the page whatever RPC
+    // (if any) is in flight. A no-op without a window.
+    installChunkRecovery(cfg.release ?? {});
+  }
   return [
     errorNormalizeInterceptor(cfg),
+    ...(cfg.release === false ? [] : [releaseInterceptor(cfg.release ?? {})]),
     ...Object.entries(cfg.serviceInterceptors ?? {})
       .filter(([, list]) => list.length > 0)
       .map(([service, list]) => forService(service, ...list)),
@@ -360,6 +390,7 @@ export {
   FORGE_ERROR_REASON_HEADER,
   isRetryableCode,
   normalizeError,
+  userMessage,
 } from "./errors.js";
 
 export {
@@ -374,6 +405,22 @@ export {
   rpcSpanInterceptor,
   type RpcSpanOptions,
 } from "./rpc-span.js";
+
+export {
+  CLIENT_OUTDATED_REASON,
+  installChunkRecovery,
+  isChunkLoadError,
+  onUpdateAvailable,
+  RELEASE_CONFIG_KEYS,
+  RELEASE_HEADER,
+  RELEASE_SEQ_HEADER,
+  releaseInterceptor,
+  resolveReleaseHandshake,
+  UPDATE_AVAILABLE_EVENT,
+  type ReleaseHandshakeConfig,
+  type SkewReload,
+  type UpdateAvailable,
+} from "./release.js";
 
 export {
   freshTraceparent,

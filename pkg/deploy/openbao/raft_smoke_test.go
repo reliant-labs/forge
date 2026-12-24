@@ -10,6 +10,7 @@ package openbao
 // PVCs, DNS, PSA admission.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -30,6 +31,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 func TestSmoke_RaftAutoJoinThreeNodes(t *testing.T) {
@@ -39,10 +41,8 @@ func TestSmoke_RaftAutoJoinThreeNodes(t *testing.T) {
 	if exec.Command("docker", "version").Run() != nil {
 		t.Skip("docker is not available")
 	}
-	if exec.Command("docker", "image", "inspect", smokeOpenBaoImage).Run() != nil {
-		if out, err := exec.Command("docker", "pull", smokeOpenBaoImage).CombinedOutput(); err != nil {
-			t.Skipf("cannot pull %s: %v\n%s", smokeOpenBaoImage, err, out)
-		}
+	if err := testhost.PullDockerImage(context.Background(), smokeOpenBaoImage); err != nil {
+		t.Skipf("cannot pull %s: %v", smokeOpenBaoImage, err)
 	}
 
 	spec := raftSpec()

@@ -108,7 +108,10 @@ func (e TelemetryExport) credentialRef(dir string) string {
 }
 
 func (e TelemetryExport) config(credentialDir string) map[string]any {
-	queue := map[string]any{"enabled": true, "queue_size": exportQueueSize}
+	// Batching stays the pipeline's batch processor's: contrib 0.167 turned the
+	// sentry and datadog exporters' own batching on by default, which would
+	// batch every request a second time and resize what queue_size counts.
+	queue := map[string]any{"enabled": true, "queue_size": exportQueueSize, "batch": map[string]any{"enabled": false}}
 	retry := map[string]any{"enabled": true, "initial_interval": "5s", "max_interval": "30s", "max_elapsed_time": exportRetryMaxElapsed}
 	cred := e.credentialRef(credentialDir)
 	switch e.Kind {

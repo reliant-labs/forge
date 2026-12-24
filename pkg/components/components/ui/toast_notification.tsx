@@ -35,16 +35,26 @@
  *   // To show a toast from anywhere:
  *   const emit = useEmit();
  *   emit("toast:show", { message: "Saved!", variant: "success" });
+ *
+ * A toast may offer one action, a button beside its message (the runtime's
+ * "update available" toast offers Reload). A toast with an action waits for
+ * the user — it is not auto-dismissed unless it names a duration.
  */
 import React, { useEffect, useState } from "react";
 
 type ToastVariant = "success" | "error" | "warning" | "info";
+
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 interface Toast {
   id: string;
   message: string;
   variant?: ToastVariant;
   duration?: number;
+  action?: ToastAction;
 }
 
 interface ToastNotificationProps {
@@ -119,12 +129,16 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
   const [visible, setVisible] = useState(false);
   const variant = toast.variant ?? "info";
   const config = variantConfig[variant];
+  const action = toast.action;
+  // A toast that offers an action waits for the user unless it names a duration.
+  const persistent = action !== undefined && toast.duration === undefined;
 
   useEffect(() => {
     requestAnimationFrame(() => setVisible(true));
+    if (persistent) return undefined;
     const timer = setTimeout(() => onDismiss(toast.id), toast.duration ?? 5000);
     return () => clearTimeout(timer);
-  }, [toast.id, toast.duration, onDismiss]);
+  }, [toast.id, toast.duration, persistent, onDismiss]);
 
   return (
     <div
@@ -134,6 +148,18 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
     >
       <div className={`flex-shrink-0 ${config.icon}`}>{icons[variant]}</div>
       <p className="flex-1 text-sm text-ink">{toast.message}</p>
+      {action ? (
+        <button
+          type="button"
+          onClick={() => {
+            action.onClick();
+            onDismiss(toast.id);
+          }}
+          className="flex-shrink-0 rounded-sm text-sm font-semibold text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        >
+          {action.label}
+        </button>
+      ) : null}
       {/* Icon-only control: aria-label is the only name it can have. */}
       <button
         type="button"

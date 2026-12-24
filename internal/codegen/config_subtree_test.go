@@ -3,12 +3,11 @@ package codegen
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 )
 
 // Subtree configs: one config several commands load, without every process
@@ -161,16 +160,13 @@ func subtreeKCLMessages() []ConfigMessage {
 	}
 }
 
-// The deploy half, evaluated with the real kcl binary: a workload's env is
+// The deploy half, evaluated through forge's KCL runtime: a workload's env is
 // the root config, plus every subtree config over its command, plus its
 // command config — and a server role's workload carries none of the CLI
 // config's keys or credentials.
 func TestPerBinaryKCL_ProcessSelectorAddsSubtreeConfigs(t *testing.T) {
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping subtree selector proof")
-	}
 	if testing.Short() {
-		t.Skip("-short: evaluates the generated module with the kcl binary; runs in task test")
+		t.Skip("-short: evaluates the generated module through the KCL runtime; runs in task test")
 	}
 	mod, err := GenerateConfigKCLPerBinary(nil, BinaryConfigFieldsFrom(subtreeKCLMessages()), "reliant")
 	if err != nil {
@@ -180,8 +176,6 @@ func TestPerBinaryKCL_ProcessSelectorAddsSubtreeConfigs(t *testing.T) {
 	for name, body := range map[string]string{
 		"kcl.mod":                 "[package]\nname = \"subtree_proof\"\n",
 		ConfigSchemaModule + ".k": mod,
-		"forge/kcl.mod":           "[package]\nname = \"forge\"\n",
-		"forge/core.k":            "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n",
 		"main.k": `import ` + ConfigSchemaModule + ` as config_gen
 
 _p = config_gen.ReliantProcess {
@@ -213,7 +207,7 @@ assert_api_least_knowledge = "RELIANT_SERVER_URL" not in _api and "RELIANT_TOKEN
 			t.Fatal(err)
 		}
 	}
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s\n--- module ---\n%s", err, out, mod)
 	}

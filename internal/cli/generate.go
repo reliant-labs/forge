@@ -109,13 +109,17 @@ What it writes, in order:
   - deploy/: KCL config, observability dashboards and alert defaults, CI
     workflows, seed data
 then go mod tidy, goimports, and a validating go build of the whole tree.
-A failed build rolls back every file the run wrote; --keep-on-build-failure
-keeps them past a failed build, a go mod tidy that cannot resolve an import,
-or a failed post generate hook, for a migration that ports hand-written code
-after generating. Compile errors the run did not cause — in packages it did
-not write, failing the same way against the tree as it was before the run
-(another agent's half-edited package) — fail nothing: the run keeps its files,
-names them, and exits 0 (--strict fails on them).
+A failed build rolls back every file the run wrote when any error is in
+generated code; --keep-on-build-failure keeps them past a failed build, a go
+mod tidy that cannot resolve an import, or a failed post generate hook, for a
+migration that ports hand-written code after generating. When every error is
+in hand-written code (a handler written against the request type this run
+adds), the run keeps its files without the flag, prints the errors and exits
+non-zero: a rollback would remove what that code is written against.
+Compile errors the run did not cause — in packages it did not write, failing
+the same way against the tree as it was before the run (another agent's
+half-edited package) — fail nothing: the run keeps its files, names them, and
+exits 0. --strict rolls back on any compile error.
 
 Hand-written code is never overwritten. Files that are yours from birth
 (handlers' rpc_<name>.go, internal/app/providers.go, compose.go) are written
@@ -811,7 +815,10 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 		fmt.Fprintf(os.Stderr, "⚠️  Warning: could not clean up %s: %v\n", failedGenerateDir, err)
 	}
 	fmt.Println()
-	printGenerateOutcome(os.Stdout, summary, outside, flags, len(steps), totalSteps, runCaveatsOf(ctx))
+	// What the cache records is the whole summary; what the reader is shown
+	// leaves out the files git ignores (withoutGitIgnored).
+	shown, ignored, shownOutside := withoutGitIgnored(ctx.AbsPath, summary, outside)
+	printGenerateOutcome(os.Stdout, shown, ignored, shownOutside, flags, len(steps), totalSteps, runCaveatsOf(ctx))
 	printForeignChanges(os.Stdout, foreign)
 	printLeftAlone(os.Stdout, checksums.LeftAloneThisRun())
 	printExcludedSkips(os.Stdout, checksums.TakeExcludedSkips(), generateVerbose)
@@ -828,7 +835,13 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 	// produced, let alone checked.
 	cache.record(os.Stdout, ctx, ran, summary)
 	outcome := softFailureOutcome(os.Stdout, ctx.SoftFailures, ctx.softFailureCauses)
-	reportKeptBuildFailure(os.Stderr, append(append([]error{ctx.keptTidyFailure}, ctx.keptHookFailures...), ctx.keptBuildFailure)...)
+	if !ctx.KeepOnBuildFailure {
+		// Without the flag only a compile failure entirely in hand-written
+		// code is ever kept (stepGoBuildValidate).
+		reportKeptHandWrittenFailure(os.Stderr, ctx.keptBuildFailure)
+	} else {
+		reportKeptBuildFailure(os.Stderr, append(append([]error{ctx.keptTidyFailure}, ctx.keptHookFailures...), ctx.keptBuildFailure)...)
+	}
 	return outcome
 }
 
@@ -877,10 +890,11 @@ func hintKeepOnBuildFailure(w io.Writer, stepErr error) {
 	if !errors.As(stepErr, &ve) && !(errors.As(stepErr, &he) && he.Phase == "post") && !errors.As(stepErr, &te) {
 		return
 	}
-	fmt.Fprintf(w, "   Not expected to compile yet (hand-written code written ahead of what it calls, such as a handler "+
-		"calling a deps method its interface does not declare yet, or a migration that ports hand-written code after "+
-		"generating, such as connect-go v2)? `%s generate --keep-on-build-failure` keeps the generated files and reports "+
-		"these errors instead of rolling back.\n", Name())
+	fmt.Fprintf(w, "   Not expected to compile yet (generated code that fails because the hand-written code it is derived "+
+		"from is unfinished, such as a mock of an interface still missing a method, or a migration that ports "+
+		"hand-written code after generating, such as connect-go v2)? `%s generate --keep-on-build-failure` keeps the "+
+		"generated files and reports these errors instead of rolling back. (A failure entirely in hand-written code "+
+		"is kept without the flag.)\n", Name())
 }
 
 // runPipelineSteps runs, in order, every step whose gate passes and returns
@@ -1259,7 +1273,7 @@ var pipelineSteps = generateSteps
 // Whichever it is, a run that leaves the project not compiling, or that went
 // on past a failed step, says so on the same line and never under a green
 // check (caveats). The counts keep their wording, which `project new` reads.
-func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, outside []string, flags pipelineFlags, ranSteps, totalSteps int, caveats runCaveats) {
+func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, ignored []ignoredChange, outside []string, flags pipelineFlags, ranSteps, totalSteps int, caveats runCaveats) {
 	defer caveats.explain(w)
 	mark, but := "✅", ""
 	headline := caveats.headline()
@@ -1286,6 +1300,7 @@ func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, outside []str
 	}
 	if sum.Changed() == 0 {
 		fmt.Fprintf(w, "%s Code generation complete — %d file(s) up to date, 0 changed%s.\n", mark, sum.Touched, but)
+		printIgnoredChanges(w, ignored, flags.Verbose)
 		return
 	}
 	detail := fmt.Sprintf("%d new, %d updated", len(sum.Created), len(sum.Updated))
@@ -1295,6 +1310,7 @@ func printGenerateOutcome(w io.Writer, sum checksums.WriteSummary, outside []str
 	fmt.Fprintf(w, "%s Code generation complete — %d file(s) written, %d changed (%s)%s.\n",
 		mark, sum.Touched, sum.Changed(), detail, but)
 	printChangedFiles(w, sum, flags.Verbose)
+	printIgnoredChanges(w, ignored, flags.Verbose)
 	if len(outside) > 0 {
 		// Counted above, and named here: files forge owns that no forge
 		// writer recorded, so a step most likely wrote them directly.
@@ -1310,8 +1326,11 @@ type runCaveats struct {
 	// compile is what a passing compile check found that does not compile.
 	compile validateCaveats
 	// buildKept is set when --keep-on-build-failure kept the writes of a
-	// run whose compile check failed.
+	// run whose compile check failed, or handWrittenKept is.
 	buildKept bool
+	// handWrittenKept is set when the writes were kept without the flag
+	// because every compile error is in hand-written code.
+	handWrittenKept bool
 	// tidyKept is set when --keep-on-build-failure kept the writes of a
 	// run whose root go mod tidy could not resolve an import.
 	tidyKept bool
@@ -1322,10 +1341,11 @@ type runCaveats struct {
 
 func runCaveatsOf(ctx *pipelineContext) runCaveats {
 	return runCaveats{
-		compile:     ctx.validateCaveats,
-		buildKept:   ctx.keptBuildFailure != nil,
-		tidyKept:    ctx.keptTidyFailure != nil,
-		failedSteps: len(ctx.SoftFailures),
+		compile:         ctx.validateCaveats,
+		buildKept:       ctx.keptBuildFailure != nil,
+		handWrittenKept: !ctx.KeepOnBuildFailure && keptHandWrittenFailure(ctx.keptBuildFailure),
+		tidyKept:        ctx.keptTidyFailure != nil,
+		failedSteps:     len(ctx.SoftFailures),
 	}
 }
 
@@ -1372,7 +1392,10 @@ func (c runCaveats) explain(w io.Writer) {
 		fmt.Fprintf(w, "   The project compiles only against an in-tree producer that is not published at the version it pins (above): "+
 			"publish it and move the pin.\n")
 	}
-	if c.buildKept || c.tidyKept {
+	switch {
+	case c.handWrittenKept:
+		fmt.Fprintf(w, "   Every compile error is in hand-written code, so this run's files were kept; the errors are repeated at the end.\n")
+	case c.buildKept || c.tidyKept:
 		fmt.Fprintf(w, "   --keep-on-build-failure kept this run's files; the compile errors are repeated at the end.\n")
 	}
 }
@@ -1667,6 +1690,10 @@ func writeFailedGenerateErrorFile(absPath string, stepErr error) {
 type validateBuildError struct {
 	Output string // full captured compiler output
 	err    error  // the cliutil-wrapped user-facing error
+	// handWritten is set when every error is in hand-written code: the
+	// validate step keeps the run's output instead of rolling it back
+	// (generate_validate_handwritten.go).
+	handWritten *handWrittenCompile
 }
 
 func (e *validateBuildError) Error() string { return e.err.Error() }
@@ -1718,7 +1745,9 @@ func checkGoBuild(projectDir string) (validateCaveats, error) {
 
 // checkGoBuildScoped is checkGoBuild for a generate run whose writes are
 // scope: a compile failure the run did not cause (scope.attribute) is a
-// caveat, not an error. A nil scope makes every compile error fail.
+// caveat, not an error, and one entirely in hand-written code
+// (scope.keepsOutput) is an error the run keeps its output past. A nil scope
+// makes every compile error fail, and roll back.
 func checkGoBuildScoped(projectDir string, scope *generateWriteScope) (validateCaveats, error) {
 	fmt.Println("\n🔨 Validating generated code...")
 	rep, pkgs, err := compileTreePackages(projectDir, true, nil, nil)
@@ -1754,9 +1783,13 @@ func checkGoBuildScoped(projectDir string, scope *generateWriteScope) (validateC
 		}
 		fmt.Fprint(os.Stderr, rep.Build)
 		failure := goBuildValidateFailure(projectDir, rep.Build, errors.New("the tree does not compile"))
-		if extra := blockedBuildDiagnostics(projectDir, rep.Blocked); extra != "" {
+		extra, complete := blockedBuildDiagnostics(projectDir, rep.Blocked)
+		if extra != "" {
 			fmt.Fprint(os.Stderr, extra)
 			failure.Output += extra // Keep the compiler's root cause and fix hint.
+		}
+		if hw, ok := scope.keepsOutput(projectDir, pkgs, extra, complete); ok {
+			failure.handWritten = hw
 		}
 		return validateCaveats{}, failure
 	}

@@ -45,6 +45,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/reliant-labs/forge/internal/cloud"
@@ -123,7 +124,7 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		// No bundle was recorded, or an older server cannot serve it.
 		// The promotion's own render of the release, pinned to it, is
 		// the declaration it applies.
-		doc, perr := projectEnvShapeFn(withHostedPinRelease(ctx, version), os.Stderr, env)
+		doc, perr := projectEnvShapeFn(withReleaseOrder(withHostedPinRelease(ctx, version), ledger.Releases, version, entities, os.Stderr), os.Stderr, env)
 		if perr != nil {
 			fmt.Printf("[declare] Warning: env %s's declaration was not recorded (%v).\n"+
 				"[declare]   The deploy continues; `%s env shape %s` reproduces this.\n", env, perr, Name(), env)
@@ -236,6 +237,25 @@ const (
 	declareAtBuildFlag = "declare-at-build"
 	declareAtBuildEnv  = "FORGE_DECLARE_AT_BUILD"
 )
+
+// registerBuildDeclarationFlags adds the flags of `forge env build`'s
+// declaration step: the deprecated --declare-at-build, and
+// --policy-change-reason (deploy_policy_change.go). The reason is validated,
+// and refused from automation, before the build's own RunE does anything;
+// every declaration under it sends the reason.
+func registerBuildDeclarationFlags(cmd *cobra.Command, opts *buildOptions) {
+	registerDeclareAtBuildFlag(cmd.Flags(), &opts.declareAtBuild)
+	registerPolicyChangeReasonFlag(cmd.Flags(), &opts.policyChangeReason)
+	build := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		ctx, err := policyChangeContext(cmd, "forge env build", opts.policyChangeReason, "")
+		if err != nil {
+			return err
+		}
+		cmd.SetContext(ctx)
+		return build(cmd, args)
+	}
+}
 
 // registerDeclareAtBuildFlag adds the deprecated, hidden --declare-at-build to
 // `forge env build`.

@@ -81,7 +81,7 @@ func runGatePlan(cmd *cobra.Command, flags gateFlags) error {
 // so the plan never selects differently from the run it predicts.
 func planAffectedInput(g config.CIGateConfig, root, base, force string, env, files []string) cigate.AffectedInput {
 	return cigate.AffectedInput{Root: root, BaseRef: base, Env: env, Force: force, Files: files,
-		Ignore: g.AffectedIgnore, Rules: g.AffectedRules, Reach: g.AffectedReach, Readers: g.AffectedReaders, Modules: g.AffectedModules}
+		Ignore: g.AffectedIgnore, IgnoreKeepsReaders: g.AffectedIgnoreKeepsReaders, Rules: g.AffectedRules, Reach: g.AffectedReach, Readers: g.AffectedReaders, Modules: g.AffectedModules}
 }
 
 // planChecks is each path-gated row (paths, paths_go_closure) and whether

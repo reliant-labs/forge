@@ -8,9 +8,14 @@
 # `CI gate` needs it (owner, 2026-11-08: main went red on lint findings only
 # the main-only Lint job saw, #1931 and #1930; issue #1947).
 #
-#   scripts/ci-golangci-changed.sh [--plan] [BASE]
+#   scripts/ci-golangci-changed.sh [--plan | --quick] [BASE]
 #       BASE defaults to $CI_BASE, else the merge base of HEAD and origin/main.
 #       --plan prints the packages and exits; nothing is loaded or installed.
+#       --quick lints the same packages, same configs, with only the enabled
+#       linters that need no whole-program analysis (QUICK below): a fail-fast
+#       first pass, never the gate. control-plane's PR preflight runs it before
+#       the steps that wait for a heavy slot, so a two-line revive finding is
+#       reported in a minute instead of after the whole preflight.
 #
 # THE LINTER is the golangci-lint release CI pins
 # (.github/actions/install-release-tool/action.yml's golangci-lint line). When
@@ -47,8 +52,40 @@
 # findings in files it did not change, go vet and the -tags e2e vet.
 set -euo pipefail
 
-plan=0
-if [[ "${1:-}" == --plan ]]; then plan=1; shift; fi
+plan=0 quick=0
+case "${1:-}" in
+  --plan) plan=1; shift ;;
+  --quick) quick=1; shift ;;
+esac
+
+# QUICK: what --quick runs of the linters a config enables — golangci-lint's
+# [fast] ones (syntax only), plus these, which read one package's syntax and
+# types but run no SSA or whole-program pass. Measured over forge's
+# internal/cli (2,139 files) on 2026-12-17: the quick set took 44s of CPU, the
+# full config about 730s (staticcheck, unused, gocritic, errcheck, govet).
+QUICK_TYPED=" revive misspell ineffassign forbidigo "
+quick_set() { # the enabled linters --quick runs from this directory's config, comma-joined
+  local list
+  list=$(golangci-lint linters 2>&1) || { printf '%s\n' "$list" >&2; return 1; }
+  awk -v typed="$QUICK_TYPED" '
+    /^Enabled by your configuration linters:/ { on = 1; next }
+    on && NF == 0 { exit }
+    on { name = $1; sub(/:$/, "", name); if (index($0, "[fast") || index(typed, " " name " ")) print name }' <<<"$list" | paste -sd, -
+}
+# run_pass PKG...: one golangci-lint pass from the working directory.
+run_pass() {
+  local only=() set
+  if ((quick)); then
+    set=$(quick_set) || return 1
+    if [[ -z $set ]]; then
+      echo "  --quick: this config enables no quick linter; nothing to run"
+      return 0
+    fi
+    echo "  --quick: $set"
+    only=(--enable-only "$set")
+  fi
+  golangci-lint run "${only[@]}" --new-from-rev="$base" --whole-files "$@"
+}
 cd "$(git rev-parse --show-toplevel)"
 if [[ -n "${1:-}" ]]; then
   base=$1
@@ -133,10 +170,10 @@ golangci-lint version
 rc=0
 if ((${#root[@]})); then
   echo "── golangci-lint (root, .golangci.yml)"
-  golangci-lint run --new-from-rev="$base" --whole-files "${root[@]}" || rc=1
+  run_pass "${root[@]}" || rc=1
 fi
 if ((${#lib[@]})); then
   echo "── golangci-lint (pkg/, pkg/.golangci.yml)"
-  (cd pkg && golangci-lint run --new-from-rev="$base" --whole-files "${lib[@]}") || rc=1
+  (cd pkg && run_pass "${lib[@]}") || rc=1
 fi
 exit "$rc"

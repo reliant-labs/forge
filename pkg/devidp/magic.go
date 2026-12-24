@@ -108,6 +108,12 @@ type NewUser struct {
 	// SelfSignup marks the account as created by public sign-up
 	// (MetaSelfSignup), which is what entitles it to signup_role.
 	SelfSignup bool
+	// ID is the id to create the account with. Empty takes the client's
+	// UserIDFormat: the issuer's choice, or a fresh UUIDv4. A caller that
+	// may retry a create whose answer it lost chooses the id itself and
+	// sends the same one again: the retry then answers the account the
+	// first attempt made (see createHuman).
+	ID string
 	// ContactOnly creates an account whose address nobody will prove — a
 	// sign-up where no mail can be delivered — WITH its Password
 	// (MetaContactOnly). Its email is a contact field: no later proof ever
@@ -178,7 +184,11 @@ func (c *Client) CreateUser(ctx context.Context, u NewUser) (string, error) {
 		}
 		req["idpLinks"] = links
 	}
-	body, err := c.postJSON(ctx, "/v2/users/human", req)
+	id, err := c.newUserID(u.ID)
+	if err != nil {
+		return "", fmt.Errorf("create account: %w", err)
+	}
+	userID, err := c.createHuman(ctx, req, id, email)
 	if err != nil {
 		var apiErr *apiError
 		if errors.As(err, &apiErr) {
@@ -186,16 +196,10 @@ func (c *Client) CreateUser(ctx context.Context, u NewUser) (string, error) {
 				return "", fmt.Errorf("create account: %w", policy)
 			}
 		}
+		if errors.Is(err, errNoUserID) {
+			return "", err
+		}
 		return "", fmt.Errorf("create account: %w", err)
-	}
-	var out struct {
-		UserID string `json:"userId"`
-	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return "", fmt.Errorf("decode created user: %w", err)
-	}
-	if out.UserID == "" {
-		return "", fmt.Errorf("the issuer created an account but returned no user id")
 	}
 	if u.SelfSignup {
 		method := observe.AuthMethodOther
@@ -205,9 +209,9 @@ func (c *Client) CreateUser(ctx context.Context, u NewUser) (string, error) {
 		case len(u.IDPLinks) > 0:
 			method = observe.AuthMethodSocial
 		}
-		reportSignUp(ctx, out.UserID, method, u.EmailVerified)
+		reportSignUp(ctx, userID, method, u.EmailVerified)
 	}
-	return out.UserID, nil
+	return userID, nil
 }
 
 // HasPassword reports whether a user has a password set.

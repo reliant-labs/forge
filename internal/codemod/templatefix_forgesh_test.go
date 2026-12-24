@@ -173,3 +173,33 @@ func TestTemplateFix_CIForgeReleaseBinary(t *testing.T) {
 		})
 	}
 }
+
+// Today's scripts/forge.sh with its download check reverted is restored byte
+// for byte; an edited download is listed, and a checked one left alone.
+func TestTemplateFix_ForgeScriptFailedDownload(t *testing.T) {
+	t.Parallel()
+	const name = "forge-script-failed-download"
+	body, err := templates.ProjectTemplates().Get(forgeScriptTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(body)
+	old := oldify(t, want, forgeScriptFetchChecked, forgeScriptFetchUnchecked)
+	dir := t.TempDir()
+	tfWrite(t, dir, ForgeScriptPath, old)
+	if rep := runFix(t, dir, name, true); len(rep.Rewrites) != 1 || len(rep.Next) != 0 {
+		t.Fatalf("want one rewrite, got %+v", rep)
+	}
+	if got := tfRead(t, dir, ForgeScriptPath); got != want {
+		t.Fatalf("the rewrite is not the template: %s", firstDiff(got, want))
+	}
+	if rep := runFix(t, dir, name, true); rep.Changed() || len(rep.Next) != 0 {
+		t.Fatalf("a second run must change nothing, got %+v", rep)
+	}
+
+	edited := strings.Replace(old, "--retry 3", "--retry 5", 1)
+	tfWrite(t, dir, ForgeScriptPath, edited)
+	if rep := runFix(t, dir, name, true); rep.Changed() || len(rep.Next) != 1 || tfRead(t, dir, ForgeScriptPath) != edited {
+		t.Fatalf("an edited download must be listed, not rewritten, got %+v", rep)
+	}
+}

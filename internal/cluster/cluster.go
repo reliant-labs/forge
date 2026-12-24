@@ -1977,34 +1977,51 @@ func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*worklo
 	return nil
 }
 
+// managedDatabaseRecord is a ManagedDatabase as manifest extraction reads it:
+// the forge.dev object, plus what the database declares about a cluster you
+// run. The extra key is the record's alone; no published object carries it.
+type managedDatabaseRecord struct {
+	deployv1alpha1.ManagedDatabase `json:",inline"`
+	ClusterSettings                deploy.DatabaseClusterSettings `json:"clusterSettings,omitempty"`
+}
+
 // expandTierRecord renders one ManagedDatabase / ManagedKeyValueStore /
 // StaticSite record in place, copying the record's labels (managed set, env
 // stamp, cluster route) onto every rendered object.
 func expandTierRecord(i int, m map[string]any) ([]any, error) {
 	var obj runtime.Object
+	// What the record decodes into, when that is more than obj itself.
+	var record any
+	var settings deploy.DatabaseClusterSettings
+	var database *managedDatabaseRecord
 	switch m["kind"] {
 	case "StaticSite":
 		obj = &deployv1alpha1.StaticSite{}
 	case "ManagedDatabase":
-		obj = &deployv1alpha1.ManagedDatabase{}
+		database = &managedDatabaseRecord{}
+		obj, record = &database.ManagedDatabase, database
 	case "ManagedKeyValueStore":
 		obj = &deployv1alpha1.ManagedKeyValueStore{}
 	default:
 		return nil, fmt.Errorf("manifest item %d: %s is not a forge.dev deploy kind (Workload, ManagedDatabase, ManagedKeyValueStore, StaticSite)", i, describeManifest(m))
 	}
-	if err := decodeStrict(m, obj); err != nil {
+	if record == nil {
+		record = obj
+	}
+	if err := decodeStrict(m, record); err != nil {
 		return nil, fmt.Errorf("manifest item %d: %w", i, err)
 	}
-	if db, ok := obj.(*deployv1alpha1.ManagedDatabase); ok {
-		if err := refuseSelfManagedDatabaseFeatures(db.Name, db.Spec); err != nil {
+	if database != nil {
+		if err := refuseSelfManagedDatabaseFeatures(database.Name, database.Spec); err != nil {
 			return nil, fmt.Errorf("manifest item %d: %w", i, err)
 		}
+		settings = database.ClusterSettings
 	}
 	md, _ := m["metadata"].(map[string]any)
 	namespace, _ := md["namespace"].(string)
 	labels, _ := md["labels"].(map[string]any)
 	partOf, _ := labels[deploy.LabelPartOf].(string)
-	rendered, err := deploy.Render(obj, deploy.Context{Namespace: namespace, PartOf: partOf})
+	rendered, err := deploy.Render(obj, settings.Apply(deploy.Context{Namespace: namespace, PartOf: partOf}))
 	if err != nil {
 		return nil, fmt.Errorf("render %s: %w", describeManifest(m), err)
 	}

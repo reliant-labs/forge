@@ -45,6 +45,7 @@ The workload decides (`--workload`, default `api`):
 | OnHosted | **control plane**: `AppDatabaseService.QueryDatabase` runs the same read-only core inside the platform (`<name>-ro` when there are replicas) and writes an audit row and an activity event, with your credential (under Reliant, the helper) | `forge_ro` |
 | OnCluster in a real env, its ManagedDatabase | not reachable from forge yet: exit 2, unless you pass `--addr` (below) | — |
 | any env, a declared `forge.ExternalDatabase` | **port-forward** to a ready pod behind its `service` (below), any lifecycle | the role it declares |
+| any env, an `ExternalDatabase` with `query_via = "control_plane"` | **control plane**: the same call as OnHosted, naming the database ([server route](#a-server-route-query_via)) | the role the control plane is configured to use |
 
 `--database <name>` picks the database when the env declares several (ManagedDatabases and ExternalDatabases share one namespace of names).
 
@@ -98,6 +99,25 @@ Once the deploy has given the role LOGIN, check the boundary as the reader itsel
 2. **Stop forge creating it**: run the migrations as a role without CREATEROLE (the run then reports the role missing and applies no grants), or pin the previous forge release, which applies grants only to a `forge_ro` that already exists.
 3. **Revoke its privileges, never its objects.** Do not run `DROP OWNED BY forge_ro`: it drops every object the role owns, data included, not only its grants, and a `forge_ro` the run adopted (the log said `read-only grants applied`) is whatever role was there before and may own tables. Revoke instead, in your database, connected as the owner of its tables, for each schema the grants cover: `REVOKE ALL ON ALL TABLES IN SCHEMA <schema> FROM forge_ro; REVOKE ALL ON ALL SEQUENCES IN SCHEMA <schema> FROM forge_ro; REVOKE ALL ON SCHEMA <schema> FROM forge_ro;` (a table-level REVOKE removes its column grants too). If the role was adopted, the run's grants replaced the ones it had in this database: re-grant what you recorded before the deploy, and stop here.
 4. **Drop it** only when the run created it (the log said `read-only role created`). A role is cluster-wide, and on a shared instance another database may grant to it too (another forge project's migrations do). First check it owns nothing anywhere: `SELECT d.datname, s.classid::regclass, s.objid FROM pg_shdepend s LEFT JOIN pg_database d ON d.oid = s.dbid WHERE s.refobjid = 'forge_ro'::regrole AND s.deptype = 'o';` must return no rows; if it returns any, keep the role and stop at step 3. Then find every database that still grants to it: `SELECT DISTINCT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid WHERE s.refobjid = 'forge_ro'::regrole;`. If another database still needs it, stop at step 3. Otherwise revoke as in step 3 in each of them, then `DROP ROLE forge_ro;` once. `DROP ROLE` refuses while the role still owns an object or holds a privilege anywhere, so it cannot take data with it.
+
+## A server route (`query_via`)
+
+A port-forward reads the password Secret with your kube context, so the `data_access` policy and the audit record are only this machine's word. When the env's control plane serves the database itself, declare that and forge asks it instead:
+
+```kcl
+control_plane = forge.ControlPlane {}
+external_databases = [forge.ExternalDatabase {
+    name = "ledger"
+    # ...the route as above...
+    reach = "direct"
+    query_via = "control_plane"   # default: "port_forward"
+}]
+```
+
+- `AppDatabaseService.QueryDatabase` checks the `db:query` grant, `--confirm-env` and `--reason` against the env's **recorded** policy and writes the audit log. You need no kube access and forge reads no Secret. Exit codes and `--json` are a hosted env's (`scope.transport` is `"control-plane"`).
+- forge **never falls back** to the port-forward: a refusal or an unreachable control plane is the answer. `--addr` is refused (exit 1).
+- Declare it only for a control plane that serves this database: it must have the deployed release's shape, be able to dial it (`reach`) and be configured to use its credential. Otherwise every query is refused with the control plane's reason.
+- Without `query_via`, a real env's query still runs from your machine and says on stderr that the grant is not checked and the audit record is local.
 
 ## Bring your own route: `--addr host:port`
 
@@ -187,7 +207,7 @@ The READ ONLY transaction binds one transaction, not the role: the same role can
 
 ## Every query is recorded
 
-A hosted env's query is recorded by the control plane (its audit log and activity feed). Every query forge runs itself, on the direct, port-forward and `--addr` transports, is recorded where it runs, the refused ones included:
+A hosted env's query, and a server route's, is recorded by the control plane (its audit log and activity feed). Every query forge runs itself, on the direct, port-forward and `--addr` transports, is recorded where it runs, the refused ones included:
 
 - one JSON line appended to `.forge/audit/<env>.jsonl` in the project (`schema` `forge.db.query.audit/v1`: `id`, `at`, `env`, `transport`, `database`, `policy`, `who` {`user`, `host`, `kube_context`}, `reason`, `role`, `role_writes`, `sql`, `sql_sha256`, `outcome`, `error`, `row_count`, `duration_ms`);
 - one structured log line on stderr naming the record (the statement itself stays in the file);

@@ -26,8 +26,9 @@ import (
 var (
 	version = "dev"
 	// mode is what a swapped-in binary does: "confirm", "hang" (never
-	// confirms, so the watchdog reverts it) or "crash" (exits before
-	// confirming, so the boot-loop guard reverts it).
+	// confirms, so the watchdog reverts it), "crash" (exits before
+	// confirming, so the boot-loop guard reverts it) or "refuse" (finds it
+	// cannot run and reverts itself).
 	mode = "confirm"
 )
 
@@ -62,7 +63,7 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	p := selfupdate.Boot(selfupdate.BootOptions{Binary: "reexec", StateDir: *state, Logger: log})
+	p := selfupdate.Boot(selfupdate.BootOptions{Binary: "reexec", StateDir: *state, Logger: log, Exec: hookedExec})
 	fmt.Printf("boot pid=%d version=%s swapped=%v reverted=%s\n", os.Getpid(), version, p.Swapped, p.Reverted)
 
 	if p.Swapped {
@@ -75,6 +76,8 @@ func main() {
 			return
 		case "crash":
 			os.Exit(3)
+		case "refuse":
+			fail("revert", p.Revert("cannot run here"))
 		case "hang":
 			// Never confirm. The watchdog's exec of the previous binary
 			// replaces this process, which is the event the test waits
@@ -112,6 +115,7 @@ func main() {
 		ConfirmWithin: *within,
 		HTTPClient:    client,
 		Logger:        log,
+		Exec:          hookedExec,
 	})
 	if err != nil {
 		fail("new", err)

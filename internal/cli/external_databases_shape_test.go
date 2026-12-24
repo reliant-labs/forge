@@ -26,6 +26,7 @@ _billing = forge.ClusterTarget {cluster = "gke-billing", namespace = "billing-pr
 output = forge.render(forge.Bundle {
     project = "demo"
     cluster_target = forge.ClusterTarget {cluster = "gke-prod", namespace = "demo-prod"}
+    control_plane = forge.ControlPlane {}
     databases = [forge.ManagedDatabase {name = "app"}]
     external_databases = [
         forge.ExternalDatabase {
@@ -42,6 +43,7 @@ output = forge.render(forge.Bundle {
             namespace = "ledger"
             reach = "direct"
             port = 6432
+            query_via = "control_plane"
         }
         forge.ExternalDatabase {
             name = "billing"
@@ -109,6 +111,11 @@ spec:
 // value.
 func TestExternalDatabasesReachTheShape(t *testing.T) {
 	e := renderExternalDatabases(t)
+	// query_via reaches the CLI and stays out of the shape, so a control
+	// plane's exact-match route allowlist is unaffected by it.
+	if a, b := e.ExternalDatabases[0].QueryVia, e.ExternalDatabases[1].QueryVia; a != externalDatabaseViaControlPlane || b != "" {
+		t.Fatalf("query_via = %q, %q; want control_plane on ledger and none on billing", a, b)
+	}
 	got := shapeExternalDatabasesOf(e)
 	want := []release.ShapeExternalDatabase{{
 		Name: "ledger", Cluster: "gke-prod", Namespace: "ledger", Service: "pgbouncer", Database: "ledger_prod",

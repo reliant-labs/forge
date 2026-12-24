@@ -63,7 +63,7 @@ func planClaimableAdoption(dir, name string) claimableAdoptionPlan {
 			next := fmt.Sprintf("%s project new %s --service api --claimable", Name(), name)
 			return claimableAdoptionPlan{refusal: &claimableAdoptionRefusal{
 				msg: fmt.Sprintf("%s is a Go module with no forge.yaml and no Dockerfile. deploy_claimable adopts a static "+
-					"Vite or Next.js app, or an app with its own Dockerfile, in place. Add a Dockerfile that builds it, or scaffold a "+
+					"site, an app with its own Dockerfile, or a server forge maintains a Dockerfile for (a Go module needs a main package), in place. Add a Dockerfile that builds it, or scaffold a "+
 					"forge project sized for the claimable plan in a new directory, move the code into its service, then deploy it: %s", dir, next),
 				next: next,
 			}}

@@ -59,11 +59,12 @@ import (
 // compose, etc.); the dispatcher in forge env deploy hands it a
 // ServiceGroup and the provider does the rest.
 //
-// There is deliberately no Rollback verb. Recovery is ROLL FORWARD: ship a
-// new release (or promote a newer build) through Deploy. A "go back to the
-// previous revision" verb claims to undo a release it cannot undo — the
-// release has already written data and run migrations the older code never
-// saw — so forge does not offer one.
+// There is deliberately no Rollback verb on a provider. Going back is a deploy
+// of an earlier release through Deploy (the plan labels it BEHIND and the
+// env's rollback floors bound it), never a provider's "previous revision": that
+// would claim to undo a release it cannot undo — the release has already
+// written data and run migrations the older code never saw — and would move
+// the target without the ledger knowing.
 type Provider interface {
 	// Name returns the provider's stable identifier — used in log
 	// output and error messages so users can tell which provider

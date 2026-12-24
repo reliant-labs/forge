@@ -189,7 +189,10 @@ func TestAdoptBeforeClaimableDeploy_PrintsOneLine(t *testing.T) {
 // nothing, and never reaches a control plane.
 func TestClaimableDeploy_RefusesAGoModule(t *testing.T) {
 	dir := t.TempDir()
-	writeAdoptFixture(t, dir, map[string]string{"go.mod": "module example.com/api\n", "main.go": "package main\n"})
+	// A Go library: no main package, so no server forge has a Dockerfile for
+	// (a Go server with a main is adopted as an app: see
+	// TestPlanClaimableAdoption_GoServerIsAnApp).
+	writeAdoptFixture(t, dir, map[string]string{"go.mod": "module example.com/api\n", "lib.go": "package api\n"})
 	t.Chdir(dir)
 	t.Setenv("FORGE_HOME", t.TempDir())
 
@@ -251,5 +254,16 @@ func TestRunProjectNewQuietlyRestoresTheProcess(t *testing.T) {
 	}
 	if now, _ := os.Getwd(); now != wd {
 		t.Errorf("cwd = %q after a failed chdir, want %q", now, wd)
+	}
+}
+
+// A Go server with no Dockerfile builds from forge's Go Dockerfile, so a
+// claimable deploy adopts it as an app instead of refusing it.
+func TestPlanClaimableAdoption_GoServerIsAnApp(t *testing.T) {
+	dir := t.TempDir()
+	writeAdoptFixture(t, dir, map[string]string{"go.mod": "module example.com/api\n\ngo 1.24\n", "main.go": "package main\n\nfunc main() {}\n"})
+	plan := planClaimableAdoption(dir, "api")
+	if plan.refusal != nil || !plan.adopt || !slices.Contains(plan.flags, "app") {
+		t.Errorf("plan = %+v (refusal %+v), want --kind app", plan, plan.refusal)
 	}
 }

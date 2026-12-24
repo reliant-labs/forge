@@ -346,6 +346,16 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		if code, out := f.ask(t, controllerSA, http.MethodGet, deployerKey, ""); code != http.StatusNotFound {
 			t.Errorf("a declared caller = %d: %v, want 404 (nothing granted yet)", code, out)
 		}
+		// The store itself pins a caller role's subject and audience.
+		for name, c := range map[string]struct{ aud, sub string }{
+			"another subject":  {DefaultCallerAudience, otherSA},
+			"another audience": {readerAud, controllerSA},
+		} {
+			if code, _ := f.store(t, "", http.MethodPost, "auth/jwt-local/login",
+				map[string]any{"role": "grant-caller-controller", "jwt": f.jwt(t, f.key, c.aud, c.sub)}); code/100 == 2 {
+				t.Errorf("the store admitted %s to a caller role", name)
+			}
+		}
 		// Logging in to a caller role yields no grant at all.
 		token := f.login(t, "jwt-local", "grant-caller-controller", DefaultCallerAudience, controllerSA)
 		f.wantStore(t, token, 403, http.MethodGet, value(orgA, envOne, "A_KEY"), nil)

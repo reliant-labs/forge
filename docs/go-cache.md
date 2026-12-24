@@ -28,11 +28,13 @@ its overlay alone. A damaged entry is a miss, never a failure. An overlay that
 is the trusted tier itself is refused.
 
 Both tiers are plain cmd/go cache directories, so `forge storage` trims them
-like any Go cache. A hit restamps the entry's mtime when it is an hour stale,
-like `go` itself. Trusted hits are restamped when the reader may (same uid; it
-changes no bytes). For other readers (a runner's uid, a read-only mount in the
-gate container) the trim's 2h floor and its live-build lease protect a trusted
-entry in use, and seeding restamps everything main's tree uses on every merge.
+like any Go cache. A hit restamps the entry's mtime when it is five minutes
+stale (`go` itself waits an hour, which let a trim under disk pressure remove an
+entry a long golangci-lint load had resolved but not yet read). Trusted hits are
+restamped when the reader may (same uid; it changes no bytes). For other readers
+(a runner's uid, a read-only mount in the gate container) the trim's live-build
+lease keeps a trusted output that was used up to an hour before their build
+started. An older one is copied to their overlay, once, and read there.
 
 A few lookups always miss the trusted tier: cmd/go's module index entries for
 the main module's own directories, which are keyed by the checkout's absolute
@@ -78,7 +80,7 @@ trusted tier) and, in each Go module of the export, runs
 `go list -e -export -deps -test ./...`, which compiles every package and test
 variant without linking or running anything.
 
-The go commands run with `GOCACHE=<trusted>`, `GOFLAGS=-trimpath`, `GOENV=off`
+The go commands run with `GOCACHE=<trusted>`, `GOFLAGS=-trimpath -pgo=off`, `GOENV=off`
 (a `GOCACHEPROG` in go's env file must not route the seed through the helper)
 and no `GOCACHEPROG`; module settings such as `GOMODCACHE` and `GOPROXY` are
 kept, from the environment or from go's env file.

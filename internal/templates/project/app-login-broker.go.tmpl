@@ -71,6 +71,13 @@ const (
 	HandoffAuthorizePath = devidp.HandoffAuthorizePath
 	HandoffConsentPath   = devidp.HandoffConsentPath
 	HandoffRedeemPath    = devidp.HandoffRedeemPath
+{{- if .BuiltinAuthPagesField}}
+
+	// The minimal sign-in and consent pages a project with no web frontend
+	// serves for a native app's system browser (builtin_auth_pages).
+	SignInPagePath  = devidp.SignInPagePath
+	ConsentPagePath = devidp.ConsentPagePath
+{{- end}}
 )
 
 // The account-settings routes (devidp.AccountRoutes), mounted only with
@@ -324,7 +331,7 @@ func RegisterLoginBroker(appMux *http.ServeMux, cfg *config.{{or .ConfigType "Co
 {{- if .HandoffRedirectsField}}
 	// The sign-in handoff, OFF unless handoff_redirects lists where a
 	// handoff may go (an exact allowlist).
-	broker.mountHandoff(mux, cfg.HandoffRedirects)
+	broker.mountHandoff(mux, cfg.HandoffRedirects{{if .HandoffNativeRedirectsField}}, cfg.HandoffNativeRedirects{{else}}, ""{{end}}{{if .HandoffBaseURLField}}, cfg.HandoffBaseUrl{{else}}, ""{{end}}{{if .BuiltinAuthPagesField}}, cfg.BuiltinAuthPages{{else}}, false{{end}})
 {{- else}}
 	// Your config declares no handoff_redirects, so the sign-in handoff
 	// (a desktop app or sibling host signing in from this session) is not
@@ -559,20 +566,28 @@ func (b *loginBroker) mountSignInMethods(mux *devidp.GuardedMux, cfg *config.{{o
 {{- if .HandoffRedirectsField}}
 
 // mountHandoff serves the sign-in handoff when redirects (handoff_redirects,
-// comma-separated) lists where a handoff may go: exact https URIs of sibling
-// hosts, loopback http://127.0.0.1/<path> (any port) and private-use schemes
-// (com.example.app:/cb). Empty is OFF, which is the default.
+// comma-separated) or nativeRedirects (handoff_native_redirects) list where a
+// handoff may go: exact https URIs of sibling hosts, loopback
+// http://127.0.0.1/<path> (any port), private-use schemes (com.example.app:/cb)
+// and, in nativeRedirects, the https universal link an installed app claims.
+// Empty is OFF, which is the default.
 //
-// A desktop app (forge/pkg/oauth2.HandoffLogin runs its side) or a
-// sibling host starts a handoff, the person approves it on this app's consent
-// page (/auth/handoff, yours: it reads HandoffAuthorizePath and posts
+// A desktop or mobile app (forge/pkg/oauth2.HandoffLogin runs the desktop
+// side) or a sibling host starts a handoff, the person approves it on a
+// consent page (/auth/handoff: your frontend's, or the built-in one when
+// builtinPages is set; it reads HandoffAuthorizePath and posts
 // HandoffConsentPath), and the client redeems the one-time code for a NEW
-// session: an https redirect gets a cookie on its own host, a native one an
-// fs_ bearer credential. It needs server-side sessions (WithSessions) and the
-// auth_handoffs table (session.HandoffSchemaSQL).
-func (b *loginBroker) mountHandoff(mux *devidp.GuardedMux, redirects string) {
+// session: an https redirect of redirects gets a cookie on its own host, a
+// native one an fs_ bearer credential. It needs server-side sessions
+// (WithSessions) and the auth_handoffs table (session.HandoffSchemaSQL).
+//
+// baseURL, when set, is the origin the consent and sign-in pages are reached
+// at instead of the app's own (a development device reaches this server at
+// the machine's LAN address: forge env up --device-host).
+func (b *loginBroker) mountHandoff(mux *devidp.GuardedMux, redirects, nativeRedirects, baseURL string, builtinPages bool) {
 	allowed := devidp.SplitHandoffRedirects(redirects)
-	if len(allowed) == 0 {
+	native := devidp.SplitHandoffRedirects(nativeRedirects)
+	if len(allowed)+len(native) == 0 {
 		return
 	}
 	if b.sessions == nil {
@@ -584,13 +599,18 @@ func (b *loginBroker) mountHandoff(mux *devidp.GuardedMux, redirects string) {
 		b.logger.Error("the session store keeps no handoffs (session.HandoffStore): the sign-in handoff is OFF")
 		return
 	}
+	base := b.appBase
+	if baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/"); baseURL != "" {
+		base = baseURL
+	}
 	routes, err := devidp.NewHandoffRoutes(devidp.HandoffConfig{
 		Client:           b.client,
 		Flow:             b.flow,
 		Sessions:         b.sessions,
 		Store:            store,
-		AppBase:          b.appBase,
+		AppBase:          base,
 		Redirects:        allowed,
+		NativeRedirects:  native,
 		TrustedProxyHops: b.proxyHops,
 		Logger:           b.logger,
 		// The approving session: this browser's session cookie.
@@ -619,6 +639,19 @@ func (b *loginBroker) mountHandoff(mux *devidp.GuardedMux, redirects string) {
 	mux.Handle(HandoffAuthorizePath, http.HandlerFunc(routes.HandleAuthorize))
 	mux.Handle(HandoffConsentPath, http.HandlerFunc(routes.HandleConsent))
 	mux.Handle(HandoffRedeemPath, http.HandlerFunc(routes.HandleRedeem))
+{{- if .BuiltinAuthPagesField}}
+	if builtinPages {
+		// No web frontend serves /auth/sign-in and /auth/handoff here, so
+		// the system browser a native app opens would land on a 404. These
+		// are minimal and password-only; a project with a frontend leaves
+		// builtin_auth_pages off and serves its own.
+		pages := devidp.NewAuthPages("{{.Name}}", base)
+		mux.Handle(SignInPagePath, http.HandlerFunc(pages.HandleSignIn))
+		mux.Handle(ConsentPagePath, http.HandlerFunc(pages.HandleConsent))
+	}
+{{- else}}
+	_ = builtinPages
+{{- end}}
 }
 {{- end}}
 
@@ -880,7 +913,30 @@ func (b *loginBroker) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeAuthJSON(w, http.StatusOK, identity{Authenticated: false})
 		return
 	}
-	writeAuthJSON(w, http.StatusOK, b.sessionIdentity(r.Context(), token))
+	writeAuthJSON(w, http.StatusOK, b.sessionIdentity(r.Context(), token, b.sessionIDToken(r)))
+}
+
+// sessionIDToken is the ID token the request's server-side session holds, ""
+// when it holds none (a cookie that is itself a token, no session). It is read
+// as stored, never renewed: it is only mined for display claims.
+func (b *loginBroker) sessionIDToken(r *http.Request) string {
+	if b.sessions == nil {
+		return ""
+	}
+	value := ""
+	if c, err := r.Cookie(b.sessionCookie()); err == nil {
+		value = c.Value
+	} else if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		value = bearer
+	}
+	if !session.IsID(value) {
+		return ""
+	}
+	tokens, _, err := b.sessions.Open(r.Context(), value)
+	if err != nil {
+		return ""
+	}
+	return tokens.IDToken
 }
 
 // accessToken is the access token the request's session cookie stands for:
@@ -888,14 +944,21 @@ func (b *loginBroker) handleSession(w http.ResponseWriter, r *http.Request) {
 // token that session holds, renewed first if it is about to expire. "" with
 // no error is no cookie; session.ErrNoSession is a session that has ended.
 func (b *loginBroker) accessToken(r *http.Request) (string, error) {
-	cookie, err := r.Cookie(b.sessionCookie())
-	if err != nil || cookie.Value == "" {
+	value := ""
+	if cookie, err := r.Cookie(b.sessionCookie()); err == nil {
+		value = cookie.Value
+	} else if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && b.sessions != nil && session.IsID(bearer) {
+		// A native client signed in by a handoff holds its session as a
+		// bearer credential, not a cookie: it asks who it is the same way.
+		value = bearer
+	}
+	if value == "" {
 		return "", nil
 	}
 	if b.sessions == nil {
-		return cookie.Value, nil
+		return value, nil
 	}
-	if !session.IsID(cookie.Value) {
+	if !session.IsID(value) {
 		// With server-side sessions the broker only ever sets a session id
 		// in the cookie: anything else in it (a token replayed as the
 		// cookie, one from before the switch) is no session, so
@@ -903,7 +966,7 @@ func (b *loginBroker) accessToken(r *http.Request) (string, error) {
 		// presenting the claims an unverified token brought.
 		return "", session.ErrNoSession
 	}
-	return b.sessions.AccessToken(r.Context(), cookie.Value)
+	return b.sessions.AccessToken(r.Context(), value)
 }
 
 // sessionIdentity is who the session's access token belongs to, with the
@@ -919,6 +982,12 @@ func (b *loginBroker) accessToken(r *http.Request) (string, error) {
 //
 // ── Why it is safe ─────────────────────────────────────────────────────
 //
+// The session's own ID token is read first: a sign-in stores it, and the
+// issuer puts the profile claims in it (the dev application sets
+// idTokenUserinfoAssertion), so the identity is known the moment the session
+// exists, with no request to a possibly cold issuer. Userinfo then only fills
+// what the ID token lacks.
+//
 // Userinfo is asked WITH the token, so the issuer validates it and answers
 // for the token's own holder; a forged or expired cookie gets an error and
 // keeps the decoded claims it brought, exactly what it got before. The answer
@@ -926,10 +995,13 @@ func (b *loginBroker) accessToken(r *http.Request) (string, error) {
 // forged token naming someone else's subject never reads their entry. A
 // failed lookup is remembered for identityRetry, so an unreachable issuer
 // costs one request per session per interval, not one per page load.
-func (b *loginBroker) sessionIdentity(ctx context.Context, token string) identity {
+func (b *loginBroker) sessionIdentity(ctx context.Context, token, idToken string) identity {
 	claims, ok := presentationClaimsFrom(token)
 	if !ok {
 		return identity{Authenticated: false}
+	}
+	if idClaims, ok := presentationClaimsFrom(idToken); ok && idClaims.Sub == claims.Sub {
+		claims = claims.withFallback(idClaims)
 	}
 	id := claims.identity()
 	if id.Email != "" && id.Name != "" {
@@ -1049,6 +1121,17 @@ func (b *loginBroker) handleLogout(w http.ResponseWriter, r *http.Request) {
 			case err == nil:
 				subject = info.Subject
 				b.revokeAtIssuer(ctx, tokens)
+				// A native app's sign-out ends the browser session that
+				// approved it too: the person asked to be signed out of
+				// the account, not only of the device. That session's
+				// own tokens are sealed under an id only its browser
+				// holds, so it ends here and its refresh token lapses
+				// with the issuer's own expiry.
+				if info.Channel == session.ChannelHandoff && info.Approver != "" {
+					if err := b.sessions.RevokeHandle(ctx, info.Subject, info.Approver); err != nil && !errors.Is(err, session.ErrNoSession) {
+						b.logger.ErrorContext(ctx, "sign-out could not end the browser session that approved this one", "error", err)
+					}
+				}
 			case !errors.Is(err, session.ErrNoSession):
 				// The browser still forgets the cookie below; the stored
 				// session ends at its idle or absolute expiry.
@@ -1236,6 +1319,17 @@ func presentationClaimsFrom(token string) (presentationClaims, bool) {
 		return presentationClaims{}, false
 	}
 	return claims, true
+}
+
+// withFallback fills c's empty claims from other (the same subject's).
+func (c presentationClaims) withFallback(other presentationClaims) presentationClaims {
+	c.Email = firstNonEmpty(c.Email, other.Email)
+	c.Name = firstNonEmpty(c.Name, other.Name)
+	c.GivenName = firstNonEmpty(c.GivenName, other.GivenName)
+	c.FamilyName = firstNonEmpty(c.FamilyName, other.FamilyName)
+	c.PreferredUsername = firstNonEmpty(c.PreferredUsername, other.PreferredUsername)
+	c.Picture = firstNonEmpty(c.Picture, other.Picture)
+	return c
 }
 
 func (c presentationClaims) identity() identity {

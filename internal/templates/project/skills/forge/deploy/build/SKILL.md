@@ -43,7 +43,7 @@ prefixed `[build] <workload>: `.
 
 ## Profile-guided builds
 
-A Go binary with a committed `cmd/<bin>/default.pgo` is built with it (Go's default `-pgo=auto`), on every runtime. `forge pgo pull --env prod` writes the file from production's CPU profiles and `forge env build` prints a `pgo:` line per binary; `pgo = forge.PGO {...}` on a `GoBuild` (or `DockerBuild.pgo`, keyed by binary) sets the source env and window, and `enabled = False` passes `-pgo=off`. Load `observability/profiles`.
+An env opts in to building Go binaries with their committed `cmd/<bin>/default.pgo` on its Bundle, `pgo = forge.PGO {enabled = True}` (a scaffolded prod does). Opting in on prod also covers a release built for staging, since prod runs those bytes; dev, tests, lint and previews never use a profile. A deploy to an env that opts in warns when the release was built without one. `forge pgo pull --env prod` writes the file from production's CPU profiles and `forge env build` prints a `pgo:` line per binary; `pgo = forge.PGO {...}` on a `GoBuild` (or `DockerBuild.pgo`, keyed by binary) sets the source env and window, and `enabled` there overrides the env. Load `observability/profiles`.
 
 A `ShellBuild` is opaque to forge, so it pulls a profile only for the binaries the build's `pgo` names, each a `forge.ShellPGO` keyed by its package path relative to `cwd`. That is how a deploy repo refreshes the profile of a binary it builds from a sibling checkout:
 
@@ -129,8 +129,11 @@ After the build forge records every matched file in the release as a `file`
 artifact keyed `<workload>/<path>`: sha256, size and the declared platform.
 `forge env releases show <env> <v>` lists them under `files`, and a compare
 reports a file only when its bytes change. A `--release` build refuses an
-output that matched no file; a plain build warns. forge hashes the files and
-never uploads them: publishing stays the build's (or CI's) job. Any GoBuild,
+output that matched no file; a plain build warns. forge does not publish the
+files (that stays the build's, or CI's, job), but the cut keeps a copy of each
+by hash so a later deploy of the release (a rollback) gets the same bytes:
+in the platform registry for a control-plane env, else in this machine's
+ledger (`keep_copy = False` opts an output out; `deploy/external/rollback`). Any GoBuild,
 DockerBuild or ShellBuild may declare outputs (an image build that also writes
 an SBOM keeps its image); a RemoteBuild cannot.
 

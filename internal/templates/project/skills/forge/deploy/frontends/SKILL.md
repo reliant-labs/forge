@@ -57,6 +57,29 @@ against workloads in the same environment.
 
 A site with no backend is a whole project: `deploy/static-site`.
 
+### Stale tabs: version skew
+
+A tab opened before a deploy keeps running its release. Two declarations
+cover it, each on the thing that owns it:
+
+- **Assets** — `keep_asset_releases` on the static runtime: how many
+  releases' hashed `asset_dir` files stay serveable, the new one included.
+  `OnHosted` (unset 10, 2..16; needs a control plane advertising
+  `honors-keep-asset-releases`), `OnFirebase` (10, at least 2), `OnBucket`
+  (2; declared now, honoured once the bucket carry-forward ships).
+- **API** — `skew = forge.FrontendSkew {reload = "prompt"}` on the frontend
+  (`prompt` | `navigation` | `off`; web frontends only) and
+  `skew = forge.WorkloadSkew {min_client_release = "<release>"}` on the
+  service browsers call (a release id `forge env deploy` cut; the service
+  learns it as FORGE_MIN_CLIENT_RELEASE and enforces it on the sequence
+  the deploy reads from the env's release ledger — a floor the ledger
+  does not hold is named, warned about, and not enforced). Pinning
+  sessions to the old backend (`pin_window`) is declared but refused
+  until it ships. How the handshake works on the wire, and what
+  serverkit records: `services/release-handshake`; what a tab does (the
+  update toast, the reload on `client_outdated`, chunk-load recovery):
+  `frontend-runtime/skew`.
+
 ### Custom domains
 
 Every hosted site and exposed hosted port already answers on a hostname the

@@ -230,7 +230,7 @@ func runImportSupabase(ctx context.Context, w io.Writer, opts supabaseImportOpti
 		return fmt.Errorf("--db-url: %w", err)
 	}
 	defer func() { _ = db.Close() }()
-	cat, err := supabaseimport.ReadCatalog(ctx, db)
+	cat, err := supabaseimport.New(supabaseimport.Deps{DB: db}).ReadCatalog(ctx)
 	if err != nil {
 		return err
 	}

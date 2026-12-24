@@ -303,7 +303,11 @@ their slice lands (relaxing a refusal later is additive):
 | `rewind`          | A new attempt from an older checkpoint with a skipped data range; needs the ledger table and fencing (ml-mvp §3.3, decision 25)                                                                                                                                                                | 7     |
 
 **Slice 6 as built.** `hang` fires on a fresh control-plane finding
-`run-stalled` or `hang-detected`, `straggler` on `straggler-rank`; each
+`run-stalled` or `hang-detected`, `straggler` on `straggler-rank` (the
+control plane raises them from the SDK's per-rank series: `hang-detected` from
+the `ml.train.heartbeat` gauge, `straggler-rank` from each rank's step time
+less its exposed communication, `ml.train.rank.step.duration`; `sdk/python`
+README, "Heartbeat and stragglers"); each
 names the run by `runUid` (a straggler also `rank`, `pod`, `node`), and
 `after` counts from the finding's `since`. A finding that began before the
 run's current attempt was created is about an earlier attempt and is not

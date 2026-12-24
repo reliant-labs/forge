@@ -417,32 +417,34 @@ var knownDotForgeEntries = map[string]bool{
 	// checksums.json is the DEAD legacy manifest — still referenced by
 	// migration docs (forge reads + deletes it during the one-time
 	// migration), so it stays a known entry.
-	"checksums.json":        true,
-	"disowned.json":         true,
-	"hashes":                true, // per-output certificates, .forge/hashes/<path>.sha256 (checksums.HashesDir)
-	"hashes.json":           true, // HashesDir's legacy one-manifest predecessor; the migration skills name it
-	"scaffolded":            true, // the scaffold-once birth ledger, one entry per path (checksums.ScaffoldedDir)
-	"scaffolded.json":       true, // ScaffoldedDir's legacy one-file predecessor; the migration skills name it
-	"fixtures":              true, // per-frontend mock-fixture markers, gitignored (generator.FixtureMarkerDir)
-	"render":                true,
-	"friction.jsonl":        true,
-	"skills":                true,
-	"state":                 true,
-	"logs":                  true, // forge env up writes per-service logs to .forge/logs/<env>/<name>.log
-	"evals":                 true, // forge ml eval run saves results to .forge/evals/<env>/<suite>/
-	"tests":                 true, // forge test begin writes run artifacts to .forge/tests/runs/<id>/ (internal/testcapture.Begin)
-	"gates":                 true, // forge gate run writes gate documents to .forge/gates/<name>.json (cli.defaultGateRunPath)
-	"ci":                    true, // forge ci gate's per-check logs, .forge/ci/<lane>/<check>.log when git does not ignore tmp/ (cli.gateLogDir)
-	"observability":         true, // forge env up renders the local forwarder's pipeline into .forge/observability/forwarder.yaml (clickstack.ForwarderConfigDir)
-	"identity":              true, // forge env up writes a host-run managed identity's non-secret outputs to .forge/identity/<name>.json (internal/cli/up_identity.go)
-	"obs":                   true, // forge env up writes a hosted dev stack's token files and its telemetry decision to .forge/obs/ (internal/devtelemetry)
-	"runtime-config":        true, // forge env up renders an out-of-tree frontend's config.js into .forge/runtime-config/<frontend>/config.js (internal/cli/frontend_config_refresh.go)
-	"debug":                 true,
-	"debug-session.json":    true,
-	"migrations.json":       true,
-	"forge.lock":            true,
-	".scaffold-in-progress": true,
-	".next":                 true,
+	"checksums.json":         true,
+	"disowned.json":          true,
+	"hashes":                 true, // per-output certificates, .forge/hashes/<path>.sha256 (checksums.HashesDir)
+	"hashes.json":            true, // HashesDir's legacy one-manifest predecessor; the migration skills name it
+	"scaffolded":             true, // the scaffold-once birth ledger, one entry per path (checksums.ScaffoldedDir)
+	"scaffolded.json":        true, // ScaffoldedDir's legacy one-file predecessor; the migration skills name it
+	"scaffolded-absent.json": true, // which absent scaffolds a checkout was told about, gitignored (checksums.AbsentNoticedFile)
+	"fixtures":               true, // per-frontend mock-fixture markers, gitignored (generator.FixtureMarkerDir)
+	"render":                 true,
+	"friction.jsonl":         true,
+	"skills":                 true,
+	"state":                  true,
+	"logs":                   true, // forge env up writes per-service logs to .forge/logs/<env>/<name>.log
+	"evals":                  true, // forge ml eval run saves results to .forge/evals/<env>/<suite>/
+	"tests":                  true, // forge test begin writes run artifacts to .forge/tests/runs/<id>/ (internal/testcapture.Begin)
+	"gates":                  true, // forge gate run writes gate documents to .forge/gates/<name>.json (cli.defaultGateRunPath)
+	"ci":                     true, // forge ci gate's per-check logs, .forge/ci/<lane>/<check>.log when git does not ignore tmp/ (cli.gateLogDir)
+	"observability":          true, // forge env up renders the local forwarder's pipeline into .forge/observability/forwarder.yaml (clickstack.ForwarderConfigDir)
+	"identity":               true, // forge env up writes a host-run managed identity's non-secret outputs to .forge/identity/<name>.json (internal/cli/up_identity.go)
+	"import":                 true, // forge project import supabase writes data, users and storage objects here (cli.supabaseImportDir)
+	"obs":                    true, // forge env up writes a hosted dev stack's token files and its telemetry decision to .forge/obs/ (internal/devtelemetry)
+	"runtime-config":         true, // forge env up renders an out-of-tree frontend's config.js into .forge/runtime-config/<frontend>/config.js (internal/cli/frontend_config_refresh.go)
+	"debug":                  true,
+	"debug-session.json":     true,
+	"migrations.json":        true,
+	"forge.lock":             true,
+	".scaffold-in-progress":  true,
+	".next":                  true,
 }
 
 // knownGeneratedHandlerFiles are the per-service generated files codegen
@@ -487,6 +489,9 @@ var knownCodegenInternalAppFiles = map[string]bool{
 	// auth.go. The skills must be able to name it — it is where the whole
 	// server-side OIDC flow lives.
 	"login_broker.go": true,
+	// The internal admin listener: codegen.GenerateGraphAdminListener renders
+	// app-admin-listener.go.tmpl once the project declares an admin action.
+	"admin_listener.go": true,
 	// The composition graph's forge-owned halves (codegen.GenerateGraph): the
 	// memoized accessors, Build<Root>/Run<Root>, and the per-audience
 	// routes. A graph-mode project has these instead of
@@ -703,6 +708,7 @@ func annotationDescriptors() map[string]protoreflect.MessageDescriptor {
 		"binary_config":   (&forgev1.BinaryConfigOptions{}).ProtoReflect().Descriptor(),
 		"frontend_config": (&forgev1.FrontendConfigOptions{}).ProtoReflect().Descriptor(),
 		"filter":          (&forgev1.ListFilterOptions{}).ProtoReflect().Descriptor(),
+		"admin_field":     (&forgev1.AdminFieldOptions{}).ProtoReflect().Descriptor(),
 	}
 }
 
@@ -982,7 +988,7 @@ func scanAnnotationRegion(region string, descs map[string]protoreflect.MessageDe
 		if !ok {
 			out = append(out, annViolation{
 				claim:  "(forge.v1." + ext + ")",
-				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter)",
+				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter, admin_field)",
 			})
 			continue
 		}
@@ -996,7 +1002,7 @@ func scanAnnotationRegion(region string, descs map[string]protoreflect.MessageDe
 		if !ok {
 			out = append(out, annViolation{
 				claim:  "(forge.v1." + ext + ")",
-				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter)",
+				reason: "no such forge.v1 extension (valid: service, method, config, binary_config, frontend_config, filter, admin_field)",
 			})
 			continue
 		}
@@ -1454,7 +1460,7 @@ func scaffoldedMiddlewareIdents(t *testing.T) map[string]bool {
 	fset := token.NewFileSet()
 	for name, data := range map[string]any{
 		"middleware.go.tmpl":            struct{ Name string }{Name: "demo"},
-		"middleware-procedures.go.tmpl": struct{ Imports, Open, Deadlines []struct{} }{},
+		"middleware-procedures.go.tmpl": struct{ Imports, Open, Deadlines, Admin, AdminOnly []struct{} }{},
 	} {
 		src, err := templates.ProjectTemplates().Render(name, data)
 		if err != nil {

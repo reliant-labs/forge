@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
@@ -235,13 +236,46 @@ func pushArtifact(ctx context.Context, target content.Pusher, artifactType, laye
 	}
 	manifestDesc := content.NewDescriptorFromBytes(ocispec.MediaTypeImageManifest, art.Manifest)
 	manifestDesc.ArtifactType = artifactType
-	art.Blobs = append(art.Blobs, hostedbundle.Blob{Descriptor: manifestDesc, Data: art.Manifest})
-	for _, blob := range art.Blobs {
-		if err := target.Push(ctx, blob.Descriptor, bytes.NewReader(blob.Data)); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
-			return ocispec.Descriptor{}, fmt.Errorf("push %s: %w", blob.Descriptor.MediaType, err)
-		}
+	// The blobs go up together: each is two registry round trips (~0.6-1.4s
+	// on the hosted registry, the empty config's as long as the layer's), and
+	// nothing orders them. The manifest goes last, once every blob it names
+	// is in, so no tag or digest ever resolves to an incomplete artifact.
+	if err := pushBlobsConcurrently(ctx, target, art.Blobs); err != nil {
+		return ocispec.Descriptor{}, err
+	}
+	if err := pushBlob(ctx, target, hostedbundle.Blob{Descriptor: manifestDesc, Data: art.Manifest}); err != nil {
+		return ocispec.Descriptor{}, err
 	}
 	return manifestDesc, nil
+}
+
+// pushBlobsConcurrently pushes blobs at once and returns the first failure in
+// blobs' order, after every push has returned.
+func pushBlobsConcurrently(ctx context.Context, target content.Pusher, blobs []hostedbundle.Blob) error {
+	errs := make([]error, len(blobs))
+	var wg sync.WaitGroup
+	for i, blob := range blobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = pushBlob(ctx, target, blob)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pushBlob pushes one blob; one the target already holds is pushed.
+func pushBlob(ctx context.Context, target content.Pusher, blob hostedbundle.Blob) error {
+	if err := target.Push(ctx, blob.Descriptor, bytes.NewReader(blob.Data)); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
+		return fmt.Errorf("push %s: %w", blob.Descriptor.MediaType, err)
+	}
+	return nil
 }
 
 // plainHTTPRegistry reports the registries reached over plain HTTP: the

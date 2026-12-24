@@ -338,7 +338,7 @@ func (g *Graph) newAPIListener() (*APIListener, error) {
 func (g *Graph) newTick() (*tick.Worker, error) { return tick.New(tick.Deps{Logger: g.Log}), nil }
 `
 	nodes := []*graphNode{{Name: "APIListener"}, {Name: "Tick"}}
-	reads := graphComposeInputReads(src, nodes)
+	reads := graphComposeInputReads(src, nodes, nil)
 	if !reads["APIListener"]["Probes"] || reads["Tick"]["Probes"] || !reads["Tick"]["Log"] {
 		t.Fatalf("reads = %v", reads)
 	}
@@ -369,7 +369,7 @@ func (g *Graph) newSideListener() (*serverkit.Listener, error) {
 }
 `
 	nodes := []*graphNode{{Name: "FlowHealth"}, {Name: "SideListener"}}
-	reads := graphComposeInputReads(src, nodes)
+	reads := graphComposeInputReads(src, nodes, nil)
 	if reads["FlowHealth"]["Probes"] || !reads["FlowHealth"]["Log"] || !reads["SideListener"]["Probes"] {
 		t.Fatalf("reads = %v", reads)
 	}

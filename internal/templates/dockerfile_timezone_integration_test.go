@@ -14,6 +14,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // Build the rendered production stage verbatim, supplying a tiny probe in
@@ -23,11 +24,15 @@ func TestDockerfile_ProductionLoadLocation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs a Docker image; runs in the integration lane")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	if err := exec.CommandContext(ctx, "docker", "info").Run(); err != nil {
+	if err := exec.Command("docker", "info").Run(); err != nil {
 		testdocker.Unavailable(t, "requires a Docker daemon: %v", err)
 	}
+	// The production stage's base is pulled with retries before the budget
+	// starts, and the budget covers a loaded gate host's build and run: 3m
+	// killed the docker run there (forge main red at 16c2f49b9c5e).
+	testhost.RequireImages(t, "alpine:3.24")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
 	dir := t.TempDir()
 	probe := `package main
 import (

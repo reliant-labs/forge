@@ -98,7 +98,7 @@ func TestToolMatchesRealBinary(t *testing.T) {
 // must never see a binary another install is still writing: that is how
 // `go version -m` read a half-written protoc-gen-connect-go, the pin said
 // "installed binary reports unknown", and a fresh project's bootstrap
-// generate failed in CI (TestE2EFixtureCorpusKalshiShaped).
+// generate failed in CI (TestE2ENightlyFixtureCorpusKalshiShaped).
 func TestInstallPinnedTool_ReadersNeverSeeAPartialBinary(t *testing.T) {
 	testkit.Slow(t, "execs go")
 	full := strings.Repeat("x", 64)

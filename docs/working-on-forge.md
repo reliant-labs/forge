@@ -82,14 +82,16 @@ whether you are modelling the consumer's need or the implementation.
 A new lint rule or lane, or a severity raised from warning to error, must not
 turn a consumer's gate red the day they pin the release that ships it. Every
 rule `lint.rules` can grade has a row in `internal/cli/lint/lint_rollout_table.go`:
-`IntroducedIn` is the release it ships in (the one after `VERSION`), `GatesFrom`
-the release after that. Below `GatesFrom` a project sees the findings as warnings
-with a "new in vX; gates from vY" note, in every output mode; at `GatesFrom` they
+write `IntroducedIn: nextRelease`, never a version, and a `Grace` with a reason. The
+release that ships the rule fills in which one it is, and `GatesFrom` is the minor
+after that. Do not name either version in a skill or doc: a pull request cannot
+know it. Below `GatesFrom` a project sees the findings as warnings with a "new in vX; gates from vY" note, in every output mode; at `GatesFrom` they
 gate. `lint.rules` still wins (`{rule: error}` opts in early, `{rule: warn}`
 extends the grace). `TestEveryGradableRuleDeclaresItsRollout` fails a rule with
 no row. Tightening an existing rule is the same act: move its ID from
-`shippedRules` to `newRules` with the tightening release. A rule that must gate on
-arrival breaks every pinned consumer: that is the owner's call, so ask first.
+`shippedRules` to a `nextRelease` row in `newRules`, and if
+`internal/releasekey/released.txt` lists the rule, delete that line. A rule that
+must gate on arrival breaks every pinned consumer: that is the owner's call, so ask first.
 Mechanism: `internal/cli/lint/lint_rollout.go`; consumer-facing: the `ci` skill;
 how rollout rows meet the release cut: `docs/releasing.md`.
 
@@ -100,7 +102,7 @@ is the project's from birth, and an edited Tier-2 starter (`Taskfile.yml`,
 `.golangci.yml`) is too: changing its template reaches only projects scaffolded
 after the change. So a template change existing projects need ships, in the same
 PR or right after it, a template-fix codemod (`internal/codemod/templatefix.go`:
-`registerTemplateFix`, keyed to `NEXT_VERSION`) that turns the old output into the
+`registerTemplateFix`, its version `releasekey.Next`) that turns the old output into the
 new. `forge project upgrade` applies it on the crossing, and an uncached `forge generate`
 names the files still in the old shape (`Advise`). Its test renders today's
 template, reverts the fix, and requires the codemod to restore the render byte for

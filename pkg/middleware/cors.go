@@ -191,8 +191,10 @@ func writePreflightHeaders(w http.ResponseWriter, allowHeaders string) {
 
 // DefaultCORSAllowHeaders are the request headers every forge server admits
 // cross-origin: Connect's protocol headers, the bearer token, the trace
-// context and request id the generated clients attach, and Forge-Via, which
-// names the client to the activity stream (forge/pkg/activity.ViaHeader).
+// context and request id the generated clients attach, Forge-Via, which
+// names the client to the activity stream (forge/pkg/activity.ViaHeader), and
+// the release the browser loaded, X-Forge-Release / X-Forge-Release-Seq
+// (forge/pkg/serverkit.ReleaseHeader, the release handshake).
 //
 // The trace context is all three W3C headers the browser SDK's propagator can
 // write — traceparent, tracestate AND baggage (@reliantlabs/forge-web-runtime
@@ -202,14 +204,18 @@ func writePreflightHeaders(w http.ResponseWriter, allowHeaders string) {
 var DefaultCORSAllowHeaders = []string{
 	"Content-Type", "Connect-Protocol-Version", "Connect-Timeout-Ms",
 	"Authorization", "Traceparent", "Tracestate", "Baggage", "X-Request-Id", "Forge-Via",
+	"X-Forge-Release", "X-Forge-Release-Seq",
 }
 
 // DefaultCORSExposeHeaders are the response headers every forge server lets a
 // cross-origin client read: Connect's protocol version, the forge error-reason
 // header the generated frontend runtime keys typed errors on, the scopes a
-// scope_missing refusal names (accesstoken.ScopesHeader), and traceresponse,
-// which names the server span the runtime stamps on errors and reports.
-var DefaultCORSExposeHeaders = []string{"Connect-Protocol-Version", svcerr.ReasonHeader, accesstoken.ScopesHeader, observe.TraceResponseHeader}
+// scope_missing refusal names (accesstoken.ScopesHeader), traceresponse,
+// which names the server span the runtime stamps on errors and reports, and
+// the service's release, X-Forge-Release / X-Forge-Release-Seq
+// (forge/pkg/serverkit.ReleaseHeader), which the runtime compares with the
+// release its tab loaded.
+var DefaultCORSExposeHeaders = []string{"Connect-Protocol-Version", svcerr.ReasonHeader, accesstoken.ScopesHeader, observe.TraceResponseHeader, "X-Forge-Release", "X-Forge-Release-Seq"}
 
 // CORSOption extends a CORS policy beyond the defaults.
 //

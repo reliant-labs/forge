@@ -97,6 +97,25 @@ func TestUptimeCheckStatusOK(t *testing.T) {
 	}
 }
 
+// backend: recorded as given, absent when empty, and bounded.
+func TestShapeUptimeCheckBackend(t *testing.T) {
+	c := uptimeCheck("route-api")
+	c.Backend = "app/api:8080"
+	e, err := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{c}}.Encode()
+	if err != nil || !strings.Contains(string(e), `"backend":"app/api:8080"`) {
+		t.Errorf("backend is not recorded: %v\n%s", err, e)
+	}
+	if e, _ := (Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{uptimeCheck("a")}}).Encode(); strings.Contains(string(e), "backend") {
+		t.Errorf("a check with no backend records one:\n%s", e)
+	}
+	for _, bad := range []string{strings.Repeat("x", MaxUptimeBackend+1), "app/api 8080", "app/a'pi:1"} {
+		c.Backend = bad
+		if err := (Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{c}}).Validate(); err == nil {
+			t.Errorf("backend %q is accepted", bad)
+		}
+	}
+}
+
 func TestShapeCanonicalSortsAndNormalizesUptimeChecks(t *testing.T) {
 	b, a := uptimeCheck("b"), uptimeCheck("a")
 	a.ExpectStatus = []string{"3xx", "2xx"} // the default, spelled out and out of order
@@ -120,6 +139,30 @@ func TestShapeCanonicalSortsAndNormalizesUptimeChecks(t *testing.T) {
 	// Shapes recorded before the field are unchanged.
 	if got := (Shape{Kind: EnvLocal}).Canonical().UptimeChecks; got != nil {
 		t.Errorf("an env with no checks records %v", got)
+	}
+}
+
+// default_alerts: absent and true are one meaning (armed), so a producer that
+// spells true out hashes like one that leaves it out; false is recorded.
+func TestShapeUptimeCheckDefaultAlerts(t *testing.T) {
+	armed, spelled, quiet := uptimeCheck("a"), uptimeCheck("a"), uptimeCheck("a")
+	on := true
+	spelled.DefaultAlerts = &on
+	quiet.DefaultAlerts = new(bool)
+	if !armed.AlertsArmed() || !spelled.AlertsArmed() || quiet.AlertsArmed() {
+		t.Fatalf("AlertsArmed: absent %v, true %v, false %v", armed.AlertsArmed(), spelled.AlertsArmed(), quiet.AlertsArmed())
+	}
+	e1, err1 := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{armed}}.Encode()
+	e2, err2 := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{spelled}}.Encode()
+	if err1 != nil || err2 != nil || string(e1) != string(e2) || strings.Contains(string(e1), "default_alerts") {
+		t.Errorf("default_alerts = true encodes unlike absent: %v %v\n%s\n%s", err1, err2, e1, e2)
+	}
+	e3, err := Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{quiet}}.Encode()
+	if err != nil || !strings.Contains(string(e3), `"default_alerts":false`) {
+		t.Errorf("default_alerts = false is not recorded: %v\n%s", err, e3)
+	}
+	if err := (Shape{Kind: EnvLocal, UptimeChecks: []ShapeUptimeCheck{quiet}}).Validate(); err != nil {
+		t.Errorf("a check kept out of the alerts is invalid: %v", err)
 	}
 }
 

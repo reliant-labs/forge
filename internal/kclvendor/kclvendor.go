@@ -115,6 +115,16 @@ func SetCacheDirForTest(dir string) (restore func()) {
 	}
 }
 
+// SetModuleDirForTest makes dir the module every render in this process
+// resolves `import forge` from, in place of the embedded copy; "" restores the
+// embedded one. It lets a test render a fixture against another revision of the
+// module (a checkout of main's kcl/). Not for production use.
+func SetModuleDirForTest(dir string) {
+	moduleMu.Lock()
+	moduleDir = dir
+	moduleMu.Unlock()
+}
+
 var (
 	moduleMu  sync.Mutex
 	moduleDir string // memoized per process once materialized

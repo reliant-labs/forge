@@ -49,20 +49,7 @@ const AuthNoneDeclaration = "# forge:auth-mode none"
 // and no managed identity. Unmarked existing projects retain fail-closed CRUD
 // defaults even when their authentication is entirely external to forge.
 func ProjectHasNoSignIn(projectDir string) bool {
-	if ProjectDeclaresIdentity(projectDir) {
-		return false
-	}
-	b, err := os.ReadFile(filepath.Join(projectDir, "deploy", "kcl", DevEnvName, "main.k"))
-	if err != nil {
-		return false
-	}
-	declared := false
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.TrimSpace(line) == AuthNoneDeclaration {
-			declared = true
-		}
-	}
-	if !declared {
+	if ProjectDeclaresIdentity(projectDir) || !ProjectDeclaredAuthNone(projectDir) {
 		return false
 	}
 	if len(config.DiscoverInRepoFrontends(projectDir)) > 0 {
@@ -70,4 +57,19 @@ func ProjectHasNoSignIn(projectDir string) bool {
 	}
 	_, ok := config.DiscoverRootFrontend(projectDir)
 	return ok
+}
+
+// ProjectDeclaredAuthNone reports whether the dev env carries the
+// `forge project new --auth-mode none` declaration (AuthNoneDeclaration).
+func ProjectDeclaredAuthNone(projectDir string) bool {
+	b, err := os.ReadFile(filepath.Join(projectDir, "deploy", "kcl", DevEnvName, "main.k"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(line) == AuthNoneDeclaration {
+			return true
+		}
+	}
+	return false
 }

@@ -52,7 +52,7 @@ it as not proven.
 
 ## If a check fails: disable, then fix forward
 
-There is no rollback of a release; each half switches off without a redeploy
+No release has to be rolled back: each half switches off without a redeploy
 of the code:
 
 - **Server-side events** (devidp's sign-up/sign-in events and the daily

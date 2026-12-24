@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -313,8 +314,9 @@ type rolloutApplier interface {
 // before it runs, so a group still starts only once every group ahead of it
 // has finished, exactly as before.
 //
-// A failed group is NOT reverted: there is no rollback. The failure is
-// returned as-is and recovery is roll forward — fix, then deploy again.
+// A failed group is NOT reverted: nothing rolls back automatically. The
+// failure is returned as-is and recovery is another deploy — a fix, or an
+// earlier release above the env's rollback floor.
 func dispatchDeployGroups(ctx context.Context, registry *deploytarget.Registry, groups []deploytarget.ServiceGroup) error {
 	return dispatchDeployGroupsBeforeClusters(ctx, registry, groups, nil)
 }
@@ -397,7 +399,9 @@ func dispatchDeployGroupsBeforeClusters(ctx context.Context, registry *deploytar
 		fmt.Printf("\n%s\n", deploytarget.FormatGroupSummary(group))
 		reachedCluster = true
 		if err := p.Deploy(ctx, group); err != nil {
-			return fmt.Errorf("deploy %s: %w", group.ProviderID, err)
+			// A hosted group's publish ensures its env with the shape, so
+			// it can meet the delivery-policy ratchet too.
+			return fmt.Errorf("deploy %s: %w", group.ProviderID, asPolicyChangeRefusal(err))
 		}
 	}
 	return awaitPending()
@@ -728,6 +732,12 @@ func buildHostedGroup(envName string, entities *KCLEntities) (*deploytarget.Serv
 		services []deploytarget.ResolvedService
 		names    []string
 	)
+	// A hosted site serves its mobile app's association files from the host
+	// root, as spec (see hostedStaticSpec). Idempotent, and a no-op for an env
+	// with none.
+	if err := attachAppLinkFiles(context.Background(), defaultAppLinkSource(envName, projectDirForKCL(), entities, os.Stderr)); err != nil {
+		return nil, err
+	}
 	for _, w := range entities.Workloads {
 		if !w.OnRuntime(RuntimeHosted) {
 			continue
@@ -879,6 +889,16 @@ func sizeForClaimable(group *deploytarget.ServiceGroup) {
 func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 	keep := int32(v1alpha1.DefaultKeepReleases)
 	spec := &v1alpha1.StaticSiteSpec{BasePath: f.BasePath, AssetDir: f.AssetDir, KeepReleases: &keep}
+	// A declared asset retention depth (OnHosted.keep_asset_releases), sent
+	// only when declared so every other site publishes the spec it did
+	// before the field; a control plane that does not honour it is refused
+	// (release.CapabilityHonorsKeepAssetReleases). The carried assets live in
+	// the archived releases, so the env retains at least that many.
+	if h := f.Runtime.Hosted; h != nil && h.KeepAssetReleases != nil {
+		assets := int32(*h.KeepAssetReleases)
+		spec.KeepAssetReleases = &assets
+		keep = max(keep, assets)
+	}
 	if len(f.RuntimeConfigSpec) > 0 {
 		spec.RuntimeConfig = f.RuntimeConfigSpec
 	}
@@ -887,12 +907,11 @@ func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 	// routes /_api/@<name> to it and publishes the paths in config.js; one
 	// that does not serve them is refused before anything is recorded
 	// (release.CapabilityServesNamedSiteAPIs).
-	if len(f.APIs) > 0 {
-		spec.APIs = make(map[string]v1alpha1.WorkloadURLRef, len(f.APIs))
-		for name, workload := range f.APIs {
-			spec.APIs[name] = v1alpha1.WorkloadURLRef{Name: workload}
-		}
-	}
+	spec.APIs = workloadRefs(f.APIs)
+	// The same, for workloads on the control plane's own cluster: refused by
+	// one that does not serve them for this org
+	// (release.CapabilityServesClusterSiteAPIs).
+	spec.ClusterAPIs = workloadRefs(f.ClusterAPIs)
 	// Both written only when they say something: a frontend that declares
 	// neither publishes the spec it published before the fields existed. A
 	// control plane that does not honour one is refused before anything is
@@ -903,7 +922,27 @@ func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 		off := false
 		spec.EdgeLogs = &off
 	}
+	// The mobile app's association files: per-env, served by the platform at
+	// /.well-known/ as application/json with no redirect. attachAppLinkFiles
+	// filled them for this env; a control plane that does not serve them is
+	// refused before any write (release.ResourceFeatureStaticSiteWellKnown).
+	if len(f.WellKnown) > 0 {
+		spec.WellKnown = maps.Clone(f.WellKnown)
+	}
 	return spec
+}
+
+// workloadRefs is a rendered {name: workload} table as the spec's references;
+// nil for an empty one, so a site that declares none publishes no key.
+func workloadRefs(apis map[string]string) map[string]v1alpha1.WorkloadURLRef {
+	if len(apis) == 0 {
+		return nil
+	}
+	refs := make(map[string]v1alpha1.WorkloadURLRef, len(apis))
+	for name, workload := range apis {
+		refs[name] = v1alpha1.WorkloadURLRef{Name: workload}
+	}
+	return refs
 }
 
 // edgeLogsOffIfHonoured reports the IMPLICIT edge-log opt-out: the env

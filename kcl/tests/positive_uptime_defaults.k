@@ -64,3 +64,6 @@ assert_unexposed_workload_unchecked = "worker" not in _by
 assert_route_url = _by["route-billing"].url == "https://app.example.com/billing"
 assert_route_below_500_is_up = _by["route-billing"].expect_status == ["2xx", "3xx", "4xx"]
 assert_hostless_route_unchecked = "route-hidden" not in _by
+# A route check records the backend its route sends to; a target check has none.
+assert_route_backend = _by["route-billing"].backend == "billing:8080"
+assert_target_no_backend = "backend" not in _by.api and "backend" not in _by.site

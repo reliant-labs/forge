@@ -14,10 +14,12 @@ package cli
 //     nothing. A grant this deploy will make itself becomes a finding on the
 //     deploy plan, so the approval covers it.
 //  2. AFTER THE APPROVAL, BEFORE THE RECORD (beforeRecordFluxDelivery). Re-run
-//     the bootstrap when the preflight decided to re-grant, then push the
-//     bundle to the delivery registry. Both are safe to repeat and neither moves
-//     what the env runs: the bundle is content-addressed, and a grant is not a
-//     release. A failure here still leaves the ledger untouched.
+//     the bootstrap when the preflight decided to re-grant, push the bundle to
+//     the delivery registry, and sign it there when the env's flux_verify
+//     asks (flux_delivery_signing.go). All are safe to repeat and none moves
+//     what the env runs: the bundle is content-addressed, a signature is
+//     over its digest, and a grant is not a release. A failure here still
+//     leaves the ledger untouched.
 //  3. THE RECORD (the ordinary promotion write).
 //  4. THE POINTER, after the record (followFluxDelivery). The pointer is a
 //     projection of the ledger: written first, a cluster could converge to a
@@ -77,6 +79,10 @@ type fluxDeliveryRelease struct {
 	pushTo    string
 	sourceURL string
 	grants    fluxDeliveryGrantPlan
+	// signing is how the deploy signs the bundle it publishes and how the
+	// env's Flux verifies it (flux_delivery_signing.go); nil when nothing
+	// signs this env's bundles.
+	signing *fluxBundleSigning
 }
 
 // The interval of the env's OCIRepository and of every Kustomization: how
@@ -120,11 +126,21 @@ func preflightFluxDelivery(ctx context.Context, env, version, projectDir string,
 	}
 	rel.pushTo = bundle.Repository(base, env)
 	rel.sourceURL = "oci://" + clusterReachableRegistry(rel.pushTo)
+	rel.signing, _ = fluxDeliveryBundleSigning(fd, entities)
 
 	// The input this release will be pointed with, checked now: a structural
 	// refusal must write nothing. The fence and promotion are the record's,
 	// known only after it, and refused by nothing here.
-	in, err := rel.input("1", "preflight")
+	// An enforcing customer key's verify Secret is named by the key, which
+	// the deploy may read only once approved (writeVerifyKey): the check
+	// stands in a well-formed name for it.
+	check := *rel
+	if s := rel.signing; s.needsVerifySecret() && s.verifySecret == "" {
+		named := *s
+		named.verifySecret = fluxdelivery.SelfHostedVerifySecretName("")
+		check.signing = &named
+	}
+	in, err := check.input("1", "preflight")
 	if err != nil {
 		return nil, err
 	}
@@ -228,10 +244,19 @@ func (r *fluxDeliveryRelease) input(fence, promotion string) (fluxdelivery.Bindi
 			Interval:   fluxDeliveryInterval.String(),
 			Insecure:   insecureRegistry(r.sourceURL),
 			PullSecret: r.fd.PullSecret,
-			// At most audit (the render capped it), which renders no
-			// spec.verify: nothing signs a self-hosted env's bundles yet.
-			Verify: fluxdelivery.Verify{Mode: emptyAs(r.fd.FluxVerify.Effective, fluxdelivery.VerifyOff)},
 		},
+	}
+	// Signed bundles are verified as the env's policy says (enforce renders
+	// spec.verify); with nothing to sign them, flux_verify is at most audit
+	// (the render capped it), which renders none.
+	in.Source.Verify = fluxdelivery.Verify{Mode: emptyAs(r.fd.FluxVerify.Effective, fluxdelivery.VerifyOff)}
+	if r.signing != nil {
+		in.Source.Verify = r.signing.verify()
+		if r.signing.needsVerifySecret() && r.signing.verifySecret == "" {
+			// Never a pointer naming no key: the deploy writes the Secret
+			// before the record (writeVerifyKey).
+			return fluxdelivery.BindingInput{}, fmt.Errorf("env %s: release %s's verify key Secret is not written yet, so no pointer can name it", r.fd.Env, r.version)
+		}
 	}
 	byPath := map[string]string{}
 	var trees []release.BundleTree
@@ -356,19 +381,29 @@ func fluxDeliveryBundleObjects(f bundle.Fetched, kubeContext string) ([]bundle.R
 }
 
 // beforeRecordFluxDelivery is step 2: re-grant if the preflight decided to,
-// then push the bundle where the env's Flux pulls it.
-func beforeRecordFluxDelivery(ctx context.Context, env string, rel *fluxDeliveryRelease, notice func(string, ...any)) error {
+// push the bundle where the env's Flux pulls it, then sign it there when the
+// env's policy says so (flux_delivery_signing.go). It returns gates, the
+// promotion's gates, with the bundle signature's verdict added when the
+// deploy signs this env's bundles.
+func beforeRecordFluxDelivery(ctx context.Context, env string, rel *fluxDeliveryRelease, gates []release.Gate, notice func(string, ...any)) ([]release.Gate, error) {
+	if err := refuseReservedFluxVerifyGate(env, rel, gates); err != nil {
+		return nil, err
+	}
 	if rel.grants.Regrant {
 		notice("\nGranting env %s's delivery identities what release %s needs (re-running the bootstrap with your credential)\n", env, rel.version)
 		if err := regrantFluxDelivery(ctx, env, rel); err != nil {
-			return fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)
+			return nil, fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)
 		}
 	}
 	notice("\nPushing release %s's bundle %s to %s\n", rel.version, shortDigest(rel.digest), rel.pushTo)
 	if err := pushFluxDeliveryBundle(ctx, rel); err != nil {
-		return fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)
+		return nil, fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)
 	}
-	return nil
+	gate, err := signFluxDeliveryBundle(ctx, env, rel, notice)
+	if err != nil || gate == nil {
+		return gates, err
+	}
+	return append(gates, *gate), nil
 }
 
 // regrantFluxDelivery re-runs the bootstrap chart's install, its grants
@@ -447,6 +482,7 @@ func followFluxDelivery(ctx context.Context, env string, plan promotePlan, ledge
 	if err != nil {
 		return err
 	}
+	settleFluxDeliveryVerify(ctx, rel, in, func(f string, a ...any) { o.notice(f, a...) })
 	if o.NoWait {
 		o.notice("\nRecorded and pointed. %s is converged by the Flux in its cluster; gate on it with: forge env status %s --wait\n", env, env)
 		return nil

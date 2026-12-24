@@ -18,6 +18,14 @@ package cli
 // and how the check decided. A caller-supplied gate of either name is
 // refused while the policy declares the check, because it would forge the
 // check's own verdict.
+//
+// WHEN. Before the deploy's approval, so a refusal writes nothing, except
+// where the deploy makes a verdict itself after the approval: a signing flux
+// env's flux_verify, made where the bundle is published (promotionCheckInput.
+// DeployGates). There every other required gate is still judged before the
+// approval, and required_gates and the approval hook are judged once that
+// verdict exists, still before the record, with it among the gates the hook
+// is sent (pendingPolicyJudgement).
 
 import (
 	"bytes"
@@ -40,6 +48,8 @@ type promotionCheckInput struct {
 	Project, Env, Version, FromEnv, Commit, Promoter, Note string
 	// Gates are the gates the promotion carries (--gate).
 	Gates []release.Gate
+	// Targets is the requested component scope; nil moves the whole env.
+	Targets []string
 	// Ask is false for a run that writes nothing (--plan, --plan-only): the
 	// hook is not asked, because asking can open an approval request.
 	Ask bool
@@ -49,11 +59,28 @@ type promotionCheckInput struct {
 	// env's vuln_gate and provenance_sbom refusals, recorded
 	// (vuln_gate_promote.go).
 	OverrideVulnGate string
+	// DeployGates name the gates this deploy records ITSELF after the
+	// approval and before the record: a signing flux env's flux_verify
+	// (fluxDeployGates). required_gates judges them, and the approval hook
+	// is asked, only once they exist (promotionPolicy.Pending).
+	DeployGates []string
 	// MigrationGates are the gate names this env's own migration_steps
 	// record (deploy_migrations.go). They are filed AFTER the promotion is
 	// written, so one of them missing from required_gates is explained,
 	// not just named.
 	MigrationGates []string
+	// OverrideFreeze is --override-freeze's reason: promote through the
+	// env's deploy freeze, a person only (deploy_controls.go).
+	OverrideFreeze string
+	// OverrideHealthGate is --override-health-gate's reason, which also
+	// admits a promotion the health gate's soak refuses.
+	OverrideHealthGate string
+	// Actor is --actor: an automation identity, which never overrides a
+	// freeze.
+	Actor string
+	// getenv reads the environment the person check reads; nil is
+	// os.Getenv.
+	getenv func(string) string
 }
 
 // approvalAsker asks one hook and returns its answer. An error is a hook that
@@ -135,6 +162,19 @@ func lastLine(s, fallback string) string {
 	return fallback
 }
 
+// promotionPolicy is what the env's promotion checks decided before the
+// approval: the gates they record, the plan's eval section, and the judgement
+// still waiting for the deploy's own gates.
+type promotionPolicy struct {
+	FreezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
+	Gates       []release.Gate
+	Evals       []promotePlanEval
+	// Pending is required_gates and the approval hook, deferred until the
+	// gates the deploy records itself (promotionCheckInput.DeployGates)
+	// exist; nil when nothing waits.
+	Pending *pendingPolicyJudgement
+}
+
 // checkPromotionPolicy renders the env's delivery policy and, for an env
 // whose ledger is not a control plane, judges the promotion against it; for a
 // ledger-only env (a control plane that converges nothing forge applies), it
@@ -145,17 +185,39 @@ func lastLine(s, fallback string) string {
 // (planEvalGates): display-first, each blocking only where the env opts in.
 // An env whose control plane judges its promotions is not rendered here, so
 // its plan carries no eval section.
-func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string, ledger envLedger, in promotionCheckInput) ([]release.Gate, []promotePlanEval, error) {
+func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string, ledger envLedger, in promotionCheckInput) (promotionPolicy, error) {
+	if ledger.Hosted && strings.TrimSpace(in.OverrideFreeze) != "" {
+		// The control plane judges a hosted env's freezes; an override
+		// travels to it (appendGuard.FreezeOverrideReason) only once it
+		// advertises the capability. It refuses a machine credential's
+		// override itself; forge refuses the other signs of automation
+		// first, as for an env it judges.
+		judges, err := controlPlaneJudgesFreezes(ctx, in.Env, ledger)
+		if err != nil {
+			return promotionPolicy{}, err
+		}
+		if !judges {
+			return promotionPolicy{}, freezesOnControlPlane(in.Env, ledgerLocation(ledger), "--override-freeze")
+		}
+		if err := personOnlyRefusal("--override-freeze", in.Actor, in.getenv); err != nil {
+			return promotionPolicy{}, err
+		}
+	}
 	if ledger.Hosted && !ledger.ledgerOnly() {
 		// The control plane judges it, in the promotion's transaction.
-		return nil, nil, nil
+		return promotionPolicy{}, nil
 	}
 	entities, err := RenderKCL(ctx, projectDir, in.Env)
 	if err != nil || entities == nil {
 		// The deploy renders the env again and reports its own error; a
 		// policy that cannot be read here is one the plan cannot show either.
-		return nil, nil, nil //nolint:nilerr // the plan reports a render failure on its own terms
+		return promotionPolicy{}, nil //nolint:nilerr // the plan reports a render failure on its own terms
 	}
+	return judgeRenderedPromotionPolicy(ctx, out, projectDir, ledger, entities, in)
+}
+
+// judgeRenderedPromotionPolicy is checkPromotionPolicy over the env's render.
+func judgeRenderedPromotionPolicy(ctx context.Context, out io.Writer, projectDir string, ledger envLedger, entities *KCLEntities, in promotionCheckInput) (promotionPolicy, error) {
 	evals := planEvalGates(entities.Evals, entities.DeliveryPolicy, in.Gates)
 	if ledger.Hosted {
 		// A ledger-only env (forge applies, the control plane converges
@@ -163,29 +225,41 @@ func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string,
 		// findings (vuln_gate_promote.go's header). Its required gates and
 		// approval hook stay the control plane's, as for every hosted env.
 		gates, err := checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
-		return gates, evals, err
+		return promotionPolicy{Gates: gates, Evals: evals}, err
 	}
-	// The image signatures first, then the vulnerability checks: a release
+	// The freeze and the soak first, the control plane's order: a frozen
+	// promotion is refused before anything is verified or anyone asked
+	// (deploy_controls.go).
+	ev, _ := ledger.Bindings.(deliveryControlEvidence)
+	controls, err := judgeDeliveryControls(ctx, out, entities.DeliveryPolicy, ev, in, time.Now())
+	if err != nil {
+		return promotionPolicy{}, err
+	}
+	finalFreeze, err := promotionFreezeCheck(ctx, out, entities.DeliveryPolicy, ev, in, time.Now)
+	if err != nil {
+		return promotionPolicy{}, err
+	}
+	// The image signatures next, then the vulnerability checks: a release
 	// they refuse is refused before the approval hook asks anyone about it,
 	// and the hook sees their verdicts among the gates it is sent.
-	var evidence []release.Gate
+	evidence := controls
 	signing, err := checkPromotionSignatures(ctx, out, ledger, entities, in)
 	if err != nil {
-		return nil, nil, err
+		return promotionPolicy{}, err
 	}
 	if signing != nil {
 		evidence = append(evidence, *signing)
 	}
 	vulnGates, err := checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
 	if err != nil {
-		return nil, nil, err
+		return promotionPolicy{}, err
 	}
 	evidence = append(evidence, vulnGates...)
 	// The license gate next, on the same terms: refused before anyone is
 	// asked (license_gate_promote.go).
 	licenseGates, err := checkPromotionLicenseGate(ctx, out, ledger, entities.DeliveryPolicy, in)
 	if err != nil {
-		return nil, nil, err
+		return promotionPolicy{}, err
 	}
 	evidence = append(evidence, licenseGates...)
 	withEvidence := in
@@ -193,11 +267,60 @@ func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string,
 	for _, st := range entities.MigrationSteps {
 		withEvidence.MigrationGates = append(withEvidence.MigrationGates, st.gateName())
 	}
+	if len(in.DeployGates) > 0 {
+		pending, err := deferPromotionPolicy(ctx, entities.DeliveryPolicy, withEvidence)
+		return promotionPolicy{Gates: evidence, Evals: evals, Pending: pending, FreezeCheck: finalFreeze}, err
+	}
 	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withEvidence, askApprovalHook)
 	if err != nil {
-		return nil, nil, err
+		return promotionPolicy{}, err
 	}
-	return append(evidence, gates...), evals, nil
+	return promotionPolicy{Gates: append(evidence, gates...), Evals: evals, FreezeCheck: finalFreeze}, nil
+}
+
+// pendingPolicyJudgement is the env's required_gates and approval hook,
+// waiting for the gates the deploy records itself (in.DeployGates).
+type pendingPolicyJudgement struct {
+	pol *release.ShapeDeliveryPolicy
+	in  promotionCheckInput
+}
+
+// deferPromotionPolicy is the half of the env's promotion checks that can be
+// judged before the deploy's own gates exist: every required gate but those,
+// now, so a missing one refuses before anything is approved or written. The
+// approval hook is not asked yet: it is sent the deploy's own verdicts too.
+// The rest is returned to judge once they exist; nil when the policy declares
+// neither check.
+func deferPromotionPolicy(ctx context.Context, pol *release.ShapeDeliveryPolicy, in promotionCheckInput) (*pendingPolicyJudgement, error) {
+	if pol == nil || (pol.RequiredGates == nil && pol.ApprovalHook == nil) {
+		return nil, nil
+	}
+	early := *pol
+	if r := pol.RequiredGates; r != nil {
+		rest := *r
+		rest.Names = slices.DeleteFunc(slices.Clone(r.Names), func(n string) bool { return slices.Contains(in.DeployGates, n) })
+		early.RequiredGates = &rest
+	}
+	now := in
+	now.Ask = false
+	// Discarded: its audit note is printed once, by the full judgement.
+	if _, err := judgePromotionPolicy(ctx, io.Discard, &early, now, askApprovalHook); err != nil {
+		return nil, err
+	}
+	return &pendingPolicyJudgement{pol: pol, in: in}, nil
+}
+
+// judge is the deferred judgement over deployGates, the gates the deploy
+// recorded itself: every required gate, then the hook, asked with them
+// among the gates it is sent. It returns the gates the checks record.
+func (p *pendingPolicyJudgement) judge(ctx context.Context, out io.Writer, deployGates []release.Gate) ([]release.Gate, error) {
+	if p == nil {
+		return nil, nil
+	}
+	in := p.in
+	in.Gates = append(append([]release.Gate{}, in.Gates...), deployGates...)
+	in.DeployGates = nil
+	return judgePromotionPolicy(ctx, out, p.pol, in, askApprovalHook)
 }
 
 // promotePlanEval is one declared eval suite on the promotion plan

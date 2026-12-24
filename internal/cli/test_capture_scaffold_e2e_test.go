@@ -221,12 +221,12 @@ func TestE2EScaffoldedTaskTestRecordsRun(t *testing.T) {
 	}
 }
 
-// TestE2EScaffoldedTaskTestShortReportsSlowSkips: `task test:short` in a
+// TestE2ENightlyScaffoldedTaskTestShortReportsSlowSkips: `task test:short` in a
 // fresh service project ends with a line counting the tests testkit.Slow
 // skipped — without it, `go test -short` shows a package whose slow tests
 // all skipped as the same green "ok" as one where they ran — and records no
 // run: the inner loop is not what a report counts.
-func TestE2EScaffoldedTaskTestShortReportsSlowSkips(t *testing.T) {
+func TestE2ENightlyScaffoldedTaskTestShortReportsSlowSkips(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	requireTool(t, "task", "git")

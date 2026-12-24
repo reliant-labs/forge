@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // v2Spec declares every sign-in capability: owners, open signup, passkeys,
@@ -259,7 +262,7 @@ func TestIdPSecretRotationAndRemoval(t *testing.T) {
 	quiet(t, f, r, spec)
 
 	// A lost digest re-applies the secret once, then is quiet again.
-	keys.Delete(keyIdPPrefix + "forge:google")
+	keys.Delete(IdPSecretDigestEntry(IdPName(IdPGoogle)))
 	if _, err := r.Reconcile(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
@@ -361,6 +364,124 @@ func TestAFailedIdPReconciliationKeepsItsLink(t *testing.T) {
 		if strings.Contains(l, "DELETE") && strings.Contains(l, "/policies/login/idps") {
 			t.Errorf("unlink issued: %s", l)
 		}
+	}
+}
+
+// The provider search trails the write that created the HTTP provider: a pass
+// right after the one that created it must still find it, not add a second.
+func TestHTTPMailProviderIsNotCreatedTwiceWhileTheSearchLags(t *testing.T) {
+	f := newFake(t)
+	f.emailLag = 3
+	r, keys := newRec(t, f, nil)
+	ctx := context.Background()
+	spec := v2Spec()
+	if _, err := r.Reconcile(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	quiet(t, f, r, spec)
+	if len(f.smtp) != 1 {
+		t.Fatalf("want one HTTP provider, got %d", len(f.smtp))
+	}
+	if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != f.smtp[0].SigningKey {
+		t.Errorf("signing key in store = %q, instance has %q", k, f.smtp[0].SigningKey)
+	}
+}
+
+func TestHTTPMailProviderResumesAfterProjectionWaitExpires(t *testing.T) {
+	for _, lag := range []int{21, 45} {
+		t.Run(fmt.Sprint(lag), func(t *testing.T) {
+			f := newFake(t)
+			f.emailLag = lag
+			r, keys := newRec(t, f, nil)
+			ctx := context.Background()
+			spec := v2Spec()
+			if _, err := r.Reconcile(ctx, spec); err == nil || !strings.Contains(err.Error(), "pending provider") {
+				t.Fatalf("want unsuccessful projection wait, got %v", err)
+			}
+			if len(f.smtp) != 1 {
+				t.Fatalf("want one HTTP provider, got %d", len(f.smtp))
+			}
+			id, key := f.smtp[0].ID, f.smtp[0].SigningKey
+			pending, _ := keys.Load(ctx, keyMailPending)
+			if string(pending) != id {
+				t.Fatalf("pending provider = %q, want %q", pending, id)
+			}
+			// A new reconciler must recover from durable state, not process memory.
+			r, _ = newRec(t, f, func(o *Options) { o.Keys = keys })
+			for attempt := 0; attempt < 3; attempt++ {
+				_, err := r.Reconcile(ctx, spec)
+				if len(f.smtp) != 1 || f.smtp[0].ID != id || f.smtp[0].SigningKey != key {
+					t.Fatal("retry replaced the HTTP provider or its signing key")
+				}
+				if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != key {
+					t.Fatalf("retry replaced the stored signing key: %q", k)
+				}
+				if err == nil {
+					break
+				}
+				if !strings.Contains(err.Error(), "pending provider") || attempt == 2 {
+					t.Fatal(err)
+				}
+			}
+			if pending, _ := keys.Load(ctx, keyMailPending); len(pending) != 0 {
+				t.Fatalf("converged provider is still pending: %q", pending)
+			}
+			quiet(t, f, r, spec)
+		})
+	}
+}
+
+func TestHTTPMailProviderRecoversAfterPendingProviderIsDeleted(t *testing.T) {
+	for _, replacement := range []bool{false, true} {
+		t.Run(fmt.Sprint(replacement), func(t *testing.T) {
+			f := newFake(t)
+			f.emailLag = 21
+			r, keys := newRec(t, f, nil)
+			ctx := context.Background()
+			spec := v2Spec()
+			if _, err := r.Reconcile(ctx, spec); err == nil || !strings.Contains(err.Error(), "pending provider") {
+				t.Fatalf("want unsuccessful projection wait, got %v", err)
+			}
+			if len(f.smtp) != 1 {
+				t.Fatalf("want one pending HTTP provider, got %d", len(f.smtp))
+			}
+			deletedID, deletedKey := f.smtp[0].ID, f.smtp[0].SigningKey
+			if pending, _ := keys.Load(ctx, keyMailPending); string(pending) != deletedID {
+				t.Fatalf("pending provider = %q, want %q", pending, deletedID)
+			}
+			f.mu.Lock()
+			f.smtp = nil
+			f.emailLag = 0
+			if replacement {
+				f.smtp = append(f.smtp, &fSMTP{ID: "replacement", HTTP: true,
+					Endpoint: spec.EmailHTTP.Endpoint, Desc: mailDescription,
+					State: "SMTP_CONFIG_ACTIVE", SigningKey: "replacement-key"})
+			}
+			f.mu.Unlock()
+
+			// The same durable store must recover, even in a new process.
+			r, _ = newRec(t, f, func(o *Options) { o.Keys = keys })
+			if _, err := r.Reconcile(ctx, spec); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.smtp) != 1 {
+				t.Fatalf("want one replacement provider, got %d", len(f.smtp))
+			}
+			provider := f.smtp[0]
+			if provider.ID == deletedID || provider.SigningKey == deletedKey || provider.State != "SMTP_CONFIG_ACTIVE" {
+				t.Fatalf("deleted provider was not replaced: %+v", provider)
+			}
+			if replacement && provider.ID != "replacement" {
+				t.Fatal("retry did not reuse the current provider")
+			}
+			if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != provider.SigningKey {
+				t.Fatalf("stored signing key = %q, want %q", k, provider.SigningKey)
+			}
+			if pending, _ := keys.Load(ctx, keyMailPending); len(pending) != 0 {
+				t.Fatalf("converged provider is still pending: %q", pending)
+			}
+			quiet(t, f, r, spec)
+		})
 	}
 }
 
@@ -569,4 +690,54 @@ func TestLoginPolicyDocCarriesPassTokensOnlyWhereDeclared(t *testing.T) {
 	}
 	// Turning it on changes nothing at the issuer: the next pass is quiet.
 	quiet(t, f, r, spec)
+}
+
+// SignIn.UserIDFormat "uuid" is published to the broker, and the owners
+// Reconcile creates get a UUIDv4 id; absent, the document carries no key and
+// the instance chooses.
+func TestUserIDFormatUUIDReachesTheDocumentAndOwnerCreates(t *testing.T) {
+	f := newFake(t)
+	r, _ := newRec(t, f, nil)
+	spec := v2Spec()
+	spec.SignIn.UserIDFormat = UserIDFormatUUID
+	rep, err := r.Reconcile(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := rep.Output.LoginPolicy; doc == nil || doc.UserIDFormat != UserIDFormatUUID {
+		t.Fatalf("doc = %+v", rep.Output.LoginPolicy)
+	}
+	owner := f.user("founder@acme.example")
+	if owner == nil || !isUUIDv4(owner.ID) {
+		t.Fatalf("owner = %+v, want a UUIDv4 id", owner)
+	}
+	// The created owner is found by its address on the next pass.
+	quiet(t, f, r, spec)
+
+	g := newFake(t)
+	r2, _ := newRec(t, g, nil)
+	rep, err = r2.Reconcile(context.Background(), v2Spec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(rep.Output.LoginPolicy)
+	if strings.Contains(string(raw), "user_id_format") {
+		t.Errorf("a document without the declaration carries the key: %s", raw)
+	}
+	if o := g.user("founder@acme.example"); o == nil || isUUIDv4(o.ID) {
+		t.Errorf("owner = %+v, want the instance's own id", o)
+	}
+}
+
+func TestValidateUserIDFormat(t *testing.T) {
+	spec := v2Spec()
+	spec.SignIn.UserIDFormat = "snowflake"
+	if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), `"snowflake"`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func isUUIDv4(id string) bool {
+	u, err := uuid.Parse(id)
+	return err == nil && u.Version() == 4 && u.String() == id
 }

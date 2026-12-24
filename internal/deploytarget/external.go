@@ -34,8 +34,10 @@ package deploytarget
 // state file: invisible to the release ledger, unobservable by construction,
 // and a second workload declaration beside fw.Workload. This is a runtime
 // BINDING of the one workload, it records through the ledger like every other
-// runtime, and `status` makes it observable. There is no rollback hook:
-// recovery is roll forward, as everywhere else.
+// runtime, and `status` makes it observable. There is no separate rollback
+// hook: going back is a deploy of an earlier release (BEHIND, bounded by the
+// env's rollback floors), which runs `deploy` again with that release's image
+// or artifact.
 
 import (
 	"bytes"
@@ -77,6 +79,7 @@ var externalHookEnvNames = []string{
 	"FORGE_PREVIOUS_DIGEST", "FORGE_HOOK",
 	"FORGE_ARTIFACT", "FORGE_ARTIFACT_VERSION", "FORGE_ARTIFACT_URI",
 	"FORGE_ARTIFACT_INTEGRITY", "FORGE_ARTIFACT_FILE", "FORGE_PREVIOUS_VERSION",
+	"FORGE_RELEASE_COMMIT",
 }
 
 // ExternalHookEnvNames returns the variables forge sets for every hook, in
@@ -106,6 +109,16 @@ type ExternalRuntime struct {
 	// Platform is the GOARCH the image runs on (OnExternal.platform), which
 	// forge builds for. "" = amd64, the KCL default.
 	Platform string `json:"platform,omitempty"`
+	// Irreversible is why an artifact this workload shipped can never be
+	// taken back (OnExternal.irreversible); "" when rolling back redeploys
+	// the earlier release's artifact. A deploy that would move the workload
+	// to an earlier release's artifact is refused with it.
+	Irreversible string `json:"irreversible,omitempty"`
+	// FromCommit declares a platform that builds the workload from git (a
+	// Git-backed Render service): the release pins the commit it was cut
+	// from as the workload's git artifact, and the hooks deploy and read
+	// back that commit (FORGE_RELEASE_COMMIT).
+	FromCommit bool `json:"from_commit,omitempty"`
 }
 
 // ImagePlatform is the GOARCH forge builds this workload's image for.
@@ -214,6 +227,12 @@ type ExternalSpec struct {
 	// workload (FORGE_ARTIFACT_*); nil when it carries none, or more than
 	// one and the caller could not say which.
 	Artifact *ExternalArtifact
+	// Commit is the commit the release was cut from (FORGE_RELEASE_COMMIT):
+	// "" when the release records none, or was cut from a tree with
+	// uncommitted changes, whose bytes are no commit's. A platform that
+	// builds from git (a Git-backed Render service) is deployed, and read
+	// back, by it (AddressedByCommit).
+	Commit string
 }
 
 // ExternalArtifact is the file a release recorded for an external workload
@@ -225,8 +244,10 @@ type ExternalArtifact struct {
 	Name string
 	// Version, URI and Integrity are the release's record of it.
 	Version, URI, Integrity string
-	// File is the file in this checkout, set only when its bytes hash to
-	// Integrity: a hook handed a path uploads the release's bytes or none.
+	// File holds the release's bytes, set only when they hash to Integrity:
+	// the file in this checkout, else the copy the cut kept, fetched and
+	// verified (release.FileCopy). A hook handed a path uploads the
+	// release's bytes or none.
 	File string
 }
 
@@ -235,6 +256,25 @@ type ExternalArtifact struct {
 // release names an artifact with a version.
 func (s ExternalSpec) AddressedByVersion() bool {
 	return s.Image == "" && s.Artifact != nil && s.Artifact.Version != ""
+}
+
+// AddressedByCommit reports a workload whose release identity is the commit
+// the release was cut from: no image and no versioned artifact, and a clean
+// commit. Its status hook reports the commit it runs as `commit`; a hook that
+// reports none leaves it unverified, as a missing digest does.
+func (s ExternalSpec) AddressedByCommit() bool {
+	return s.Image == "" && !s.AddressedByVersion() && s.Commit != ""
+}
+
+// SameCommit reports whether two commit ids name the same commit: equal, or
+// one an abbreviation (at least 7 hex digits) of the other, as git prints
+// them.
+func SameCommit(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return len(a) >= 7 && strings.HasPrefix(b, a)
 }
 
 // Digest is the sha256 digest Image pins, "" when it pins none.
@@ -285,6 +325,7 @@ func (s ExternalSpec) forgeEnv(hook string, previous ExternalStatus) map[string]
 		"FORGE_ARTIFACT_INTEGRITY": art.Integrity,
 		"FORGE_ARTIFACT_FILE":      art.File,
 		"FORGE_PREVIOUS_VERSION":   previous.Version,
+		"FORGE_RELEASE_COMMIT":     s.Commit,
 	}
 }
 
@@ -454,6 +495,10 @@ type ExternalStatus struct {
 	Digest  string `json:"digest"`
 	Version string `json:"version,omitempty"`
 	Image   string `json:"image,omitempty"`
+	// Commit is the commit RUNNING, for a platform that builds from git:
+	// compared with FORGE_RELEASE_COMMIT for a workload addressed by its
+	// release's commit (ExternalSpec.AddressedByCommit).
+	Commit string `json:"commit,omitempty"`
 	// Health is healthy | degraded | absent | unknown ("" = unknown).
 	Health string `json:"health,omitempty"`
 }
@@ -565,6 +610,14 @@ func (x ExternalHooks) mustSucceed(ctx context.Context, s ExternalSpec, hook str
 	return nil
 }
 
+type externalUploadRecorderKey struct{}
+
+// WithExternalUploadRecorder attaches a durable per-workload upload recorder.
+// It runs immediately after an irreversible deploy hook succeeds, before health.
+func WithExternalUploadRecorder(ctx context.Context, record func(context.Context, string) error) context.Context {
+	return context.WithValue(ctx, externalUploadRecorderKey{}, record)
+}
+
 // ExternalProvider deploys and observes forge.OnExternal workloads through
 // their hooks.
 type ExternalProvider struct {
@@ -607,6 +660,8 @@ func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error 
 		if group.DryRun {
 			if s.AddressedByVersion() {
 				fmt.Fprintf(out, "  %s: would run deploy hook %q with FORGE_ARTIFACT_VERSION=%s\n", svc.Name, s.Runtime.Deploy, s.Artifact.Version)
+			} else if s.AddressedByCommit() {
+				fmt.Fprintf(out, "  %s: would run deploy hook %q with FORGE_RELEASE_COMMIT=%s\n", svc.Name, s.Runtime.Deploy, s.Commit)
 			} else {
 				fmt.Fprintf(out, "  %s: would run deploy hook %q with FORGE_IMAGE=%s\n", svc.Name, s.Runtime.Deploy, emptyAsUnpinned(s.Image))
 			}
@@ -624,6 +679,14 @@ func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error 
 		if err := p.Hooks.Deploy(ctx, *s, previous); err != nil {
 			return err
 		}
+		// Record the upload before health or another workload can fail.
+		if s.Runtime.Irreversible != "" {
+			if record, ok := ctx.Value(externalUploadRecorderKey{}).(func(context.Context, string) error); ok {
+				if err := record(ctx, s.Workload); err != nil {
+					return fmt.Errorf("%s: upload succeeded but recording its evidence failed: %w", s.Workload, err)
+				}
+			}
+		}
 		if s.Runtime.Health != nil {
 			if err := p.Hooks.Health(ctx, *s, previous); err != nil {
 				return err
@@ -638,19 +701,30 @@ func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error 
 
 // confirm reads the status hook after a deploy and reports whether the
 // release's identity is running: its image digest, else (AddressedByVersion)
-// its artifact's version. A workload with neither has nothing to compare.
+// its artifact's version, else (AddressedByCommit) the commit it was cut
+// from. A workload with none of them has nothing to compare.
 func (p ExternalProvider) confirm(ctx context.Context, out io.Writer, name string, s ExternalSpec, env string) {
-	want, version := s.Digest(), false
-	if want == "" && s.AddressedByVersion() {
+	want, version, commit := s.Digest(), false, false
+	switch {
+	case want != "":
+	case s.AddressedByVersion():
 		want, version = s.Artifact.Version, true
+	case s.AddressedByCommit():
+		want, commit = s.Commit, true
 	}
 	if want == "" {
 		return
 	}
 	st, err := p.Hooks.Status(ctx, s)
 	got, unknown := st.Digest, emptyAsUnknownDigest(st.Digest)
-	if version {
+	switch {
+	case version:
 		got, unknown = st.Version, emptyAs(st.Version, "an unknown version")
+	case commit:
+		got, unknown = st.Commit, emptyAs(st.Commit, "an unknown commit")
+		if SameCommit(got, want) {
+			got = want
+		}
 	}
 	switch {
 	case err != nil:

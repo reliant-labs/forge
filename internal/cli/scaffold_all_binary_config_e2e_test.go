@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestE2EAllBinaryConfigScaffoldCompiles pins the fr-config-all-binary
+// TestE2ENightlyAllBinaryConfigScaffoldCompiles pins the fr-config-all-binary
 // template-layer fix: a project whose config messages are ALL
 // binary-annotated (no unannotated root AppConfig left) must produce a
 // tree that COMPILES after `forge generate`.
@@ -29,7 +29,7 @@ import (
 // (see PrimaryConfigMessage in internal/codegen/config_gen.go), so those
 // ~20 templates keep compiling against the same symbol names without
 // needing to know per-binary config exists at all.
-func TestE2EAllBinaryConfigScaffoldCompiles(t *testing.T) {
+func TestE2ENightlyAllBinaryConfigScaffoldCompiles(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -78,7 +78,7 @@ func TestE2EAllBinaryConfigScaffoldCompiles(t *testing.T) {
 	runCmd(t, projectDir, "go", "vet", "./...")
 }
 
-// TestE2EAllBinaryConfigNoPrimaryBinding_RejectsAtGenerate pins the
+// TestE2ENightlyAllBinaryConfigNoPrimaryBinding_RejectsAtGenerate pins the
 // deliberate generate-time rejection: when NO config message is bound to
 // the primary binary (every message is bound to some OTHER binary, or all
 // binary_config annotations point elsewhere), there is nothing for the
@@ -86,7 +86,7 @@ func TestE2EAllBinaryConfigScaffoldCompiles(t *testing.T) {
 // must refuse loudly at `forge generate`, naming the primary binary and the
 // fix — not silently emit a tree with an undefined `config.Config` that
 // fails 20 files deep into `go build` with no explanation.
-func TestE2EAllBinaryConfigNoPrimaryBinding_RejectsAtGenerate(t *testing.T) {
+func TestE2ENightlyAllBinaryConfigNoPrimaryBinding_RejectsAtGenerate(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

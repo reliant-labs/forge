@@ -68,7 +68,9 @@ fetch() {
   # fetch URL DEST
   if have curl; then
     # A redirect may not downgrade the download to plain http.
-    curl -fsSL --proto-redir =https --retry 3 -o "$2" "$1"
+    # curl 8.14.1 (macOS ships it) exits 0 on a failed download when --retry
+    # is set, so the file is the proof, not the exit code.
+    curl -fsSL --proto-redir =https --retry 3 -o "$2" "$1" && [ -s "$2" ]
   elif have wget; then
     wget -q -O "$2" "$1"
   else

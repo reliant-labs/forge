@@ -2,6 +2,13 @@
 name: compare
 description: Reliant Forge and Reliant Cloud next to Vercel, Netlify, Supabase, Render, Fly.io or Railway — what one system replaces, what it adds on top of a platform you keep, where it does not fit, and what hosting costs, with sources. Load when a user asks "why not Vercel?", "what will this cost?" or which platform to pick.
 applies: any
+keywords:
+  - pricing
+  - hosting cost
+  - how much does it cost
+  - what will this cost
+  - cost
+  - vercel alternative
 ---
 
 # Reliant Forge compared with Vercel, Supabase and Render

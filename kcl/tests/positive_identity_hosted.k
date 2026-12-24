@@ -18,7 +18,7 @@ output = forge.render(forge.Bundle {
     identity = forge.ManagedIdentity {
         roles = [forge.IdentityRole {key = "admin", members_from = "declared", members = ["boss@acme.test"]}]
         machine_users = [forge.IdentityMachineUser {name = "ops", roles = ["admin"], key_secret = "acme-ops-key", cluster = _ops}]
-        smtp = forge.IdentitySMTP {host = "smtp.acme.test", sender = "no-reply@acme.test", password = forge.ManagedSecret {name = "SMTP_PASSWORD"}}
+        smtp = forge.IdentitySMTP {host = "smtp.acme.test", sender = "no-reply@acme.test", password = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_SMTP_PASSWORD"}}
     }
     workloads = [
         fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnHosted {}}
@@ -42,5 +42,5 @@ assert_only_the_machine_key_is_delivered = len(output.control_plane_secrets) == 
 assert_machine_key_destination = output.control_plane_secrets[0].namespace == "acme-ops" and output.control_plane_secrets[0].connected_cluster == "acme-ops"
 assert_machine_user_in_shape = _id.machine_users[0].key_secret.name == "acme-ops-key" and _id.machine_users[0].key_secret.connected_cluster == "acme-ops"
 assert_declared_members = _id.roles[0].members == ["boss@acme.test"] and _id.roles[0].members_from == "declared"
-assert_smtp_is_a_name = _id.smtp.password_secret == "SMTP_PASSWORD" and _id.smtp.port == 587
+assert_smtp_is_a_name = _id.smtp.password_secret == "RELIANT_IDENTITY_INPUT_SMTP_PASSWORD" and _id.smtp.port == 587
 assert_private_by_default = not _id.public and not _id.domain

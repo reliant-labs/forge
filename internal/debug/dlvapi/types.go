@@ -17,6 +17,8 @@
 // sends that is not declared here is ignored on decode; a request field
 // omitted here decodes on the server as its zero value, which is what forge
 // sent before. Add a field by copying it, tag and all, from delve.
+//
+//forge:exclude-contract: Delve's JSON-RPC wire types, a data vocabulary internal/debug encodes and decodes; the only exported methods are on those values (Function.Name, Variable's json.Unmarshaler), and nothing substitutes them
 package dlvapi
 
 import "encoding/json"

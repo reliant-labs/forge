@@ -217,6 +217,46 @@ type Method struct {
 	// project that serves no MCP tools (and every descriptor written before
 	// the fields existed). MCPTools decides the served set from it.
 	MCP *MethodMCP `json:",omitempty"`
+	// Admin is the rpc's `(forge.v1.method).admin` declaration: nil when it
+	// declares none, which is every rpc of a project that offers no admin
+	// actions (and every descriptor written before the option existed).
+	// AdminActions decides the manifest from it.
+	Admin *MethodAdmin `json:",omitempty"`
+}
+
+// MethodAdmin is one rpc's admin-action declaration as the descriptor
+// records it, `(forge.v1.method).admin` read as written: enum values are
+// lower-cased without their prefix ("typed", "optional") and "" when
+// unspecified, so the defaults stay AdminActions' to apply and lint can
+// tell an explicit value from none.
+type MethodAdmin struct {
+	Label        string   `json:",omitempty"`
+	Roles        []string `json:",omitempty"`
+	Subject      string   `json:",omitempty"`
+	Confirm      string   `json:",omitempty"`
+	Reason       string   `json:",omitempty"`
+	Idempotent   bool     `json:",omitempty"`
+	Impersonate  bool     `json:",omitempty"`
+	Dangerous    bool     `json:",omitempty"`
+	UserCallable bool     `json:",omitempty"`
+	DryRun       bool     `json:",omitempty"`
+	BulkMaxRows  int32    `json:",omitempty"`
+}
+
+// AdminFieldDef is one field's `(forge.v1.admin_field)` options, as
+// SchemaFieldDef.Admin records them.
+type AdminFieldDef struct {
+	// JSONName is the field's protojson name ("orderId"), the property
+	// name in the request's JSON Schema.
+	JSONName string `json:"json_name"`
+	FromRow  string `json:"from_row,omitempty"`
+	Hidden   bool   `json:"hidden,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Redact   bool   `json:"redact,omitempty"`
+	// RowSubject is the subject (table) each item of a repeated message
+	// response field is a row of: the manifest marks the field's schema
+	// adminaction.RowSubjectKeyword.
+	RowSubject string `json:"row_subject,omitempty"`
 }
 
 // MethodMCP is one rpc's MCP declaration as the descriptor records it. It
@@ -431,6 +471,12 @@ type SchemaFieldDef struct {
 	// not declare NO_SIDE_EFFECTS). Read off the compiled descriptor only.
 	// `json:",omitempty"` keeps old descriptors parseable.
 	Redacted bool `json:"redacted,omitempty"`
+	// Admin is the field's `(forge.v1.admin_field)` options: how an admin
+	// action's form treats a request field, or that a response field is
+	// cleared for operators. nil when it declares none. Read off the
+	// compiled descriptor only. `json:",omitempty"` keeps old descriptors
+	// parseable.
+	Admin *AdminFieldDef `json:"admin,omitempty"`
 }
 
 // IsInputEmpty returns true if the input type is google.protobuf.Empty.

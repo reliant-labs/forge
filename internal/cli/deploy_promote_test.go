@@ -564,3 +564,108 @@ func TestHostedPromoteSendsTheVulnGateOverrideReason(t *testing.T) {
 		t.Errorf("prod is on %s after the overridden promote, want v2", cur.Release)
 	}
 }
+
+// TestHostedPromoteSendsTheErrorBudgetReasons: --override-error-budget and
+// --slo-fix ride the promotion request (errorBudgetOverrideReason,
+// sloFixReason), trimmed, and only when set; the control plane's
+// slo_budget_exhausted refusal is exit 4, and either reason gets past it.
+func TestHostedPromoteSendsTheErrorBudgetReasons(t *testing.T) {
+	fake, store := hostedPromoteFixture(t, "v1")
+	fake.errorBudgetSpent = true
+
+	_, err := runHostedPromote(t, store, "v2", promoteOptions{})
+	if got := exitCodeForError(err); got != exitRefused {
+		t.Fatalf("exit code = %d, want %d (%v)", got, exitRefused, err)
+	}
+	var refused *promoteRefusedError
+	if !errors.As(err, &refused) || refused.Reason != reasonSloBudgetExhausted {
+		t.Fatalf("refusal = %v, want the control plane's slo_budget_exhausted", err)
+	}
+	body := fake.lastPromoteBody(t)
+	for _, k := range []string{"errorBudgetOverrideReason", "sloFixReason"} {
+		if body[k] != nil {
+			t.Errorf("a promote with neither flag sent %s %q", k, body[k])
+		}
+	}
+
+	for _, tc := range []struct {
+		opts      promoteOptions
+		key, want string
+	}{
+		{promoteOptions{OverrideErrorBudget: "  INC-9: the outage is upstream  "}, "errorBudgetOverrideReason", "INC-9: the outage is upstream"},
+		{promoteOptions{SloFix: " reverts the slow query from v2 "}, "sloFixReason", "reverts the slow query from v2"},
+	} {
+		if _, err := runHostedPromote(t, store, "v2", tc.opts); err != nil {
+			t.Fatalf("promote with %s: %v", tc.key, err)
+		}
+		if got := fake.lastPromoteBody(t)[tc.key]; got != tc.want {
+			t.Errorf("%s = %q, want the flag's reason, trimmed", tc.key, got)
+		}
+		if cur, _, _ := store.Current(context.Background(), "prod"); cur.Release != "v2" {
+			t.Errorf("prod is on %s after the promote with %s, want v2", cur.Release, tc.key)
+		}
+	}
+}
+
+// TestHostedPromoteErrorBudgetRefusalsAreRetryable: the control plane's
+// slo_thin and slo_status_stale refusals are exit 4 like forge's own error
+// budget reasons, carry their next step in the message, keep their reason in
+// the --json refusal object, and a person's override gets past them.
+func TestHostedPromoteErrorBudgetRefusalsAreRetryable(t *testing.T) {
+	for _, tc := range []struct{ reason, hint string }{
+		{reasonSloThin, "--slo-fix"},
+		{reasonSloStatusStale, "Retry shortly"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			fake, store := hostedPromoteFixture(t, "v1")
+			fake.errorBudgetRefusal = tc.reason
+			_, err := runHostedPromote(t, store, "v2", promoteOptions{})
+			if got := exitCodeForError(err); got != exitRefused {
+				t.Fatalf("exit code = %d, want %d (%v)", got, exitRefused, err)
+			}
+			var refused *promoteRefusedError
+			if !errors.As(err, &refused) || refused.Reason != tc.reason {
+				t.Fatalf("refusal = %v, want %s", err, tc.reason)
+			}
+			for _, want := range []string{"promote refused (" + tc.reason + ")", "api/checkout-availability cannot be judged", tc.hint} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("message lacks %q:\n%s", want, err)
+				}
+			}
+			var plan promotePlan
+			if !plan.applyRefusal(err) || plan.Refusal.Reason != tc.reason || plan.Applied {
+				t.Errorf("--json refusal = %+v, want reason %s and nothing applied", plan.Refusal, tc.reason)
+			}
+			if _, err := runHostedPromote(t, store, "v2", promoteOptions{OverrideErrorBudget: "INC-9: the recorder is down"}); err != nil {
+				t.Fatalf("an overridden promote: %v", err)
+			}
+		})
+	}
+	for _, r := range []string{reasonSloBudgetExhausted, reasonSloBurning, reasonSloThin, reasonSloStatusStale} {
+		if exitCodeForRefusal(r) != exitRefused || refusalHint(r) == "" {
+			t.Errorf("%s: exit %d, hint %q; want exit %d and a next step", r, exitCodeForRefusal(r), refusalHint(r), exitRefused)
+		}
+	}
+}
+
+// TestErrorBudgetFlagsNoteWhereNothingJudgesThem: on a ledger that is not a
+// control plane the flags change nothing, and the deploy says so.
+func TestErrorBudgetFlagsNoteWhereNothingJudgesThem(t *testing.T) {
+	var out strings.Builder
+	g := appendGuard{ErrorBudgetOverrideReason: "x", SloFixReason: "y"}
+	noteErrorBudgetFlags(&out, "staging", true, g)
+	if out.Len() != 0 {
+		t.Errorf("a hosted ledger judges them; noted %q", out.String())
+	}
+	noteErrorBudgetFlags(&out, "staging", false, g)
+	for _, want := range []string{"--override-error-budget: staging's ledger is not a control plane", "--slo-fix: staging's ledger"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("note missing %q:\n%s", want, out.String())
+		}
+	}
+	out.Reset()
+	noteErrorBudgetFlags(&out, "staging", false, appendGuard{})
+	if out.Len() != 0 {
+		t.Errorf("no flag, no note; got %q", out.String())
+	}
+}

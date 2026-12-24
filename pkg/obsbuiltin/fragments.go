@@ -16,9 +16,12 @@ import (
 // The cookieless visitor is the edge's daily hash, DayVisitor. A hash is new
 // every UTC day and its day is the day the ingest edge RECEIVED the batch, not
 // the event's: a row of 23:59 sent after midnight carries the next day's hash.
-// So a visitor is keyed by (EnvId, DayVisitor) alone, never paired with
+// So a visitor is keyed by its hash alone, never paired with
 // toDate(Timestamp); counting distinct hashes counts visitor-days, and a visit
-// that crosses midnight inside one batch stays one visit.
+// that crosses midnight inside one batch stays one visit. The hashes of one
+// browser on one day can only be merged with trustworthy salt-day metadata
+// (vmapCTE); until it is available, distinct hashes remain separate. The edge
+// salts per org, so the count is distinct across environments (visitor).
 
 // The time and environment scope of a read.
 const (
@@ -40,8 +43,12 @@ const active = obsquery.UserActivityEvidence
 // environments equals the sum of their cards.
 const user = "(EnvId, UserId)"
 
-// visitor is the distinct visitor-day key.
-const visitor = "(EnvId, h)"
+// visitor is the distinct visitor-day key. It is the hash alone, not paired
+// with its environment: the edge's salt is the org's, so one browser on two of
+// an org's apps is one hash, and a read over several environments counts it
+// once (a count per environment, added up, would count it twice). Rows keyed
+// (EnvId, h), as visits and first are, are counted with uniqExact(h).
+const visitor = "h"
 
 // newUsers is obsquery.NewUsersSource over product_events for the window that
 // ends at end: one row per new user, EnvId, UserId, NewAt, ReportsSignups.
@@ -102,18 +109,63 @@ func lastDays(n int, end string) string {
 // bot, so this is a second guard), without the events that are not
 // interaction (an identity heartbeat, a sign-out, a flag exposure, an
 // engagement beacon).
+// Its h is the visitor-day (vmapCTE), so it comes with the vmap CTE.
 func webCTE(rng string) string {
-	return webOf("web", "", rng)
+	return vmapCTE(rng) + ",\n" + webOf("web", "", rng)
 }
 
 // webOf is webCTE named name, its rows carrying the extra columns cols
-// (", <expr> AS <name>", or "").
+// (", <expr> AS <name>", or ""). It needs vmapCTE.
 func webOf(name, cols, rng string) string {
 	return name + ` AS (
-  SELECT Timestamp AS ts, EnvId, DayVisitor AS h, UserId, EventName, Props, Country, DeviceType, Browser, OS` + cols + `
-  FROM product_events
+  SELECT Timestamp AS ts, EnvId, ` + visitorDay("DayVisitor") + ` AS h, UserId, EventName, Props, Country, DeviceType, Browser, OS` + cols + `
+  FROM product_events LEFT JOIN vmap AS m ON m.dh = DayVisitor
   WHERE ` + rng + ` AND ` + envScope + ` AND ` + browserRows + `
     AND EventName NOT IN ('auth_signed_in', 'auth_signed_out', 'flag_evaluated', 'page_engaged', '` + obsquery.EventAuthAccounts + `'))`
+}
+
+// maxLinkedHashes bounds how many hashes of one day vmapCTE merges into one
+// visitor-day. One browser changing networks makes a few; more means the
+// linking id is not one browser's (a visitor id copied around in a shared
+// link), and then nothing is merged.
+const maxLinkedHashes = 8
+
+// vmapCTE maps each edge hash of rng (dh) to its visitor-day (vh). The edge's
+// hash is of the address and the User-Agent, so one browser whose address
+// changes during a day (Wi-Fi to cellular, IPv4 to IPv6, a VPN or a relay
+// changing its exit) arrives as several hashes. A hash is linked when its rows
+// name exactly one consented persistent visitor id (the full tier), else
+// exactly one signed-in user of one environment (never under GPC or DNT, as
+// the stitch); the hashes one link joins on one UTC day, with the same
+// device type, browser and OS, are one visitor-day, named by the least of
+// them, so h stays one of the browser's own hashes. Unlinked hashes are their
+// own visitor-day: an anonymous cookieless browser whose address changes is
+// still two. A visitor id is random per browser, so its link spans
+// environments (the landing page hands it to the app); a user id is only
+// unique inside its environment, so that link is per environment. Read the
+// visitor-day of a hash with visitorDay.
+// The stored rows currently have no trustworthy salt-day metadata. Keep d
+// unknown and do not merge: event timestamps cannot establish an ingest day.
+// This deliberately preserves separate hashes until that metadata is available.
+func vmapCTE(rng string) string {
+	const user = "UserId != '' AND Privacy = ''"
+	return `vmap AS (
+  SELECT dh, if(d = '' OR link = '' OR count() OVER w > ` + fmt.Sprint(maxLinkedHashes) + `, dh, min(dh) OVER w) AS vh
+  FROM (
+    SELECT DayVisitor AS dh, '' AS d,
+           anyIf(DeviceType, DeviceType != '') AS dt, anyIf(Browser, Browser != '') AS br, anyIf(OS, OS != '') AS os,
+           multiIf(uniqExactIf(VisitorId, VisitorId != '') = 1, concat('v:', anyIf(VisitorId, VisitorId != '')),
+                   uniqExactIf((EnvId, UserId), ` + user + `) = 1, concat('u:', anyIf(concat(EnvId, ':', UserId), ` + user + `)),
+                   '') AS link
+    FROM product_events
+    WHERE ` + rng + ` AND ` + envScope + ` AND DayVisitor != '' AND DeviceType != 'bot'
+    GROUP BY dh)
+  WINDOW w AS (PARTITION BY link, d, dt, br, os))`
+}
+
+// visitorDay is the visitor-day of the hash col, on a row joined to vmap as m.
+func visitorDay(col string) string {
+	return "coalesce(nullIf(m.vh, ''), " + col + ")"
 }
 
 // browserRows are the edge-hashed rows of the web and landing clients, bots
@@ -161,7 +213,7 @@ func visitsOf(name, src, keys string) string {
 // bounces. d is the day of its last event, the day a visitor is drawn on.
 // The names differ from visits' columns so no alias shadows one.
 func firstCTE(rules []ChannelRule) string {
-	return firstOf("first", "visits", "EnvId, h", rules)
+	return firstOf("first", "visits", "EnvId, h", rules) + ",\n" + firstOf("visitor_first", "visits", "h", rules)
 }
 
 // firstOf is firstCTE named name, over the visits of src, one row per keys.
@@ -213,15 +265,19 @@ func suCTE(lo, hi string) string {
   WHERE at >= ` + lo + ` AND at < ` + hi + `)`
 }
 
-// suhCTE gives each sign-up its visitor hash: its own, else the one hash the
-// stitch links to the user on the sign-up's day. ” is a sign-up with no
-// visit: Unattributed, never Direct.
-const suhCTE = `su_h AS (
-  SELECT su.EnvId AS EnvId, su.UserId AS UserId, su.at AS at, su.d AS d,
-         if(su.own_h != '', su.own_h, l.h) AS h,
-         su.method AS method, su.provider AS provider, su.social AS social, su.verified AS verified
-  FROM su LEFT JOIN (SELECT EnvId, uid, d, any(h) AS h FROM stitch GROUP BY EnvId, uid, d HAVING count() = 1) AS l
-    ON l.EnvId = su.EnvId AND l.uid = su.UserId AND l.d = su.d)`
+// suhCTE gives each sign-up its visitor-day: that of its own hash, else of the
+// one hash the stitch links to the user on the sign-up's day. ” is a sign-up
+// with no visit: Unattributed, never Direct. It needs vmapCTE.
+var suhCTE = `su_h AS (
+  SELECT s.EnvId AS EnvId, s.UserId AS UserId, s.at AS at, s.d AS d, ` + visitorDay("s.h") + ` AS h,
+         s.method AS method, s.provider AS provider, s.social AS social, s.verified AS verified
+  FROM (
+    SELECT su.EnvId AS EnvId, su.UserId AS UserId, su.at AS at, su.d AS d,
+           if(su.own_h != '', su.own_h, l.h) AS h,
+           su.method AS method, su.provider AS provider, su.social AS social, su.verified AS verified
+    FROM su LEFT JOIN (SELECT EnvId, uid, d, any(h) AS h FROM stitch GROUP BY EnvId, uid, d HAVING count() = 1) AS l
+      ON l.EnvId = su.EnvId AND l.uid = su.UserId AND l.d = su.d) AS s
+  LEFT JOIN vmap AS m ON m.dh = s.h)`
 
 // activationPredicate is the event that marks a user activated: the declared
 // one, else any <entity>_created (the automatic CRUD event).

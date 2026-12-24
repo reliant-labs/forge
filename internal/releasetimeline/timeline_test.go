@@ -113,6 +113,21 @@ func TestAssemble_LiveIsTheNewestPromotion(t *testing.T) {
 	}
 }
 
+// A row carries the component versions of the release it names, looked up
+// by version: the pair a person reads, "v2 (reliant v1.60.0)".
+func TestAssemble_RowsCarryTheReleaseComponentVersions(t *testing.T) {
+	rels := chain()
+	rels[1].ComponentVersions = map[string]string{"reliant": "v1.60.0"}
+	d := Data{Env: "prod", Releases: rels, Promotions: []release.Promotion{promo("p1", "v1", 30), promo("p2", "v2", 40)}}
+	tl := Assemble(d, time.Time{}, 0)
+	if got := tl.Entries[0].ComponentVersions; tl.Entries[0].Version != "v2" || got["reliant"] != "v1.60.0" {
+		t.Errorf("v2 row = %+v", tl.Entries[0])
+	}
+	if got := tl.Entries[1].ComponentVersions; got != nil {
+		t.Errorf("v1 records none, its row shows %v", got)
+	}
+}
+
 func TestAssemble_SameTimestampKeepsLedgerOrder(t *testing.T) {
 	// The file ledger stamps to the second: two promotions in one second
 	// must not swap, or the newer one would not be live.

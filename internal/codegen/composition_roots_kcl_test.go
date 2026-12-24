@@ -3,7 +3,6 @@ package codegen
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/kclrender"
-	"github.com/reliant-labs/forge/internal/kcltest"
 	"github.com/reliant-labs/forge/internal/kclvendor"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -61,15 +59,13 @@ func writeRootsKCLProject(t *testing.T, main string) string {
 }
 
 // writeRootsKCLProjectModule writes a KCL project holding module as
-// config_gen.k, a stub forge package and main.
+// config_gen.k and main; `import forge` is the module kclrender supplies.
 func writeRootsKCLProjectModule(t *testing.T, module, main string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"kcl.mod":                 "[package]\nname = \"roots_proof\"\n",
 		ConfigSchemaModule + ".k": module,
-		"forge/kcl.mod":           "[package]\nname = \"forge\"\n",
-		"forge/core.k":            "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n",
 		"main.k":                  main,
 	} {
 		p := filepath.Join(dir, name)
@@ -84,7 +80,7 @@ func writeRootsKCLProjectModule(t *testing.T, module, main string) string {
 }
 
 func TestRootsKCL_TwoRootsRenderDisjointEnv(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 	_, roots := twoRootFixture()
 	src := RootsKCL(roots)
 	for _, want := range []string{
@@ -112,9 +108,6 @@ func TestRootsKCL_TwoRootsRenderDisjointEnv(t *testing.T) {
 		t.Error("no roots, or roots whose reach is unknown, project no ROOTS")
 	}
 
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH; skipping the evaluation half")
-	}
 	dir := writeRootsKCLProject(t, `import config_gen
 
 _c = config_gen.AppConfig {}
@@ -126,7 +119,7 @@ api_env = sorted([_k for _k in config_gen.workloadEnvMap(_c, _api)])
 legacy_env = sorted([_k for _k in config_gen.workloadEnvMap(_c, _legacy)])
 worker_args = _worker.args
 `)
-	out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+	out, err := kclrender.Run(dir, dir, nil)
 	if err != nil {
 		t.Fatalf("kcl run failed: %v\n%s", err, out)
 	}
@@ -172,10 +165,7 @@ worker_args = _worker.args
 }
 
 func TestRootsKCL_RefusesAnUnknownRootAndAnUnreachedSecret(t *testing.T) {
-	testkit.Slow(t, "execs kcl")
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH")
-	}
+	testkit.Slow(t, "evaluates KCL through the native runtime")
 	for name, tc := range map[string]struct{ main, want string }{
 		"unknown root": {
 			main: "import config_gen\n\nw = {name = \"x\"} | config_gen.root_of(\"gateway\")\n",
@@ -187,7 +177,8 @@ func TestRootsKCL_RefusesAnUnknownRootAndAnUnreachedSecret(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, err := kcltest.Run(t.Context(), writeRootsKCLProject(t, tc.main), "run", ".", "--format", "json")
+			dir := writeRootsKCLProject(t, tc.main)
+			out, err := kclrender.Run(dir, dir, nil)
 			if err == nil || !strings.Contains(string(out)+err.Error(), tc.want) {
 				t.Fatalf("render must fail naming %q: %v\n%s", tc.want, err, out)
 			}

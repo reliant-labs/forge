@@ -14,7 +14,8 @@ import (
 // to <dir>/docker(.exe) and puts <dir> first on PATH. When TestMain finds it
 // was invoked under that name it records its argv and answers from a script,
 // so the code that shells out to docker is exercised end to end without a
-// daemon (and on every OS).
+// daemon (and on every OS). It is a fake `k3d` the same way, its calls
+// recorded and keyed with a leading "k3d".
 
 const (
 	fakeLogEnv    = "TESTDOCKER_FAKE_LOG"
@@ -26,21 +27,27 @@ type fakeReply struct {
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
 	Exit   int    `json:"exit"`
+	// WriteKubeconfig simulates k3d's update of its selected kubeconfig.
+	WriteKubeconfig bool `json:"write_kubeconfig,omitempty"`
 }
 
 func TestMain(m *testing.M) {
 	base := strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
-	if base == "docker" {
+	switch base {
+	case "docker":
 		os.Exit(runFakeDocker(os.Args[1:]))
+	case "k3d":
+		os.Exit(runFakeDocker(append([]string{"k3d"}, os.Args[1:]...)))
 	}
 	os.Exit(m.Run())
 }
 
 // fakeKey names the subcommand a reply is registered under: "port", "ps",
-// "rm", or "network create" / "network ls" / "network rm".
+// "rm", "network create" / "network ls" / "network rm", "container inspect",
+// or "k3d cluster" for the fake k3d.
 func fakeKey(args []string) string {
-	if len(args) > 1 && args[0] == "network" {
-		return "network " + args[1]
+	if len(args) > 1 && (args[0] == "network" || args[0] == "container" || args[0] == "k3d") {
+		return args[0] + " " + args[1]
 	}
 	if len(args) > 0 {
 		return args[0]
@@ -61,6 +68,20 @@ func runFakeDocker(args []string) int {
 		_ = json.Unmarshal(data, &script)
 	}
 	r := script[fakeKey(args)]
+	if r.WriteKubeconfig {
+		config := os.Getenv("KUBECONFIG")
+		if config == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return 1
+			}
+			config = filepath.Join(home, ".kube", "config")
+		}
+		if err := os.WriteFile(config, []byte("updated by k3d\n"), 0o600); err != nil {
+			os.Stderr.WriteString(err.Error())
+			return 1
+		}
+	}
 	os.Stdout.WriteString(r.Stdout)
 	os.Stderr.WriteString(r.Stderr)
 	return r.Exit
@@ -79,24 +100,11 @@ func installFakeDocker(t *testing.T, script map[string]fakeReply) *fakeDocker {
 		t.Skipf("cannot locate the test binary: %v", err)
 	}
 	dir := t.TempDir()
-	name := "docker"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	src, err := os.Open(self)
-	if err != nil {
-		t.Skipf("cannot read the test binary: %v", err)
-	}
-	defer src.Close()
-	dst, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(dst, src); err != nil {
-		t.Fatal(err)
-	}
-	if err := dst.Close(); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"docker", "k3d"} {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		copyFile(t, self, filepath.Join(dir, name))
 	}
 
 	scriptPath := filepath.Join(dir, "script.json")
@@ -112,6 +120,26 @@ func installFakeDocker(t *testing.T, script map[string]fakeReply) *fakeDocker {
 	t.Setenv(fakeScriptEnv, scriptPath)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return f
+}
+
+// copyFile copies the test binary src to an executable dst.
+func copyFile(t *testing.T, src, dst string) {
+	t.Helper()
+	in, err := os.Open(src)
+	if err != nil {
+		t.Skipf("cannot read the test binary: %v", err)
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // calls returns every recorded docker invocation's argv, in order.

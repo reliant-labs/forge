@@ -157,6 +157,12 @@ func TestLintHelpSurface(t *testing.T) {
 		// the fix — a hint pointing at a hidden flag is no hint.
 		"install",
 		"json",
+		// User surface: every lane of the full run, by the name its verdict
+		// prints. Before it, a gating lane with no flag of its own (flux-safe,
+		// kubernetes-inventory, commit-policy, …) ran only in the full sweep,
+		// whose whole-module golangci-lint costs most of its wall time, so a
+		// merge gate could not afford it and main went red after a green PR.
+		"lane",
 		"migration-safety",
 		// Visible: the frontend lint lane replays its last pass when its
 		// inputs are unchanged, and every cached line names this flag as
@@ -193,6 +199,10 @@ func TestLintHelpSurface(t *testing.T) {
 		// renamed rpc or a retired alert fails nothing until an on-call
 		// follows it mid-incident.
 		"runbooks",
+		// Visible: the scaffold ownership lane gates every forge lint (a
+		// hand-edited _gen file header fails the run), so running it alone
+		// is user surface, not a forge-repo internal.
+		"scaffolds",
 		// User surface: an agent sharing a checkout with others needs to
 		// lint ITS slice without another agent's half-written file
 		// failing the run.
@@ -210,10 +220,18 @@ func TestLintHelpSurface(t *testing.T) {
 		// visible at its own site and nowhere together, which is how a
 		// codebase ends up disabling everything one line at a time.
 		"show-suppressed",
+		// User surface: a gate that runs a lane elsewhere (a nightly
+		// whole-module golangci-lint) leaves it out of this run, by name.
+		"skip",
 		// User surface, not maintainer: it is the answer to "how do I lint
 		// the backend without paying for the Node toolchain", and it mirrors
 		// the frontend-skipping vocabulary `forge build` already uses.
 		"skip-frontends",
+		// User surface: the golangci-lint twin of --skip-frontends. A merge
+		// gate that runs golangci-lint itself on the changed packages runs
+		// every other project-wide lane with it, without paying for the
+		// whole-module pass that is most of a full run's wall time.
+		"skip-golangci",
 		// A continuous rule about the user's own tests: one that execs a
 		// toolchain, drives containers or dials an external host without
 		// being marked slow sits in the blocking -short tier, and a file its
@@ -269,7 +287,6 @@ func TestLintHelpSurface(t *testing.T) {
 		// fixtures and so reports the foreign-key class this flag checked.
 		"crud-fixtures",
 		"exported-vars",
-		"scaffolds",
 		"suggest-buf-excepts",
 		"suggest-excludes",
 	})

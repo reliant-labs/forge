@@ -179,6 +179,56 @@ func TestTestReportGateJSONIsVerifyTestRunsShape(t *testing.T) {
 	}
 }
 
+func TestTestReportGateJSONNoTestsLanes(t *testing.T) {
+	for _, format := range []testreport.LaneFormat{testreport.LaneFormatNone, testreport.LaneFormatGoJSON} {
+		for _, withTests := range []bool{false, true} {
+			for _, laneExit := range []int{0, 1} {
+				t.Run(fmt.Sprintf("format=%s/tests=%t/exit=%d", format, withTests, laneExit), func(t *testing.T) {
+					root := trProject(t, trStream("pass"), 0)
+					run := filepath.Join(testreport.RunsRoot(root), "01RUN")
+					lanes := []string{"lint"}
+					if withTests {
+						lanes = append(lanes, "unit")
+					} else if err := os.RemoveAll(filepath.Join(run, "unit")); err != nil {
+						t.Fatal(err)
+					}
+					trJSON(t, filepath.Join(run, testreport.RunManifestFile), testreport.RunManifest{
+						Schema: testreport.RunManifestSchema, ID: "01RUN", Commit: trCommit, TreeHash: "tree1", Lanes: lanes,
+					})
+					trJSON(t, filepath.Join(run, "lint", testreport.LaneManifestFile), testreport.LaneManifest{
+						Schema: testreport.LaneManifestSchema, Lane: "lint", ExitCode: laneExit,
+						Format: format, Results: testreport.LaneResultsNone,
+					})
+					gate := filepath.Join(t.TempDir(), "test.json")
+					out, code := trRun(t, newTestReportCmd(), "--json", "--gate-json", gate)
+					wantCode, wantStatus := exitOK, release.GateStatusPassed
+					if !withTests {
+						wantStatus = release.GateStatusSkipped
+					}
+					if laneExit != 0 {
+						wantCode, wantStatus = exitWrong, release.GateStatusFailed
+					}
+					var rep testreport.Report
+					if code != wantCode || json.Unmarshal([]byte(out), &rep) != nil || rep.ExitCode != wantCode {
+						t.Fatalf("exit %d, want %d: %s", code, wantCode, out)
+					}
+					b, err := os.ReadFile(gate)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var g release.Gate
+					if err := json.Unmarshal(b, &g); err != nil {
+						t.Fatal(err)
+					}
+					if g.Status != wantStatus {
+						t.Fatalf("gate: %+v, want status %s", g, wantStatus)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestTestReportNoRunsIsUndetermined(t *testing.T) {
 	root := trProject(t, trStream("pass"), 0)
 	if err := os.RemoveAll(testreport.RunsRoot(root)); err != nil {

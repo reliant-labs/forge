@@ -161,26 +161,47 @@ func unattributedSecretsNote(unattributed []cluster.RequiredSecret) string {
 		strings.Join(names, ", "))
 }
 
-// clusterScopedKinds are the kinds that carry no namespace, so an empty
-// metadata.namespace on one of them says nothing about the deploy namespace.
+// clusterScopedKinds are the kinds that live outside any namespace, so neither
+// an empty metadata.namespace nor one written there anyway says anything about
+// who consumes a namespace's Secrets. (kcl/render.k writes the deploy namespace
+// onto every kind its own list lacks, the admission policies among them.)
 // Namespace itself is here on purpose: the router replicates an unlabelled
 // Namespace to every cluster, and a Namespace is not a consumer of the Secrets
-// inside it. An unlisted cluster-scoped kind only over-attributes (one extra,
-// conservative check), never under-attributes.
+// inside it.
+//
+// An unlisted cluster-scoped kind over-attributes, never under-attributes, but
+// that is not harmless: one on a second cluster makes the preflight require
+// every undeclared Secret of the deploy namespace there and refuse the deploy.
+// TestClusterScopedKindsCoverForgesOtherLists holds it to the kinds forge
+// already treats as cluster-scoped elsewhere.
 var clusterScopedKinds = map[string]bool{
-	"Namespace":                      true,
-	"ClusterRole":                    true,
-	"ClusterRoleBinding":             true,
-	"CustomResourceDefinition":       true,
-	"RuntimeClass":                   true,
-	"PriorityClass":                  true,
-	"StorageClass":                   true,
-	"IngressClass":                   true,
-	"GatewayClass":                   true,
-	"ClusterIssuer":                  true,
-	"PersistentVolume":               true,
-	"APIService":                     true,
-	"CSIDriver":                      true,
-	"ValidatingWebhookConfiguration": true,
-	"MutatingWebhookConfiguration":   true,
+	"Namespace":                        true,
+	"Node":                             true,
+	"ClusterRole":                      true,
+	"ClusterRoleBinding":               true,
+	"CustomResourceDefinition":         true,
+	"RuntimeClass":                     true,
+	"PriorityClass":                    true,
+	"StorageClass":                     true,
+	"IngressClass":                     true,
+	"GatewayClass":                     true,
+	"ClusterIssuer":                    true,
+	"PersistentVolume":                 true,
+	"APIService":                       true,
+	"CSIDriver":                        true,
+	"PodSecurityPolicy":                true,
+	"ValidatingWebhookConfiguration":   true,
+	"MutatingWebhookConfiguration":     true,
+	"ValidatingAdmissionPolicy":        true,
+	"ValidatingAdmissionPolicyBinding": true,
+	"MutatingAdmissionPolicy":          true,
+	"MutatingAdmissionPolicyBinding":   true,
+	// Kueue and Kubeflow Trainer (forge.MLStack queue / training add-ons).
+	"ClusterQueue":           true,
+	"ResourceFlavor":         true,
+	"Cohort":                 true,
+	"WorkloadPriorityClass":  true,
+	"AdmissionCheck":         true,
+	"Topology":               true,
+	"ClusterTrainingRuntime": true,
 }

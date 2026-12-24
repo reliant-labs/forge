@@ -13,23 +13,40 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
 // chImage is the ClickHouse pkg/alerting's integration test runs, pinned by
 // digest (the multi-arch index) so a re-pushed tag cannot change the server
 // these tests judge.
-const chImage = "clickhouse/clickhouse-server:26.8.24-alpine@sha256:b200d774984e092bf35bec8dbe41aebf2cd875bdc6a0cbb093cebc543730012d"
+const chImage = "clickhouse/clickhouse-server:26.8.68.13-alpine@sha256:014258404c41d7fd6a891c72ffce37525a8cc2dace085110bdbcfc88906ac0a5"
+
+// clickHouseSlots bounds how many of the package's ClickHouse containers run
+// at once.
+var clickHouseSlots = make(chan struct{}, 4)
+
+// clickHouseSeq keeps the names of containers started in the same
+// nanosecond apart.
+var clickHouseSeq atomic.Int64
 
 // startClickHouse boots a throwaway ClickHouse for one test. ci.yml's `build`
 // job runs these tests on every push to main, where testdocker.Unavailable
 // makes a missing docker or image a failure instead of a skip.
+//
+// The test runs in parallel with the package's other ClickHouse tests, a few
+// at a time (clickHouseSlots): each has its own server, so they share no
+// state. Run one after another, 42 of them each paying for a server's boot
+// and removal crossed the lane's 20-minute -timeout on a loaded gate host
+// (forge main gate, 2026-12-16). It must be called once, from the test's own
+// goroutine, before the test starts anything else.
 func startClickHouse(t *testing.T) clickhouse.Conn {
 	t.Helper()
 	if testing.Short() {
@@ -38,14 +55,16 @@ func startClickHouse(t *testing.T) clickhouse.Conn {
 	if exec.Command("docker", "version").Run() != nil {
 		testdocker.Unavailable(t, "docker is not available")
 	}
-	if exec.Command("docker", "image", "inspect", chImage).Run() != nil {
-		if out, err := exec.Command("docker", "pull", chImage).CombinedOutput(); err != nil {
-			testdocker.Unavailable(t, "cannot pull %s: %v\n%s", chImage, err, out)
-		}
+	// Pulled before t.Parallel, so the tests do not race one pull.
+	if err := testhost.PullDockerImage(context.Background(), chImage); err != nil {
+		testdocker.Unavailable(t, "cannot pull %s: %v", chImage, err)
 	}
-	name := fmt.Sprintf("obsquery-sfp1-ch-%d", time.Now().UnixNano())
+	t.Parallel()
+	clickHouseSlots <- struct{}{}
+	t.Cleanup(func() { <-clickHouseSlots })
+	name := fmt.Sprintf("obsquery-sfp1-ch-%d-%d", time.Now().UnixNano(), clickHouseSeq.Add(1))
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("obsquery")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "CLICKHOUSE_USER=fp", "-e", "CLICKHOUSE_PASSWORD=pw", chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)

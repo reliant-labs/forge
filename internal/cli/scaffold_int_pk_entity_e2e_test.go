@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestE2EIntegerPrimaryKey is the acceptance gate for an entity keyed on a
+// TestE2ENightlyIntegerPrimaryKey is the acceptance gate for an entity keyed on a
 // BIGSERIAL column. The ORM projects its delegates with an int64 key
 // (db.GetTaskByID(ctx, db, id int64)) while pkg/crud carries keys as text,
 // and the ops file used to pass one for the other, so `forge generate` failed
@@ -19,7 +19,7 @@ import (
 // real pipeline, requires build + vet green, and proves Create -> Get ->
 // List (two pages, so the cursor crosses the text seam too) -> Update ->
 // Delete against real postgres.
-func TestE2EIntegerPrimaryKey(t *testing.T) {
+func TestE2ENightlyIntegerPrimaryKey(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -131,7 +131,7 @@ func writeIntPKRoundTripTest(t *testing.T, projectDir string) {
 	}
 	test := fmt.Sprintf(`package tasks_test
 
-// Written by forge's integer-key e2e (TestE2EIntegerPrimaryKey): an entity
+// Written by forge's integer-key e2e (TestE2ENightlyIntegerPrimaryKey): an entity
 // keyed on BIGSERIAL survives the whole CRUD quintet.
 
 import (

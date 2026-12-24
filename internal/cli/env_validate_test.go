@@ -219,3 +219,62 @@ func TestEnvValidate_ByPathRefusesAnEnvAlsoDeclaredInKCL(t *testing.T) {
 		}
 	}
 }
+
+// An env declared only by forge.yaml's legacy `envs:` shorthand is an env
+// every `forge obs` verb resolves; `env validate` checked only env documents
+// and KCL, so it said there was no env to validate (exit 2), and named one was
+// "not declared here".
+func TestEnvValidate_ForgeYAMLEnvsShorthand(t *testing.T) {
+	dir := observeOnlyRepo(t, map[string]string{
+		"forge.yaml": "name: acme\nenvs: [prod, staging]\nmonitoring:\n  endpoint: https://otel.example.com:4318\n",
+		// staging is declared twice: forge.yaml envs: and a document.
+		"deploy/envs/staging.yaml": strings.ReplaceAll(observeOnlyDoc, `"prod"`, `"staging"`),
+	})
+	out, code := runEnvValidateCmd(t, dir, "--json")
+	if code != exitWrong {
+		t.Fatalf("exit %d, want 1 (staging is declared twice):\n%s", code, out)
+	}
+	var report envValidateReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("not the --json report: %v\n%s", err, out)
+	}
+	byEnv := map[string]envValidation{}
+	for _, v := range report.Envs {
+		byEnv[v.Env] = v
+	}
+	prod, ok := byEnv["prod"]
+	if !ok || !prod.Valid || prod.DeclaredBy != "forge.yaml" || prod.Workloads != 0 {
+		t.Fatalf("prod = %+v (report %+v)", prod, report)
+	}
+	if notes := strings.Join(prod.Notes, "\n"); !strings.Contains(notes, "legacy envs:") || !strings.Contains(notes, "https://otel.example.com:4318") {
+		t.Errorf("prod notes:\n%s", notes)
+	}
+	if staging := byEnv["staging"]; staging.Valid || !strings.Contains(strings.Join(staging.Errors, "\n"), "declared twice") {
+		t.Errorf("staging = %+v", staging)
+	}
+
+	out, code = runEnvValidateCmd(t, dir, "prod")
+	if code != 0 || !strings.Contains(out, "ok    prod  forge.yaml") || !strings.Contains(out, "note: ") {
+		t.Errorf("prod by name: exit %d\n%s", code, out)
+	}
+}
+
+// A forge.yaml that does not load fails the report: the envs it declares
+// cannot be read, so "valid" would be a guess.
+func TestEnvValidate_ForgeYAMLThatDoesNotLoadFails(t *testing.T) {
+	dir := observeOnlyRepo(t, map[string]string{
+		"forge.yaml":            "name: acme\nenvs: [Prod_1]\n",
+		"deploy/envs/prod.yaml": observeOnlyDoc,
+	})
+	out, code := runEnvValidateCmd(t, dir, "--json")
+	if code != exitWrong {
+		t.Fatalf("exit %d, want 1:\n%s", code, out)
+	}
+	var report envValidateReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("not the --json report: %v\n%s", err, out)
+	}
+	if report.Valid || !strings.Contains(strings.Join(report.ConfigErrors, "\n"), "Prod_1") {
+		t.Errorf("report = %+v", report)
+	}
+}

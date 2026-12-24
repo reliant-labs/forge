@@ -81,7 +81,8 @@
 //	                              per-signal overrides of the three above
 //	OTEL_SERVICE_NAME             wins over Config.ServiceName (the compile-time default)
 //	OTEL_RESOURCE_ATTRIBUTES      merged into the resource; carries
-//	                              deployment.environment.name=<forge env name>
+//	                              deployment.environment.name=<forge env name>;
+//	                              Config.ResourceAttributes win over it
 //	OTEL_SDK_DISABLED=true        every export off
 //	OTEL_{TRACES,METRICS}_EXPORTER=none   that signal off
 //	OTEL_LOGS_EXPORTER=otlp       the explicit switch that turns OTLP logs ON
@@ -134,6 +135,19 @@
 // own protocol — a heartbeat, a status page — reads Resources().Latest() or
 // Subscribe instead of starting a second one; it is nil when the switch is
 // off.
+//
+// # Relayed spans
+//
+// A process outside the trust boundary (a daemon in a user's workspace, a
+// mobile relay) can record spans without holding a collector credential.
+// NewRelayTracerProvider gives it a provider that only continues traces an
+// upstream sampled and hands each batch, an OTLP ExportTraceServiceRequest, to
+// a RelaySink; the edge ships the bytes over a channel it already has to a
+// trusted server. That server calls TraceForwarder.Forward, which bounds the
+// payload, keeps only the traces its RelayPolicy allows, overwrites the
+// resource attributes that name the edge, and sends the spans to its own
+// collector with the configuration of Setup's trace exporter (relay.go,
+// relay_forward.go).
 //
 // # Logs
 //

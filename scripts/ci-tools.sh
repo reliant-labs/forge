@@ -18,8 +18,10 @@
 # THE PINS, each read from the one place forge already declares it:
 #   kcl            .github/actions/install-release-tool/action.yml's kcl line
 #                  (repo, tag, asset, sha256, member), which
-#                  TestReleaseToolPinsMatchForge holds to templates.KCLVersion,
-#                  the KCL forge embeds.
+#                  TestReleaseToolPinsMatchForge holds to templates.KCLCLIVersion:
+#                  the KCL CLI forge resolves a kcl.mod's remote dependencies
+#                  with. Nothing renders with it; forge renders through the KCL
+#                  runtime it links (templates.KCLRuntimeVersion).
 #   golangci-lint  the same file's golangci-lint line, which the same test holds
 #                  to templates.GolangciLintVersion: the release ci.yml's golangci
 #                  job installs.
@@ -41,7 +43,7 @@
 # content-addressed root, ${XDG_CACHE_HOME:-~/.cache}/reliant-tools-v2
 # (FORGE_CI_TOOLS_CACHE moves it), the same root and entry layout as
 # control-plane's scripts/lib/tool-cache.sh: an entry <tool>@<version>-<os>-<arch>
-# (kcl@0.13.3-linux-amd64/kcl, golangci-lint@v2.14.0-linux-amd64/golangci-lint)
+# (kcl@0.13.3-linux-amd64/kcl, golangci-lint@v2.16.0-linux-amd64/golangci-lint)
 # is ready exactly when its .complete marker exists, and is never written
 # again. A cached run only relinks: well under a second.
 #
@@ -365,7 +367,7 @@ version_at_pin() { "$1" --version 2>/dev/null | grep -q "${rel_tag#v}"; }
 # release_tool TOOL SPELLING ENTRY_CHECK PATH_CHECK: link the pinned TOOL. Its
 # cache key is TOOL@<tag>-<platform>, the tag without its "v" when SPELLING is
 # "bare" (control-plane's kcl@0.13.3), as written otherwise
-# (golangci-lint@v2.14.0). A cache entry is linked when `ENTRY_CHECK <path>`
+# (golangci-lint@v2.16.0). A cache entry is linked when `ENTRY_CHECK <path>`
 # accepts it; on a platform the action does not pin, a TOOL on PATH is used
 # when `PATH_CHECK <path>` does.
 release_tool() {

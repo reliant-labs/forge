@@ -268,19 +268,27 @@ benefits:
     category: build
     title: Adopt any stack in place
     claim: >-
-      `forge project new --in-place --kind any` declares each build unit of a
-      polyglot repo (a Dockerfile, package.json, pyproject.toml, Gemfile,
-      deno.json, Package.swift, build.gradle, go.mod or supabase/config.toml)
+      One detector (`forge project detect`) names each build unit of a repo
+      (a Dockerfile; a Next.js, Astro, Vite, SvelteKit, Remix, Nuxt, Eleventy,
+      Hugo or plain HTML site; a Node, Django, FastAPI, Flask, Rails, Ruby, Go
+      or Rust service; Supabase, Xcode, XcodeGen, Tuist, Swift package, Gradle
+      or Deno) with the build forge suggests and how it runs, saying which
+      ports and start commands are guesses and whether Reliant Cloud runs the
+      unit with no further config today (each claim backed by a test that
+      builds that stack: see deploy-any-repo), with a monorepo's workspace
+      members (npm, pnpm, yarn, Cargo, go.work, Nx, Lerna) as units of their
+      own. `forge project new --in-place --kind any` declares each unit
       as a record-only workload, and `--kind observe` writes only the env
       documents monitoring and recorded deploys read, so a repo forge does not
       build gets releases, health checks and gates without a rewrite.
     availability: forge
     scope: any
     use: >-
-      `forge project new --in-place --kind any --dry-run` prints what it found
-      and every file it would write; drop `--dry-run` to write forge.yaml and
-      deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing
-      else.
+      `forge project detect` (`--json` for the forge.detect/v1 document) reads
+      the repo and changes nothing; `forge project new --in-place --kind any
+      --dry-run` prints what it found and every file it would write; drop
+      `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes
+      `deploy/envs/<env>.yaml` and nothing else.
     adopt: "`forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`"
     estimate: "~10 min"
     why: >-
@@ -290,6 +298,8 @@ benefits:
       deploy one workload at a time.
     evidence:
       - command: project new --kind
+      - command: project detect
+      - path: internal/stackdetect
       - path: internal/cli/new_any.go
       - path: internal/cli/new_observe.go
       - skill: adopt/any-stack
@@ -300,7 +310,10 @@ benefits:
     claim: >-
       An app that already exists, in any language, keeps its code: one command,
       `forge project new --in-place --kind app`, reads its Dockerfile(s) and
-      compose file (ports, Postgres, migration command, credentials) and writes
+      compose file (ports, Postgres, migration command, credentials) — or, with
+      no Dockerfile, builds a Next.js, Remix, SvelteKit, Nuxt, Astro, Node,
+      Django, FastAPI, Flask, Python, Rails, Rack, Go or Rust app from the
+      Dockerfile forge maintains for its stack — and writes
       only `forge.yaml` and `deploy/kcl/` (dev, staging and prod envs with a
       managed Postgres and a pre-rollout migration job), printing what it
       detected and what it assumed (`--dry-run` prints the files instead).
@@ -327,6 +340,41 @@ benefits:
       - skill: migration-service
       - skill: migration-cli
       - skill: migration-upgrade
+
+  - id: deploy-any-repo
+    category: build
+    title: Deploy any repo, zero config
+    claim: >-
+      A repo forge did not scaffold deploys to Reliant Cloud as it is. A server
+      with no Dockerfile (Next.js, Remix, SvelteKit, Nuxt, Astro on Node,
+      Express/Fastify/Koa/Hono/Nest, Django, FastAPI, Flask, a Python Procfile
+      app, Rails, Rack, Go, Rust) builds from a Dockerfile forge maintains for
+      its stack: pinned base images, dependency layers cached apart from the
+      source, a non-root user, the port declared. It is rendered at build time
+      (`forge.DockerBuild {stack = ...}`), so nothing is written into the
+      repository unless you ask (`--write-dockerfile`). A static site from any
+      generator (Astro, SvelteKit adapter-static, Nuxt generate, Eleventy,
+      Hugo, Remix or React Router SPA mode, a folder of HTML) is a
+      `forge.Frontend {type = "static"}` with its build command and output
+      directory, published through the same static hosting as a Vite app.
+      Each stack is claimed hosted only once a test builds its fixture: a
+      `docker build` that then answers HTTP, or a static build that publishes
+      an index.html.
+    availability: forge
+    scope: any
+    use: >-
+      `forge project detect` names each unit's build (`--dockerfile` prints
+      forge's Dockerfile for it); `forge project new --in-place --kind app`
+      declares a server, `--kind site` a static site.
+    adopt: "`forge project detect` at the repo root, then `forge project new --in-place --kind app --dry-run` (a server) or `--kind site --dry-run` (a static site)"
+    estimate: "~10 min"
+    evidence:
+      - command: project detect
+      - command: project new --kind
+      - path: internal/stackdocker
+      - path: internal/stackdocker/build_test.go
+      - path: internal/deploytarget/static_stacks_test.go
+      - path: internal/cli/build_stack_dockerfile.go
 
   - id: adopt-frontend
     category: build
@@ -876,6 +924,7 @@ benefits:
       - path: kcl/tiers/tiers_gen.k
       - command: db backups
       - command: db restore
+      - skill: db/backups
 
   - id: schema-behavior-from-columns
     category: data
@@ -1116,6 +1165,9 @@ benefits:
       - path: internal/templates/ci/github/ci.yml.tmpl
       - skill: testing
       - skill: ci
+      - skill: testing/code-coverage
+      - skill: testing/flakes
+      - skill: ci/test-report
 
   - id: slow-test-enforcement
     category: test
@@ -1529,7 +1581,9 @@ benefits:
     use: >-
       `forge lint`; `--quiet` prints only what failed, `--scope <path>` lints a
       slice of a shared checkout, `--json` and `--gate-json` are for machines,
-      `--skip-frontends` is a backend-only gate, `--install` installs a
+      `--skip-frontends` is a backend-only gate, `--skip-golangci` runs every
+      other lane without the whole-module golangci-lint, `--lane <name>` runs
+      any lane of the full run alone, `--install` installs a
       frontend's missing dependencies first (lint never installs on its own: a
       frontend with no `node_modules` is a lane that could not run), and
       `lint.frontend.typecheck` dials the frontend typecheck.
@@ -2289,6 +2343,39 @@ benefits:
         bug_class: >-
           `mcp` on a streaming rpc, two rpcs projecting to one tool name, or
           more than 40 tools on one listener
+      - id: forgeconv-admin-row-subject
+        lane: --conventions
+        bug_class: >-
+          An admin action's response list marked as rows of a subject no
+          action declares, so its result table offers nothing, or a
+          `row_subject` on a field with no rows
+      - id: forgeconv-admin-described
+        lane: --conventions
+        bug_class: >-
+          An admin action rpc, or a field of its request, with no comment,
+          leaves an operator running a change to a live env from names alone
+      - id: forgeconv-admin-roles
+        lane: --conventions
+        bug_class: >-
+          An admin action naming no operator role, or a role no env can
+          declare holders for, that only org owners can ever run
+      - id: forgeconv-admin-shape
+        lane: --conventions
+        bug_class: >-
+          An admin action on a streaming rpc, a form field prefilled from no
+          row or hidden beyond reach, an optional reason on a mutation, or a
+          dangerous action runnable in bulk
+      - id: forgeconv-admin-subject
+        lane: --conventions
+        bug_class: >-
+          An admin action offered on rows of a table no migration creates, or
+          prefilled from a column that table lacks
+      - id: forgeconv-admin-processes
+        lane: --conventions
+        bug_class: >-
+          A hand-composed project's `forge.processes.yaml` that leaves an admin
+          action's service served by no process, names a service no proto
+          defines, or sits ignored beside `//forge:root` processes
       - id: forge-proto-markers
         lane: --proto-markers
         bug_class: >-
@@ -3098,7 +3185,9 @@ benefits:
       Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut
       inside `forge env deploy`) does it, fetching the vulnerability database
       once per machine when it has none (`--no-vuln-db-pull` or
-      `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list
+      `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans
+      the uploaded SBOMs downloads nothing, and its deploy prints the control
+      plane's verdict after the rollout. Read it back with `forge vuln list
       <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or
       npm/pnpm/yarn dependency to its fix and runs your gate over the result.
     why: >-
@@ -3390,6 +3479,7 @@ benefits:
       - path: pkg/middleware/webhook.go
       - path: pkg/middleware/redact.go
       - path: pkg/middleware/audit.go
+      - skill: api/rate-limit
 
   - id: ssrf-guard
     category: security
@@ -4104,19 +4194,20 @@ benefits:
 
   - id: roll-forward
     category: ship
-    title: Roll-forward recovery
+    title: Roll back or forward, recorded
     claim: >-
       A failed deploy leaves the previous ReplicaSet serving and a bad migration
-      is stopped before any workload changes, so recovery is a new release, and
-      binding an older release is an ordinary promote labelled BEHIND in the
-      plan and the ledger.
+      is stopped before any workload changes; rolling back is an ordinary deploy
+      of an earlier release, labelled BEHIND in the plan and the ledger, and
+      rolling forward is a deploy of the fix.
     availability: forge
     use: '`forge env deploy <env> <older-version> --note "<why>"`'
     why: >-
-      There is no rollback command and no down migration, deliberately; the plan
-      and the ledger label an older release `direction BEHIND`. How far back an
-      env may go is a rollback floor (`rollback-floors`): a deploy below one is
-      refused before anything is built.
+      A rollback goes through the same plan, confirmation and ledger as any
+      deploy, and how far back an env may go is its rollback floor
+      (`rollback-floors`): a deploy below one is refused before anything is
+      built. There are no down migrations, deliberately: going back leaves the
+      newer schema in place, which the plan says on every BEHIND move.
     evidence:
       - command: env deploy --note
       - analyzer: --migration-safety
@@ -4842,7 +4933,7 @@ benefits:
       Every env gets default alert rules for error rate, latency, silent
       services, frontend errors and LCP, AI call errors, tool errors, model
       latency and token spend, new, regressed and spiking issues,
-      regressed releases, anomalies, uptime, certificates, crash loops, OOM
+      regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM
       kills, memory, image pulls, evictions, failed and missed cron runs,
       failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
       when hosted.
@@ -4854,7 +4945,7 @@ benefits:
       `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`,
       `AICostSpike`, `NewIssue`,
       `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`,
-      `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`,
+      `ReleaseSkewSustained`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`,
       `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`,
       `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`,
       `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and
@@ -5112,12 +5203,16 @@ benefits:
     title: Profile-guided builds from production
     claim: >-
       `forge pgo pull` turns the CPU profiles your env collects into
-      each Go binary's `cmd/<bin>/default.pgo`, which you commit; every build
-      automatically uses the committed profile, so the compiler optimizes
-      (inlining, devirtualization) the call sites production runs hot, and a
+      each Go binary's `cmd/<bin>/default.pgo`, which you commit; the env
+      that opts in builds its releases with it, so the compiler optimizes
+      (inlining, devirtualization) the call sites production runs hot, while
+      dev runs, tests and lint skip the extra compile a profile costs, and a
       build never depends on a live profile store.
     availability: forge
     use: >-
+      Opt an env in with `pgo = forge.PGO {enabled = True}` on its Bundle (a
+      scaffolded prod has it); it covers a release built for staging and
+      promoted there. Then
       `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge
       pgo status` shows each binary's file, source and age. A hosted env's
       profiles are pulled through the control plane (sign-in required). Tune or
@@ -5186,6 +5281,25 @@ benefits:
       - external: control-plane:internal/uptimeprobe
       - external: control-plane:docs/observability/uptime-prober.md
       - path: internal/obsdash/alerts.go
+      - skill: observability/uptime
+
+  - id: uptime-results
+    category: run
+    title: Uptime check results from the CLI
+    claim: >-
+      `forge obs uptime` prints each uptime check's availability, failed
+      probes, p50 and p95 probe time, newest probe, state and incidents over
+      a range, with every check the env declares listed even before its first
+      probe.
+    availability: hosted
+    why: >-
+      The Uptime dashboard and this command run the same statements over the
+      prober's gauges, so an agent triaging an UptimeCheckFailing alert reads
+      the outage the console shows without writing SQL.
+    evidence:
+      - command: obs uptime
+      - path: pkg/obsquery/uptime_read.go
+      - path: internal/obsbackend/uptime_clickhouse_test.go
       - skill: observability/uptime
 
   - id: generated-dashboards
@@ -5257,13 +5371,15 @@ benefits:
       `changes:read` token. The evaluation SDK is a Go store and OpenFeature
       provider and a browser loader and OpenFeature provider, recording
       assignments as product events; the readout gives each experiment a
-      verdict on the Experiments screen. A production launch or ramp needs a
+      verdict on the Experiments screen, and `forge obs experiments` prints
+      the same readout with a decision hint. A production launch or ramp needs a
       person. Evaluation is local in the app, from a versioned policy, without
       a network call on each request or changes to load balancers.
     evidence:
       - library: pkg/changes
       - library: pkg/changes/openfeature
       - library: pkg/experimentstats
+      - command: obs experiments
       - library: pkg/observe
       - path: web-runtime/src/track.ts
       - path: web-runtime/src/changes-store.ts
@@ -5337,6 +5453,24 @@ benefits:
       - path: pkg/obsquery/rum_sessions.go
       - path: pkg/obsquery/rum_replay.go
       - skill: frontend-runtime/telemetry
+
+  - id: web-vitals
+    category: run
+    title: Real-user Core Web Vitals
+    claim: >-
+      Every page view of a forge web frontend reports LCP, INP, CLS, FCP and
+      TTFB, and `forge obs vitals` prints their p75 per route or release,
+      graded by the Core Web Vitals thresholds, with no Lighthouse run.
+    availability: forge
+    why: >-
+      It is field data, the number the Core Web Vitals program grades, from
+      the same browser SDK as sessions; the frontend dashboard grades the same
+      p75 per route, and `FrontendLCPPoor` alerts when LCP turns poor.
+    evidence:
+      - command: obs vitals
+      - path: pkg/obsquery/vitals.go
+      - path: internal/obsbackend/vitals_clickhouse_test.go
+      - skill: observability/site-speed
 
   - id: telemetry-anywhere
     category: run
@@ -5550,9 +5684,19 @@ benefits:
       ledger and alert history, not hand-reported.
     status: recorded
     availability: hosted
+    use: >-
+      `forge obs dora prod` prints deployment frequency, lead time, change
+      failure rate and time to restore, each with its definition; `--by week`
+      adds the trend.
+    why: >-
+      The CLI and the Releases dashboard's Delivery panel make the same
+      control-plane read, so the two never disagree.
     evidence:
       - external: control-plane:internal/dora
       - external: control-plane:internal/handlers/delivery_insights
+      - command: obs dora
+      - path: internal/obsbackend/dora.go
+      - skill: observability/dora
 
   - id: skills-in-the-binary
     category: agents
@@ -5976,19 +6120,26 @@ limits:
       - skill: observability/profiles
       - path: pkg/observe/PROFILES.md
   - id: no-deployment-protection
-    title: No sign-in gate on deployments
+    title: Deployment protection is not enforced yet
     claim: >-
-      Hosted URLs, previews included, are public; there is no team sign-in or
-      password in front of a whole deployment. Managed identity signs in your
-      app's own users, and each RPC requires a signed-in caller unless its
-      proto opts out, but a static site or page is served to anyone.
+      Hosted URLs, previews included, are served public today. A binding can
+      declare a team sign-in, bypass-token or password gate
+      (`forge.Protection`, and previews get one by default), and the release
+      records it, but no control plane enforces it until it advertises
+      `enforces-protection`; Reliant Cloud's live sign-in gate guards workspace
+      ports, not deployments. Managed identity signs in your app's own users,
+      and each RPC requires a signed-in caller unless its proto opts out, but a
+      static site or page is served to anyone.
     instead: >-
-      put the pages behind your app's own sign-in (the frontend route guard and
-      `auth_required`), or keep a private preview on a cluster you run behind
-      your own access proxy.
+      declare the gate now so it holds the day the control plane enforces it,
+      and meanwhile put the pages behind your app's own sign-in (the frontend
+      route guard and `auth_required`), or keep a private preview on a cluster
+      you run behind your own access proxy.
     evidence:
+      - skill: deploy/protection
       - skill: auth
       - skill: deploy/preview
+      - external: control-plane:internal/proxyauthz/proxyauthz.go
   - id: unclaimed-deploys-expire
     title: Unclaimed deploys are temporary
     claim: >-

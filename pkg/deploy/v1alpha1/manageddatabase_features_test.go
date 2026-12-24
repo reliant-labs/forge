@@ -100,6 +100,19 @@ func TestEveryDatabaseFeatureIsReportedByItsField(t *testing.T) {
 		DatabaseFeatureStorageAutogrow: {StorageAutogrow: &DatabaseStorageAutogrow{MaxGiB: 10}},
 		DatabaseFeaturePooler:          {Pooler: &DatabasePooler{}},
 		DatabaseFeatureSynchronous:     {Synchronous: &DatabaseSynchronous{}},
+		DatabaseFeatureBranchFrom:      {BranchFrom: &DatabaseBranchFrom{Environment: "prod", Form: DatabaseBranchSchema}},
+		DatabaseFeatureBranching:       {Branching: &DatabaseBranching{Allow: []DatabaseBranchGrant{{Environments: []string{"staging"}, Forms: []DatabaseBranchForm{DatabaseBranchSchema}}}}},
+	}
+	// The masked variants ride beside their block: each is reported only
+	// when the block asks for the masked form.
+	masked := map[DatabaseFeature]ManagedDatabaseSpec{
+		DatabaseFeatureBranchFromMasked: {BranchFrom: &DatabaseBranchFrom{Environment: "prod"}},
+		DatabaseFeatureBranchingMasked:  {Branching: &DatabaseBranching{Allow: []DatabaseBranchGrant{{Environments: []string{"staging"}}}}},
+	}
+	for f, spec := range masked {
+		if got := spec.Features(); len(got) != 2 || got[1] != f {
+			t.Errorf("%s: Features() = %v", f, got)
+		}
 	}
 	for f, spec := range one {
 		if got := spec.Features(); !reflect.DeepEqual(got, []DatabaseFeature{f}) {
@@ -115,7 +128,12 @@ func TestEveryDatabaseFeatureIsReportedByItsField(t *testing.T) {
 			t.Errorf("DatabaseFeatures misses %s", f)
 		}
 	}
-	if !listed[DatabaseFeaturePooledRef] || len(DatabaseFeatures) != len(one)+1 {
-		t.Errorf("DatabaseFeatures = %v, want the four spec features and the pooled ref", DatabaseFeatures)
+	for f := range masked {
+		if !listed[f] {
+			t.Errorf("DatabaseFeatures misses %s", f)
+		}
+	}
+	if !listed[DatabaseFeaturePooledRef] || len(DatabaseFeatures) != len(one)+len(masked)+1 {
+		t.Errorf("DatabaseFeatures = %v, want the spec features, their masked variants and the pooled ref", DatabaseFeatures)
 	}
 }

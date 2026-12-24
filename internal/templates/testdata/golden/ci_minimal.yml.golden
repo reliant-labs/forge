@@ -178,7 +178,7 @@ jobs:
         # release asks for, in the same commit.
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.14.0
+          version: v2.16.0
           install-only: true
       - name: Install forge
         # The version comes from the project at run time — go.mod's forge, the

@@ -43,6 +43,7 @@ func privateTmp(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv("TMPDIR", dir)
+	t.Setenv(pgtest.EnvDir, "") // EnvDir outranks TMPDIR; keep this test off a gate's shared root
 	return dir
 }
 

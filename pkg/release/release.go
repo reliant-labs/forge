@@ -211,6 +211,11 @@ type Artifact struct {
 	// plane's env, not an image this project pushed, or a release cut
 	// before forge signed images.
 	Signature *SignatureRef `json:"signature,omitempty"`
+	// Copy is where forge keeps a copy of a file artifact's bytes, so a
+	// later deploy of the release gets them back from a checkout that never
+	// built them ([FileCopy]). Evidence like SBOM, NOT identity. Nil on a
+	// file recorded before forge kept copies, and on every other kind.
+	Copy *FileCopy `json:"copy,omitempty"`
 }
 
 // BuildSource is the checkout an artifact was built in: its repository, HEAD
@@ -326,6 +331,12 @@ func (a Artifact) Validate(name string) error {
 	if err := a.Signature.validate(); err != nil {
 		return bad("%v", err)
 	}
+	if a.Copy != nil && a.Kind != KindFile {
+		return bad("only a file artifact records a copy of its bytes (copy)")
+	}
+	if err := a.Copy.Validate(); err != nil {
+		return bad("%v", err)
+	}
 	return nil
 }
 
@@ -341,12 +352,12 @@ func (a Artifact) SharedDigest() (string, bool) {
 }
 
 // sameIdentity compares the fields that name the bytes. Platforms, Size,
-// BuiltFrom, InputsDigest, CarriedFrom, SBOM and Signature are informational
-// and deliberately excluded: re-stating a release with a different platform
-// list, a file whose size a ledger did not keep, the same digests built in
-// another checkout or carried from an earlier release, an SBOM a newer
-// generator wrote, or a signature a re-cut wrote, has not claimed different
-// bytes.
+// BuiltFrom, InputsDigest, CarriedFrom, SBOM, Signature and Copy are
+// informational and deliberately excluded: re-stating a release with a
+// different platform list, a file whose size a ledger did not keep, the same
+// digests built in another checkout or carried from an earlier release, an
+// SBOM a newer generator wrote, a signature a re-cut wrote, or a copy of the
+// same file kept somewhere else, has not claimed different bytes.
 func (a Artifact) sameIdentity(b Artifact) bool {
 	if a.Kind != b.Kind || a.Mode != b.Mode || a.Version != b.Version ||
 		a.Integrity != b.Integrity || a.URI != b.URI {
@@ -440,6 +451,23 @@ type Release struct {
 	// never replaces it. A snapshot release refuses it, as it refuses
 	// artifact SBOMs.
 	SourceSBOM *SBOMRef `json:"source_sbom,omitempty"`
+	// ComponentVersions are the versions of the separately versioned
+	// products the release ships, name → version ({"reliant": "v1.60.0"}),
+	// set by `forge env build <env> --release <v> --component-version
+	// NAME=VERSION` (component_versions.go). Evidence, NOT identity:
+	// [Release.SameContent] ignores them, and a ledger records them on a
+	// release that has none and never replaces them
+	// ([BackfillComponentVersions]). A snapshot release's document never
+	// carries them: a hosted cut sends them beside it, as it does Migrations.
+	ComponentVersions map[string]string `json:"component_versions,omitempty"`
+	// PGO is which committed CPU profile each Go binary of the release's
+	// images was compiled with, keyed by the image's artifact name: what a
+	// deploy to an env that opts in to PGO reads to say the release was
+	// built without it. Nil when none of its binaries had a profile, on a
+	// release cut before it existed, and from a ledger that does not store
+	// it. Evidence, NOT identity: [Release.SameContent] ignores it. A
+	// snapshot release's document never carries it, like ComponentVersions.
+	PGO map[string]ImagePGO `json:"pgo,omitempty"`
 }
 
 // VersionOnly reports whether the release names no artifacts at all: a
@@ -488,6 +516,12 @@ func (r Release) Validate() error {
 		return fmt.Errorf("%w: release %q is of commit %s and its test evidence of commit %s", ErrInvalid, r.Version, r.Git.Commit, r.Tests.Commit)
 	}
 	if err := r.Run.Validate(); err != nil {
+		return fmt.Errorf("release %q: %w", r.Version, err)
+	}
+	if err := ValidatePGO(r.PGO); err != nil {
+		return fmt.Errorf("release %q: %w", r.Version, err)
+	}
+	if err := ValidateComponentVersions(r.ComponentVersions); err != nil {
 		return fmt.Errorf("release %q: %w", r.Version, err)
 	}
 	if len(r.SnapshotIntents) > 0 || len(r.Catalog) > 0 {
@@ -553,9 +587,10 @@ func (r Release) Validate() error {
 }
 
 // SameContent reports whether two releases name the same bytes: the same
-// artifact set with the same identities. Provenance and timestamps are not
-// compared — a re-cut from CI's retry carries a fresh CreatedAt and is still
-// the same release.
+// artifact set with the same identities. Provenance, timestamps and the
+// evidence fields (Commits, Migrations, Tests, SBOMs, ComponentVersions, PGO) are
+// not compared — a re-cut from CI's retry carries a fresh CreatedAt and is
+// still the same release.
 func (r Release) SameContent(other Release) bool {
 	// Snapshot intent includes binding/spec/policy changes, even with identical
 	// repository pins. Freeze full catalog attestations for snapshot recuts.

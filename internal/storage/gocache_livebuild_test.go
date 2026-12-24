@@ -110,6 +110,58 @@ func TestParsePsToolchainAgesSkipsAGoRunWhoseProgramRuns(t *testing.T) {
 	}
 }
 
+// forge lint and forge generate load packages in process, after the `go list`
+// that named the cache files has exited, so they count as builds themselves
+// (control-plane#5549). forge's other commands, and reliant's, do not.
+func TestParsePsToolchainAgesCountsForgeLoadingPackages(t *testing.T) {
+	out := strings.Join([]string{
+		"  100    1    12:00 forge /x/.tools/bin/forge lint --quiet",
+		"  101    1    11:00 forge forge -C /src generate",
+		"  102    1    10:00 reliant reliant forge lint --scope internal/x",
+		"  103    1    09:00 forge-c775e463d forge-c775e463da1d lint",
+		"  200    1  2:00:00 forge forge env up dev",
+		"  201    1  2:00:00 forge forge machine slot run -- forge lint",
+		"  202    1  2:00:00 forge forge cache prog --trusted /t",
+		"  203    1  2:00:00 reliant reliant daemon start",
+		"  204    1  2:00:00 reliant reliant lint",
+	}, "\n")
+	ps, argv := psFixture(out)
+	got := parsePsToolchainAges(ps, argv)
+	want := []time.Duration{12 * time.Minute, 11 * time.Minute, 10 * time.Minute, 9 * time.Minute}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ages = %v, want %v", got, want)
+	}
+}
+
+func TestForgeLoadsPackagesWithGlobalFlags(t *testing.T) {
+	for _, name := range []string{"forge", "reliant"} {
+		for _, flags := range [][]string{
+			{"--project-dir", "/src"},
+			{"--project-dir=/src"},
+			{"-C", "/src"},
+			{"-C=/src"},
+			{"-C/src"},
+			{"--project-dir", "lint"}, // a directory named like a loader
+		} {
+			for _, command := range []string{"lint", "generate", "env"} {
+				t.Run(name+"/"+strings.Join(flags, " ")+"/"+command, func(t *testing.T) {
+					args := []string{name}
+					if name == "reliant" {
+						args = append(args, "forge")
+					}
+					args = append(args, flags...)
+					args = append(args, command)
+					argv := func(string) ([]string, bool) { return args, true }
+					want := command != "env"
+					if got := forgeLoadsPackages(psProc{name: name}, argv); got != want {
+						t.Fatalf("forgeLoadsPackages(%q) = %v, want %v", args, got, want)
+					}
+				})
+			}
+		}
+	}
+}
+
 // The classification reads argv with its boundaries (/proc/<pid>/cmdline),
 // never ps's rendered command line: an argument holding a space cannot make a
 // build read as a `go run`, and a comm holding a space stays one name.
@@ -299,5 +351,36 @@ func TestGoCacheLiveBuildBoundValue(t *testing.T) {
 	}
 	if _, _, ok := (Runner{LiveToolchainAges: ageOf()}).liveBuildBound(context.Background(), now); ok {
 		t.Fatal("no builds must not constrain the cutoff")
+	}
+}
+
+// A trim in a PID namespace of its own (a sandboxed command) sees only that
+// namespace's processes: it must not read the builds outside it as none, or
+// it removes entries they resolved (v1.68.0-rc.2's release-gate lint).
+func TestPsToolchainAgesRefusesAPartialProcessTable(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("PID namespaces are Linux's")
+	}
+	orig := selfPIDNamespace
+	t.Cleanup(func() { selfPIDNamespace = orig })
+
+	selfPIDNamespace = func() (string, error) { return "pid:[4026542155]", nil }
+	if _, err := psToolchainAges(context.Background()); !errors.Is(err, errPartialProcessTable) {
+		t.Fatalf("psToolchainAges in a nested PID namespace = %v, want errPartialProcessTable", err)
+	}
+	r := Runner{LiveToolchainAges: psToolchainAges, Out: &strings.Builder{}}
+	now := time.Now()
+	bound, oldest, ok := r.liveBuildBound(context.Background(), now)
+	if !ok || oldest != goCacheLongLived || !bound.Equal(now.Add(-goCacheLongLived-liveBuildMargin)) {
+		t.Fatalf("bound = %v, oldest = %v, ok = %v: a partial process table must fail closed", now.Sub(bound), oldest, ok)
+	}
+
+	selfPIDNamespace = func() (string, error) { return initPIDNamespace, nil }
+	if pidNamespaceIsPartial() {
+		t.Fatal("the initial PID namespace sees every process")
+	}
+	selfPIDNamespace = func() (string, error) { return "", errors.New("no /proc") }
+	if pidNamespaceIsPartial() {
+		t.Fatal("an unreadable namespace is no evidence of a partial table")
 	}
 }

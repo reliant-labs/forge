@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestE2EExternalComponentStaleDepsKeyIsDropped is the issue's repro (#747),
+// TestE2ENightlyExternalComponentStaleDepsKeyIsDropped is the issue's repro (#747),
 // run through the real generate pipeline and its validate build.
 //
 // A scaffolded adapter is composed by internal/app/compose.go. The author
@@ -21,7 +21,7 @@ import (
 //
 // The field removed here is one the test adds itself, so the repro does not
 // depend on what the adapter template's Deps happens to declare.
-func TestE2EExternalComponentStaleDepsKeyIsDropped(t *testing.T) {
+func TestE2ENightlyExternalComponentStaleDepsKeyIsDropped(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

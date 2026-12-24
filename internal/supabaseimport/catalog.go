@@ -169,12 +169,6 @@ type CronJob struct {
 	Name, Schedule, Command string
 }
 
-// queryer is the slice of *sql.DB the catalog reads through.
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // ReadCatalog reads a Supabase project's database. It only reads.
 func ReadCatalog(ctx context.Context, db queryer) (*Catalog, error) {
 	c := &Catalog{}

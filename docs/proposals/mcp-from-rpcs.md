@@ -481,8 +481,8 @@ Each slice ships alone.
 3. **Runtime.** `pkg/mcpkit` (stateless streamable HTTP, in-process dispatch
    sharing the REST bridge's transport, error mapping, annotations, limits, the
    parent span, `Forge-Via: mcp`), `ListenerDeps.MCP`, template wiring, token
-   auth, RFC 9728 metadata for a configured issuer. Must pass `pkgguard`,
-   `deadcodeguard` and the `apigate`.
+   auth, RFC 9728 metadata for a configured issuer. Must pass `pkgguard`
+   and `deadcodeguard`.
 4. **Developer path.** `forge mcp app <env>`, the `/mcp` URL in `forge env up`,
    the `api-mcp` skill, a benefits row (`status: in-progress` until slice 5).
 5. **Dogfood** (decision 8): opt in control-plane's read-only obs rpcs in dev,

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // The shape the session cap was found in, for real: PG 16 behind a
@@ -26,7 +27,8 @@ import (
 // sessions_pg_test.go pins the same invariant without docker.
 
 const (
-	pgbouncerImage = "edoburu/pgbouncer:latest"
+	// Pinned: `latest` let a PgBouncer release decide main's gate.
+	pgbouncerImage = "edoburu/pgbouncer:v1.26.2-p0"
 	pgbouncerPG    = "postgres:16-alpine"
 	// pgbouncerWait is PgBouncer's query_wait_timeout. The test's own
 	// deadline is shorter, so a regression fails here instead of being
@@ -54,30 +56,29 @@ func sessionPooler(t *testing.T) string {
 		testdocker.Unavailable(t, "docker is not available")
 	}
 	for _, image := range []string{pgbouncerImage, pgbouncerPG} {
-		if exec.Command("docker", "image", "inspect", image).Run() != nil {
-			if out, err := exec.Command("docker", "pull", image).CombinedOutput(); err != nil {
-				testdocker.Unavailable(t, "cannot pull %s: %v\n%s", image, err, out)
-			}
+		if err := testhost.PullDockerImage(context.Background(), image); err != nil {
+			testdocker.Unavailable(t, "cannot pull %s: %v", image, err)
 		}
 	}
 	name := fmt.Sprintf("migratekit-pgb-%d", time.Now().UnixNano())
 	pg, bouncer := name+"-pg", name+"-bouncer"
-	docker(t, "network", "create", name)
+	labels := testdocker.Labels("migratekit")
+	docker(t, append(append([]string{"network", "create"}, labels...), name)...)
 	t.Cleanup(func() {
 		_ = exec.Command("docker", "rm", "-fv", bouncer, pg).Run()
 		_ = exec.Command("docker", "network", "rm", name).Run()
 	})
-	docker(t, "run", "-d", "--name", pg, "--network", name, "-e", "POSTGRES_PASSWORD=pw", pgbouncerPG)
+	docker(t, append(append([]string{"run", "-d", "--name", pg, "--network", name}, labels...), "-e", "POSTGRES_PASSWORD=pw", pgbouncerPG)...)
 	// The image's init phase runs a server on the unix socket only; TCP
 	// answering means the real server is up.
 	waitFor(t, "postgres", func() error {
 		return exec.Command("docker", "exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres").Run()
 	})
-	docker(t, "run", "-d", "--name", bouncer, "--network", name, "-p", "127.0.0.1::5432",
+	docker(t, append(append([]string{"run", "-d", "--name", bouncer, "--network", name, "-p", "127.0.0.1::5432"}, labels...),
 		"-e", "DB_HOST="+pg, "-e", "DB_USER=postgres", "-e", "DB_PASSWORD=pw", "-e", "AUTH_TYPE=scram-sha-256",
 		"-e", "POOL_MODE=session", "-e", "DEFAULT_POOL_SIZE=2", "-e", "MAX_DB_CONNECTIONS=2",
 		"-e", fmt.Sprintf("QUERY_WAIT_TIMEOUT=%d", int(pgbouncerWait.Seconds())),
-		pgbouncerImage)
+		pgbouncerImage)...)
 	addr := docker(t, "port", bouncer, "5432/tcp")
 	dsn := fmt.Sprintf("postgres://postgres:pw@%s/postgres?sslmode=disable", strings.Split(addr, "\n")[0])
 	waitFor(t, "pgbouncer", func() error {

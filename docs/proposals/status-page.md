@@ -34,7 +34,8 @@ The design has three parts:
   document and an Atom feed, rendered by one forge renderer and served from
   hosted static hosting under a platform hostname or a custom domain. A visitor
   reads only what was published. No request from the public ever reaches tenant
-  telemetry.
+  telemetry. The files are always fresh (`no-cache`), so a status page on
+  Reliant static hosting goes down when that hosting does (decision 10).
 
 A status page is **opt-in**. A project or env without a `forge.StatusPage`
 declaration gets no page of any kind: nothing is rendered or published, and the
@@ -82,8 +83,9 @@ a person or an agent and published only by a person.
      control-plane#3230 incident object fills later.
    - **9.** Forge-only users without an account get the public renderer and the
      `forge.status/v1` schema, and no self-hosted prober.
-   - **10.** Pages are hosted on Reliant static hosting with `stale-if-error`.
-     The shared-fate limit is published.
+   - **10.** Pages are hosted on Reliant static hosting. The shared-fate
+     limit is published. As amended by item 7: pages are `no-cache` and do not
+     rely on `stale-if-error`, so a page goes down with the hosting.
    - **11.** A declared page's private view is free. One public page per org is
      free and is exempt from the static-site count. Further pages, and email
      past a free cap, need billing. (As amended by item 5: there is no private
@@ -102,6 +104,36 @@ a person or an agent and published only by a person.
    this opt-in: they keep collecting data for every hosted env as before
    (`Uptime and certificate probes` in `docs/benefits.md`), and the page only
    reads that data.
+6. **The built-in page takes over the design of status.reliantlabs.io**
+   (owner, 2026-12-22): "I rebuild the current site's layout and dark look as
+   forge's built-in page, with a light version too. Each app sets its own logo
+   and accent color." The section order, panel cards, state icons and words,
+   bar legend, measured-problem cards and banner detail line follow the site;
+   it stays one file with no JavaScript and no web font. Two additive fields
+   came with it: `theme` on `forge.StatusPage` and the document's page
+   (`auto`, the default, follows the visitor's light or dark preference;
+   `dark` and `light` fix it; `BundleFeatureStatusPageTheme` strips it for an
+   older reader), and `since` and `availability` on the document's component
+   (when the current problem began, and the probe-weighted share of the shown
+   days, which the page prefers to the mean of the daily figures).
+7. **Always fresh, and said plainly** (owner, 2026-12-22). Pages are
+   `no-cache`. They were also to carry `stale-if-error`, but Google Cloud CDN
+   ignores `stale-if-error`, so a status page on Reliant static hosting goes
+   down when that hosting does. The page stays always fresh and the docs say
+   so; independent hosting remains decision 10 (b).
+8. **An old page never claims the present** (owner, 2026-12-22). No meta
+   refresh: WCAG failure F41 is exactly a timed refresh, a page with no
+   script can offer no way to stop it, and it restarts a screen reader at the
+   top. Measured in Chrome, it keeps scroll position but loses keyboard focus,
+   and a refresh that meets a 503 leaves the tab on the error page after the
+   origin recovers, in the outages the page exists to report. Instead, after
+   `statuspage.AgesAfter` (two minutes) an open page's stylesheet turns its
+   headline into "Last known: …" with the state's words muted, a neutral
+   border and icon, and every component's state grey (the bars and posted
+   notices keep their colours); a plain "Reload for the latest" link sits
+   beside "As of" from the start; and when the publisher stops, the serving side serves
+   `RenderUnavailable`'s "Status unavailable" page in place of `index.html`
+   (see "Serving, hostnames and domains").
 
 ## 1. Problem and experience
 
@@ -348,8 +380,23 @@ A host-index entry maps the page's hostnames to that prefix
 served by the same static origin and CDN as every hosted site, with no new
 serving path. `index.html`, `status.json` and `feed.atom` are `no-cache` with
 an ETag, the treatment `ChangesPath` already gets
-(`internal/staticorigin/headers.go`). The page also sets `stale-if-error`, so
-the CDN keeps serving the last page through an origin error.
+(`internal/staticorigin/headers.go`). They also carry `stale-if-error`, but
+**Google Cloud CDN ignores `stale-if-error`**, so it keeps nothing through an
+origin error: the page is always fresh, and down when the origin is (settled
+item 7).
+
+**When the publisher stops.** The files freeze at their last version, and a
+frozen `index.html` would go on saying "All systems operational". The
+publisher therefore also writes the page `statuspage.RenderUnavailable`
+renders from the same document, and the static origin serves it in place of
+`index.html` once `index.html` is older than its limit (12 minutes, the
+origin's setting, not forge's). It says "Status unavailable" with the time of
+the last update, shows each component as "No data" with its history labelled
+as history, keeps the posted incidents and maintenance "as of the last
+update", and has no relative time. `status.json` and `feed.atom` are served
+unchanged; their readers judge age by `generated_at`. An open tab does not
+wait for that: its headline reads "Last known: …" after two minutes (settled
+item 8).
 
 - **Platform hostname.** It is allocated by the same `hostname.Request`
   allocator static sites use, on the static-site base domain.
@@ -365,7 +412,7 @@ the CDN keeps serving the last page through an origin error.
 reports on. A backend outage does not reach the static origin, so the common
 case (the app's API is down) is reported correctly. An outage of Reliant's
 static origin or CDN takes down the hosted site and its status page together,
-and `stale-if-error` softens that only for cached pages. Independent hosting is
+with nothing cached to soften it (settled item 7). Independent hosting is
 [decision 10](#11-owner-decisions). The prober itself shares fate with the
 cluster it runs in. Its external heartbeat (`/healthz/uptime-prober`, probed by
 Cloud Monitoring) is unchanged, and a stale prober shows "No data", never
@@ -587,7 +634,7 @@ the owner's call.
 | 7   | Where 90 days of history live                    | (a) a tenant-schema ClickHouse rollup `uptime_check_1d`, retained like the query rollups (395 days); (b) a Postgres daily table the publisher writes; (c) show 30 days, the metrics retention.                                                                                           | (a). It is one source, filled at ingest, the established rollup pattern, and `obsquery` reads it for the dashboard too. (b) is a second copy of the same fact.                                                                                                                              | The bars; the tenant schema migration.                        |
 | 8   | Order relative to incidents (control-plane#3230) | (a) status incidents stand alone now, with a nullable link the #3230 incident fills later; (b) build the #3230 incident object first, and the page publishes from it.                                                                                                                    | (a). The page is useful with no incident model, and the link keeps one future record. (b) delays the page by an M-sized design.                                                                                                                                                             | Incident tables and rpcs.                                     |
 | 9   | Forge-only users with no account                 | (a) public renderer and schema only, no self-hosted prober; (b) ship a self-hosted prober in forge.                                                                                                                                                                                      | (a). Monitoring requires sign-in. A forge prober is a second monitoring runtime to maintain for users we do not monitor.                                                                                                                                                                    | `pkg/statuspage` scope; docs.                                 |
-| 10  | Where pages are hosted (shared fate)             | (a) Reliant static hosting with `stale-if-error`, the limit published; (b) a separate serving path on independent infrastructure (another provider or bucket and CDN).                                                                                                                   | (a) for v1, stated honestly in benefits and compare. (b) is a multi-provider project, and multi-region is "not now".                                                                                                                                                                        | Serving slice; what status.reliantlabs.io may claim.          |
+| 10  | Where pages are hosted (shared fate)             | (a) Reliant static hosting, always fresh (`no-cache`; Google Cloud CDN ignores `stale-if-error`), the limit published; (b) a separate serving path on independent infrastructure (another provider or bucket and CDN).                                                                   | (a) for v1, stated honestly in benefits and compare. (b) is a multi-provider project, and multi-region is "not now".                                                                                                                                                                        | Serving slice; what status.reliantlabs.io may claim.          |
 | 11  | Pricing                                          | (a) a declared page's private view free (opt-in, settled item 5); one public page per org free and exempt from the static-site count; email past a free cap and further pages need billing; (b) a public page needs billing; (c) a priced add-on.                                        | (a). The ticket's premise is "every production app needs a status page on day 0". Its marginal cost is small and bounded.                                                                                                                                                                   | `computegate`, `pricing.yaml`, benefits row.                  |
 | 12  | New scopes                                       | (a) `status:write` and `status:publish` in forge's closed set (a semver minor); (b) reuse `obs:write` or `obs:triage`.                                                                                                                                                                   | (a). Speaking publicly is a separate authority from editing dashboards or triaging issues, and it must be grantable per environment.                                                                                                                                                        | Authorization for every mutation.                             |
 
@@ -616,7 +663,7 @@ incidents, maintenance, agent drafting and email. Each slice ships alone.
    The first user-visible value.
 4. **Public page.** Scopes (the forge PR first), `status_pages`,
    `PublishStatusPage`, the `status_publisher` worker, bucket prefix and host
-   index, `no-cache` and `stale-if-error`, the `@status` domain target, and
+   index, `no-cache` (Google Cloud CDN ignores `stale-if-error`, settled item 7), the `@status` domain target, and
    feeds (decisions 1, 2, 10 and 11, settled).
 5. **Incidents and maintenance.** Tables, rpcs, the append-only ledger,
    overrides, the maintenance-silence link, console flows and CLI verbs.
@@ -638,5 +685,6 @@ billing and the free-tier exemption.
 audience (password or SSO for a customer's customers); per-subscriber component
 filtering beyond email; SMS, Slack and webhook subscribers; on-call schedules
 and escalation (control-plane#3230); response time charts on the public page;
-custom HTML themes beyond title, logo, links and an accent colour; third-party
+custom HTML themes beyond title, logo, links, an accent colour and the light,
+dark or auto `theme`; third-party
 component status (for example "Stripe"); and a self-hosted prober.

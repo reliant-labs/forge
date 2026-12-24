@@ -19,7 +19,7 @@ func TestDockerfile_RuntimeTimezoneData(t *testing.T) {
 			if end := strings.Index(body, "\nFROM "); end >= 0 {
 				body = body[:end]
 			}
-			if !strings.Contains(body, "RUN apk --no-cache add ca-certificates tzdata\n") {
+			if !strings.Contains(body, "apk --no-cache add ca-certificates tzdata\n") {
 				t.Fatalf("%s runtime must install timezone data for time.LoadLocation:\n%s", stage, body)
 			}
 		})

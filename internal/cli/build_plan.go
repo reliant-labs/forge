@@ -337,8 +337,12 @@ func planKCLDockerRemote(in planInputs) []buildPlanStep {
 				what:   dockerCommandLine(appendSourceDateEpoch(args, "")),
 				pushes: pushes,
 			}
-			if err := checkServiceDockerContext(in.projectDir, svc.Name, b.Docker); err != nil {
+			warning, err := checkServiceDockerContext(context.Background(), in.projectDir, svc.Name, b.Docker)
+			if err != nil {
 				step.problem = err.Error()
+			}
+			if warning != "" {
+				step.what += "\n                " + warning
 			}
 			if !fileExists(resolveProjectPath(in.projectDir, dockerfile)) {
 				// A skip in the real build (buildServiceDocker), not a

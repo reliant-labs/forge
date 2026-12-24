@@ -615,8 +615,8 @@ func lintPipeline() []linterStep {
 			collect: collectPDBJSON,
 		},
 
-		// 13d-ter-bis-bis. Build context outside the project — `forge env
-		// build` refuses it; a render does not (see lint_build_context.go).
+		// 13d-ter-bis-bis. Build context `forge env build` refuses — a render
+		// does not (see lint_build_context.go).
 		{
 			name:  "docker-build-context lint",
 			gates: true,

@@ -14,8 +14,9 @@ const (
 	queriesBurst = 10
 )
 
-// callers holds each caller's slot and budget. It grows with the number of
-// identities RBAC has let in, which the env's declaration bounds.
+// callers holds each caller's slot and budget. Only an allowed caller gets an
+// entry, so it grows with the identities RBAC lets in and the people a control
+// plane names, not with what a stranger sends.
 type callers struct {
 	mu sync.Mutex
 	m  map[string]*callerState

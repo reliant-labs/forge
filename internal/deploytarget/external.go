@@ -34,8 +34,10 @@ package deploytarget
 // state file: invisible to the release ledger, unobservable by construction,
 // and a second workload declaration beside fw.Workload. This is a runtime
 // BINDING of the one workload, it records through the ledger like every other
-// runtime, and `status` makes it observable. There is no rollback hook:
-// recovery is roll forward, as everywhere else.
+// runtime, and `status` makes it observable. There is no separate rollback
+// hook: going back is a deploy of an earlier release (BEHIND, bounded by the
+// env's rollback floors), which runs `deploy` again with that release's image
+// or artifact.
 
 import (
 	"bytes"
@@ -107,6 +109,11 @@ type ExternalRuntime struct {
 	// Platform is the GOARCH the image runs on (OnExternal.platform), which
 	// forge builds for. "" = amd64, the KCL default.
 	Platform string `json:"platform,omitempty"`
+	// Irreversible is why an artifact this workload shipped can never be
+	// taken back (OnExternal.irreversible); "" when rolling back redeploys
+	// the earlier release's artifact. A deploy that would move the workload
+	// to an earlier release's artifact is refused with it.
+	Irreversible string `json:"irreversible,omitempty"`
 	// FromCommit declares a platform that builds the workload from git (a
 	// Git-backed Render service): the release pins the commit it was cut
 	// from as the workload's git artifact, and the hooks deploy and read
@@ -237,8 +244,10 @@ type ExternalArtifact struct {
 	Name string
 	// Version, URI and Integrity are the release's record of it.
 	Version, URI, Integrity string
-	// File is the file in this checkout, set only when its bytes hash to
-	// Integrity: a hook handed a path uploads the release's bytes or none.
+	// File holds the release's bytes, set only when they hash to Integrity:
+	// the file in this checkout, else the copy the cut kept, fetched and
+	// verified (release.FileCopy). A hook handed a path uploads the
+	// release's bytes or none.
 	File string
 }
 
@@ -601,6 +610,14 @@ func (x ExternalHooks) mustSucceed(ctx context.Context, s ExternalSpec, hook str
 	return nil
 }
 
+type externalUploadRecorderKey struct{}
+
+// WithExternalUploadRecorder attaches a durable per-workload upload recorder.
+// It runs immediately after an irreversible deploy hook succeeds, before health.
+func WithExternalUploadRecorder(ctx context.Context, record func(context.Context, string) error) context.Context {
+	return context.WithValue(ctx, externalUploadRecorderKey{}, record)
+}
+
 // ExternalProvider deploys and observes forge.OnExternal workloads through
 // their hooks.
 type ExternalProvider struct {
@@ -661,6 +678,14 @@ func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error 
 		fmt.Fprintf(out, "  %s: running deploy hook (%s)\n", svc.Name, s.Runtime.Deploy[0])
 		if err := p.Hooks.Deploy(ctx, *s, previous); err != nil {
 			return err
+		}
+		// Record the upload before health or another workload can fail.
+		if s.Runtime.Irreversible != "" {
+			if record, ok := ctx.Value(externalUploadRecorderKey{}).(func(context.Context, string) error); ok {
+				if err := record(ctx, s.Workload); err != nil {
+					return fmt.Errorf("%s: upload succeeded but recording its evidence failed: %w", s.Workload, err)
+				}
+			}
 		}
 		if s.Runtime.Health != nil {
 			if err := p.Hooks.Health(ctx, *s, previous); err != nil {

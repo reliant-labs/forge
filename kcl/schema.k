@@ -3952,8 +3952,9 @@ schema BuildOutput:
 
     A `--release` build refuses a declared output that matches no file (a
     release records only bytes that exist); a plain build warns. Forge
-    hashes the files and never uploads them: publishing stays the build's
-    (or CI's) job.
+    does not publish the files — that stays the build's (or CI's) job —
+    but keeps a copy of each for later deploys of the release
+    (`keep_copy`, below).
 
     An artifact that is not an image — a mobile app, an edge-function
     bundle — has its own identity, and a release can carry it:
@@ -3983,7 +3984,19 @@ schema BuildOutput:
     `sbom_from` names an SBOM (CycloneDX or SPDX JSON) the build wrote for
     the output, relative to the same directory; forge records it as the
     file's SBOM (source ci-provided) instead of describing the file
-    itself, which an archive or app bundle rarely lets it do well."""
+    itself, which an archive or app bundle rarely lets it do well.
+
+    `keep_copy` (default True): at the cut forge keeps a copy of every
+    matched file, by its hash, so any later deploy of the release — a
+    rollback from a checkout that never built it included — hands the
+    workload's hook exactly those bytes as FORGE_ARTIFACT_FILE. An env
+    whose ledger is a control plane keeps it in the platform registry
+    (`<org>/<project>/<workload>-files`); any other env in this machine's
+    ledger. Set it False when your pipeline already publishes the file
+    (uri_cmd records where) and a hook fetches it from FORGE_ARTIFACT_URI.
+    A workload whose platform never takes a build back
+    (`forge.OnExternal.irreversible`) gets no copy: nothing could deploy
+    it again."""
     # A file, directory or glob, relative to the build's working directory.
     path: str
     # The OS/arch the file is for ("darwin/arm64", "windows/amd64"), recorded
@@ -3998,6 +4011,9 @@ schema BuildOutput:
     # An SBOM the build wrote describing this output, relative to the
     # build's working directory; recorded as the file's SBOM.
     sbom_from: str = ""
+    # Keep a copy of the bytes at the cut, so a later deploy of the release
+    # (a rollback) gets them back; see the docstring.
+    keep_copy: bool = True
 
     check:
         path.strip() != "", "BuildOutput.path is required: the file, directory or glob the build writes"
@@ -4279,6 +4295,21 @@ schema DockerBuild(Build):
     pin them with `FROM …@sha256:…` in the Dockerfile if reproducibility is
     wanted."""
     type: str = "docker"
+    # Build from the Dockerfile forge MAINTAINS for this stack instead of
+    # one in the repository: "nextjs", "remix", "sveltekit", "nuxt", "astro",
+    # "node", "django", "fastapi", "flask", "python", "rails", "ruby", "go"
+    # or "rust" (`forge project detect` names a unit's). forge renders it
+    # from the code in `context` at build time, into .forge/dockerfiles/
+    # (with its .dockerignore), so a repo with no Dockerfile deploys as it
+    # is:
+    #
+    #     build = forge.DockerBuild {stack = "django", context = "api"}
+    #
+    # `forge project detect <dir> --dockerfile` prints it, and
+    # --write-dockerfile writes it into the repository to own and edit
+    # (then declare `dockerfile` instead). Mutually exclusive with a
+    # `dockerfile` of your own.
+    stack?: str
     # The Dockerfile: a path relative to the project root — or, when
     # `context` is a GitSource, relative to that resolved context, so a
     # deploy repo builds another repo's own Dockerfile by default. A
@@ -4359,6 +4390,10 @@ schema DockerBuild(Build):
     check:
         type == "docker", "DockerBuild.type must be 'docker'"
         dockerfile, "DockerBuild.dockerfile is required"
+        not stack or stack in ["nextjs", "remix", "sveltekit", "nuxt", "astro", "node", "django", "fastapi", "flask", "python", "rails", "ruby", "go", "rust"], \
+            "DockerBuild.stack names a Dockerfile forge maintains: nextjs, remix, sveltekit, nuxt, astro, node, django, fastapi, flask, python, rails, ruby, go or rust (`forge project detect` names a unit's)"
+        not stack or (typeof(dockerfile) == "str" and str(dockerfile) == "Dockerfile"), \
+            "DockerBuild declares both stack = \"${stack}\" and its own dockerfile: keep one (the stack's Dockerfile is forge's; `forge project detect --write-dockerfile` writes it into the repository to own)"
         all p in inputs { p.strip() != "" and p.strip() != "!" }, \
             "DockerBuild.inputs entries are globs relative to the project root (or the GitSource context); an empty entry selects nothing"
         all p in inputs { not p.lstrip("!").startswith("/") }, \
@@ -6013,6 +6048,12 @@ schema Frontend:
     other workload.
     """
     name: str
+    # "nextjs" (a static export), "vite", "rn" (Expo), or "static": any other
+    # site generator or a folder of HTML (Astro, SvelteKit adapter-static,
+    # Nuxt generate, Eleventy, Hugo, ...). forge generates no TypeScript into a
+    # static frontend and sets no framework variables: it runs `build_cmd`
+    # and publishes `public_dir`. `forge project detect` names the type,
+    # build_cmd and public_dir for a repo's site.
     type: str = "nextjs"
     # Release compatibility cohorts: absent unknown, explicit {} independent.
     release_dependencies?: {str: str}
@@ -6038,6 +6079,20 @@ schema Frontend:
     # Meaningful only with `source`.
     changes_from_source?: bool
     dev_runner: str = "npm"
+    # The production build command, an argv run in the frontend's directory
+    # with NODE_ENV=production (no shell: forge substitutes nothing). Unset:
+    # `npm run build` (`<dev_runner> run build` for `forge build`) — and for a
+    # `static` frontend with no package.json, no build at all (the directory
+    # IS the site). Set it for a site generator forge has no type for:
+    #
+    #     forge.Frontend {name = "docs", type = "static", path = "docs",
+    #                     build_cmd = ["hugo", "--minify"], public_dir = "public"}
+    build_cmd?: [str]
+    # The dev server, an argv run in the frontend's directory by `forge env
+    # up` with PORT set. Unset: `<dev_runner> run dev`. A server that takes
+    # its port as a flag names it here, the way the scaffold writes it:
+    # `dev_cmd = ["hugo", "server", "--port", str(_port)]`.
+    dev_cmd?: [str]
     # Opt a native ('rn') frontend into automatic Metro port selection: with no
     # `port` declared it renders NO port, and `forge env up` prefers Expo's 8081
     # (where a native Debug build looks for Metro), falling back to a free one.
@@ -6272,15 +6327,25 @@ schema Frontend:
             "Frontend needs a source of code: `path` for a directory in this repo, or `source = forge.GitSource { ... }` for a pinned checkout of another repo"
         not (path and source), \
             "Frontend declares both `path` and `source` — keep one. To build a local working copy of a `source` frontend, add an override in .forge/source-overrides.yaml instead of re-adding `path`."
-        type in ["nextjs", "vite", "rn"], \
-            "Frontend.type must be 'nextjs' | 'vite' | 'rn'"
+        type in ["nextjs", "vite", "rn", "static"], \
+            "Frontend.type must be 'nextjs' | 'vite' | 'rn' | 'static'"
+        type != "static" or public_dir, \
+            "Frontend '${name}' is a static site (type \"static\"): set public_dir to the directory its build writes (\"dist\", \"public\", \"_site\"; \".\" for a folder that is already the site)"
+        type != "static" or not config, \
+            "Frontend '${name}'.config maps typed knobs onto a framework's public env vars (NEXT_PUBLIC_*, VITE_*), and a static site has none: pass build-time values with env_vars instead"
+        type != "rn" or not (build_cmd or dev_cmd), \
+            "Frontend '${name}'.build_cmd and dev_cmd are for a web frontend: a 'rn' frontend ships through its store presets"
+        not build_cmd or all a in build_cmd { a.strip() != "" }, \
+            "Frontend '${name}'.build_cmd is an argv: no empty entries"
+        not dev_cmd or all a in dev_cmd { a.strip() != "" }, \
+            "Frontend '${name}'.dev_cmd is an argv: no empty entries"
         dev_runner in ["npm", "pnpm", "yarn"], \
             "Frontend.dev_runner must be 'npm' | 'pnpm' | 'yarn'"
         port == Undefined or (port > 0 and port < 65536), "Frontend.port must be 1..65535"
         not dev_port_auto or type == "rn", \
             "Frontend '${name}'.dev_port_auto is for a native ('rn') frontend, whose Metro port forge picks at launch; a ${type} frontend declares `port` (default 3000)"
-        telemetry == Undefined or type != "rn", \
-            "Frontend '${name}'.telemetry is for a browser frontend; a 'rn' frontend runs no browser SDK"
+        telemetry == Undefined or type not in ["rn", "static"], \
+            "Frontend '${name}'.telemetry configures forge's browser SDK, which a '${type}' frontend does not run"
         telemetry == Undefined or not telemetry.service_name or source, \
             "Frontend '${name}'.telemetry.service_name is for a frontend built from another repository (`source`): an in-repo frontend reports <project>-<name> and declares nothing"
         "none" not in routes or len(routes) == 1, \

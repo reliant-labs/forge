@@ -39,8 +39,13 @@ API_PRIVATE_KEYS_DIR (`xcrun altool --help`).
 `testflight.Upload` IS a forge.OnExternal: add a `status` that prints the
 latest processed build, {"version": "<build number>"}, for `forge env verify`
 to compare with the release. Review, external testing and phased release stay
-in App Store Connect. A build cannot be un-shipped, so recovery is shipping a
-new one.
+in App Store Connect.
+
+App Store Connect keeps every build it accepts and refuses a build number it
+has seen, so the build cannot be rolled back: `irreversible` says so, and
+rolling the env back to an earlier release (`forge env deploy prod <older>`)
+is refused for this workload before anything is written. Roll the rest of the
+env back with `--target`, and ship a newer build of the app.
 """
 import regex
 import forge
@@ -61,6 +66,8 @@ schema Upload(forge.OnExternal):
     asc_public_id: str = ""
     # The app's platform (`--type`): ios, macos or appletvos.
     app_type: str = "ios"
+
+    irreversible = "App Store Connect keeps every build it accepts and refuses a build number it has seen, so an uploaded build cannot be rolled back"
 
     deploy = ["xcrun", "altool", "--upload-package", "$FORGE_ARTIFACT_FILE",
         "--type", app_type,

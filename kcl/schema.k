@@ -1443,6 +1443,7 @@ schema ManagedDatabase(Database):
 
 _EXTERNAL_DATABASE_SSLMODES = ["require", "disable", "verify-full"]
 _EXTERNAL_DATABASE_REACHES = ["port_forward", "direct"]
+_EXTERNAL_DATABASE_QUERY_VIAS = ["port_forward", "control_plane"]
 
 schema ExternalDatabase(Database):
     """A Postgres the env's workloads use but forge does not run (Cloud SQL,
@@ -1507,6 +1508,20 @@ schema ExternalDatabase(Database):
         plane runs IN that cluster (a pooler in the control plane's own
         namespace, say); anywhere else the name does not resolve.
 
+    WHO RUNS `forge db query` is its `query_via`:
+
+      * `port_forward` (the default): forge itself, from your machine, with
+        your kube context, as above. The env's data_access policy and the
+        audit record are checked and written by this checkout, so they are
+        advisory: whoever can read the Secret can read the database.
+      * `control_plane`: the env's control plane
+        (AppDatabaseService.QueryDatabase), for a control plane that serves
+        this database. It checks the db:query grant, --confirm-env and
+        --reason, and writes the audit log; the caller needs no kube access
+        and reads no Secret. forge never falls back to the port-forward.
+        Needs `control_plane` on the Bundle, and a database that control
+        plane can dial (`reach`) and is configured to serve.
+
     `port` is the Service port. Unset, a port-forward picks the Service's
     Postgres port (5432) or its only port, and `direct` dials 5432, so set it
     for a pooler (`port = 6432`).
@@ -1538,8 +1553,14 @@ schema ExternalDatabase(Database):
     reach: str = "port_forward"
     # The Service port; unset picks 5432 or the Service's only port.
     port?: int
+    # Who runs `forge db query`: "port_forward" (forge, with your kube
+    # context; default) or "control_plane" (the env's control plane, which
+    # enforces the grant and keeps the audit log).
+    query_via: str = "port_forward"
 
     check:
+        query_via in _EXTERNAL_DATABASE_QUERY_VIAS, \
+            "ExternalDatabase '${name}'.query_via '${query_via}' is not one of ${_EXTERNAL_DATABASE_QUERY_VIAS}: port_forward (forge reads the database with your kube context) or control_plane (the env's control plane runs the query)"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 63, \
             "ExternalDatabase.name '${name}' must be an RFC-1123 label of at most 63 characters: `forge db query --database` names it"
         reach in _EXTERNAL_DATABASE_REACHES, \
@@ -12724,6 +12745,8 @@ schema Bundle:
             "Bundle: two databases declare the same migrations dir ${_duplicates([_repo_rel_path(d.migrations.dir) for d in _schema_databases(databases, external_databases, schema_only_databases)])}: each database's migrations live in a directory of their own"
         len(_duplicates([_repo_rel_path(d.orm.package) for d in _schema_databases(databases, external_databases, schema_only_databases) if d.orm])) == 0, \
             "Bundle: two databases declare the same ORM package ${_duplicates([_repo_rel_path(d.orm.package) for d in _schema_databases(databases, external_databases, schema_only_databases) if d.orm])}: each database's generated data layer lands in a package of its own"
+        control_plane or all x in external_databases { x.query_via != "control_plane" }, \
+            "ExternalDatabase ${[x.name for x in external_databases if x.query_via == 'control_plane']}.query_via = \"control_plane\" needs control_plane = forge.ControlPlane {} on the Bundle: it is the server `forge db query` asks"
         all x in external_databases { x.runtime or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ExternalDatabase ${[x.name for x in external_databases if not x.runtime]} binds no runtime and the env has no cluster target: set `runtime = forge.OnCluster {target = ...}` on it (the cluster its service runs on)"
         # A forge.BucketRef names a bucket, so the name is unique.

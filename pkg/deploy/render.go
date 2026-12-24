@@ -167,6 +167,24 @@ type DatabaseBackup struct {
 	// timestamp) and pass it here. forge cannot derive it: the number of
 	// times this database has been restored is not in the spec.
 	ServerName string `json:"serverName,omitempty"`
+
+	// RestoreServerName overrides the WAL stream spec.restore READS. Empty
+	// reads the stream named after the source database, which is wrong once
+	// the source archives under a ServerName of its own, as a database that
+	// was itself restored in place does.
+	RestoreServerName string `json:"restoreServerName,omitempty"`
+
+	// Schedule, when set, renders a ScheduledBackup that takes a base backup
+	// on it, and one at once: a six-field cron expression, seconds first.
+	// Empty renders none, for an executor that schedules base backups itself.
+	// WAL is archived either way, and without a base backup it restores
+	// nothing.
+	Schedule string `json:"schedule,omitempty"`
+
+	// ServiceAccountAnnotations are put on the ServiceAccount the instances
+	// run as (CNPG names it after the Cluster): where a cloud's workload
+	// identity reads which account the instances may act as.
+	ServiceAccountAnnotations map[string]string `json:"serviceAccountAnnotations,omitempty"`
 }
 
 // DatabasePlacement is where a database's instances may run. A data tier's
@@ -618,6 +636,7 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	}
 
 	objs := []*unstructured.Unstructured{}
+	var scheduled *unstructured.Unstructured
 	if b := ctx.DatabaseBackup; b != nil {
 		store, err := renderObjectStore(name, ctx, *b, spec.Backup)
 		if err != nil {
@@ -636,6 +655,16 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 				"serverName":       databaseServerName(name, spec.Restore, b.ServerName),
 			},
 		}}
+		if len(b.ServiceAccountAnnotations) > 0 {
+			annotations := map[string]any{}
+			for k, v := range b.ServiceAccountAnnotations {
+				annotations[k] = v
+			}
+			clusterSpec["serviceAccountTemplate"] = map[string]any{"metadata": map[string]any{"annotations": annotations}}
+		}
+		if b.Schedule != "" {
+			scheduled = renderScheduledBackup(name, b.Schedule, ctx)
+		}
 	}
 
 	if r := spec.Restore; r != nil {
@@ -679,7 +708,7 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 				"parameters": map[string]any{
 					"barmanObjectName": sourceStore,
 					// The SOURCE's stream, which is what makes this a restore.
-					"serverName": r.SourceDatabase,
+					"serverName": restoreServerName(r.SourceDatabase, ctx.DatabaseBackup.RestoreServerName),
 				},
 			},
 		}}
@@ -697,6 +726,9 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 		"spec": clusterSpec,
 	}}
 	objs = append(objs, cluster)
+	if scheduled != nil {
+		objs = append(objs, scheduled)
+	}
 	// A declared pooler renders beside its Cluster on every binding; a
 	// database that declares none renders exactly as before.
 	if p := spec.Pooler; p != nil {

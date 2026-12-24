@@ -1382,9 +1382,12 @@ schema ManagedDatabase(Database):
             synchronous = {}                      # dataDurability preferred
         }
 
-      * `backup` and `storageAutogrow` apply to Reliant Cloud only: on a
-        cluster you run forge renders no backups and runs no controller to
-        grow a volume, so a cluster deploy refuses them.
+      * `backup` is how long backups are kept. On a cluster you run it needs
+        `backups` (DatabaseBackups), which says where they go; without it a
+        cluster deploy refuses it.
+      * `storageAutogrow` applies to Reliant Cloud only: on a cluster you run
+        forge runs no controller to grow a volume, so a cluster deploy
+        refuses it.
       * `pooler` runs PgBouncer in front of the database (a CloudNativePG
         Pooler, Service `<name>-pooler-rw`, on every binding); a workload
         reads it with `forge.DatabaseRef {name = ..., pooled = True}`
@@ -1400,6 +1403,10 @@ schema ManagedDatabase(Database):
     `forge.OnHosted {}` the control plane must advertise the feature, and a
     cluster deploy refuses what forge does not yet render there.
 
+    ON A CLUSTER YOU RUN, `backups` turns on continuous WAL archiving and
+    scheduled base backups to an object store, which is also what
+    `spec.restore` reads (DatabaseBackups).
+
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).
     """
@@ -1413,6 +1420,10 @@ schema ManagedDatabase(Database):
     # Live dashboard panels over this database's data (DatabaseDashboards).
     # Absent means disabled.
     dashboards?: DatabaseDashboards
+    # Where the database archives to on a cluster you run (DatabaseBackups).
+    # Absent means no backups there. Refused when hosted, which backs every
+    # database up itself.
+    backups?: DatabaseBackups
     # How the database itself is watched. Unset, it gets
     # forge.managed_database_telemetry(name) (kcl/database_telemetry.k): its
     # instances' metrics with a bounded allow list, its Postgres logs, a
@@ -1434,6 +1445,8 @@ schema ManagedDatabase(Database):
             "ManagedDatabase '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a database has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
+        not (backups and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `backups` names a store for a cluster you run, and the platform backs a hosted database up itself: drop `backups`, or set how long it keeps them with `spec.backup.retentionDays`"
         not (dashboards and spec.dashboards), \
             "ManagedDatabase '${name}' declares dashboards twice: set `dashboards = forge.DatabaseDashboards {...}` on the ManagedDatabase, not on `spec`"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \

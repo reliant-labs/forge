@@ -2012,7 +2012,7 @@ func expandTierRecord(i int, m map[string]any) ([]any, error) {
 		return nil, fmt.Errorf("manifest item %d: %w", i, err)
 	}
 	if database != nil {
-		if err := refuseSelfManagedDatabaseFeatures(database.Name, database.Spec); err != nil {
+		if err := refuseSelfManagedDatabaseFeatures(database.Name, database.Spec, database.ClusterSettings); err != nil {
 			return nil, fmt.Errorf("manifest item %d: %w", i, err)
 		}
 		settings = database.ClusterSettings

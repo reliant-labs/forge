@@ -178,7 +178,7 @@
         {
           "client_id": "1234.apps.googleusercontent.com",
           "client_id_secret": null,
-          "client_secret_secret": "GOOGLE_CLIENT_SECRET",
+          "client_secret_secret": "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET",
           "scopes": [
             "openid",
             "profile",
@@ -188,8 +188,8 @@
         },
         {
           "client_id": null,
-          "client_id_secret": "GITHUB_CLIENT_ID",
-          "client_secret_secret": "GITHUB_CLIENT_SECRET",
+          "client_id_secret": "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID",
+          "client_secret_secret": "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET",
           "scopes": [
             "read:user",
             "user:email"

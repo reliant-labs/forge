@@ -79,6 +79,10 @@ type BuildState struct {
 	// image's arch independently. Empty when the lookup failed or the build
 	// wasn't pushed.
 	Platforms []string `json:"platforms,omitempty"`
+	// PGO is the committed profile each Go binary of the image was compiled
+	// with (release.ImagePGO.Binaries), for the release to record. Empty
+	// when none has one, and on state an older forge wrote.
+	PGO map[string]string `json:"pgo,omitempty"`
 }
 
 // imageRepoDigest reads the content-addressed manifest digest of a pushed

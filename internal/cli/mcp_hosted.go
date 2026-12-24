@@ -3,7 +3,7 @@ package cli
 // The hosted MCP tools: forge's ACCOUNT-scoped tools (monitoring, releases,
 // envs) plus the catalog tools (skills, benefits, why, explain_error), served by a
 // remote MCP server that runs inside someone else's process — Reliant's
-// "Reliant Forge" connector on reliant-api-server — on behalf of whoever
+// "Reliant Cloud" connector on reliant-api-server — on behalf of whoever
 // signed in to it. forge/cli.AddHostedTools is the public seam.
 //
 // THE SPLIT. The local stdio `forge mcp` keeps the repo tools (lint,
@@ -159,7 +159,7 @@ func HostedTools() []AccountToolInfo { return append([]AccountToolInfo(nil), hos
 // HostedInstructions is the instructions text of the hosted server.
 func HostedInstructions() string { return hostedInstructions }
 
-const hostedInstructions = "This is Reliant Forge (github.com/reliant-labs/forge), signed in to the user's Reliant account — not " +
+const hostedInstructions = "This is Reliant Cloud, the hosted forge MCP server (github.com/reliant-labs/forge), signed in to the user's Reliant account — not " +
 	"Atlassian Forge and not Foundry's forge. These tools read and act on what lives in the account: monitoring " +
 	"(obs_status, obs_issues, obs_issue, obs_logs, obs_traces, obs_ops, obs_check, obs_changes, obs_digest), releases (releases_list, " +
 	"release_show, release_record) and environments (envs_list, obs_init). Each takes `project` (the forge project " +
@@ -650,7 +650,7 @@ func (h *hostedTools) client(ctx context.Context, req *mcp.CallToolRequest, proj
 		return nil, err
 	}
 	if strings.TrimSpace(tok) == "" {
-		return nil, errors.New("this connection is not signed in: reconnect the Reliant Forge connector to sign in")
+		return nil, errors.New("this connection is not signed in: reconnect the Reliant Cloud connector to sign in")
 	}
 	// A human credential the caller handed over: used verbatim, never
 	// elevated, never stored.

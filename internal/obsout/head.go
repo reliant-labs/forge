@@ -47,6 +47,10 @@ type Scope struct {
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
 	Services []string  `json:"services,omitempty"`
+	// Source names a declared read source the env was read from, and its
+	// host ("prometheus prom.example.com:9090"); absent for the local
+	// ClickStack and the control plane. Never a credential or a path.
+	Source string `json:"source,omitempty"`
 	// Instance is the dev instance the read is narrowed to: a `forge env up`
 	// stack whose telemetry went to the hosted store. Absent for a read of
 	// the whole env.

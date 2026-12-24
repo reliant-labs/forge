@@ -3,19 +3,34 @@
 // works, built from outside-in uptime probes.
 //
 // The [Document] is the public contract. It holds the page (title, logo,
-// links, accent colour), one row per component with its current [State] and
-// up to 90 daily availability bars, the published incidents and maintenance
-// windows with their updates, and the time it was generated. A team that
+// links, accent colour, [Theme]), one row per component with its current
+// [State], when a problem began, its availability and up to 90 daily
+// availability bars, the published incidents and maintenance windows with
+// their updates, and the time it was generated. A team that
 // wants its own design builds it from status.json; a team with no Reliant
 // account fills a Document from its own monitor's data and renders the same
 // page.
 //
-// [Render] turns a Document into three files: index.html (no JavaScript
-// required, no third-party script, every state shown as an icon and a word,
-// never colour alone), feed.atom (one entry per incident and maintenance
-// window) and the canonical status.json. It is pure: the same Document gives
-// the same bytes, so a publisher may compare digests and write only on a
-// change. [Decode] reads a status.json back, strictly.
+// [Render] turns a Document into three files: index.html, feed.atom (one
+// entry per incident and maintenance window) and the canonical status.json.
+// It is pure: the same Document gives the same bytes, so a publisher may
+// compare digests and write only on a change; relative times ("about 25
+// minutes") are measured from GeneratedAt, never from a clock. [Decode]
+// reads a status.json back, strictly.
+//
+// index.html is one file: no JavaScript, no web font, no third-party
+// request but the declared logo, and a Content-Security-Policy that admits
+// its one stylesheet by hash. It has a designed light and dark palette
+// ([ThemeAuto] follows the visitor's preference), every state as an icon of
+// its own shape and a word, never colour alone, daily bars notched below
+// 99.9%, and a headline that stops claiming the present once the tab has
+// been open [AgesAfter]. [RenderUnavailable] renders the page a server shows
+// instead once the files are too old to describe the present: "Status
+// unavailable", every component "No data", and the posted notices as of
+// the last update. It does not alter status.json or feed.atom, whose
+// consumers judge their age by generated_at. The accent colour is decoration only, a stripe at
+// the top, so no accent can break the page's contrast, and nothing of
+// Reliant's appears on another app's page.
 //
 // # What is public, and what never is
 //

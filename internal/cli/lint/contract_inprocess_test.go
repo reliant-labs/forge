@@ -27,11 +27,11 @@ func TestAnalysisEnvKeepsTrimpath(t *testing.T) {
 	if got := goflags(analysisEnv([]string{"HOME=/h"}, false)); !strings.Contains(got, "-mod=mod") || !strings.Contains(got, "-trimpath") {
 		t.Errorf("outside a workspace: GOFLAGS=%q, want -mod=mod and -trimpath", got)
 	}
-	if got := goflags(analysisEnv([]string{"GOFLAGS=-tags=x"}, false)); got != "-tags=x -trimpath" {
-		t.Errorf("a caller's GOFLAGS: got %q, want it kept with -trimpath added", got)
+	if got := goflags(analysisEnv([]string{"GOFLAGS=-tags=x"}, false)); got != "-tags=x -trimpath -pgo=off" {
+		t.Errorf("a caller's GOFLAGS: got %q, want it kept with -trimpath and -pgo=off added", got)
 	}
-	if got := goflags(analysisEnv([]string{"GOFLAGS=-trimpath=false"}, false)); got != "-trimpath=false" {
-		t.Errorf("an explicit opt-out must be kept, got %q", got)
+	if got := goflags(analysisEnv([]string{"GOFLAGS=-trimpath=false -pgo=auto"}, false)); got != "-trimpath=false -pgo=auto" {
+		t.Errorf("an explicit choice must be kept, got %q", got)
 	}
 }
 

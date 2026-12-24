@@ -10,6 +10,7 @@
 package codegen
 
 import (
+	"bytes"
 	"fmt"
 	"go/format"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/migrationgit"
@@ -42,6 +44,11 @@ type GraphGenInput struct {
 	// Roots, when set, receives the roots as processes — the reach the
 	// deploy config (config_gen.k's ROOTS) projects.
 	Roots *[]GraphRoot
+	// UntypedImports, when set, receives what GenerateGraph warns of when
+	// a package it loaded could not import a module from outside the
+	// project ("<pkg> could not import <module>"), so a caller that can
+	// bring go.mod up to date can compose again.
+	UntypedImports *[]string
 	// Mixed generates only the adopted roots of a legacy project
 	// (CompositionMixed): their constructors in MixedComposeFile, a graph of
 	// exactly what they reach, and nothing the legacy composition owns
@@ -189,10 +196,19 @@ func GenerateGraph(in GraphGenInput) error {
 	if err != nil {
 		return err
 	}
+	if in.UntypedImports != nil {
+		*in.UntypedImports = slices.Clone(m.u.untypedImports)
+	}
+	for _, w := range m.u.untypedImports {
+		fmt.Fprintf(in.warnings(), "  ⚠️  %s, so the composition graph matched the nodes built from it by name, not type; if the module is meant to be there, run `go mod tidy` and `forge generate` again\n", w)
+	}
 	for _, w := range staleGraphMethods(m.compose, m.byName) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
 	}
 	for _, w := range unresolvedGraphHelperWarnings(in.composeRel(), m.compose, m.built()) {
+		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
+	}
+	for _, w := range probesWarnings(in.composeRel(), m.probes, m.rootViews) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
 	}
 	// Beside a legacy composition everything the adopted roots do not
@@ -281,6 +297,9 @@ type graphModel struct {
 	opsView             *graphOperatorsView
 	opNodes             []*graphNode
 	constructorProblems []unconstructibleComponent
+	// probes traced each node's hand-offs of g.Probes; what it could not
+	// follow is a warning (probesWarnings).
+	probes *probesTracer
 }
 
 // assembleGraph discovers, types, reconciles and resolves the graph, writing
@@ -376,6 +395,16 @@ func assembleGraph(in GraphGenInput) (*graphModel, error) {
 			"Without types forge cannot tell what each root reaches, and the graph it would write is wrong, not degraded — a server root that reaches no listener and no database — so nothing in internal/app was written. "+
 			"Fix: check the network or GOPROXY (`go mod download` shows the failure on its own), then run `forge generate` again", m.u.fetchErr, graphLoadAttempts)
 	}
+	if m.u.exportErr != nil {
+		return nil, fmt.Errorf("the composition graph cannot be typed, because the export data of a package it imports could not be read (%v, after %d attempts). "+
+			"Without that package's types forge cannot tell what the nodes built from it are or which lifecycle methods they have, and the graph it would write is wrong, not degraded — a worker that no longer runs a relay — so nothing in internal/app was written. "+
+			"Fix: the build cache lost or garbled the file (a cache trim or `go clean -cache` while generate ran, or a full disk); run `forge generate` again, and if it persists, `go clean -cache` first", m.u.exportErr, graphLoadAttempts)
+	}
+	if m.u.loadErr != nil {
+		return nil, fmt.Errorf("the composition graph cannot be typed, because go could not load internal/app and the component packages (%v). "+
+			"Without types forge cannot tell what each node is, which lifecycle methods it has or what each root reaches, and the graph it would write is wrong, not degraded — a server root that reaches no listener and no database — so nothing in internal/app was written. "+
+			"Fix: %s", m.u.loadErr, m.u.loadErr.Fix())
+	}
 	m.u.typeNodes(m.nodes)
 	if err := m.checkOptionalNilable(); err != nil {
 		return nil, err
@@ -467,7 +496,8 @@ func (m *graphModel) wire(in GraphGenInput, resolver *graphResolver, roots []gra
 	if err := checkRootOnlyReach(m.rootViews, built, m.edges); err != nil {
 		return err
 	}
-	markRootReach(m.rootViews, graphComposeInputReads(m.compose, built), m.byName, m.u)
+	m.probes = newProbesTracer(m.u)
+	markRootReach(m.rootViews, graphComposeInputReads(m.compose, built, m.probes), m.byName, m.u)
 	return markProcessConfig(m.rootViews, m.configs, graphComposeInputConfigReads(m.compose, built, m.configs.inputNames()))
 }
 
@@ -1192,19 +1222,44 @@ func projectMiddlewareDeclares(projectDir string, decl *regexp.Regexp) bool {
 // wiring and no Sessions provider (so no auth_sessions migration either),
 // even when the config declares the broker's fields.
 func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major, signIn bool) error {
-	v2 := GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2()
 	hasDB := databaseDriver != ""
 	// auth.go and login_broker.go read the config that declares their
 	// fields — a command config's, in a binary_config project — or none.
 	authConfig, hasJWT := configDeclaring(projectDir, jwtConfigFields)
+	if _, err := GenerateAuthSetupData(projectDir, AuthSetupTemplateData{Module: modulePath, Graph: true, HasDatabase: hasDB, AuthConfigType: authConfig, NoJWTConfig: !hasJWT}); err != nil {
+		return err
+	}
+	content, data, err := renderGraphProviders(modulePath, databaseDriver, projectDir, major, signIn)
+	if err != nil {
+		return err
+	}
+	wrote, err := writeForgeScaffoldOnce(projectDir, graphProvidersRel, content)
+	if err != nil {
+		return fmt.Errorf("write internal/app/providers.go: %w", err)
+	}
+	if wrote && data.Sessions {
+		// The Sessions provider just born reads auth_sessions: its table
+		// is born with it, as a migration the project owns from here on.
+		if err := writeSessionsMigration(projectDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// graphProvidersRel is the owned providers file, relative to the project.
+var graphProvidersRel = filepath.Join("internal", "app", "providers.go")
+
+// renderGraphProviders renders the providers.go GenerateGraphProviders
+// would birth for this project and sign-in state, without writing it.
+func renderGraphProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major, signIn bool) ([]byte, providersGraphData, error) {
+	v2 := GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2()
+	hasDB := databaseDriver != ""
+	authConfig, _ := configDeclaring(projectDir, jwtConfigFields)
 	brokerConfig, hasBroker := "", false
 	if signIn {
 		brokerConfig, hasBroker = configDeclaring(projectDir, brokerConfigFields)
 	}
-	if _, err := GenerateAuthSetupData(projectDir, AuthSetupTemplateData{Module: modulePath, Graph: true, HasDatabase: hasDB, AuthConfigType: authConfig, NoJWTConfig: !hasJWT}); err != nil {
-		return err
-	}
-	rel := filepath.Join("internal", "app", "providers.go")
 	configFields := DefaultConfigFieldNames()
 	msgs, err := ParseConfigProtosFromDir(filepath.Join(projectDir, "proto", "config"))
 	if err == nil && len(msgs) > 0 {
@@ -1219,20 +1274,101 @@ func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major
 		Sessions:         hasDB && hasBroker}
 	content, err := templates.ProjectTemplates().Render("providers-graph.go.tmpl", data)
 	if err != nil {
-		return fmt.Errorf("render providers-graph.go.tmpl: %w", err)
+		return nil, data, fmt.Errorf("render providers-graph.go.tmpl: %w", err)
 	}
-	wrote, err := writeForgeScaffoldOnce(projectDir, rel, content)
+	return content, data, nil
+}
+
+// GrowSignInProviders gives a project's providers.go the login broker's
+// wiring (the Sessions provider and the /auth/* mount) and writes the
+// auth_sessions migration, for a project born without browser sign-in whose
+// config now declares the broker's fields (a mobile frontend scaffolded into
+// a backend-only project, or the author declaring them).
+//
+// providers.go is the project's file, so it is rewritten only when it is
+// byte-for-byte the one forge birthed without sign-in: an edited one is left
+// alone (`forge project rescaffold internal/app/providers.go` is then the
+// way), and one that already carries the wiring is a no-op. changed reports
+// that the file was rewritten.
+func GrowSignInProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major) (changed bool, err error) {
+	path := filepath.Join(projectDir, graphProvidersRel)
+	current, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("write internal/app/providers.go: %w", err)
+		return false, nil // not born yet: generate births it with the wiring
 	}
-	if wrote && data.Sessions {
-		// The Sessions provider just born reads auth_sessions: its table
-		// is born with it, as a migration the project owns from here on.
+	with, data, err := renderGraphProviders(modulePath, databaseDriver, projectDir, major, true)
+	if err != nil {
+		return false, err
+	}
+	if !data.Sessions && data.NoBrokerConfig {
+		return false, nil // the config declares no broker fields yet
+	}
+	without, _, err := renderGraphProviders(modulePath, databaseDriver, projectDir, major, false)
+	if err != nil {
+		return false, err
+	}
+	if !bytes.Equal(current, canonicalizeUserGo(path, without)) {
+		return false, nil
+	}
+	checksums.RecordPreWriteAbs(path)
+	if err := atomicfile.WriteFile(path, canonicalizeUserGo(path, with), 0o644); err != nil {
+		return false, fmt.Errorf("write internal/app/providers.go: %w", err)
+	}
+	if data.Sessions {
 		if err := writeSessionsMigration(projectDir); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
+}
+
+// AdminListenerFile is the owned file holding a graph-mode project's admin
+// listener provider (app-admin-listener.go.tmpl).
+const AdminListenerFile = "admin_listener.go"
+
+// adminListenerData is app-admin-listener.go.tmpl's input.
+type adminListenerData struct {
+	MiddlewareImport string
+	ConnectV2        bool
+}
+
+// DeclaresAdminActions reports whether any rpc of services declares
+// `(forge.v1.method).admin`.
+func DeclaresAdminActions(services []ServiceDef) bool {
+	for _, s := range services {
+		for _, m := range s.Methods {
+			if m.Admin != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// GenerateGraphAdminListener scaffolds a graph-mode project's owned
+// internal/app/admin_listener.go — the AdminListener provider, which the
+// default root then runs beside the API listener — once the project declares
+// its first admin action, and never otherwise: a project with none has no
+// admin listener to build, bind or route. Like providers.go it is written
+// exactly once (a deleted copy stays deleted), and it reports whether this
+// run wrote it. major is the connect-go major it is born on.
+func GenerateGraphAdminListener(modulePath, projectDir string, services []ServiceDef, major connectmajor.Major) (bool, error) {
+	if !DeclaresAdminActions(services) {
+		return false, nil
+	}
+	data := adminListenerData{
+		MiddlewareImport: config.GoLayoutFor(projectDir).MiddlewareImport(modulePath),
+		ConnectV2:        GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2(),
+	}
+	content, err := templates.ProjectTemplates().Render("app-admin-listener.go.tmpl", data)
+	if err != nil {
+		return false, fmt.Errorf("render app-admin-listener.go.tmpl: %w", err)
+	}
+	wrote, err := writeForgeScaffoldOnce(projectDir, filepath.Join("internal", "app", AdminListenerFile), content)
+	if err != nil {
+		return false, fmt.Errorf("write internal/app/%s: %w", AdminListenerFile, err)
+	}
+	return wrote, nil
 }
 
 // sessionsTableRE finds a migration that already creates auth_sessions.

@@ -15,10 +15,12 @@ import (
 // scanner lock would deadlock here, and reusing an SBOM path would mix inputs.
 func TestScanSBOMConcurrent(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	built := testNow.Add(-time.Hour)
 	db, g, _, _ := newTestDB(t, built, built)
+	// No deadline of its own: a 5s one (setup included) ran out on a loaded
+	// CI host. A deadlock still fails, at go test's -timeout, with every
+	// goroutine's stack.
+	ctx := t.Context()
 	arrived := make(chan string, scanParallelism)
 	release := make(chan struct{})
 	db.Run = func(ctx context.Context, c Command) error {

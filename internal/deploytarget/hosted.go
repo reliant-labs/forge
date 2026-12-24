@@ -670,6 +670,16 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckIdentities(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Mobile apps a hosted identity signs in, sent to a control plane that
+	// does not converge them, would read as satisfied and sign nobody in:
+	// refused, never stripped.
+	if err := reader.CheckIdentityClientApps(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// So would an id format for created accounts: refused, never stripped.
+	if err := reader.CheckIdentityUserIDFormat(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	if err := reader.CheckScopedVulnExemptions(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
@@ -701,6 +711,22 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckVerifierRegistryCredentials(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// An enforcing freeze, soak or approvals rule sent to a control plane
+	// that does not judge it would be recorded and admit everything:
+	// refused, never stripped.
+	if err := reader.CheckDeliveryControls(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// Likewise an enforcing error budget: refused, never stripped.
+	if err := reader.CheckErrorBudget(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// Admin actions enabled on a control plane that does not serve them
+	// would be recorded (or stripped) and nobody could run one, while the
+	// env believes they are on: refused, never stripped.
+	if err := reader.CheckAdminActions(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// A release-URL opt-out sent to a control plane that serves them but
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {
@@ -716,23 +742,24 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 }
 
 // applyStaticSiteCapabilities refuses the plan's static sites that ask for
-// Markdown negotiation or EXPLICITLY opt out of edge logs unless the control
+// Markdown negotiation, name a workload on the control plane's own cluster as
+// a same-origin API, or EXPLICITLY opt out of edge logs unless the control
 // plane honours each, and resolves the IMPLICIT opt-out
 // (EdgeLogsOffIfHonoured) in place: `edgeLogs: false` where it is honoured,
 // the spec unchanged where it is not (never refused). It asks the control
 // plane only when a site declares one of them, so every other deploy costs
 // no call.
 func applyStaticSiteCapabilities(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
-	markdown, edgeOff := staticSitesNeedingCapabilities(plan)
+	markdown, clusterAPIs, edgeOff, keepAssets := staticSitesNeedingCapabilities(plan)
 	implicit := slices.ContainsFunc(plan, func(i hostedPlanItem) bool { return i.EdgeLogsOffIfHonoured })
-	if len(markdown) == 0 && len(edgeOff) == 0 && !implicit {
+	if len(markdown) == 0 && len(clusterAPIs) == 0 && len(edgeOff) == 0 && len(keepAssets) == 0 && !implicit {
 		return nil
 	}
 	reader, err := HostedBundleReader(ctx, c)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckEdgeLogOptOut(edgeOff)); err != nil {
+	if err := errors.Join(reader.CheckMarkdownNegotiation(markdown), reader.CheckClusterSiteAPIs(clusterAPIs), reader.CheckEdgeLogOptOut(edgeOff), reader.CheckKeepAssetReleases(keepAssets)); err != nil {
 		return err
 	}
 	applyImplicitEdgeLogOptOut(plan, reader.Supports(release.CapabilityHonorsEdgeLogOptOut))
@@ -757,9 +784,10 @@ func applyImplicitEdgeLogOptOut(plan []hostedPlanItem, honoured bool) {
 }
 
 // staticSitesNeedingCapabilities names the plan's static sites that ask for
-// Markdown negotiation, and those that explicitly opt out of edge logs, in
-// plan order.
-func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff []string) {
+// Markdown negotiation, those that name a same-origin API on the control
+// plane's own cluster, those that explicitly opt out of edge logs, and those
+// that declare their asset retention depth, in plan order.
+func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, clusterAPIs, edgeOff, keepAssets []string) {
 	for _, item := range plan {
 		spec, ok := item.Spec.(v1alpha1.StaticSiteSpec)
 		if !ok {
@@ -768,11 +796,17 @@ func staticSitesNeedingCapabilities(plan []hostedPlanItem) (markdown, edgeOff []
 		if spec.MarkdownNegotiation {
 			markdown = append(markdown, item.Name)
 		}
+		if len(spec.ClusterAPIs) > 0 {
+			clusterAPIs = append(clusterAPIs, item.Name)
+		}
 		if spec.EdgeLogs != nil && !*spec.EdgeLogs {
 			edgeOff = append(edgeOff, item.Name)
 		}
+		if spec.KeepAssetReleases != nil {
+			keepAssets = append(keepAssets, item.Name)
+		}
 	}
-	return markdown, edgeOff
+	return markdown, clusterAPIs, edgeOff, keepAssets
 }
 
 // checkAutoscaleApplied refuses the plan's autoscaled workloads unless the
@@ -795,6 +829,27 @@ func checkAutoscaleApplied(ctx context.Context, c HostedCaller, plan []hostedPla
 		return err
 	}
 	return reader.CheckAutoscaledWorkloads(scaled)
+}
+
+// checkScratchVolumesAdmitted refuses the plan's workloads that mount an
+// emptyDir unless the control plane admits one (an older one refuses the
+// field at admission, after the release is recorded). It asks only when a
+// workload mounts one.
+func checkScratchVolumesAdmitted(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var mounting []string
+	for _, item := range plan {
+		if spec, ok := item.Spec.(v1alpha1.WorkloadSpec); ok && slices.ContainsFunc(spec.Volumes, func(v v1alpha1.Volume) bool { return v.Source.EmptyDir != nil }) {
+			mounting = append(mounting, item.Name)
+		}
+	}
+	if len(mounting) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckScratchVolumes(mounting)
 }
 
 // checkManagedEmailsDelivered refuses the plan's hosted mail senders unless
@@ -957,7 +1012,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		}
 		spec["clusterBindings"] = bindings
 	}
-	if err := c.Call(ctx, procEnsureEnvironment, map[string]any{"spec": spec}, &ensured); err != nil {
+	if err := c.Call(ctx, procEnsureEnvironment, ensureRequest(ctx, spec, ref.Shape != nil), &ensured); err != nil {
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: %w", ref.Name, err)
 	}
 	if ensured.Environment.ID == "" {
@@ -1916,7 +1971,7 @@ func (p HostedProvider) client() (HostedCaller, error) {
 }
 
 // Deploy runs the fixed order in the file header.
-func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
+func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) (err error) {
 	plan, err := planHosted(group)
 	if err != nil {
 		return err
@@ -1932,13 +1987,30 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 		}
 		return nil
 	}
+	// The publish (the environment ensured, the bundle recorded, the
+	// workloads published) is its own span, so a deploy record says how
+	// long it took before the platform-apply wait began: ~20-30s that no
+	// span covered.
+	_, publish := phasehook.Start(ctx, "publish")
+	defer func() { publish.End(err) }()
 	c, err := p.client()
 	if err != nil {
 		return err
 	}
 	// Before the environment is ensured or the bundle recorded: a control
-	// plane that predates autoscale would run the workload at one replica.
+	// plane that predates a static site's well-known files would prune them,
+	// and the app's association would fail to verify with nothing saying so.
+	if err := RequireHostedResourceFeatures(ctx, c, RequiredHostedResourceFeatures(group)); err != nil {
+		return err
+	}
+	// Likewise a control plane that predates autoscale would run the
+	// workload at one replica.
 	if err := checkAutoscaleApplied(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a workload's scratch volume: an older control plane
+	// refuses it at admission, after the release is recorded.
+	if err := checkScratchVolumesAdmitted(ctx, c, plan); err != nil {
 		return err
 	}
 	// Likewise for a hosted Email: a control plane that does not deliver
@@ -2034,6 +2106,7 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 		promotionID = group.Hosted.PromotionID
 	}
 	p.reportNotWaited(plan)
+	publish.End(nil)
 	return p.wait(ctx, c, group.Env, envID, promotionID, bundleDigest, observedItems(plan))
 }
 

@@ -2,9 +2,11 @@ package gocacheprog
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"math/rand/v2"
@@ -24,10 +26,24 @@ const (
 	// entrySize is an index file's exact length:
 	// "v1 <hex id> <hex out> <size, 20 wide> <unixnano, 20 wide>\n".
 	entrySize = 2 + 1 + hexSize + 1 + hexSize + 1 + 20 + 1 + 20 + 1
-	// mtimeInterval is cmd/go's: an entry's mtime is restamped on use only
-	// when it is at least this stale, so a hot entry is not rewritten on
-	// every build.
-	mtimeInterval = time.Hour
+	// restampInterval is how stale an entry's mtime must be before a hit
+	// restamps it. cmd/go's own is an hour (mtimeInterval in
+	// cmd/go/internal/cache), and forge's trim may remove any entry last
+	// used more than gocache.MinFloor (1h05) ago, so with cmd/go's hour a
+	// build that resolved an entry with a 59-minute-old mtime and opened it
+	// 6 minutes later found it gone. golangci-lint resolves every package's
+	// export data up front and reads it over a load of 10-15 minutes: reliant's
+	// release gate failed that way twice ("could not load export data: open
+	// …/go-build-trusted/…-d: no such file or directory", v1.65.1-rc.1 and
+	// v1.65.2-rc.2). Five minutes leaves a reader an hour between its lookup
+	// and its last read, for one metadata write per entry per five minutes.
+	restampInterval = 5 * time.Minute
+	// leasedAge is how long ago an output a build cannot restamp may have been
+	// used for the build to read it in place. The trim keeps whatever was used
+	// up to an hour (and a margin) before the oldest running build started
+	// (internal/storage, liveBuildBound), and a lookup is never before its
+	// build's start. An older output is one it may remove under the build.
+	leasedAge = time.Hour
 )
 
 // fileName is the path of the cache file for id with the given suffix ("a"
@@ -104,19 +120,21 @@ func outputOK(path string, size int64) (os.FileInfo, bool) {
 	return info, true
 }
 
-// markUsed restamps path to now when its mtime is at least mtimeInterval
-// stale, like cmd/go's markUsed. Errors are ignored: a missed restamp only
-// makes the entry look older to the trim.
-func markUsed(path string, info os.FileInfo, now time.Time) {
+// markUsed restamps path to now when its mtime is at least restampInterval
+// stale, like cmd/go's markUsed with a shorter interval. It returns the last
+// use the trim now sees: now, or the old mtime when the restamp failed (the
+// file is another user's, or on a read-only mount).
+func (s *server) markUsed(path string, info os.FileInfo, now time.Time) time.Time {
 	if info == nil {
 		var err error
 		if info, err = os.Stat(path); err != nil {
-			return
+			return time.Time{}
 		}
 	}
-	if now.Sub(info.ModTime()) >= mtimeInterval {
-		_ = os.Chtimes(path, now, now)
+	if now.Sub(info.ModTime()) >= restampInterval && s.chtimes(path, now, now) == nil {
+		return now
 	}
+	return info.ModTime()
 }
 
 // writeAtomic writes data to path through a temp file in the same directory
@@ -125,6 +143,39 @@ func markUsed(path string, info os.FileInfo, now time.Time) {
 // miss (readIndex and outputOK check lengths). The mode is cmd/go's 0666,
 // subject to the umask.
 func writeAtomic(path string, data []byte) error {
+	return writeAtomicFrom(path, bytes.NewReader(data))
+}
+
+// copyOutput copies the output outputID from src to dst, checking its bytes
+// against that id as they pass: src may be removed meanwhile.
+func copyOutput(dst, src string, outputID []byte) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return writeAtomicFrom(dst, &hashCheckedReader{r: f, h: sha256.New(), want: outputID})
+}
+
+// hashCheckedReader reads r and, at its end, fails unless what it read hashes
+// to want.
+type hashCheckedReader struct {
+	r    io.Reader
+	h    hash.Hash
+	want []byte
+}
+
+func (c *hashCheckedReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	_, _ = c.h.Write(p[:n]) // a hash never fails to write
+	if errors.Is(err, io.EOF) && !bytes.Equal(c.h.Sum(nil), c.want) {
+		return n, fmt.Errorf("output %x does not match its id", c.want)
+	}
+	return n, err
+}
+
+// writeAtomicFrom is writeAtomic of everything r holds.
+func writeAtomicFrom(path string, r io.Reader) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
@@ -134,7 +185,7 @@ func writeAtomic(path string, data []byte) error {
 		return err
 	}
 	tmp := f.Name()
-	_, werr := f.Write(data)
+	_, werr := io.Copy(f, r)
 	cerr := f.Close()
 	if werr == nil {
 		werr = cerr

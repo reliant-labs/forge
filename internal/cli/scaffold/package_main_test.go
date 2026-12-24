@@ -10,7 +10,7 @@ import (
 // refused before anything is written, saying why.
 func TestScaffold_RefusesComponentNamedMain(t *testing.T) {
 	for kind, run := range map[string]func() error{
-		"worker":  func() error { return runWorker(nil, "main", "", "", true) },
+		"worker":  func() error { return runWorker(nil, "main", "", "", true, false) },
 		"library": func() error { return runLibrary("main", "", false, false) },
 	} {
 		err := run()

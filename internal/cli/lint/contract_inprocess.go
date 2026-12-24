@@ -455,7 +455,8 @@ func cwdRelative(cwd, file string) string {
 }
 
 // analysisEnv is the loader's environment: base, plus GOWORK=off and
-// -mod=mod outside a go.work workspace, with -trimpath merged into GOFLAGS.
+// -mod=mod outside a go.work workspace, with -trimpath and -pgo=off merged
+// into GOFLAGS.
 // An environment GOFLAGS replaces the go env file's, so setting -mod=mod alone
 // dropped the -trimpath a workspace sets there, and every `forge lint` loaded
 // the project into build-cache entries keyed on its worktree's absolute path.
@@ -466,7 +467,7 @@ func analysisEnv(base []string, inWorkspace bool) []string {
 		env = appendEnvIfUnset(env, "GOFLAGS", "-mod=mod")
 	}
 	env = ensureEnvDefault(env, "GOPROXY", "https://proxy.golang.org,direct")
-	return goexec.WithTrimpath(env)
+	return goexec.WithPGOOff(goexec.WithTrimpath(env))
 }
 
 // analysisLoad is how much of the import graph loadPackagesForAnalysis

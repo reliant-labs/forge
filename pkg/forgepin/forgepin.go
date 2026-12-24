@@ -72,7 +72,7 @@ var ErrNotEmbedded = errors.New(`forgepin: the forge CLI is not linked into this
 // CLI set: today Path, Key, Want, Source, Pin and Checkout (Resolve does not
 // run the forge, so Version is not probed).
 func Resolve(ctx context.Context, projectRoot, command string, log io.Writer) (Forge, bool, error) {
-	resolve := forgepinhook.Resolve
+	resolve := forgepinhook.Resolver()
 	if resolve == nil {
 		return Forge{}, false, ErrNotEmbedded
 	}

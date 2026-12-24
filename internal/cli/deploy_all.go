@@ -135,7 +135,13 @@ func runDeployEverything(ctx context.Context, envName string, f deployCmdFlags) 
 			}
 		}
 	}
-	if err := ensureHostedReleaseBundle(ctx, projectDir, envName, cut.Version, ledger, p.rerecordBundle, progressWriter(f.jsonOut)); err != nil {
+	// Timed under the build stage: on a hosted env this records the
+	// release's bundle, ~25s that no span covered between the build's last
+	// child and the plan.
+	_, bundleSpan := startUpSpan(ctx, "release-bundle")
+	err = ensureHostedReleaseBundle(ctx, projectDir, envName, cut.Version, ledger, p.rerecordBundle, progressWriter(f.jsonOut))
+	bundleSpan.end(err)
+	if err != nil {
 		return err
 	}
 	return runPromote(ctx, cut.Version, envName, promoteOptions{
@@ -150,6 +156,10 @@ func runDeployEverything(ctx context.Context, envName string, f deployCmdFlags) 
 		AllowPassedMigrations: p.allowPassedMigrations,
 		RaiseFloorReason:      p.floorReason,
 		OverrideVulnGate:      p.overrideVulnGate,
+		OverrideFreeze:        p.overrideFreeze,
+		OverrideHealthGate:    p.overrideHealthGate,
+		OverrideErrorBudget:   p.overrideErrorBudget,
+		SloFix:                p.sloFix,
 		Gates:                 p.gates,
 		Run:                   p.run,
 		Claim:                 f.claim,

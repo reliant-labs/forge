@@ -9,6 +9,9 @@ import (
 	"regexp"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
+	"github.com/reliant-labs/forge/internal/frontenddeps"
 	"github.com/reliant-labs/forge/internal/webruntimepeers"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
@@ -157,6 +160,13 @@ const pinLayoutProbe = "@connectrpc/connect"
 // forge itself has just installed a frontend it is creating, before anything
 // is committed. ObserveInstalledPinLayout serves that, and only that.
 func DetectFrontendPinLayout(projectDir, feDir string) PinLayout {
+	// A pnpm frontend is answered by pnpm's layout, which its tracked files
+	// declare (package.json's packageManager pin, pnpm-lock.yaml) and an npm
+	// workspace root does not change: pnpm never reads package.json
+	// `workspaces`.
+	if frontenddeps.PackageManager(feDir, "") == "pnpm" {
+		return pnpmPinLayout(projectDir, feDir)
+	}
 	// An npm workspace root covering frontends/* — forge's own dev bridge
 	// writes one, and a user may have their own. Either way npm hoists.
 	if rootWorkspaceCovers(projectDir, feDir) {
@@ -170,6 +180,63 @@ func DetectFrontendPinLayout(projectDir, feDir string) PinLayout {
 	// Nothing declared — most commonly a fresh clone on a CI runner, or a
 	// standalone frontend. The committed pins are the declaration.
 	return PinLayout{}
+}
+
+// pnpmPinLayout is the layout of a pnpm frontend, read from declarations
+// only.
+//
+// pnpm's default (isolated) linker symlinks every DIRECT dependency into the
+// installing project's own node_modules, wherever the install runs from. So
+// the peers resolve from frontends/<name>/node_modules in each shape forge
+// makes:
+//
+//   - a standalone install in a frontend that is its own pnpm root (the
+//     scaffold default);
+//   - the dev web-runtime bridge's root install (frontend_webruntime_devlink_pnpm.go):
+//     its gitignored root pnpm-workspace.yaml sets no nodeLinker, and the
+//     root's own node_modules holds only .pnpm — no package a "../../" pin
+//     could name;
+//   - a frontend that is its own root with `nodeLinker: hoisted`, which
+//     flattens into that same frontend's node_modules.
+//
+// That is what makes this answer the same on a CI clone and on a bridged
+// developer tree. Before it, a pnpm frontend fell through to Known=false and
+// kept whatever pins were committed; control-plane's "../../node_modules/…"
+// pins dated from the npm bridge, which hoisted, and under the pnpm bridge
+// they named nothing. tsc then silently bound the linked checkout's own
+// @bufbuild/protobuf, and every generated hook failed typecheck (2,819
+// TS2345/TS2344 "GenService … is not assignable to … DescService").
+//
+// Only a frontend that is a MEMBER of a tracked root pnpm workspace (the
+// frontend-workspaces layout) can be hoisted, and only when that root declares
+// `nodeLinker: hoisted`. A forge-owned bridge root is not such a declaration:
+// it is gitignored, sets no linker, and adopts only frontends that are their
+// own roots.
+func pnpmPinLayout(projectDir, feDir string) PinLayout {
+	local := PinLayout{Hoisted: false, Known: true}
+	if fileExists(filepath.Join(feDir, devPnpmWorkspaceName)) {
+		return local
+	}
+	rootWorkspace := filepath.Join(projectDir, devPnpmWorkspaceName)
+	if isForgeOwnedPnpmWorkspace(rootWorkspace) {
+		return local
+	}
+	body, err := os.ReadFile(rootWorkspace)
+	if err != nil {
+		return local
+	}
+	var settings struct {
+		NodeLinker string `yaml:"nodeLinker"`
+	}
+	if yaml.Unmarshal(body, &settings) != nil {
+		// A root forge cannot read is not a declaration it can act on: the
+		// committed pins stand.
+		return PinLayout{}
+	}
+	if settings.NodeLinker == "hoisted" {
+		return PinLayout{Hoisted: true, Known: true}
+	}
+	return local
 }
 
 // ObserveInstalledPinLayout is DetectFrontendPinLayout plus what an install

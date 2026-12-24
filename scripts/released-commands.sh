@@ -14,7 +14,9 @@
 # scaffolds: the Taskfile once ran `forge project frontends`, which the pinned
 # release did not have (#1374). TestScaffoldTemplatesRunOnlyReleasedForgeCommands
 # (internal/cli) checks every forge invocation in the scaffold templates
-# against this file, offline.
+# against this file, offline, and TestScaffoldMarkdownNamesOnlyReleasedForgeCommands
+# every forge command the scaffolded Markdown (reliant.md, README, runbooks)
+# names as code.
 #
 # The release's tree is read from the release itself: the tag is checked out
 # into a private temporary worktree (never this checkout) and a throwaway
@@ -75,7 +77,7 @@ GO
 (cd "$TMP/src" && go run ./cmd/released-commands) | LC_ALL=C sort -u >"$TMP/commands"
 {
   echo "# forge $VERSION: every command path of the release, hidden commands and aliases included."
-  echo "# Written by scripts/released-commands.sh; read by TestScaffoldTemplatesRunOnlyReleasedForgeCommands."
+  echo "# Written by scripts/released-commands.sh; read by TestScaffoldTemplatesRunOnlyReleasedForgeCommands and TestScaffoldMarkdownNamesOnlyReleasedForgeCommands."
   cat "$TMP/commands"
 } >"$OUT"
 echo "wrote $OUT ($(wc -l <"$TMP/commands" | tr -d ' ') commands of forge $VERSION)"

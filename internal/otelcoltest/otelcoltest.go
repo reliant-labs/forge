@@ -12,13 +12,16 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // Image is the collector forge pins (kcl/base.k OTEL_COLLECTOR_IMAGE).
-const Image = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
+const Image = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 
 // Collector runs the pinned collector: otelcol-contrib on PATH (it must be
-// 0.162.0), else Image in docker.
+// 0.167.0), else Image in docker.
 type Collector struct {
 	// Binary is the otelcol-contrib on PATH; empty runs Image in docker.
 	Binary string
@@ -36,8 +39,12 @@ func Find(t *testing.T) Collector {
 		return Collector{Binary: bin}
 	}
 	if dockerErr := dockerUsable(); dockerErr != nil {
-		t.Skipf("no collector to run: put an otelcol-contrib 0.162.0 binary on PATH (%v), or make docker usable (%v)", lookErr, dockerErr)
+		t.Skipf("no collector to run: put an otelcol-contrib 0.167.0 binary on PATH (%v), or make docker usable (%v)", lookErr, dockerErr)
 	}
+	// Pulled up front with retries: a `docker run` left to pull Image itself
+	// makes one attempt, which loses to this harness's other packages pulling
+	// it at once (`failed to extract layer … failed to Lchown`).
+	testhost.RequireImages(t, Image)
 	return Collector{}
 }
 
@@ -62,7 +69,11 @@ func Command(ctx context.Context, c Collector, dir, name string, env []string, a
 		}
 		return cmd
 	}
-	full := []string{"run", "--rm", "--name", name, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", dir + ":" + dir}
+	// Labelled so a collector left running by a killed test is reaped by its
+	// owner process (testdocker.OwnerPIDLabel): killing `docker run` does not
+	// stop its container.
+	full := append([]string{"run", "--rm", "--name", name, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", dir + ":" + dir},
+		testdocker.Labels("otelcol")...)
 	if c.HostNetwork {
 		full = append(full, "--network", "host")
 	}

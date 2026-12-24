@@ -7,11 +7,17 @@ package cli
 // flamegraph. Either way it is written as pprof, speedscope or collapsed
 // stacks by pkg/profilequery.
 //
+// --pod, --snapshots and --before on a gauge need an instance or a snapshot,
+// which GetFlamegraph cannot select: a hosted env reads them through
+// `forge obs query`'s path instead (obsQueryProfileReader), as the local
+// ClickStack runs the same statements.
+//
 // --sql with an [env] prints the statement in `forge obs query`'s parameters
 // (obsQueryProfileSQL), so the profile tables can be read against any env,
 // hosted included, with the scope bound by obs query.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -34,6 +40,7 @@ func runObsProfileEnv(ctx context.Context, d obsDeps, stdout, stderr io.Writer, 
 		return obsbackend.Wrong("--env %s and [env] %s disagree: [env] already reads %s's samples alone; drop --env", o.env, env, env)
 	}
 	o.env, o.queryEnv = env, env
+	o = profileOptsDefaults(o)
 	if err := checkProfileOpts(o); err != nil {
 		return err
 	}
@@ -51,11 +58,12 @@ func runObsProfileEnv(ctx context.Context, d obsDeps, stdout, stderr io.Writer, 
 
 // runObsProfileCloud reads a hosted env's profile: the services through
 // `forge obs query`'s path (a sql panel over profile_samples_1m), the stacks
-// through GetFlamegraph.
+// through GetFlamegraph, or, for one instance or snapshot by snapshot, through
+// `forge obs query`'s path too.
 func runObsProfileCloud(ctx context.Context, now time.Time, stdout, stderr io.Writer, o obsProfileOpts, b obsbackend.Backend) error {
-	fr, ok := b.(obsbackend.FlamegraphReader)
-	if !ok {
-		return obsbackend.Undetermined("env %s's backend does not serve profiles", o.queryEnv)
+	o = profileOptsDefaults(o)
+	if err := checkProfileOpts(o); err != nil {
+		return err
 	}
 	if o.span != "" {
 		return obsbackend.Wrong("--span: a hosted env's profile cannot be narrowed to one span; drop --span to read trace %s", o.trace)
@@ -64,7 +72,7 @@ func runObsProfileCloud(ctx context.Context, now time.Time, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
-	q := profilequery.Query{Service: o.service, SampleType: o.sampleType, Env: o.env, From: from, To: to, TraceID: o.trace}
+	q := profilequery.Query{Service: o.service, SampleType: o.sampleType, Env: o.env, From: from, To: to, TraceID: o.trace, Instance: o.pod}
 
 	if o.listServices || q.Service == "" {
 		svcs, err := profiledServices(ctx, b, from, to)
@@ -88,6 +96,13 @@ func runObsProfileCloud(ctx context.Context, now time.Time, stdout, stderr io.Wr
 	}
 	if o.printSQL {
 		return printObsQueryProfileSQL(stdout, stderr, o, q)
+	}
+	if o.pod != "" || o.snapshots || readsSnapshots(o) {
+		return readProfile(ctx, stdout, stderr, o, q, obsQueryProfileReader(b, stderr))
+	}
+	fr, ok := b.(obsbackend.FlamegraphReader)
+	if !ok {
+		return obsbackend.Undetermined("env %s's backend does not serve profiles", o.queryEnv)
 	}
 
 	res, err := fr.Flamegraph(ctx, obsbackend.FlamegraphRequest{
@@ -157,10 +172,55 @@ func profiledServices(ctx context.Context, b obsbackend.Backend, from, to time.T
 	return out, nil
 }
 
+// obsQueryProfileReader reads a statement built for q through `forge obs
+// query`'s path on b: rewritten by obsQueryProfileStatement, scoped to q's
+// range and service, and answered as JSONEachRow so the local parsers read
+// it. Truncated snapshot discovery fails before selection; other reads cut
+// at obs query's row limit say so on stderr.
+func obsQueryProfileReader(b obsbackend.Backend, stderr io.Writer) profileReader {
+	return func(ctx context.Context, q profilequery.Query, sql string, _ map[string]string) ([]byte, error) {
+		stmt, err := obsQueryProfileStatement(sql, q)
+		if err != nil {
+			return nil, err
+		}
+		n := obsbackend.Narrow{Range: obsbackend.Range{From: q.From, To: q.To}}
+		if q.Service != "" {
+			n.Services = []string{q.Service}
+		}
+		res, err := b.Query(ctx, obsbackend.QueryRequest{Narrow: n, SQL: stmt, Limit: obsquery.MaxSQLRows})
+		if err != nil {
+			return nil, err
+		}
+		if res.Truncated {
+			if sql == profilequery.SnapshotsSQL {
+				return nil, fmt.Errorf("snapshot discovery was truncated at %d rows: cannot determine each instance's newest snapshot; narrow by --pod (discovery uses a fixed 24h lookback for profile exports, regardless of --since)", len(res.Rows))
+			}
+			fmt.Fprintf(stderr, "note: the read was cut at %d rows, forge obs query's limit; narrow it (--pod, a shorter range)\n", len(res.Rows))
+		}
+		var out bytes.Buffer
+		for _, r := range res.Rows {
+			row := make(map[string]any, len(res.Columns))
+			for i, c := range res.Columns {
+				if i < len(r) {
+					row[c.Name] = r[i]
+				}
+			}
+			line, err := json.Marshal(row)
+			if err != nil {
+				return nil, err
+			}
+			out.Write(line)
+			out.WriteByte('\n')
+		}
+		return out.Bytes(), nil
+	}
+}
+
 // printObsQueryProfileSQL prints q's statement for `forge obs query`, and on
 // stderr the command that runs it.
 func printObsQueryProfileSQL(stdout, stderr io.Writer, o obsProfileOpts, q profilequery.Query) error {
-	sql, err := obsQueryProfileSQL(q)
+	local, _ := profileStatement(o, q)
+	sql, err := obsQueryProfileStatement(local, q)
 	if err != nil {
 		return err
 	}
@@ -169,7 +229,9 @@ func printObsQueryProfileSQL(stdout, stderr io.Writer, o obsProfileOpts, q profi
 	if q.Service != "" {
 		argv = append(argv, "--service", q.Service)
 	}
-	if o.from != "" {
+	if o.before != "" {
+		argv = append(argv, "--from", q.From.UTC().Format(time.RFC3339), "--to", q.To.UTC().Format(time.RFC3339))
+	} else if o.from != "" {
 		argv = append(argv, "--from", o.from)
 	} else {
 		argv = append(argv, "--since", o.since.String())
@@ -187,6 +249,11 @@ var (
 	profileTypeRe = regexp.MustCompile(`^[a-z][a-z_]{0,63}$`)
 	// profileSpanIDRe is a span id, hex.
 	profileSpanIDRe = regexp.MustCompile(`^[0-9a-fA-F]{1,32}$`)
+	// profileInstanceRe is an instance id (service.instance.id): a pod name
+	// on Kubernetes, a host name or a UUID elsewhere.
+	profileInstanceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`)
+	// profileIDRe is a snapshot's ProfileId, as SnapshotsSQL lists it.
+	profileIDRe = regexp.MustCompile(`^[0-9A-Za-z_-]{1,128}$`)
 	// profileParamEq is a comparison with the service or env parameter:
 	// `a.ServiceName = {svc:String}`, `ResourceAttributes['deployment.environment.name'] = {env:String}`.
 	profileParamEq = regexp.MustCompile(`([A-Za-z_][\w.]*(?:\['[\w.]+'\])?) = \{(svc|env):String\}`)
@@ -210,8 +277,9 @@ func obsQueryProfileSQL(q profilequery.Query) (string, error) {
 //     width are derived from them;
 //   - the service is obs query's {services} (--service), the env its {envs}
 //     (the env being read);
-//   - the sample type, trace and span, which obs query has no parameter for,
-//     are literals, each checked against its alphabet first.
+//   - the sample type, trace, span, instance (--pod) and snapshot ids, which
+//     obs query has no parameter for, are literals, each checked against its
+//     alphabet first.
 func obsQueryProfileStatement(sql string, q profilequery.Query) (string, error) {
 	lit := func(s string) string { return "'" + s + "'" }
 	typ, trace := "", ""
@@ -231,6 +299,16 @@ func obsQueryProfileStatement(sql string, q profilequery.Query) (string, error) 
 	if q.SpanID != "" && !profileSpanIDRe.MatchString(q.SpanID) {
 		return "", obsbackend.Wrong("--span %q is not a span id (hex)", q.SpanID)
 	}
+	if q.Instance != "" && !profileInstanceRe.MatchString(q.Instance) {
+		return "", obsbackend.Wrong("--pod %q is not an instance id (a pod name: letters, digits, '.', '_', ':', '-')", q.Instance)
+	}
+	ids := make([]string, len(q.ProfileIDs))
+	for i, id := range q.ProfileIDs {
+		if !profileIDRe.MatchString(id) {
+			return "", fmt.Errorf("internal: snapshot id %q is not a profile id", id)
+		}
+		ids[i] = lit(id)
+	}
 	sql = strings.NewReplacer(
 		"default.", "",
 		"FORMAT JSONEachRow", "",
@@ -243,6 +321,8 @@ func obsQueryProfileStatement(sql string, q profilequery.Query) (string, error) 
 		"{type:String}", lit(typ),
 		"{trace:String}", lit(trace),
 		"{span:String}", lit(q.SpanID),
+		"{pod:String}", lit(q.Instance),
+		"{ids:Array(String)}", "["+strings.Join(ids, ", ")+"]",
 	).Replace(sql)
 	sql = profileParamEq.ReplaceAllStringFunc(sql, func(m string) string {
 		sub := profileParamEq.FindStringSubmatch(m)

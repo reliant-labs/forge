@@ -121,8 +121,35 @@ func stampExternalRelease(ctx context.Context, entities *KCLEntities, groups []d
 			if s.Artifact == nil {
 				s.Artifact = externalArtifactFor(ctx, s.ProjectDir, s.Workload, releaseRecord(), entities, warn)
 			}
+			if s.Commit == "" {
+				s.Commit = externalReleaseCommit(releaseRecord(), s.Workload)
+			}
 		}
 	}
+}
+
+// externalReleaseCommit is FORGE_RELEASE_COMMIT for workload: the commit rel
+// pins for it (a from_commit workload's git artifact), else the commit the
+// release was cut from (cleanReleaseCommit).
+func externalReleaseCommit(rel *release.Release, workload string) string {
+	if rel == nil {
+		return ""
+	}
+	if a, ok := rel.Artifacts[workload]; ok && a.Kind == release.KindGit && a.Source != nil && a.Source.Commit != "" {
+		return a.Source.Commit
+	}
+	return cleanReleaseCommit(rel)
+}
+
+// cleanReleaseCommit is the commit rel was cut from (FORGE_RELEASE_COMMIT),
+// as releaseCommit reads it. "" when it records none, or the tree had
+// uncommitted changes: those bytes are no commit's, and a platform that
+// builds the commit would ship something else.
+func cleanReleaseCommit(rel *release.Release) string {
+	if rel == nil || rel.Git.Dirty || (rel.Provenance != nil && rel.Provenance.Dirty) {
+		return ""
+	}
+	return releaseCommit(*rel)
 }
 
 // envReleaseReader reads a release from env's ledger, for stampExternalRelease.

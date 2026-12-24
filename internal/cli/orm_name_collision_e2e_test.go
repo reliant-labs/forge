@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EORMRefusesANameTheProjectAlreadyDeclares reproduces reliant's P3b
+// TestE2ENightlyORMRefusesANameTheProjectAlreadyDeclares reproduces reliant's P3b
 // collision through the real pipeline: a project adopting forge already has
 // an internal/db of its own, declaring the entity's name (reliant: `type Task
 // = core.Task`) next to a hand-written types.go.
@@ -23,7 +23,7 @@ import (
 //     projection used to delete any types.go there);
 //  3. handing the name to forge (renaming the project's type) generates and
 //     builds.
-func TestE2EORMRefusesANameTheProjectAlreadyDeclares(t *testing.T) {
+func TestE2ENightlyORMRefusesANameTheProjectAlreadyDeclares(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/pkg/obsbuiltin"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
 // AlertDefaultsVersion identifies the serialized shape of AlertDefaultsFile.
@@ -56,12 +57,21 @@ type AlertInput struct {
 	// what each otel_gen.ts bakes as SERVICE_NAME), empty when the project has
 	// no web frontend. The frontend defaults fire per service.name.
 	FrontendServices []string `json:"frontend_services,omitempty"`
-	// UptimeChecks are the names of the env's uptime checks (the release
-	// shape's uptime_checks). They are a fact about one env, not the project,
-	// so the generated file never records them: the resolver sets them per
-	// env. The uptime defaults apply only to an env that has checks, and read
-	// only those checks' series, so a check an env opts out of cannot alert.
+	// UptimeChecks are the names of the env's uptime checks that arm the
+	// alert defaults (the release shape's uptime_checks, less those declared
+	// with default_alerts = False). They are a fact about one env, not the
+	// project, so the generated file never records them: the resolver sets
+	// them per env. The uptime defaults apply only to an env that has such
+	// checks, and read only those checks' series, so a check an env opts out
+	// of, or keeps out of its alerts, cannot alert.
 	UptimeChecks []string `json:"-"`
+	// UptimeBackends are the armed checks of UptimeChecks that route to a
+	// backend (release.ShapeUptimeCheck.Backend), by check name: route
+	// checks, derived or declared. The uptime defaults raise one alert per
+	// backend, and the certificate defaults one per host, so one outage is
+	// one alert. A check absent here (a url or target check) alerts on its
+	// own. An env's fact like UptimeChecks: the resolver sets it.
+	UptimeBackends map[string]AlertUptimeBackend `json:"-"`
 	// TelemetryTargets are the declared telemetry systems (forge.Telemetry)
 	// that arm the default alerts. Like UptimeChecks they are an env's: the
 	// resolver sets them from the env's render (AlertTelemetryTargetsOf), and
@@ -84,6 +94,14 @@ type AlertInput struct {
 	// an env's fact like UptimeChecks, set by the resolver and never recorded
 	// in the generated file. They arm the heartbeat default.
 	Heartbeats []AlertHeartbeat `json:"-"`
+}
+
+// AlertUptimeBackend is where a route check sends: its HTTPRoute's backend
+// ("<namespace>/<service>:<port>") and the hostname of its URL, which names
+// the certificate it is served.
+type AlertUptimeBackend struct {
+	Backend string
+	Host    string
 }
 
 // AlertHeartbeat is one forge.Heartbeat: a job that must check in with an
@@ -244,6 +262,11 @@ const (
 	pCriticalFailures = "critical_failures"
 	pWarnDays         = "warn_days"
 	pCriticalDays     = "critical_days"
+	// pMinGroupedChecks is a deprecated no-op on the uptime defaults: v1.50.0
+	// grouped a backend's route checks only when it was set, and per check
+	// otherwise. They are always one alert per backend now. Still accepted, so
+	// an env that sets it renders (removal: v2).
+	pMinGroupedChecks = "min_grouped_checks"
 )
 
 // Platform default ids: alerts the control plane raises from events it owns (a
@@ -279,6 +302,18 @@ const (
 	// dedupe_key), with every signal that moved a finding in its why payload,
 	// so a summary can quote no signal label.
 	PlatformServiceAnomaly = "service-anomaly"
+	// PlatformReleaseSkew fires when a service keeps answering pages loaded
+	// from another release well after a promotion: from 30 minutes after the
+	// env's current promotion, its skewed + outdated calls are at least 5% of
+	// the calls whose caller named a release (at least 50 of them) over the
+	// last 15 minutes, held for 15 minutes. The signal is the release
+	// handshake's forge.rpc.release_skew counter (serverkit, by
+	// forge.release.skew), never spans. The control plane evaluates it
+	// (control-plane internal/alerting/release_skew.go); its limits are not
+	// tunable params. Labels: service, env, release (the one in force);
+	// value: the mismatched percentage. `forge obs skew <env>` shows which
+	// releases the callers run.
+	PlatformReleaseSkew = "release-skew"
 )
 
 // Heartbeat is the default id of the check-in monitor (forge.Heartbeat):
@@ -551,6 +586,21 @@ var alertDefs = []alertDef{
 	},
 	{
 		AlertDefaultInfo: AlertDefaultInfo{
+			ID: PlatformReleaseSkew, Alert: "ReleaseSkewSustained", Title: "A service keeps answering pages loaded from another release well after a promotion",
+			// The control plane's own values (builtin.go), so a shape that
+			// records it and one it injects are one rule.
+			Severity: SeverityWarning, For: "15m", Interval: "5m", Signal: "platform",
+			Params: []AlertParam{},
+		},
+		annotations: map[string]string{"summary": "{{ $value }}% of {{ $labels.service }}'s requests ({{ $labels.env }}) come from pages loaded from another release than {{ $labels.release }}, 30 minutes or more after it was promoted: open tabs are not reloading, or a pod still runs an old release. The env's Live client releases card shows which releases browsers run"},
+		// Every forge service records the handshake (serverkit's Release
+		// slot); a caller naming no release is never skewed, so a project
+		// without browsers is silent, never wrong.
+		applies:  hasServices,
+		platform: []platformRule{{PlatformReleaseSkew, "ReleaseSkewSustained", SeverityWarning}},
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
 			ID: "uptime-check-failing", Alert: "UptimeCheckFailing", AlertNames: []string{"UptimeCheckDown"},
 			Title:    "An uptime check failed several probes in a row (warning), then many (critical)",
 			Severity: SeverityWarning, For: "0s", Interval: "1m", Signal: "metrics", Requires: "metrics",
@@ -558,9 +608,10 @@ var alertDefs = []alertDef{
 				{pFailures, 3, "consecutive failed probes that raise UptimeCheckFailing (warning)"},
 				{pCriticalFailures, 10, "consecutive failed probes that raise UptimeCheckDown (critical) instead"},
 				{pWindow, 30, "minutes of probes considered; keep it above failures times the check's interval"},
+				{pMinGroupedChecks, 0, minGroupedChecksDoc},
 			},
 		},
-		annotations: map[string]string{"summary": "{{ $labels.check }} has failed {{ $value }} probes in a row"},
+		annotations: map[string]string{"summary": "{{ if $labels.backend }}Route checks of {{ $labels.backend }} are failing, the longest for {{ $value }} probes in a row{{ else }}{{ $labels.check }} has failed {{ $value }} probes in a row{{ end }}"},
 		applies:     func(AlertInput) bool { return true },
 		needs:       hasUptimeChecks,
 		levels:      []alertLevel{{"UptimeCheckFailing", SeverityWarning, false}, {"UptimeCheckDown", SeverityCritical, true}},
@@ -576,9 +627,10 @@ var alertDefs = []alertDef{
 				{pWarnDays, 14, "days to expiry at or below which CertificateExpiring (warning) fires"},
 				{pCriticalDays, 3, "days to expiry at or below which CertificateExpiringSoon (critical) fires instead, an expired certificate included"},
 				{pWindow, 30, "minutes of probes considered"},
+				{pMinGroupedChecks, 0, minGroupedChecksDoc},
 			},
 		},
-		annotations: map[string]string{"summary": "The certificate {{ $labels.check }} serves expires in {{ $value }} days"},
+		annotations: map[string]string{"summary": "The certificate {{ or $labels.host $labels.check }} serves expires in {{ $value }} days"},
 		applies:     func(AlertInput) bool { return true },
 		needs:       hasUptimeChecks,
 		levels:      []alertLevel{{"CertificateExpiring", SeverityWarning, false}, {"CertificateExpiringSoon", SeverityCritical, true}},
@@ -757,6 +809,21 @@ func AlertDefaultAlertNames() []string {
 	return names
 }
 
+const minGroupedChecksDoc = "deprecated, no effect at any value: route checks always raise one alert per backend (certificates one per host), so neither 0 nor a large number gives one alert per check"
+
+// AlertTuningDeprecations is one line per tuned param that is accepted and no
+// longer does anything, for the render to print.
+func AlertTuningDeprecations(tuning map[string]AlertTuning) []string {
+	var out []string
+	for id, t := range tuning {
+		if _, set := t.Params[pMinGroupedChecks]; set {
+			out = append(out, fmt.Sprintf("alerts.defaults[%q].params[%q] is deprecated and has no effect: route checks always raise one alert per backend (certificates one per host), and no value gives one alert per check. Remove it (removal: v2)", id, pMinGroupedChecks))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ValidateAlertTuning refuses a tuning that names an unknown default or an
 // unknown parameter of one, so a typo is an error at render, not a default
 // that silently keeps its old threshold.
@@ -791,6 +858,13 @@ func ValidateAlertTuning(tuning map[string]AlertTuning) error {
 				return fmt.Errorf("alerts.defaults[%q].params has %q, which %s does not take (params: %s)", id, name, d.ID, strings.Join(names, ", "))
 			}
 			v := tuning[id].Params[name]
+			if name == pMinGroupedChecks {
+				// What v1.50.0 accepted, it still does.
+				if v < 0 || v != math.Trunc(v) {
+					return fmt.Errorf("alerts.defaults[%q].params[%q] = %v: a number of checks must be a whole number, 0 or more", id, name, v)
+				}
+				continue
+			}
 			if v <= 0 {
 				return fmt.Errorf("alerts.defaults[%q].params[%q] = %v: a threshold or window must be positive", id, name, v)
 			}
@@ -1248,7 +1322,11 @@ ORDER BY service`, num(p[pWindow]), frontendServiceList(in), num(p["baseline_min
 // (the SDK emits one `webvitals` span per measurement, with the metric as an
 // attribute named for it) is over the poor threshold. It reads the p75 the
 // Core Web Vitals program grades by, not an average, and needs a minimum
-// sample so a handful of slow loads never fires it.
+// sample so a handful of slow loads never fires it. It reads the people's
+// measurements only: a crawler that renders the page measures it too, and a
+// slow one would fire it for nobody (obsquery.BotClientSQL, the same rule
+// `forge obs vitals --class human` leaves bots out by; without the flag the
+// command counts them).
 func frontendLCPSQL(env string, in AlertInput, p map[string]float64) string {
 	return fmt.Sprintf(`SELECT ServiceName AS service,
        quantile(0.75)(toFloat64OrZero(SpanAttributes['lcp'])) AS value,
@@ -1260,9 +1338,10 @@ WHERE ServiceName IN (%[1]s)
   AND ResourceAttributes['rum.sessionId'] != ''
   AND SpanName = 'webvitals'
   AND SpanAttributes['lcp'] != ''
+  AND NOT %[6]s
 GROUP BY ServiceName
 HAVING samples >= %[4]s AND value > %[5]s
-ORDER BY service`, frontendServiceList(in), num(p[pWindow]), sqlQuote(env), num(p[pMinSamples]), num(p["threshold_ms"]))
+ORDER BY service`, frontendServiceList(in), num(p[pWindow]), sqlQuote(env), num(p[pMinSamples]), num(p["threshold_ms"]), obsquery.BotClientSQL())
 }
 
 // ── customer metadata ────────────────────────────────────────────────────────

@@ -67,6 +67,9 @@ func Lower(doc map[string]any, opts Options) error {
 	if err := lowerGenAIContent(doc); err != nil {
 		return err
 	}
+	if err := lowerObservabilityRead(doc); err != nil {
+		return err
+	}
 	if err := checkAnalyticsMode(doc); err != nil {
 		return err
 	}
@@ -186,42 +189,128 @@ func lowerObservability(doc map[string]any) {
 	setDefault(sm, "traces_ratio", json.Number("1"))
 }
 
-// checkClientApps mirrors kcl/schema.k ClientApp and Observability's checks.
+// checkClientApps mirrors kcl/schema.k ClientApp and the Bundle and
+// Observability checks, for the top-level client_apps and the deprecated
+// observability.client_apps. An app on both lists is one app and must agree.
 func checkClientApps(doc map[string]any) error {
 	o, _ := doc["observability"].(map[string]any)
-	apps, _ := o["client_apps"].([]any)
-	if len(apps) == 0 {
-		return nil
+	legacy, _ := o["client_apps"].([]any)
+	if len(legacy) > 0 && o["enabled"] != true {
+		return errors.New("observability.client_apps requires enabled observability (declare the apps on client_apps to sign them in without telemetry)")
 	}
-	if o["enabled"] != true {
-		return errors.New("observability.client_apps requires enabled observability")
+	top, _ := doc["client_apps"].([]any)
+	topApps, err := checkClientAppList("client_apps", top)
+	if err != nil {
+		return err
 	}
-	names := map[string]bool{}
+	legacyApps, err := checkClientAppList("observability.client_apps", legacy)
+	if err != nil {
+		return err
+	}
+	for name, l := range legacyApps {
+		if t, both := topApps[name]; both && (t["platform"] != l["platform"] || t["app_id"] != l["app_id"]) {
+			return fmt.Errorf("client app %q is declared on both client_apps and observability.client_apps with different values: declare it once, on client_apps", name)
+		}
+	}
+	for name, a := range topApps {
+		if f, _ := a["frontend"].(string); f != "" && !hasNamed(doc["frontends"], f) {
+			return fmt.Errorf("client_apps: %q names frontend %q, which this env does not declare", name, f)
+		}
+	}
+	seen := map[string]string{}
+	for _, apps := range []map[string]map[string]any{topApps, legacyApps} {
+		for name, a := range apps {
+			if signIn, _ := a["sign_in"].(bool); a["platform"] != "react-native" || !signIn {
+				continue
+			}
+			id, _ := a["app_id"].(string)
+			if other, dup := seen[id]; dup && other != name {
+				return fmt.Errorf("client_apps %q and %q are both react-native with sign_in and app_id %q: the app id is the sign-in redirect scheme, so it must be unique", other, name, id)
+			}
+			seen[id] = name
+		}
+	}
+	return nil
+}
+
+func hasNamed(list any, name string) bool {
+	items, _ := list.([]any)
+	for _, raw := range items {
+		if m, _ := raw.(map[string]any); m != nil && m["name"] == name {
+			return true
+		}
+	}
+	return false
+}
+
+// checkClientAppList validates one list and returns its apps by name.
+func checkClientAppList(field string, apps []any) (map[string]map[string]any, error) {
+	byName := map[string]map[string]any{}
 	for i, raw := range apps {
 		app, _ := raw.(map[string]any)
 		name, _ := app["name"].(string)
 		platform, _ := app["platform"].(string)
 		appID, _ := app["app_id"].(string)
 		if !clientAppNameRE.MatchString(name) {
-			return fmt.Errorf("observability.client_apps[%d].name must be 1..63 lowercase letters, digits, '_', '.' or '-', starting with a letter or digit", i)
+			return nil, fmt.Errorf("%s[%d].name must be 1..63 lowercase letters, digits, '_', '.' or '-', starting with a letter or digit", field, i)
 		}
-		if names[name] {
-			return fmt.Errorf("observability.client_apps declares name %q twice", name)
+		if byName[name] != nil {
+			return nil, fmt.Errorf("%s declares name %q twice", field, name)
 		}
-		names[name] = true
+		byName[name] = app
 		if !slices.Contains([]string{"ios", "android", "react-native"}, platform) {
-			return fmt.Errorf("observability.client_apps[%d].platform must be ios, android or react-native", i)
+			return nil, fmt.Errorf("%s[%d].platform must be ios, android or react-native", field, i)
 		}
 		if !clientAppIDRE.MatchString(appID) {
-			return fmt.Errorf("observability.client_apps[%d].app_id must be a bundle identifier or package name (1..255 letters, digits, '.', '_' or '-', starting with a letter or digit)", i)
+			return nil, fmt.Errorf("%s[%d].app_id must be a bundle identifier or package name (1..255 letters, digits, '.', '_' or '-', starting with a letter or digit)", field, i)
+		}
+		if v, ok := app["sign_in"]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return nil, fmt.Errorf("%s[%d].sign_in must be a boolean", field, i)
+			}
+		}
+		if p, _ := app["redirect_path"].(string); p != "" {
+			if signIn, _ := app["sign_in"].(bool); !signIn {
+				return nil, fmt.Errorf("%s[%d].redirect_path is the sign-in redirect, but the app does not sign in: set sign_in: true on the app to sign it in, or remove redirect_path", field, i)
+			}
+		}
+		if p, _ := app["redirect_path"].(string); p != "" && !clientAppRedirectPathRE.MatchString(p) {
+			return nil, fmt.Errorf("%s[%d].redirect_path must be an absolute path (a single leading '/', no query, fragment or whitespace)", field, i)
+		}
+		if l, _ := app["universal_link"].(string); l != "" && !clientAppUniversalLinkRE.MatchString(l) {
+			return nil, fmt.Errorf("%s[%d].universal_link must be an exact https URL (no query, fragment, wildcard or user info)", field, i)
+		}
+		if f, _ := app["frontend"].(string); f != "" && !clientAppNameRE.MatchString(f) {
+			return nil, fmt.Errorf("%s[%d].frontend must name a frontend", field, i)
+		}
+		if t, _ := app["apple_team_id"].(string); t != "" && !clientAppTeamIDRE.MatchString(t) {
+			return nil, fmt.Errorf("%s[%d].apple_team_id must be the 10-character Apple Developer Team ID", field, i)
+		}
+		fps, _ := app["android_cert_fingerprints"].([]any)
+		for _, fp := range fps {
+			if s, _ := fp.(string); s != "debug" && !clientAppFingerprintRE.MatchString(s) {
+				return nil, fmt.Errorf("%s[%d].android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\")", field, i)
+			}
+		}
+		site, _ := app["associated_site"].(string)
+		if site != "" && !clientAppNameRE.MatchString(site) {
+			return nil, fmt.Errorf("%s[%d].associated_site must name a frontend", field, i)
+		}
+		if link, _ := app["universal_link"].(string); site != "" && link == "" {
+			return nil, fmt.Errorf("%s[%d]: associated_site serves the association files of the app's universal_link, so set universal_link", field, i)
 		}
 	}
-	return nil
+	return byName, nil
 }
 
 var (
 	clientAppNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	clientAppIDRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
+
+	clientAppRedirectPathRE  = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()+;=:@%/-]{0,254}$`)
+	clientAppUniversalLinkRE = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+;=:@%/-]*)?$`)
+	clientAppTeamIDRE        = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	clientAppFingerprintRE   = regexp.MustCompile(`^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$`)
 )
 
 // genAIContentDefaults are kcl/schema.k GenAIContent's defaults: both
@@ -276,6 +365,125 @@ func lowerGenAIContent(doc map[string]any) error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// lowerObservabilityRead fills a declared observability.read with
+// kcl/schema.k PrometheusRead's defaults and holds it to the schema's and the
+// Bundle's checks, which a document never runs through, then derives
+// fail_on_explicit when the document does not state it: the document's
+// release_health.fail_on whenever it declares one.
+func lowerObservabilityRead(doc map[string]any) error {
+	o, _ := doc["observability"].(map[string]any)
+	r, ok := o["read"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	p, _ := r["prometheus"].(map[string]any)
+	if p == nil {
+		return errors.New("observability.read declares no source: set read.prometheus.url")
+	}
+	if o["enabled"] != true {
+		return errors.New("observability.read requires enabled observability")
+	}
+	if d, _ := o["destination"].(map[string]any); d != nil && d["token_from_control_plane"] == true {
+		return errors.New("observability.read is declared beside destination.token_from_control_plane: this env's telemetry is stored by the control plane, which is its read path")
+	}
+	workloads, _ := doc["workloads"].([]any)
+	for _, raw := range workloads {
+		if w, _ := raw.(map[string]any); runtimeType(w) == "hosted" {
+			return fmt.Errorf("observability.read is declared, but workload %v runs on the hosted runtime, whose telemetry the control plane stores and reads", w["name"])
+		}
+	}
+	labels, _ := p["labels"].(map[string]any)
+	if labels == nil {
+		labels = map[string]any{}
+		p["labels"] = labels
+	}
+	setDefault(labels, "service", "service_name")
+	setDefault(labels, "version", "service_version")
+	setDefault(p, "judge_by", "version")
+	var problems []string
+	u, _ := p["url"].(string)
+	if !readURLRE.MatchString(u) {
+		problems = append(problems, "observability.read.prometheus.url must be a URL like https://host[:port][/path], with no user info, query or trailing slash")
+	} else if !strings.HasPrefix(u, "https://") && !slices.Contains([]string{"localhost", "127.0.0.1", "[::1]"}, readURLHost(u)) {
+		problems = append(problems, "observability.read.prometheus.url is plain http: use https://, or a loopback host (a kubectl port-forward)")
+	}
+	if v, ok := p["tenant"].(string); ok && !readTenantRE.MatchString(v) {
+		problems = append(problems, "observability.read.prometheus.tenant must be 1..150 of letters, digits and !._*'()-")
+	}
+	svc, _ := labels["service"].(string)
+	ver, _ := labels["version"].(string)
+	if !promLabelRE.MatchString(svc) || !promLabelRE.MatchString(ver) || svc == ver {
+		problems = append(problems, "observability.read.prometheus.labels.service and .version must be two different Prometheus label names")
+	}
+	sel, _ := p["selector"].(map[string]any)
+	for k, v := range sel {
+		if s, _ := v.(string); !promLabelRE.MatchString(k) || strings.HasPrefix(k, "__") || s == "" || k == ver {
+			problems = append(problems, fmt.Sprintf("observability.read.prometheus.selector[%q] must be a Prometheus label name other than the version label, with a non-empty value", k))
+		}
+	}
+	if jb, _ := p["judge_by"].(string); jb != "version" && jb != "time" {
+		problems = append(problems, `observability.read.prometheus.judge_by must be "version" or "time"`)
+	}
+	if v, ok := p["token_env"]; ok {
+		if s, _ := v.(string); !envVarRE.MatchString(s) {
+			problems = append(problems, "observability.read.prometheus.token_env must be an environment variable name")
+		}
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return errors.New(strings.Join(problems, "; "))
+	}
+	if _, set := r["fail_on_explicit"]; !set {
+		// A document says what it declares: a release_health.fail_on it
+		// carries is named explicitly, whatever its codes, even the default
+		// list (which KCL cannot tell from the default; render.k).
+		explicit := []any{}
+		if h, _ := doc["release_health"].(map[string]any); h != nil {
+			if list, ok := h["fail_on"].([]any); ok {
+				var codes []string
+				for _, c := range list {
+					if s, ok := c.(string); ok {
+						codes = append(codes, s)
+					}
+				}
+				sort.Strings(codes)
+				for _, c := range slices.Compact(codes) {
+					explicit = append(explicit, c)
+				}
+			}
+		}
+		r["fail_on_explicit"] = explicit
+	}
+	return nil
+}
+
+var (
+	// readURLRE is kcl/schema.k _LLM_URL_PATTERN, which PrometheusRead.url
+	// is checked against.
+	readURLRE    = regexp.MustCompile(`^https?://([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?(/[^?#@]*[^/?#@])?$`)
+	readTenantRE = regexp.MustCompile(`^[A-Za-z0-9!._*'()-]{1,150}$`)
+	promLabelRE  = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+	envVarRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// readURLHost is kcl/schema.k _llm_url_host: the host of a URL readURLRE
+// accepts, lowercased, an IPv6 literal with its brackets.
+func readURLHost(u string) string {
+	rest := u[strings.Index(u, "://")+3:]
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	if strings.HasPrefix(rest, "[") {
+		if i := strings.IndexByte(rest, ']'); i >= 0 {
+			return strings.ToLower(rest[:i+1])
+		}
+	}
+	if i := strings.IndexByte(rest, ':'); i >= 0 {
+		rest = rest[:i]
+	}
+	return strings.ToLower(rest)
 }
 
 // checkAnalyticsMode holds a declared observability.analytics.mode and
@@ -749,6 +957,7 @@ var localRefused = map[string]string{
 	"storageGiB":                    "a local process has no volume to provision; use a host path in its config",
 	"namespacedRBAC":                "a local process has no Kubernetes identity to grant it to",
 	"clusterRBAC":                   "a local process has no Kubernetes identity to grant it to",
+	"configRead":                    "a local process has no Kubernetes identity to scope",
 	"serviceAccount":                "a local process has no Kubernetes identity",
 	"serviceAccountAnnotations":     "a local process has no Kubernetes identity to annotate",
 	"sidecars":                      "a local process has no pod to add a container to",

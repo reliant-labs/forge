@@ -22,7 +22,7 @@
 // An install builds into a private staging directory and is published by one
 // rename, so no reader ever execs a half-written binary (a `go version -m` of
 // one failed the pin with "installed binary reports unknown":
-// TestE2EFixtureCorpusKalshiShaped). There is no lock: two processes that miss
+// TestE2ENightlyFixtureCorpusKalshiShaped). There is no lock: two processes that miss
 // the same key at once both build it — the second build is mostly Go build
 // cache hits — and the one that loses the rename uses the winner's entry.
 //

@@ -159,6 +159,8 @@ type releaseCarry struct {
 	platforms          []string
 	// tagged is the new release's tag, now pointing at digest.
 	tagged string
+	// pgo is what that release recorded of the image's Go binaries.
+	pgo map[string]string
 }
 
 // releaseReuseBase is the releases a --release build compares against, read
@@ -412,7 +414,7 @@ func findReleaseCarry(ctx context.Context, candidates []release.Release, repo, i
 			note("%s", why)
 			continue
 		}
-		return &releaseCarry{from: cand.Version, repository: repo, digest: digest, platforms: platforms, tagged: tagged}, ""
+		return &releaseCarry{from: cand.Version, repository: repo, digest: digest, platforms: platforms, tagged: tagged, pgo: cand.PGO[repo].Binaries}, ""
 	}
 	return nil, strings.Join(why, "; ")
 }

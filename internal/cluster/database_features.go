@@ -21,6 +21,10 @@ var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
 		"Remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureStorageAutogrow: "storageAutogrow applies to Reliant Cloud; on a cluster you run, forge runs no controller that could grow the volume. " +
 		"Remove `storageAutogrow` and size storageGiB yourself, or bind the database to forge.OnHosted {}",
+	deployv1alpha1.DatabaseFeatureBranchFrom: "branchFrom applies to Reliant Cloud for now; on a cluster you run, forge does not yet copy another env's data. " +
+		"Remove `branchFrom` (the database starts empty), or bind the database to forge.OnHosted {}",
+	deployv1alpha1.DatabaseFeatureBranching: "branching applies to Reliant Cloud for now; on a cluster you run, forge keeps no masked base and grants no cross-env copy. " +
+		"Remove `branching`, or bind the database to forge.OnHosted {}",
 }
 
 // refuseSelfManagedDatabaseFeatures refuses each optional feature of a

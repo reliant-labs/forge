@@ -16,6 +16,12 @@ type ShapeDatabase struct {
 	// Dashboards is the database's live-dashboard declaration
 	// (ManagedDatabase.dashboards in KCL). Nil means disabled.
 	Dashboards *ShapeDatabaseDashboards `json:"dashboards,omitempty"`
+	// BranchFrom is the database's branchFrom: it bootstraps as a branch of
+	// another env's database ([BundleFeatureDatabaseBranches]).
+	BranchFrom *ShapeDatabaseBranchFrom `json:"branch_from,omitempty"`
+	// Branching is the database's branching: what other envs may branch it,
+	// and how its masked base is built ([BundleFeatureDatabaseBranches]).
+	Branching *ShapeDatabaseBranching `json:"branching,omitempty"`
 }
 
 // ShapeDatabaseDashboards is the limits a dashboard panel query runs under on
@@ -122,22 +128,44 @@ func validateShapeDatabases(dbs []ShapeDatabase) error {
 				return err
 			}
 		}
+		if d.BranchFrom != nil {
+			if err := d.BranchFrom.validate(d.Name); err != nil {
+				return err
+			}
+		}
+		if d.Branching != nil {
+			if err := d.Branching.validate(d.Name); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
 // canonicalShapeDatabases drops what is the default (a database whose
-// dashboards are disabled records nothing) and spells every enabled limit out,
-// so a producer that writes the defaults and one that leaves them off hash the
-// same. Sorted by name.
+// dashboards are disabled and that declares no branch records nothing) and
+// spells every declared value out, so a producer that writes the defaults and
+// one that leaves them off hash the same. Sorted by name.
 func canonicalShapeDatabases(in []ShapeDatabase) []ShapeDatabase {
 	var out []ShapeDatabase
 	for _, d := range in {
-		if d.Dashboards == nil || !d.Dashboards.Enabled {
+		c := ShapeDatabase{Name: d.Name}
+		if d.Dashboards != nil && d.Dashboards.Enabled {
+			r := d.Dashboards.Resolved()
+			c.Dashboards = &r
+		}
+		if d.BranchFrom != nil {
+			b := d.BranchFrom.canonical(d.Name)
+			c.BranchFrom = &b
+		}
+		if d.Branching != nil {
+			b := d.Branching.canonical()
+			c.Branching = &b
+		}
+		if c.Dashboards == nil && c.BranchFrom == nil && c.Branching == nil {
 			continue
 		}
-		r := d.Dashboards.Resolved()
-		out = append(out, ShapeDatabase{Name: d.Name, Dashboards: &r})
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return slices.Clip(out)

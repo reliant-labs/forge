@@ -1,6 +1,10 @@
 package testreport
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
 
 // Report is the forge.test.report/v1 document: what `forge test report
 // --json` prints and what a commit's record shows. It is the summary of one
@@ -48,6 +52,11 @@ type RunRef struct {
 	Source   string `json:"source,omitempty"`
 	URL      string `json:"url,omitempty"`
 	ExitCode int    `json:"exit_code"`
+	// NoTests is a lane with no test results by design (a lint, a build):
+	// its verdict is ExitCode.
+	NoTests bool `json:"no_tests,omitempty"`
+	// Resources is what the lane's command cost, when it was recorded.
+	Resources *LaneResources `json:"resources,omitempty"`
 }
 
 // ReportCoverage is a report's coverage figures, in percent.
@@ -166,8 +175,9 @@ type ReportInput struct {
 }
 
 // NewReport summarises runs into a report. The head is set from the results
-// alone: exit code 1 when a leaf case or a package failed, 2 when there are no
-// results at all (nothing was learned), else 0. A command that applies more
+// alone: exit code 1 when a leaf case or a package failed (or a NoTests run
+// exited non-zero), 2 when there are no results at all (nothing was learned,
+// and no run is a NoTests one alone), else 0. A command that applies more
 // rules (verify-test-run's zero-evidence rule, an upload that was required)
 // stamps its own head over it.
 func NewReport(in ReportInput) *Report {
@@ -214,10 +224,22 @@ func NewReport(in ReportInput) *Report {
 		rep.Coverage, rep.Packages = reportCoverage(in.Coverage, in.Base, changed)
 	}
 
+	// A run with no tests by design is judged by its exit code alone.
+	var testRuns int
+	var redNoTests []string
+	for _, r := range in.Runs {
+		switch {
+		case !r.NoTests:
+			testRuns++
+		case r.ExitCode != 0:
+			redNoTests = append(redNoTests, fmt.Sprintf("lane %s exited %d", r.Lane, r.ExitCode))
+		}
+	}
 	switch {
-	case rep.Totals.Failed > 0 || rep.Totals.PackagesFailed > 0:
+	case rep.Totals.Failed > 0 || rep.Totals.PackagesFailed > 0 || len(redNoTests) > 0:
 		rep.ExitCode = 1
-	case events == 0:
+		rep.Error = strings.Join(redNoTests, ", ")
+	case events == 0 && (testRuns > 0 || len(in.Runs) == 0):
 		rep.ExitCode = 2
 		rep.Error = "no test results: the runs recorded no test events"
 	}

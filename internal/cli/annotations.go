@@ -96,6 +96,10 @@ type AnnotationsSpec struct {
 	ValidateRules  []ValidateRuleSpec `json:"validate_rules,omitempty"`
 	ServiceOptions []OptionSpec       `json:"service_options,omitempty"`
 	MethodOptions  []OptionSpec       `json:"method_options,omitempty"`
+	// AdminActionOptions are the fields of (forge.v1.method).admin, and
+	// AdminFieldOptions those of the (forge.v1.admin_field) field option.
+	AdminActionOptions []OptionSpec `json:"admin_action_options,omitempty"`
+	AdminFieldOptions  []OptionSpec `json:"admin_field_options,omitempty"`
 }
 
 // newAnnotationsCmd builds `forge project annotations`. The spec is forge's
@@ -170,6 +174,9 @@ func buildAnnotationsSpec(kind string) (AnnotationsSpec, error) {
 		ValidateRules:  validateRuleSpecs(),
 		ServiceOptions: serviceOptionSpecs(),
 		MethodOptions:  methodOptionSpecs(),
+
+		AdminActionOptions: adminActionOptionSpecs(),
+		AdminFieldOptions:  adminFieldOptionSpecs(),
 	}
 	switch kind {
 	case "":
@@ -180,9 +187,10 @@ func buildAnnotationsSpec(kind string) (AnnotationsSpec, error) {
 	case "field":
 		// Field-level markers plus the per-field authoring vocabulary.
 		return AnnotationsSpec{
-			Markers:       filterMarkers(all.Markers, "field"),
-			FieldTypes:    all.FieldTypes,
-			ValidateRules: all.ValidateRules,
+			Markers:           filterMarkers(all.Markers, "field"),
+			FieldTypes:        all.FieldTypes,
+			ValidateRules:     all.ValidateRules,
+			AdminFieldOptions: all.AdminFieldOptions,
 		}, nil
 	case "service":
 		// Service options plus the one comment marker that attaches to a
@@ -195,8 +203,9 @@ func buildAnnotationsSpec(kind string) (AnnotationsSpec, error) {
 		// Method options plus the comment markers that attach to an rpc
 		// (forge:mutation, forge:query-scope, forge:custom).
 		return AnnotationsSpec{
-			Markers:       filterMarkers(all.Markers, "method"),
-			MethodOptions: all.MethodOptions,
+			Markers:            filterMarkers(all.Markers, "method"),
+			MethodOptions:      all.MethodOptions,
+			AdminActionOptions: all.AdminActionOptions,
 		}, nil
 	case "column":
 		// Column-comment markers (forge:immutable, forge:ref) — declared as
@@ -349,8 +358,8 @@ func markerSpecs() []MarkerSpec {
 			Name:      codegen.ProtoMarkerUnmanaged,
 			AppliesTo: "service",
 			Effect:    "Takes the whole service out of forge's service model, for a project whose handlers for it live somewhere else — the incremental way onto forge. buf still generates its Go/TS code and it stays in gen/forge_descriptor/, but forge generates nothing service-scoped for it: no internal/handlers/<svc>/ or rpc stubs, no mocks, CRUD wiring or entities, no mount, compose entry or per-service subcommand, no frontend hooks or pages; `forge scaffold` skips it and refuses `scaffold service|rpc|entity --from-proto` on it; audit, shapes and the list-filter lint treat it as not forge's. Its rpcs' auth_required declarations still project into the middleware package's procedures_gen.go, because whether an rpc is public is part of the contract whoever serves it. `forge project audit` lists every unmanaged service (shape → unmanaged_services). Adopt one by deleting the line: the next `forge generate` scaffolds it like any new service. A near-miss spelling, or the marker on an rpc or message, fails generate.",
-			Placement: "either a full-line comment above `service X {`, with only comment or blank lines between; or, naming the service, in the file header — `// forge:unmanaged X — <why>` above `syntax` or above `package`. Prefer the header form when the proto feeds a code generator that renders service comments: protoc's Python gRPC plugin copies a service's leading comments (detached blocks included) into the generated servicer docstrings, while a syntax or package comment is attached to neither. The header marker must name a service the same file declares (generate fails on one that names none, names another file's, or is misspelled).",
-			Example:   "// forge:unmanaged — handlers still in internal/grpc/services; adopt one service per PR.\nservice ChatService { ... }\n\n// or, kept out of generated API docs, at the top of the file:\n// forge:unmanaged ChatService — served by `app adapter`, not `app server`.\nsyntax = \"proto3\";",
+			Placement: "either a full-line comment above `service X {`, with only comment or blank lines between; or, naming the service, in the file header — `// forge:unmanaged X — <why>` on the line after `package …;` followed by a blank line, or at the end of the `package` line. Prefer the header form when the proto feeds a code generator that renders service comments: protoc's Python gRPC plugin copies a service's leading comments (detached blocks included) into the generated servicer docstrings, while a syntax or package comment is attached to neither. Write it after `package`, not above it: a marker above `syntax` or above `package` is still read, but protoc-gen-go and protoc-gen-connect-go copy those leading comments into the header of every generated Go file, while a comment trailing `package` is rendered by none of protoc-gen-go, protoc-gen-connect-go or the Python gRPC plugin. The header marker must name a service the same file declares (generate fails on one that names none, names another file's, or is misspelled).",
+			Example:   "// forge:unmanaged — handlers still in internal/grpc/services; adopt one service per PR.\nservice ChatService { ... }\n\n// or, kept out of every generated file, after the package line:\npackage chat.v1;\n// forge:unmanaged ChatService — served by `app adapter`, not `app server`.\n\nservice ChatService { ... }",
 		},
 		{
 			Name:      codegen.ProtoMarkerSecret,
@@ -444,6 +453,20 @@ func markerSpecs() []MarkerSpec {
 			Effect:    "Declares the column holds the subject of the environment's managed identity (forge.ManagedIdentity), so the console links a row to its identity user and an identity user to their rows. The bare marker (or `=id`) means the identity user id, the token's `sub`; `=email` means the login email; any other argument fails `forge generate` and `forge lint`. It names no identity provider: the subject is the env's, and an env with no managed identity draws no link. Mark a column only when that identity issued its values — a subject of another IdP (Supabase, say) would open the wrong person, or nobody. The console reads through the read-only role, so a column that role cannot read (forge:secret, or a credential-shaped name with no forge:readable) draws nothing, and `forge lint` says so.",
 			Placement: "COMMENT ON COLUMN <table>.<col> IS 'forge:identity-subject'; or 'forge:identity-subject=email'; in a migration",
 			Example:   "COMMENT ON COLUMN users.external_id IS 'forge:identity-subject — the Zitadel user id';",
+		},
+		{
+			Name:      schemadef.ColumnMarkerPII,
+			AppliesTo: "column",
+			Effect:    "Classifies the column as personal data of one kind — `=email`, `=name`, `=phone`, `=address`, `=text`, `=json` or `=ip`; the bare marker means `text` — so a masked copy of the database (forge/pkg/dbmask, the masked form of a database branch) replaces each value with a deterministic fake of the same shape: an email stays an email at example.com, a phone number keeps its punctuation, a json document keeps its keys. Deterministic per copy, so the same email masks the same way in every table and joins still hold. An argument naming no kind fails `forge generate` and `forge lint`. It changes no generated code and no grant. A text-like column (text, varchar, citext, json, bytea, inet) with no marker is masked anyway; the marker picks the right fake. A KCL masking override on the database beats it. Load `db/masking`.",
+			Placement: "COMMENT ON COLUMN <table>.<col> IS 'forge:pii=<kind>'; in a migration — beside other markers and prose in the same comment",
+			Example:   "COMMENT ON COLUMN users.email IS 'forge:pii=email';\nCOMMENT ON COLUMN tickets.body IS 'forge:pii — customers paste anything here';",
+		},
+		{
+			Name:      schemadef.ColumnMarkerPublic,
+			AppliesTo: "column",
+			Effect:    "Declares a text-like column holds no personal data, so a masked copy of the database (forge/pkg/dbmask) keeps its values verbatim instead of masking them, which it does by default to every unclassified text-like column. The reason after the marker is mandatory — it is the review record of copying the column unmasked — and a bare one fails `forge generate` and `forge lint`, as does declaring it beside forge:pii or forge:secret. On a TABLE the same spelling declares rows every caller may read; a masked copy also keeps that table's unclassified columns verbatim. Load `db/masking`.",
+			Placement: "COMMENT ON COLUMN <table>.<col> IS 'forge:public — <why it holds no personal data>'; in a migration",
+			Example:   "COMMENT ON COLUMN products.title IS 'forge:public — catalogue text, shown on the storefront';",
 		},
 		// ── Table-comment markers ──
 		//
@@ -957,6 +980,19 @@ func methodOptionSpecs() []OptionSpec {
 		(&forgev1.MethodOptions{}).ProtoReflect().Descriptor().Fields(), methodOptionMeta)
 }
 
+// adminActionOptionSpecs / adminFieldOptionSpecs enumerate the fields of
+// (forge.v1.method).admin (forge.v1.AdminAction) and of
+// (forge.v1.admin_field) (forge.v1.AdminFieldOptions) the same way.
+func adminActionOptionSpecs() []OptionSpec {
+	return optionSpecsFromDescriptor(
+		(&forgev1.AdminAction{}).ProtoReflect().Descriptor().Fields(), adminActionOptionMeta)
+}
+
+func adminFieldOptionSpecs() []OptionSpec {
+	return optionSpecsFromDescriptor(
+		(&forgev1.AdminFieldOptions{}).ProtoReflect().Descriptor().Fields(), adminFieldOptionMeta)
+}
+
 // optionMeta is the descriptive half of an option — effect + default — that
 // has no iterable source; a package test asserts every live descriptor field
 // has an entry so a new option cannot ship undocumented.
@@ -973,6 +1009,32 @@ var methodOptionMeta = map[string]optionMeta{
 	"activity":        {"The typed activity event a successful call records: verb, target {kind, id, label} (field paths into the request, or the response with a response. prefix), env, scope, detail, writer; or none: \"<why>\" for a mutation that records nothing. forge/pkg/activity's interceptor writes it. CRUD-shaped Create/Update/Delete rpcs imply theirs.", "unset (CRUD implied, or nothing recorded)"},
 	"mcp":             {"Serve this unary rpc as an MCP tool on the app's /mcp endpoint, named <service>_<rpc> (snake case, Service suffix dropped), described by its leading proto comment, with JSON Schemas of its request/response projected at forge generate. false opts one rpc out of a service that opts in; forge generate refuses an explicit mcp: true on a streaming rpc. NO_SIDE_EFFECTS rpcs are announced readOnlyHint.", "unset (inherits (forge.v1.service).mcp; off)"},
 	"mcp_mutating":    {"Required, beside mcp, for an rpc that changes state (not read-named and not idempotency_level = NO_SIDE_EFFECTS, as activity.IsMutating decides). Without it a mutating rpc is never served; with it the tool is announced destructiveHint.", "false"},
+	"admin":           {"Offer this unary rpc as an admin action an operator runs against a deployed env (forge.v1.AdminAction: label, roles, subject, confirm, reason, idempotent, impersonate, dangerous, user_callable, dry_run, bulk_max_rows). forge generate records it in gen/forge_admin_actions/<service>.json with its request/response JSON Schemas and in procedures_gen.go's AdminProcedures/AdminOnlyProcedures, and refuses it on a streaming rpc. Declared only: the listener that serves actions to operators and the console that runs them are not shipped yet (forge skill load api-admin).", "unset (not an action)"},
+}
+
+// Source: internal/assets/proto/forge/v1/forge.proto (AdminAction) +
+// internal/codegen/admin_actions.go (the defaults BuildAdminManifest applies).
+var adminActionOptionMeta = map[string]optionMeta{
+	"label":         {"The action's display name.", "the rpc name in sentence case (\"Refund order\")"},
+	"roles":         {"The operator roles (lower_snake) that may run it; each env declares who holds a role. forgeconv-admin-roles warns on none.", "[] (only org owners)"},
+	"subject":       {"The table (as db/migrations creates it) whose data-browser rows offer the action; request fields take its columns with (forge.v1.admin_field).from_row.", "\"\" (no row action)"},
+	"confirm":       {"How an operator confirms a run: ADMIN_CONFIRM_CLICK or ADMIN_CONFIRM_TYPED (types the env name). dangerous forces TYPED.", "ADMIN_CONFIRM_CLICK"},
+	"reason":        {"Whether a run records the operator's reason: ADMIN_REASON_REQUIRED, or ADMIN_REASON_OPTIONAL for an rpc that does not mutate.", "ADMIN_REASON_REQUIRED"},
+	"idempotent":    {"Each run carries an Idempotency-Key header the handler may deduplicate on.", "false"},
+	"impersonate":   {"The action may run as one of the app's users (the operator stays the actor); the env must allow impersonation too.", "false"},
+	"dangerous":     {"Shown in red, typed confirmation, never run in bulk, never an agent tool.", "false"},
+	"user_callable": {"Also served to the app's own users on the public listener; otherwise the rpc is admin-only (AdminOnlyProcedures), which the public listener refuses once forge ships the admin listener; until then every rpc is served there as before.", "false (admin-only)"},
+	"dry_run":       {"The handler honours a dry run, which enables dry-running a bulk run first.", "false"},
+	"bulk_max_rows": {"The most rows one bulk run covers; 0 is not bulk-runnable. forge generate refuses more than 1000.", "0"},
+}
+
+// Source: internal/assets/proto/forge/v1/forge.proto (AdminFieldOptions).
+var adminFieldOptionMeta = map[string]optionMeta{
+	"from_row":    {"On a request field of an admin action: the subject row's column that prefills it (\"id\"). Needs admin.subject.", "\"\""},
+	"hidden":      {"On a request field: not shown in the action's form (prefilled from the row, or optional and left unset).", "false"},
+	"label":       {"On a request field: its label in the action's form.", "the field name, spaced"},
+	"redact":      {"On a response field: cleared before an operator sees the response, like debug_redact; the manifest marks it x-forge-redact.", "false"},
+	"row_subject": {"On a repeated message field of an admin action's response: the subject (table) each item is a row of, so a result table offers that subject's actions per row; the manifest marks it x-forge-row-subject.", "\"\" (no row actions)"},
 }
 
 // Source: internal/assets/proto/forge/v1/forge.proto (ServiceOptions) +
@@ -1086,7 +1148,13 @@ func writeAnnotationsText(w io.Writer, spec AnnotationsSpec) error {
 	if err := writeOptionsText(w, "SERVICE OPTIONS (forge.v1.service)", spec.ServiceOptions); err != nil {
 		return err
 	}
-	return writeOptionsText(w, "METHOD OPTIONS (forge.v1.method)", spec.MethodOptions)
+	if err := writeOptionsText(w, "METHOD OPTIONS (forge.v1.method)", spec.MethodOptions); err != nil {
+		return err
+	}
+	if err := writeOptionsText(w, "ADMIN ACTION OPTIONS ((forge.v1.method).admin)", spec.AdminActionOptions); err != nil {
+		return err
+	}
+	return writeOptionsText(w, "ADMIN FIELD OPTIONS (forge.v1.admin_field)", spec.AdminFieldOptions)
 }
 
 func writeOptionsText(w io.Writer, heading string, opts []OptionSpec) error {

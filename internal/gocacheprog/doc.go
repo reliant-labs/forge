@@ -38,14 +38,16 @@
 // modify the trusted file through its own name, and fs.protected_hardlinks
 // forbids linking a file another user owns in the first place.
 //
-// A hit restamps the served entry's mtimes (when an hour or more stale, like
-// cmd/go's markUsed), since mtime-as-last-use is what the storage trim reads.
+// A hit, or a put that reuses an output a tier already holds, restamps the
+// served entry's mtimes (when five minutes or more stale, where cmd/go's
+// markUsed waits an hour: restampInterval says why), since mtime-as-last-use
+// is what the storage trim reads.
 // Trusted hits are restamped when the reader may (same uid); the restamp
-// changes no bytes, so trust is unaffected, and every error is ignored. For
-// other readers (a runner's uid, a read-only bind mount in a gate container),
-// main seeding and the trim's 2h floor plus live-build lease (the oldest
-// running go process) protect the entries: seeding re-reads, and so restamps,
-// every entry main's build set uses on every merge to main.
+// changes no bytes, so trust is unaffected. For other readers (a runner's uid,
+// a read-only bind mount in a gate container) the trim's live-build lease keeps
+// what was used up to an hour before their build started. An output older than
+// that is copied to their overlay, once, and read there: nothing would tell the
+// trim it is in use.
 //
 // # Failure modes
 //

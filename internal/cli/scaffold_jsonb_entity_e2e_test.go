@@ -151,7 +151,7 @@ message Order {
 	runCmd(t, projectDir, "go", "test", "./internal/handlers/orders/")
 }
 
-// TestE2EJSONBUnmappableFieldFailsGenerate is Defect 2's gate: a proto
+// TestE2ENightlyJSONBUnmappableFieldFailsGenerate is Defect 2's gate: a proto
 // field that HAS a column and no conversion must fail `forge generate`,
 // naming the message, the field and the column. The generator used to
 // write a comment about it and exit 0.
@@ -159,7 +159,7 @@ message Order {
 // The unmappable pairing here is one birth would never create (a map of
 // messages over a hand-written JSONB column) — precisely the shape a hand
 // migration produces, which is how the measured defect arrived.
-func TestE2EJSONBUnmappableFieldFailsGenerate(t *testing.T) {
+func TestE2ENightlyJSONBUnmappableFieldFailsGenerate(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

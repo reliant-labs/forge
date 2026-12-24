@@ -8,6 +8,7 @@ description: How `forge obs check` judges a release in depth — when the after 
 `forge obs check` (`observability/check`) compares the window after a
 promotion with the window before it. This is the detail behind two of its
 rules: how latency and error rate are compared, and which findings are the release's.
+Absolute targets over a window: `observability/slo`.
 
 ## Signals: spans, plus the browser
 

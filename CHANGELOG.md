@@ -7,6 +7,436 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.54.0] - 2026-12-24
+
+### Added
+
+- **selfupdate:** an app can make the exec itself, and revert at once ([#3939](https://github.com/reliant-labs/forge/pull/3939))
+
+## [v1.53.2] - 2026-12-24
+
+### Fixed
+
+- **obs:** the --explain note no longer says how the control plane stores telemetry ([#3930](https://github.com/reliant-labs/forge/pull/3930))
+
+## [v1.53.1] - 2026-12-24
+
+### Fixed
+
+- **deploy:** an admission policy on a second cluster no longer makes the preflight ask it for the namespace's Secrets ([#3927](https://github.com/reliant-labs/forge/pull/3927))
+
+## [v1.53.0] - 2026-12-23
+
+### Added
+
+- **mobile:** add a native telemetry runtime for sessions and JavaScript errors ([#3922](https://github.com/reliant-labs/forge/pull/3922))
+
+### Fixed
+
+- **pgtest:** keep TMPDIR-isolated pool tests off the gates FORGE_TEST_POSTGRES_DIR root ([#3926](https://github.com/reliant-labs/forge/pull/3926))
+
+## [v1.52.0] - 2026-12-23
+
+### Added
+
+- **web-runtime:** the LCP span says what kind of element was the largest paint ([#3900](https://github.com/reliant-labs/forge/pull/3900))
+- **deploy:** scope a workload's default ConfigMap and Secret read to named objects with configRead ([#3912](https://github.com/reliant-labs/forge/pull/3912))
+- **identity:** the render refuses a hosted identity secret the control plane cannot read, and names the one to use ([#3894](https://github.com/reliant-labs/forge/pull/3894))
+- **pgo:** an env opts in to profile-guided builds, so dev, tests and lint stop compiling dependencies twice ([#3908](https://github.com/reliant-labs/forge/pull/3908))
+- **uptime:** one uptime alert per backend, naming the routes that fail ([#3892](https://github.com/reliant-labs/forge/pull/3892))
+- **kcl:** a hosted frontend can name an API on the control plane's own cluster (forge.ClusterWorkload) ([#3906](https://github.com/reliant-labs/forge/pull/3906))
+
+### Changed
+
+- make the debug e2e, SBOM concurrency and proof-lock tests hold on a loaded gate host ([#3914](https://github.com/reliant-labs/forge/pull/3914))
+- **hostinfra:** remove flaky TestTelemetryAgentLifecycleWithAStandInCollector ([#3920](https://github.com/reliant-labs/forge/pull/3920))
+
+### Fixed
+
+- **observe:** check the attribute exists before parsing it in the GenAI normalisation rules ([#3909](https://github.com/reliant-labs/forge/pull/3909))
+- **ci:** give the integration-storage lane 15m, as the shared gate daemon's latency can exceed 5m ([#3911](https://github.com/reliant-labs/forge/pull/3911))
+- **obs:** forge obs vitals says how many measurements are bots', --class human leaves them out, and FrontendLCPPoor ignores them ([#3896](https://github.com/reliant-labs/forge/pull/3896))
+- **cli:** forge release where finds a control plane's releases: it asks for the env's project ([#3913](https://github.com/reliant-labs/forge/pull/3913))
+- **components:** filter_toolbar no longer fails lint in a Vite frontend, and the Ray e2es fit the nightly's 4-CPU runner ([#3910](https://github.com/reliant-labs/forge/pull/3910))
+- **skills:** move user administration out of deploy/managed-identity into a sub-skill ([#3919](https://github.com/reliant-labs/forge/pull/3919))
+- **test:** a registry's bare "Rate exceeded" is a host failure, never a flaky test ([#3918](https://github.com/reliant-labs/forge/pull/3918))
+- **ci:** an Expo release no longer turns main red, and a red scheduled run opens an issue ([#3904](https://github.com/reliant-labs/forge/pull/3904))
+
+## [v1.51.0] - 2026-12-23
+
+### Added
+
+- **obsquery:** read an uptime check's daily availability beyond the 30-day metrics retention ([#3898](https://github.com/reliant-labs/forge/pull/3898))
+- **statuspage:** the built-in status page takes status.reliantlabs.io's design, with a designed light theme; each app keeps its own logo and accent ([#3903](https://github.com/reliant-labs/forge/pull/3903))
+- **statuspage:** an open status page stops claiming the present after two minutes, and a frozen page renders as Status unavailable ([#3905](https://github.com/reliant-labs/forge/pull/3905))
+- **identity:** create accounts with UUIDv4 ids via ManagedIdentity.user_id_format ([#3907](https://github.com/reliant-labs/forge/pull/3907))
+
+### Fixed
+
+- **gocacheprog:** a put that reuses a cached output restamps it, so a cache trim no longer deletes it under the build ([#3891](https://github.com/reliant-labs/forge/pull/3891))
+- **release:** a new lint rule or template fix takes its version from the release that ships it ([#3895](https://github.com/reliant-labs/forge/pull/3895))
+- **statuspage:** the status page's headline is readable, and the page no longer scrolls sideways on a phone ([#3897](https://github.com/reliant-labs/forge/pull/3897))
+- **storage:** the Go cache trim never deletes entries a running build may hold, however full the disk; forge lint and generate count as builds ([#3899](https://github.com/reliant-labs/forge/pull/3899))
+- **storage:** a pressure prune leaves image builds' cache mounts alone, up to 40 GB ([#3901](https://github.com/reliant-labs/forge/pull/3901))
+- **scaffold:** the Expo app pins expo 58.1.5 and its bundled modules, so expo-doctor passes ([#3902](https://github.com/reliant-labs/forge/pull/3902))
+- **obs:** page the release timeline's ListReleases read ([#3890](https://github.com/reliant-labs/forge/pull/3890))
+
+## [v1.50.0] - 2026-12-22
+
+### Added
+
+- **serverkit:** run the admin listener from a hand-composed serverkit.Run root via Server.AdminListener ([#3878](https://github.com/reliant-labs/forge/pull/3878))
+- **admin:** declare which process serves admin actions in a project with no //forge:root ([#3874](https://github.com/reliant-labs/forge/pull/3874))
+- **uptime:** one alert per backend when its route checks fail together ([#3875](https://github.com/reliant-labs/forge/pull/3875))
+- **mobile:** native sign-in through the login broker's PKCE handoff ([#3676](https://github.com/reliant-labs/forge/pull/3676))
+- **admin:** offer an admin action's response lists as rows of a subject with (forge.v1.admin_field).row_subject ([#3876](https://github.com/reliant-labs/forge/pull/3876))
+- **mobile:** hosted environments accept declared native client apps ([#3687](https://github.com/reliant-labs/forge/pull/3687))
+- **mobile:** universal-link sign-in callbacks with per-env association files ([#3691](https://github.com/reliant-labs/forge/pull/3691))
+
+### Changed
+
+- **cli:** fix the ledger change-count, pnpm-less provider suite and e2e api port tests ([#3883](https://github.com/reliant-labs/forge/pull/3883))
+- the CI-script, gate-log, smoke and protofmt tests pass on macOS ([#3887](https://github.com/reliant-labs/forge/pull/3887))
+
+### Fixed
+
+- **cli:** the pinned-forge hand-off notice prints once per pin and forge, not on every worktree's first run each day ([#3880](https://github.com/reliant-labs/forge/pull/3880))
+- **generate:** name the written handler behind a hooks-file rewrite, and stop listing gitignored files as changes ([#3879](https://github.com/reliant-labs/forge/pull/3879))
+- **generate:** noticing a deleted scaffold no longer rewrites its committed ledger entry ([#3881](https://github.com/reliant-labs/forge/pull/3881))
+- **skills:** the native sign-in upgrade guide is keyed to v1.50.0, the release that ships it ([#3884](https://github.com/reliant-labs/forge/pull/3884))
+- **install:** a download curl wrongly reports as a success no longer stops forge.sh and install.sh ([#3885](https://github.com/reliant-labs/forge/pull/3885))
+- **applinks:** opt the pure-renderer package out of requirecontract ([#3886](https://github.com/reliant-labs/forge/pull/3886))
+- **lint:** forgeconv-admin-processes is keyed to v1.50.0, the release that ships it ([#3888](https://github.com/reliant-labs/forge/pull/3888))
+- **lint:** forgeconv-admin-processes warns in v1.50.0, the release that first carries it, and gates from v1.51.0 ([#3889](https://github.com/reliant-labs/forge/pull/3889))
+
+## [v1.49.0] - 2026-12-22
+
+### Added
+
+- **scaffold:** preview forge scaffold worker with --dry-run ([#3843](https://github.com/reliant-labs/forge/pull/3843))
+- **obs:** see which releases browsers still run with forge obs skew, and tune or silence the ReleaseSkewSustained default alert ([#3849](https://github.com/reliant-labs/forge/pull/3849))
+
+### Changed
+
+- **testcollect:** refuse the unreachable workloads dial instead of racing for a freed port ([#3877](https://github.com/reliant-labs/forge/pull/3877))
+- feat(mobile): Expo SDK 58 native scaffold and device dev loop (#3659) ([#3871](https://github.com/reliant-labs/forge/pull/3871))
+
+### Fixed
+
+- **build:** sanitize git-derived image tags into valid docker tags ([#3873](https://github.com/reliant-labs/forge/pull/3873))
+- **generate:** keep generated output when every compile error is in hand-written code ([#3844](https://github.com/reliant-labs/forge/pull/3844))
+
+## [v1.48.0] - 2026-12-21
+
+### Added
+
+- **mobile:** Expo SDK 58 native scaffold and device dev loop ([#3659](https://github.com/reliant-labs/forge/pull/3659))
+
+### Changed
+
+- feat(mobile): Expo SDK 58 native scaffold and device dev loop (#3659) ([#3870](https://github.com/reliant-labs/forge/pull/3870))
+
+### Fixed
+
+- **storage:** a Go cache trim in its own PID namespace no longer reads the machines builds as none ([#3869](https://github.com/reliant-labs/forge/pull/3869))
+
+## [v1.47.1] - 2026-12-21
+
+### Fixed
+
+- **obs:** forge obs statuspage maintenance says a person publishes the window in the console again ([#3867](https://github.com/reliant-labs/forge/pull/3867))
+
+## [v1.47.0] - 2026-12-21
+
+### Added
+
+- **obs:** forge obs statuspage maintenance schedule, update, cancel and list draft status page maintenance ([#3864](https://github.com/reliant-labs/forge/pull/3864))
+
+## [v1.46.5] - 2026-12-21
+
+No notable changes.
+
+## [v1.46.4] - 2026-12-21
+
+### Fixed
+
+- **gocacheprog:** restamp cache hits every 5 minutes so a pressure trim keeps entries a long lint is still reading ([#3861](https://github.com/reliant-labs/forge/pull/3861))
+- **test:** retry an image pull whose layer containerd lost committing it from ingest ([#3862](https://github.com/reliant-labs/forge/pull/3862))
+
+## [v1.46.3] - 2026-12-21
+
+No notable changes.
+
+## [v1.46.2] - 2026-12-20
+
+### Fixed
+
+- **otelcoltest:** pull the pinned collector image with retries before docker run ([#3858](https://github.com/reliant-labs/forge/pull/3858))
+
+## [v1.46.1] - 2026-12-20
+
+### Changed
+
+- task lint:forge runs forge's own forge lint lane with the pinned golangci-lint ([#3855](https://github.com/reliant-labs/forge/pull/3855))
+
+## [v1.46.0] - 2026-12-20
+
+### Added
+
+- **obs:** re-land forge obs slo reads the control plane's SLO status (with the SloStatusReader contract) ([#3850](https://github.com/reliant-labs/forge/pull/3850))
+
+### Changed
+
+- feat(obs): forge obs slo reads the control plane's SLO status when it serves one (#3840) ([#3846](https://github.com/reliant-labs/forge/pull/3846))
+
+## [v1.45.0] - 2026-12-20
+
+### Added
+
+- **dbanalyze:** read a stats snapshot over a connection the caller opened ([#3842](https://github.com/reliant-labs/forge/pull/3842))
+
+## [v1.44.0] - 2026-12-20
+
+### Added
+
+- **obs:** forge obs slo reads the control plane's SLO status when it serves one ([#3840](https://github.com/reliant-labs/forge/pull/3840))
+
+### Changed
+
+- feat(obs): forge obs slo reads the control plane's SLO status when it serves one (#3840) ([#3845](https://github.com/reliant-labs/forge/pull/3845))
+
+## [v1.43.0] - 2026-12-20
+
+### Added
+
+- **deploy:** the delivery-policy refusal lists each loosening from the control plane's structured detail ([#3838](https://github.com/reliant-labs/forge/pull/3838))
+
+## [v1.42.1] - 2026-12-20
+
+### Fixed
+
+- **generate:** a pnpm frontend's tsconfig pins the web-runtime's peers to its own node_modules, so a forge linked through go.work typechecks ([#3793](https://github.com/reliant-labs/forge/pull/3793))
+- **generate:** a root keeps its probe listener when the helpers it hands g.Probes to only read them, mutually recursive or through an exported Deps ([#3835](https://github.com/reliant-labs/forge/pull/3835))
+- **ci:** affected readers never narrow a root go.mod change, and reach a nested module's files ([#3837](https://github.com/reliant-labs/forge/pull/3837))
+
+## [v1.42.0] - 2026-12-20
+
+### Added
+
+- **uptime:** an uptime check can be recorded without alerting (default_alerts = False) ([#3792](https://github.com/reliant-labs/forge/pull/3792))
+- **ci:** an ignored path still selects the tests that read it ([#3833](https://github.com/reliant-labs/forge/pull/3833))
+- **ci:** an affected rule can also select importers of its packages ([#3834](https://github.com/reliant-labs/forge/pull/3834))
+
+### Fixed
+
+- **generate:** keep a root's probe listener when a node hands g.Probes to code that only reads them ([#3795](https://github.com/reliant-labs/forge/pull/3795))
+
+## [v1.41.1] - 2026-12-19
+
+No notable changes.
+
+## [v1.41.0] - 2026-12-19
+
+### Added
+
+- **release:** each env's admin actions carry their manifest entry and serving workload ([#3811](https://github.com/reliant-labs/forge/pull/3811))
+- **forge-ui:** filter_toolbar, the composed list filter bar with chips, pick-one and pick-any menus and a note under the options ([#3827](https://github.com/reliant-labs/forge/pull/3827))
+
+### Fixed
+
+- **pgtest:** a shared server shutting down is waited out or replaced, not retried once ([#3828](https://github.com/reliant-labs/forge/pull/3828))
+- **adminserve:** opt the package out of contract with //forge:exclude-contract ([#3830](https://github.com/reliant-labs/forge/pull/3830))
+
+## [v1.40.0] - 2026-12-19
+
+### Added
+
+- **observe:** relay spans from an untrusted edge through a trusted server to its collector ([#3802](https://github.com/reliant-labs/forge/pull/3802))
+- **api:** opt rpcs into admin actions with (forge.v1.method).admin; generate the admin manifest ([#3785](https://github.com/reliant-labs/forge/pull/3785))
+- **release:** record and show the versions of the products a release ships (--component-version) ([#3796](https://github.com/reliant-labs/forge/pull/3796))
+- **deploy:** self-hosted envs enforce deploy freezes and promotion soak, with ad-hoc freezes on the ledger ([#3753](https://github.com/reliant-labs/forge/pull/3753))
+- **events:** events:read token scope and per-env AgentEvents narrowing for automations ([#3728](https://github.com/reliant-labs/forge/pull/3728))
+- **kcl:** declare what counts as a failed change per env and a workload's test lanes ([#3743](https://github.com/reliant-labs/forge/pull/3743))
+- **obs:** forge obs uptime prints each uptime check's availability, failed probes, p50/p95, last probe, state and incidents ([#3720](https://github.com/reliant-labs/forge/pull/3720))
+- **kcl:** declare admin actions per env, off by default ([#3799](https://github.com/reliant-labs/forge/pull/3799))
+- **kcl:** declare SLOs per workload with burn-rate alerts and an error-budget delivery control ([#3738](https://github.com/reliant-labs/forge/pull/3738))
+- **auth:** admin:read and admin:invoke token scopes for admin actions ([#3798](https://github.com/reliant-labs/forge/pull/3798))
+- **observe:** code-set resource attributes that OTEL_RESOURCE_ATTRIBUTES cannot override (Config.ResourceAttributes) ([#3813](https://github.com/reliant-labs/forge/pull/3813))
+- **activity:** search the activity store by free text, several verbs or target kinds, and list its facets ([#3781](https://github.com/reliant-labs/forge/pull/3781))
+- **obs:** forge obs statuspage incident open, update, resolve and list draft status page incidents ([#3768](https://github.com/reliant-labs/forge/pull/3768))
+- **deploy:** forge env deploy --policy-change-reason for loosening an env's delivery policy ([#3763](https://github.com/reliant-labs/forge/pull/3763))
+- **skew:** services name their release on every response and refuse browser tabs older than skew.min_client_release ([#3745](https://github.com/reliant-labs/forge/pull/3745))
+- **skew:** browser tabs send their release, offer an update when the backend moves on, and reload cleanly when outdated ([#3746](https://github.com/reliant-labs/forge/pull/3746))
+- **serve:** an internal admin listener serves admin actions to operator tokens only ([#3805](https://github.com/reliant-labs/forge/pull/3805))
+- **obs:** forge obs slo shows SLO attainment, error budget and burn, and suggests targets ([#3754](https://github.com/reliant-labs/forge/pull/3754))
+- **cli:** forge events lists and tails the platform events your automations can trigger on ([#3771](https://github.com/reliant-labs/forge/pull/3771))
+- **kcl:** declare database branches from another env ([#3737](https://github.com/reliant-labs/forge/pull/3737))
+- **deploy:** forge env freeze works on hosted envs, and hosted freeze and soak refusals say when the env opens ([#3820](https://github.com/reliant-labs/forge/pull/3820))
+- **cli:** forge admin lists, runs and approves an env's admin actions ([#3810](https://github.com/reliant-labs/forge/pull/3810))
+- **skew:** the client-release floor is enforced from the release ledger and Vite apps show the update prompt ([#3748](https://github.com/reliant-labs/forge/pull/3748))
+
+### Changed
+
+- **ci:** a quick changed-package lint for the PR preflight, goimports as a go.mod tool, and scaffold Markdown checked for unreleased forge commands ([#3791](https://github.com/reliant-labs/forge/pull/3791))
+- **deadcodeguard:** drop the stale tier1OwnerEntry.prefix quarantine entry ([#3812](https://github.com/reliant-labs/forge/pull/3812))
+- **deps:** bump sigstore-go to v1.4.2; minimum Go 1.27.3 ([#3815](https://github.com/reliant-labs/forge/pull/3815))
+- **flake:** delete overdue quarantined flaky TestWithMaintenanceYieldsToAWaitingWriter (internal/storage) ([#3826](https://github.com/reliant-labs/forge/pull/3826))
+- **deps:** bump k8s.io/apiextensions-apiserver ([#3822](https://github.com/reliant-labs/forge/pull/3822))
+- **deps:** bump k8s.io/streaming ([#3823](https://github.com/reliant-labs/forge/pull/3823))
+- **deps:** bump github/codeql-action/upload-sarif ([#3824](https://github.com/reliant-labs/forge/pull/3824))
+
+### Fixed
+
+- **adopt:** an adopted Go app's forge.yaml names its go.mod module, and --claimable says why a forge.yaml does not load ([#3770](https://github.com/reliant-labs/forge/pull/3770))
+- **kcl:** load libkcl from a per-version, sha256-keyed directory so forges on different KCL releases never share one ([#3808](https://github.com/reliant-labs/forge/pull/3808))
+- **codegen:** a name the package declares by hand no longer leaves the scaffolded lifecycle test calling the wrong factory ([#3685](https://github.com/reliant-labs/forge/pull/3685))
+- **mcp:** the hosted connector names itself Reliant Cloud ([#3814](https://github.com/reliant-labs/forge/pull/3814))
+- **activity:** Filter.ExcludeTargetKinds hides target kinds in the store query, so a reader's pages stay full ([#3777](https://github.com/reliant-labs/forge/pull/3777))
+- **telemetry:** run OpenTelemetry collector-contrib 0.167.0 everywhere forge pins it, with exporter batching and the OTLP receiver's idle timeout unchanged ([#3816](https://github.com/reliant-labs/forge/pull/3816))
+- **obs:** declare status page methods in a contract; test fixtures pin go 1.27.3 ([#3819](https://github.com/reliant-labs/forge/pull/3819))
+- **testdocker:** a k3d test cluster a killed run left is reaped by the suite's next run ([#3817](https://github.com/reliant-labs/forge/pull/3817))
+- **codemod:** run the golangci govet findcall template fix on upgrade to the release that carries it ([#3818](https://github.com/reliant-labs/forge/pull/3818))
+- **hostinfra:** name a postgres port taken mid-boot; host Zitadel tests retry on a fresh port ([#3825](https://github.com/reliant-labs/forge/pull/3825))
+- **codemod,lint:** key the admin GetOperator template fix and admin lint rows to the release that carries them ([#3821](https://github.com/reliant-labs/forge/pull/3821))
+
+## [v1.39.0] - 2026-12-18
+
+### Added
+
+- **auth:** pkg/adminaction mints and verifies single-use operator tokens bound to one rpc call ([#3790](https://github.com/reliant-labs/forge/pull/3790))
+- **skill:** skill search finds forge features by the words users type (keywords, stop words, migration notes ranked last) ([#3710](https://github.com/reliant-labs/forge/pull/3710))
+
+### Changed
+
+- **deps:** Go 1.27.5 toolchain and newest Go deps (grpc 1.86, otel 1.48, connect-go 2.2, vanguard 0.6, x/\*), ClickHouse 26.8.68.13 test image ([#3779](https://github.com/reliant-labs/forge/pull/3779))
+- **deploy:** env deploy and env build evaluate each identical KCL render once ([#3695](https://github.com/reliant-labs/forge/pull/3695))
+- **generator:** ConnectV2 scaffold test expects connect-go v2.2.0 ([#3807](https://github.com/reliant-labs/forge/pull/3807))
+
+### Fixed
+
+- **auth:** report an API key or session that could not be checked as retryable, not Unauthenticated ([#3778](https://github.com/reliant-labs/forge/pull/3778))
+- **storage:** the Go cache's hard-pressure trim no longer deletes entries running builds are reading ([#3804](https://github.com/reliant-labs/forge/pull/3804))
+- **generate:** fail when the composition graph's packages do not load instead of writing an untyped graph ([#3806](https://github.com/reliant-labs/forge/pull/3806))
+
+## [v1.38.0] - 2026-12-18
+
+### Added
+
+- **dbanalyze:** advise on unused indexes, seq scans, slow queries and bloat ([#3733](https://github.com/reliant-labs/forge/pull/3733))
+- **obs:** forge obs experiments prints each A/B test's readout with a decision hint ([#3719](https://github.com/reliant-labs/forge/pull/3719))
+- **observe:** capture a heap and goroutine profile when a process nears its memory limit, and take goroutine profiles with the heap snapshot by default ([#3740](https://github.com/reliant-labs/forge/pull/3740))
+- **test:** forge test report --cost ranks lanes and tests by CI cost next to what they caught ([#3680](https://github.com/reliant-labs/forge/pull/3680))
+- **alerting:** pgstore runs a caller's hook inside Apply's transaction ([#3752](https://github.com/reliant-labs/forge/pull/3752))
+- **vuln:** control-plane envs skip the local grype scan; deploy prints the control plane's verdict ([#3707](https://github.com/reliant-labs/forge/pull/3707))
+- **kcl:** declare deploy freeze windows, approval roles and promotion soak per env ([#3713](https://github.com/reliant-labs/forge/pull/3713))
+- **obs:** forge obs dora prints DORA metrics from the control plane's release ledger, and obs query --panel runs a delivery panel ([#3714](https://github.com/reliant-labs/forge/pull/3714))
+- **lint:** --skip-golangci and a flag for every gating lane, so a merge gate can run all project lanes in minutes ([#3731](https://github.com/reliant-labs/forge/pull/3731))
+- **kcl:** declare version-skew handling and asset retention per frontend ([#3711](https://github.com/reliant-labs/forge/pull/3711))
+- **accesstoken:** status:write and status:publish scopes for status page incidents ([#3766](https://github.com/reliant-labs/forge/pull/3766))
+- **obs:** forge obs profile reads one pod's snapshot nearest before a time (--pod, --before) and lists snapshots (--snapshots) ([#3741](https://github.com/reliant-labs/forge/pull/3741))
+- **skills:** a throwaway deploy goes to a sandbox org, and --org's refusal says how to reach another org ([#3657](https://github.com/reliant-labs/forge/pull/3657))
+- **kcl:** declare access protection for hosted workloads, frontends and previews ([#3716](https://github.com/reliant-labs/forge/pull/3716))
+- **db:** mark PII columns in migrations and build masked database copies ([#3735](https://github.com/reliant-labs/forge/pull/3735))
+- **kcl:** render with KCL 0.13.4 (toolpins.KCLRuntimeVersion) and stop shelling out to the kcl CLI to render ([#3774](https://github.com/reliant-labs/forge/pull/3774))
+- **crud:** crud.KeepUpdatedAt() makes one Update or UpdateMasked leave the managed updated_at as stored ([#3788](https://github.com/reliant-labs/forge/pull/3788))
+- **hosted:** an adopted app runs on the hosted runtime: emptyDir scratch, unprivileged ports, one worker on the claimable plan, and a crashed container's last log lines in its status ([#3797](https://github.com/reliant-labs/forge/pull/3797))
+
+### Changed
+
+- **gate:** every lane of the main gate skips the tests ci/quarantine/ names, the guards, e2e and integration lanes included ([#3762](https://github.com/reliant-labs/forge/pull/3762))
+- **skill:** llm-migration lists what forge maps from Langfuse today ([#3755](https://github.com/reliant-labs/forge/pull/3755))
+- **lint:** skip govet's findcall and run golangci-lint's go subprocesses on the module toolchain ([#3705](https://github.com/reliant-labs/forge/pull/3705))
+- **deps:** pin golangci-lint v2.16.0 (cold lint 20% faster, 38% less memory) ([#3708](https://github.com/reliant-labs/forge/pull/3708))
+- **gate:** record the e2e and guards lanes' test results and each shard's compile time ([#3764](https://github.com/reliant-labs/forge/pull/3764))
+- ci(gate): record the e2e and guards lanes' test results and each shard's compile time (#3764) ([#3786](https://github.com/reliant-labs/forge/pull/3786))
+- ci(gate): record the e2e and guards lanes' test results and each shard's compile time (#3764) ([#3787](https://github.com/reliant-labs/forge/pull/3787))
+- **apigate:** pkg/ Go API changes no longer need an owner label or codemod ([#3772](https://github.com/reliant-labs/forge/pull/3772))
+
+### Fixed
+
+- **storage:** confine the storage integration tests to their own Docker objects on the shared gate daemon ([#3765](https://github.com/reliant-labs/forge/pull/3765))
+- **upgrade:** .gitattributes routes \*\_gen.md only where runbooks are on ([#3758](https://github.com/reliant-labs/forge/pull/3758))
+- **secrets:** forge env secret set prompts at a terminal, reads with no echo, and renders the env once ([#3721](https://github.com/reliant-labs/forge/pull/3721))
+- **testdocker:** label test containers with their owner process so a host reaper can remove a killed run's leftovers ([#3734](https://github.com/reliant-labs/forge/pull/3734))
+- **lint:** forge passes its own forge lint (contract, test-waits) and gate:lint runs it ([#3723](https://github.com/reliant-labs/forge/pull/3723))
+- **proto:** recommend the trailing-package forge:unmanaged header form, which no generator copies ([#3756](https://github.com/reliant-labs/forge/pull/3756))
+- **pkg:** give every pkg/ package one Go doc comment, and lint for it ([#3769](https://github.com/reliant-labs/forge/pull/3769))
+- **vuln:** pass the promote retrys scan timing as an argument, not a field only tests set ([#3776](https://github.com/reliant-labs/forge/pull/3776))
+- **obs:** declare Cloud.Dora in a DoraReader contract so forge passes its own contract lint ([#3780](https://github.com/reliant-labs/forge/pull/3780))
+- **generate:** the composition graph retries a dependency's export data it could not read, and refuses a graph typed without it ([#3784](https://github.com/reliant-labs/forge/pull/3784))
+- **skills:** export the skill-search scorer as pkg/skills.Search for reliants skill tool ([#3783](https://github.com/reliant-labs/forge/pull/3783))
+- **skills:** export pkg/skills.Search and SearchEntry on main so reliant builds against it ([#3794](https://github.com/reliant-labs/forge/pull/3794))
+- **lint:** a lint.rules key a newer forge defines warns, naming both forges, when the running forge predates the config ([#3789](https://github.com/reliant-labs/forge/pull/3789))
+
+## [v1.37.0] - 2026-12-17
+
+### Added
+
+- **kcl:** render.GitService deploys the release's commit, Render/Fly presets read back what runs, googleplay staged rollouts; agent skills fetch before acting ([#3688](https://github.com/reliant-labs/forge/pull/3688))
+- **lint:** --skip <lane> leaves named lanes out of a run, refusing an unknown lane and naming the skip in the verdict ([#3674](https://github.com/reliant-labs/forge/pull/3674))
+- **env,vuln:** env validate covers forge.yaml envs:, and an SBOM's Deno coverage note is stored on the release and shown by vuln list ([#3670](https://github.com/reliant-labs/forge/pull/3670))
+- **obs:** obs check answers a quiet release at once and verifies the env serves it; a static-only deploy ends when its sites serve ([#3664](https://github.com/reliant-labs/forge/pull/3664))
+- **deploy:** image signing on control-plane envs (verified by a control plane that advertises enforces-image-signing) and signed self-hosted Flux bundles with flux_verify=enforce ([#3608](https://github.com/reliant-labs/forge/pull/3608))
+- **test:** forge test capture records each lane's CPU time and records lanes without test results (--format none) ([#3675](https://github.com/reliant-labs/forge/pull/3675))
+- **obs:** forge obs check judges self-hosted envs from your own Prometheus (Observability.read) ([#3628](https://github.com/reliant-labs/forge/pull/3628))
+- **obs:** forge obs vitals prints real-user Core Web Vitals p75 per route or release, graded ([#3667](https://github.com/reliant-labs/forge/pull/3667))
+- **testkit:** export a retrying image puller for projects' tests, route every forge test pull through it, and heal a pgtest 57P03 at a scratch database's first ping ([#3718](https://github.com/reliant-labs/forge/pull/3718))
+- **dbanalyze:** advise on unindexed foreign keys, duplicate and invalid indexes ([#3706](https://github.com/reliant-labs/forge/pull/3706))
+
+### Changed
+
+- **gate:** main gate drops the scaffold lane and TestE2ENightly\*, which run nightly on Actions ([#3672](https://github.com/reliant-labs/forge/pull/3672))
+- **ml:** pin k3s for the e2e clusters that apply JobSet; v0.13.0's CRD is invalid on k3d's default k3s v1.31 ([#3681](https://github.com/reliant-labs/forge/pull/3681))
+- **e2e:** 86 e2e tests that caught no real defect in 30 days run nightly; deadcodeguard loads dependencies from export data ([#3686](https://github.com/reliant-labs/forge/pull/3686))
+- delete the consumer canary; reliant's forge bump and the API gate cover it ([#3684](https://github.com/reliant-labs/forge/pull/3684))
+- **gate:** record the gate's lint, vet and build lanes as forge test lanes ([#3673](https://github.com/reliant-labs/forge/pull/3673))
+- **deploy:** push an OCI artifact's blobs concurrently, the manifest still last ([#3696](https://github.com/reliant-labs/forge/pull/3696))
+- **e2e:** the ML k3d e2es that start their own cluster run nightly, off main's gate (forge main red, control-plane#5301) ([#3744](https://github.com/reliant-labs/forge/pull/3744))
+- **e2e:** TestE2EMLRemediationExecutorActChaos runs nightly too; its cluster cannot start on the loaded gate host (forge main red at 466dac64a, control-plane#5301) ([#3749](https://github.com/reliant-labs/forge/pull/3749))
+- **deploy:** delete the flaky TestExportConfigsValidateInThePinnedCollector (otelcol validate killed on the loaded gate host; body in #3750) ([#3751](https://github.com/reliant-labs/forge/pull/3751))
+- **pgtest:** prove New heals a shared server that stops at a scratch databases first ping ([#3736](https://github.com/reliant-labs/forge/pull/3736))
+- quarantine flaky TestWithMaintenanceYieldsToAWaitingWriter (internal/storage) ([#3727](https://github.com/reliant-labs/forge/pull/3727))
+- **reliant.md:** open PRs with control-plane's pr-open.sh, which runs the preflight first ([#3724](https://github.com/reliant-labs/forge/pull/3724))
+
+### Fixed
+
+- **test:** retry the MinIO image pull a concurrent pull of the same digest can lose ([#3694](https://github.com/reliant-labs/forge/pull/3694))
+- **obsbuiltin:** count a browser once across its address changes and across an org's apps ([#3666](https://github.com/reliant-labs/forge/pull/3666))
+- **release:** a credential-free env build --plan rehearses a composition's hosted sites under its placeholder org, so it reaches the bundle ([#3690](https://github.com/reliant-labs/forge/pull/3690))
+- forge main red at db95fdc29a73 (main-red-fix) ([#3709](https://github.com/reliant-labs/forge/pull/3709))
+- **lint:** split obs check's two longest functions so forge main passes funlen again ([#3712](https://github.com/reliant-labs/forge/pull/3712))
+- **test:** retry an image pull whose blob the daemon's own content store lost, the k3d-proxy red at 4dd6fd9cf09c ([#3717](https://github.com/reliant-labs/forge/pull/3717))
+- **test:** retry the escrow smokes image pull on a store race; widen the gates e2e budget to 120m ([#3730](https://github.com/reliant-labs/forge/pull/3730))
+- **test:** give the Ray skill e2es k3d cluster create 300s, the 180s budget a loaded gate hosts create overran ([#3742](https://github.com/reliant-labs/forge/pull/3742))
+- **test:** make the MinIO, GC temp-sweep and timezone-image integration tests hold on a loaded gate host ([#3760](https://github.com/reliant-labs/forge/pull/3760))
+- **githooks:** lint with the forge the project pins in the pre-push hook ([#3757](https://github.com/reliant-labs/forge/pull/3757))
+- **storage:** registry GC skips an image removed between the container listing and its inspect ([#3761](https://github.com/reliant-labs/forge/pull/3761))
+
+## [v1.36.0] - 2026-12-16
+
+### Added
+
+- **ci:** share gate verdicts across machines by tree, in git notes ([#3638](https://github.com/reliant-labs/forge/pull/3638))
+- **release:** export the analytics ceiling's limits as the contract with the control plane ([#3661](https://github.com/reliant-labs/forge/pull/3661))
+- **llmprice:** price claude-sonnet-5-5 at Anthropic's list price, and the AI cost dashboard's headline figures say "estimated, unverified" while an estimate in them is at an unverified list price ([#3626](https://github.com/reliant-labs/forge/pull/3626))
+- **skills:** observability/site-speed answers site speed, page speed and Core Web Vitals questions from forge's real-user data, not Lighthouse ([#3663](https://github.com/reliant-labs/forge/pull/3663))
+- **sdk:** training runs report a per-rank heartbeat and per-rank exposed communication, so hung and straggling ranks can be found ([#3624](https://github.com/reliant-labs/forge/pull/3624))
+- **proto:** forge:unmanaged may name its service from the file header, out of generated docs ([#3662](https://github.com/reliant-labs/forge/pull/3662))
+
+### Changed
+
+- fix(generate): the compile check type-checks the project's changed packages instead of compiling them into the Go build cache (#3631) ([#3635](https://github.com/reliant-labs/forge/pull/3635))
+
+### Fixed
+
+- **runbook:** detect adapters by their scaffold signature, not an adapter.go file name ([#3656](https://github.com/reliant-labs/forge/pull/3656))
+- **generate:** an on-demand descriptor read never rewrites a vendored proto ([#3653](https://github.com/reliant-labs/forge/pull/3653))
+- **licensegate:** read nested CycloneDX components ([#3660](https://github.com/reliant-labs/forge/pull/3660))
+- **ci:** write the shared-verdict host and verdict dir on the real path, and retry a pull that lost a containerd lease ([#3669](https://github.com/reliant-labs/forge/pull/3669))
+- **testkit:** TestDeclaredInputsKeyGoTestCache uses per-run nonces so a shared GOCACHE cannot replay it ([#3671](https://github.com/reliant-labs/forge/pull/3671))
+- **test:** the greenfield site test's registry cutoff admits forge's own newest web-runtime, so a release no longer reds main for a day ([#3689](https://github.com/reliant-labs/forge/pull/3689))
+- **test:** the MinIO compose integration test pre-pulls its image with retries, and a lost layer extraction is a retried store race ([#3693](https://github.com/reliant-labs/forge/pull/3693))
+
 ## [v1.35.0] - 2026-12-16
 
 ### Added
@@ -10647,7 +11077,36 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.35.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.54.0...HEAD
+[v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0
+[v1.53.2]: https://github.com/reliant-labs/forge/compare/v1.53.1...v1.53.2
+[v1.53.1]: https://github.com/reliant-labs/forge/compare/v1.53.0...v1.53.1
+[v1.53.0]: https://github.com/reliant-labs/forge/compare/v1.52.0...v1.53.0
+[v1.52.0]: https://github.com/reliant-labs/forge/compare/v1.51.0...v1.52.0
+[v1.51.0]: https://github.com/reliant-labs/forge/compare/v1.50.0...v1.51.0
+[v1.50.0]: https://github.com/reliant-labs/forge/compare/v1.49.0...v1.50.0
+[v1.49.0]: https://github.com/reliant-labs/forge/compare/v1.48.0...v1.49.0
+[v1.48.0]: https://github.com/reliant-labs/forge/compare/v1.47.1...v1.48.0
+[v1.47.1]: https://github.com/reliant-labs/forge/compare/v1.47.0...v1.47.1
+[v1.47.0]: https://github.com/reliant-labs/forge/compare/v1.46.5...v1.47.0
+[v1.46.5]: https://github.com/reliant-labs/forge/compare/v1.46.4...v1.46.5
+[v1.46.4]: https://github.com/reliant-labs/forge/compare/v1.46.3...v1.46.4
+[v1.46.3]: https://github.com/reliant-labs/forge/compare/v1.46.2...v1.46.3
+[v1.46.2]: https://github.com/reliant-labs/forge/compare/v1.46.1...v1.46.2
+[v1.46.1]: https://github.com/reliant-labs/forge/compare/v1.46.0...v1.46.1
+[v1.46.0]: https://github.com/reliant-labs/forge/compare/v1.45.0...v1.46.0
+[v1.45.0]: https://github.com/reliant-labs/forge/compare/v1.44.0...v1.45.0
+[v1.44.0]: https://github.com/reliant-labs/forge/compare/v1.43.0...v1.44.0
+[v1.43.0]: https://github.com/reliant-labs/forge/compare/v1.42.1...v1.43.0
+[v1.42.1]: https://github.com/reliant-labs/forge/compare/v1.42.0...v1.42.1
+[v1.42.0]: https://github.com/reliant-labs/forge/compare/v1.41.1...v1.42.0
+[v1.41.1]: https://github.com/reliant-labs/forge/compare/v1.41.0...v1.41.1
+[v1.41.0]: https://github.com/reliant-labs/forge/compare/v1.40.0...v1.41.0
+[v1.40.0]: https://github.com/reliant-labs/forge/compare/v1.39.0...v1.40.0
+[v1.39.0]: https://github.com/reliant-labs/forge/compare/v1.38.0...v1.39.0
+[v1.38.0]: https://github.com/reliant-labs/forge/compare/v1.37.0...v1.38.0
+[v1.37.0]: https://github.com/reliant-labs/forge/compare/v1.36.0...v1.37.0
+[v1.36.0]: https://github.com/reliant-labs/forge/compare/v1.35.0...v1.36.0
 [v1.35.0]: https://github.com/reliant-labs/forge/compare/v1.34.0...v1.35.0
 [v1.34.0]: https://github.com/reliant-labs/forge/compare/v1.33.0...v1.34.0
 [v1.33.0]: https://github.com/reliant-labs/forge/compare/v1.32.0...v1.33.0

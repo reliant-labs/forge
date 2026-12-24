@@ -73,8 +73,8 @@ GROUP BY route ORDER BY "Visitors" DESC, route LIMIT 5`, bars(false, dashspec.Se
 	topChannels := chart("traffic", "top-channels-5", "Top channels",
 		"The five channels the most visitors came from: each visitor-day counted once, by the channel of its first visit.",
 		with(web, visitsCTE, firstCTE(rules))+`
-SELECT channel, count() AS "Visitors"
-FROM first GROUP BY channel ORDER BY "Visitors" DESC, channel LIMIT 5`, bars(false, dashspec.SeriesColors{"Visitors": colorVisitors}), 9, 7)
+SELECT channel, uniqExact(h) AS "Visitors"
+FROM visitor_first GROUP BY channel ORDER BY "Visitors" DESC, channel LIMIT 5`, bars(false, dashspec.SeriesColors{"Visitors": colorVisitors}), 9, 7)
 	visitorsFig := figure("traffic", "visitors", "Visitors",
 		"Distinct visitor-days in the range: the platform counts a visitor with a daily hash it forgets, so one person on two days or two devices is two. The trend is each hour's.",
 		with(web)+`

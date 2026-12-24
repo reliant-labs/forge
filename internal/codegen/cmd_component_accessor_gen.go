@@ -48,6 +48,13 @@ func componentAccessorPath(bin, group, name string) string {
 	return filepath.Join("cmd", bin, "cmd", group, name+accessorGenSuffix)
 }
 
+// ComponentAccessorPath is the project-relative path of the accessor binding
+// GenerateComponentAccessors writes beside a worker's or operator's owned
+// subcommand (group "workers" or "operators").
+func ComponentAccessorPath(bin, group, name string) string {
+	return componentAccessorPath(bin, group, name)
+}
+
 // GenerateComponentAccessors re-derives the accessor binding of every owned
 // per-worker / per-operator subcommand under cmd/<bin>/cmd/{workers,operators}/.
 //

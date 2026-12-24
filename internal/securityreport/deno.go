@@ -33,10 +33,44 @@ const maxDenoSourceBytes = 2 << 20
 // UnlockedDenoImports is the note for source under root that imports
 // npm:/jsr:/https specifiers with no deno.lock in its directory or above it
 // (up to root): those packages are in no SBOM, so nothing judged them. ""
-// when there is none.
+// when there is none. It is for an SBOM of the source tree itself, which
+// syft builds from that tree's lockfiles, a deno.lock among them.
 func UnlockedDenoImports(root string) string {
-	var files []string
-	specifiers := map[string]bool{}
+	files, specifiers := denoImports(root, func(dir string) bool { return denoLockAbove(root, dir) })
+	if len(files) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d Deno source file(s) (%s) import %d package specifier(s) (npm:, jsr: or https) with no deno.lock in their directory or above: "+
+		"no SBOM lists those packages, so their vulnerabilities and licenses were NOT scanned. "+
+		"Fix: add a deno.json beside them and run `deno cache <each entry point>` (Deno writes deno.lock next to deno.json); commit the deno.lock",
+		len(files), exampleFiles(files), specifiers)
+}
+
+// DenoImportsOutsideOutput is the note for an SBOM of a build output (a
+// functions bundle) built from the Deno source under root, when that source
+// imports npm:/jsr:/https specifiers. The SBOM describes the output file
+// alone: a deno.lock beside the source is not in it, so a lockfile anywhere
+// in root pins nothing this SBOM lists, and the note stays. "" when the
+// source imports no such specifier.
+func DenoImportsOutsideOutput(root string) string {
+	files, specifiers := denoImports(root, func(string) bool { return false })
+	if len(files) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d Deno source file(s) (%s) built into this output import %d package specifier(s) (npm:, jsr: or https): "+
+		"this SBOM describes the output file alone, which lists none of them (a deno.lock beside the source is not part of it), "+
+		"so their vulnerabilities and licenses were NOT scanned. "+
+		"Fix: declare the output's sbom_from with an SBOM your build writes from the locked source (syft over the source tree with its deno.lock), "+
+		"or scan the source tree itself (`forge security scan`)",
+		len(files), exampleFiles(files), specifiers)
+}
+
+// denoImports walks the Deno source under root and returns, sorted, the
+// files that import npm:/jsr:/https specifiers and are not locked (locked
+// reports a file's directory as pinned), and how many distinct specifiers
+// they import.
+func denoImports(root string, locked func(dir string) bool) (files []string, specifiers int) {
+	seen := map[string]bool{}
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
@@ -61,24 +95,18 @@ func UnlockedDenoImports(root string) string {
 			return nil
 		}
 		matches := denoSpecifierImport.FindAllSubmatch(raw, -1)
-		if len(matches) == 0 || denoLockAbove(root, filepath.Dir(path)) {
+		if len(matches) == 0 || locked(filepath.Dir(path)) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)
 		files = append(files, filepath.ToSlash(rel))
 		for _, m := range matches {
-			specifiers[string(m[1])] = true
+			seen[string(m[1])] = true
 		}
 		return nil
 	})
-	if len(files) == 0 {
-		return ""
-	}
 	sort.Strings(files)
-	return fmt.Sprintf("%d Deno source file(s) (%s) import %d package specifier(s) (npm:, jsr: or https) with no deno.lock in their directory or above: "+
-		"no SBOM lists those packages, so their vulnerabilities and licenses were NOT scanned. "+
-		"Fix: add a deno.json beside them and run `deno cache <each entry point>` (Deno writes deno.lock next to deno.json); commit the deno.lock",
-		len(files), exampleFiles(files), len(specifiers))
+	return files, len(seen)
 }
 
 // denoLockAbove reports a deno.lock in dir or an ancestor of it, up to root.

@@ -81,6 +81,10 @@ func validateCIGatePaths(cfg *ProjectConfig, root *yaml.Node) []validationIssue 
 					"name a frontend by its discovered name (the directory under frontends/, e.g. web).")
 			}
 		}
+		if r.Importers && len(r.Packages) == 0 {
+			issue(key("importers"), label+" sets importers: true without packages",
+				"importers adds the importers of the rule's `packages`: name them (`./gen/{dir}/...`), or drop importers.")
+		}
 		switch {
 		case r.Full && (len(r.Packages) > 0 || len(r.Frontends) > 0 || len(r.PackagesImporting) > 0):
 			issue(key("full"), label+" sets full: true and also packages or frontends",

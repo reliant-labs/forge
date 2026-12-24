@@ -13,7 +13,7 @@ import (
 	"github.com/reliant-labs/forge/internal/naming"
 )
 
-// TestE2EGeneratedHooksReadTheirTransportScope is the runtime gate on
+// TestE2ENightlyGeneratedHooksReadTheirTransportScope is the runtime gate on
 // forge#2726 (F4b): a generated hook file resolves its client from the
 // QueryClient the call runs on, so a subtree mounted in a TransportScope
 // (@reliantlabs/forge-web-runtime/transport-scope) reads the scope's
@@ -39,7 +39,7 @@ import (
 // the runtime a scaffold installs.
 //
 // COST: one scaffold + generate, one tsc run, one vitest run (~2-4 min).
-func TestE2EGeneratedHooksReadTheirTransportScope(t *testing.T) {
+func TestE2ENightlyGeneratedHooksReadTheirTransportScope(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "node", "npm")
 

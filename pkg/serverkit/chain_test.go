@@ -154,6 +154,7 @@ func TestNewChain_DefaultsAndOmits(t *testing.T) {
 		Activity:    serverkit.NoActivity,
 		StreamDrain: serverkit.NoStreamDrain,
 		Validate:    serverkit.NoValidate,
+		Release:     serverkit.NoRelease,
 	})
 	if err != nil {
 		t.Fatalf("NewChain (all omitted): %v", err)
@@ -165,9 +166,9 @@ func TestNewChain_DefaultsAndOmits(t *testing.T) {
 		t.Fatalf("all defaults omitted: %d interceptors, want observe's core (%d)", n, core)
 	}
 	// trace (+ its profile-labels, traceresponse and request-span companions),
-	// deadline, audit, activity, stream drain, validate.
-	if n := len(full.Interceptors()); n != core+9 {
-		t.Fatalf("all defaults: %d interceptors, want %d", n, core+9)
+	// deadline, audit, release, activity, stream drain, validate.
+	if n := len(full.Interceptors()); n != core+10 {
+		t.Fatalf("all defaults: %d interceptors, want %d", n, core+10)
 	}
 }
 

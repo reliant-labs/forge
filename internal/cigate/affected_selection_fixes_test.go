@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/config"
@@ -115,5 +116,42 @@ func TestDocument_ReportsModules(t *testing.T) {
 	d = (&Affected{Modules: []ModuleTests{{Dir: "sdk/go", Path: "ex.com/sdk", Packages: []string{"ex.com/sdk/x"}}}}).Document()
 	if len(d.Modules) != 1 || d.Modules[0].Dir != "sdk/go" {
 		t.Errorf("modules = %+v", d.Modules)
+	}
+}
+
+// affected_ignore_keeps_readers: an ignored file still selects the tests that
+// name it, and still never forces the full suite when none does.
+func TestAffectedReaders_IgnoreKeepsReaders(t *testing.T) {
+	cases := []struct {
+		name, changed  string
+		readers, keep  bool
+		wantReader     bool
+		wantSelections int
+	}{
+		{name: "read ignored file selects its reader", changed: "config/settings.yaml", readers: true, keep: true, wantReader: true, wantSelections: 1},
+		{name: "file under a read ignored dir", changed: "deploy/kcl/lib/x.k", readers: true, keep: true, wantReader: true, wantSelections: 1},
+		{name: "unread ignored file selects nothing", changed: "docs/guide/index.md", readers: true, keep: true},
+		{name: "off by default", changed: "config/settings.yaml", readers: true},
+		{name: "needs the reader scan", changed: "config/settings.yaml", keep: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, tracked := readerRoot(t)
+			g := readerGit{fakeGit: fakeGit{branch: "f", changed: []string{tc.changed}}, tracked: tracked}
+			a := ComputeAffected(context.Background(), AffectedInput{Root: root, Git: g.run, GoList: listed(root),
+				Readers: tc.readers, IgnoreKeepsReaders: tc.keep, Ignore: []string{"config/**", "deploy/**", "docs/**"}})
+			if a.Full {
+				t.Fatalf("full (%s), want narrowed: an ignored file never forces the full suite", a.Reason)
+			}
+			if slices.Contains(a.Packages, "ex.com/m/c") != tc.wantReader {
+				t.Errorf("packages = %v, want reader selected = %v", a.Packages, tc.wantReader)
+			}
+			if len(a.Selections) != tc.wantSelections {
+				t.Fatalf("selections = %q, want %d", a.Selections, tc.wantSelections)
+			}
+			if tc.wantSelections > 0 && !strings.Contains(a.Selections[0], "affected_ignore_keeps_readers") {
+				t.Errorf("selection = %q, want it to name affected_ignore_keeps_readers", a.Selections[0])
+			}
+		})
 	}
 }

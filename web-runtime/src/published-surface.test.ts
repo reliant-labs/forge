@@ -122,6 +122,7 @@ describe("the published surface", () => {
       "./genai",
       "./interceptors",
       "./mock-transport",
+      "./native-telemetry",
       "./node",
       "./otel-proxy",
       "./package.json",

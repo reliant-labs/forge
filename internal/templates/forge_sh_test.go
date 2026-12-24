@@ -235,6 +235,21 @@ chmod 755 "$GOBIN/forge"
 	}
 }
 
+// curl 8.14.1 exits 0 on a failed download when --retry is set. A download
+// that left no file is still a failed one: the pin is built from source.
+func TestForgeSh_ACurlThatHidesAFailedDownloadStillBuilds(t *testing.T) {
+	t.Parallel()
+	f := newForgeShFixture(t, "v9.9.9")
+	f.fake("curl", "exit 0\n")
+	f.fake("go", `printf '#!/bin/sh\necho "built forge $*"\n' >"$GOBIN/forge"
+chmod 755 "$GOBIN/forge"
+`)
+	out, errOut, code := f.run(nil, "version")
+	if code != 0 || out != "built forge version\n" || !strings.Contains(errOut, "could not download") {
+		t.Fatalf("want a build, said why, got %d %q %q", code, out, errOut)
+	}
+}
+
 // FORGE_BIN wins; a pin naming no published forge runs the forge on PATH.
 func TestForgeSh_OverridesAndUnpublishedPins(t *testing.T) {
 	t.Parallel()

@@ -83,8 +83,8 @@ env:
 # results, and most pull requests are pushed more than once before they pass
 # (1.7 pull-request runs per merged pull request, 2026-10-30). So:
 #
-#   pull request      pr-checks (CHANGELOG guard + pkg/ API gate: they read
-#                     the pull request itself, ~1-2 min). `CI gate` is green
+#   pull request      pr-checks (CHANGELOG, binary and proto guards: they
+#                     judge the pull request itself, ~1-2 min). `CI gate` is green
 #                     on the head as soon as they pass, which is what lets
 #                     GitHub enqueue it. The review itself is the separate,
 #                     required `Reliant review` check (reliant-review.yml).
@@ -99,13 +99,13 @@ env:
 # A pull request labelled `ci:run` also gets the merge tier on every push
 # (read at push time; see `pull_request:` above for why not on `labeled`),
 # `ci:windows` the merge queue's Windows job (windows-changed), read the same
-# way, and `ci:e2e` / `ci:canary` still start their own workflows.
+# way, and `ci:e2e` still starts its own workflow.
 #
 # A required check that never runs on the PULL REQUEST cannot hold a pull
 # request out of the queue for reasons that are not its own (16 reliant pull
 # requests sat with review:passed and auto-merge armed on 2026-10-30, red for
-# main-wide reasons). Only pr-checks can fail there, and both of its checks
-# judge the pull request's own diff and description.
+# main-wide reasons). Only pr-checks can fail there, and each of its checks
+# judges the pull request's own diff and description.
 #
 # ── THE MERGE TIER AND THE SLOW TIER ───────────────────────────────────────
 #
@@ -265,7 +265,7 @@ concurrency:
 #   go-build-test    test, once a UTC day          test, test-cli       ~2.2 GB
 #   go-build-windows windows, once a UTC day       windows              ~1.0 GB
 #
-# plus e2e-prepare (daily, ~0.5 GB) and the consumer canary (daily, ~1.5 GB).
+# plus e2e-prepare (daily, ~0.5 GB).
 # The two the merge tier restores are refreshed by every push; every
 # other scope once a day (restore-go-caches, "<rev> IS THE COMMIT OR THE
 # DAY"). Before that every job saved its own scope on every push, ~9.5 GB per
@@ -362,7 +362,7 @@ jobs:
           # Pinned, and kept equal to templates.GolangciLintVersion by
           # TestGolangciLintVersionIsPinnedEverywhere. `latest` let v2.14.0
           # add seven findings on untouched lines with no commit in between.
-          version: v2.14.0
+          version: v2.16.0
           # No --timeout: it would override .golangci.yml's `timeout: 20m`,
           # which is deliberate — a cold cache on a busy runner crosses 5m and
           # exits 4 ("Timeout exceeded") with 0 issues, a red PR over clean code.
@@ -390,7 +390,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           # Pinned; see the step above and templates.GolangciLintVersion.
-          version: v2.14.0
+          version: v2.16.0
           # golangci-lint discovers pkg/.golangci.yml by walking up from its
           # working directory. Running from the repo root would pick the
           # root config, which excludes pkg/ entirely, and lint none of it.
@@ -506,6 +506,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # Node for the tests that execute TypeScript or Metro (they skip below
+      # Node 22.6/22.18); the same pin as `checks`.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - uses: ./.github/actions/restore-go-caches
         with:
           scope: short
@@ -670,6 +675,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       # This job compiles far more than it looks: the suite scaffolds real
       # projects and runs real `go build` / `go mod tidy` inside them, and
       # it runs under -race, which is a separate set of build artifacts
@@ -785,6 +793,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       # `test`'s scope, restore only: it holds the -race artifacts of every
       # package internal/cli imports. A scope of its own (go-build-test-cli,
       # ~1 GB a push) is what pushed the pull-request tier's caches out of
@@ -865,6 +876,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - uses: ./.github/actions/restore-go-caches
         id: go-caches
         with:
@@ -1431,19 +1445,19 @@ jobs:
   # checkout and validates it with forge's go invocations, which build with
   # -trimpath (goexec), so what it compiles is keyed apart from the tests'
   # artifacts. Restored from the -short scope it ran 250s cold against ~47s.
-  # The two checks that judge the pull request itself rather than the code:
-  # they read its head branch name, labels and body, which a merge-queue entry
+  # The checks that judge the pull request itself rather than the code: its
+  # head branch name, its commits and its labels, which a merge-queue entry
   # does not carry. They are the whole of what an unlabelled pull request runs
-  # (REVIEW FIRST, above): both are cheap, and neither can go red for a reason
-  # outside the pull request's own diff and description, so neither can hold
-  # a reviewed pull request out of the queue for main's sake.
+  # (REVIEW FIRST, above): each is cheap, and none can go red for a reason
+  # outside the pull request's own diff and labels, so none can hold a
+  # reviewed pull request out of the queue for main's sake.
   pr-checks:
-    name: Pull request checks (CHANGELOG, pkg/ API)
+    name: Pull request checks (CHANGELOG, binaries, proto)
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The public REST API provides live PR metadata. The candidate's code sees
-    # no credential but one: the two compatibility steps hand their
+    # no credential but one: the proto compatibility step's
     # scripts/ci-public-gh.sh reads the workflow token, which is read-only
     # (contents: read, above) on a public repository, so it reads nothing an
     # anonymous caller cannot; on a fork's pull request GitHub caps it at read
@@ -1477,33 +1491,6 @@ jobs:
       # build binary through that gap).
       - name: No committed binaries
         run: scripts/check-no-binaries.sh --range HEAD^1 HEAD
-      - uses: actions/setup-go@v7
-        if: ${{ !cancelled() }}
-        with:
-          go-version-file: go.mod
-          cache: false
-      # The tools scope (saved by `checks` on main) holds apigate's
-      # dependencies compiled, so `go run` builds one small package.
-      - uses: ./.github/actions/restore-go-caches
-        if: ${{ !cancelled() }}
-        with:
-          scope: tools
-      # forge is semver at major 1: an incompatible change to pkg/ fails unless
-      # the owner accepted it with `breaking:approved` (applied by the owner, or
-      # by the Reliant bot on the owner's instruction), and an accepted break must still
-      # declare itself (the `api-break` label, or an `API-BREAK:` line in its
-      # body) and ship the codemod or migration playbook in the same diff. An
-      # `API-BREAK:` line with no break behind it fails too (the release refuses
-      # on it). A diff that cannot change pkg/'s API exits in about a second.
-      # dev-docs/api-breaks.md. Pull requests only: it reads the pull
-      # request's labels and body, and a push to main is already merged.
-      - name: pkg/ API compatibility (breaks fail unless the owner accepted them)
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          APIGATE_GH: ./scripts/ci-public-gh.sh
-          GITHUB_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: go run ./internal/apigate -base HEAD^1 -pr "$PR"
       # forge's proto (the forge.v1 options every project's protos import) is
       # semver at major 1 too: buf breaking against the base, unless the owner
       # accepted it with `breaking:approved` (scripts/check-compat.sh, the same file in
@@ -1524,7 +1511,7 @@ jobs:
         run: scripts/check-compat.sh proto
 
   # Merge tier and push-to-main; an unlabelled pull request skips it (REVIEW
-  # FIRST). On main it also saves the tools cache pr-checks and e2e restore.
+  # FIRST). On main it also saves the tools cache e2e restores.
   checks:
     name: Checks (generated code, KCL, pre-commit, licenses)
     if: ${{ github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:run') }}
@@ -1584,19 +1571,9 @@ jobs:
         run: forge ci verify-generated
       # Validate KCL used to be a job of its own; it shares this job's forge
       # install and cache scope, and a second runner bought only a second
-      # minute of setup.
-      # KCL is pinned, never "latest" (which install-cli.sh resolved through
-      # api.github.com's unauthenticated 60/hour budget): the pin is
-      # .github/actions/install-release-tool's, templates.KCLVersion, which
-      # TestKCLVersionIsPinnedEverywhere holds equal to go.mod's kcl-lang.io
-      # modules, so the `kcl` the tests shell out to is the KCL forge embeds.
-      # The action caches the binary alone (never ~/.kcl: a cached EMPTY
-      # ~/.kcl once skipped the install and left jobs with no kcl) and
-      # reinstalls whenever the binary is missing, whatever the cache said.
-      - name: Install KCL
-        uses: ./.github/actions/install-release-tool
-        with:
-          tool: kcl
+      # minute of setup. It needs no kcl CLI: forge renders through the KCL
+      # runtime it links (templates.KCLRuntimeVersion), and nothing in forge
+      # renders with the CLI (TestNothingRendersWithTheKCLCLI).
       - name: Validate KCL manifests
         if: ${{ !cancelled() }}
         run: forge ci validate-kcl

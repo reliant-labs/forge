@@ -36,7 +36,7 @@ identity = forge.ManagedIdentity {share_with = "staging"}
 | `applications` | derived when empty: one `native_broker` named `<env>:api` for the workload `api`, else one per service workload. `redirect_uris`, `logout_uris`, `login_uri` are literal overrides |
 | `consumers` | derived when empty: every service workload on a runtime that can reach the instance. `fields = forge.IdentityFields {...}` remaps an output to a non-standard config field (an app validating two issuers); `deliver_only = True` is the general "deliver, I will read the Secret myself" escape hatch: the control plane still writes `forge-identity-<name>` (+ `-jwks`) to the workload's cluster, but forge projects nothing into the workload (no env, no volumes) and does not refuse hand-set values. Use it for a workload that reads the Secret itself, or while adopting an identity whose workload still reads legacy config; flip it off to let forge fill the typed config |
 | `machine_users` | `name`, `roles`, `key_secret` + `cluster`: where its key is delivered (hosted instance); a host-run one keeps the key in the env's secret store |
-| `smtp` | `host`, `port`, `user`, `sender`, `password = forge.ManagedSecret {name = ...}`: a **name**, never the password. Omitted, a hosted instance uses platform delivery (`email`), a dev one its mailpit |
+| `smtp` | `host`, `port`, `user`, `sender`, `password = forge.ManagedSecret {name = ...}`: a **name**, never the password, under `RELIANT_IDENTITY_INPUT_` on a hosted identity (see Inputs below). Omitted, a hosted instance uses platform delivery (`email`), a dev one its mailpit |
 | `seed_users` | only in an env that declares `lifecycle = "local"` or `"ephemeral"` |
 | `domain` | your own issuer domain; needs `public = True` (or hosted login) |
 | `public` | ask for a public route. **Private by default** |
@@ -52,6 +52,8 @@ identity = forge.ManagedIdentity {share_with = "staging"}
 
 `Bundle.identities = [...]`, keyed by `name`: load `deploy/managed-identity/several`.
 
+A **mobile app** (`forge.ClientApp` with `sign_in = True`) signs in through the same broker and registers nothing at the identity provider: load `deploy/managed-identity/mobile` for what a hosted identity records and refuses.
+
 ## Sign-in: owners, signup, methods, social, mail
 
 ```python
@@ -64,7 +66,7 @@ IDENTITY = forge.ManagedIdentity {
     methods = ["password", "passkey", "magic_link"]
     social = [forge.IdentityGoogle {
         client_id = "1234.apps.googleusercontent.com"                       # public: a literal is fine
-        client_secret = forge.ManagedSecret {name = "GOOGLE_CLIENT_SECRET"} # a NAME in the env's store
+        client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"} # a NAME in the env's store
     }]
     email = forge.IdentityEmail {from_name = "Acme", reply_to = "help@acme.com"}
 }
@@ -74,8 +76,10 @@ IDENTITY = forge.ManagedIdentity {
 - **Leaving `methods`, `signup` and `social` at their defaults leaves the instance's login policy alone** and delivers no `login_policy`: the broker keeps its legacy behaviour (password, sign-up only in development or with `auth_self_signup`). Owners and `email` alone change neither.
 - **Mail is required** for `magic_link` and for `open`/`domain` signup: `smtp`, a hosted instance whose `email.delivery` is not `"none"` (platform delivery is the default; the sending domain is assigned, so `from_local` is only the local part), or a `forge.HostInfra {engine = "mailpit"}` in dev (`IdentityOnHost.mail` names it; empty = the env's only one).
 - **`email.sender`** names a `forge.Email` of the same Bundle (`Bundle.emails`), so the identity's mail goes out the way the env's app mail does, from one declaration. Where that Email is delivered decides how. On `forge.OnHosted` (a hosted instance), the platform relay sends from the Email's domain once it is a verified sending domain of your org, and from the platform's domain until then (shape `email.sender`). On `forge.EmailOnSMTP`, it becomes the identity's `smtp` (its password must be a `forge.ManagedSecret`, its username a literal, and it needs a `domain`). This legacy identity SMTP shape cannot represent TLS modes: `starttls` and `implicit` are refused rather than silently ignored. Only `tls = "none"` on loopback for a host-run identity is supported; use `forge.OnHosted` for hosted identity mail or `forge.EmailOnMailpit` locally. On `forge.EmailOnMailpit` (a host-run instance), that Mailpit catches it (`dev_mail`). The From is the identity's `from_name`/`from_local` when set, else the Email's, at the Email's domain. A sender excludes `smtp` and `delivery = "none"`. Existing `email.delivery` declarations are unchanged.
+- **Inputs are named under `RELIANT_IDENTITY_INPUT_`** on a hosted identity: each social provider's `client_secret` (and `client_id` when it is a `forge.ManagedSecret`), the `smtp` password, and the password of an `email.sender` on `forge.EmailOnSMTP`. The control plane's identity reconciler reads them, and Reliant Cloud's may read an identity's inputs only under `RELIANT_IDENTITY_`; `RELIANT_IDENTITY_INPUT_` is the part reserved for them, which no output reaches. A name outside `RELIANT_IDENTITY_` would be a denied read there, so it is refused at render with the name to use (`SMTP_PASSWORD` becomes `RELIANT_IDENTITY_INPUT_SMTP_PASSWORD`); a name elsewhere under `RELIANT_IDENTITY_` still works and is warned by `forge env render` and `forge env deploy`. An identity's outputs go to `RELIANT_IDENTITY_<NAME>_*`, and the control plane deletes them all when the identity is removed, so an identity named `input` or `input-…` together with an input inside its outputs is refused. On a control plane you run (`forge.ControlPlane {endpoint = ...}`) forge does not know the secret policy, so these cases render with a warning instead. A dev identity (`IdentityOnHost`) reads the env's own store and takes any name.
 - **Social client secrets never reach a pod**: the shape records the NAME, only the reconciler reads it, and a workload whose env reads it is refused. Rotation applies on the next pass. Setup: `deploy/managed-identity/social`; `pass_tokens` (dev-only): `deploy/managed-identity/upstream-tokens`.
 - **`passkey_rp_id`** (needs `passkey` in `methods`) pins the WebAuthn relying party. Default: the host of the app's sign-in origin (`localhost` in dev). Passkeys are bound to it forever.
+- **`user_id_format = "uuid"`** (needs a sign-in declaration: `signup`, `methods` or `social`) gives every account the broker creates (sign-up, magic link, first social sign-in), and every owner or declared member the reconciler creates, a random UUIDv4 id instead of Zitadel's numeric one. Declare it when the ids must also be stored where users are keyed by UUID (another identity provider during a migration, a `uuid` column). Existing accounts keep their id. It is the bundle feature `shape-identity-user-id-format`, and a hosted env is refused (nothing is sent) by a control plane that does not also advertise `converges-identity-user-id-format`.
 
 | | hosted | dev (`IdentityOnHost`) |
 |---|---|---|
@@ -87,64 +91,7 @@ These fields are recorded in the shape (`shape.identity.owners`, `signup`, `meth
 
 ## Administer a hosted env's users
 
-After deploying the environment, use the public control-plane management API (`controlplane.v1.IdentityService`) through Forge:
-
-```bash
-forge cloud identity status prod                  # state, issuer, apps, deliveries, Mail: none|smtp|platform|sandbox, social callback, owners pending
-forge cloud identity status prod --check-social   # per social provider: redirect_uri == the callback?
-forge cloud identity users prod --query person@example.com --page-size 20 --json
-forge cloud identity invite prod --email person@example.com --role member [--role operator] [--return-code]
-forge cloud identity set-roles prod --user person@example.com --role member   # --none removes every console role
-forge cloud identity reset prod --user person@example.com [--return-code]
-forge cloud identity lock|unlock prod --user person@example.com
-forge cloud identity revoke-sessions prod --user person@example.com
-forge cloud identity delete prod --user person@example.com                     # asks; --yes skips the question
-forge cloud identity export prod                  # export every user now; prints a short-lived download URL
-# Continue a listing: forge cloud identity users prod --page-token <nextPageToken> --json
-```
-
-`users` shows each user's last sign-in (the newest successful password, passkey or IdP check Zitadel recorded; `-` for none) and how many users match across every page. `status` says why there is no instance (not declared, refused, or created on the reconciler's next pass) and names the owner and sharer environments.
-
-`export` exports the instance on demand (every user, password hashes included, in Zitadel's import format; one export per 15 minutes) and prints a signed URL valid for minutes: the URL is a credential, so never paste it anywhere shared. It needs `identity:manage` and, for a person, the `identity:manage` grant as `--return-code` does; it is refused where the control plane has export switched off.
-
-### The identity line of `env status` and `env deploy`
-
-A hosted env that declares `forge.ManagedIdentity` gets one line in `forge env status <env>`, read from its control plane: `identity: ready`, `identity: provisioning (creating)`, `identity: degraded: <delivery>` or `identity: failed: <reason>`. It never changes `env status`'s exit code. `forge env deploy` (and `env status --wait`) **waits on it**: a release whose rollout succeeded reports `rollout succeeded; waiting on identity: …` until the identity is ready. Still provisioning at the deadline is the timed-out exit (retry the wait); failing or degraded at the deadline, or a refused declaration at once, is exit 1. A control plane that cannot be asked (no identity API, a credential without `identity:read`) is reported as `identity: unknown: …` and never holds a deploy.
-
-`--user` takes a user id or an exact email (resolved through `users`; an ambiguous one is refused). Every verb accepts `--json`. Choose the recipient explicitly; never infer the owner's email from the agent's session. There is no password flag, bootstrap password or production seed user, and no response carries a password or token, except the one-time code `--return-code` asks for.
-
-`set-roles` replaces the user's **console-managed** roles with exactly the `--role` values. Roles with `members_from = "declared"` are converged from KCL: naming one is refused, the ones a user holds are kept, and `delete` refuses a user who holds one (the next reconcile would recreate them). Change those in `deploy/kcl/identity.k`. `lock` is reversible with `unlock`; `delete` is not. `revoke-sessions` ends sign-in sessions; access tokens already issued stay valid until they expire.
-
-### Who may call it
-
-The endpoint comes from that env's `ControlPlane` KCL. Credentials use the usual precedence: `--token`, the declared token env var, the stored `forge login`, then the host session helper (under Reliant, no extra login is needed). The org comes from the authenticated control plane and the env id is looked up by exact project/name; there is no org override.
-
-| what | needs |
-|---|---|
-| `status`, `users` | the `identity:read` scope |
-| every verb that changes a user (`invite`, `set-roles`, `reset`, `lock`, `unlock`, `delete`, `revoke-sessions`), `export`, and any `--return-code` | `identity:manage` (implies read), held by an **org admin** |
-
-A person's session is checked against their org role and their identity grants (owners and admins hold both scopes). A **machine credential** (an org access token, a Reliant agent's session token) is accepted when it is scoped to the org and carries the scope; a `--return-code` from one also needs its acting user to still hold the `identity:manage` grant. A Reliant session or a `forge login` credential does not carry the identity scopes itself: when the control plane answers that one is missing, forge exchanges the credential for exactly that scope (`AccessTokenService/ExchangeToken`, for an hour, in memory only, and only while the person behind it holds the grant) and retries. A `--token` or the token env var is used exactly as given and must already carry the scope.
-
-`status` reports the current state even while provisioning or refused. Every verb fails closed on an identity that is not ready, an unknown role, a declared/read-only role or a missing scope: fix the reported cause; do not bypass it with an internal reconciler credential.
-
-### Getting a credential to a person
-
-`invite` creates the account (or grants roles to an existing one, `created=false`). An account with no credential yet is issued a one-time **password-set code**, which the scaffolded `/auth/reset` page redeems (it sets the password and signs the person in). `reset` issues one for any account; their current password keeps working until it is redeemed. Codes are single use and expire within the hour unless the env declares otherwise: `ManagedIdentity.code_lifetime` (`"30m"`, `"24h"`, up to `"7d"`) sets how long that env's password-set codes live, and no per-invite flag changes it. The code works like a password, so lengthen it only where codes travel by hand (an env with no mail), and still deliver a `--return-code` link right away. The command prints when the code lapses and the `reset --return-code` that issues a fresh one; reissuing is the remedy for `Code is expired (CODE-QvUQ4P)`.
-
-**Without mail** (no `smtp`, and the control plane's platform delivery is not on for the env, or `email.delivery = "none"`), `GetIdentityStatus` reports `mail_delivery: IDENTITY_MAIL_DELIVERY_NONE` and `status` shows `Mail: none`; with platform delivery it shows `Mail: platform` (or `sandbox` for an unclaimed org, whose mail is captured, not sent). Then the control plane **refuses** `invite` (for an account that needs a code) and `reset` with FailedPrecondition naming `smtp`, rather than succeed and send nothing. An `identity:manage` caller passes `--return-code` (`return_code` on the rpc): the code comes back, with the env's reset link already filled in (`<app>/auth/reset?userID=…&code=…&orgID=…`, built from the application's `login_uri`), and you deliver it over a channel you control (your own mailer, a message, an admin screen). With mail, the code is emailed instead.
-
-Where the link points: an explicit `login_uri` on the application always wins. Without one, the deployed control plane builds it from the first bound domain, and an env that has neither gets the bare code with no link. **Once control-plane #1115 is deployed** (merged, not yet in a prod release), an identity's `login_uri` and its reset links default to the env's single hosted frontend, at its oldest live custom domain or else its platform hostname. An env with several hosted frontends must still declare `login_uri`.
-
-The code is a credential: never print it into a shared log or return it from an endpoint anyone can call. **forge scaffolds no invite UI**; an admin screen of your own calls `IdentityService.InviteUser` / `SendPasswordReset` with `return_code`, or mints a code from the app's broker with `devidp.MintPasswordResetCode(ctx, userID)`.
-
-### Public sign-up is off outside development
-
-The scaffolded broker serves `POST /auth/register` in development only, so a deployed app is **invite-only** until the env's config sets `auth_self_signup: true`; invite as above. Opting in lets anyone who can reach the app create an account under an address nobody verified and be signed straight in, so first make every bind-by-email check `devidp.User.EmailVerified` (`auth/authorization`). The sign-in screen offers "Create an account" only when the broker serves it (`GET /auth/options`).
-
-### App rows that belong to a user: `forge:identity-subject`
-
-A column holding the identity user id (the token's `sub`) declares `COMMENT ON COLUMN users.external_id IS 'forge:identity-subject';` (`=email` for a login email), and the console links its rows to that user and back. Mark it only when this identity issued the values; another IdP's ids would open the wrong person. The console reads as `forge_ro`, so `forge lint` flags a subject column that role cannot read. Details: `forge project annotations --kind column`.
+`forge cloud identity` (status, users, invite, set-roles, reset, lock/unlock, revoke-sessions, delete, export), the identity line of `env status`/`env deploy`, the `identity:read`/`identity:manage` scopes, password-set codes and `--return-code`, public sign-up and `forge:identity-subject` columns: load `deploy/managed-identity/admin`.
 
 ## The issuer
 
@@ -167,7 +114,7 @@ Typed config outputs per runtime, consumer escape hatches (`fields`, `omit`, `de
 - `seed_users` outside a `local`/`ephemeral` env; `domain` on a private instance;
 - `share_with` that is not a bare env name (so never another project), is this env, or sits beside roles/smtp/seed users/machine users/domain/project name; sharing a host-run IdP;
 - duplicate roles, applications, consumers; undeclared roles on a machine or seed user; a consumer naming an undeclared application or a non-service workload;
-- sign-in rules: `domain` signup without `signup_domains` (or the reverse), a wildcard or duplicate signup domain, a `signup_role` or `owner_role` that is not a console role, a duplicate method, no method and no social provider, `magic_link` or open/domain signup with no mail, an owner that is not an email (or listed twice in any case), two providers of one type, an empty client id or a literal client secret, `passkey_rp_id` without `passkey`, header characters in `email`, `email.from_local` beside `smtp`, `email.sender` naming no Email of the env, beside `smtp` or `delivery = "none"`, or on a runtime the instance cannot send through, sign-in fields on a `share_with` sharer, `IdentityOnHost.mail` naming something that is not a mailpit;
+- sign-in rules: `domain` signup without `signup_domains` (or the reverse), a wildcard or duplicate signup domain, a `signup_role` or `owner_role` that is not a console role, a duplicate method, no method and no social provider, `magic_link` or open/domain signup with no mail, an owner that is not an email (or listed twice in any case), two providers of one type, an empty client id or a literal client secret, on Reliant Cloud, a hosted identity's input (social client secret or secret client id, smtp password) named outside `RELIANT_IDENTITY_` or, under `RELIANT_IDENTITY_INPUT_`, inside an identity's own outputs, `passkey_rp_id` without `passkey`, header characters in `email`, `email.from_local` beside `smtp`, `email.sender` naming no Email of the env, beside `smtp` or `delivery = "none"`, or on a runtime the instance cannot send through, sign-in fields on a `share_with` sharer, `IdentityOnHost.mail` naming something that is not a mailpit;
 - **a hand-set field the identity fills**: a workload that sets `JWT_ISSUER`, `JWT_AUDIENCE`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` or `IDP_BASE` (literal or secret ref) beside `Bundle.identity` is refused, naming both. An empty value is the unset default and gives way. To bring your own issuer for an env, declare no identity there.
 
 `share_with` ownership (the owner declares an identity, is not a sharer, same org and project) is judged where both envs are visible: the control plane at admission, since one env's render cannot see another's.

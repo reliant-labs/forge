@@ -91,6 +91,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -207,6 +208,74 @@ func TestSessionsAreServerSide(t *testing.T) {
 	}
 	if got := sessionScopes("openid,offline_access"); len(got) != 2 {
 		t.Errorf("offline_access added twice: %v", got)
+	}
+}
+
+// A session knows who signed in from the ID token it stored, with no request
+// to the issuer: a cold or slow issuer cannot turn the identity into a bare
+// subject id.
+func TestSessionIdentityComesFromTheStoredIDToken(t *testing.T) {
+	var userinfoCalls atomic.Int32
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oidc/v1/userinfo" {
+			userinfoCalls.Add(1)
+		}
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	defer issuer.Close()
+
+	cfg := &config.Config{Environment: "production", IdpBase: issuer.URL, IdpBrokerToken: "t", OidcClientId: "c",
+		OidcRedirectUri: "https://app.test/cb", IdpLoginUri: "https://app.test/auth/sign-in", OidcScopes: "openid,profile,email"}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	m, err := session.NewManager(session.Config{Store: session.NewMemoryStore(), Refresher: SessionRefresher(cfg), Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterLoginBroker(mux, cfg, logger, WithSessions(m))
+
+	subjectOnly := func(sub string) string {
+		claims, _ := json.Marshal(map[string]any{"sub": sub, "exp": time.Now().Add(time.Hour).Unix()})
+		return "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"
+	}
+	idToken := func(sub, email string) string {
+		claims, _ := json.Marshal(map[string]any{"sub": sub, "email": email, "name": "Dev Admin", "exp": time.Now().Add(time.Hour).Unix()})
+		return "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"
+	}
+	issued, err := m.Create(context.Background(), session.Tokens{AccessToken: subjectOnly("u1"), IDToken: idToken("u1", "admin@app.test"),
+		Expiry: time.Now().Add(time.Hour)}, session.Meta{Subject: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := m.Create(context.Background(), session.Tokens{AccessToken: subjectOnly("u2"), IDToken: idToken("somebody-else", "not-you@app.test"),
+		Expiry: time.Now().Add(time.Hour)}, session.Meta{Subject: "u2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(id string, bearer bool) map[string]any {
+		req := httptest.NewRequest("GET", "/auth/session", nil)
+		if bearer {
+			req.Header.Set("Authorization", "Bearer "+id)
+		} else {
+			req.AddCookie(&http.Cookie{Name: "__Host-app_session", Value: id})
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return body
+	}
+	for _, bearer := range []bool{true, false} {
+		if got := read(issued.ID, bearer); got["email"] != "admin@app.test" || got["name"] != "Dev Admin" || got["subject"] != "u1" {
+			t.Errorf("bearer=%v: %v, want the ID token's address and name", bearer, got)
+		}
+	}
+	if n := userinfoCalls.Load(); n != 0 {
+		t.Errorf("the issuer's userinfo was asked %d times; the stored ID token answers it", n)
+	}
+	// An ID token for another subject is not this session's.
+	if got := read(other.ID, true); got["email"] != nil || got["subject"] != "u2" {
+		t.Errorf("mismatched ID token: %v, want the access token's own claims only", got)
 	}
 }
 

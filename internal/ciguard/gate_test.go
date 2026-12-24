@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 // Copy the scripts with ReadFile, so Go's test cache sees their real inputs.
@@ -19,6 +21,7 @@ func gateFixture(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux gate uses bash and Unix tools")
 	}
+	requireBash4(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not installed")
 	}
@@ -28,13 +31,22 @@ func gateFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"gate.sh", "ci-e2e-scaffold.sh"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fixtureFile(t, root, "scripts/"+name, string(data))
+	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "gate.sh"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	fixtureFile(t, root, "scripts/gate.sh", string(data))
+	// The recorded go_lane runs go test through it (THE RECORD).
+	data, err = os.ReadFile(filepath.Join("..", "..", "scripts", "ci-go-test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtureFile(t, root, "scripts/ci-go-test.sh", string(data))
+	skip, err := os.ReadFile(filepath.Join("..", "..", "scripts", "ci-quarantine-skip.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtureFile(t, root, "scripts/ci-quarantine-skip.sh", string(skip))
 	fixtureFile(t, root, "bin/git", "#!/usr/bin/env bash\ncase $* in *--show-toplevel*) echo \"$FIXTURE_ROOT\";; *) echo fixture;; esac\n")
 	fixtureFile(t, root, "scripts/ci-test-packages.sh", "#!/usr/bin/env bash\necho ./fixture/$1\n")
 	// A shard of ci.yml's full lanes: one go test named for its lane (unit-1).
@@ -55,7 +67,7 @@ func fixtureFile(t *testing.T, root, name, content string) {
 func runGateFixture(t *testing.T, root, script string, extra ...string) (int, string) {
 	t.Helper()
 	// A hang guard, not a speed assertion: on the loaded main-gate host a
-	// stub lane takes about a second, and a serial run of twelve lanes and
+	// stub lane takes about a second, and a serial run of eleven lanes and
 	// the coverage stage overran a 5s bound.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -65,10 +77,11 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 	// open, and without a WaitDelay CombinedOutput waits on it for as long as
 	// the package's own timeout.
 	cmd.WaitDelay = time.Second
-	// Do not let the developer's gate/scaffold settings influence the fixture.
+	// Do not let the developer's gate settings, or the quarantine a gate
+	// running this test exports to its lanes, influence the fixture.
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
-		if key != "PATH" && key != "GOFLAGS" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") {
+		if key != "PATH" && key != "GOFLAGS" && key != "GO_TEST_VET" && key != "CI" && !strings.HasPrefix(key, "GATE_") && !strings.HasPrefix(key, "SCAFFOLD_") && !strings.HasPrefix(key, "CI_QUARANTINE_") {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}
@@ -90,13 +103,17 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 
 // gateGoStub stands in for go. gate.sh asks `go env GOFLAGS` before it starts
 // a lane; that answers empty and is never a lane (under BARRIER it would be a
-// extra arrival the barrier never releases). Twelve lanes: e2e, cli-1..cli-4,
-// unit-1..unit-2, guards, scaffold and the three integration lanes.
+// extra arrival the barrier never releases). Eleven lanes: e2e, cli-1..cli-4,
+// unit-1..unit-2, guards and the three integration lanes. Each writes its
+// arguments, one per line, to <lane>.args, and the quarantine it was handed
+// (CI_QUARANTINE_SKIP) to <lane>.quarantine.
 const gateGoStub = `#!/usr/bin/env bash
 [[ $1 == env ]] && exit 0
 lane=${*: -1}
 lane=${lane##*/}
-[[ $* == *'-tags e2e'* ]] && lane=e2e
+[[ $* != *'-tags e2e'* ]] || lane=e2e
+printf '%s\n' "$@" >"$FIXTURE_ROOT/$lane.args"
+echo "${CI_QUARANTINE_SKIP-unset}" >"$FIXTURE_ROOT/$lane.quarantine"
 if [[ ${SERIAL:-0} == 1 ]]; then
   mkdir "$FIXTURE_ROOT/active" || exit 1
   trap 'rmdir "$FIXTURE_ROOT/active"' EXIT
@@ -105,7 +122,7 @@ if [[ ${BARRIER:-0} == 1 ]]; then
   touch "$FIXTURE_ROOT/$lane.started"
   while :; do
     files=("$FIXTURE_ROOT/"*.started)
-    ((${#files[@]} == 12)) && break
+    ((${#files[@]} == 11)) && break
     sleep 0.01
   done
 fi
@@ -126,18 +143,35 @@ func prepareGate(t *testing.T, root string) {
 echo judged >>"$FIXTURE_ROOT/coverage.calls"
 exit ${COVERAGE_RESULT:-0}
 `)
+}
+
+// The automatic gate keeps ordinary e2e tests, but leaves nightly e2e and
+// scaffold to the nightly workflow. Assert the exact selectors passed to go,
+// so either removing the skip or broadening it to ordinary tests fails.
+func TestGateSelectsOrdinaryE2EWithoutScaffold(t *testing.T) {
+	root := gateFixture(t)
+	prepareGate(t, root)
 	fixtureFile(t, root, "scripts/ci-e2e-scaffold.sh", `#!/usr/bin/env bash
-if [[ ${SERIAL:-0} == 1 ]]; then
-  mkdir "$FIXTURE_ROOT/active" || exit 1
-  trap 'rmdir "$FIXTURE_ROOT/active"' EXIT
-fi
-if [[ ${BARRIER:-0} == 1 ]]; then touch "$FIXTURE_ROOT/scaffold.started"; fi
-case ${SCAFFOLD_RESULT:-pass} in
-  host) echo 'required tool(s) not on PATH: buf (E2E Scaffold needs go, node, pnpm and buf)'; exit 2;;
-  mixed) echo 'assertion failed'; echo 'required tool(s) not on PATH: buf (E2E Scaffold needs go, node, pnpm and buf)'; exit 2;;
-  fail) echo 'build failed'; exit 1;;
-esac
+touch "$FIXTURE_ROOT/scaffold.called"
+exit 1
 `)
+	code, out := runGateFixture(t, root, "gate.sh", "FORGE_TESTS=off")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "e2e.args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := "\n" + string(data)
+	for _, selector := range []string{"\n-run\n^TestE2E\n", "\n-skip\n^TestE2ENightly\n"} {
+		if !strings.Contains(args, selector) {
+			t.Errorf("e2e arguments %q missing exact selector %q", string(data), selector)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "scaffold.called")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("automatic gate invoked scaffold (stat error: %v)", err)
+	}
 }
 
 // A green set of commands without profiles is not proof of coverage. Run the
@@ -161,43 +195,71 @@ func TestGateRejectsMissingCoverage(t *testing.T) {
 	}
 }
 
-func TestScaffoldStopsOnFailedStep(t *testing.T) {
-	for _, step := range []string{"install", "tools", "overlay"} {
-		t.Run(step, func(t *testing.T) {
+// Every lane of the test stage skips what ci/quarantine/ names, asked once:
+// the guards and e2e lanes get it as go test's -skip (e2e's merged with its
+// nightly -skip, since a second -skip would replace the first), the shard and
+// integration scripts as CI_QUARANTINE_SKIP, which scripts/ci-quarantine-skip.sh
+// answers for them; and the summary names it. The answer is this checkout's
+// forge's; with no forge to ask, the list is read from the entry files,
+// overdue ones included. An empty list changes no command and prints nothing.
+func TestGateSkipsQuarantinedTestsInEveryLane(t *testing.T) {
+	testkit.Slow(t, "runs gate.sh over its eleven stub lanes three times")
+	lanes := []string{"e2e", "cli-1", "cli-2", "cli-3", "cli-4", "unit-1", "unit-2", "guards", "integration-storage", "integration-clickhouse", "integration"}
+	for _, tc := range []struct {
+		name    string
+		forge   string // what the checkout's forge answers; "" when there is no forge
+		entries bool   // ci/quarantine/go holds entries
+		want    string
+	}{
+		{name: "forge", forge: "^(TestFromForge)$", want: "^(TestFromForge)$"},
+		{name: "entry-files", entries: true, want: "^(TestFlaky|TestOverdue)$"},
+		{name: "empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := gateFixture(t)
-			for _, tool := range []string{"node", "pnpm", "buf"} {
-				fixtureFile(t, root, "bin/"+tool, "#!/usr/bin/env bash\nexit 0\n")
+			prepareGate(t, root)
+			env := []string{"FORGE_TESTS=off", "GATE_THREADS=off"}
+			if tc.forge != "" {
+				fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
+				env = append(env, "QUARANTINED="+tc.forge)
 			}
-			fixtureFile(t, root, "bin/forge", `#!/usr/bin/env bash
-if [[ $* == '--version' ]]; then exit 0; fi
-echo "forge $*" >>"$FIXTURE_ROOT/calls"
-[[ ${FAIL_STEP} != tools ]]
-`)
-			fixtureFile(t, root, "bin/go", `#!/usr/bin/env bash
-echo "go $*" >>"$FIXTURE_ROOT/calls"
-case $1 in
-  install) [[ ${FAIL_STEP} != install ]];;
-  build) exit 1;;
-  *) echo 'unexpected go command'; exit 99;;
-esac
-`)
-			code, out := runGateFixture(t, root, "ci-e2e-scaffold.sh", "FAIL_STEP="+step)
-			if code != 1 {
-				t.Fatalf("failed %s step: exit %d: %s", step, code, out)
+			if tc.entries {
+				for _, entry := range []string{"internal/storage/TestFlaky.yaml", "_root/TestOverdue.yaml"} {
+					if err := os.MkdirAll(filepath.Join(root, "ci", "quarantine", "go", filepath.Dir(entry)), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					fixtureFile(t, root, filepath.Join("ci", "quarantine", "go", entry), "lang: go\nexpires_at: 2000-01-01T00:00:00Z\n")
+				}
 			}
-			calls, err := os.ReadFile(filepath.Join(root, "calls"))
-			if err != nil {
-				t.Fatal(err)
+			code, out := runGateFixture(t, root, "gate.sh", env...)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
 			}
-			want := "go install ./cmd/forge ./cmd/contractlint\n"
-			if step != "install" {
-				want += "forge tools install\n"
+			for _, lane := range lanes {
+				if got := strings.TrimSpace(readText(t, filepath.Join(root, lane+".quarantine"))); got != tc.want {
+					t.Errorf("lane %s was handed CI_QUARANTINE_SKIP=%q, want %q", lane, got, tc.want)
+				}
 			}
-			if step == "overlay" {
-				want += "go build -o " + filepath.Join(root, "work/npm-overlay") + " ./internal/npmoverlay/cmd/npm-overlay\n"
+			guards := "\n" + readText(t, filepath.Join(root, "guards.args"))
+			e2e := "\n" + readText(t, filepath.Join(root, "e2e.args"))
+			if tc.want == "" {
+				if strings.Contains(guards, "-skip") || !strings.Contains(e2e, "\n-skip\n^TestE2ENightly\n") {
+					t.Errorf("an empty quarantine must leave the commands as they were: guards %q, e2e %q", guards, e2e)
+				}
+				if strings.Contains(out, "quarantined") {
+					t.Errorf("an empty quarantine must print nothing: %s", out)
+				}
+				return
 			}
-			if string(calls) != want {
-				t.Fatalf("steps continued after failure: got %q, want %q", calls, want)
+			if !strings.Contains(guards, "\n-skip\n"+tc.want+"\n") || !strings.HasSuffix(guards, "\n./fixture/guards\n") {
+				t.Errorf("the guards lane must skip %s: %q", tc.want, guards)
+			}
+			if !strings.Contains(e2e, "\n-skip\n^TestE2ENightly|"+tc.want+"\n") {
+				t.Errorf("the e2e lane must skip the nightly tests and %s in one -skip: %q", tc.want, e2e)
+			}
+			line := "quarantined (go test -skip): " + tc.want + "\n"
+			if strings.Count(out, line) != 2 || !strings.Contains(out, line+"forge gate (test): passed") {
+				t.Errorf("the gate must name the quarantine at its start and above its verdict (%q): %s", line, out)
 			}
 		})
 	}

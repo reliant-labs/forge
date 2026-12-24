@@ -106,6 +106,8 @@ func stripComments(src string) string {
 //     screens: src/app/auth/*/page.tsx (Next.js) and signInRoute /
 //     forgotRoute / resetRoute in routes.tsx (Vite). A public frontend omits
 //     them and also omits every reference to them.
+//   - /sign-in is the React Native app's sign-in screen, app/sign-in.tsx
+//     (Expo Router); the root layout's guard sends a signed-out person there.
 //   - Anything whose first segment is a template action is a per-entity route
 //     the page emitters render: /{{.EntitySlug}}, /{{.EntitySlug}}/new, and
 //     the [id] / [id]/edit pages beneath them.
@@ -114,7 +116,7 @@ func emittedRoute(path string) bool {
 		return true
 	}
 	switch path {
-	case "/auth/sign-in", "/auth/forgot", "/auth/reset":
+	case "/auth/sign-in", "/auth/forgot", "/auth/reset", "/sign-in":
 		return true
 	}
 	if strings.HasPrefix(path, "/{{") {

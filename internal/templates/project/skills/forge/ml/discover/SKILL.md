@@ -325,7 +325,7 @@ forge ml discover --context k3d-<cluster>
 Its exporter serves `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED` and
 `DCGM_FI_DEV_FB_FREE` on `:9400`, so `forge ml discover --probe` shows
 `accel.utilisation` collected (by probe) and `accel.profiling` missing. forge's own
-e2e (`TestE2EMLDiscoverAgainstFakeGPUs`) asserts exactly that, then plants a
+e2e (`TestE2ENightlyMLDiscoverAgainstFakeGPUs`) asserts exactly that, then plants a
 second exporter on the same nodes and expects `accel-exporter-duplicate`.
 What only real hardware proves (profiling counters, real Xid and ECC events, MIG
 reconfiguration) is out of reach of any fake.

@@ -93,57 +93,9 @@ func (o WireOutcome) String() string {
 func WireComponentIntoMain(root, bin, modulePath, group, ctor string) (WireOutcome, error) {
 	rel := filepath.Join("cmd", bin, "main.go")
 	path := filepath.Join(root, rel)
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return WireUnrecognized, nil // absent or unreadable: not ours to guess at
-	}
-
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, src, parser.ParseComments)
-	if err != nil {
-		return WireUnrecognized, nil // hand-rolled into something we can't read
-	}
-
-	call := findExecuteCall(file)
-	if call == nil {
-		return WireUnrecognized, nil
-	}
-
-	// Already wired? Compare on the AST, not on a substring: a match inside
-	// a comment or a string literal is not a registration.
-	for _, arg := range call.Args {
-		if sel, ok := arg.(*ast.SelectorExpr); ok {
-			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == group && sel.Sel.Name == ctor {
-				return WireAlreadyWired, nil
-			}
-		}
-	}
-
-	// Collect the two splices, then apply them back-to-front so the earlier
-	// offset is still valid when the later one has already been inserted.
-	var edits []textEdit
-
-	argEdit, ok := argumentEdit(fset, src, call, group, ctor)
-	if !ok {
-		return WireUnrecognized, nil
-	}
-	edits = append(edits, argEdit)
-
-	importPath := modulePath + "/cmd/" + bin + "/cmd/" + group
-	if !hasImport(file, importPath) {
-		impEdit, ok := importEdit(fset, src, file, importPath)
-		if !ok {
-			return WireUnrecognized, nil
-		}
-		edits = append(edits, impEdit)
-	}
-
-	out := applyEdits(src, edits)
-
-	// The splice must still be Go. It always is for the shapes we recognize,
-	// but a file is never written on the strength of that reasoning alone.
-	if _, err := parser.ParseFile(token.NewFileSet(), path, out, parser.AllErrors); err != nil {
-		return WireUnrecognized, nil
+	out, outcome := spliceMain(path, bin, modulePath, group, ctor)
+	if outcome != WireApplied {
+		return outcome, nil
 	}
 
 	// Journal the pre-write state so a failed generate run rewinds this edit
@@ -154,6 +106,72 @@ func WireComponentIntoMain(root, bin, modulePath, group, ctor string) (WireOutco
 		return WireUnrecognized, fmt.Errorf("write %s: %w", rel, err)
 	}
 	return WireApplied, nil
+}
+
+// PlanComponentWireIntoMain is WireComponentIntoMain without the write: the
+// outcome it would have (WireApplied: it would append), for a --dry-run.
+func PlanComponentWireIntoMain(root, bin, modulePath, group, ctor string) WireOutcome {
+	_, outcome := spliceMain(filepath.Join(root, "cmd", bin, "main.go"), bin, modulePath, group, ctor)
+	return outcome
+}
+
+// spliceMain is main.go at path with `<group>.<ctor>` appended to its
+// cmd.Execute(...) call (and the group import added), and WireApplied; or
+// nil and the outcome that means nothing is to be written.
+func spliceMain(path, bin, modulePath, group, ctor string) ([]byte, WireOutcome) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, WireUnrecognized // absent or unreadable: not ours to guess at
+	}
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+	if err != nil {
+		return nil, WireUnrecognized // hand-rolled into something we can't read
+	}
+
+	call := findExecuteCall(file)
+	if call == nil {
+		return nil, WireUnrecognized
+	}
+
+	// Already wired? Compare on the AST, not on a substring: a match inside
+	// a comment or a string literal is not a registration.
+	for _, arg := range call.Args {
+		if sel, ok := arg.(*ast.SelectorExpr); ok {
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == group && sel.Sel.Name == ctor {
+				return nil, WireAlreadyWired
+			}
+		}
+	}
+
+	// Collect the two splices, then apply them back-to-front so the earlier
+	// offset is still valid when the later one has already been inserted.
+	var edits []textEdit
+
+	argEdit, ok := argumentEdit(fset, src, call, group, ctor)
+	if !ok {
+		return nil, WireUnrecognized
+	}
+	edits = append(edits, argEdit)
+
+	importPath := modulePath + "/cmd/" + bin + "/cmd/" + group
+	if !hasImport(file, importPath) {
+		impEdit, ok := importEdit(fset, src, file, importPath)
+		if !ok {
+			return nil, WireUnrecognized
+		}
+		edits = append(edits, impEdit)
+	}
+
+	out := applyEdits(src, edits)
+
+	// The splice must still be Go. It always is for the shapes we recognize,
+	// but a file is never written on the strength of that reasoning alone.
+	if _, err := parser.ParseFile(token.NewFileSet(), path, out, parser.AllErrors); err != nil {
+		return nil, WireUnrecognized
+	}
+	return out, WireApplied
 }
 
 // textEdit is one splice into the original source: text inserted at offset,

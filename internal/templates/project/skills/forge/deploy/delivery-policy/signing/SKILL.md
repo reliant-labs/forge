@@ -1,10 +1,6 @@
 ---
 name: deploy/delivery-policy/signing
-<<<<<<< HEAD
 description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, and, with one, by a control plane that advertises enforces-image-signing once the env opts in with control_plane_verifies (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; how a control plane's verifier reads private images (the platform registry, Google Artifact Registry, registry_credentials for any other, anonymous); the deprecated control-plane declaration without the opt-in; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
-=======
-description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, and, with one, by a control plane that advertises enforces-image-signing once the env opts in with control_plane_verifies (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; the deprecated control-plane declaration without the opt-in; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
->>>>>>> refs/remotes/origin/main
 ---
 
 # Signing
@@ -141,7 +137,6 @@ opt-in (and, for a customer key with none, `public_key`). Set
   and every image the release records a signature on (the cut records one for
   each image it pushed, signed or not). A third-party image the env pins is
   not judged.
-<<<<<<< HEAD
 - **Private images.** The verifier (which runs only for an env that opts in
   with `control_plane_verifies = True`) reads an image's signatures in one of
   four ways, chosen by the image's registry:
@@ -220,8 +215,6 @@ opt-in (and, for a customer key with none, `public_key`). Set
   On an env with **no** control plane, `registry_credentials` is accepted and
   ignored: forge's own promote reads the registry with this machine's docker
   credentials (`docker login`).
-=======
->>>>>>> refs/remotes/origin/main
 - **Provenance is required.** Unlike forge's own promote, which accepts an
   image signed only by your CI, the control plane requires the SLSA provenance
   the cut attests, naming this release's version, project and commit, built by

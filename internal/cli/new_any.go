@@ -137,14 +137,23 @@ func detectAny(root, project string, envs []string) anyDetection {
 	det := anyDetection{units: units, skipped: skipped, spec: generator.AnySpec{ProjectName: project, Envs: envs}}
 	for _, u := range units {
 		au := generator.AnyUnit{Name: u.Name, Ident: workloadIdent(u.Name), Kind: u.Kind, Port: u.Port, Hooks: u.Hooks, Preset: u.Preset}
+		d := u.Detected
 		if u.Dockerfile != "" {
 			au.Build = &generator.AppBuild{Dockerfile: u.Dockerfile, Context: u.Dir}
 			au.Notes = append(au.Notes, fmt.Sprintf("%s: forge can build and push its image (forge env build); your pipeline deploys it", u.Marker))
+			if d.Stack.Language != "" {
+				au.Notes = append(au.Notes, fmt.Sprintf("its base image reads as %s", d.Stack.Language))
+			}
 		} else {
 			au.Notes = append(au.Notes,
-				fmt.Sprintf("%s: %s.", u.Marker, u.What),
+				fmt.Sprintf("%s: %s (%s).", u.Marker, u.What, d.Stack.Framework),
 				"forge does not build it: this workload records the version your pipeline",
-				"shipped, nothing more. Your build, e.g.: "+u.Build)
+				"shipped, nothing more. Your build, e.g.: "+u.Build,
+				"forge would suggest: "+d.Summary())
+			if d.Runtime.Note != "" {
+				au.Notes = append(au.Notes, d.Runtime.Note)
+			}
+			au.Notes = append(au.Notes, d.Notes...)
 		}
 		det.spec.Units = append(det.spec.Units, au)
 	}
@@ -153,7 +162,7 @@ func detectAny(root, project string, envs []string) anyDetection {
 
 // printAnyDetection prints what --kind any found and left out.
 func printAnyDetection(det anyDetection) {
-	fmt.Println("Detected (one workload each, record-only in every env):")
+	fmt.Println("Detected (one workload each, record-only in every env; `" + Name() + " project detect` prints each unit's framework, suggested build and runtime):")
 	for _, u := range det.units {
 		fmt.Println("  - " + unitSummary(u))
 	}

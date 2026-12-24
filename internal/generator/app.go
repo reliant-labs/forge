@@ -114,6 +114,9 @@ const HostedScratchBytes = 256 << 20
 
 // AppBuild is a forge.DockerBuild.
 type AppBuild struct {
+	// Stack builds from the Dockerfile forge maintains for the stack
+	// (forge.DockerBuild.stack) instead of Dockerfile.
+	Stack      string
 	Dockerfile string
 	Context    string
 	Target     string
@@ -375,6 +378,9 @@ func (s AppSpec) workload(name string) AppWorkload {
 
 func kclDockerBuild(bld AppBuild) string {
 	parts := []string{"dockerfile = " + kclStr(bld.Dockerfile), "context = " + kclStr(emptyAsDot(bld.Context))}
+	if bld.Stack != "" {
+		parts[0] = "stack = " + kclStr(bld.Stack)
+	}
 	if bld.Target != "" {
 		parts = append(parts, "target = "+kclStr(bld.Target))
 	}

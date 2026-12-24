@@ -202,7 +202,6 @@ type ShapeSigning struct {
 	// the bundle feature [BundleFeatureSigningControlPlaneVerifies]; absent
 	// when false, so such a policy encodes as it did before the field.
 	ControlPlaneVerifies bool `json:"control_plane_verifies,omitempty"`
-<<<<<<< HEAD
 	// RegistryCredentials are how a control plane's image signature verifier
 	// logs in to a private registry other than the platform's
 	// (signing.registry_credentials), one per registry host, sorted by it.
@@ -233,8 +232,6 @@ func (s ShapeSigning) Registries() []ShapeRegistryCredential {
 		return nil
 	}
 	return *s.RegistryCredentials
-=======
->>>>>>> refs/remotes/origin/main
 }
 
 // VerifiedByControlPlane reports whether s is a customer-key or keyless
@@ -243,7 +240,6 @@ func (s ShapeSigning) Registries() []ShapeRegistryCredential {
 // control-plane env.
 func (s ShapeSigning) VerifiedByControlPlane() bool {
 	return s.ControlPlaneVerifies && s.Mode != DeliveryOff && (s.Key == SigningKeyCustomer || s.Key == SigningKeyKeyless)
-<<<<<<< HEAD
 }
 
 // ShapeRegistryCredential is one registry a control plane's verifier logs in
@@ -261,8 +257,6 @@ type ShapeRegistryCredential struct {
 	Username string `json:"username"`
 	// Secret names the env's secret-store value holding the token.
 	Secret string `json:"secret"`
-=======
->>>>>>> refs/remotes/origin/main
 }
 
 // ShapeVulnGate is the vulnerability gate: a finding blocks when it is

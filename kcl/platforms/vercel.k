@@ -38,9 +38,11 @@ the CLI refuses a prebuilt output built for another one.
 
 No `status` is set: Vercel names a deployment by its own id and URL, which
 forge's release cannot be compared with, so `forge env verify` reports the
-workload unverified rather than guessing. Recovery is a roll forward
-(`forge env deploy prod <previous release>`), which uploads that release's
-output again; `vercel rollback` stays available outside forge.
+workload unverified rather than guessing. Rolling back is deploying the
+earlier release (`forge env deploy prod <previous release>`, BEHIND in the
+plan and bounded by the env's rollback floors), which uploads that release's
+output again; it needs that release's bundle (FORGE_ARTIFACT_FILE). `vercel
+rollback` stays available outside forge, but the ledger does not see it.
 
 CLI flags checked against Vercel CLI 69.1.0 `--help` and
 https://vercel.com/docs/cli/deploy (--prebuilt, --prod, --environment),

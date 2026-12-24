@@ -60,24 +60,16 @@ var bundleFeatureKeys = map[string][]string{
 		"shape.identity.passkey_rp_id", "shape.identity.social", "shape.identity.email", "shape.identity.dev_mail",
 	},
 	BundleFeatureIdentityCodeLifetime:        {"shape.identity.code_lifetime"},
-<<<<<<< HEAD
-	BundleFeatureIdentityEmailSender:         {"shape.identity.email.sender"},
-	BundleFeatureIdentities:                  {"shape.identities"},
-=======
 	BundleFeatureIdentityUserIDFormat:        {"shape.identity.user_id_format"},
 	BundleFeatureIdentityEmailSender:         {"shape.identity.email.sender"},
 	BundleFeatureIdentities:                  {"shape.identities"},
 	BundleFeatureIdentityClientApps:          {"shape.identity.client_apps", "shape.identity.applications[].login_origin_workload", "shape.identities[].client_apps", "shape.identities[].applications[].login_origin_workload"},
->>>>>>> refs/remotes/origin/main
 	BundleFeatureStorage:                     {"shape.buckets", "shape.data_access.storage"},
 	BundleFeaturePromotionChecks:             {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
 	BundleFeatureLicenseGate:                 {"shape.delivery_policy.license_gate"},
 	BundleFeatureSigningPublicKey:            {"shape.delivery_policy.signing.public_key"},
 	BundleFeatureSigningControlPlaneVerifies: {"shape.delivery_policy.signing.control_plane_verifies"},
-<<<<<<< HEAD
 	BundleFeatureSigningRegistryCredentials:  {"shape.delivery_policy.signing.registry_credentials"},
-=======
->>>>>>> refs/remotes/origin/main
 	BundleFeatureAnalyticsPrivacy:            {"shape.observability_policy.analytics"},
 	BundleFeaturePreview:                     {"shape.preview"},
 	BundleFeatureGenAIContent:                {"shape.observability_policy.genai_content"},
@@ -87,12 +79,6 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureChangePrompts:               {"shape.changes{}.prompts"},
 	BundleFeatureAccessTokenSecrets:          {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
 	BundleFeatureStatusPage:                  {"shape.status_page"},
-<<<<<<< HEAD
-	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
-	BundleFeatureTelemetry:                   {"shape.telemetry"},
-	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
-	BundleFeatureVulnScopedExemptions:        {"shape.delivery_policy.vuln_gate.scoped_exemptions"},
-=======
 	BundleFeatureStatusPageTheme:             {"shape.status_page.theme"},
 	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
 	BundleFeatureAgentEvents:                 {"shape.agent_events"},
@@ -111,7 +97,6 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureAdminActions:      {"shape.admin_actions"},
 	BundleFeatureDoraPolicy:        {"shape.delivery_policy.dora"},
 	BundleFeatureWorkloadTestLanes: {"shape.workloads[].test_lanes"},
->>>>>>> refs/remotes/origin/main
 	// A layer feature: it adds BundleServiceCatalogPath to the manifests
 	// layer and no document key.
 	BundleFeatureServiceCatalog: {},

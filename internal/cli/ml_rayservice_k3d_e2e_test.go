@@ -20,6 +20,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // TestE2ENightlyRayServeSkillTemplateServesAnAnswer evaluates the deploy/ray/serving
@@ -68,6 +69,8 @@ func TestE2ENightlyRayServeSkillTemplateServesAnAnswer(t *testing.T) {
 
 	rayImage := rayE2EImageArchive(ctx, t, dir)
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-rayservice", "fserve")
 	cluster := fmt.Sprintf("fserve-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
 	kctx := "k3d-" + cluster
@@ -94,12 +97,12 @@ func TestE2ENightlyRayServeSkillTemplateServesAnAnswer(t *testing.T) {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", cluster,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", cluster,
 		"--servers", "1", "--agents", "0", "--no-lb",
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-rayservice")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

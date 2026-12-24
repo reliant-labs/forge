@@ -187,6 +187,11 @@ func (ts *TierSchemas) inlineScalarRefs(pkgPath string) {
 		if s.Items != nil && s.Items.Schema != nil {
 			fix(s.Items.Schema)
 		}
+		// A map of named scalars (a masking table's column strategies)
+		// inlines its value type the same way a list's items do.
+		if s.AdditionalProperties != nil && s.AdditionalProperties.Schema != nil {
+			fix(s.AdditionalProperties.Schema)
+		}
 	}
 	for name := range scalar {
 		delete(ts.Schemas, name)
@@ -320,7 +325,7 @@ func writeRestrictedMask(b *strings.Builder) {
 	for path, p := range v1alpha1.FieldProfiles {
 		// Keep the formerly refused schedule and sidecars lookups compatible
 		// within v1: each stays a key, with the empty (admitted) reason.
-		if p == v1alpha1.ProfileFull || path == "schedule" || path == "sidecars" {
+		if p == v1alpha1.ProfileFull || path == "schedule" || path == "sidecars" || path == "volumes" {
 			fields = append(fields, path)
 		}
 	}
@@ -338,7 +343,7 @@ func writeRestrictedMask(b *strings.Builder) {
 	b.WriteString("# kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full\n")
 	b.WriteString("# profile, with the reason admission gives. Paths are JSON names joined\n")
 	b.WriteString(`# with "."; a list element shares its list's path ("env.secretRef").` + "\n")
-	b.WriteString("# Deprecated lookups schedule, sidecars and cron remain for v1 compatibility; an empty\n")
+	b.WriteString("# Deprecated lookups schedule, sidecars, volumes and cron remain for v1 compatibility; an empty\n")
 	b.WriteString("# reason means admitted, not refused. Test the reason, not key membership.\n")
 	b.WriteString("RESTRICTED_FIELD_REASONS: {str:str} = {\n")
 	for _, f := range fields {
@@ -381,6 +386,51 @@ type tierDerived struct {
 var tierDerivedRules = map[string]tierDerived{
 	"ManagedKeyValueStoreSpec": keyValueStoreDerived(),
 	"ManagedDatabaseSpec":      managedDatabaseDerived(),
+	"DatabaseBranchFrom":       databaseBranchFromDerived(),
+	"DatabaseBranching":        databaseBranchingDerived(),
+	"DatabaseBranchGrant":      databaseBranchGrantDerived(),
+	"TableMasking":             tableMaskingDerived(),
+}
+
+// databaseBranchFromDerived mirrors DatabaseBranchFrom.Validate's one
+// cross-field rule: a point in time recovers a full branch only.
+func databaseBranchFromDerived() tierDerived {
+	return tierDerived{Checks: []string{
+		fmt.Sprintf(`pointInTime in [Undefined, None] or form == %q, `, v1alpha1.DatabaseBranchFull) +
+			quoteKCLString("DatabaseBranchFrom.pointInTime applies to form full only: a masked branch is the source's masked base as of its last refresh"),
+	}}
+}
+
+// databaseBranchingDerived mirrors DatabaseBranching.Validate: a masked offer
+// needs a masking block, and the refresh interval is bounded. The bounds are
+// read from Go.
+func databaseBranchingDerived() tierDerived {
+	return tierDerived{Checks: []string{
+		fmt.Sprintf(`masking not in [Undefined, None] or all _g in allow { %q not in (_g.forms or []) }, `, v1alpha1.DatabaseBranchMasked) +
+			quoteKCLString("DatabaseBranching offers masked but declares no masking: add `masking = {}` (every unclassified text column is masked) or say how"),
+		fmt.Sprintf(`not regex.match(refreshEvery, "^[1-9][0-9]*h$") or int(refreshEvery[:-1]) <= %d, `, v1alpha1.MaxBranchRefreshHours) +
+			quoteKCLString(fmt.Sprintf("DatabaseBranching.refreshEvery ${refreshEvery} must be whole hours from %dh to %dh", v1alpha1.MinBranchRefreshHours, v1alpha1.MaxBranchRefreshHours)),
+	}}
+}
+
+// databaseBranchGrantDerived mirrors DatabaseBranchGrant.Validate: a grant
+// names someone, and never offers full to previews.
+func databaseBranchGrantDerived() tierDerived {
+	return tierDerived{Checks: []string{
+		`len(environments or []) + len(previewsOf or []) >= 1, ` +
+			quoteKCLString("DatabaseBranchGrant names no env and no preview template: list environments, previewsOf, or both"),
+		fmt.Sprintf(`%q not in (forms or []) or len(previewsOf or []) == 0, `, v1alpha1.DatabaseBranchFull) +
+			quoteKCLString("DatabaseBranchGrant: full (unmasked) cannot be granted to previews: a preview runs a pull request's code. Grant masked, or name a persistent env in environments"),
+	}}
+}
+
+// tableMaskingDerived mirrors TableMasking.Validate: a where subsets rows a
+// table keeps, so it means nothing beside rows = none.
+func tableMaskingDerived() tierDerived {
+	return tierDerived{Checks: []string{
+		fmt.Sprintf(`where in [Undefined, None, ""] or rows == %q, `, v1alpha1.TableRowsAll) +
+			quoteKCLString(`TableMasking.where subsets rows, and rows = "none" keeps none: drop one`),
+	}}
 }
 
 // managedDatabaseDerived mirrors the rules of ManagedDatabaseSpec.Validate
@@ -512,7 +562,9 @@ func writeTierSchema(b *strings.Builder, goName string, s apiext.JSONSchemaProps
 				return fmt.Errorf("field %s default: %w", p, err)
 			}
 			// A defaulted field is not optional in KCL: it always has a value.
-			line = fmt.Sprintf("    %s: %s = %s", p, typ, def)
+			// A multi-line default (a list, a map) is indented to the
+			// attribute, or its closing bracket would end the schema body.
+			line = fmt.Sprintf("    %s: %s = %s", p, typ, strings.ReplaceAll(def, "\n", "\n    "))
 		}
 		b.WriteString(line + "\n")
 		// A REQUIRED field is guarded like an optional one: a check runs
@@ -751,6 +803,13 @@ func fieldCheckPairs(schemaName, subject, label string, s apiext.JSONSchemaProps
 	if s.Type == "array" && s.Items != nil && s.Items.Schema != nil && s.Items.Schema.Ref == nil {
 		for _, c := range fieldCheckPairs(schemaName, "_x", label+"[]", *s.Items.Schema) {
 			add(fmt.Sprintf("all _x in %s { %s }", subject, c.cond), c.msg)
+		}
+	}
+	// Per-value constraints on a map of scalars (a masking table's column
+	// strategies).
+	if s.Type == "object" && s.AdditionalProperties != nil && s.AdditionalProperties.Schema != nil && s.AdditionalProperties.Schema.Ref == nil {
+		for _, c := range fieldCheckPairs(schemaName, "_v", label+"{}", *s.AdditionalProperties.Schema) {
+			add(fmt.Sprintf("all _k, _v in %s { %s }", subject, c.cond), c.msg)
 		}
 	}
 	return out

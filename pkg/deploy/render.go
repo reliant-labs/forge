@@ -3,6 +3,7 @@ package deploy
 import (
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -95,6 +96,16 @@ type Context struct {
 	// that collector on only the pulled ports. nil adds nothing, so a render
 	// with no declared telemetry is unchanged.
 	Telemetry *WorkloadTelemetry
+
+	// AdminSourceCIDRs are the networks that may dial a workload's internal
+	// admin listener (the v1alpha1.AdminPortName port, which serves the
+	// app's admin actions to operators): the control plane's executor range
+	// on a hosted env. The workload's NetworkPolicy admits that port from
+	// these CIDRs and nothing else — not even its own namespace. Empty admits
+	// no one, which is right for an env whose control plane reaches the port
+	// by a kube port-forward (forge admin call), as the kubelet's
+	// port-forward is not subject to NetworkPolicy.
+	AdminSourceCIDRs []string
 }
 
 // WorkloadTelemetry is Context.Telemetry: the env's telemetry targets (only
@@ -225,6 +236,11 @@ type EnvNetworkPolicy struct {
 func (c Context) validate() error {
 	if c.Namespace == "" {
 		return errors.New("render context has no namespace: every tier object is namespaced, and guessing one is how a workload lands in another customer's namespace")
+	}
+	for _, cidr := range c.AdminSourceCIDRs {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return fmt.Errorf("render context AdminSourceCIDRs: %q is not a CIDR: a malformed range would be rejected by the API server, or worse, admit what it did not mean to", cidr)
+		}
 	}
 	return nil
 }

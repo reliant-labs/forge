@@ -64,6 +64,15 @@ type LoginBrokerTemplateData struct {
 	// handoff_redirects, the allowlist that turns the sign-in handoff
 	// on. Without it the broker serves no handoff and still compiles.
 	HandoffRedirectsField bool
+	// HandoffNativeRedirectsField, HandoffBaseURLField and
+	// BuiltinAuthPagesField report whether that config also declares
+	// handoff_native_redirects (https universal links that redeem a bearer
+	// session), handoff_base_url (a device-reachable handoff origin) and
+	// builtin_auth_pages (forge's own sign-in and consent pages). Each needs
+	// HandoffRedirectsField too, and is independent of the others.
+	HandoffNativeRedirectsField bool
+	HandoffBaseURLField         bool
+	BuiltinAuthPagesField       bool
 	// NoEnvironmentField reports that config declares no environment, which
 	// the broker otherwise reads to tell local development (exactly
 	// "development") from a deployed environment. A process that loads the
@@ -82,6 +91,9 @@ const (
 	proxyHopsConfigField   = "TrustedProxyHops"
 	scopesConfigField      = "OidcScopes"
 	handoffConfigField     = "HandoffRedirects"
+	handoffNativeField     = "HandoffNativeRedirects"
+	handoffBaseURLField    = "HandoffBaseUrl"
+	builtinPagesField      = "BuiltinAuthPages"
 	environmentConfigField = "Environment"
 )
 
@@ -222,6 +234,9 @@ func GenerateLoginBroker(modulePath, projectName, projectDir string) (bool, erro
 		TrustedProxyHopsField:                 declares(proxyHopsConfigField),
 		ScopesField:                           declares(scopesConfigField),
 		HandoffRedirectsField:                 declares(handoffConfigField),
+		HandoffNativeRedirectsField:           declares(handoffConfigField) && declares(handoffNativeField),
+		HandoffBaseURLField:                   declares(handoffConfigField) && declares(handoffBaseURLField),
+		BuiltinAuthPagesField:                 declares(handoffConfigField) && declares(builtinPagesField),
 		NoEnvironmentField:                    !declares(environmentConfigField),
 	})
 	if err != nil {

@@ -47,6 +47,8 @@ type fakeDeployService struct {
 	envs       map[string]string // name → id
 	releases   map[string]wireRelease
 	promotions map[string][]wirePromotion // env id → oldest first
+	// releaseProjects is release version → the project it was cut under.
+	releaseProjects map[string]string
 	// listReleasesLimits is the page size of every ListReleases call, in
 	// order; legacyListReleases answers it without a cursor.
 	listReleasesLimits []int
@@ -78,6 +80,16 @@ type fakeDeployService struct {
 	// carries a vulnGateOverrideReason, as a control plane whose env's
 	// vuln_gate blocks the release does (control-plane C6).
 	vulnGateBlocks bool
+	// errorBudgetSpent refuses every promote slo_budget_exhausted unless it
+	// carries an errorBudgetOverrideReason or an sloFixReason, as a control
+	// plane that judges prod's delivery_policy.error_budget (enforce,
+	// freeze = "features") does while an SLO's budget is spent.
+	errorBudgetSpent bool
+	// errorBudgetRefusal, when set, refuses every promote with that error
+	// budget reason (slo_thin, slo_status_stale) unless it carries an
+	// errorBudgetOverrideReason, as a control plane whose env's enforcing
+	// error budget is too quiet to judge or has no fresh budget does.
+	errorBudgetRefusal string
 	// sbomMissing refuses every promote sbom_missing unless it carries a
 	// vulnGateOverrideReason, with control-plane's own detail, as a control
 	// plane that holds no SBOM for the release does under provenance_sbom
@@ -177,7 +189,7 @@ type fakeBody struct {
 // field the server does not send.
 
 func newFakeDeployService(envs map[string]string) *fakeDeployService {
-	return &fakeDeployService{envs: envs, releases: map[string]wireRelease{}, promotions: map[string][]wirePromotion{}}
+	return &fakeDeployService{envs: envs, releases: map[string]wireRelease{}, releaseProjects: map[string]string{}, promotions: map[string][]wirePromotion{}}
 }
 
 func connectErr(w http.ResponseWriter, status int, code, msg string) {
@@ -349,11 +361,14 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.releases[req.Version] = want
+		f.releaseProjects[req.Version] = str("project")
 		_ = json.NewEncoder(w).Encode(map[string]any{"release": want, "created": true})
 
 	case "/controlplane.v1.DeployService/GetRelease":
 		rel, ok := f.releases[str("version")]
-		if !ok {
+		// The server's rule: a version is looked up in the request's project,
+		// then among the releases cut before projects existed.
+		if p := f.releaseProjects[str("version")]; !ok || (p != "" && p != str("project")) {
 			connectErr(w, http.StatusNotFound, "not_found", "release or environment")
 			return
 		}
@@ -469,6 +484,15 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.vulnGateBlocks && strings.TrimSpace(str("vulnGateOverrideReason")) == "" {
 			f.refusePromote(w, reasonVulnGateBlocked, "prod's delivery_policy.vuln_gate is enforce, and release "+version+" has a finding it blocks: CVE-2026-1111", body, list, "")
+			return
+		}
+		if f.errorBudgetRefusal != "" && strings.TrimSpace(str("errorBudgetOverrideReason")) == "" {
+			f.refusePromote(w, f.errorBudgetRefusal, "prod's delivery_policy.error_budget is enforce, and api/checkout-availability cannot be judged ("+f.errorBudgetRefusal+")", body, list, "")
+			return
+		}
+		if f.errorBudgetSpent && strings.TrimSpace(str("errorBudgetOverrideReason")) == "" && strings.TrimSpace(str("sloFixReason")) == "" {
+			f.refusePromote(w, reasonSloBudgetExhausted, "prod's delivery_policy.error_budget is enforce, and api/checkout-availability has -12% of its error budget left: "+
+				"roll back, declare a fix (--slo-fix \"<why>\") or override (--override-error-budget \"<why>\")", body, list, "")
 			return
 		}
 		if f.sbomMissing && strings.TrimSpace(str("vulnGateOverrideReason")) == "" {

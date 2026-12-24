@@ -339,6 +339,11 @@ func TestExportedVars_Good(t *testing.T) {
 	analysistest.Run(t, testdata, contract.ExportedVarsAnalyzer, "varsok")
 }
 
+func TestExportedVars_DeprecatedGetterCompatibility(t *testing.T) {
+	testkit.Slow(t, "execs go")
+	analysistest.Run(t, analysistest.TestData(), contract.ExportedVarsAnalyzer, "varscompat")
+}
+
 func TestExportedVars_Bad(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs analysistest, which loads packages via go list; runs in task test")
@@ -378,7 +383,8 @@ func TestExportedVars_ImmutableDataAndRegexps(t *testing.T) {
 
 // A value the package builds from its own inputs — constants joined by its
 // own helper (pkg/obsquery's ServerFingerprintSQL), or a literal table of
-// basic-field structs (obsquery.AffectedKeys) — is const-shaped too. One
+// basic-field structs (obsquery.AffectedKeys), a field a list of basic values
+// included (obsquery.InferenceMetrics) — is const-shaped too. One
 // that reads the environment, another package, a method or an exported var
 // is still reported, and so is one that IS a constant: it should be const.
 func TestExportedVars_BuiltValuesAndBasicStructTables(t *testing.T) {

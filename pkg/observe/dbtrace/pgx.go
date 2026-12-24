@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/reliant-labs/forge/internal/querycapture"
+	"github.com/reliant-labs/forge/pkg/querycapture"
 )
 
 // PgxTracer traces a native pgx / pgxpool connection with the same spans
@@ -29,7 +29,7 @@ import (
 // Prepare is not traced, for the reason OpenDB leaves it off.
 //
 // A tracer from NewPgxTracer also records each statement's shape for
-// `forge db analyze` when FORGE_QUERY_CAPTURE_DIR is set (internal/querycapture).
+// `forge db analyze` when FORGE_QUERY_CAPTURE_DIR is set (pkg/querycapture).
 type PgxTracer struct {
 	capture *querycapture.Recorder
 }

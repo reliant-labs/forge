@@ -4,37 +4,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/kclvendor"
 	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
-// runTierKCL evaluates main.k in a throwaway project depending on forge's KCL
-// module, and returns kcl's JSON output — or, on failure, its error text (the
-// negative cases assert on that).
-//
-// kcltest.Run, not exec+CombinedOutput: under a parallel `go test ./...` kcl
-// prints "waiting for package-cache lock..." on STDOUT ahead of the JSON, and
-// the round-trip decode then failed with `invalid character 'w'` against a
-// document that was correct. See internal/kcltest.
+// runTierKCL evaluates main.k in a throwaway project through the native
+// runtime, which supplies `import forge` from this binary's embedded module,
+// and returns the JSON result — or, on failure, its error text (the negative
+// cases assert on that).
 func runTierKCL(t *testing.T, main string) (string, error) {
 	t.Helper()
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH")
-	}
+	t.Cleanup(kclvendor.SetCacheDirForTest(t.TempDir()))
 	dir := t.TempDir()
-	mod := "[package]\nname = \"tiercheck\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n\n[dependencies]\nforge = { path = \"" + forgeKCLModuleDir(t) + "\" }\n"
+	mod := "[package]\nname = \"tiercheck\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n"
 	for f, c := range map[string]string{"kcl.mod": mod, "main.k": "import forge.tiers\n\n" + main} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte(c), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	out, err := kcltest.Run(t.Context(), dir, "run", "main.k", "--format", "json")
+	out, err := kclrender.Run(dir, filepath.Join(dir, "main.k"), nil)
 	if err != nil {
 		return string(out) + "\n" + err.Error(), err
 	}
@@ -48,7 +42,7 @@ func runTierKCL(t *testing.T, main string) (string, error) {
 // spec, and therefore a valid CR spec.
 func TestTierKCLRoundTripsIntoGo(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs kcl; full mode only")
+		t.Skip("evaluates KCL; full mode only")
 	}
 	out, err := runTierKCL(t, `
 _api = tiers.Workload {
@@ -165,11 +159,19 @@ dbf = tiers.managed_database_json(_dbf)
 		doc.Pod.Ports[0].Domains[0] != "api.acme.com" || doc.Pod.Ports[0].AppProtocol != "h2c" || doc.Pod.Tolerations[0].Effect != v1alpha1.TaintNoSchedule {
 		t.Errorf("pod-level fields did not round-trip: %+v", doc.Pod)
 	}
-	// Every pod-level field is Full-only; appProtocol and domains are not.
+	// Namespace-backed volumes and placement/identity overrides are Full-only.
+	// Restricted allows sidecars, appProtocol, domains, and bounded emptyDirs;
+	// this fixture's unbounded scratch volume must still be refused.
 	if err := doc.Pod.Validate(v1alpha1.ProfileRestricted); err == nil {
 		t.Error("the pod-level fixture must be refused under Restricted")
 	} else {
-		for _, f := range []string{"sidecars:", "volumes:", "serviceAccount:", "nodeSelector:", "tolerations:", "podAnnotations:"} {
+		for _, f := range []string{
+			"volumes[scratch]: an emptyDir needs sizeLimitBytes",
+			"volumes[key].source.secret:",
+			"volumes[cfg].source.configMap:",
+			"volumes[cache].source.pvc:",
+			"serviceAccount:", "nodeSelector:", "tolerations:", "podAnnotations:",
+		} {
 			if !strings.Contains(err.Error(), f) {
 				t.Errorf("Restricted did not refuse %s: %v", f, err)
 			}
@@ -254,10 +256,10 @@ dbf = tiers.managed_database_json(_dbf)
 }
 
 // TestTierKCLRejects: each constraint a declaration can break at author time
-// fails `kcl run` with a message naming the field, and the schemas are closed.
+// fails the render with a message naming the field, and the schemas are closed.
 func TestTierKCLRejects(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs kcl; full mode only")
+		t.Skip("evaluates KCL; full mode only")
 	}
 	cases := map[string]struct{ decl, want string }{
 		"security context: never root":    {`x = tiers.PodSecurity { runAsUser = 0 }`, "PodSecurity.runAsUser must be at least 1"},
@@ -324,7 +326,7 @@ func TestTierKCLRejects(t *testing.T) {
 // volumes at and above the floor survive unchanged.
 func TestKeyValueStoreKCLAgreesWithGo(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs kcl; full mode only")
+		t.Skip("evaluates KCL; full mode only")
 	}
 	type tc struct {
 		key  string

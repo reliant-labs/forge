@@ -39,7 +39,7 @@ import (
 
 // chImage is pinned by digest (the multi-arch index), so a re-pushed tag
 // cannot change the server these tests judge; pkg/obsquery pins the same one.
-const chImage = "clickhouse/clickhouse-server:26.8.24-alpine@sha256:b200d774984e092bf35bec8dbe41aebf2cd875bdc6a0cbb093cebc543730012d"
+const chImage = "clickhouse/clickhouse-server:26.8.68.13-alpine@sha256:014258404c41d7fd6a891c72ffce37525a8cc2dace085110bdbcfc88906ac0a5"
 
 // scratchPostgresURL provisions a scratch Postgres database. When pgtest cannot
 // download the embedded postgres binary (a Maven Central or mirror outage) the
@@ -67,7 +67,7 @@ func startClickHouse(t *testing.T) (addr string) {
 	}
 	name := fmt.Sprintf("alerting-it-ch-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("alerting")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "CLICKHOUSE_USER=alerts", "-e", "CLICKHOUSE_PASSWORD=pw", "-e", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1", chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)

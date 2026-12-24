@@ -64,6 +64,8 @@ export interface DropdownMenuProps {
   groups: MenuGroup[];
   /** Non-interactive content above the groups (see the note above). */
   header?: React.ReactNode;
+  /** Non-interactive content below the groups, including an empty menu. */
+  footer?: React.ReactNode;
   /** Which trigger edge the menu lines up with. Defaults to "right". */
   align?: "left" | "right";
   /** Accessible name of the menu. Defaults to being labelled by the trigger. */
@@ -107,6 +109,7 @@ export default function DropdownMenu({
   openVia,
   groups,
   header,
+  footer,
   align = "right",
   label,
   open,
@@ -188,7 +191,12 @@ export default function DropdownMenu({
       {({ close }) => {
         closeRef.current = close;
         if (empty && emptyMessage) {
-          return <div className="px-3 py-2 text-sm text-ink-muted">{emptyMessage}</div>;
+          return (
+            <>
+              <div className="px-3 py-2 text-sm text-ink-muted">{emptyMessage}</div>
+              {footer}
+            </>
+          );
         }
         const menu = groups.map((group, gi) => (
           <div key={gi} role="group" aria-label={group.label}>
@@ -262,11 +270,11 @@ export default function DropdownMenu({
             })}
           </div>
         ));
-        if (!header) return menu;
         return (
           <>
-            <div className={compact ? "px-2.5 py-1.5" : "px-3 py-2"}>{header}</div>
+            {header && <div className={compact ? "px-2.5 py-1.5" : "px-3 py-2"}>{header}</div>}
             {menu}
+            {footer}
           </>
         );
       }}

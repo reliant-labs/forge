@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/testhost"
 )
 
@@ -37,7 +38,8 @@ func TestRegistryMaintenanceEndToEnd(t *testing.T) {
 		}
 		_, _ = scope.Docker(context.Background(), "volume", "rm", volume)
 	})
-	run("run", "-d", "--name", name, "-p", "127.0.0.1::5000", "-v", volume+":/var/lib/registry", "registry:2")
+	run(append(append([]string{"run", "-d", "--name", name, "-p", "127.0.0.1::5000"}, testdocker.Labels("storage-registry")...),
+		"-v", volume+":/var/lib/registry", "registry:2")...)
 	p := DefaultPolicy()
 	p.RegistryKeep = 2
 	r := Runner{Policy: p, PolicyPath: filepath.Join(t.TempDir(), "storage.json"), Command: scope.Command(func(ctx context.Context, command string, args ...string) ([]byte, error) {

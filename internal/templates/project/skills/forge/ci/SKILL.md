@@ -1,6 +1,10 @@
 ---
 name: ci
 description: GitHub Actions workflows forge generates — what ships out of the box, the Tier-1 vs Tier-2 boundary, how to add custom workflows alongside the generated ones without losing them on regeneration, and how `forge ci` helper subcommands fit in.
+keywords:
+  - github actions
+  - ci pipeline
+  - ci workflow
 ---
 
 # CI
@@ -295,6 +299,10 @@ lint still installs a missing `node_modules` (output on stderr, none under
 `--quiet`) and warns that it will stop. Add `--install` or an install step
 before `forge lint` then (a scaffolded `release.yml` is the usual place);
 `lint.rules: {forge-frontend-no-install: error}` refuses now.
+
+Run one lane of the full run alone (`--lane flux-safe`), or every lane but
+golangci-lint (`--skip-golangci`) for a merge gate that runs golangci-lint on
+the changed packages itself: `ci/lint-lanes`.
 
 New or tightened lint rules warn for one release first: `ci/lint-rollout`.
 

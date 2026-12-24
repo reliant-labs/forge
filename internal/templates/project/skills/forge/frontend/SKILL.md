@@ -48,6 +48,7 @@ forge component install card_grid
 | A destructive-action prompt | ✓ `confirmation_dialog` |
 | A sortable/dense table | ✓ `data_table` |
 | A filter/search bar for a list page | ✓ `filter_bar` |
+| Filter chips and pick-one / pick-any menus with counts, composed on one row | `filter_toolbar` |
 | A board, calendar, timeline, tile grid | `kanban_board`, `calendar`, `timeline`, `card_grid` |
 | A funnel, markdown composer, upload | `funnel_chart`, `markdown_editor`, `upload_dropzone` |
 | A menu, context menu, picker, breadcrumb, toggle, anchored panel, tooltip | `dropdown_menu`, `context_menu`, `combobox`, `breadcrumb`, `toggle_switch`, `popover`, `tooltip` |

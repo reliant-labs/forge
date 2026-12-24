@@ -69,7 +69,8 @@ func TestGeminiExtensionReleaseVersionSync(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("bash", "-c", "set -euo pipefail\nVERSION_FILES=()\nNEXT_FILE=NEXT_VERSION\n"+setup+`
+			// Never empty: bash 3.2 (macOS) calls an empty array unbound under -u.
+			cmd := exec.Command("bash", "-c", "set -euo pipefail\nVERSION_FILES=(VERSION)\nNEXT_FILE=NEXT_VERSION\n"+setup+`
 trap 'rm -rf "$BACKUP_DIR"' EXIT
 if [ -f gemini-extension.json ]; then
   [[ " ${TOUCHED[*]} " == *" gemini-extension.json "* ]]

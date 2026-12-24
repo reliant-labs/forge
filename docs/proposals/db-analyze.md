@@ -186,9 +186,9 @@ count, zero, so every table plans as one row (`db-analyze-stats-spike.md`, measu
 
 ### As implemented
 
-Where the implementation (`internal/dbanalyze/plan.go`, `queries.go`;
+Where the implementation (`pkg/dbanalyze/plan.go`, `queries.go`;
 `internal/cli/db_analyze_queries.go`) refines the above, measured on 18.x plans
-(`internal/dbanalyze/queries_test.go` pins each case):
+(`pkg/dbanalyze/queries_test.go` pins each case):
 
 - **A disabled Seq Scan alone is not a verdict.** An unfiltered `count(*)` or an
   unfiltered join seq-scans with nothing an index could serve. A full read (no `Index
@@ -238,7 +238,7 @@ this lock is unacceptable") is a comment.
 `auto_explain` and `pg_stat_statements` on hosted Postgres, surfaced through `forge obs`,
 show the plan regressions pre-merge analysis cannot.
 
-The library half is in `internal/dbanalyze`: `StatsSnapshot` reads a database's catalog, its
+The library half is in `pkg/dbanalyze`: `StatsSnapshot` reads a database's catalog, its
 `pg_stat_*` counters and (when loaded) pg_stat_statements; `Advise` judges one, the runtime rules
 (`db-advise-unused-index`, `-large-seqscan`, `-slow-query`, `-bloat`) over the window since a
 baseline snapshot; `ExplainHypothetical` checks a suggested index with hypopg, or on a clone. The

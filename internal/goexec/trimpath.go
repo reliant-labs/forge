@@ -8,9 +8,10 @@ import (
 
 // CheckEnv is Env for a go command that only CHECKS code — compiles it and
 // throws the output away (`go list -export`, a compile check, `go vet`) or
-// loads it for an analyzer — with -trimpath added to GOFLAGS (WithTrimpath).
+// loads it for an analyzer — with -trimpath (WithTrimpath) and -pgo=off
+// (WithPGOOff) added to GOFLAGS.
 func CheckEnv(extra ...string) []string {
-	return WithTrimpath(Env(extra...))
+	return WithPGOOff(WithTrimpath(Env(extra...)))
 }
 
 // WithTrimpath returns env with -trimpath appended to its effective GOFLAGS,
@@ -46,11 +47,17 @@ func WithTrimpath(env []string) []string {
 }
 
 func withTrimpath(env []string, fileFlags func() string) []string {
+	return withGoFlag(env, fileFlags, "trimpath", "-trimpath")
+}
+
+// withGoFlag returns env with flag appended to its effective GOFLAGS, unless
+// that already sets the flag called name, whatever to.
+func withGoFlag(env []string, fileFlags func() string, name, flag string) []string {
 	flags := effectiveGOFLAGS(env, fileFlags)
-	if mentionsTrimpath(flags) {
+	if _, set := goFlagValue(flags, name); set {
 		return env
 	}
-	return replaceGOFLAGS(env, strings.TrimSpace(flags+" -trimpath"))
+	return replaceGOFLAGS(env, strings.TrimSpace(flags+" "+flag))
 }
 
 // effectiveGOFLAGS is the GOFLAGS a go command started with env reads: env's
@@ -87,15 +94,17 @@ func replaceGOFLAGS(env []string, flags string) []string {
 	return append(out, "GOFLAGS="+flags)
 }
 
-// mentionsTrimpath reports whether a GOFLAGS value sets -trimpath either way.
-func mentionsTrimpath(goflags string) bool {
+// goFlagValue is what a GOFLAGS value sets the flag called name to (the last
+// setting, which is the one cmd/go uses; "" for a bare -name) and whether it
+// sets it at all.
+func goFlagValue(goflags, name string) (value string, set bool) {
 	for _, f := range strings.Fields(goflags) {
-		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
-		if name == "trimpath" {
-			return true
+		n, v, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		if strings.HasPrefix(f, "-") && n == name {
+			value, set = v, true
 		}
 	}
-	return false
+	return value, set
 }
 
 var (

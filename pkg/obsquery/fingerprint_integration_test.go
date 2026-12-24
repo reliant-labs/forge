@@ -27,7 +27,7 @@ import (
 // chImage is the ClickHouse pkg/alerting's integration test runs, pinned by
 // digest (the multi-arch index) so a re-pushed tag cannot change the server
 // these tests judge.
-const chImage = "clickhouse/clickhouse-server:26.8.24-alpine@sha256:b200d774984e092bf35bec8dbe41aebf2cd875bdc6a0cbb093cebc543730012d"
+const chImage = "clickhouse/clickhouse-server:26.8.68.13-alpine@sha256:014258404c41d7fd6a891c72ffce37525a8cc2dace085110bdbcfc88906ac0a5"
 
 // clickHouseSlots bounds how many of the package's ClickHouse containers run
 // at once.
@@ -64,7 +64,7 @@ func startClickHouse(t *testing.T) clickhouse.Conn {
 	t.Cleanup(func() { <-clickHouseSlots })
 	name := fmt.Sprintf("obsquery-sfp1-ch-%d-%d", time.Now().UnixNano(), clickHouseSeq.Add(1))
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)
+	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("obsquery")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
 		"-e", "CLICKHOUSE_USER=fp", "-e", "CLICKHOUSE_PASSWORD=pw", chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)

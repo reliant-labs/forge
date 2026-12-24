@@ -1,8 +1,10 @@
 """
 Closed schema — markdown_negotiation is a Frontend field, never OnHosted's.
 
-forge.OnHosted is the runtime workloads bind too and carries no site knobs,
-so the field written on the runtime is refused by name at compile time.
+forge.OnHosted is the runtime workloads bind too and carries no site knobs
+beyond the asset retention every static runtime declares
+(keep_asset_releases), so the field written on the runtime is refused by
+name at compile time.
 """
 
 # expect: markdown_negotiation

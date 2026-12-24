@@ -19,6 +19,7 @@ import (
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
 	"github.com/reliant-labs/forge/internal/mlrecs"
+	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
 // mlSparePrepullImage is the image the spare pre-pulls as an image volume:
@@ -60,6 +61,8 @@ func TestE2ENightlyMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cli-k3d-ml-spares", "fmls")
 	name := fmt.Sprintf("fmls-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
 	kctx := "k3d-" + name
@@ -88,13 +91,13 @@ func TestE2ENightlyMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 240*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
+	createArgs, createErr := k3dkmsg.AddArgs(append([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "2", "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "200s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"}, testdocker.K3dRuntimeLabels("cli-k3d-ml-spares")...))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}
@@ -340,9 +343,13 @@ spec:
 		r, p := sparePods("Running"), sparePods("Pending")
 		return fmt.Sprintf("running=%v pending=%v", r, p), len(r) == 0 && len(p) == 1
 	})
-	time.Sleep(15 * time.Second)
-	if r, p := sparePods("Running"), sparePods("Pending"); len(r) != 0 || len(p) != 1 {
-		t.Errorf("the re-created spare did not stay Pending: running=%v pending=%v", r, p)
+	// Staying Pending is the claim, so hold it for 15s and look throughout.
+	for hold := time.Now().Add(15 * time.Second); time.Now().Before(hold); {
+		if r, p := sparePods("Running"), sparePods("Pending"); len(r) != 0 || len(p) != 1 {
+			t.Errorf("the re-created spare did not stay Pending: running=%v pending=%v", r, p)
+			break
+		}
+		time.Sleep(3 * time.Second)
 	}
 	t.Logf("pending spare: %s", kubectl("-n", "research", "get", "pods", "-l", "forge.dev/spare=true", "-o", "wide"))
 

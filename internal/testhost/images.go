@@ -64,10 +64,15 @@ func ImagePullFailed(out []byte) bool {
 // store (`NotFound: content digest sha256:…: not found`, containerd's own
 // errdefs wording, never a registry's): it turned forge main red at
 // 4dd6fd9cf09c (control-plane#5301) on k3d-proxy:5.9.0's attestation
-// manifest, a blob ghcr.io still serves. A registry missing an image answers
-// `manifest unknown`, which stays an unretried failure.
+// manifest, a blob ghcr.io still serves. A fourth loses the download itself
+// as it is committed into the content store (`failed commit on ref "layer-…":
+// commit failed: rename …/ingest/…/data …/blobs/sha256/…: no such file or
+// directory`): it turned forge main red at 50ff5ae972c1 (TestS3AgainstMinIO).
+// A registry missing an image answers `manifest unknown`, which stays an
+// unretried failure.
 var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot|failed to extract layer|` +
-	`NotFound: content digest sha256:[0-9a-f]+: not found`)
+	`NotFound: content digest sha256:[0-9a-f]+: not found|` +
+	`failed commit on ref "[^"]+": commit failed: rename \S+/ingest/`)
 
 // ImagePuller makes ref present in the local image store.
 type ImagePuller func(ctx context.Context, ref string) error

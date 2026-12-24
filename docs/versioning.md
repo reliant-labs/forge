@@ -131,12 +131,16 @@ environment, stdio and exit status, and prints one line on stderr saying so:
 forge: running forge_version v0.1.46-…, which forge.yaml pins (just built — this forge is v0.1.45-…; --allow-version-skew, or FORGE_ALLOW_VERSION_SKEW=1, runs it instead)
 ```
 
-The line is news once: it prints at most once a day per project, pin and
-forge binary (a stamp under `<user cache dir>/forge/notices/`), and never when
-the command is run with `--quiet`, which promises only what failed.
-`FORGE_PIN_NOTICE=always` prints it on every run; `forge version --pinned`
-answers which forge the project runs at any time. The same rule holds for the
-one-line notice under `--allow-version-skew`. A forge built from a local tree
+The line is news once: it prints on the run that built or downloaded the
+pinned forge, and on the first hand-off from this forge to that pin on this
+machine (a stamp under `<user cache dir>/forge/notices/`). Every later run is
+handed to the same cached forge in silence, in any project or git worktree:
+it runs exactly what forge.yaml pins. It never prints when the command is run
+with `--quiet`, which promises only what failed. `FORGE_PIN_NOTICE=always`
+prints it on every run; `forge version --pinned` answers which forge the
+project runs at any time. The one-line notice under `--allow-version-skew`,
+where a forge other than the pin does run, prints at most once a day per
+project, pin and forge binary. A forge built from a local tree
 is the exception: whoever built it means to run it, so its notice prints on
 every run (still not under `--quiet`), says the build did not run, names the
 forge and executable that did, and says when the build is of a modified
@@ -308,8 +312,8 @@ retire something:
 
 **The Go API of `pkg/` is not a public surface** (owner, 2026-12-17). Its only
 importers outside forge are reliant and control-plane, so an exported identifier
-under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title)
-or a patch (a `fix`), with no deprecation period, approval label or codemod. Whoever
+under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title,
+never a patch), with no deprecation period, approval label or codemod. Whoever
 bumps the forge pin in reliant or control-plane fixes their importers then. Code that
 generated projects get from forge's templates moves in the same pull request
 (`forge generate` rewrites it), and a library no other module imports belongs in

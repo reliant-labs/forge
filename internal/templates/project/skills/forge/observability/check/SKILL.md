@@ -1,6 +1,13 @@
 ---
 name: observability/check
 description: `forge obs check` after a deploy: the subject and windows, the env's `forge.ReleaseHealth` policy (thresholds, `fail_on`, `warn_on`), the exit codes a CI gate branches on (0 PASS, 1 FAIL, 2 INCONCLUSIVE, 8 check again later), the INCONCLUSIVE `reason_code`s (`low_traffic`, `thin_baseline`, `no_request_telemetry`, ...), `--wait`, `--early-pass` and `--gate-json`, and the warn-only site-audit findings of a static site (`seo_regressed`, `a11y_regressed`).
+keywords:
+  - did my deploy work
+  - verify a deploy
+  - deploy verification
+  - post-deploy check
+  - canary analysis
+  - is the release good
 ---
 
 # Release health from the CLI: `forge obs check`

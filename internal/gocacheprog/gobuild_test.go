@@ -46,13 +46,15 @@ func TestRealGoBuildReadsTrustedTier(t *testing.T) {
 	seedTree := writeModule(t, filepath.Join(tmp, "seed-checkout"))
 	userTree := writeModule(t, filepath.Join(tmp, "agent-worktree"))
 
-	base := []string{"GOFLAGS=-trimpath", "GOTOOLCHAIN=local", "GOWORK=off"}
+	// GOENV=off: a machine whose go env file sets GOCACHEPROG (every shared build
+	// host's does) would seed the trusted dir through that helper, not plain go.
+	base := []string{"GOENV=off", "GOFLAGS=-trimpath", "GOTOOLCHAIN=local", "GOWORK=off"}
 	clean := func() []string {
 		var env []string
 		for _, kv := range os.Environ() {
 			k, _, _ := strings.Cut(kv, "=")
 			switch k {
-			case "GOCACHE", "GOCACHEPROG", "GOFLAGS", "GOTOOLCHAIN", "GOWORK", TrustedEnv, StatsEnv, serveEnv:
+			case "GOENV", "GOCACHE", "GOCACHEPROG", "GOFLAGS", "GOTOOLCHAIN", "GOWORK", TrustedEnv, StatsEnv, serveEnv:
 				continue
 			}
 			env = append(env, kv)

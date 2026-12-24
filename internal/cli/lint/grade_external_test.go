@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/internal/linter/suppress"
+	"github.com/reliant-labs/forge/pkg/dbanalyze"
 )
 
 func TestGradeFindingWarnsFirstAndHonoursLintRules(t *testing.T) {

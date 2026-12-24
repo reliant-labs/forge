@@ -165,3 +165,109 @@ func TestGenerateWorkerFilesCron_CompilesAgainstProjectModule(t *testing.T) {
 		t.Fatalf("scaffolded cron worker does not build: %v\n%s", err, out)
 	}
 }
+
+// PlanWorkerFiles (the --dry-run report) lists exactly what
+// GenerateWorkerFiles writes, for both kinds, and the go.mod edit only a cron
+// worker on a module without the cron parser needs.
+func TestPlanWorkerFilesMatchesWhatGenerateWrites(t *testing.T) {
+	for _, kind := range []string{"", "cron"} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/myapp\n\ngo 1.22\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		plan := PlanWorkerFiles(root, "email-sender", kind)
+		if kind == "cron" && plan.GoModRequire != cronModulePath+"@"+cronModuleVersion {
+			t.Errorf("cron plan's go.mod edit = %q", plan.GoModRequire)
+		}
+		if kind == "" && plan.GoModRequire != "" {
+			t.Errorf("a plain worker plans a go.mod edit %q", plan.GoModRequire)
+		}
+		// Generate without go.mod: a cron worker's `go get` is not under test.
+		if err := os.Remove(filepath.Join(root, "go.mod")); err != nil {
+			t.Fatal(err)
+		}
+		if err := GenerateWorkerFiles(root, "example.com/myapp", "email-sender", kind, "*/5 * * * *"); err != nil {
+			t.Fatal(err)
+		}
+		var written []string
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				rel, _ := filepath.Rel(root, path)
+				written = append(written, filepath.ToSlash(rel))
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(written, ",") != strings.Join(plan.Files, ",") {
+			t.Errorf("kind %q: plan %v, generate wrote %v", kind, plan.Files, written)
+		}
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/myapp\n\ngo 1.22\n\nrequire "+cronModulePath+" v3.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := PlanWorkerFiles(root, "nightly", "cron").GoModRequire; got != "" {
+		t.Errorf("a module that already requires the cron parser plans %q", got)
+	}
+}
+
+// The scaffolded lifecycle tests wait on the worker, never on the clock:
+// forge's own test rules (no time.Sleep) hold for what forge writes.
+func TestGenerateWorkerFiles_LifecycleTestWaitsWithoutSleeping(t *testing.T) {
+	for _, kind := range []string{"", "cron"} {
+		root := t.TempDir()
+		if err := GenerateWorkerFiles(root, "example.com/myapp", "reaper", kind, "*/5 * * * *"); err != nil {
+			t.Fatal(err)
+		}
+		test := readFile(t, filepath.Join(root, "internal", "workers", "reaper", "worker_test.go"))
+		if strings.Contains(test, "time.Sleep") {
+			t.Errorf("kind %q: worker_test.go sleeps:\n%s", kind, test)
+		}
+		for _, want := range []string{"synctest.Test(t, func(t *testing.T) {", "synctest.Wait()", "t.Fatalf(\"Start returned before shutdown: %v\", err)"} {
+			if !strings.Contains(test, want) {
+				t.Errorf("kind %q: worker_test.go lacks %q:\n%s", kind, want, test)
+			}
+		}
+	}
+}
+
+// TestGenerateWorkerFiles_ScaffoldedTestsPass runs what the scaffold writes:
+// both kinds' worker_test.go, in a module that stands in for a project, pass
+// `go test` — the synctest bubble included.
+func TestGenerateWorkerFiles_ScaffoldedTestsPass(t *testing.T) {
+	testkit.Slow(t, "builds and tests a module (go mod tidy + go get + go test); -short runs the string-level assertions only")
+	forgeRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	gomod := "module example.com/workermod\n\ngo 1.25\n\nrequire github.com/reliant-labs/forge v0.0.0\n\nreplace github.com/reliant-labs/forge => " + forgeRoot + "\n"
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd", "main.go"),
+		[]byte("package main\n\nimport _ \"github.com/reliant-labs/forge/pkg/serverkit\"\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("go", "-C", root, "mod", "tidy").CombinedOutput(); err != nil {
+		t.Skipf("module fetch unavailable in this environment: %v\n%s", err, out)
+	}
+	if err := GenerateWorkerFiles(root, "example.com/workermod", "reaper", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := GenerateWorkerFiles(root, "example.com/workermod", "nightly", "cron", "0 3 * * *"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("go", "-C", root, "mod", "tidy").CombinedOutput(); err != nil {
+		t.Skipf("module fetch unavailable in this environment: %v\n%s", err, out)
+	}
+	out, err := exec.Command("go", "-C", root, "test", "-count=1", "./internal/workers/...").CombinedOutput()
+	if err != nil {
+		t.Fatalf("the scaffolded workers' tests fail: %v\n%s", err, out)
+	}
+}

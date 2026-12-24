@@ -107,6 +107,16 @@ func TestRuntimeConfigJSWithAPIs(t *testing.T) {
 	if got != want {
 		t.Fatalf("doc =\n%s\nwant\n%s", got, want)
 	}
+	// Both kinds of named API are one `apis` object, at the same paths: where
+	// a workload runs is not the browser's to know.
+	split := SameOriginSiteAPIs(map[string]v1alpha1.WorkloadURLRef{"billing": {Name: "billing-api"}},
+		map[string]v1alpha1.WorkloadURLRef{"auth": {Name: "auth"}})
+	if doc, _ := RuntimeConfigJSWithAPIs(map[string]string{"API_URL": SiteAPIPath}, split); doc != want {
+		t.Errorf("apis from two maps =\n%s\nwant\n%s", doc, want)
+	}
+	if none := SameOriginSiteAPIs(nil, nil); none != nil {
+		t.Errorf("no apis = %v, want nil", none)
+	}
 	plain, _ := RuntimeConfigJS(map[string]string{"A": "1"})
 	if same, _ := RuntimeConfigJSWithAPIs(map[string]string{"A": "1"}, nil); same != plain {
 		t.Errorf("no apis: %q, want RuntimeConfigJS's %q", same, plain)

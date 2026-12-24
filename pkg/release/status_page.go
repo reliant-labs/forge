@@ -27,6 +27,11 @@ type ShapeStatusPage struct {
 	LogoURL string `json:"logo_url,omitempty"`
 	// AccentColor is a #rrggbb colour for the page's decoration.
 	AccentColor string `json:"accent_color,omitempty"`
+	// Theme is the page's palette: "dark" or "light". Empty (or "auto",
+	// which the canonical form writes as empty) follows the visitor's
+	// light or dark preference, so a page that never set one keeps its
+	// canonical bytes ([BundleFeatureStatusPageTheme]).
+	Theme string `json:"theme,omitempty"`
 	// Links are shown in the page header, in declaration order.
 	Links []ShapeStatusLink `json:"links,omitempty"`
 	// Components are the page's rows, in display order.
@@ -53,7 +58,7 @@ type ShapeStatusComponent struct {
 // page is the presentation part, in the document's own type, so the shape
 // and the document are held to one set of rules.
 func (p ShapeStatusPage) page() statuspage.Page {
-	out := statuspage.Page{Title: p.Title, LogoURL: p.LogoURL, AccentColor: p.AccentColor}
+	out := statuspage.Page{Title: p.Title, LogoURL: p.LogoURL, AccentColor: p.AccentColor, Theme: statuspage.Theme(p.Theme)}
 	for _, l := range p.Links {
 		out.Links = append(out.Links, statuspage.Link{Label: l.Label, URL: l.URL})
 	}
@@ -109,14 +114,17 @@ func validateStatusPage(p *ShapeStatusPage, checks []ShapeUptimeCheck) error {
 	return nil
 }
 
-// canonicalStatusPage is p with each component's checks sorted and empty
-// lists omitted. Components and links keep their order: it is the page's.
+// canonicalStatusPage is p with each component's checks sorted, empty
+// lists omitted, and theme auto written as no theme. Components and links keep their order: it is the page's.
 // A copy: p is not modified.
 func canonicalStatusPage(p *ShapeStatusPage) *ShapeStatusPage {
 	if p == nil {
 		return nil
 	}
 	out := *p
+	if out.Theme == string(statuspage.ThemeAuto) {
+		out.Theme = ""
+	}
 	out.Links = slices.Clone(p.Links)
 	if len(out.Links) == 0 {
 		out.Links = nil

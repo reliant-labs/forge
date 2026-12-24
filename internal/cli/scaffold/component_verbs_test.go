@@ -77,7 +77,7 @@ func TestRunWorker_Validation(t *testing.T) {
 		{"reaper", "", "*/5 * * * *", "--schedule requires --kind cron"},
 	}
 	for _, tc := range tests {
-		err := runWorker(testFactory(), tc.name, tc.kind, tc.schedule, true)
+		err := runWorker(testFactory(), tc.name, tc.kind, tc.schedule, true, false)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("runWorker(%q,%q,%q) = %v, want %q", tc.name, tc.kind, tc.schedule, err, tc.want)
 		}
@@ -91,7 +91,7 @@ func TestRunWorker_WritesTheWorkerAndWiresItsSubcommand(t *testing.T) {
 	dir := serviceProject(t)
 	seedCmdTree(t, dir, "testproj", wiringMain)
 
-	out, err := captureStdout(t, func() error { return runWorker(testFactory(), "reaper", "", "", true) })
+	out, err := captureStdout(t, func() error { return runWorker(testFactory(), "reaper", "", "", true, false) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRunWorker_WritesTheWorkerAndWiresItsSubcommand(t *testing.T) {
 	}
 
 	t.Run("the name is now taken", func(t *testing.T) {
-		err := runWorker(testFactory(), "reaper", "", "", true)
+		err := runWorker(testFactory(), "reaper", "", "", true, false)
 		if err == nil || !strings.Contains(err.Error(), `"reaper" already exists in the project as a worker`) {
 			t.Fatalf("err = %v", err)
 		}
@@ -126,7 +126,7 @@ func TestRunWorker_WritesTheWorkerAndWiresItsSubcommand(t *testing.T) {
 func TestRunWorker_CronAnnouncesItsSchedule(t *testing.T) {
 	serviceProject(t)
 	out, err := captureStdout(t, func() error {
-		return runWorker(testFactory(), "nightly", "CRON", " 0 3 * * * ", true)
+		return runWorker(testFactory(), "nightly", "CRON", " 0 3 * * * ", true, false)
 	})
 	if err != nil {
 		t.Fatal(err)

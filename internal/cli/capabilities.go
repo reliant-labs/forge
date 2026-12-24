@@ -16,8 +16,7 @@
 //     renamed or removed changes this dump with no edit here.
 //   - analyzers  every flag on `forge lint`, INCLUDING the maintainer flags
 //     hidden from --help — a hidden analyzer is still a
-//     capability, and `--wire-coverage` / `--scaffolds` are
-//     documented nowhere else an agent will look.
+//     capability, even when the main help does not advertise it.
 //   - markers    markerSpecs(), which a package test pins against the real
 //     recognizers in the proto scanner.
 //

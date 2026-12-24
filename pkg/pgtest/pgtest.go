@@ -731,27 +731,29 @@ func newOnShared(template string) (*sql.DB, func(), error) {
 // CREATE DATABASE is bounded by createTimeout (create.go). When the server fails it for a reason a
 // fresh server fixes (brokenServerError: its data directory lost a file, or
 // it is shutting down; lostServerError: it refuses connections, its
-// postmaster dead), the binding is dropped and the create retried ONCE
-// on a re-attached server: the attach replaces a broken shared server under
-// the pool lock (health.go). An external FORGE_TEST_POSTGRES_URL server is
-// never retried; its owner fixes it.
+// postmaster dead), the server is healed (healShared: the binding dropped
+// and re-attached, which replaces a broken or shutting-down shared server
+// under the pool lock, or the server waited on until it answers) and the
+// create retried, within healPatience and maxHealAttempts. An external
+// FORGE_TEST_POSTGRES_URL server is never retried; its owner fixes it.
 func createOnShared(name, template string) (*server, error) {
-	s, err := boot()
-	if err != nil {
-		return nil, bootError{err}
+	budget := newHealBudget(healPatience)
+	for {
+		s, err := boot()
+		if err != nil {
+			return nil, bootError{err}
+		}
+		err = s.execCreate(s.createDatabaseSQL(name, template))
+		if err == nil || !(brokenServerError(err) || lostServerError(err)) {
+			return s, err
+		}
+		if herr := budget.heal(healShared); herr != nil {
+			if errors.Is(herr, errNotHealable) {
+				return s, err
+			}
+			return nil, fmt.Errorf("%w (%w)", err, herr)
+		}
 	}
-	err = s.execCreate(s.createDatabaseSQL(name, template))
-	if err == nil || !(brokenServerError(err) || lostServerError(err)) || !healShared() {
-		return s, err
-	}
-	s, err = boot()
-	if err != nil {
-		return nil, bootError{err}
-	}
-	if err := s.execCreate(s.createDatabaseSQL(name, template)); err != nil {
-		return nil, err
-	}
-	return s, nil
 }
 
 // bootError marks a createOnShared failure that happened before any
@@ -1129,16 +1131,20 @@ func isDuplicateDatabaseErr(err error) bool {
 // it to pick among candidate servers before committing one to NewAtURL, so
 // an unreachable or wrong-credential candidate is skipped rather than
 // turned into a hard CREATE DATABASE error.
-func CanReach(baseURL string) bool {
+func CanReach(baseURL string) bool { return reachErr(baseURL) == nil }
+
+// reachErr is CanReach's probe, returning why the server at baseURL cannot be
+// reached, or nil.
+func reachErr(baseURL string) error {
 	db, err := open(withConnectTimeout(baseURL, 2))
 	if err != nil {
-		return false
+		return err
 	}
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return db.PingContext(ctx) == nil
+	return db.PingContext(ctx)
 }
 
 // withConnectTimeout appends a libpq-style connect_timeout (seconds) to a

@@ -8,20 +8,31 @@
 //
 // ── Adding a rule ────────────────────────────────────────────────────────
 //
-// A new rule ships in the release NEXT_VERSION names. Give it a warning window
-// with an explicit, reasoned opt-in to `newRules` (NEXT_VERSION v1.11.0 here):
+// A new rule's row says nextRelease, never a version, and opts in to a warning
+// window with a reason:
 //
-//	{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "Give projects time to fix existing findings"}, Rules: []string{"my-new-rule"}},
+//	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "Give projects time to fix existing findings"}, Rules: []string{"my-new-rule"}},
 //
-// Until is exclusive: it becomes the effective GatesFrom used by lint and
-// upgrade reports, and it is always the minor after IntroducedIn. A grace
-// row's IntroducedIn is NEXT_VERSION, or a release already cut whose tag
-// really carries the rule (TestGraceRowsNameAReleaseThatCarriesTheirRule);
-// it never reopens a window closed in #2410 (none before v1.10.0).
+// It warns through the release that first ships it and gates from the minor
+// after. Which release that is, the release decides: nextRelease reads as
+// NEXT_VERSION until the bookkeeping of the release that carries the rule
+// records it in internal/releasekey/released.txt, and as that release from
+// then on. The row is never edited. A version written by hand goes wrong when
+// the change merges after a tag (forge#3785, forge#3874: every later release
+// was refused), so TestRolloutRowsAreWellFormed refuses one no release has cut.
 //
-// A rule whose commit missed the tag its row names ships in the next release,
-// so its row moves to NEXT_VERSION and it warns through that release before it
-// gates. The owner decided this for the cohort first declared as v1.9.0
+// Tightening a rule moves its ID from shippedRules to a nextRelease row here;
+// if released.txt lists the rule, the same change deletes that line.
+//
+// The rows with a version predate nextRelease. In them Until is exclusive: it
+// becomes the effective GatesFrom used by lint and upgrade reports, and it is
+// always the minor after IntroducedIn, a release whose tag really carries the
+// rule (TestGraceRowsNameAReleaseThatCarriesTheirRule). No row reopens a
+// window closed in #2410 (none before v1.10.0).
+//
+// A rule whose commit missed the tag its row names ships in the next release
+// and warns through that release before it gates, which nextRelease does by
+// itself. The owner decided this for the cohort first declared as v1.9.0
 // (2026-11-21, forge#2638, "Move whole cohort": tag v1.9.0 predates every one
 // of them, so they ship in v1.10.0 and gate from v1.11.0), and the rule holds
 // for every row since: crud-table-unowned was declared v1.10.0, missed that
@@ -30,16 +41,21 @@
 package lint
 
 import (
+	"slices"
 	"strings"
 
-	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/internal/linter/callerpath"
 	"github.com/reliant-labs/forge/internal/linter/migrationlint"
 	"github.com/reliant-labs/forge/internal/linter/seo"
 	"github.com/reliant-labs/forge/internal/linter/slowtest"
 	"github.com/reliant-labs/forge/internal/linter/staticexport"
 	"github.com/reliant-labs/forge/internal/linter/testwait"
+	"github.com/reliant-labs/forge/internal/releasekey"
+	"github.com/reliant-labs/forge/pkg/dbanalyze"
 )
+
+// nextRelease is the IntroducedIn of a rule no release has shipped yet.
+const nextRelease = releasekey.Next
 
 // rolloutGroup is a set of rules that share a declaration.
 type rolloutGroup struct {
@@ -47,10 +63,14 @@ type rolloutGroup struct {
 	Grace        *rolloutGrace
 	Fix          string
 	Rules        []string
+	// unreleased is set by resolveRows, never declared: the row says
+	// nextRelease and no release has recorded its rule.
+	unreleased bool
 }
 
 // rolloutGrace explicitly grants a warning window to a newly introduced rule.
-// Until is the first release that gates; Reason records why the rule needs grace.
+// Until is the first release that gates (left empty in a nextRelease row, which
+// gates from the minor after it ships); Reason records why the rule needs grace.
 type rolloutGrace struct {
 	Until  string
 	Reason string
@@ -288,6 +308,35 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// (forge.v1.admin_field).row_subject (forge skill load api-admin): a
+	// row list naming a subject no admin action declares, on a field that
+	// is not a repeated message, or on a request field.
+	{
+		IntroducedIn: "v1.50.0",
+		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "row_subject is new; a project that marks response lists needs a release to declare the matching action subjects before the rule gates"},
+		Rules:        []string{"forgeconv-admin-row-subject"},
+	},
+	// The admin actions lane (forge skill load api-admin): the rpcs a project
+	// offers operators with (forge.v1.method).admin, judged for help text,
+	// roles, declaration shape and the subject table. Every rule warns for a
+	// release; `forge generate` itself refuses only what cannot be an action
+	// (a streaming rpc, a bulk bound past 1000).
+	{
+		IntroducedIn: "v1.40.0",
+		Grace:        &rolloutGrace{Until: "v1.41.0", Reason: "Admin action declarations are new; a project that declares actions needs a release to write help text, name roles and fix subjects before the admin rules gate"},
+		Rules:        []string{"forgeconv-admin-described", "forgeconv-admin-roles", "forgeconv-admin-shape", "forgeconv-admin-subject"},
+	},
+	// Which process serves each admin action in a project that composes its
+	// servers by hand and declares them in forge.processes.yaml (forge skill
+	// load api-admin): a declaration that does not decode, is ignored beside
+	// //forge:roots, names an unknown service, or leaves an action unserved.
+	// #3874 merged after the v1.49.0 tag, while NEXT_VERSION still named
+	// v1.49.0, so it first ships in v1.50.0 and is keyed there.
+	{
+		IntroducedIn: "v1.50.0",
+		Grace:        &rolloutGrace{Until: "v1.51.0", Reason: "Declared processes are new; a hand-composed project that declares admin actions needs a release to write forge.processes.yaml before the rule gates"},
+		Rules:        []string{"forgeconv-admin-processes"},
+	},
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project
 	// opts in to serving as MCP tools, judged for description, the
 	// mutating acknowledgement and shape. Tool count stays a warning. The
@@ -446,7 +495,44 @@ var newRules = []rolloutGroup{
 var rolloutLinkFixture string
 
 // lintRollouts is the declaration of every rule, by ID.
-var lintRollouts = buildRollouts(shippedRules, newRules, linkedFixtureRows(rolloutLinkFixture))
+var lintRollouts = buildRollouts(resolvedRows, linkedFixtureRows(rolloutLinkFixture))
+
+// resolvedRows are the declared rows with each nextRelease answered.
+var resolvedRows = resolveRows(releasekey.Resolve, shippedRules, newRules)
+
+// resolveRows replaces nextRelease in groups with the release resolve names,
+// and an absent grace deadline with the minor after it. Rules of one group can
+// have shipped in different releases, so such a group becomes a row per rule.
+func resolveRows(resolve func(kind, id, declared string) (string, bool), groups ...[]rolloutGroup) []rolloutGroup {
+	var out []rolloutGroup
+	for _, g := range slices.Concat(groups...) {
+		if g.IntroducedIn != nextRelease {
+			out = append(out, g)
+			continue
+		}
+		for _, r := range g.Rules {
+			row := rolloutGroup{Fix: g.Fix, Rules: []string{r}}
+			row.IntroducedIn, row.unreleased = resolve(releasekey.LintRule, r, nextRelease)
+			if g.Grace != nil {
+				row.Grace = &rolloutGrace{Until: releasekey.NextMinor(row.IntroducedIn), Reason: g.Grace.Reason}
+			}
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// UnreleasedRules lists the rules no release has shipped yet, for the release
+// that ships them to record (internal/tools/releasekeys).
+func UnreleasedRules() []string {
+	var out []string
+	for _, g := range resolvedRows {
+		if g.unreleased {
+			out = append(out, g.Rules...)
+		}
+	}
+	return out
+}
 
 // linkedFixtureRows is the grace row rolloutLinkFixture names, if any.
 func linkedFixtureRows(fixture string) []rolloutGroup {

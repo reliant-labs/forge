@@ -117,21 +117,56 @@ func candidateWorkflowFindings(data []byte, readAction func(string) ([]byte, err
 	return findings
 }
 
+// mobileDeviceWorkflow also runs a pull request's own source and installs its
+// dependencies, so it is held to ci.yml's credential rules.
+var mobileDeviceWorkflow = filepath.Join("..", "..", ".github", "workflows", "mobile-device.yml")
+
+func readLocalAction(uses string) ([]byte, error) {
+	dir := filepath.Join("..", "..", uses)
+	body, err := os.ReadFile(filepath.Join(dir, "action.yml"))
+	if os.IsNotExist(err) {
+		return os.ReadFile(filepath.Join(dir, "action.yaml"))
+	}
+	return body, err
+}
+
 func TestCandidateCIHasNoExposedGitHubCredentials(t *testing.T) {
-	raw, err := os.ReadFile(ciWorkflow)
+	for _, workflow := range []string{ciWorkflow, mobileDeviceWorkflow} {
+		t.Run(filepath.Base(workflow), func(t *testing.T) {
+			raw, err := os.ReadFile(workflow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, finding := range candidateWorkflowFindings(raw, readLocalAction) {
+				t.Error(finding)
+			}
+		})
+	}
+}
+
+// The guard reads the real mobile-device.yml: undoing either protection in it
+// must be a finding.
+func TestMobileDeviceCredentialGuardCatchesRegressions(t *testing.T) {
+	raw, err := os.ReadFile(mobileDeviceWorkflow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	readAction := func(uses string) ([]byte, error) {
-		dir := filepath.Join("..", "..", uses)
-		body, err := os.ReadFile(filepath.Join(dir, "action.yml"))
-		if os.IsNotExist(err) {
-			return os.ReadFile(filepath.Join(dir, "action.yaml"))
-		}
-		return body, err
-	}
-	for _, finding := range candidateWorkflowFindings(raw, readAction) {
-		t.Error(finding)
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"persisted credentials", "persist-credentials: false", "persist-credentials: true", "persist-credentials"},
+		{"write permission", "contents: read", "contents: write", "only contents: read"},
+		{"job widens permissions", "    runs-on: ubuntu-latest", "    permissions: {contents: write}\n    runs-on: ubuntu-latest", "cannot expand"},
+		{"exposed token", "  EXPO_NO_TELEMETRY:", "  GH_TOKEN: ${{ github.token }}\n  EXPO_NO_TELEMETRY:", "credential"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := strings.Replace(string(raw), tc.old, tc.new, 1)
+			if changed == string(raw) {
+				t.Fatalf("%q is not in %s", tc.old, mobileDeviceWorkflow)
+			}
+			got := strings.Join(candidateWorkflowFindings([]byte(changed), readLocalAction), "\n")
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("want finding %q, got %q", tc.want, got)
+			}
+		})
 	}
 }
 

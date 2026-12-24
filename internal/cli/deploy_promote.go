@@ -76,6 +76,20 @@ type promoteOptions struct {
 	// env's vuln_gate and provenance_sbom refusals, recorded on the
 	// promotion with who and which findings (vuln_gate_promote.go).
 	OverrideVulnGate string
+	// OverrideFreeze is `--override-freeze "<why>"`: a person promotes
+	// through the env's deploy freeze, recorded (deploy_controls.go).
+	OverrideFreeze string
+	// OverrideHealthGate is `--override-health-gate "<why>"`, which forge
+	// reads for an env it promotes itself: it admits a promotion the
+	// health gate's soak refuses (deploy_controls.go). The control plane
+	// reads it from the acknowledged findings (withHealthGateOverride).
+	OverrideHealthGate string
+	// OverrideErrorBudget is `--override-error-budget "<why>"` and SloFix
+	// `--slo-fix "<why>"`: promote past the env's error_budget refusals, or
+	// declare the release a fix a features freeze admits. The control plane
+	// judges the error budget, so both travel on the promotion request.
+	OverrideErrorBudget string
+	SloFix              string
 
 	// Follow is the apply-and-gate stage that runs after the ledger write
 	// (deploy_promote_follow.go). NIL MEANS LEDGER-WRITE ONLY: nothing is
@@ -97,6 +111,7 @@ type promoteOptions struct {
 	// policyGates are the verdicts the env's promotion checks recorded
 	// (promote_policy_checks.go), frozen onto the promotion beside Gates.
 	policyGates []release.Gate
+	freezeCheck func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error
 	From        promoteFromOptions
 	// resolvedFrom is From already resolved by the caller (resolveDeployFrom),
 	// so the source is read once; nil means runPromote resolves it.
@@ -255,9 +270,13 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	checkIn := promotionCheckInput{
 		Env: env, Version: version, FromEnv: source.FromEnv, Note: opts.Note, Gates: gates, Dir: projectDir,
 		Promoter: promoterName(promoteActor(opts.Actor)),
+		Targets:  opts.Targets,
 		Ask:      !opts.DryRun && (opts.Confirm == nil || !opts.Confirm.PlanOnly),
 
-		OverrideVulnGate: opts.OverrideVulnGate,
+		OverrideVulnGate:   opts.OverrideVulnGate,
+		OverrideFreeze:     opts.OverrideFreeze,
+		OverrideHealthGate: opts.OverrideHealthGate,
+		Actor:              opts.Actor,
 		// A signing flux env's flux_verify verdict is the deploy's own,
 		// made after the approval (beforeRecordFluxDelivery): the checks
 		// that read it wait for it (policy.Pending).
@@ -270,8 +289,13 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if err != nil {
 		return err
 	}
+	pgoNote := checkReleasePGO(ctx, projectDir, env, version, ledger.Releases)
+	if pgoNote != "" {
+		fmt.Fprintf(progressWriter(opts.JSON), "[deploy] WARNING: %s\n", pgoNote)
+	}
 	gates = append(gates, policy.Gates...)
 	opts.policyGates = policy.Gates
+	opts.freezeCheck = policy.FreezeCheck
 	if handled, err := dispatchSnapshotPromotion(ctx, env, version, ledger, opts); handled || err != nil {
 		return err
 	}
@@ -300,6 +324,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	}
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
+	plan.PGONote = pgoNote
 	// The §8.6 plan rides the document, so --json carries the digest a
 	// two-stage pipeline passes to --approve and the codes it passes to
 	// --acknowledge-destructive.
@@ -310,7 +335,11 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.Evals = policy.Evals
 	guard := guardFor(plan, opts.ExpectCurrent, opts.Supersede)
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
+	guard.FreezeCheck = policy.FreezeCheck
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
+	guard.FreezeOverrideReason = strings.TrimSpace(opts.OverrideFreeze)
+	guard.ErrorBudgetOverrideReason, guard.SloFixReason = strings.TrimSpace(opts.OverrideErrorBudget), strings.TrimSpace(opts.SloFix)
+	noteErrorBudgetFlags(progressWriter(opts.JSON), env, ledger.Hosted, guard)
 	if guard.ExpectUnbound {
 		plan.Expected = expectUnboundLiteral
 	} else {

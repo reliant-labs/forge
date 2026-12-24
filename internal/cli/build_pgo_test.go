@@ -29,6 +29,7 @@ func pgoDocker(d DockerBuild, command ...string) func(*WorkloadEntity) {
 }
 
 func pgoOff() *PGOConfig { f := false; return &PGOConfig{Enabled: &f} }
+func pgoOn() *PGOConfig  { t := true; return &PGOConfig{Enabled: &t, OptIn: true} }
 
 func pgoByPackage(t *testing.T, e *KCLEntities) map[string]PGOBinary {
 	t.Helper()
@@ -214,14 +215,16 @@ func TestGoBuildArgs_PGOOff(t *testing.T) {
 		targets[tt.outputName] = tt
 	}
 	// Dev builds too: the host runner spec carries it to go-run / air.
-	if !hostRunnerSpec(e.Workloads[0]).PGOOff || hostRunnerSpec(e.Workloads[1]).PGOOff {
-		t.Errorf("host runner spec PGOOff must follow the workload's GoBuild.pgo")
+	// A launch uses a profile only when the build opts in.
+	optedIn := hostWL("in", pgoGo("./cmd/in", pgoOn()))
+	if !hostRunnerSpec(e.Workloads[0]).PGOOff || !hostRunnerSpec(e.Workloads[1]).PGOOff || hostRunnerSpec(optedIn).PGOOff {
+		t.Errorf("host runner spec PGOOff must be set unless the workload's GoBuild.pgo opts in")
 	}
 	if !slices.Contains(goBuildArgs(targets["off"], "bin/off", false, versionInfo{}), "-pgo=off") {
 		t.Errorf("a disabled binary must build with -pgo=off")
 	}
 	if args := goBuildArgs(targets["on"], "bin/on", false, versionInfo{}); slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-pgo") }) {
-		t.Errorf("an enabled binary keeps Go's default -pgo=auto, got %v", args)
+		t.Errorf("a binary no build decided for gets no -pgo flag, got %v", args)
 	}
 	// The user's own -pgo always wins, as a flag or in GOFLAGS.
 	for _, tt := range []goBuildTarget{
@@ -317,7 +320,7 @@ func TestPGOProfileNote(t *testing.T) {
 		t.Errorf("junk: %q", got)
 	}
 	var out strings.Builder
-	printPGOPlan(&out, dir, &KCLEntities{Workloads: []WorkloadEntity{clusterWL("api", "k3d-x", "ns", pgoGo("./cmd/app", nil))}}, now)
+	printPGOPlan(&out, dir, &KCLEntities{Workloads: []WorkloadEntity{clusterWL("api", "k3d-x", "ns", pgoGo("./cmd/app", nil))}}, buildPGO{}, now)
 	if out.String() != "[build]   pgo:      cmd/app/default.pgo (from prod, data up to 6d old)\n" {
 		t.Errorf("plan line = %q", out.String())
 	}

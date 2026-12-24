@@ -328,6 +328,12 @@ var removals = []removal{
 				Paths:  []string{"internal/templates/project/skills/forge/deploy/openbao/SKILL.md", "internal/templates/project/skills/forge/deploy/plan/SKILL.md"},
 			},
 			{
+				Name:   "Kubernetes workload identity skill",
+				Reason: "This skill describes ServiceAccount, Role and ClusterRole permissions for the Kubernetes API, not application role authorization. The lowercase spelling is the skill's name.",
+				Token:  regexp.MustCompile(`(?i)\brbac\b`),
+				Paths:  []string{"internal/templates/project/skills/forge/deploy/rbac/SKILL.md"},
+			},
+			{
 				Name: "Kubernetes RBAC objects in the Flux delivery templates",
 				Reason: "pkg/fluxdelivery renders and checks the Kubernetes objects one delivery binding may " +
 					"create (a ResourceSet's Roles and RoleBindings, `flux_delivery_rbac`), and asserts that it " +
@@ -1829,6 +1835,9 @@ var removals = []removal{
 					"web-runtime/src/node.test.ts",
 					"web-runtime/src/node-otlp.ts",
 					"web-runtime/src/node-otlp.test.ts",
+					// The native entry sends OTLP/JSON logs using the same AnyValue wire field.
+					"web-runtime/src/native-telemetry.ts",
+					"web-runtime/src/native-telemetry.test.ts",
 					"web-runtime/src/telemetry.test.ts",
 					// The replay recorder sends its session-replay logs as OTLP/JSON too.
 					"web-runtime/src/replay-recorder.ts",

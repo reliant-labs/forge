@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -21,6 +22,8 @@ func pruneArgs(t *testing.T, r Runner, apply bool) (string, string) {
 		switch {
 		case joined == "buildx inspect relbuild":
 			return []byte(buildxInspectText("relbuild", "docker-container", "unix:///var/run/docker.sock")), nil
+		case strings.HasPrefix(joined, "buildx du --builder relbuild --filter type=exec.cachemount "):
+			return nil, nil // no cache mounts
 		case strings.HasPrefix(joined, "buildx prune "):
 			prune = joined
 			return []byte("Total:\t0B"), nil
@@ -196,6 +199,66 @@ func TestBuilderGCPressureNeverExceedsTheBudget(t *testing.T) {
 				t.Errorf("budget %d GiB, floor %q: pressure target = %d B, want %d B", tc.budgetGiB, floor, got, tc.want)
 			}
 		}
+	}
+}
+
+// TestBuilderGCPressureKeepsCacheMounts: a pressure pass leaves the cache mounts
+// out by type and adds what they hold to the target, because BuildKit counts
+// them toward --max-used-space either way. Past the allowance, or when their
+// size cannot be read, they are pruned like the rest; without pressure the
+// budget and its 2h floor are the whole rule.
+func TestBuilderGCPressureKeepsCacheMounts(t *testing.T) {
+	t.Setenv(BuildCacheFloorEnv, "")
+	rec := func(typ, size string) string { return fmt.Sprintf(`{"ID":"x","Type":%q,"Size":%q}`+"\n", typ, size) }
+	const keep = "--filter type!=exec.cachemount"
+	half := 10 * GiB
+	for _, tc := range []struct {
+		name     string
+		du       string
+		duErr    error
+		pressure bool
+		target   uint64
+		kept     bool
+		wantOut  string
+	}{
+		{name: "kept, and added to the target", pressure: true,
+			du:     rec(cacheMountType, "15.87GB") + rec(cacheMountType, "11.04GB"),
+			target: half + 26_910_000_000, kept: true, wantOut: "of cache mounts beside it"},
+		{name: "past the allowance", pressure: true, du: rec(cacheMountType, "40.01GB"), target: half},
+		{name: "none", pressure: true, target: half},
+		{name: "usage unreadable", pressure: true, duErr: errors.New("no answer"), target: half, wantOut: "cannot read its cache mounts"},
+		{name: "a size it does not know", pressure: true, du: rec(cacheMountType, "3 parsecs"), target: half, wantOut: "unrecognised size"},
+		{name: "a buildx that ignores the filter", pressure: true, du: rec("regular", "5GB"), target: half, wantOut: "ignored its type filter"},
+		{name: "no pressure", du: rec(cacheMountType, "15.87GB"), target: 20 * GiB},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var prune string
+			var out bytes.Buffer
+			r := Runner{Policy: DefaultPolicy(), Pressure: tc.pressure, Out: &out}
+			r.Command = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				switch joined := strings.Join(args, " "); {
+				case joined == "buildx inspect relbuild":
+					return []byte(buildxInspectText("relbuild", "docker-container", "unix:///var/run/docker.sock")), nil
+				case strings.HasPrefix(joined, "buildx du "):
+					return []byte(tc.du), tc.duErr
+				default:
+					prune = joined
+					return nil, nil
+				}
+			}
+			if err := r.builderGC(context.Background(), "relbuild", true); err != nil {
+				t.Fatal(err)
+			}
+			if want := fmt.Sprintf("--max-used-space %dB ", tc.target); !strings.Contains(prune, want) {
+				t.Errorf("prune = %q, want %q", prune, want)
+			}
+			if got := strings.Contains(prune, keep); got != tc.kept {
+				t.Errorf("prune = %q: mounts left out = %v, want %v", prune, got, tc.kept)
+			}
+			if !strings.Contains(out.String(), tc.wantOut) {
+				t.Errorf("output %q does not contain %q", out.String(), tc.wantOut)
+			}
+		})
 	}
 }
 

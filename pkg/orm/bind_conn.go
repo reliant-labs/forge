@@ -7,7 +7,7 @@ import (
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/schema"
 
-	"github.com/reliant-labs/forge/internal/querycapture"
+	"github.com/reliant-labs/forge/pkg/querycapture"
 )
 
 // ─── running bun's statements with their values bound ──────────────────────

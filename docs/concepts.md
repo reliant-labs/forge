@@ -615,7 +615,10 @@ fallback to your current context.
 
 **Build once, promote by digest.** `forge env build staging --release v1.4.0` captures
 content-addressed digests; `forge env deploy prod v1.4.0` pins the same
-ones. The bytes that passed staging are the bytes that ship.
+ones. The bytes that passed staging are the bytes that ship. That is why a
+setting of the build itself, such as `pgo = forge.PGO {enabled = True}` on prod,
+also applies to a release built for staging, and why a deploy warns when the
+release was built without the profile the env asks for.
 
 **Preflight before the first apply.** On remote clusters Forge verifies every
 referenced Secret key and every image against the _live_ target, reports all
@@ -671,7 +674,9 @@ scanner follows the same rule, "refusing to report a pass it did not verify."
 clauses rather than padding them with `at unknown` or `Fix: see docs`.
 
 Beyond the message: a failed `forge generate` rolls back and says so
-explicitly when nothing needed reverting; failing sources are preserved under
+explicitly when nothing needed reverting (a compile failure entirely in
+hand-written code keeps the run's output instead: rolling back would remove
+the types that code was written against); failing sources are preserved under
 `.forge/failed-generate/` for inspection; and compiler output is repeated at
 the end "so it is the last thing on screen."
 

@@ -36,6 +36,7 @@
 // more were dropped). The event is rate-limited per op per process
 // (WithForensicsRate), recorded only on a span that is being recorded, and a
 // capture that panics is dropped rather than failing the call.
+
 package observe
 
 import (

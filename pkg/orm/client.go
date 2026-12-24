@@ -9,8 +9,8 @@ import (
 	"github.com/uptrace/bun/extra/bunotel"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/reliant-labs/forge/internal/querycapture"
 	"github.com/reliant-labs/forge/pkg/observe/dbtrace"
+	"github.com/reliant-labs/forge/pkg/querycapture"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver "pgx"
 )

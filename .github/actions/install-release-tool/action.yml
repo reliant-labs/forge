@@ -18,7 +18,9 @@
 # golangci-lint joined them for the merge tier's `golangci` job (owner,
 # 2026-11-08), so a release-download 504 cannot fail a queue entry either.
 #
-# THE PINS. buf is templates.BufVersion, KCL is templates.KCLVersion and
+# THE PINS. buf is templates.BufVersion, KCL is templates.KCLCLIVersion (the
+# KCL CLI, which renders nothing: forge renders through the KCL runtime it
+# links, templates.KCLRuntimeVersion) and
 # golangci-lint is templates.GolangciLintVersion
 # (TestReleaseToolPinsMatchForge). Task is 3.52.0, as before. To bump a tool,
 # change its version and sha256 together. The sha256 is the release asset's:

@@ -136,7 +136,9 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 - **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
   `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
   through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus but `TestE2ENightly*`, then main's Lint job exactly
-  (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`; `GATE_FORGE_LINT=1` adds `forge lint`), and
+  (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`), `forge lint` over forge itself
+  (`GATE_FORGE_LINT=0` skips it; that lane alone, which every contributor runs before a PR, is `task lint:forge`:
+  `scripts/forge-lint.sh`, which provisions the pinned golangci-lint itself and passes `-- <lint args>` through), and
   the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
   push to main. Before a lane, `scripts/gate-tools.sh` provisions what the lanes need at forge's own pins into
   `.forge/tools/bin` (`GATE_TOOLS_BIN`), first on PATH: kcl, pre-commit, golangci-lint, buf, task, dlv and migrate
@@ -151,8 +153,10 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   defaults ran the main gate's 4096-thread command cgroup out and failed every fork with EAGAIN (control-plane#4765).
   `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model. Every lane is recorded as a lane of a `forge test`
   run under the invocation's log directory, `runs/<lane>` in the test stage and one `runs/lint` in the lint stage,
-  for the main gate to upload; a lane whose script records no test results is `forge test capture --format none`
-  (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
+  for the main gate to upload. The e2e and guards lanes are recorded with their test results (each test's elapsed
+  time), as the shards are; each shard records its work before its tests' clock (the package listing, internal/cli's
+  `-list` build) as lane `compile`; a lane with no test results (coverage, the lint stage's) is
+  `forge test capture --format none` (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge
@@ -220,8 +224,38 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   main's gate runs the e2e lane (no `TestE2ENightly*`) for every push; E2E Scaffold, which no
   main-gate red in 30 days was, runs only nightly.
 - **Nightly** — `nightly.yml` (schedule + dispatch): the full windows/arm64 `go vet`, the
-  whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold. A red nightly
-  on main opens, or comments on, the "Nightly CI is red" issue; the next green one closes it.
+  whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold.
+- **Red schedules** — `scheduled-red.yml` (twice a day): every workflow here with a `schedule:`
+  whose newest scheduled run is red has one open issue, "Scheduled run is red: <workflow>",
+  labelled `ci:scheduled-red`; the schedule's next green run closes it. A new scheduled
+  workflow is covered with nothing to add (`scripts/scheduled-red.sh`).
+- **Expo versions** — `expo-versions.yml` (daily): one `deps:expo-outdated` issue while Expo
+  recommends newer versions than the mobile scaffold pins. The gate asks Expo nothing: a check
+  that compares with what a service publishes today belongs in a scheduled job, not in a test.
+- **Mobile device** — `mobile-device.yml`: native sign-in on a real iOS simulator
+  (`macos-latest`; nightly and dispatch only, never on a pull request, since a cold run takes
+  ~55 minutes) and Android emulator (`ubuntu-latest`, KVM; nightly, dispatch, and a pull request
+  touching the Expo scaffold, `pkg/devidp`, the login broker template, `kcl/render.k`, the
+  mobile e2e or the lane itself). `scripts/mobile-device/run.sh ios|android` scaffolds a fresh
+  mobile-only project from the forge built at the commit, runs `forge env up dev --device-host`
+  (127.0.0.1 for the simulator, 10.0.2.2 for the emulator), builds a Debug dev client and drives
+  `scripts/mobile-device/flows/` with Maestro: sign in through the built-in page and consent,
+  relaunch keeps the session, sign out then credentials are asked again, and on Android a
+  force-stop with the Custom Tab open. Needs no Docker (Zitadel and Postgres run as host
+  processes; the optional ClickStack containers are skipped) and no provisioning beyond the
+  hosted images; the same script runs on a laptop with a booted device. **Warn-first: not a
+  required check and not part of `CI gate`** (a new lane warns before it gates; owner's call
+  to gate it, after a run of green nightlies). Nothing waits on it: the PR check is
+  control-plane's `pr` workflow, so read a red run's artifacts (logs, Maestro report,
+  per-step screenshots, the api's auth events) from the run page.
+
+**When a scheduled reporter misbehaves.** `scheduled-red.yml` and `expo-versions.yml` run only
+on `main`; `gh workflow run <file>` checks one at once. A red schedule (or a newer Expo version)
+gives one open issue with the failing jobs (or the versions), a second dispatch adds neither an
+issue nor a comment, and an API it cannot read fails the run without touching an issue. To take
+one out: `gh workflow disable <file>`, close the open issues with its label, and, for
+`scheduled-red.yml`, revert the change that removed nightly.yml's `report` job or read the
+nightly by hand: nothing else reports it.
 
 So a test gated with `if testing.Short()` runs on main, not in the PR check: mark the
 slow ones, and a red main is bisected from the merge that caused it. A red main blocks

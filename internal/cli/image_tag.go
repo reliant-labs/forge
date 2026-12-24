@@ -32,6 +32,10 @@ import (
 // the first `forge env up` works before the first commit. Outside a git
 // repository (or without git) it is an error and the caller decides whether
 // to surface it or ask for --tag.
+//
+// The git-derived string passes through dockerTagFromGit, so a namespaced
+// tag (`rc/v1.2.3-rc.1`) still yields a valid docker tag; build and deploy
+// both call this one function, so they sanitize identically.
 func resolveImageTag(ctx context.Context, _ string) (string, error) {
 	out, err := exec.CommandContext(ctx, "git", "describe", "--tags", "--always", "--dirty").Output()
 	if err != nil {
@@ -50,13 +54,43 @@ func resolveImageTag(ctx context.Context, _ string) (string, error) {
 		if tag == "" {
 			return "", fmt.Errorf("git rev-parse --short HEAD returned empty output")
 		}
-		return tag, nil
+		return dockerTagFromGit(tag), nil
 	}
-	tag := strings.TrimSpace(string(out))
+	tag := dockerTagFromGit(strings.TrimSpace(string(out)))
 	if tag == "" {
 		return "", fmt.Errorf("git describe returned empty output")
 	}
 	return tag, nil
+}
+
+// maxDockerTagLen is the longest tag a docker reference accepts.
+const maxDockerTagLen = 128
+
+// dockerTagFromGit turns a git-derived revision name into a valid docker
+// tag, which must match [A-Za-z0-9_][A-Za-z0-9_.-]{0,127}. Git tags may
+// hold characters a docker tag may not — most often '/', as in a namespaced
+// release-candidate tag `rc/v1.63.1-rc.1` — and `git describe` carries them
+// into its output. Each such character becomes '-', a leading '.' or '-'
+// is dropped, and the result is capped at 128 characters. A string that
+// is already a valid tag (a plain `v1.2.3-4-gabc-dirty`) is unchanged.
+//
+// Only the image tag is sanitized: the embedded build version
+// (resolveBuildVersion) keeps git's exact output, since it is a label,
+// never part of an image reference.
+func dockerTagFromGit(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '.', c == '-':
+		default:
+			b[i] = '-'
+		}
+	}
+	t := strings.TrimLeft(string(b), ".-")
+	if len(t) > maxDockerTagLen {
+		t = t[:maxDockerTagLen]
+	}
+	return t
 }
 
 // untaggedDevTag is the image tag for a project with no commits. It names

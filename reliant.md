@@ -52,13 +52,14 @@ lines and fails the Checks job (`CONTRIBUTING.md`).
 ## New lint rules warn before they gate
 
 A new rule or lane, or a severity raised to error, gets a row in `internal/cli/lint/lint_rollout_table.go`
-(`IntroducedIn` = next release, `GatesFrom` = the one after; tightening moves its ID from `shippedRules` to
-`newRules`). A rule that must gate on arrival is the owner's call: ask first. Detail: `docs/working-on-forge.md`.
+(`IntroducedIn: nextRelease` plus a `Grace` reason, never a version: the release that ships it fills that in;
+tightening moves its ID from `shippedRules` to `newRules`). A rule that must gate on arrival is the owner's call: ask first. Detail:
+`docs/working-on-forge.md`.
 
 ## A fix to a template a project owns ships a codemod
 
 Changing a scaffold-once file's or an edited Tier-2 starter's template reaches only new projects, so it ships a
-template-fix codemod (`registerTemplateFix` in `internal/codemod/templatefix.go`, keyed to `NEXT_VERSION`) in the
+template-fix codemod (`registerTemplateFix` in `internal/codemod/templatefix.go`, version `releasekey.Next`) in the
 same PR or right after; a cosmetic change needs none. Detail: `docs/working-on-forge.md`.
 
 ## Testing tiers
@@ -69,6 +70,8 @@ Cheapest tier first (full rules: `docs/ci.md`, "Testing tiers"):
 2. **Before committing:** `task test -- ./internal/<pkg>/...` (full mode, `-race`). For `internal/cli` name your
    tests: `task test -- ./internal/cli/ -run '^(TestA|TestB)$'`.
 3. **Once, at the end:** `task test` plus `task test:e2e`, in the background (both exceed ~2 minutes).
+4. **Before a PR:** `task lint:forge`: `forge lint` over forge with the pinned golangci-lint (main gate's `forge_lint`
+   lane; `task lint` is golangci-lint alone). One lane while iterating: `task lint:forge -- --contract`.
 
 - A test over 2s skips under `testing.Short()` (`t.Skip("<why>; runs in task test")`): gate, never weaken the assertion.
 - A `-short` test must be cache-sound: if a child process reads repo files, skip under `-short` or stat the inputs.

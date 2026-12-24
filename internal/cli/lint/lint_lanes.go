@@ -26,7 +26,9 @@
 package lint
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -157,4 +159,117 @@ func offOutcome(name string, gates bool) lintStepOutcome {
 // format lane) also leaves a frontend whose lint lane is off alone.
 func frontendSkips(flagSkip bool, off map[string]bool) (run, format bool) {
 	return flagSkip, flagSkip || off["frontend lint"]
+}
+
+// parseNamedLanes resolves --lane's values to lane names, as --skip's
+// resolve (an alias, either spelling, or the spelling without "-lint"). An
+// unknown lane is refused before anything runs, listing every lane — and a
+// targeted flag's name (--lane conventions) is pointed at that flag, which is
+// how that lane is named.
+func parseNamedLanes(values []string) (map[string]bool, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	named := map[string]bool{}
+	for _, v := range values {
+		for _, k := range strings.Split(v, ",") {
+			if strings.TrimSpace(k) == "" {
+				continue
+			}
+			lanes, ok := resolveLaneSwitch(k)
+			if !ok {
+				return nil, cliutil.UserErr("forge lint --lane", fmt.Sprintf("%q is not a forge lint lane", strings.TrimSpace(k)), "",
+					laneFlagHint(k)+"name one of: "+strings.Join(laneSwitchNames(), ", "))
+			}
+			for _, l := range lanes {
+				named[l] = true
+			}
+		}
+	}
+	return named, nil
+}
+
+// laneFlagHint names the targeted flag a --lane value spells, or "".
+func laneFlagHint(raw string) string {
+	want := laneFlagName(raw)
+	for _, l := range lintLaneFlags(&lintFlags{}) {
+		if l.name == want {
+			return fmt.Sprintf("%q is a flag of its own: forge lint --%s; or ", want, want)
+		}
+	}
+	return ""
+}
+
+// namedLaneDoesNotApply is the skip message of a lane --lane named whose
+// guard found nothing for it in this project (no deploy tree, no proto/): it
+// was asked for, so it is named rather than silently absent.
+func namedLaneDoesNotApply(name string) string {
+	return name + ": does not apply to this project — nothing for it to check"
+}
+
+// collectNamedLaneOutcomes runs the lanes --lane names through the full
+// sweep's own engine (collectLintOutcomesFrom), in pipeline order, so a lane
+// run alone is the lane the sweep runs: the same guard, collector, --scope
+// handling, lint.rules grading and could-not-run policy. Naming a lane is an
+// explicit request, so --skip, --skip-frontends, --skip-golangci and
+// lint.lanes do not leave it out, as they do not for a targeted flag.
+func collectNamedLaneOutcomes(
+	ctx context.Context,
+	flags lintFlags,
+	named map[string]bool,
+	paths []string,
+	cwd string,
+	cfg *config.ProjectConfig,
+	scope *lintScope,
+	output targetedOutcomeOutput,
+) ([]lintStepOutcome, error) {
+	allow, err := lintAllowances(flags, cfg)
+	if err != nil {
+		return nil, err
+	}
+	off, err := lanesOff(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var steps []linterStep
+	for _, step := range lintPipeline() {
+		if named[step.name] {
+			steps = append(steps, step)
+		}
+	}
+	fix := flags.autoFix()
+	rc := &lintRunCtx{
+		ctx:          ctx,
+		fix:          fix,
+		strict:       flags.strict,
+		install:      flags.install,
+		installOut:   installOutput(flags.quiet),
+		paths:        paths,
+		cfg:          cfg,
+		cwd:          cwd,
+		scope:        scope,
+		allowSkip:    allow,
+		targeted:     true,
+		namedLanes:   true,
+		progress:     output.progress,
+		emit:         output.emit,
+		golangciMemo: newGolangciMemo(productionGolangciToolchain()),
+
+		frontendLintCache: newFrontendLintCache(cwd, flags.noCache, os.Getenv),
+	}
+	outcomes := collectLintOutcomesFrom(rc, steps)
+	if named[formatLaneName] {
+		// The frontends' half of formatting follows the run's frontend
+		// skips; the lane itself was named, so it runs.
+		_, skipFrontends := frontendSkips(flags.skipFrontends, off)
+		if fix {
+			if fixed := structuredFixPrePass(ctx, cwd, cfg, scope, paths, skipFrontends); fixed > 0 && output.progress != nil {
+				fmt.Fprintf(output.progress, "🔧 auto-fixed %d file(s) (formatting)\n", fixed)
+			}
+		}
+		o := formatOutcome(ctx, cwd, cfg, scope, paths, skipFrontends)
+		outcomes = append(outcomes, o)
+		rc.emitOutcome(o)
+	}
+	return outcomes, nil
 }

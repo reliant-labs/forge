@@ -234,6 +234,33 @@ describe("rpcSpanInterceptor", () => {
     ]);
   });
 
+  it("records the release this tab sent and the one the service answered with", async () => {
+    const req = unaryReq();
+    req.header.set("x-forge-release", "r30");
+    const answered: Next = async () =>
+      ({
+        stream: false,
+        message: {},
+        header: new Headers({ "x-forge-release": "r31" }),
+      }) as never;
+    await call(rpcSpanInterceptor(), answered, req);
+    expect(recorded[0]?.attributes).toMatchObject({
+      "forge.release": "r30",
+      "forge.backend_release": "r31",
+    });
+
+    // A refusal names the service's release in its metadata.
+    const refused: Next = async () => {
+      throw new ConnectError("too old", Code.FailedPrecondition, {
+        "x-forge-release": "r40",
+        "x-forge-error-reason": "client_outdated",
+      });
+    };
+    await call(rpcSpanInterceptor(), refused, unaryReq()).catch(() => {});
+    expect(recorded[1]?.attributes["forge.backend_release"]).toBe("r40");
+    expect(recorded[1]?.attributes).not.toHaveProperty("forge.release");
+  });
+
   it("is the parent of the traceparent the trace stage writes", async () => {
     // buildRuntimeInterceptors' order: the span stage directly outside the
     // trace stage. With no SDK propagator, the traceparent is written from

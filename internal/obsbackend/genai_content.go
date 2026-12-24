@@ -82,15 +82,6 @@ type GenAIContentResult struct {
 	AuditID   string
 }
 
-// GenAIContentReader reads a trace's captured GenAI message content. A
-// refusal or an older server is a State, never an error: content is extra to
-// the metadata a command already has.
-//
-//forge:contract
-type GenAIContentReader interface {
-	GenAIContent(ctx context.Context, req GenAIContentRequest) (GenAIContentResult, error)
-}
-
 // GenAIContent implements GenAIContentReader: the local ClickStack stores no
 // content.
 func (l Local) GenAIContent(context.Context, GenAIContentRequest) (GenAIContentResult, error) {

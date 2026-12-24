@@ -307,7 +307,7 @@ args = ["mcp"]
 When forge is embedded, register the embedding binary's subcommand instead:
 `claude mcp add forge -- reliant forge mcp`.
 
-## The hosted connector: Reliant Forge
+## The hosted connector: Reliant Cloud
 
 The same tools for what lives in your Reliant account are also served by a
 remote MCP server, with nothing to install: **`https://api.reliantapi.com/forge/mcp`**
@@ -315,7 +315,7 @@ remote MCP server, with nothing to install: **`https://api.reliantapi.com/forge/
 questions from any client, including claude.ai, ChatGPT and phones, which run no
 local server. Add it as a custom connector and sign in with OAuth; Reliant then
 asks which organization (and optionally which projects and tools) the connector
-may use. That grant is its authority, and Settings → Access tokens (Reliant Forge connectors) narrows or
+may use. That grant is its authority, and Settings → Access tokens (Reliant Cloud connectors) in Reliant narrows or
 revokes it.
 
 | Tool                                                                                       | CLI equivalent                               | Changes anything                    |

@@ -65,6 +65,7 @@ var Reserved = map[string]string{
 	"namespace":       "the k8s namespace — derived from the env's cluster target",
 	"image_tag":       "the resolved image tag — derived from the env and the build",
 	"release_version": "the release being built or deployed — bound only when a release names it; it becomes service.version in OTEL_RESOURCE_ATTRIBUTES",
+	"release_seqs":    "release id -> sequence (JSON) for the release being deployed and the floors its workloads declare — bound by forge from the env's release ledger (a release's cut time in Unix milliseconds); it orders releases for skew.min_client_release",
 	"image_digests":   "the built images' content digests — captured by `forge env deploy`",
 	"target_arch":     "the deploy-target GOARCH — derived from --target-arch, the env's cluster platform, or forge.yaml deploy.target_arch",
 	"worktree":        "the git worktree basename — resolved by the parallel-dev-stack primitives",
@@ -74,6 +75,11 @@ var Reserved = map[string]string{
 	// is not a static export; this is how it knows. A caller-supplied value
 	// would let a server build through the refusal.
 	"frontend_outputs": "each frontend's production build shape — read from each frontend's next.config",
+	// The render gives the internal admin listener only to the workloads
+	// whose process serves an admin action (kclrender.withAdminServeDArg);
+	// a caller-supplied value would open the port where nothing serves it,
+	// or close it where the release shape says an action is served.
+	"forge_admin_serves": "which processes serve the project's admin actions — read from gen/forge_admin_actions and gen/forge_service_catalog.json (forge.processes.yaml in a project with no //forge:root)",
 	// An immutable release render binds both from the release snapshot
 	// (kclrender.WithSnapshot / SnapshotDArgs). A caller-supplied pin map
 	// would deploy images the release never recorded.

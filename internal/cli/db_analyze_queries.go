@@ -2,8 +2,8 @@
 //
 // `forge db analyze queries` — the query pass of `forge db analyze`: the
 // query shapes the tests recorded under FORGE_QUERY_CAPTURE_DIR
-// (forge/internal/querycapture), planned on the head schema, and whether an index
-// serves each filter, join and ORDER BY … LIMIT (forge/internal/dbanalyze). This
+// (forge/pkg/querycapture), planned on the head schema, and whether an index
+// serves each filter, join and ORDER BY … LIMIT (forge/pkg/dbanalyze). This
 // file chooses WHICH shapes; runDBAnalyze (db_analyze.go) runs the pass.
 // Design: docs/proposals/db-analyze.md, Phase 3.
 
@@ -21,9 +21,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/internal/dbanalyze"
 	"github.com/reliant-labs/forge/internal/migrationgit"
-	"github.com/reliant-labs/forge/internal/querycapture"
+	"github.com/reliant-labs/forge/pkg/dbanalyze"
+	"github.com/reliant-labs/forge/pkg/querycapture"
 )
 
 func newDBAnalyzeQueriesCommand() *cobra.Command {

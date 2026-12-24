@@ -33,12 +33,22 @@ const (
 )
 
 // FrontendRuntime is a frontend's resolved runtime. Type carries the tag;
-// Bucket / Firebase are non-nil exactly when Type names them. host, hosted
-// and build-only carry no fields on a frontend.
+// Bucket / Firebase are non-nil exactly when Type names them, Hosted when
+// Type is hosted and the runtime declares a field of its own. host and
+// build-only carry no fields on a frontend.
 type FrontendRuntime struct {
 	Type     string
 	Bucket   *BucketRuntime
 	Firebase *FirebaseRuntime
+	Hosted   *HostedFrontendRuntime
+}
+
+// HostedFrontendRuntime mirrors the frontend fields of forge.OnHosted.
+type HostedFrontendRuntime struct {
+	// KeepAssetReleases is how many releases' hashed assets the hosted site
+	// serves, the new one included (OnHosted.keep_asset_releases, 2..16).
+	// nil, the rendered absence, is the platform's default.
+	KeepAssetReleases *int `json:"keep_asset_releases,omitempty"`
 }
 
 // Publishes reports whether a deploy builds this frontend's static output:
@@ -69,6 +79,11 @@ type BucketRuntime struct {
 	// author explicitly asked forge to keep — in a bucket, where the
 	// loss is not recoverable.
 	KeepReleases int `json:"keep_releases"`
+	// KeepAssetReleases is how many releases' hashed assets live/ serves,
+	// the new one included (OnBucket.keep_asset_releases, default 2). The
+	// render projects it unconditionally. Not yet honoured: live/ is synced
+	// from the new release alone until the bucket carry-forward ships.
+	KeepAssetReleases int `json:"keep_asset_releases"`
 }
 
 // FirebaseRuntime mirrors forge.OnFirebase.
@@ -123,7 +138,15 @@ func (r *FrontendRuntime) UnmarshalJSON(data []byte) error {
 	}
 	r.Type = probe.Type
 	switch probe.Type {
-	case FrontendRuntimeHost, FrontendRuntimeHosted, FrontendRuntimeBuildOnly:
+	case FrontendRuntimeHost, FrontendRuntimeBuildOnly:
+	case FrontendRuntimeHosted:
+		var h HostedFrontendRuntime
+		if err := json.Unmarshal(data, &h); err != nil {
+			return fmt.Errorf("parse hosted frontend runtime: %w", err)
+		}
+		if h != (HostedFrontendRuntime{}) {
+			r.Hosted = &h
+		}
 	case FrontendRuntimeBucket:
 		var b BucketRuntime
 		if err := json.Unmarshal(data, &b); err != nil {

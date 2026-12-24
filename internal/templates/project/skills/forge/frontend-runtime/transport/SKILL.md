@@ -1,6 +1,6 @@
 ---
 name: frontend-runtime/transport
-description: The forge-web-runtime transport interceptor stack — buildRuntimeInterceptors (error-normalize → auth → brand → rpc span → traceparent; React Query owns retries), always-on W3C traceparent tracing, one client span per RPC with redacted failure forensics, and typed errors: ConnectClientError, the total .reason vocabulary, userMessage(err), normalizeError, never matching on message text.
+description: The forge-web-runtime transport interceptor stack — buildRuntimeInterceptors (error-normalize → release handshake → auth → brand → rpc span → traceparent; React Query owns retries), always-on W3C traceparent tracing, one client span per RPC with redacted failure forensics, and typed errors: ConnectClientError, the total .reason vocabulary, userMessage(err), normalizeError, never matching on message text.
 ---
 
 # Transport interceptor stack
@@ -17,8 +17,9 @@ const interceptors = buildRuntimeInterceptors({
 });
 ```
 
-The chain (outermost → innermost): **error-normalize → [per-service] → auth →
-brand headers → rpc span → traceparent**. There is no retry layer in it: the app's React Query
+The chain (outermost → innermost): **error-normalize → release → [per-service]
+→ auth → brand headers → rpc span → traceparent**. `release` is the version-skew
+handshake (`frontend-runtime/skew`). There is no retry layer in it: the app's React Query
 client is the single retry owner, because it knows reads from writes — it
 retries transient READ failures and never a mutation. Each React Query retry
 re-runs the queryFn, so every attempt goes through the whole chain again
@@ -48,8 +49,8 @@ const serviceInterceptors: Record<string, Interceptor[]> = {
 const interceptors = buildRuntimeInterceptors({ serviceInterceptors, onError });
 ```
 
-Each list runs in order, only for that service, directly inside
-error-normalize and ahead of auth, the rpc span and traceparent: what it throws
+Each list runs in order, only for that service, inside error-normalize and
+the release stage, and ahead of auth, the rpc span and traceparent: what it throws
 reaches callers as a `ConnectClientError` (and `onError`), a header it sets is
 on the wire, and time it spends waiting (a scheduler, a quota guard) is outside
 the RPC's span. Other services' calls pass straight through. `forService(svc,

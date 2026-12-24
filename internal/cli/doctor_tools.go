@@ -293,7 +293,7 @@ func allToolChecks() []toolCheck {
 			VersionArgs: []string{"version"},
 			InstallHints: map[string]string{
 				"darwin":  "brew install kcl-lang/tap/kcl",
-				"linux":   "curl -fsSL https://kcl-lang.io/script/install-cli.sh | KCL_VERSION=" + templates.KCLVersion + " bash",
+				"linux":   "curl -fsSL https://kcl-lang.io/script/install-cli.sh | KCL_VERSION=" + templates.KCLCLIVersion + " bash",
 				"windows": "scoop install kcl   (or see https://kcl-lang.io/docs/user_docs/getting-started/install)",
 			},
 			UpstreamURL: "https://kcl-lang.io/docs/user_docs/getting-started/install",

@@ -69,6 +69,9 @@ func newNewCmd() *cobra.Command { //nolint:funlen // one cobra command: its flag
 		verify bool
 		// claimable scaffolds prod for an anonymous deploy.
 		claimable bool
+		// writeDockerfile: --kind app writes forge's Dockerfile into an app
+		// that has none instead of rendering it at build time.
+		writeDockerfile bool
 		// authMode is --auth-mode: the sign-in system a service project
 		// with a frontend is scaffolded with (native, the default, or none).
 		authMode string
@@ -283,6 +286,12 @@ checkout stop being the same source; drop the bridge with
 			}
 			defer func() { newConnectMajor = 0 }()
 			newDryRun = dryRun
+			newWriteDockerfile = writeDockerfile
+			defer func() { newWriteDockerfile = false }()
+			if writeDockerfile && strings.ToLower(strings.TrimSpace(kindFlag)) != projectKindApp {
+				return cliutil.UserErr(Name()+" project new", "--write-dockerfile is for --kind app: it writes forge's Dockerfile into an app that has none", "",
+					"pass --kind app --in-place, or print a unit's Dockerfile with "+Name()+" project detect --dockerfile")
+			}
 			newBesideFlag = strings.TrimSpace(beside)
 			defer func() { newBesideFlag = "" }()
 			newHarnessExplicit = cmd.Flags().Changed("harness")
@@ -316,6 +325,7 @@ checkout stop being the same source; drop the bridge with
 	cmd.Flags().BoolVar(&claimable, "claimable", false, "Scaffold prod for an ANONYMOUS deploy: forge env deploy prod --claimable then publishes with no account and prints a claim link. prod declares control_plane = forge.ControlPlane {claimable = True} and sizes its hosted services and jobs to the claimable plan ("+deploy.ClaimableLimitsFallback().WorkloadShape()+", request and limit) instead of the billed shape band. A static site needs nothing extra")
 	cmd.Flags().StringVar(&connectFlag, "connect", "", "connect-go major of a service project: v2 (default; connectrpc.com/connect/v2) or v1 (connectrpc.com/connect). Chooses what go.mod requires; from then on forge generate reads the major from go.mod (a direct require of connectrpc.com/connect/v2 is v2). With --in-place and no --connect, the existing go.mod's major is kept")
 	cmd.Flags().StringSliceVar(&envs, "envs", nil, "Environments a service project is born with (comma-separated): dev, plus any of staging and prod, each hosted on Reliant Cloud (forge.OnHosted). Default: dev,staging,prod. --envs dev scaffolds the local loop alone, for a project that deploys nowhere yet or deploys with its own tooling (a Helm chart, its own CI): no hosted bindings, and no deploy workflow with nothing to deploy. 'forge env new <name> --from dev' adds an env later. With --kind observe or --kind any: the envs the app is deployed to, any names (default prod)")
+	cmd.Flags().BoolVar(&writeDockerfile, "write-dockerfile", false, "With --kind app: an app with no Dockerfile (Next.js, Remix, SvelteKit, Nuxt, Astro, Node, Django, FastAPI, Flask, Rails, Rack, Go, Rust) gets forge's Dockerfile for its stack written into its directory, to own and edit. Without it the workload declares forge.DockerBuild {stack = ...} and forge renders that Dockerfile at every build, writing nothing into the repository")
 	cmd.Flags().StringVar(&beside, "beside", "", "With --kind service: the strangler path. A legacy app the new Go project does not replace yet, as a directory inside the project (e.g. legacy). Its Dockerfile or compose workloads, read as --kind app reads them, are declared in deploy/kcl/workloads.k and bound in every env beside the Go API: hosted on Reliant Cloud with the env's managed database, and in dev on the host or through its compose file. Not the project root (the Go image builds from ./Dockerfile) and not outside it (an image builds from a context inside the project)")
 	cmd.Flags().StringVar(&authMode, "auth-mode", "", "Sign-in system of a service project with a --frontend: native (default — managed identity, the dev IdP, sign-in pages and a route guard) or none (no sign-in at all: no identity, no dev IdP, a public frontend; forge scaffold births entity rpcs auth_required: false). Either way the API fails closed: an rpc answers anonymous callers only when its proto declares auth_required: false")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream every step's raw output — the package manager's install, the bootstrap generate, go mod tidy, git — instead of one line per step with the output kept in .forge/logs/project-new.log (also: git's explanation when the initial commit is skipped for want of a git identity)")
@@ -535,6 +545,8 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 			harness:     harness,
 			claimable:   newClaimable,
 			dryRun:      newDryRun,
+
+			writeDockerfile: newWriteDockerfile,
 		})
 	}
 	if kindNormalized == projectKindSite {
@@ -1739,6 +1751,10 @@ func autoLinkForge(kind string, link bool, adopted *adoptedForge) bool {
 		"(%s), as --link-forge does (--link-forge=false refuses instead)\n", buildinfo.Version(), root.Dir, root.Source)
 	return true
 }
+
+// newWriteDockerfile is --write-dockerfile for the `project new` run in
+// progress (--kind app only).
+var newWriteDockerfile bool
 
 // newClaimable is --claimable for the `project new` run in progress
 // (generator.ProjectGenerator.Claimable).

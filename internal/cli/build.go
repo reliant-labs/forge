@@ -2854,6 +2854,12 @@ func buildFrontend(ctx context.Context, fe config.FrontendConfig, memCaps buildM
 	// purpose. Re-deriving through Dir would apply a containment check to
 	// a path that is legitimately external and undo the resolution.
 	feDir := fe.DeclaredDir()
+	if fe.Type == config.FrontendTypeStatic {
+		// A static site is built by its build_cmd where it is published
+		// (env deploy / env build), never by this `npm run build`.
+		fmt.Printf("[build] %s: a static site (type %q): built by the deploy that publishes it\n", fe.Name, fe.Type)
+		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start)}
+	}
 	// A package-manager build, not an image or go build: the light reserve.
 	if err := checkLightBuildStorageFn(feDir); err != nil {
 		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start), err: err}

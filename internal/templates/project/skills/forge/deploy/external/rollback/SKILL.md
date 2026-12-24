@@ -31,6 +31,49 @@ verifies it, so `FORGE_ARTIFACT_FILE` is that release's file under its own
 name, and says so first (`note: … FORGE_ARTIFACT_FILE is the release's copy`).
 A dry run fetches nothing.
 
+## Hosted smoke check and recovery
+
+Before relying on hosted copies, use a disposable hosted env and a reversible
+file workload (not TestFlight or Play). Keep the last-good file **outside the
+checkout, machine ledger and platform registry** in independent storage. Record
+its SHA-256, release version, source revision, declared output path and deploy
+configuration; retain a checkout at that revision and the working forge binary.
+Do not rebuild or overwrite these bytes during the check.
+
+1. Cut a release with the file output, then run
+   `forge env releases show <env> <v>`: require `COPY` to name the platform
+   registry, not a machine-local fallback. Retain this output and the cut log.
+2. From a clean checkout with the same deploy configuration and credentials,
+   no build output and an empty local file-copy cache (use a separate runner),
+   run `forge env deploy <env> <v> --target <workload>`. A dry run is not a
+   test: require the note that `FORGE_ARTIFACT_FILE` is the registry copy,
+   verify its SHA-256 against the release integrity before upload, and require
+   the platform upload to succeed. Check the platform's active version and
+   the workload's health endpoint or equivalent functional check.
+3. Repeat with a second release, then deploy the first version from the clean
+   runner. Require the same hash, upload and health checks for this rollback.
+   Stop on a local-copy fallback, empty file, hash mismatch or failed check;
+   do not promote the copy path to incident use.
+
+If registry materialization or the smoke deployment fails, **do not retry
+rollback through that registry**. Restore the independently saved last-good
+bytes to the declared output path in the retained matching checkout. Verify
+their SHA-256 against the last-good release's integrity, then run
+`forge env deploy <env> <last-good> --target <workload>`. A matching local file
+is selected before any copy fetch, so this recovery does not need the registry
+copy. Confirm the platform's active version and the same functional health
+check. Do not cut a new release or rebuild the last-good file to recover it.
+
+To disable automatic copying for future cuts, set `keep_copy = False` on each
+relevant build output and arrange independent publication via `uri_cmd` and a
+deploy hook that fetches and verifies `FORGE_ARTIFACT_URI`. This does not disable
+fetches for existing releases: keep using verified local files for those. If
+the new implementation itself must be reverted, restore the retained working
+forge binary and deploy from the matching checkout with the saved file; do not
+use a clean-checkout rollback that depends on the new copy path. Preserve the
+failed cut/deploy logs and keep independent files until hosted verification
+passes again.
+
 No copy is kept for an output that declares `keep_copy = False` (your
 pipeline publishes it: record where with `uri_cmd` and have the hook fetch
 `FORGE_ARTIFACT_URI`). Irreversible workloads keep copies too: a forward

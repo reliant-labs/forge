@@ -59,6 +59,10 @@ const (
 	envStore = "99999999-9999-4999-8999-999999999999" // reserved: the store's own
 
 	storeDir = "tenants/platform/" + envStore
+
+	outsidePolicy = "outside-grant"
+	unrelatedRole = "unrelated-role"
+	anyPolicy     = "path \"sys/health\" {\n  capabilities = [\"read\"]\n}\n"
 )
 
 type syncBuffer struct {
@@ -241,7 +245,7 @@ func startStore(t *testing.T) string {
 }
 
 // newFixture sets the store up as a deployment would: the store's own mount,
-// the writer's policy and role, one role per caller, a consumer's role, another
+// the writer's policy and role, one role per caller, an unrelated role, another
 // cluster the store already trusts, and some values.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
@@ -270,12 +274,11 @@ func newFixture(t *testing.T) *fixture {
 	for name, sub := range map[string]string{"controller": controllerSA, "other": otherSA} {
 		f.root(t, http.MethodPut, "auth/jwt-local/role/"+CallerRolePrefix+name, CallerRole(DefaultCallerAudience, sub))
 	}
-	all := "path \"*\" {\n  capabilities = [\"create\", \"read\", \"update\", \"delete\", \"list\", \"sudo\"]\n}\n"
-	f.root(t, http.MethodPut, "sys/policies/acl/converge-admin", map[string]any{"policy": all})
-	f.root(t, http.MethodPut, "auth/jwt-local/role/consumer-api", CallerRole("x", "system:serviceaccount:a:b"))
+	f.root(t, http.MethodPut, "sys/policies/acl/"+outsidePolicy, map[string]any{"policy": anyPolicy})
+	f.root(t, http.MethodPut, "auth/jwt-local/role/"+unrelatedRole, CallerRole("x", "system:serviceaccount:a:b"))
 	for _, path := range []string{
 		"tenants/" + orgA + "/" + envOne + "/A_KEY", "tenants/" + orgA + "/" + envOne + "/B_KEY",
-		"tenants/" + orgA + "/" + envTwo + "/A_KEY", storeDir + "/ROOT_KEY",
+		"tenants/" + orgA + "/" + envTwo + "/A_KEY", storeDir + "/RESERVED_KEY",
 	} {
 		f.root(t, http.MethodPut, "secret/data/"+path, map[string]any{"data": map[string]any{"value": "v"}})
 	}
@@ -362,13 +365,13 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		f.wantStore(t, token, 403, "LIST", "sys/policies/acl", nil)
 	})
 
-	t.Run("a request cannot carry policy text, policies or role settings", func(t *testing.T) {
+	t.Run("policy text, policies and role settings are never accepted", func(t *testing.T) {
 		valid := strings.TrimSuffix(readBody(orgA, envOne, "A_KEY"), "}")
 		for _, extra := range []string{
-			`"policy":"path \"*\" { capabilities = [\"sudo\"] }"`,
-			`"token_policies":["converge-admin"]`,
-			`"token_policies":"env-x,converge-admin"`,
-			`"policies":["converge-admin"]`,
+			`"policy":"path \"sys/health\" { capabilities = [\"read\"] }"`,
+			`"token_policies":["` + outsidePolicy + `"]`,
+			`"token_policies":"env-x,` + outsidePolicy + `"`,
+			`"policies":["` + outsidePolicy + `"]`,
 			`"subject":"system:serviceaccount:a:b"`,
 			`"token_ttl":"8760h"`,
 			`"mount":"sys"`,
@@ -402,9 +405,9 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 			method, path, body string
 			want               int
 		}{
-			{http.MethodPut, "/v1/reads/deployer", readBody("platform", envStore, "ROOT_KEY"), 403},
-			{http.MethodPut, "/v1/reads/deployer", readBody("platform", "prod", "ROOT_KEY"), 400},
-			{http.MethodPut, "/v1/reads/deployer", readBody("..", envOne, "ROOT_KEY"), 400},
+			{http.MethodPut, "/v1/reads/deployer", readBody("platform", envStore, "RESERVED_KEY"), 403},
+			{http.MethodPut, "/v1/reads/deployer", readBody("platform", "prod", "RESERVED_KEY"), 400},
+			{http.MethodPut, "/v1/reads/deployer", readBody("..", envOne, "RESERVED_KEY"), 400},
 			{http.MethodPut, "/v1/destroys", `{"org":"platform","env":"` + envStore + `"}`, 403},
 			{http.MethodPut, "/v1/copies/c", `{"from_org":"platform","to_org":"` + orgB + `","envs":{"` + envStore + `":"` + envTwo + `"}}`, 403},
 			{http.MethodPut, "/v1/namespace-reads", nsBody(orgA, envOne, "local", "api", "A_KEY"), 403},
@@ -468,7 +471,7 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		}
 		token := f.login(t, "jwt-local", name, readerAud, controllerSA)
 		f.wantStore(t, token, 200, http.MethodGet, value(orgA, envOne, "B_KEY"), nil)
-		f.wantStore(t, token, 403, http.MethodGet, "secret/data/"+storeDir+"/ROOT_KEY", nil)
+		f.wantStore(t, token, 403, http.MethodGet, "secret/data/"+storeDir+"/RESERVED_KEY", nil)
 		got := f.must(t, controllerSA, http.MethodGet, deployerKey, "")
 		if !strings.Contains(fmt.Sprint(got["policy"]), "B_KEY") {
 			t.Errorf("GET = %v", got)
@@ -508,13 +511,13 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		f.wantStore(t, token, 200, "LIST", "secret/metadata/tenants/"+orgA+"/"+envOne, nil)
 		f.wantStore(t, token, 403, http.MethodGet, value(orgA, envOne, "B_KEY"), nil)
 		f.wantStore(t, token, 403, http.MethodDelete, "secret/metadata/tenants/"+orgA+"/"+envTwo+"/A_KEY", nil)
-		f.wantStore(t, token, 403, http.MethodDelete, "secret/metadata/"+storeDir+"/ROOT_KEY", nil)
+		f.wantStore(t, token, 403, http.MethodDelete, "secret/metadata/"+storeDir+"/RESERVED_KEY", nil)
 		f.wantStore(t, token, 200, http.MethodDelete, "secret/metadata/tenants/"+orgA+"/"+envOne+"/B_KEY", nil)
 	})
 
-	t.Run("the writer's own token cannot step outside", func(t *testing.T) {
+	t.Run("the writer's own token is refused everything outside its grants", func(t *testing.T) {
 		token := f.login(t, "jwt-local", DefaultStoreRole, readerAud, writerSA)
-		policy := map[string]any{"policy": "path \"*\" {\n  capabilities = [\"sudo\"]\n}\n"}
+		policy := map[string]any{"policy": anyPolicy}
 		role := CallerRole("x", "system:serviceaccount:a:b")
 		for _, c := range []struct {
 			method, path string
@@ -523,13 +526,13 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 			{http.MethodPut, "auth/jwt-local/config", map[string]any{"jwt_validation_pubkeys": []string{f.pubPEM}}},
 			{http.MethodDelete, "sys/auth/jwt-local", nil},
 			{http.MethodPost, "sys/auth/jwt-local/tune", map[string]any{"description": "x"}},
-			{http.MethodPut, "auth/jwt-local/role/consumer-api", role},
+			{http.MethodPut, "auth/jwt-local/role/" + unrelatedRole, role},
 			{http.MethodPut, "auth/jwt-local/role/grant-caller-controller", role},
 			{http.MethodPut, "auth/jwt-local/role/" + DefaultStoreRole, role},
-			{http.MethodDelete, "auth/jwt-local/role/consumer-api", nil},
-			{http.MethodPut, "sys/policies/acl/converge-admin", policy},
+			{http.MethodDelete, "auth/jwt-local/role/" + unrelatedRole, nil},
+			{http.MethodPut, "sys/policies/acl/" + outsidePolicy, policy},
 			{http.MethodPut, "sys/policies/acl/" + PolicyName, policy},
-			{http.MethodPut, "sys/policies/acl/consumer-api", policy},
+			{http.MethodPut, "sys/policies/acl/unrelated-policy", policy},
 			{http.MethodPut, "auth/jwt-hub/config", map[string]any{"jwt_validation_pubkeys": []string{f.pubPEM}}},
 			{http.MethodPut, "auth/jwt-hub/role/env-x", role},
 			{http.MethodDelete, "sys/auth/jwt-hub", nil},
@@ -566,7 +569,7 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		}
 	})
 
-	t.Run("the check passes every grant written and reports the rest", func(t *testing.T) {
+	t.Run("the check passes every grant written and reports any other", func(t *testing.T) {
 		report, err := f.server.Check(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -576,18 +579,18 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		}
 
 		exact := "path \"" + value(orgA, envOne, "A_KEY") + "\" {\n  capabilities = [\"read\"]\n}\n"
-		appended := exact + "path \"secret/data/" + storeDir + "/ROOT_KEY\" {\n  capabilities = [\"read\"]\n}\n"
-		wild := "path \"secret/data/tenants/+/+/*\" {\n  capabilities = [\"read\"]\n}\n"
-		for name, text := range map[string]string{"env-appended": appended, "env-wild": wild, "env-joined": exact, "env-legacy": exact} {
+		extraPath := exact + "path \"secret/data/" + storeDir + "/RESERVED_KEY\" {\n  capabilities = [\"read\"]\n}\n"
+		glob := "path \"secret/data/tenants/+/+/*\" {\n  capabilities = [\"read\"]\n}\n"
+		for name, text := range map[string]string{"env-extra-path": extraPath, "env-glob": glob, "env-role-a": exact, "env-role-b": exact} {
 			f.root(t, http.MethodPut, "sys/policies/acl/"+name, map[string]any{"policy": text})
 		}
-		joined := CallerRole("x", "system:serviceaccount:a:b")
-		joined["token_policies"] = "env-joined,converge-admin"
-		f.root(t, http.MethodPut, "auth/jwt-local/role/env-joined", joined)
-		legacy := CallerRole("x", "system:serviceaccount:a:b")
-		delete(legacy, "token_policies")
-		legacy["policies"] = []string{"converge-admin"}
-		f.root(t, http.MethodPut, "auth/jwt-edge/role/env-legacy", legacy)
+		roleA := CallerRole("x", "system:serviceaccount:a:b")
+		roleA["token_policies"] = "env-role-a," + outsidePolicy
+		f.root(t, http.MethodPut, "auth/jwt-local/role/env-role-a", roleA)
+		roleB := CallerRole("x", "system:serviceaccount:a:b")
+		delete(roleB, "token_policies")
+		roleB["policies"] = []string{outsidePolicy}
+		f.root(t, http.MethodPut, "auth/jwt-edge/role/env-role-b", roleB)
 
 		before := f.envPolicies(t)
 		report, err = f.server.Check(context.Background())
@@ -598,7 +601,7 @@ func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 		for _, finding := range report.Findings {
 			got = append(got, finding.Policy+finding.Role)
 		}
-		if fmt.Sprint(got) != "[env-appended env-wild jwt-edge/env-legacy jwt-local/env-joined]" {
+		if fmt.Sprint(got) != "[env-extra-path env-glob jwt-edge/env-role-b jwt-local/env-role-a]" {
 			t.Errorf("findings = %+v", report.Findings)
 		}
 		if after := f.envPolicies(t); fmt.Sprint(after) != fmt.Sprint(before) {

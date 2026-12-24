@@ -45,10 +45,12 @@ new endpoint or credential: the request is one product event,
   SHA-256 hashes of the subject ids (never the ids), the outcome and the rows
   deleted. The request's own row is deleted after it runs, so the ids do not
   outlive the purge.
-- **What it covers.** The long-retention `product_events` table, as stored
-  when the purge runs (within minutes). Raw logs and traces keep their own
-  short retention. Stop emitting events for the subject first: an event
-  stored after the purge ran is not purged.
+- **What it covers.** The subject's product events in this environment, and
+  for a `UserID` also their scores and captured AI content, as stored when the
+  purge runs (within minutes). Logs, traces, errors and session replays are not
+  purged: they expire within 30 days, and backups keep a copy for a few weeks
+  more. Stop emitting events for the subject first: an event stored after the
+  purge ran is not purged.
 
 A local `forge env up` has no purge executor: the request is an ordinary log
 line there.

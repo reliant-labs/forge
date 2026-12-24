@@ -98,9 +98,10 @@ forge app delete --status | --cancel     # show it / cancel it until the purge s
   envs (reason `app_deletion_scheduled`). After the grace window the control
   plane purges every env and its data, retained databases, release history and
   images, domains and certificates, and secrets, and frees the name; activity,
-  audit and spend history stay. `--cancel` starts again what the deletion
-  stopped. `--status` also says when the purge waits on a paused secret
-  destroy. It needs an org owner or admin acting as themselves — their own
+  audit and spend history stay, and telemetry expires on its own schedule.
+  `--cancel` starts again what the deletion stopped. `--status` also says
+  when the purge waits on a paused secret destroy.
+  It needs an org owner or admin acting as themselves — their own
   sign-in (`reliant auth login`, or `forge login` standalone), not an org
   automation token or a token bound to an agent's session — and a step-up for
   the app: forge has the control plane email the caller a one-time code and

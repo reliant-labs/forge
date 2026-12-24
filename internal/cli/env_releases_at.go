@@ -109,7 +109,7 @@ func runReleasesAt(ctx context.Context, deps releasesDeps, env, when string) (re
 		}
 		if at, err = releasetimeline.TraceStart(ctx, *b.Cloud, env, when, now); err != nil {
 			if errors.Is(err, releasetimeline.ErrTraceNotFound) {
-				return releasesAtDoc{}, usagef("%v (traces are kept 7 days; pass the time the request happened instead)", err)
+				return releasesAtDoc{}, usagef("%v (a trace id can be looked up for 7 days; pass the time the request happened instead)", err)
 			}
 			return releasesAtDoc{}, releasesError("resolve the trace "+when, err)
 		}

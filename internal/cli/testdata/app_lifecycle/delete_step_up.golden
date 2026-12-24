@@ -8,6 +8,7 @@ Now: every env is stopped (compute stops billing), and deploys, promotions and n
 After the grace window (7 days): the control plane purges everything that names the app — every env and
   its data, kept databases, release history and registry images, custom domains and their certificates,
   secrets — and frees the name. Activity, audit and spend history are kept.
+Logs and other telemetry are not purged: they expire on their normal schedule.
 Until the purge starts, `forge app delete --cancel` keeps the app and starts again what this stopped.
 To keep the app's name and releases but stop every charge, use `forge app teardown` instead.
 --- error

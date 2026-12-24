@@ -5549,13 +5549,15 @@ schema ProjectAnalytics:
       * "full"       — as identified on the server; a frontend may also
                        persist a visitor id once the app has consent
                        (Analytics.mode).
-      * "aggregate"  — counts with no person behind them. Before anything is
-                       stored, the platform deletes every user, session and
-                       persistent visitor id and the client address from the
-                       env's telemetry (logs, spans and metrics alike, so an
-                       error is not stored with a user id either), and every
+      * "aggregate"  — before anything is stored, the platform deletes the
+                       `user.*`, `enduser.*`, `userId`, `session.id`,
+                       `rum.sessionId`, `visitor.id` and `client.address`
+                       attributes from the env's logs, spans and metrics (so
+                       an error is not stored with a user id either), and every
                        product property not listed in `properties`. Visitors
-                       are counted only by the platform's daily edge hash.
+                       are counted only by the platform's daily edge hash. An
+                       id under another key, in message text or in a profile is
+                       stored as sent.
       * "off"        — no product event is stored; identifiers are deleted
                        as for aggregate.
 
@@ -9893,15 +9895,16 @@ schema ObservabilityRetention:
     traces_days: int = 0
     metrics_days: int = 0
     logs_days: int = 0
-    # The browser's spans and logs (session replay keeps replay_days).
+    # The browser's spans and logs, not session replays.
     browser_days: int = 0
     # Per service and signal, for the hosted dev store.
     overrides: [RetentionOverride] = []
-    # Browser telemetry on the hosted platform, in days (the platform's browser
-    # telemetry tables' TTLs). Unlike the hints above these are never "backend default": each
-    # has a stated default, recorded in the release shape only when it moves.
-    # Session replay is the heaviest and the most sensitive, so it is capped
-    # lowest.
+    # Browser telemetry on the hosted platform, in days. Unlike the hints
+    # above, each has a stated default, recorded in the release shape only
+    # when it moves. The Reliant platform applies product_events_days (and
+    # edge_days, below). It accepts replay_days and errors_days, but they
+    # have no effect there today: it keeps session replays for 14 days and
+    # errors for 30.
     replay_days: int = 14
     errors_days: int = 30
     product_events_days: int = 90

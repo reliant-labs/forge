@@ -98,7 +98,7 @@ SELECT round(avg(views = 1 AND actions = 0), 4) AS "Bounce rate" FROM visits`, "
 		topPages,
 		topChannels,
 		figure("traffic", "js-errors-per-1k", "JS errors per 1,000 page views",
-			"Browser errors (error_events, kept 14 days by default) per thousand page views in the range. The project's frontend dashboard has the errors, issues and web vitals.",
+			"Browser errors (error_events, kept 30 days) per thousand page views in the range. The project's frontend dashboard has the errors, issues and web vitals.",
 			with(web)+`
 SELECT round(1000 * (SELECT count() FROM error_events WHERE `+scope+`) / nullIf((SELECT countIf(EventName = 'page_viewed') FROM web), 0), 2) AS "Errors per 1,000 views"`,
 			"", dashspec.UnitNone, colorDanger),

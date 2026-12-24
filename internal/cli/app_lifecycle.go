@@ -746,6 +746,7 @@ func runAppDelete(ctx context.Context, t appTarget, yes bool, su appStepUpOption
 	fmt.Fprintln(out, "After the grace window (7 days): the control plane purges everything that names the app — every env and")
 	fmt.Fprintln(out, "  its data, kept databases, release history and registry images, custom domains and their certificates,")
 	fmt.Fprintln(out, "  secrets — and frees the name. Activity, audit and spend history are kept.")
+	fmt.Fprintln(out, "Logs and other telemetry are not purged: they expire on their normal schedule.")
 	fmt.Fprintln(out, "Until the purge starts, `forge app delete --cancel` keeps the app and starts again what this stopped.")
 	fmt.Fprintln(out, "To keep the app's name and releases but stop every charge, use `forge app teardown` instead.")
 	if !yes && !confirmTypedName(in, out, "app", t.Project) {
@@ -960,8 +961,9 @@ stops billing) and deploys, promotions and new envs of the app are refused.
 After a grace window (7 days) the control plane purges every env and its data,
 kept databases, release history and registry images, custom domains and their
 certificates, and secrets, then frees the name. Activity, audit and spend
-history are kept. --cancel keeps the app and starts again the deployments the
-deletion stopped; one stopped before it stays stopped.
+history are kept. Telemetry expires on its normal schedule. --cancel keeps the
+app and starts again the deployments the deletion stopped; one stopped before
+it stays stopped.
 
 To keep the app's name and releases and still stop every charge, use
 ` + "`forge app teardown`" + `.

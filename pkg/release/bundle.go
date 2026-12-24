@@ -1169,9 +1169,11 @@ const (
 	MaxProductEventsDays = 400
 )
 
-// ShapeRetention is how long the platform keeps each browser-telemetry table
-// (forge.ObservabilityRetention). All three are always set: a retention is a
-// decision, and a half-set one would leave a table's TTL to be guessed.
+// ShapeRetention is the browser-telemetry retention an env declares
+// (forge.ObservabilityRetention). The Reliant platform applies
+// ProductEventsDays; ReplayDays and ErrorsDays are carried but have no effect
+// there today: it keeps session replays 14 days and errors 30. All three are
+// always set: a half-set retention would leave a value to be guessed.
 type ShapeRetention struct {
 	ReplayDays        int `json:"replay_days"`
 	ErrorsDays        int `json:"errors_days"`

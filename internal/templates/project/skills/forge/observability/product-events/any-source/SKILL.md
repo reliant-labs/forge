@@ -31,7 +31,7 @@ observability = forge.Observability {
 |---|---|
 | `identified` (default) | what the sources send |
 | `full` | as identified; a frontend may also persist a consented visitor id |
-| `aggregate` | counts with no person behind them: every `user.*` / `enduser.*` attribute, `userId`, `session.id`, `visitor.id` and `client.address` is deleted from the env's logs, spans and metrics before anything is stored (so an error is not stored with a user id either), and every product property not kept; visitors are counted only by the platform's daily edge hash |
+| `aggregate` | before anything is stored, every `user.*` / `enduser.*` attribute, `userId`, `session.id`, `rum.sessionId`, `visitor.id` and `client.address` is deleted from the env's logs, spans and metrics (so an error is not stored with a user id either), and every product property not kept; visitors are counted only by the platform's daily edge hash. An id under another key, in message text or in a profile is stored as sent |
 | `off` | no product event; identifiers deleted as for aggregate |
 
 - **Enforced at ingest, not in the client.** The platform applies the mode to
@@ -63,8 +63,8 @@ observability = forge.Observability {
   renders as the lower of the two: an `aggregate` env runs a `full` frontend's
   browser as `aggregate`.
 - **What it does not do:** it does not rewrite log bodies or span names, so
-  keep identifiers out of message text; the platform's per-tab browser session
-  (`rum.sessionId`) and an `org.id` are kept; user counts read zero in an
+  keep identifiers out of message text. An `org.id` is kept (the platform's per-tab
+  browser session, `rum.sessionId`, is deleted); user counts read zero in an
   aggregate env, by design (visitors still count by the edge hash).
   The platform is Reliant's hosted ingest: telemetry an env sends to its own
   `destination` (a self-hosted backend) is not rewritten by forge's

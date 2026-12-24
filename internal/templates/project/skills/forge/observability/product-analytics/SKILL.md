@@ -172,7 +172,7 @@ typed the URL to sign up on Wednesday is credited to Wednesday's source.
 **Overview.** The existing panels form its _Health_ section, first. _Traffic_:
 visitors now (the last 5 minutes), visitors, page views and views per visit,
 bounce rate, the top 5 pages and channels, JS errors per 1,000 page views
-(`error_events`, kept 14 days by default). _Users_: active, new and returning
+(`error_events`, kept 30 days). _Users_: active, new and returning
 users over the last 7 days beside the 7 before (fixed, whatever range is
 picked, as the Users card), accounts and 30 days of daily active users.
 

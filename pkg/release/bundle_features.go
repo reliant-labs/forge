@@ -64,7 +64,7 @@ const (
 	BundleFeatureObjectSummaries = "object-summaries"
 	// BundleFeatureFrontendTelemetry is Shape.FrontendTelemetry and
 	// ShapeObservabilityPolicy.Retention: what a frontend declares about its
-	// browser telemetry, and how long the platform keeps it. The shape is
+	// browser telemetry, and the retention the env asks for. The shape is
 	// strict-decoded on two paths, the bundle document and the environment
 	// declaration, so both are limited by it ([BundleReader.LimitShape]).
 	BundleFeatureFrontendTelemetry = "shape-frontend-telemetry"

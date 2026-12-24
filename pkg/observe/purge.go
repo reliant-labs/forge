@@ -32,9 +32,11 @@ import (
 //     pass one derived from the deletion itself (the account id) to make a
 //     retried call the same request.
 //
-// The purge covers the long-retention product_events table. Raw logs and
-// traces keep their own short retention. Stop emitting events for the
-// subject first: an event stored after the purge ran is not purged.
+// The purge covers the subject's product events and, for a user id, their
+// scores and captured AI content. Logs, traces, errors and session replays
+// are not purged: they expire within 30 days, and backups keep a copy for a
+// few weeks more. Stop emitting events for the subject first: an event stored
+// after the purge ran is not purged.
 const (
 	// EventPurgeRequested is the purge request's event name. The forge_
 	// prefix is forge's own.

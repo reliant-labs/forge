@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -53,14 +54,15 @@ type Config struct {
 
 	// ProfilesDisabled turns continuous profiling off, like
 	// OTEL_PROFILES_EXPORTER=none. Profiling is ON by default whenever an OTLP
-	// endpoint is configured: a 5s CPU profile every 5 minutes plus a
-	// live-heap snapshot every two hours. See profiler.go.
+	// endpoint is configured: a 5s CPU profile every 5 minutes, the live heap
+	// and the goroutines every two hours, and both also when the process nears
+	// its memory limit. See profiler.go.
 	ProfilesDisabled bool
 
-	// Profiles chooses which profiles are captured and how often the heap is
-	// snapshotted. The zero value is the default (CPU and the live heap);
-	// allocation, goroutine, mutex and block profiles are opt-in. The
-	// FORGE_PROFILES and FORGE_PROFILES_HEAP_INTERVAL variables win over it.
+	// Profiles chooses which profiles are captured and how often the heap and
+	// the goroutines are snapshotted. The zero value is the default (CPU, the live heap and the
+	// goroutines, plus the memory-pressure snapshot); allocation, mutex and
+	// block profiles are opt-in. The FORGE_PROFILES* variables win over it.
 	// See profiles_config.go.
 	Profiles ProfilesConfig
 
@@ -72,6 +74,21 @@ type Config struct {
 	// InstanceID is reported as semconv service.instance.id when non-empty.
 	// Callers typically pass os.Hostname().
 	InstanceID string
+
+	// ResourceAttributes are resource attributes the process itself owns,
+	// e.g. reliant.release.version from the binary's own build stamp. They
+	// are applied AFTER OTEL_RESOURCE_ATTRIBUTES, so the environment cannot
+	// override them, and they reach every signal Setup exports (traces,
+	// metrics, OTLP logs, profiles). The stdout log line's LogKeyResource
+	// object carries only LogResourceKeys, so they are not on it.
+	//
+	// The workload identity the platform owns is refused, not ignored:
+	// service.name, service.version, service.instance.id, service.namespace
+	// and deployment.environment.name (ReservedResourceKeys) make Setup
+	// return an error, as does an invalid attribute (empty key or no value).
+	// Set those through ServiceName, ServiceVersion, InstanceID or the
+	// environment instead. A key listed twice keeps its last value.
+	ResourceAttributes []attribute.KeyValue
 
 	// ResourceMetrics selects the process and host resource metrics
 	// (pkg/resmetrics) Setup registers on the meter provider, with export on
@@ -112,10 +129,7 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.H
 	if cfg.ServiceVersion != "" {
 		SetAppVersion(cfg.ServiceVersion)
 	}
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
+	installPropagator()
 
 	if cfg.Development {
 		metrics.Default().SetMode(metrics.ModeDevelopment)
@@ -227,6 +241,14 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.H
 	}, metricsHandler, nil
 }
 
+// installPropagator installs the W3C TraceContext+Baggage propagator globally.
+func installPropagator() {
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+}
+
 // resourceFromConfig constructs the OpenTelemetry resource for Setup. It is
 // separate from exporter setup so resource identity is testable without a
 // collector or global SDK providers.
@@ -250,10 +272,46 @@ func resourceFromConfig(ctx context.Context, cfg Config) (*resource.Resource, er
 	// OTEL_SERVICE_NAME / OTEL_RESOURCE_ATTRIBUTES variables win over them. The
 	// deployment environment is never typed config: the platform renders it as
 	// OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<forge env name>.
-	return resource.New(ctx,
+	// cfg.ResourceAttributes come last, so they win over the environment; a
+	// refused one is left out and reported, alongside the rest of the
+	// resource (like resource.New's own partial-resource error).
+	owned, refused := processResourceAttributes(cfg.ResourceAttributes)
+	res, err := resource.New(ctx,
 		resource.WithAttributes(attrs...),
 		resource.WithFromEnv(),
+		resource.WithAttributes(owned...),
 	)
+	return res, errors.Join(refused, err)
+}
+
+// ReservedResourceKeys are the resource attributes Config.ResourceAttributes
+// refuses: the workload identity forge and the platform set (Config's typed
+// fields, OTEL_SERVICE_NAME and the rendered OTEL_RESOURCE_ATTRIBUTES), which
+// code must not be able to override.
+var ReservedResourceKeys = []attribute.Key{
+	semconv.ServiceNameKey,
+	semconv.ServiceVersionKey,
+	semconv.ServiceInstanceIDKey,
+	semconv.ServiceNamespaceKey,
+	"deployment.environment.name",
+}
+
+// processResourceAttributes splits Config.ResourceAttributes into the ones
+// applied and an error naming every one refused.
+func processResourceAttributes(kvs []attribute.KeyValue) ([]attribute.KeyValue, error) {
+	owned := make([]attribute.KeyValue, 0, len(kvs))
+	var errs []error
+	for _, kv := range kvs {
+		switch {
+		case !kv.Valid():
+			errs = append(errs, fmt.Errorf("Config.ResourceAttributes: invalid attribute %q (an empty key or no value)", kv.Key))
+		case slices.Contains(ReservedResourceKeys, kv.Key):
+			errs = append(errs, fmt.Errorf("Config.ResourceAttributes: %q is reserved for the workload identity forge and the platform set; use Config.ServiceName, ServiceVersion, InstanceID or OTEL_RESOURCE_ATTRIBUTES", kv.Key))
+		default:
+			owned = append(owned, kv)
+		}
+	}
+	return owned, errors.Join(errs...)
 }
 
 // unitViews rewrites the units a library emits in words ("milliseconds") into

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestE2ESharedProtoPackageScaffoldBufLint(t *testing.T) {
+func TestE2ENightlySharedProtoPackageScaffoldBufLint(t *testing.T) {
 	t.Parallel()
 	requireTool(t, "buf")
 	bin := buildforgeBinary(t)

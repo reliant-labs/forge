@@ -340,7 +340,7 @@ func TestHostedObsInitRegistersEnvsAndMintsTokens(t *testing.T) {
 	t.Run("a signed-out connection", func(t *testing.T) {
 		cs, _ := covAHosted(t, replies, func(o *AccountToolsOptions) { o.Token = staticToken("") })
 		text, isErr := callMCP(t, cs, "obs_init", map[string]any{"project": "shop", "envs": []any{"prod"}})
-		if !isErr || !strings.Contains(text, "not signed in: reconnect the Reliant Forge connector") {
+		if !isErr || !strings.Contains(text, "not signed in: reconnect the Reliant Cloud connector") {
 			t.Errorf("isErr=%v text=%s", isErr, text)
 		}
 	})

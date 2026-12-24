@@ -38,6 +38,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -127,6 +128,11 @@ type KCLEntities struct {
 	// The effective coverage of each binary is resolved by RenderKCLWith
 	// (ResolveCoverBinaries) and read through WorkloadEntity.CoverBuild.
 	Tests *TestsEntity `json:"tests,omitempty"`
+
+	// PGO is Bundle.pgo as declared: whether the env's Go builds use the
+	// committed profiles, and the defaults of its builds' own `pgo`. Nil
+	// when the env declares nothing (decidePGO).
+	PGO *PGOConfig `json:"pgo,omitempty"`
 
 	// Applier is "forge" when the env DECLARES that forge applies it
 	// (Bundle.applier): a real environment, not a scratch one, none of whose
@@ -237,6 +243,10 @@ type KCLEntities struct {
 	// Observability is the env's typed observability declaration. Nil =
 	// telemetry off. See ObservabilityEntity.
 	Observability *ObservabilityEntity `json:"observability,omitempty"`
+	// ClientApps are the env's mobile apps (forge.ClientApp): Bundle.client_apps
+	// merged with the deprecated Observability.client_apps, so native sign-in
+	// and `forge obs` read one list whether or not observability is on.
+	ClientApps []ClientAppEntity `json:"client_apps,omitempty"`
 	// DeliveryPolicy is Bundle.delivery_policy, every control resolved. Nil
 	// when the env declares none (every control at its default).
 	DeliveryPolicy *release.ShapeDeliveryPolicy `json:"delivery_policy,omitempty"`
@@ -250,16 +260,34 @@ type KCLEntities struct {
 	// differs from db_query. Nil when both are audited, the default: absence
 	// means audited, never open.
 	DataAccess *release.ShapeDataAccess `json:"data_access,omitempty"`
+	// AdminActions is Bundle.admin_actions: the env's admin-actions policy
+	// and per-action overrides. Nil unless the env enables admin actions.
+	// See AdminActionsEntity.
+	AdminActions *AdminActionsEntity `json:"admin_actions,omitempty"`
 	// ReleaseHealth is Bundle.release_health, resolved. Nil when the env
 	// declares none (the defaults).
 	ReleaseHealth *release.ShapeReleaseHealth `json:"release_health,omitempty"`
 	// UptimeChecks are Bundle.uptime resolved: the declared checks plus the
 	// ones forge derives for a hosted env. Empty when the env has none.
 	UptimeChecks []release.ShapeUptimeCheck `json:"uptime_checks,omitempty"`
+	// Slos are the env's enabled SLOs (forge.Slo on each workload, the
+	// env's patches applied), with what their burn-rate alerts are derived
+	// from. See SloEntity.
+	Slos []SloEntity `json:"slos,omitempty"`
+	// Protection is the access gate of each protected hosted workload and
+	// frontend (forge.OnHosted.protection, else a preview instance's
+	// default), resolved and sorted by target. Empty when every binding is
+	// public.
+	Protection []release.ShapeProtection `json:"protection,omitempty"`
 	// StatusPage is Bundle.status_page, resolved against UptimeChecks (every
 	// check a component names is one of them). Nil when the env declares
 	// none.
 	StatusPage *release.ShapeStatusPage `json:"status_page,omitempty"`
+	// AgentEvents is every forge.AgentEvents the env declares (on the
+	// Bundle, its workloads, frontends, databases and alert rules), keyed by
+	// scope: which platform events may reach Reliant automations. Nil when
+	// nothing declares one (every event is eligible).
+	AgentEvents *release.ShapeAgentEvents `json:"agent_events,omitempty"`
 
 	// Telemetry is every forge.Telemetry the env declares (output.telemetry),
 	// decoded and normalized: what a collector consumes. Nil when none is
@@ -963,6 +991,13 @@ type WorkloadEntity struct {
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
 	Requires []string
+	// TestLanes are the test lanes whose runs cover this workload's code
+	// (Workload.test_lanes), sorted by name. Recorded in the release shape.
+	TestLanes []release.ShapeTestLane
+	// Skew is the frontend releases this service still answers
+	// (Workload.skew in kcl/workload.k); nil when it declares none.
+	// Authoring-only: it never reaches the wire spec.
+	Skew *WorkloadSkewEntity
 }
 
 // Runtime discriminators (RuntimeEntity.Type).
@@ -1182,7 +1217,17 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
+	// a later deploy of the release (a rollback from a checkout that never
+	// built it) hands the hook those bytes. Default true; false when your
+	// pipeline publishes the file itself (uri_cmd). Read it through
+	// KeepsCopy: unset is true.
+	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// KeepsCopy reports whether the cut keeps a copy of the output's bytes
+// (release.FileCopy): keep_copy, default true.
+func (o BuildOutput) KeepsCopy() bool { return o.KeepCopy == nil || *o.KeepCopy }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
 // package (e.g. "./cmd/trader"); the rest are the cross-compile + flag
@@ -1197,9 +1242,9 @@ type GoBuild struct {
 	Flags      []string          `json:"flags,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	// PGO is the binary's profile-guided optimization (kcl/schema.k PGO).
-	// nil is the defaults: the render omits a default PGO, so an env that
-	// declares none decodes exactly as before. Read it through
-	// ResolvePGOBinaries, which applies the defaults.
+	// nil follows the env (KCLEntities.PGO): the render omits a default
+	// PGO, so an env that declares none decodes exactly as before. Read it
+	// through ResolvePGOBinaries, which applies the defaults.
 	PGO *PGOConfig `json:"pgo,omitempty"`
 	// Coverage is the binary's own coverage answer (kcl/schema.k
 	// GoBuild.coverage); nil follows the env's Tests. Read it through
@@ -1219,6 +1264,10 @@ type GoBuild struct {
 // when unset, so a single-image project keeps declaring them once at the top
 // level. KCL renders per env, so these are per-service AND per-env.
 type DockerBuild struct {
+	// Stack names the Dockerfile forge maintains for the build's stack
+	// (kcl/schema.k DockerBuild.stack); "" for the repository's own.
+	// resolveStackDockerfile renders it and sets DockerfilePath.
+	Stack      string `json:"stack,omitempty"`
 	OutputName string `json:"output_name,omitempty"`
 	Dockerfile string `json:"dockerfile,omitempty"`
 	// Context is the MAIN `docker build` context directory, relative to the
@@ -1238,7 +1287,7 @@ type DockerBuild struct {
 	BuildContexts map[string]config.BuildContext `json:"build_contexts,omitempty"`
 	// PGO is the profile-guided optimization of each Go binary the image
 	// builds, keyed by package path ("./cmd/app"). A binary it does not name
-	// gets the defaults (kcl/schema.k DockerBuild.pgo).
+	// follows the env (kcl/schema.k DockerBuild.pgo).
 	PGO map[string]PGOConfig `json:"pgo,omitempty"`
 	// Coverage is the coverage answer of each Go binary the image builds
 	// that it names, keyed by package path; a binary it does not name
@@ -1455,10 +1504,15 @@ type ExternalDatabaseEntity struct {
 	TLSServerName  string `json:"tls_server_name,omitempty"`
 	// Reach is how a control plane dials it: "port_forward" (the default,
 	// through the kube API) or "direct" (<service>.<namespace>.svc:<port>
-	// from inside the cluster). forge db query always port-forwards.
+	// from inside the cluster). forge's own transport always port-forwards.
 	Reach string `json:"reach,omitempty"`
 	// Port is the Service port, 0 when undeclared.
 	Port int `json:"port,omitempty"`
+	// QueryVia is who runs `forge db query`: "control_plane" (the env's
+	// control plane) or "" (forge, over a port-forward). The CLI's alone:
+	// the recorded shape does not carry it, so a control plane's route
+	// allowlist matches the route unchanged.
+	QueryVia string `json:"query_via,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }
@@ -1507,7 +1561,7 @@ func variantOutputName(workload string, v BuildVariant) string {
 type FrontendEntity struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	Name                string            `json:"name"`
-	Type                string            `json:"type,omitempty"` // "nextjs" | "vite-spa" | "react-native"
+	Type                string            `json:"type,omitempty"` // "nextjs" | "vite" | "rn" | "static" (forge.yaml spellings vite-spa / react-native too)
 	// Path is the frontend's directory in THIS repository. Empty exactly
 	// when Source is set — a cross-repo frontend has no directory here
 	// until the source resolver materializes one.
@@ -1528,11 +1582,19 @@ type FrontendEntity struct {
 	// them off, recorded in the env's shape (release.Shape.HostedFrontends).
 	// The render emits the key only when it is false, so every other
 	// frontend renders byte-identically.
-	ReleaseURLs *bool       `json:"release_urls,omitempty"`
-	DevRunner   string      `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
-	Port        int         `json:"port,omitempty"`
-	EnvFile     string      `json:"env_file,omitempty"`
-	EnvVars     []KCLEnvVar `json:"env_vars,omitempty"`
+	ReleaseURLs *bool  `json:"release_urls,omitempty"`
+	DevRunner   string `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
+	// BuildCmd and DevCmd are the declared production build and dev server
+	// argvs (kcl/schema.k Frontend.build_cmd / dev_cmd); nil when the
+	// frontend declares none and the `<runner> run build|dev` default holds.
+	BuildCmd []string `json:"build_cmd,omitempty"`
+	DevCmd   []string `json:"dev_cmd,omitempty"`
+	// Port is the dev server's port: the KCL `port`, which defaults to 3000.
+	// Zero (rendered null) only for a native frontend that set
+	// `dev_port_auto` and declared no port, where `forge env up` picks one.
+	Port    int         `json:"port,omitempty"`
+	EnvFile string      `json:"env_file,omitempty"`
+	EnvVars []KCLEnvVar `json:"env_vars,omitempty"`
 	// Config is the typed, well-known knobs block (kcl/schema.k
 	// FrontendConfig). nil when the frontend declares no `config`. forge
 	// expands it into the SAME env stream as EnvVars via frontendConfigEnv,
@@ -1589,9 +1651,19 @@ type FrontendEntity struct {
 	// publishes them as the StaticSite spec's apis; `forge env up`'s dev
 	// server proxies the same paths. Empty when the frontend declares none.
 	APIs map[string]string `json:"apis,omitempty"`
+	// ClusterAPIs are the hosted frontend's named APIs whose workload runs on
+	// the control plane's own cluster (kcl/schema.k ClusterWorkload): name ->
+	// workload, never also in APIs. The hosted provider publishes them as the
+	// StaticSite spec's clusterAPIs. Empty on every other runtime, where such
+	// an entry is an ordinary one of APIs.
+	ClusterAPIs map[string]string `json:"cluster_apis,omitempty"`
 	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
 	// when true, and only on forge.OnHosted).
 	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
+	// Skew is Frontend.skew, the frontend's version-skew handling (rendered
+	// only when declared). Read it through SkewPolicy, which applies the
+	// defaults of an undeclared one.
+	Skew *FrontendSkewEntity `json:"skew,omitempty"`
 	// EdgeLogs is false when the env EXPLICITLY opted out of hosted edge
 	// request logs (ObservabilitySignals.edge = False); nil, the rendered
 	// absence, means on unless observability is disabled (the implicit
@@ -1608,6 +1680,12 @@ type FrontendEntity struct {
 	// server as FORGE_DEV_APIS: name -> the upstream /_api/@<name>/* is
 	// proxied to. Computed after host ports are assigned; never rendered.
 	DevAPIUpstreams map[string]string `json:"-"`
+
+	// WellKnown is the association files this env serves from THIS (site)
+	// frontend's host root, by file name under /.well-known/. Never rendered:
+	// attachAppLinkFiles fills it at deploy, because the Android debug
+	// fingerprint is read from this machine's keystore.
+	WellKnown map[string]string `json:"-"`
 
 	// The three fields below are what forge learns AFTER the render, on the
 	// way to a build, and are never rendered. frontendBuildIdentityEnv hands
@@ -1902,6 +1980,63 @@ type ObservabilityEntity struct {
 	// (forge.ClientApp); `forge obs client-key` mints each one's publishable
 	// ingest key.
 	ClientApps []ClientAppEntity `json:"client_apps,omitempty"`
+	// Read is Observability.read: a store the env's operators run that
+	// `forge obs check` queries directly (forge.ObservabilityRead); nil when
+	// none is declared.
+	Read *ObservabilityReadEntity `json:"read,omitempty"`
+}
+
+// ObservabilityReadEntity is forge.ObservabilityRead as rendered: one source
+// per kind, never a credential value.
+type ObservabilityReadEntity struct {
+	// Prometheus is a PromQL HTTP API (forge.PrometheusRead).
+	Prometheus *PrometheusReadEntity `json:"prometheus,omitempty"`
+	// FailOnExplicit are the finding codes the env's release_health.fail_on
+	// names itself rather than by default, sorted: a check the source cannot
+	// answer holds the verdict only when it is one of them. Empty when
+	// fail_on is the default.
+	FailOnExplicit []string `json:"fail_on_explicit,omitempty"`
+}
+
+// PrometheusReadEntity is forge.PrometheusRead as rendered.
+type PrometheusReadEntity struct {
+	// URL is the server's base URL: https://, or http:// on loopback.
+	URL string `json:"url"`
+	// TokenEnv names the environment variable holding the bearer token
+	// (forge.ReadCredential); "" sends none.
+	TokenEnv string `json:"token_env,omitempty"`
+	// Tenant is the Mimir/Cortex tenant (X-Scope-OrgID); "" sends none.
+	Tenant string `json:"tenant,omitempty"`
+	// Selector are extra label = value matchers every query carries.
+	Selector map[string]string `json:"selector,omitempty"`
+	// Labels name the labels carrying a series' service and version.
+	Labels PrometheusLabelsEntity `json:"labels"`
+	// JudgeBy is what a series without the version label is judged by:
+	// "version" (not judged) or "time" (by the window alone).
+	JudgeBy string `json:"judge_by,omitempty"`
+}
+
+// PrometheusLabelsEntity is forge.PrometheusLabels.
+type PrometheusLabelsEntity struct {
+	Service string `json:"service"`
+	Version string `json:"version"`
+}
+
+// AllClientApps is the env's mobile apps: ClientApps (Bundle.client_apps, which
+// the render already merges with the deprecated Observability.client_apps),
+// then any app only the deprecated Observability.ClientApps lists (an entity
+// built or cached before the merge). An app on both is one app.
+func (e *KCLEntities) AllClientApps() []ClientAppEntity {
+	out := append([]ClientAppEntity(nil), e.ClientApps...)
+	if e.Observability == nil {
+		return out
+	}
+	for _, legacy := range e.Observability.ClientApps {
+		if !slices.ContainsFunc(out, func(a ClientAppEntity) bool { return a.Name == legacy.Name }) {
+			out = append(out, legacy)
+		}
+	}
+	return out
 }
 
 // ClientAppEntity is one forge.ClientApp: a mobile app forge does not ship
@@ -1915,6 +2050,20 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// SignIn is forge.ClientApp.sign_in: the app signs its users in through the
+	// login broker. Only such an app has a redirect allowlisted.
+	SignIn bool `json:"sign_in,omitempty"`
+	// The native sign-in fields, all optional (forge.ClientApp): empty means
+	// not declared. RedirectPath defaults to /auth/handoff/callback.
+	RedirectPath            string   `json:"redirect_path,omitempty"`
+	UniversalLink           string   `json:"universal_link,omitempty"`
+	Frontend                string   `json:"frontend,omitempty"`
+	AppleTeamID             string   `json:"apple_team_id,omitempty"`
+	AndroidCertFingerprints []string `json:"android_cert_fingerprints,omitempty"`
+	// AssociatedSite explicitly enables forge-managed publication of the link's
+	// host's /.well-known/ association files on the named static-site frontend.
+	// Empty leaves publication to the app owner, even with signing metadata.
+	AssociatedSite string `json:"associated_site,omitempty"`
 }
 
 // GenAIContentEntity is forge.GenAIContent as rendered: the switches are
@@ -2007,6 +2156,7 @@ type kclRenderRaw struct {
 	Lifecycle                string                                    `json:"lifecycle,omitempty"`
 	Preview                  *release.ShapePreview                     `json:"preview,omitempty"`
 	Tests                    *TestsEntity                              `json:"tests,omitempty"`
+	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
@@ -2017,12 +2167,17 @@ type kclRenderRaw struct {
 	ConnectedClusters        map[string]string                         `json:"connected_clusters,omitempty"`
 	Workloads                []kclWorkloadRaw                          `json:"workloads,omitempty"`
 	Observability            *ObservabilityEntity                      `json:"observability,omitempty"`
+	ClientApps               []ClientAppEntity                         `json:"client_apps,omitempty"`
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
 	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
+	AdminActions             *AdminActionsEntity                       `json:"admin_actions,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
+	Slos                     []SloEntity                               `json:"slos,omitempty"`
+	Protection               []release.ShapeProtection                 `json:"protection,omitempty"`
 	StatusPage               *release.ShapeStatusPage                  `json:"status_page,omitempty"`
+	AgentEvents              *release.ShapeAgentEvents                 `json:"agent_events,omitempty"`
 	Identity                 *release.ShapeIdentity                    `json:"identity,omitempty"`
 	Identities               []release.ShapeIdentity                   `json:"identities,omitempty"`
 	Telemetry                json.RawMessage                           `json:"telemetry,omitempty"`
@@ -2118,10 +2273,14 @@ type kclWorkloadRaw struct {
 	Runtime    json.RawMessage   `json:"runtime"`
 	Spec       json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
-	DeliveryUnit        string            `json:"delivery_unit,omitempty"`
-	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
-	ReleaseInputs       map[string]string `json:"release_inputs,omitempty"`
-	Requires            []string          `json:"requires,omitempty"`
+	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
+	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
+	ReleaseInputs       map[string]string       `json:"release_inputs,omitempty"`
+	Requires            []string                `json:"requires,omitempty"`
+	TestLanes           []release.ShapeTestLane `json:"test_lanes,omitempty"`
+	// Skew is Workload.skew (kcl/workload.k WorkloadSkew), rendered only
+	// when declared.
+	Skew *WorkloadSkewEntity `json:"skew,omitempty"`
 }
 
 // rawManifest is a minimal view of one rendered k8s object — just enough
@@ -2355,6 +2514,11 @@ func finishRender(projectDir, env string, entities *KCLEntities) error {
 	if err := checkFrontendRuntimeConfigKeys(projectDir, entities.Frontends); err != nil {
 		return err
 	}
+	// Refused here for the same reason: a universal link no signing identity
+	// backs would publish an association nothing binds.
+	if err := checkAppLinks(env, entities); err != nil {
+		return err
+	}
 	// Refused here too: an OpenAPI spec KCL cannot read cheaply is checked
 	// the moment the env is loaded (validateAPIs).
 	if err := validateAPIs(projectDir, entities.APIs); err != nil {
@@ -2365,6 +2529,7 @@ func finishRender(projectDir, env string, entities *KCLEntities) error {
 	if _, err := ResolvePGOBinaries(entities); err != nil {
 		return err
 	}
+	entities.applyEnvPGO()
 	// One binary, one build: the same for coverage, and an instrumented
 	// binary in a persistent env must say why. The env's default reads
 	// forge.yaml's opt-in (tests.coverage), so it is resolved here.
@@ -2473,6 +2638,19 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse kcl json: %w", err)
 	}
+	// What KCL cannot check of a freeze or a soak (that a zone exists, the
+	// length of a window), refused at render rather than at the first cut.
+	if err := raw.DeliveryPolicy.ValidateDeliveryControls(); err != nil {
+		return nil, err
+	}
+	// The SLOs as the shape will hold them, and that an error budget
+	// selects only SLOs the env declares.
+	if err := validateSloEntities(raw.Slos, raw.DeliveryPolicy); err != nil {
+		return nil, err
+	}
+	if err := refuseRoutedAdminPort(data, raw.AdminActions); err != nil {
+		return nil, err
+	}
 	out := &KCLEntities{
 		Project:                  raw.Project,
 		Env:                      raw.Env,
@@ -2480,6 +2658,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Lifecycle:                raw.Lifecycle,
 		Preview:                  raw.Preview,
 		Tests:                    raw.Tests,
+		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),
@@ -2507,12 +2686,17 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		KeyValueStores:           raw.KeyValueStores,
 		SecretProvider:           raw.SecretProvider,
 		Observability:            raw.Observability,
+		ClientApps:               raw.ClientApps,
 		DeliveryPolicy:           raw.DeliveryPolicy,
 		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,
+		AdminActions:             raw.AdminActions,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,
+		Slos:                     raw.Slos,
+		Protection:               raw.Protection,
 		StatusPage:               raw.StatusPage,
+		AgentEvents:              raw.AgentEvents,
 		Identity:                 raw.Identity,
 		Identities:               raw.Identities,
 		RenderedSecrets:          raw.RenderedSecrets,
@@ -2605,7 +2789,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

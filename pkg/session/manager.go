@@ -186,6 +186,13 @@ type Meta struct {
 	// handed to another client. "" is a sign-in. It is sealed with the
 	// tokens, so [Manager.Info] reports it and [Manager.List] cannot.
 	Channel string
+	// Approver is the Handle of the session whose approval created this one
+	// (a sign-in handoff), when signing this session out should end that
+	// session too: a native app's sign-out also ends the browser session
+	// that approved it. Optional. It is sealed with the tokens, so
+	// [Manager.Info], [Manager.Open] and [Manager.Revoke] report it and
+	// [Manager.List] cannot.
+	Approver string
 }
 
 // ChannelHandoff is the [Meta.Channel] of a session created by a sign-in
@@ -223,6 +230,9 @@ type Info struct {
 	// Channel is the session's Meta.Channel ("" for a sign-in). Only
 	// [Manager.Info] and [Manager.Open], which hold the id, can read it.
 	Channel string
+	// Approver is the session's Meta.Approver, readable the way Channel is
+	// ([Manager.Revoke] reports it too).
+	Approver string
 }
 
 func infoOf(r Record) Info {
@@ -254,7 +264,7 @@ func (m *Manager) Create(ctx context.Context, tokens Tokens, meta Meta) (Issued,
 	if tokens.Expiry.IsZero() {
 		tokens.Expiry = now.Add(unknownExpiry)
 	}
-	sealed, err := sealWith(k, tokens, meta.Channel)
+	sealed, err := sealMeta(k, tokens, meta.Channel, meta.Approver)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -430,7 +440,7 @@ func (m *Manager) doRefresh(ctx context.Context, k keys) (string, error) {
 		if r.expired(now) {
 			return ErrNoSession
 		}
-		t, channel, err := openWith(k, r.Sealed)
+		t, channel, approver, err := openMeta(k, r.Sealed)
 		if err != nil {
 			return err
 		}
@@ -463,7 +473,7 @@ func (m *Manager) doRefresh(ctx context.Context, k keys) (string, error) {
 			// A refresh does not touch the issuer's session: keep it.
 			next.IssuerSessionID, next.IssuerSessionToken = t.IssuerSessionID, t.IssuerSessionToken
 		}
-		sealed, err := sealWith(k, next, channel)
+		sealed, err := sealMeta(k, next, channel, approver)
 		if err != nil {
 			return err
 		}
@@ -521,8 +531,8 @@ func (m *Manager) Info(ctx context.Context, id string) (Info, error) {
 		return Info{}, ErrNoSession
 	}
 	info := infoOf(rec)
-	if _, channel, err := openWith(k, rec.Sealed); err == nil {
-		info.Channel = channel
+	if _, channel, approver, err := openMeta(k, rec.Sealed); err == nil {
+		info.Channel, info.Approver = channel, approver
 	}
 	return info, nil
 }
@@ -547,12 +557,12 @@ func (m *Manager) Open(ctx context.Context, id string) (Tokens, Info, error) {
 	if rec.expired(m.cfg.Now()) {
 		return Tokens{}, Info{}, ErrNoSession
 	}
-	t, channel, err := openWith(k, rec.Sealed)
+	t, channel, approver, err := openMeta(k, rec.Sealed)
 	if err != nil {
 		return Tokens{}, Info{}, ErrNoSession
 	}
 	info := infoOf(rec)
-	info.Channel = channel
+	info.Channel, info.Approver = channel, approver
 	return t, info, nil
 }
 
@@ -627,8 +637,10 @@ func (m *Manager) Revoke(ctx context.Context, id string) (Tokens, Info, error) {
 	if err != nil {
 		return Tokens{}, Info{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	t, _ := open(k, rec.Sealed)
-	return t, infoOf(rec), nil
+	t, channel, approver, _ := openMeta(k, rec.Sealed)
+	info := infoOf(rec)
+	info.Channel, info.Approver = channel, approver
+	return t, info, nil
 }
 
 // List returns subject's live sessions, newest first.

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/deploytarget"
 )
 
 // forgeErrorExplanation is explain_error's answer, and `forge explain
@@ -110,6 +111,9 @@ var reasonExplanations = []reasonExplanation{
 	{[]string{"scope_missing"}, func(c explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"The credential lacks a permission this needs (error_scopes names it). Sign in as someone who has it, or ask an organization admin for the grant.", []string{c.login}, "no"}
 	}},
+	{[]string{deploytarget.ReasonDeliveryPolicyChangeReasonRequired, deploytarget.ReasonDeliveryPolicyChangeQuorumRequired}, func(explainCtx) forgeErrorExplanation {
+		return forgeErrorExplanation{"This deploy's KCL loosens the env's delivery policy (policy_change.changes lists how), and the control plane admits that only from an org owner or admin signed in as themselves, with a reason (and, where the policy enforces approvals by several people, an owner). Nothing was recorded. Do not retry or add the flag yourself: ask your user whether the loosening is intended. If it is, they run the command themselves; if not, put the control back in the KCL. The person's command is the same one with --" + policyChangeReasonFlag + " \"<why>\".", nil, "no"}
+	}},
 	{[]string{ReasonDeliveryGrantsMissing}, func(explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"The cluster's Flux apply identities lack permissions this release needs. A cluster admin must re-run the Flux bootstrap; nothing was applied.", nil, "no"}
 	}},
@@ -160,7 +164,7 @@ var exitCodeExplanations = []exitCodeExplanation{
 func explainByText(text string, c explainCtx) (forgeErrorExplanation, bool) {
 	switch t := strings.ToLower(text); {
 	case strings.Contains(t, "forge.yaml not found"), strings.Contains(t, "no forge.yaml"):
-		return forgeErrorExplanation{"This directory is not a forge project. deploy_claimable adopts a Vite or Next.js app, or an app with its own Dockerfile, in place; otherwise start a site.", []string{fmt.Sprintf("%s project new --in-place --kind site", Name()), fmt.Sprintf("%s project new --in-place --kind app", Name()), fmt.Sprintf("%s project new <name> --kind site", Name())}, "no"}, true
+		return forgeErrorExplanation{"This directory is not a forge project. deploy_claimable adopts a static site, an app with its own Dockerfile, or a server forge maintains a Dockerfile for (Next.js, Node, Django, FastAPI, Flask, Rails, Go, Rust, ...), in place; otherwise start a site.", []string{fmt.Sprintf("%s project new --in-place --kind site", Name()), fmt.Sprintf("%s project new --in-place --kind app", Name()), fmt.Sprintf("%s project new <name> --kind site", Name())}, "no"}, true
 	case strings.Contains(t, "declares no hosted control plane"):
 		return forgeErrorExplanation{"The env does not deploy to Reliant Cloud: its KCL Bundle has no control_plane. Add `control_plane = forge.ControlPlane {}` to deploy/kcl/" + c.env + "/main.k, then deploy.", []string{c.deploy}, "no"}, true
 	case strings.Contains(t, "executable file not found"), strings.Contains(t, "command not found"):

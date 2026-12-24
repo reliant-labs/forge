@@ -1,6 +1,6 @@
 ---
 name: connect
-description: Connect an agent or chat app to forge over MCP — the local server (npx -y @reliantlabs/forge mcp) for the repo tools, and the hosted Reliant Forge connector (https://api.reliantapi.com/forge/mcp, OAuth sign-in, no install) for the account tools — with the exact steps for Claude (claude.ai, Desktop, Code), ChatGPT, VS Code, Cursor, Goose and Reliant, and which tool lives where.
+description: Connect an agent or chat app to forge over MCP — the local server (npx -y @reliantlabs/forge mcp) for the repo tools, and the hosted Reliant Cloud connector (https://api.reliantapi.com/forge/mcp, OAuth sign-in, no install) for the account tools — with the exact steps for Claude (claude.ai, Desktop, Code), ChatGPT, VS Code, Cursor, Goose and Reliant, and which tool lives where.
 emit: both
 applies: any
 ---
@@ -10,7 +10,7 @@ applies: any
 forge speaks the Model Context Protocol from two places. Most people want both;
 each takes about two minutes and neither needs the other.
 
-| | **Local server** | **Hosted connector: "Reliant Forge"** |
+| | **Local server** | **Hosted connector: "Reliant Cloud"** |
 |---|---|---|
 | What it is | `forge mcp` on stdio, started by your agent | a remote MCP server Reliant runs |
 | Address | `npx -y @reliantlabs/forge mcp` (no install) | `https://api.reliantapi.com/forge/mcp` |
@@ -54,7 +54,7 @@ then asks which **organization** the connector may read, optionally narrowed
 to some **projects**, and which tools it may use. That choice is a connector
 grant: it is the connector's whole authority (signing in only says who you
 are), every call is recorded, and you narrow or revoke it at any time in
-Reliant under Settings → Access tokens (Reliant Forge connectors). Revoking stops the next call.
+Reliant under Settings → Access tokens (Reliant Cloud connectors). Revoking stops the next call.
 
 It works only for a signed-in person: monitoring has no anonymous path. There is
 nothing to install, and nothing on your machine holds a token.
@@ -63,8 +63,8 @@ nothing to install, and nothing on your machine holds a token.
 
 ### Claude (claude.ai and Claude Desktop)
 
-- **Hosted**: Settings → Access tokens (Reliant Forge connectors) → *Add custom connector*. Name it
-  `Reliant Forge`, URL `https://api.reliantapi.com/forge/mcp`, then *Connect*
+- **Hosted**: Settings → Connectors → *Add custom connector*. Name it
+  `Reliant Cloud`, URL `https://api.reliantapi.com/forge/mcp`, then *Connect*
   and sign in. In a chat, enable it from the tools menu.
 - **Local** (Desktop only): add to `claude_desktop_config.json`:
   ```json
@@ -82,7 +82,7 @@ Then run `/mcp` and pick `reliant-forge` → *Authenticate* to sign in.
 
 ### ChatGPT
 
-Settings → Access tokens (Reliant Forge connectors) → *Create* (developer mode), URL
+Settings → Connectors → *Create* (developer mode), URL
 `https://api.reliantapi.com/forge/mcp`, authentication OAuth. Sign in when it
 asks. ChatGPT runs no local servers.
 
@@ -150,7 +150,7 @@ connector is for clients outside Reliant.
 
 A 403 that names a consent URL means you signed in but have not chosen what the
 connector may read: open the URL, choose, retry. A refusal naming a project
-means the grant does not cover it: widen it in Settings → Access tokens (Reliant Forge connectors).
+means the grant does not cover it: widen it in Reliant under Settings → Access tokens (Reliant Cloud connectors).
 
 ## Where to go next
 

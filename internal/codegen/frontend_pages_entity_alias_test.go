@@ -21,7 +21,7 @@ import (
 // So a page binds the entity type under naming.EntityTypeLocal, never under
 // the entity's own name. This renders every CRUD page, Next.js and Vite, for
 // entities named after what the pages import, and requires each identifier to
-// be bound once. TestE2EFrameworkNamedEntitiesTypecheck runs tsc over a real
+// be bound once. TestE2ENightlyFrameworkNamedEntitiesTypecheck runs tsc over a real
 // project with such entities.
 
 // frameworkNamedEntities are entity names a generated page also imports, or

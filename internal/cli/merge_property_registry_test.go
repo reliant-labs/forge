@@ -122,6 +122,8 @@ var mergeCases = map[string]mergeCase{
 	"open-procedure set (middleware package)": perInput("procedures_gen.go: one line per rpc; rpcs of different services sort apart"),
 	"MCP tool table (middleware package)": proved("scaffold-once mcp_tools.go exposes MCPTools() and names no service; each service's tools are their own mcp_tools_<service>_gen.go, appended at package init, so services opted in, changed or dropped on different branches are different files",
 		"TestMergeProperty_MCPTools"),
+	"admin actions manifest (gen/forge_admin_actions/)": proved("one manifest file per service declaring an action (gen/forge_admin_actions/<service>.json), so services whose actions are added, changed or dropped on different branches are different files",
+		"TestMergeProperty_AdminActions"),
 	"webhook routes":                                perInput("one routes file per webhook"),
 	"go mod tidy (pre-composition)":                 external("go.mod / go.sum"),
 	"internal/app composition (hybrid DI)":          perInput("compose.go is the user's; forge reconciles one Deps key per component"),

@@ -1,6 +1,11 @@
 ---
 name: observability/edge
 description: Edge request logs of a hosted static site — every request Reliant Cloud's CDN served (cache hits, crawlers and AI agents the browser SDK never sees), in the tenant tables edge_requests and edge_requests_1d. `forge obs traffic` (totals, top pages, --by page|status|agent|referrer|country, --class, --site, --json forge.obs.traffic/v1), the frontend dashboard's Traffic and Bots & agents groups, querying the tables with `forge obs query`, the limits and the opt-out.
+keywords:
+  - bot traffic
+  - ai crawlers
+  - cdn logs
+  - site traffic
 ---
 
 # Edge request logs

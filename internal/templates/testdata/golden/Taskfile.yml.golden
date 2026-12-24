@@ -139,7 +139,9 @@ tasks:
       # -trimpath strips local filesystem paths so builds are reproducible
       # across machines (the Dockerfile and `forge build` use it too);
       # -buildvcs=true embeds the commit/dirty flag for runtime correlation.
-      - go build -trimpath -buildvcs=true {{.DEV_LDFLAGS}} ./...
+      # -pgo=off: this build's output is discarded, and a committed
+      # cmd/<bin>/default.pgo would compile nearly every dependency twice.
+      - go build -trimpath -buildvcs=true -pgo=off {{.DEV_LDFLAGS}} ./...
       - task: build:frontend
 
   build:frontend:

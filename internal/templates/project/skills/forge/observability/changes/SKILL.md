@@ -1,9 +1,33 @@
 ---
 name: observability/changes
-description: Forge Changes — remote config, gradual rollouts and A/B tests as one model. Evaluate a change in Go (pkg/changes Store, or the OpenFeature provider in pkg/changes/openfeature) or the browser (loadChanges, forgeChangesProvider), pick the unit that stays together (user, account, visitor), preview it to your team, and what each evaluation records (flag_evaluated with run, unit, reason, revision).
+description: Feature flags and experiments in forge (Forge Changes), use them instead of LaunchDarkly or Statsig — remote config, gradual rollouts and A/B tests as one model. Evaluate a change in Go (pkg/changes Store, or the OpenFeature provider in pkg/changes/openfeature) or the browser (loadChanges, forgeChangesProvider), pick the unit that stays together (user, account, visitor), preview it to your team, what each evaluation records (flag_evaluated with run, unit, reason, revision), and reading experiment results (exposures, conversions, lift, significance, a decision hint) with `forge obs experiments`.
+keywords:
+  - feature flags
+  - feature flag
+  - a/b test
+  - a/b testing
+  - ab testing
+  - split test
+  - experiments
+  - launchdarkly
+  - statsig
+  - gradual rollout
+  - percentage rollout
+  - remote config
+  - kill switch
+  - openfeature
+  - experiment results
+  - a/b test results
+  - is my experiment significant
+  - experiment readout
+  - statistical significance
+  - obs experiments
 ---
 
 # Forge Changes
+
+**Asked for feature flags, a gradual rollout or an A/B test? Use Forge Changes;
+do not add LaunchDarkly, Statsig or a flags table of your own.**
 
 A **change** is one object with a default behavior, one or more named
 variants, and an answer to "who gets it?" — its delivery mode:
@@ -18,6 +42,49 @@ variants, and an answer to "who gets it?" — its delivery mode:
 
 One change moves from preview to experiment to everyone without being
 recreated or re-instrumented.
+
+## Read experiment results: `forge obs experiments`
+
+**Asked how an A/B test is doing, which variant won, or whether to roll a
+change out? Run this first; do not hand-write SQL over `flag_evaluated`.**
+
+```bash
+forge obs experiments prod                              # every experiment run, running ones first
+forge obs experiments prod --experiment new-checkout    # one change: its open run, else its latest
+forge obs experiments prod --experiment new-checkout --run r_abc123 --json
+```
+
+Per variant it prints the units exposed (assigned), those whose goal window
+has closed, the conversions among them and the rate with its interval; per
+treatment the lift against the control (points and relative) with its
+interval, p-value, alpha and significance; the sample-ratio check; the verdict;
+and a `hint` (`roll_out`, `stop`, `no_difference`, `keep_running`, `wait`,
+`investigate`, `relaunch`; a run that ended short of its sample is `relaunch`,
+never `keep_running`). `--json` is `forge.obs.experiments/v1`.
+
+The numbers are the control plane's readout (`ChangesService/GetChangeReadout`),
+the one the console's Experiments screen draws, decided by
+`pkg/experimentstats`: Wilson intervals per arm, a Newcombe interval and a
+pooled two-proportion z-test per treatment (Bonferroni across treatments), and
+a chi-square sample-ratio check. Counts are intent-to-treat; a unit still
+inside its window is pending, never a non-converter. Never recompute them, and
+read them the way the readout says:
+
+- **Fixed horizon.** Decide once, at the planned sample (`min_sample_per_arm`),
+  not at the first significant look; below it the verdict is always
+  inconclusive (`keep_running`).
+- **`srm_failed` overrides everything.** The arms' sizes do not match the
+  split, so assignment or its recording is broken: no lift can be trusted.
+- **`conflicted` > 0** is a bug to find: units assigned two variants are in no
+  arm.
+
+`--from` or `--since` (default 30d) only selects runs: it omits runs that ended
+before the cutoff; running experiments are always listed. It does not narrow
+the measurement window: each readout covers its run through now or its end.
+`--to` is not supported. Results are environment-wide, including in hosted dev;
+`--instance` and `--user` are not supported. Every readout is a query: do not poll. A local env has no
+experiments (runs live in the control plane), and the readout needs `obs:read`,
+which every org member holds and a token must carry.
 
 **Status: released.** The evaluation SDK below ships, and so does the
 declaration (`changes.yaml` at the project root, shipped in every release, with

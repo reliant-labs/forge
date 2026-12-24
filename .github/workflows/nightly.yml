@@ -29,8 +29,11 @@
 #                       release, a runner image — is reported even on a day
 #                       nothing merged.
 #
-#   consumer canary    consumer-canary.yml: reliant and control-plane at main,
-#                       built against this forge (`-force`: no diff to judge).
+# NOT HERE EITHER: the consumer canary (reliant at main built against forge
+# main), deleted 2026-12-16. Its reds were reliant tests that assert forge's
+# exact scope catalog or version, which fail at forge HEAD by design and are
+# settled in the pin PR; rc-train's forge bump runs reliant's gate against the
+# newest full-green forge main.
 #
 # NOT HERE: ci.yml's slow tier (full-mode tests under -race, the guards,
 # native Windows). It runs on every push to main, and workflow_dispatch runs
@@ -41,9 +44,8 @@
 # be caught, so say why in the job's comment, as above.
 #
 # A RED NIGHTLY IS NOT ALLOWED TO BE QUIET. Nobody watches scheduled runs, so
-# the `report` job opens an issue titled "Nightly CI is red" when any job
-# fails (or comments on the open one), and closes it the first time a nightly
-# on main is green again. One open issue at a time, linked to every red run.
+# scheduled-red.yml keeps an issue open, labelled `ci:scheduled-red`, for as long
+# as this workflow's schedule (or any other's here) is red.
 name: Nightly
 
 on:
@@ -95,37 +97,3 @@ jobs:
   e2e-scaffold:
     name: e2e scaffold
     uses: ./.github/workflows/e2e-scaffold.yml
-
-  # reliant and control-plane at their main, built against this forge, whether
-  # or not forge changed: a consumer that moved under an unchanged forge is the
-  # other half of the pin cost (consumer-canary.yml). `secrets: inherit` hands
-  # the called workflow CONTROL_PLANE_DEPLOY_KEY.
-  consumer-canary:
-    name: consumer canary
-    uses: ./.github/workflows/consumer-canary.yml
-    secrets: inherit
-
-  report:
-    name: report (issue on red)
-    needs: [windows-arm64-vet, e2e, e2e-scaffold, consumer-canary]
-    # Always: a red job is exactly when this has something to say. Only for
-    # main, so a dispatch on a feature branch never files an issue.
-    if: ${{ always() && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      # The script alone: one rolling issue, found by its label, reopened on
-      # the next red, commented only when the set of red jobs changes.
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: scripts
-      - name: Open, update or close the "Nightly CI is red" issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RESULTS: ${{ toJSON(needs) }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: scripts/ci-nightly-issue.sh

@@ -40,6 +40,9 @@ import (
 // readInferenceHealth reads the report's two windows' inference figures.
 // note, when set, says why there are none.
 func readInferenceHealth(ctx context.Context, b obsbackend.Backend, r releasehealth.Report) (out []releasehealth.InferenceHealth, note string) {
+	if ir, ok := b.(obsbackend.InferenceReader); ok {
+		return ir.InferenceHealth(ctx, r) // its own read (a Prometheus source)
+	}
 	span := releasehealth.Range{From: r.Before.From, To: r.After.To}
 	if span.To.Sub(span.From) < time.Second {
 		return []releasehealth.InferenceHealth{}, ""

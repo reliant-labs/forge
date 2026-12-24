@@ -38,6 +38,7 @@ const (
 	keyBrokerPrefix  = "broker-token:"
 	keySecretPrefix  = "client-secret:"
 	keySMTPDigest    = "smtp-password-digest"
+	keyMailPending   = "mail-pending-provider"
 	keyIdPPrefix     = "idp-secret-digest:"
 	keyOwnerPrefix   = "owner-invite:"
 )
@@ -55,6 +56,12 @@ func BrokerTokenEntry(username string) string { return keyBrokerPrefix + usernam
 
 // ClientSecretEntry is the KeyStore name of a web application's client secret.
 func ClientSecretEntry(app string) string { return keySecretPrefix + app }
+
+// IdPSecretDigestEntry is the KeyStore name of the digest of the client
+// secret a social identity provider was last converged with. idp is the
+// provider's name ([IdPName]): deleting the entry makes the next pass
+// re-apply the secret.
+func IdPSecretDigestEntry(idp string) string { return keyIdPPrefix + idp }
 
 // MemKeyStore is an in-memory KeyStore for tests and one-shot tools.
 type MemKeyStore struct {
@@ -219,6 +226,10 @@ type LoginPolicyDoc struct {
 	RequireVerifiedEmail bool `json:"require_verified_email"`
 	// Password is the instance password complexity policy as last converged.
 	Password *LoginPolicyPassword `json:"password,omitempty"`
+	// UserIDFormat is SignIn.UserIDFormat: the id the broker creates
+	// accounts with. Omitted when empty, so a document without it is
+	// byte-for-byte what it was.
+	UserIDFormat string `json:"user_id_format,omitempty"`
 }
 
 // Mail delivery states of LoginPolicyDoc.Mail.

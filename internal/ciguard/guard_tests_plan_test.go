@@ -25,6 +25,7 @@ import (
 // process reads both scripts it copies (git, bash and the fake go read only
 // the temp repository).
 func TestGuardTestsPlan(t *testing.T) {
+	requireBash4(t)
 	for _, tool := range []string{"bash", "git", "awk"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s not on PATH", tool)

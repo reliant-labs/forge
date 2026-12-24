@@ -126,3 +126,59 @@ func TestParseFilter(t *testing.T) {
 		}
 	}
 }
+
+// An env that declares observability.read is read from that source: ahead of
+// the rows that refuse a cluster with no control plane, and beside a control
+// plane that keeps only the ledger (selfhosted-metrics decisions 2 and 6).
+func TestResolveReadSource(t *testing.T) {
+	prom := &ReadSource{Prometheus: &PrometheusSource{URL: "https://prom.example.com:9090/x", ServiceLabel: "service_name", VersionLabel: "service_version", JudgeBy: JudgeByVersion}}
+	cp := "https://cp.example.com"
+	for _, c := range []struct {
+		name     string
+		f        Facts
+		override string
+		backend  string
+		code     int
+		errHas   string
+	}{
+		{"cluster env with no control plane", Facts{Env: "prod", Declared: true, Enabled: true, HasCluster: true, Read: prom}, "", BackendPrometheus, 0, ""},
+		{"self-managed env: read wins for telemetry", Facts{Env: "prod", Declared: true, Enabled: true, HasCluster: true, ControlPlane: cp, Read: prom}, "", BackendPrometheus, 0, ""},
+		{"own destination: read wins", Facts{Env: "prod", Declared: true, Enabled: true, HasCluster: true, Destination: &Destination{Endpoint: "https://otlp.example.com"}, Read: prom}, "", BackendPrometheus, 0, ""},
+		{"hosted env refuses read", Facts{Env: "prod", Declared: true, Enabled: true, HasHosted: true, ControlPlane: cp, Read: prom}, "", "", 1, "telemetry is stored by the control plane"},
+		{"token_from_control_plane refuses read", Facts{Env: "prod", Declared: true, Enabled: true, HasCluster: true, ControlPlane: cp, Destination: &Destination{TokenFromControlPlane: true}, Read: prom}, "", "", 1, "drop read"},
+		{"disabled telemetry is still off", Facts{Env: "prod", Declared: true, Read: prom}, "", "", 2, "its observability is disabled"},
+		{"--backend prometheus", Facts{Env: "prod", ControlPlane: cp, Read: prom}, "prometheus", BackendPrometheus, 0, ""},
+		{"--backend prometheus with no read", Facts{Env: "prod", ControlPlane: cp}, "prometheus", "", 2, "declares no observability.read.prometheus"},
+		{"--backend cloud still wins over read", Facts{Env: "prod", ControlPlane: cp, Read: prom}, "cloud", BackendCloud, 0, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dec, err := Resolve(c.f, c.override)
+			if c.errHas == "" {
+				if err != nil || dec.Backend != c.backend {
+					t.Fatalf("Resolve = %+v, %v; want backend %s", dec, err, c.backend)
+				}
+				if c.backend == BackendPrometheus && !strings.Contains(dec.Reason, "prometheus prom.example.com:9090") {
+					t.Errorf("reason %q names neither the kind nor the host", dec.Reason)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.errHas) {
+				t.Fatalf("Resolve = %+v, %v; want an error naming %q", dec, err, c.errHas)
+			}
+			if code := err.(*Error).ExitCode(); code != c.code {
+				t.Errorf("exit code %d, want %d", code, c.code)
+			}
+		})
+	}
+}
+
+func TestReadSourceHostNamesNoCredential(t *testing.T) {
+	r := &ReadSource{Prometheus: &PrometheusSource{URL: "https://prom.example.com/api/prom"}}
+	if h := r.Host(); h != "prom.example.com" {
+		t.Errorf("Host = %q", h)
+	}
+	var none *ReadSource
+	if none.Kind() != "" || none.Host() != "" {
+		t.Error("a nil source has no kind or host")
+	}
+}

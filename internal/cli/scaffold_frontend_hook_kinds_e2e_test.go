@@ -13,7 +13,7 @@ import (
 	"github.com/reliant-labs/forge/internal/naming"
 )
 
-// TestE2EGeneratedHooksReadNoSideEffectsAndTypeMutationContext is the compile
+// TestE2ENightlyGeneratedHooksReadNoSideEffectsAndTypeMutationContext is the compile
 // gate on two properties of the generated React Query hooks, against the real
 // runtime as a scaffolded app installs it:
 //
@@ -68,7 +68,7 @@ import (
 //
 // COST: one scaffold + one `npm install` + two tsc runs + one vitest run
 // (~3-5 min).
-func TestE2EGeneratedHooksReadNoSideEffectsAndTypeMutationContext(t *testing.T) {
+func TestE2ENightlyGeneratedHooksReadNoSideEffectsAndTypeMutationContext(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "node", "npm")
 

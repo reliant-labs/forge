@@ -55,6 +55,8 @@ var surfaceShadow = regexp.MustCompile(`(^|[\s"` + "`" + `:])shadow-(sm|md|lg|xl
 var overlays = map[string]bool{
 	"modal": true, "confirmation_dialog": true, "dropdown_menu": true, "command_bar": true,
 	"toast_notification": true, "row_actions_menu": true, "popover": true, "context_menu": true, "tooltip": true, "combobox": true,
+	// Its chip menus open an options panel over the list.
+	"filter_toolbar": true,
 	// The knob of a switch is a physical affordance, not a panel.
 	"toggle_switch": true,
 	// Marketing pages, not app chrome.

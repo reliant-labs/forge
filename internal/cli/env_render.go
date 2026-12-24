@@ -398,7 +398,7 @@ func renderEnvTo(cmd *cobra.Command, out io.Writer, envName string, opts envRend
 	}
 	// On stderr with the render's other notes: the manifest stream is the
 	// only thing out carries.
-	writeFluxDeliverySigningNotice(errOut, envName, entities.FluxDelivery)
+	writeDeclarationRenderNotices(errOut, envName, entities)
 	// Declared telemetry is checked here, before anything is printed: a
 	// render is what the deploy applies, and a regex the collector cannot
 	// compile or a port nothing listens on fails there, far from its cause.
@@ -465,8 +465,10 @@ func renderEnvTo(cmd *cobra.Command, out io.Writer, envName string, opts envRend
 	// runDeploy binds it before its render, so this render must too, or every
 	// workload's OTEL_RESOURCE_ATTRIBUTES lacks service.version and
 	// `forge env render <env> | kubectl diff -f -` reports a change to every
-	// pod that no deploy would make.
-	ctx = kclrender.WithRelease(ctx, boundRelease)
+	// pod that no deploy would make. Its release order likewise
+	// (release_seqs.go), from the same ledger the deploy reads; a ledger
+	// that could not be opened (nil Releases) binds none.
+	ctx = withReleaseOrder(kclrender.WithRelease(ctx, boundRelease), ledger.Releases, boundRelease, entities, errOut)
 
 	manifests, appliedOverrides, rerr := cluster.RenderManifestsWithOverrides(ctx, mainK, imageTag, namespace, envName, withRenderOptionKV(loadDeployEnvConfigKV(projectDir, envName), optionDArgs), digests)
 	if rerr != nil {

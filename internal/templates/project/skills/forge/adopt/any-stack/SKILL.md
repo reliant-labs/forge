@@ -27,7 +27,7 @@ and a team that only wants deploy markers starts at rung 1.
 | **0 Observe** | dashboards, issues from ERROR logs, alerts, an `obs check` verdict per `service.version` (an inferred marker) | `forge obs init prod` | `observability/monitoring-only`, `adopt/monitoring`, `observability/instrument` |
 | **1 Record & secure** | an exact deploy marker per release, a Releases page, an SBOM per recorded image (or per source tree), vulnerability findings; `forge security scan`'s one report for any tree (vulnerable packages, committed secrets, licenses, unpinned Actions) | `forge release record --env prod --version "$V"` | `deploy/record`, `vuln` |
 | **2 Gate & drive** | forge builds, cuts and promotes; your Helm, Fly, Cloud Run, ECS, Argo or script deploys the frozen digest; `env verify` proves parity first; promotions refused without staging's PASS, your CI's checks, or a clean `vuln_gate` | `forge env verify prod` | `deploy/external`, `deploy/delivery-policy` |
-| **3 Host** | Reliant Cloud from the app's own Dockerfile: envs, build once and promote by digest, managed Postgres, secrets | `forge project new --in-place --kind app --dry-run` | `adopt/deploy`, `deploy/hosting` |
+| **3 Host** | Reliant Cloud from the app's own Dockerfile, or with none from the one forge maintains for its stack: envs, build once and promote by digest, managed Postgres, secrets | `forge project new --in-place --kind app --dry-run` | `adopt/deploy`, `deploy/hosting` |
 | **4 Grow beside** | new code forge-native (generated API, ORM, typed hooks) in the same envs, releases and dashboards as the legacy app | `forge project new <name> --service <entity>` | `adopt/strangler` |
 | **5 Native** | the old code ported, one service per PR, only where it pays | `forge project new --in-place --kind service` (a Go server) | `migration/port-go`, `greenfield` |
 
@@ -49,13 +49,30 @@ says when to quote it).
 | a Rails, Django or Node (Express, Nest, Fastify) app with background workers | `adopt/rails-django-node` |
 | a legacy app you will not rewrite, with new features to build | `adopt/strangler` |
 | batch, scheduled, pipeline, simulation or ML jobs | `adopt/data-ml-jobs` |
-| any other server with a Dockerfile | `adopt/deploy` |
-| a Vite or Next.js app with no server | `deploy/static-site` |
+| any other server, with a Dockerfile or without | `adopt/deploy` |
+| a static site from any generator (Vite, Next.js export, Astro, SvelteKit, Nuxt, Eleventy, Hugo, plain HTML) | `deploy/static-site` |
 | a Go server | `migration/port-go` |
 | several repositories | `deploy/polyrepo` |
 
 Survey first (`adopt`, Survey) and run `forge project benefits`: it lists
-what applies to this repo, with estimates.
+what applies to this repo, with estimates. `forge project detect` (read-only,
+no forge.yaml; `--json` is the `forge.detect/v1` document) names each build
+unit: a Dockerfile; a Next.js, Astro, Vite, SvelteKit, Remix, Nuxt, Eleventy,
+Hugo or plain HTML site; a Node, Django, FastAPI, Flask, Rails, Ruby, Go or
+Rust service; Supabase, Xcode, XcodeGen, Tuist, a Swift package, Gradle or
+Deno. A monorepo's workspace members (package.json workspaces,
+`pnpm-workspace.yaml`, Cargo `[workspace]`, `go.work`, Nx, Lerna) are units of
+their own at any depth (`apps/web`), and a member that is only a library is
+named and left out. Each unit comes with the build forge suggests and how it
+runs. A port or start command it did not read from the repo is labelled a
+guess, and `hosted` is true only where a test builds that stack: a Dockerfile;
+a Vite app or Next.js static export; a static site from Astro, SvelteKit,
+Nuxt, Eleventy, Hugo, Remix or React Router SPA mode, or plain HTML (build
+kind `frontend`, type `static`); or a server with no Dockerfile that builds
+from forge's maintained Dockerfile for its stack (build kind `template`:
+Next.js, Remix, SvelteKit, Nuxt, Astro, Node, Django, FastAPI, Flask, Python,
+Rails, Rack, Go, Rust). A workspace member that builds from a template is not
+hosted: the template's context is the member alone.
 
 ## Each rung, briefly
 
@@ -88,7 +105,11 @@ without KCL: branch on the exit codes of `forge obs check` (0 / 1 / 2 / 8)
 and `forge vuln scan` (0 / 1 / 2).
 
 **3 Host.** `forge project new --in-place --kind app` reads the Dockerfile,
-compose file and dependencies and writes `forge.yaml` plus `deploy/kcl`.
+compose file and dependencies and writes `forge.yaml` plus `deploy/kcl`. With
+no Dockerfile, each server builds from `forge.DockerBuild {stack = "<stack>"}`,
+which forge renders at every build (`forge project detect --dockerfile` prints
+it; `--write-dockerfile` writes it into the repository to own). A static site
+is `--kind site`.
 Hosted workloads and databases need billing (`env deploy` exits 7 with the
 link); one static site per organization is free.
 

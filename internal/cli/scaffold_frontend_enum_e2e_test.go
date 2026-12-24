@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestE2EScaffoldFrontendEnumEntityBuilds is the acceptance gate for
+// TestE2ENightlyScaffoldFrontendEnumEntityBuilds is the acceptance gate for
 // enum-typed entity fields in born frontend form pages.
 //
 // Scenario: a fresh `--frontend dashboard` project with ONE
@@ -39,7 +39,7 @@ import (
 //
 // node/npm are required via requireTool (skip on a laptop, FAIL in CI),
 // mirroring TestE2EScaffoldFrontendBuilds.
-func TestE2EScaffoldFrontendEnumEntityBuilds(t *testing.T) {
+func TestE2ENightlyScaffoldFrontendEnumEntityBuilds(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "node", "npm")
 

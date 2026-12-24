@@ -879,6 +879,24 @@ describe("buildSdkOptions", () => {
     expect(anon.otelResourceAttributes).not.toHaveProperty("forge.frontend");
   });
 
+  it("emits forge.release only when a release is known", async () => {
+    const { t } = await load();
+    const released = t.buildSdkOptions(
+      { ...base, release: "20261216.211217-ee274516d5d8" },
+      `${ORIGIN}/_otel`,
+      ORIGIN,
+    );
+    const unreleased = t.buildSdkOptions(base, `${ORIGIN}/_otel`, ORIGIN);
+    expect(
+      (released.otelResourceAttributes as Record<string, string>)[
+        "forge.release"
+      ],
+    ).toBe("20261216.211217-ee274516d5d8");
+    expect(unreleased.otelResourceAttributes).not.toHaveProperty(
+      "forge.release",
+    );
+  });
+
   it("forces all text and all inputs masked whenever replay is enabled", async () => {
     const { t } = await load();
     const opts = t.buildSdkOptions(
@@ -1728,6 +1746,7 @@ describe("paint vitals of a page first shown late", () => {
   type Vital = { name: string; value: number };
   type NavigationType = "navigate" | "prerender" | "back-forward-cache";
   const exported: Vital[] = [];
+  const endedSpans: Array<Record<string, unknown>> = [];
   let report: (
     name: string,
     value: number,
@@ -1749,6 +1768,7 @@ describe("paint vitals of a page first shown late", () => {
                   return span;
                 },
                 end() {
+                  endedSpans.push(span.attributes);
                   for (const [k, v] of Object.entries(span.attributes)) {
                     if (typeof v === "number") {
                       exported.push({ name: k, value: v });
@@ -1852,6 +1872,7 @@ describe("paint vitals of a page first shown late", () => {
 
   beforeEach(() => {
     exported.length = 0;
+    endedSpans.length = 0;
     report = () => {};
   });
 
@@ -1982,6 +2003,135 @@ describe("paint vitals of a page first shown late", () => {
     report("fcp", 1_000, "prerender");
     report("lcp", 4_000, "prerender");
     expect(exported).toEqual([{ name: "fcp", value: 1_000 }]);
+  });
+
+  describe("what the largest paint was", () => {
+    type Paint = { startTime: number; url?: string; element?: unknown };
+
+    /** Entries reach the page's observer by deliver(), or wait in pending. */
+    function stubObserver(supported = ["largest-contentful-paint"]) {
+      let callback: (list: { getEntries(): Paint[] }) => void = () => {};
+      const pending: Paint[] = [];
+      vi.stubGlobal(
+        "PerformanceObserver",
+        class {
+          static supportedEntryTypes = supported;
+          constructor(fn: typeof callback) {
+            callback = fn;
+          }
+          observe() {}
+          disconnect() {}
+          takeRecords() {
+            return pending.splice(0);
+          }
+        },
+      );
+      return {
+        pending,
+        deliver: (...entries: Paint[]) =>
+          callback({ getEntries: () => entries }),
+      };
+    }
+
+    function element(tagName: string, slot?: string) {
+      return {
+        tagName,
+        id: "user-42",
+        textContent: "Hello Ada",
+        closest: () => (slot ? { getAttribute: () => slot } : null),
+      };
+    }
+
+    async function start() {
+      stubPerformance(() => 250, [{ name: "visible", startTime: 0 }]);
+      stubDocument("visible");
+      const { t } = await load2();
+      expect(
+        await t.initBrowserTelemetry({
+          serviceName: "web",
+          endpoint: "/_otel",
+        }),
+      ).toBe(true);
+    }
+
+    const described = () =>
+      endedSpans.map((attributes) =>
+        Object.fromEntries(
+          Object.entries(attributes).filter(([k]) =>
+            k.startsWith("webvitals.lcp."),
+          ),
+        ),
+      );
+
+    it("names the reported candidate, and sends no text, URL or id", async () => {
+      const observer = stubObserver();
+      await start();
+      observer.deliver(
+        { startTime: 400, element: element("P") },
+        {
+          startTime: 1_200.4,
+          url: "https://shop.example/ada.png",
+          element: element("IMG", "card"),
+        },
+      );
+      report("fcp", 400);
+      report("lcp", 1_200.4);
+      expect(described()).toEqual([
+        {},
+        {
+          "webvitals.lcp.kind": "image",
+          "webvitals.lcp.element": "img",
+          "webvitals.lcp.component": "card",
+        },
+      ]);
+      expect(JSON.stringify(endedSpans)).not.toMatch(/ada|user-42/i);
+    });
+
+    it("reads a candidate still queued when the page is hidden", async () => {
+      const observer = stubObserver();
+      await start();
+      observer.pending.push({ startTime: 900, element: element("H1") });
+      report("lcp", 900);
+      expect(described()).toEqual([
+        { "webvitals.lcp.kind": "text", "webvitals.lcp.element": "h1" },
+      ]);
+    });
+
+    it("leaves out a data-slot that is not a plain component name", async () => {
+      const observer = stubObserver();
+      await start();
+      observer.deliver({
+        startTime: 900,
+        element: element("P", "Ada Lovelace 42"),
+      });
+      report("lcp", 900);
+      expect(described()).toEqual([
+        { "webvitals.lcp.kind": "text", "webvitals.lcp.element": "p" },
+      ]);
+    });
+
+    it("says only text or image once the element has left the page", async () => {
+      const observer = stubObserver();
+      await start();
+      observer.deliver({ startTime: 900, element: null });
+      report("lcp", 900);
+      expect(described()).toEqual([{ "webvitals.lcp.kind": "text" }]);
+    });
+
+    it("reports the time alone for a restore, and where the browser has no such entries", async () => {
+      const observer = stubObserver();
+      await start();
+      observer.deliver({ startTime: 55, element: element("P") });
+      report("lcp", 55, "back-forward-cache");
+      expect(described()).toEqual([{}]);
+
+      endedSpans.length = 0;
+      vi.resetModules();
+      stubObserver([]);
+      await start();
+      report("lcp", 900);
+      expect(described()).toEqual([{}]);
+    });
   });
 });
 

@@ -641,3 +641,57 @@ func TestReadGolangciBuild(t *testing.T) {
 		t.Errorf("goRelease kept the experiment suffix: %q", got)
 	}
 }
+
+// golangci-lint runs with the module toolchain's bin first on PATH, so its
+// per-file `go env` does not exec the PATH go only to re-exec that toolchain.
+func TestWithGoBinFirst(t *testing.T) {
+	t.Parallel()
+	sep := string(filepath.ListSeparator)
+	bin := filepath.Join("sdk", "go1.27.5", "bin")
+	for _, tc := range []struct {
+		name  string
+		env   []string
+		goBin string
+		want  []string
+	}{
+		{
+			name:  "prepends when another go is first",
+			env:   []string{"HOME=/h", "PATH=/usr/local/bin" + sep + "/usr/bin"},
+			goBin: bin,
+			want:  []string{"HOME=/h", "PATH=" + bin + sep + "/usr/local/bin" + sep + "/usr/bin"},
+		},
+		{
+			name:  "unchanged when already first",
+			env:   []string{"PATH=" + bin + sep + "/usr/bin"},
+			goBin: bin,
+			want:  []string{"PATH=" + bin + sep + "/usr/bin"},
+		},
+		{
+			name:  "unchanged when there is no toolchain bin",
+			env:   []string{"PATH=/usr/bin"},
+			goBin: "",
+			want:  []string{"PATH=/usr/bin"},
+		},
+		{
+			name:  "unchanged when PATH is absent",
+			env:   []string{"HOME=/h"},
+			goBin: bin,
+			want:  []string{"HOME=/h"},
+		},
+		{
+			name:  "unchanged when GOROOT is set",
+			env:   []string{"GOROOT=/usr/local/go", "PATH=/usr/bin"},
+			goBin: bin,
+			want:  []string{"GOROOT=/usr/local/go", "PATH=/usr/bin"},
+		},
+	} {
+		in := slices.Clone(tc.env)
+		got := withGoBinFirst(in, tc.goBin)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+		if !slices.Equal(in, tc.env) {
+			t.Errorf("%s: mutated the caller's env: %q", tc.name, in)
+		}
+	}
+}

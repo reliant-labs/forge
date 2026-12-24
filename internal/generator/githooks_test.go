@@ -5,10 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -230,9 +232,10 @@ func TestPrePushHook_LintsOnlyWhatThePushChanges(t *testing.T) {
 }
 
 // The hook finds the forge to lint with as the Taskfile does — $FORGE_BIN
-// first — then forge on PATH, then Reliant's `reliant forge`, and refuses the
-// push, rather than let it through unlinted, when it finds none. It used to
-// run a bare `forge`, which under Reliant is absent or a stale `go install`.
+// first, then the forge the project pins through scripts/forge.sh — then
+// forge on PATH, then Reliant's `reliant forge`, and refuses the push, rather
+// than let it through unlinted, when it finds none. It used to run a bare
+// `forge`, which under Reliant is absent or a stale `go install`.
 func TestPrePushHook_FindsForge(t *testing.T) {
 	testkit.Slow(t, "runs the hook through git and sh subprocesses")
 	sh, err := exec.LookPath("sh")
@@ -268,7 +271,8 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 	// reachable besides the fakes: PATH is the fake dir plus a dir linking
 	// only the tools the hook itself runs.
 	tools := t.TempDir()
-	for _, name := range []string{"git", "sh", "mktemp", "rm", "tr", "wc", "sort"} {
+	// sed, head, uname and dirname are scripts/forge.sh's.
+	for _, name := range []string{"git", "sh", "mktemp", "rm", "tr", "wc", "sort", "sed", "head", "uname", "dirname"} {
 		target, err := exec.LookPath(name)
 		if err != nil {
 			t.Skipf("no %s on PATH", name)
@@ -278,9 +282,10 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 		}
 	}
 	log := filepath.Join(t.TempDir(), "ran")
-	fake := func(dir, name string) {
+	// fakeAs writes dir/name, which records itself as label.
+	fakeAs := func(dir, name, label string) {
 		t.Helper()
-		script := "#!/bin/sh\nprintf '%s %s\\n' " + name + " \"$*\" >>" + log + "\n"
+		script := "#!/bin/sh\nprintf '%s %s\\n' " + label + " \"$*\" >>" + log + "\n"
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -288,6 +293,10 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	fake := func(dir, name string) { fakeAs(dir, name, name) }
+	// cache is scripts/forge.sh's cache of pinned forges, empty until a
+	// case below fills it.
+	cache := t.TempDir()
 	hookIn := func(path, forgeBin, stdin string) (string, string, error) {
 		t.Helper()
 		_ = os.Remove(log)
@@ -297,7 +306,8 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, sh, "-c", PrePushHook, "pre-push", "origin", "https://example.com/r.git")
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "PATH="+path+string(os.PathListSeparator)+tools, "FORGE_PRE_PUSH_FULL=", "FORGE_BIN="+forgeBin)
+		cmd.Env = append(os.Environ(), "PATH="+path+string(os.PathListSeparator)+tools, "FORGE_PRE_PUSH_FULL=", "FORGE_BIN="+forgeBin,
+			"FORGE_PIN=", "FORGE_PINNED_CACHE="+cache)
 		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.CombinedOutput()
 		ran, _ := os.ReadFile(log)
@@ -333,6 +343,55 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 	}
 	if ran, out, err := hook(both, "forge --verbose"); err != nil || ran != "forge --verbose "+lint {
 		t.Errorf("FORGE_BIN='forge --verbose': ran %q (err=%v), want exactly one PATH forge lint with the flag\n%s", ran, err, out)
+	}
+
+	// A project with scripts/forge.sh lints with the forge it pins, as the
+	// Taskfile's FORGE does, not whichever forge is on PATH: a stale local
+	// build there refused forge.yaml's features.runbooks, a key the v1.36.0
+	// pin added, before it could hand the lint to the pin, and the push
+	// failed (ranger). The real script runs the pin from its cache here.
+	// FORGE_BIN still wins, and with no forge on PATH Reliant's, which hands
+	// the command to the pin itself, still runs.
+	pinnedCases := func() {
+		script, err := templates.ProjectTemplates().Get("forge.sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(repo, "scripts"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "scripts", "forge.sh"), script, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		pin := func(version string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(repo, "forge.yaml"), []byte("name: demo\nforge_version: "+version+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pin("v1.36.0")
+		fakeAs(filepath.Join(cache, "v1.36.0", runtime.GOOS+"-"+runtime.GOARCH), "forge", "pinned")
+		if ran, out, err := hook(both, ""); err != nil || ran != "pinned "+lint {
+			t.Errorf("scripts/forge.sh, a stale forge on PATH: ran %q (err=%v), want the pinned forge\n%s", ran, err, out)
+		}
+		if ran, out, err := hook(t.TempDir(), ""); err != nil || ran != "pinned "+lint {
+			t.Errorf("scripts/forge.sh, no forge on PATH: ran %q (err=%v), want the pinned forge\n%s", ran, err, out)
+		}
+		if ran, out, err := hook(both, filepath.Join(pinned, "forge-pinned")); err != nil || ran != "forge-pinned "+lint {
+			t.Errorf("scripts/forge.sh, FORGE_BIN set: ran %q (err=%v), want the FORGE_BIN forge\n%s", ran, err, out)
+		}
+		if ran, out, err := hook(onlyReliant, ""); err != nil || ran != "reliant forge "+lint {
+			t.Errorf("scripts/forge.sh, only reliant on PATH: ran %q (err=%v), want reliant forge\n%s", ran, err, out)
+		}
+		// A pin no release names: the script runs the forge on PATH.
+		pin("dev")
+		if ran, out, err := hook(both, ""); err != nil || ran != "forge "+lint {
+			t.Errorf("scripts/forge.sh, a dev pin: ran %q (err=%v), want PATH's forge\n%s", ran, err, out)
+		}
+	}
+	// The script is POSIX sh; on Windows the Taskfile runs go run instead.
+	if runtime.GOOS != "windows" {
+		pinnedCases()
 	}
 
 	// A push with nothing to lint needs no forge: a ref deletion, and a

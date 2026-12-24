@@ -449,8 +449,8 @@ func buildScaffoldedMigrator(t *testing.T) string {
 	}
 	mod := t.TempDir()
 	files := map[string]string{
-		"go.mod":  "module example.com/demo\n\ngo 1.27.0\n",
-		"go.work": "go 1.27.0\n\nuse (\n\t.\n\t" + forgeRoot + "\n)\n",
+		"go.mod":  "module example.com/demo\n\ngo 1.27.3\n",
+		"go.work": "go 1.27.3\n\nuse (\n\t.\n\t" + forgeRoot + "\n)\n",
 		"main.go": "package main\n\nimport \"example.com/demo/cmd\"\n\nfunc main() { cmd.Execute() }\n",
 		"db/source.go": "package db\n\nimport \"io/fs\"\n\nconst SourceDir = \"migrations\"\n\nconst HasMigrations = false\n\n" +
 			"func Source() fs.FS { return nil }\n",

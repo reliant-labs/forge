@@ -2,12 +2,11 @@ package codegen
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 )
 
 // emptyEnvCheckMessages is a config with a defaulted root str (with a flag),
@@ -51,15 +50,12 @@ func TestEmptyEnvCheck_RendersOnlyForDefaultedStrings(t *testing.T) {
 }
 
 // TestEmptyEnvCheck_RefusesAnEmptyValueTheProcessWouldIgnore evaluates the
-// module with real kcl. `pprof_addr = ""` used to render `PPROF_ADDR: ""`,
+// module through forge's KCL runtime. `pprof_addr = ""` used to render `PPROF_ADDR: ""`,
 // which the loader reads as unset, so the process kept pprof on at the
 // default address while the manifest said off. The render fails instead.
 func TestEmptyEnvCheck_RefusesAnEmptyValueTheProcessWouldIgnore(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs kcl in a subprocess; runs in task test")
-	}
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH")
+		t.Skip("evaluates KCL; runs in task test")
 	}
 	module, err := GenerateConfigKCL(FlattenBlockLeaves(emptyEnvCheckMessages(), "AppConfig"), "proj")
 	if err != nil {
@@ -72,8 +68,6 @@ func TestEmptyEnvCheck_RefusesAnEmptyValueTheProcessWouldIgnore(t *testing.T) {
 		for name, body := range map[string]string{
 			"kcl.mod":                 "[package]\nname = \"empty_env_check\"\n",
 			ConfigSchemaModule + ".k": module,
-			"forge/kcl.mod":           "[package]\nname = \"forge\"\n",
-			"forge/core.k":            "schema SecretRef:\n    name: str\n    key: str\n    optional?: bool\n    store_key?: str\n",
 			"main.k":                  "import " + ConfigSchemaModule + " as config_gen\n\n_c = config_gen.AppConfig " + instance + "\nenv = config_gen.appConfigEnvMap(_c, [])\n",
 		} {
 			p := filepath.Join(dir, name)
@@ -84,7 +78,7 @@ func TestEmptyEnvCheck_RefusesAnEmptyValueTheProcessWouldIgnore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		out, err := kcltest.Run(t.Context(), dir, "run", ".", "--format", "json")
+		out, err := kclrender.Run(dir, dir, nil)
 		return string(out), err
 	}
 

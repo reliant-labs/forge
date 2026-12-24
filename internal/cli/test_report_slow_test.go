@@ -305,6 +305,62 @@ func TestTestReportSlowComposesTheControlPlaneReads(t *testing.T) {
 	}
 }
 
+// GetTest's outcomes may carry no duration (a control plane records none
+// for a passing case): such an outcome is not a 0s run, and never replaces
+// the times the runs measured. It still counts as a run seen, and its
+// failures and the flake state still come from GetTest.
+func TestTestReportSlowKeepsMeasuredTimesOverOutcomesWithout(t *testing.T) {
+	slowProject(t)
+	fake := &fakeSlowCaller{reply: func(proc string, req map[string]any) (any, error) {
+		switch proc {
+		case procDeployCapabilities:
+			return map[string]any{"testFeatures": []string{hostedTestFeatureResults}}, nil
+		case procListTestRuns:
+			return map[string]any{"runs": []any{map[string]any{"runId": "r1", "lane": "unit", "source": "TEST_RUN_SOURCE_CI", "ingestState": "TEST_RUN_INGEST_STATE_INGESTED", "createdAt": slowAt(24)}}}, nil
+		case procGetTestRun:
+			return map[string]any{"slowest": []any{map[string]any{"test": slowKey("TestA"), "durationMs": "3000"}, map[string]any{"test": slowKey("TestB"), "durationMs": "800"}}}, nil
+		case procGetTest:
+			switch req["testId"] {
+			case "go:example.com/m/a:TestA":
+				return map[string]any{"flake": map[string]any{"state": "TEST_FLAKE_STATE_SUSPECTED"}, "outcomes": []any{
+					map[string]any{"runId": "r1", "lane": "unit", "status": "TEST_CASE_STATUS_PASS", "at": slowAt(24)},
+					map[string]any{"runId": "rx", "lane": "unit", "status": "TEST_CASE_STATUS_PASS", "durationMs": "0", "at": slowAt(23)},
+					map[string]any{"runId": "rz", "lane": "unit", "status": "TEST_CASE_STATUS_FAIL", "durationMs": "9000", "at": slowAt(23)},
+				}}, nil
+			case "go:example.com/m/a:TestB":
+				return map[string]any{"outcomes": []any{
+					map[string]any{"runId": "r1", "lane": "unit", "status": "TEST_CASE_STATUS_PASS", "durationMs": "800", "at": slowAt(24)},
+					map[string]any{"runId": "rx", "lane": "unit", "status": "TEST_CASE_STATUS_PASS", "durationMs": "600", "at": slowAt(23)},
+				}}, nil
+			}
+		}
+		return nil, fmt.Errorf("unexpected %s", proc)
+	}}
+	testSlowControlPlane = func(context.Context) (*slowRemote, error) {
+		return &slowRemote{client: fake, project: "shop", url: "https://cp.test"}, nil
+	}
+	doc, code := slowReport(t, "--since", "7d")
+	if code != exitOK || len(doc.Tests) != 2 {
+		t.Fatalf("exit %d: %+v", code, doc)
+	}
+	for _, tc := range []struct {
+		got         testSlowTest
+		name        string
+		runs, fails int
+		median      int64
+		sampled     bool
+		state       string
+	}{
+		{doc.Tests[0], "TestA", 3, 1, 3000, true, "suspected"},
+		{doc.Tests[1], "TestB", 2, 0, 700, false, "healthy"},
+	} {
+		g := tc.got
+		if g.ID.Name != tc.name || g.Runs != tc.runs || g.Failures != tc.fails || g.MedianMS != tc.median || g.Sampled != tc.sampled || g.FlakeState != tc.state {
+			t.Errorf("%s: %+v; want runs %d, failures %d, median %dms, sampled %v, %s", tc.name, g, tc.runs, tc.fails, tc.median, tc.sampled, tc.state)
+		}
+	}
+}
+
 func TestSlowStats(t *testing.T) {
 	for _, c := range []struct {
 		in             []int64

@@ -27,8 +27,8 @@ output = forge.render(forge.Bundle {
         methods = ["password", "passkey", "magic_link"]
         passkey_rp_id = "acme.test"
         social = [
-            forge.IdentityGoogle {client_id = "1234.apps.googleusercontent.com", client_secret = forge.ManagedSecret {name = "GOOGLE_CLIENT_SECRET"}}
-            forge.IdentityGitHub {client_id = forge.ManagedSecret {name = "GITHUB_CLIENT_ID"}, client_secret = forge.ManagedSecret {name = "GITHUB_CLIENT_SECRET"}}
+            forge.IdentityGoogle {client_id = "1234.apps.googleusercontent.com", client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"}}
+            forge.IdentityGitHub {client_id = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID"}, client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET"}}
         ]
         email = forge.IdentityEmail {from_name = "Acme", reply_to = "help@acme.test"}
     }

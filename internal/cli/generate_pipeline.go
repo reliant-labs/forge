@@ -210,7 +210,9 @@ type pipelineContext struct {
 	// pipelineFlags.KeepOnBuildFailure.
 	KeepOnBuildFailure bool
 	// keptBuildFailure is the compile check's error when KeepOnBuildFailure
-	// kept the run's writes despite it, for the report the run ends with.
+	// kept the run's writes despite it, or when every error was in
+	// hand-written code (keptHandWrittenFailure), for the report the run
+	// ends with.
 	keptBuildFailure error
 	// keptTidyFailure is the root tidy's unresolved-import error when
 	// KeepOnBuildFailure kept the run's writes despite it
@@ -520,9 +522,10 @@ func generateSteps() []GenStep {
 		{Name: "open-procedure set (middleware package)", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepAuthProcedures, Tag: "codegen"},
 		// providers.go always references the registry, including in zero-service projects.
 		{Name: "MCP tool table (middleware package)", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasGoModule), GateReason: "features.codegen=false, or " + noGoModuleReason, Run: stepMCPTools, Tag: "codegen"},
+		{Name: "admin actions manifest (gen/forge_admin_actions/)", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepAdminActions, Tag: "codegen"},
 		{Name: "webhook routes", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasForgeYAML), GateReason: "no forge.yaml or features.codegen=false", Run: stepWebhookRoutes, Tag: "codegen"},
 		{Name: "go mod tidy (pre-composition)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepGoModTidyPreComposition, Tag: "tools", Writes: writesBothTidies},
-		{Name: "internal/app composition (hybrid DI)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepInternalAppComposition, Tag: "codegen"},
+		{Name: "internal/app composition (hybrid DI)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepInternalAppComposition, Tag: "codegen", Writes: writesRootTidy},
 		// The other half of the same projection: with no composition graph
 		// there are no roots, and the command tree's root.go still calls
 		// rootCommands.
@@ -2762,14 +2765,15 @@ func stepGoModTidyPreWiring(ctx *pipelineContext) error {
 // lifecycle methods a listener has, whether a node is the database. That load
 // fails outright when go.mod or go.sum is behind the tree ("updates to go.mod
 // needed") — a fresh clone whose replace was just added, a hand-edited
-// go.mod, a dependency bump — and the graph then degrades to names alone. It
-// is not a small degradation: no node is typed, so no root field is a
-// listener, the server root holds no nodes, and generate writes a
-// graph_gen.go with no lifecycle, a roots_gen.go that reaches no database
-// and a config_gen.k that refuses the scaffold's own
-// `config_secrets = ["DATABASE_URL"]`. The tidy after composition
-// (stepGoModTidyPreWiring) repairs go.mod, so the NEXT run is right: output
-// that depends on the run count, not the tree.
+// go.mod, a dependency bump. Untyped, the graph is not a small degradation:
+// no node is typed, so no root field is a listener, the server root holds no
+// nodes, and generate wrote a graph_gen.go with no lifecycle, a roots_gen.go
+// that reaches no database and a config_gen.k that refused the scaffold's
+// own `config_secrets = ["DATABASE_URL"]`, which the tidy after composition
+// (stepGoModTidyPreWiring) then repaired for the NEXT run: output that
+// depended on the run count, not the tree. The composition step now refuses
+// a load that fails outright (graphUniverse.loadErr), naming go's error, so
+// this tidy is what keeps a module merely behind its tree generating.
 //
 // A project with no internal/app/compose.go yet has nothing for the load to
 // read (and its cmd imports an internal/app that does not exist, so a tidy
@@ -2781,10 +2785,10 @@ func stepGoModTidyPreComposition(ctx *pipelineContext) error {
 		return nil
 	}
 	if err := runGoModTidyGen(ctx.ProjectDir); err != nil {
-		fmt.Fprintf(os.Stderr, "  ⚠️  pre-composition go mod tidy (gen/) failed (continuing; the composition graph may not type-check and degrade to names): %v\n", err)
+		fmt.Fprintf(os.Stderr, "  ⚠️  pre-composition go mod tidy (gen/) failed (continuing; if the composition graph's packages then do not load, the composition step fails naming go's error): %v\n", err)
 	}
 	if err := runGoModTidyRoot(ctx.ProjectDir); err != nil {
-		fmt.Fprintf(os.Stderr, "  ⚠️  pre-composition go mod tidy (root) failed (continuing; the composition graph may not type-check and degrade to names): %v\n", err)
+		fmt.Fprintf(os.Stderr, "  ⚠️  pre-composition go mod tidy (root) failed (continuing; if the composition graph's packages then do not load, the composition step fails naming go's error): %v\n", err)
 	}
 	return nil
 }
@@ -3313,11 +3317,14 @@ func stepPostGenValidate(ctx *pipelineContext) error {
 // A compile error the run did not cause — in a package it did not write,
 // failing the same way against the pre-run tree — fails nothing: the run
 // keeps its files, exits 0 and names it as a caveat
-// (generate_validate_scope.go). --strict turns that attribution off.
+// (generate_validate_scope.go). A failure whose every error is in
+// hand-written code is kept as the flag keeps it, without the flag: a
+// rollback would remove the very types that code is written against
+// (generate_validate_handwritten.go). --strict turns both off.
 func stepGoBuildValidate(ctx *pipelineContext) error {
 	caveats, err := goBuildValidate(ctx.ProjectDir, writeScopeOf(ctx))
 	ctx.validateCaveats = caveats
-	if err == nil || !ctx.KeepOnBuildFailure {
+	if err == nil || (!ctx.KeepOnBuildFailure && !keptHandWrittenFailure(err)) {
 		return err
 	}
 	ctx.keptBuildFailure = err

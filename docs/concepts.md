@@ -455,7 +455,10 @@ forge then scans each SBOM with `grype` against one vulnerability database share
 by every project on the machine, and the cut prints what it found. The cut
 downloads that database when the machine has none (200 MB, once) and refreshes it
 when it is a day old; `--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` stops that,
-and the cut then says "not scanned" unless a database is already there. `forge vuln
+and the cut then says "not scanned" unless a database is already there. An env whose
+ledger is a control plane that scans uploaded SBOMs skips the download and the local
+scan: the control plane scans them, and the deploy prints its verdict after the
+rollout (`FORGE_VULN_DB_PULL=always` scans locally too). `forge vuln
 list`, `show`, `scan` and `sbom` read it back. A static site's SBOM comes from its
 lockfile, not from the bundle, so it can overstate what was bundled; an artifact
 forge could not describe is recorded as `unavailable` and reads "not scanned",
@@ -582,7 +585,8 @@ workload and field, rather than being silently dropped.
 Deploying is one verb for every runtime: `forge env deploy <env>` builds,
 cuts an immutable release, prints a plan of what changes, and writes nothing
 until the plan is approved; promotion moves a release between environments by
-digest, and there is no rollback command, because recovery is a roll forward.
+digest, and rolling back is deploying an earlier release (the plan labels it
+BEHIND), allowed down to the env's rollback floor.
 The [environments and deploys](https://docs.reliantlabs.io/forge/environments-and-deploys)
 guide walks it.
 
@@ -612,7 +616,10 @@ fallback to your current context.
 
 **Build once, promote by digest.** `forge env build staging --release v1.4.0` captures
 content-addressed digests; `forge env deploy prod v1.4.0` pins the same
-ones. The bytes that passed staging are the bytes that ship.
+ones. The bytes that passed staging are the bytes that ship. That is why a
+setting of the build itself, such as `pgo = forge.PGO {enabled = True}` on prod,
+also applies to a release built for staging, and why a deploy warns when the
+release was built without the profile the env asks for.
 
 **Preflight before the first apply.** On remote clusters Forge verifies every
 referenced Secret key and every image against the _live_ target, reports all
@@ -668,7 +675,9 @@ scanner follows the same rule, "refusing to report a pass it did not verify."
 clauses rather than padding them with `at unknown` or `Fix: see docs`.
 
 Beyond the message: a failed `forge generate` rolls back and says so
-explicitly when nothing needed reverting; failing sources are preserved under
+explicitly when nothing needed reverting (a compile failure entirely in
+hand-written code keeps the run's output instead: rolling back would remove
+the types that code was written against); failing sources are preserved under
 `.forge/failed-generate/` for inspection; and compiler output is repeated at
 the end "so it is the last thing on screen."
 

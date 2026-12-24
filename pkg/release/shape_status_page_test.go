@@ -1,6 +1,8 @@
 package release
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -45,6 +47,7 @@ func TestShapeStatusPageValidate(t *testing.T) {
 		"no title":             {func(p *ShapeStatusPage) { p.Title = "" }, "title is empty"},
 		"http logo":            {func(p *ShapeStatusPage) { p.LogoURL = "http://acme.test/logo.svg" }, "must be https"},
 		"accent":               {func(p *ShapeStatusPage) { p.AccentColor = "purple" }, "#rrggbb"},
+		"theme":                {func(p *ShapeStatusPage) { p.Theme = "sepia" }, "theme"},
 		"link scheme":          {func(p *ShapeStatusPage) { p.Links[0].URL = "javascript:alert(1)" }, "http or https"},
 		"no components":        {func(p *ShapeStatusPage) { p.Components = nil }, "no components"},
 		"duplicate component":  {func(p *ShapeStatusPage) { p.Components = append(p.Components, p.Components[0]) }, "twice"},
@@ -176,5 +179,70 @@ func TestShapeStatusPageRoundTripsTheBundleDocument(t *testing.T) {
 	}
 	if !reflect.DeepEqual(back.Shape.StatusPage, doc.Shape.StatusPage) {
 		t.Errorf("round trip changed the page:\n got %+v\nwant %+v", back.Shape.StatusPage, doc.Shape.StatusPage)
+	}
+}
+
+// TestStatusPageTheme: a page's theme is validated, auto is written as no
+// theme (so a declaration that never set one, or set auto, keeps its
+// canonical bytes and digest), and a reader that does not decode the theme
+// is sent the page without it rather than no page.
+func TestStatusPageTheme(t *testing.T) {
+	canonical := func(p *ShapeStatusPage) string {
+		raw, err := json.Marshal(statusShape(p).Canonical())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:])
+	}
+	before := canonical(statusPage())
+	auto := statusPage()
+	auto.Theme = "auto"
+	if err := statusShape(auto).Validate(); err != nil {
+		t.Fatalf("theme auto: %v", err)
+	}
+	if got := canonical(auto); got != before {
+		t.Errorf("theme auto changes the shape's canonical digest: %s, was %s", got, before)
+	}
+	raw, _ := json.Marshal(statusShape(statusPage()).Canonical())
+	if strings.Contains(string(raw), `"theme"`) {
+		t.Errorf("a page with no theme encodes one: %s", raw)
+	}
+
+	dark := statusPage()
+	dark.Theme = "dark"
+	s := statusShape(dark)
+	if err := s.Validate(); err != nil {
+		t.Fatalf("theme dark: %v", err)
+	}
+	if canonical(dark) == before {
+		t.Error("theme dark does not reach the canonical shape")
+	}
+	old := slices.DeleteFunc(BundleDocFeatures(), func(f string) bool { return f == BundleFeatureStatusPageTheme })
+	got := (&BundleReader{Features: old}).LimitShape(s)
+	if got.StatusPage == nil {
+		t.Fatal("a reader that predates the theme was sent no page")
+	}
+	if got.StatusPage.Theme != "" {
+		t.Errorf("a reader that predates the theme was sent it: %q", got.StatusPage.Theme)
+	}
+	if !reflect.DeepEqual(*got.StatusPage, *statusPage()) {
+		t.Errorf("stripping the theme changed more of the page: %+v", got.StatusPage)
+	}
+	if s.StatusPage.Theme != "dark" {
+		t.Fatal("LimitShape modified the shape it was given")
+	}
+	if got := (&BundleReader{Features: BundleDocFeatures()}).LimitShape(s); got.StatusPage.Theme != "dark" {
+		t.Errorf("a reader of the feature lost the theme")
+	}
+	doc := fullBundleDoc()
+	doc.Shape.StatusPage = dark
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := DecodeBundleDoc(raw)
+	if err != nil || back.Shape.StatusPage.Theme != "dark" {
+		t.Fatalf("the theme does not round-trip the bundle document: %v, %+v", err, back.Shape.StatusPage)
 	}
 }

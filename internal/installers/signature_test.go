@@ -405,6 +405,35 @@ func TestInstallSh_MissingSignatureWarns(t *testing.T) {
 	}
 }
 
+// curl 8.14.1 exits 0 on a failed download when --retry is set. A signature
+// that did not arrive is a missing one, never one the verifier refused.
+func TestInstallSh_ACurlThatHidesAFailedDownloadIsAMissingSignature(t *testing.T) {
+	testkit.Slow(t, "execs sh, curl and tar")
+	requireUnix(t)
+	t.Parallel()
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("curl not on PATH")
+	}
+	rel := newRelease(t)
+	rel.publish(t, "v0.9.0", true, goodSum)
+	ve := verifierEnv(t, "gh")
+	fake := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fake, "curl"), []byte("#!/bin/sh\n\""+curl+"\" \"$@\" || exit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := ve.env()
+	for i, kv := range env {
+		if path, ok := strings.CutPrefix(kv, "PATH="); ok {
+			env[i] = "PATH=" + fake + string(os.PathListSeparator) + path
+		}
+	}
+	res := runInstall(t, "sh", rel, "", env...)
+	if res.err != nil || !strings.Contains(res.out, "carries no signature") {
+		t.Fatalf("an unsigned release must install with the missing-signature warning: %v\n%s", res.err, res.out)
+	}
+}
+
 func TestInstallSh_RequireSignatureRefusesUnsignedRelease(t *testing.T) {
 	testkit.Slow(t, "execs sh, curl and tar")
 	requireUnix(t)

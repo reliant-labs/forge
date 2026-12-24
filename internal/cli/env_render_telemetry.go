@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/reliant-labs/forge/pkg/dashspec"
+	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
 
@@ -143,6 +144,10 @@ type envRenderDocument struct {
 	// Frontends is each frontend's runtime and runtime config document
 	// (env_render_frontends.go). [] when the env declares none.
 	Frontends []envRenderDocFrontend `json:"frontends"`
+	// Protection is the access gate of each protected hosted workload and
+	// frontend, as the release shape records it (release.ShapeProtection).
+	// Absent when every binding is public.
+	Protection []release.ShapeProtection `json:"protection,omitempty"`
 }
 
 // envRenderDocObject is one rendered object, as the --list row shows it.
@@ -174,6 +179,9 @@ func writeRenderedJSON(w io.Writer, project, envName, namespace string, clusters
 	}
 	if entities != nil && entities.Telemetry != nil {
 		doc.Telemetry = entities.Telemetry
+	}
+	if entities != nil {
+		doc.Protection = entities.Protection
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

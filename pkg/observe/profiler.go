@@ -3,13 +3,18 @@
 // Setup starts one background goroutine per process (when an OTLP endpoint is
 // set and OTEL_PROFILES_EXPORTER is not "none"). Every five minutes it
 // captures a 5s CPU profile, and every two hours a live-heap snapshot
-// (inuse_space / inuse_objects); it converts them with profiles_convert.go and
-// POSTs them to the collector's profiles endpoint. Allocation counters,
-// goroutine, mutex and block profiles are opt-in (profiles_config.go): the
-// opt-in ones that are enabled are captured every cycle, except allocation,
-// which rides on the heap snapshot. Measured cost of converting a full
-// heap+goroutine cycle: ~90 ms CPU and 1.5 MB allocated, i.e. ~0.15% of one
-// core, plus the runtime's own ~100 Hz CPU sampling during the CPU window.
+// (inuse_space / inuse_objects) and the goroutine stacks, in the same cycle;
+// it converts them with profiles_convert.go and POSTs them to the collector's
+// profiles endpoint. The goroutine cadence is its own (GoroutineInterval), so
+// a workload can take them every cycle. Allocation counters, mutex and block
+// profiles are opt-in (profiles_config.go): the opt-in ones that are enabled
+// are captured every cycle, except allocation, which rides on the heap
+// snapshot. Measured cost of
+// converting a full heap+goroutine cycle: ~90 ms CPU and 1.5 MB allocated,
+// i.e. ~0.15% of one core, plus the runtime's own ~100 Hz CPU sampling during
+// the CPU window. A second goroutine captures the heap and goroutine profiles
+// at once, whatever their cadence, when the process nears its memory limit
+// (profiles_pressure.go).
 //
 // The loop is built so it can never hurt the application:
 //
@@ -39,6 +44,7 @@ import (
 	"net/url"
 	"runtime"
 	"runtime/pprof"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -82,6 +88,11 @@ type profiler struct {
 	// lastHeap is when the last heap snapshot was delivered; zero until the
 	// first, so a new process sends one on its first cycle.
 	lastHeap time.Time
+	// lastGoroutine is the same for the goroutine profile.
+	lastGoroutine time.Time
+
+	// pressure is the memory-pressure monitor; nil when it is off.
+	pressure *pressureWatch
 }
 
 // startProfiler resolves the destination and starts the capture loop. The
@@ -115,14 +126,24 @@ func startProfiler(ctx context.Context, cfg Config, res *resource.Resource) (fun
 		sleep:    sleepCtx,
 		now:      time.Now,
 	}
-	log.DebugContext(ctx, "continuous profiling on", "types", joinProfileTypes(settings.types()), "heap_interval", settings.heapInterval, "cpu_interval", settings.cpuInterval, "cpu_duration", settings.cpuDuration)
-	restoreRates := enableContentionSampling(settings)
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	if settings.pressureCapture() {
+		if read := newMemoryReader(loopCtx); read().hasLimit() {
+			p.pressure = &pressureWatch{read: read, gate: pressureGate{threshold: settings.memoryPressure}}
+		}
+	}
+	log.DebugContext(ctx, "continuous profiling on", "types", joinProfileTypes(settings.types()), "heap_interval", settings.heapInterval, "goroutine_interval", settings.goroutineInterval, "cpu_interval", settings.cpuInterval, "cpu_duration", settings.cpuDuration, "memory_pressure", p.pressureThreshold())
+	restoreRates := enableContentionSampling(settings)
+	var wg sync.WaitGroup
 	done := make(chan struct{})
 	profilingActive.Store(true)
+	wg.Go(func() { p.run(loopCtx) })
+	if p.pressure != nil {
+		wg.Go(func() { p.watchMemory(loopCtx) })
+	}
 	go func() {
-		defer close(done)
-		p.run(loopCtx)
+		wg.Wait()
+		close(done)
 	}()
 	return func(shutdownCtx context.Context) error {
 		cancel()
@@ -134,6 +155,15 @@ func startProfiler(ctx context.Context, cfg Config, res *resource.Resource) (fun
 		restoreRates()
 		return closeSender()
 	}, nil
+}
+
+// pressureThreshold is the memory-pressure threshold in force, for the log:
+// 0 when the monitor is off (by configuration, or no memory limit is known).
+func (p *profiler) pressureThreshold() float64 {
+	if p.pressure == nil {
+		return 0
+	}
+	return p.pressure.gate.threshold
 }
 
 // enableContentionSampling turns on the runtime's mutex and block sampling for
@@ -268,7 +298,7 @@ func (p *profiler) cycle(ctx context.Context) error {
 		drop []string
 	}{
 		{heapDue, "heap", p.settings.heapDrops()},
-		{p.settings.goroutine, "goroutine", nil},
+		{p.goroutineDue(), "goroutine", nil},
 		{p.settings.mutex, "mutex", nil},
 		{p.settings.block, "block", nil},
 	}
@@ -276,11 +306,11 @@ func (p *profiler) cycle(ctx context.Context) error {
 		if !l.on {
 			continue
 		}
-		var b bytes.Buffer
-		if err := pprof.Lookup(l.name).WriteTo(&b, 0); err != nil {
-			return fmt.Errorf("%s profile: %w", l.name, err)
+		c, err := lookupProfile(l.name, l.drop)
+		if err != nil {
+			return err
 		}
-		caps = append(caps, capture{name: l.name, raw: &b, drop: l.drop})
+		caps = append(caps, c)
 	}
 
 	var errs []error
@@ -289,19 +319,32 @@ func (p *profiler) cycle(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
-		if c.name == "heap" {
+		switch c.name {
+		case "heap":
 			p.lastHeap = p.now()
+		case "goroutine":
+			p.lastGoroutine = p.now()
 		}
 	}
 	return errors.Join(errs...)
 }
 
 // capture is one raw pprof profile read this cycle, with the sample types that
-// are not exported.
+// are not exported and the profile-level attributes it carries.
 type capture struct {
-	name string
-	raw  *bytes.Buffer
-	drop []string
+	name  string
+	raw   *bytes.Buffer
+	drop  []string
+	attrs []profileAttribute
+}
+
+// lookupProfile reads the named runtime/pprof profile now.
+func lookupProfile(name string, drop []string) (capture, error) {
+	var b bytes.Buffer
+	if err := pprof.Lookup(name).WriteTo(&b, 0); err != nil {
+		return capture{}, fmt.Errorf("%s profile: %w", name, err)
+	}
+	return capture{name: name, raw: &b, drop: drop}, nil
 }
 
 // deliver converts c and sends it. A profile that recorded nothing is
@@ -317,6 +360,9 @@ func (p *profiler) deliver(ctx context.Context, c capture) error {
 	if pd.SampleCount() == 0 {
 		return nil
 	}
+	if err := putProfileAttributes(pd, c.attrs); err != nil {
+		return err
+	}
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	return p.send(sctx, pd)
@@ -331,7 +377,23 @@ func (p *profiler) heapDue() bool {
 	if !p.settings.heapSnapshot() {
 		return false
 	}
-	return p.lastHeap.IsZero() || p.now().Sub(p.lastHeap) >= p.settings.heapInterval-p.interval/2
+	return p.snapshotDue(p.lastHeap, p.settings.heapInterval)
+}
+
+// goroutineDue is heapDue for the goroutine profile, on its own interval.
+// With the default (the heap interval) both fall due in the same cycle.
+func (p *profiler) goroutineDue() bool {
+	if !p.settings.goroutine {
+		return false
+	}
+	return p.snapshotDue(p.lastGoroutine, p.settings.goroutineInterval)
+}
+
+// snapshotDue reports whether a snapshot last delivered at last is due again
+// on interval: at once when none was, then once interval less half a cycle
+// has passed. An interval of one cycle or less is due every cycle.
+func (p *profiler) snapshotDue(last time.Time, interval time.Duration) bool {
+	return last.IsZero() || p.now().Sub(last) >= interval-p.interval/2
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) bool {

@@ -34,6 +34,11 @@ dependencies {
 }
 ```
 
+The agent 1.9.0 needs `compileSdk = 37` (its AAR declares `minCompileSdk=37`);
+it was run on an emulator with AGP 9.5.3, Gradle 9.9.4 and JDK 17. The
+`BuildConfig` fields below exist only with `buildFeatures { buildConfig = true }`
+(off by default since AGP 8).
+
 ```kotlin
 class App : Application() {
     lateinit var rum: OpenTelemetryRum
@@ -41,6 +46,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         val info = packageManager.getPackageInfo(packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         rum = OpenTelemetryRumInitializer.initialize(
             context = this,
             configuration = {
@@ -51,8 +57,8 @@ class App : Application() {
                 }
                 resource {
                     put("service.name", "corewake-android")       // the forge.ClientApp's name
-                    put("service.version", "${info.versionName}+${PackageInfoCompat.getLongVersionCode(info)}")
-                    put("app.build", PackageInfoCompat.getLongVersionCode(info).toString())   // the build obs builds keys on
+                    put("service.version", "${info.versionName}+$versionCode")
+                    put("app.build", versionCode.toString())   // the build obs builds keys on
                     put("deployment.environment.name", BuildConfig.DEPLOY_ENV)
                     put("service.namespace", "shop")
                 }
@@ -67,13 +73,24 @@ By default the agent names the service after the app's label and sets
 build is its own release. It stamps `session.id` on every span and record
 (what crash-free sessions count). It records activity and fragment lifecycles, ANRs,
 slow and frozen frames, network changes, startup, and crashes, buffers to disk
-while offline and batches exports. OkHttp calls become CLIENT spans that carry
-`traceparent` to your backend:
+while offline and batches exports. OkHttp calls made through this call
+factory become CLIENT spans that carry `traceparent` to your backend; it needs
+`implementation("io.opentelemetry.instrumentation:opentelemetry-okhttp-3.0")`
+(no version: the agent brings the instrumentation BOM that pins it):
 
 ```kotlin
 val client = OkHttpTelemetry.builder(rum.openTelemetry).build()
-    .newCallFactory(OkHttpClient.Builder().build())
+    .createCallFactory(OkHttpClient.Builder().build())
 ```
+
+**A dev relay on plain http** (the emulator reaches the host as `10.0.2.2`)
+is refused by Android's default network security policy, and every export
+fails with `CLEARTEXT communication to 10.0.2.2 not permitted`. Permit it in
+the debug build only: `src/debug/res/xml/network_security_config.xml` with
+`<domain-config cleartextTrafficPermitted="true"><domain>10.0.2.2</domain></domain-config>`,
+referenced by `android:networkSecurityConfig` in `src/debug/AndroidManifest.xml`.
+The agent's manifest already adds `INTERNET`. Exports leave in batches,
+about 20 seconds apart.
 
 An app sends no SERVER spans, so its own requests are never "endpoints" in
 forge; your backend's spans are.
@@ -83,10 +100,14 @@ forge; your backend's spans are.
 The crash instrumentation (on by default with the agent) writes each uncaught
 exception as a log record with event name `app.crash`, `exception.type` (the
 class), `exception.message`, `exception.stacktrace` and the session it ended.
-It sets **no severity**; forge counts such a record as a crash, a crashed
-session and an issue (the issue locally now, on Reliant Cloud once its
-control plane adopts it; a relay's `transform/crashes` makes it FATAL for any
-other backend). Crashes group by exception class and message. A release build obfuscated by R8 reports obfuscated class and method
+The process is dying, so the record is written to disk and sent at the next
+launch. The class is the outermost exception's: a throw in `Activity.onCreate`
+arrives as `java.lang.RuntimeException` ("Unable to start activity ...") with
+the cause in the message and stack. It sets **no severity**; forge counts such
+a record as a crash, a crashed session and an issue (the issue locally now, on
+Reliant Cloud once its control plane adopts it; a relay's `transform/crashes`
+makes it FATAL for any other backend). Crashes group by exception class and
+message. A release build obfuscated by R8 reports obfuscated class and method
 names; forge does not deobfuscate, so keep the mapping file per build and read
 stacks with it.
 

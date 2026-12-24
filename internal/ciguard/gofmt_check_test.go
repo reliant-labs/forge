@@ -17,6 +17,7 @@ import (
 // on an unformatted file would leave nothing that does.
 func TestGofmtCheckFailsOnUnformattedFiles(t *testing.T) {
 	testkit.Slow(t, "execs bash, git and gofmt")
+	requireBash4(t)
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "ci-gofmt.sh"))
 	if err != nil {
 		t.Fatal(err)

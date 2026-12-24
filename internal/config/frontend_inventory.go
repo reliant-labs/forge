@@ -308,7 +308,15 @@ func MergeFrontendInventory(disk, kcl []FrontendConfig) []FrontendConfig {
 		byName[k.Name] = merged
 	}
 	names := make([]string, 0, len(byName))
-	for n := range byName {
+	for n, fe := range byName {
+		// A static frontend (KCL type "static") is built by its own
+		// build_cmd and gets no generated TypeScript: it is no codegen
+		// target. Merged first and dropped here, so the declaration also
+		// removes the same directory discovered on disk under a Vite or
+		// Next.js marker.
+		if fe.Type == FrontendTypeStatic {
+			continue
+		}
 		names = append(names, n)
 	}
 	sort.Strings(names)
@@ -318,6 +326,10 @@ func MergeFrontendInventory(disk, kcl []FrontendConfig) []FrontendConfig {
 	}
 	return out
 }
+
+// FrontendTypeStatic is the KCL forge.Frontend.type of a site forge builds
+// with its declared build_cmd and publishes as is: no codegen target.
+const FrontendTypeStatic = "static"
 
 // DiscoverInRepoFrontends finds the frontends sitting in this project's
 // frontends/ directory, identified by the framework config file each
@@ -477,10 +489,49 @@ func frontendTypeFromMarkers(dir string) string {
 	}
 	for _, m := range markers {
 		if _, err := os.Stat(filepath.Join(dir, m.file)); err == nil {
+			if m.feType == "vite-spa" && DependsOnViteMetaFramework(dir) {
+				return ""
+			}
 			return m.feType
 		}
 	}
+	// app.json remains a legacy marker. Dynamic config filenames are too
+	// generic on their own, so admit them only with Expo package evidence.
+	if (fileExists(filepath.Join(dir, "app.config.ts")) || fileExists(filepath.Join(dir, "app.config.js"))) && hasExpoDependency(dir) {
+		return "react-native"
+	}
 	return ""
+}
+
+// viteMetaFrameworks are the frameworks that build ON Vite and keep a
+// vite.config, but whose app is not a Vite SPA forge generates into: their
+// router, build output and dev server are their own. A KCL declaration
+// (type "static", or a workload) says what such an app is.
+var viteMetaFrameworks = []string{"@sveltejs/kit", "nuxt", "astro", "@remix-run/dev", "@react-router/dev", "@solidjs/start", "@analogjs/platform", "vitepress"}
+
+// DependsOnViteMetaFramework reports a package.json in dir that depends on
+// one of viteMetaFrameworks: a vite dependency there is not a Vite SPA.
+func DependsOnViteMetaFramework(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, "package.json")) //nolint:gosec // the project's own manifest
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		Dependencies    map[string]string `json:"dependencies"`
+		DevDependencies map[string]string `json:"devDependencies"`
+	}
+	if json.Unmarshal(raw, &pkg) != nil {
+		return false
+	}
+	for _, dep := range viteMetaFrameworks {
+		if _, ok := pkg.Dependencies[dep]; ok {
+			return true
+		}
+		if _, ok := pkg.DevDependencies[dep]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // DeriveFrontendsFromKCL folds the KCL-declared frontends this project
@@ -511,7 +562,7 @@ func DeriveFrontendsFromKCL(projectDir string, kcl []KCLFrontend) []FrontendConf
 		}
 		derived := FrontendConfig{
 			Name:      fe.Name,
-			Type:      normalizeKCLFrontendType(fe.Type),
+			Type:      NormalizeFrontendKind(fe.Type),
 			Port:      fe.Port,
 			DevRunner: fe.DevRunner,
 			BasePath:  basePath,
@@ -600,17 +651,4 @@ func devRunnerFromLockfile(projectDir, feDir string) string {
 		}
 	}
 	return ""
-}
-
-// normalizeKCLFrontendType maps KCL's Frontend.type spellings (nextjs | vite |
-// rn) onto the inventory's (nextjs | vite-spa | react-native), which is what
-// every generator compares against.
-func normalizeKCLFrontendType(t string) string {
-	switch strings.ToLower(strings.TrimSpace(t)) {
-	case "vite":
-		return "vite-spa"
-	case "rn":
-		return "react-native"
-	}
-	return t
 }

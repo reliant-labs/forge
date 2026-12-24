@@ -288,6 +288,9 @@ func readDigestCheck(ctx context.Context, d obsDeps, env, backend string, st obs
 		return
 	}
 	o := obsCheckOpts{backend: backend, timeout: obsCheckPollEvery}
+	// The digest reports the release in force's health; whether the env
+	// serves it is `forge env status`'s, and the deploy's check's.
+	d.Serving = nil
 	if r := st.CurrentRelease; r != nil && r.PromotionID != "" {
 		o.promotion = r.PromotionID
 	}

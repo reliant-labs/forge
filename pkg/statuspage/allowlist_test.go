@@ -35,12 +35,15 @@ var publicFields = []string{
 	"page.url string", // the page's own public address, never a check's
 	"page.logo_url string",
 	"page.accent_color string",
+	"page.theme statuspage.Theme", // the page's palette, as the page itself shows it
 	"page.links[].label string",
 	"page.links[].url string",
 	"components[].name string",
 	"components[].description string",
 	"components[].state statuspage.State",
 	"components[].overridden bool",
+	"components[].since *time.Time",      // when the shown state began: the page says "since", never a check's detail
+	"components[].availability *float64", // the shown days' share of passed probes, as the page shows it
 	"components[].days[].date string",
 	"components[].days[].availability *float64",
 	"components[].days[].maintenance bool",

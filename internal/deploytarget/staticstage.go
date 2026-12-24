@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -60,8 +61,18 @@ type StageInput struct {
 	Path string
 
 	// DevRunner is "npm" (default) | "pnpm" | "yarn"; selects the
-	// install command. The build command is always `npm run build`.
+	// install command. The build command is `npm run build` unless BuildCmd
+	// names one.
 	DevRunner string
+
+	// BuildCmd is the frontend's declared build argv (forge.Frontend
+	// build_cmd); nil means `npm run build`. See frontendBuildCmds.
+	BuildCmd []string
+
+	// Static marks a forge.Frontend of type "static": with no BuildCmd and
+	// no package.json its directory is already the site, so nothing is
+	// installed or built and public_dir is published as it is.
+	Static bool
 
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*), layered over NODE_ENV=production.
@@ -90,6 +101,12 @@ type StageInput struct {
 	// tree instead of writing one: the environment-agnostic artifact a
 	// hosted release ships. See StaticSiteFrontend.StripRuntimeConfig.
 	StripRuntimeConfig bool
+
+	// WellKnown are files written under the HOST ROOT's .well-known/, by
+	// file name, after every copy (never under BasePath: the platforms fetch
+	// them from the root). Per-environment, like RuntimeConfigJS: a mobile
+	// app's association files. See WellKnownContentType.
+	WellKnown map[string]string
 
 	// ProjectDir is the project root that Path and Bundle[].Src resolve
 	// against. Empty means the current working directory.
@@ -140,6 +157,10 @@ type StagePlan struct {
 	// StripRuntimeConfig removes RuntimeConfigRel from the tree after the
 	// copies rather than writing it.
 	StripRuntimeConfig bool
+
+	// WellKnown is StageInput.WellKnown, written to
+	// <staging>/.well-known/<name> after the copies.
+	WellKnown map[string]string
 
 	// Project, VersionEnvVar, Sourcemaps and BasePath are the StageInput
 	// fields the build-identity and source map steps need. Sourcemaps is
@@ -239,17 +260,19 @@ func buildStagePlan(in StageInput) (StagePlan, error) {
 		runtimeConfigRel = filepath.Join(basePathToDestRel(in.BasePath), FrontendConfigJSName)
 	}
 
+	installCmd, buildCmd := frontendBuildCmds(frontendDir, in.DevRunner, in.BuildCmd, in.Static)
 	return StagePlan{
 		Name:               in.Name,
 		FrontendDir:        frontendDir,
-		InstallCmd:         frontendInstallCmd(frontendDir, in.DevRunner),
-		BuildCmd:           []string{"npm", "run", "build"},
+		InstallCmd:         installCmd,
+		BuildCmd:           buildCmd,
 		BuildEnv:           in.BuildEnv,
 		StagingDir:         staging,
 		Copies:             copies,
 		RuntimeConfigJS:    in.RuntimeConfigJS,
 		RuntimeConfigRel:   runtimeConfigRel,
 		StripRuntimeConfig: in.StripRuntimeConfig,
+		WellKnown:          in.WellKnown,
 		Project:            in.Project,
 		VersionEnvVar:      in.VersionEnvVar,
 		Sourcemaps:         sourcemaps,
@@ -356,7 +379,13 @@ func assembleStaging(plan StagePlan) error {
 		if _, err := os.Stat(c.Src); err != nil {
 			return fmt.Errorf("source %s (%s): %w", c.Src, c.Label, err)
 		}
-		if err := copyDir(c.Src, dst); err != nil {
+		copyFn := copyDir
+		if c.Label == "public_dir" && filepath.Clean(c.Src) == filepath.Clean(plan.FrontendDir) {
+			// The frontend publishes its own directory (a folder of HTML,
+			// public_dir "."): forge's files and the repository's own never go.
+			copyFn = copySiteSourceDir
+		}
+		if err := copyFn(c.Src, dst); err != nil {
 			return fmt.Errorf("copy %s -> %s: %w", c.Src, dst, err)
 		}
 	}
@@ -386,18 +415,18 @@ func assembleStaging(plan StagePlan) error {
 			return fmt.Errorf("write runtime config %s: %w", dst, err)
 		}
 	}
-	return nil
+	return writeWellKnown(plan.StagingDir, plan.WellKnown)
 }
 
 // printStagePlanBuild renders the build-and-assemble half of a dry-run
 // plan. Each provider prints its own target-specific lines after this.
 func printStagePlanBuild(w io.Writer, plan StagePlan) {
 	_, _ = fmt.Fprintf(w, "    build dir:    %s\n", plan.FrontendDir)
-	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", strings.Join(plan.InstallCmd, " "))
+	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", planCmd(plan.InstallCmd))
 	if len(plan.BuildEnv) > 0 {
 		_, _ = fmt.Fprintf(w, "    build env:    %s\n", formatBuildEnv(plan.BuildEnv))
 	}
-	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s (NODE_ENV=production)\n", strings.Join(plan.BuildCmd, " "))
+	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s (NODE_ENV=production)\n", planCmd(plan.BuildCmd))
 	_, _ = fmt.Fprintf(w, "    assemble into %s:\n", plan.StagingDir)
 	for _, c := range plan.Copies {
 		mount := "/"
@@ -425,6 +454,10 @@ func printStagePlanBuild(w io.Writer, plan StagePlan) {
 		_, _ = fmt.Fprintf(w, "      %-18s -> /%s   (runtime config for this environment)\n",
 			"<rendered KCL>", filepath.ToSlash(plan.RuntimeConfigRel))
 	}
+	for _, name := range sortedWellKnownNames(plan.WellKnown) {
+		_, _ = fmt.Fprintf(w, "      %-18s -> /%s/%s   (app association file for this environment)\n",
+			"<rendered KCL>", WellKnownDir, name)
+	}
 }
 
 // runFrontendBuild runs the install + build phase for a frontend in
@@ -446,17 +479,25 @@ func printStagePlanBuild(w io.Writer, plan StagePlan) {
 // Shared by every static-frontend path — Firebase deploy, StaticSite
 // deploy, and build-only — so they can never drift on install command,
 // build command, or env semantics.
+//
+// A nil installCmd or buildCmd skips that phase: a site with no package.json
+// installs nothing, and a folder that is already the site builds nothing.
 func runFrontendBuild(ctx context.Context, runner commandRunner, name, frontendDir string, installCmd, buildCmd []string, extraEnv map[string]string) error {
-	installCtx, install := phasehook.Start(ctx, "frontend-install")
-	install.Target(name)
-	err := runInDir(installCtx, runner, frontendDir, installEnv(), installCmd)
-	install.End(err)
-	if err != nil {
-		return fmt.Errorf("frontend %s: install: %w", name, err)
+	if len(installCmd) > 0 {
+		installCtx, install := phasehook.Start(ctx, "frontend-install")
+		install.Target(name)
+		err := runInDir(installCtx, runner, frontendDir, installEnv(), installCmd)
+		install.End(err)
+		if err != nil {
+			return fmt.Errorf("frontend %s: install: %w", name, err)
+		}
+	}
+	if len(buildCmd) == 0 {
+		return nil
 	}
 	buildCtx, build := phasehook.Start(ctx, "frontend-build")
 	build.Target(name)
-	err = runInDir(buildCtx, runner, frontendDir, buildTimeEnv(extraEnv), buildCmd)
+	err := runInDir(buildCtx, runner, frontendDir, buildTimeEnv(extraEnv), buildCmd)
 	build.End(err)
 	if err != nil {
 		return fmt.Errorf("frontend %s: build: %w", name, err)
@@ -507,6 +548,35 @@ func buildTimeEnv(extraEnv map[string]string) map[string]string {
 func frontendInstallCmd(frontendDir, devRunner string) []string {
 	argv := frontenddeps.InstallArgv(frontendDir, devRunner, false)
 	return frontenddeps.ExecArgv(frontendDir, argv[0], argv[1:]...)
+}
+
+// frontendBuildCmds are a frontend's install and build argvs. Default: the
+// package manager's install, then `npm run build`. A declared build argv
+// replaces the build, and the install then runs only where there is a
+// package.json to install from (a Hugo site has none). A static frontend
+// with neither a declared build nor a package.json is a folder that is
+// already the site: nothing is installed or built.
+func frontendBuildCmds(frontendDir, devRunner string, declared []string, static bool) (install, build []string) {
+	_, err := os.Stat(filepath.Join(frontendDir, "package.json"))
+	hasManifest := err == nil
+	switch {
+	case len(declared) > 0:
+		if hasManifest {
+			install = frontendInstallCmd(frontendDir, devRunner)
+		}
+		return install, slices.Clone(declared)
+	case static && !hasManifest:
+		return nil, nil
+	}
+	return frontendInstallCmd(frontendDir, devRunner), []string{"npm", "run", "build"}
+}
+
+// planCmd is a plan's argv for a person: "(none)" for a skipped phase.
+func planCmd(argv []string) string {
+	if len(argv) == 0 {
+		return "(none)"
+	}
+	return strings.Join(argv, " ")
 }
 
 // basePathToDestRel maps a frontend base_path ("/admin", "") to the
@@ -602,6 +672,51 @@ func runInDir(ctx context.Context, runner commandRunner, dir string, env map[str
 // copyDir recursively copies src into dst, creating dst (and parents).
 // Plain file copy — symlinks are dereferenced (static export output is
 // regular files). Sufficient for assembling a static hosting tree.
+// siteSourceSkipTop are top-level entries of a frontend directory that is
+// published as it is (public_dir ".") and must not be: forge's declarations
+// and secrets, installed dependencies, and the instruction files a coding
+// agent keeps at a repository's root.
+var siteSourceSkipTop = map[string]bool{
+	"deploy": true, "secrets": true, "forge.yaml": true, "node_modules": true,
+	"AGENTS.md": true, "CLAUDE.md": true, "GEMINI.md": true, "RELIANT.md": true,
+}
+
+// copySiteSourceDir is copyDir for a frontend directory that IS the site. It
+// leaves out every hidden file and directory (.git, .forge, .env*, .github)
+// except .well-known, which a site serves, and siteSourceSkipTop at the top.
+func copySiteSourceDir(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, rerr := filepath.Rel(src, path)
+		if rerr != nil {
+			return rerr
+		}
+		if rel != "." {
+			name := info.Name()
+			skip := (strings.HasPrefix(name, ".") && name != ".well-known") ||
+				(!strings.Contains(filepath.ToSlash(rel), "/") && siteSourceSkipTop[name])
+			if skip {
+				if info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+		}
+		// Never dereference source symlinks: an innocuous public name may
+		// point at an excluded secret or outside the site entirely.
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("site source %s: symlinks are not supported", rel)
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		return copyFile(path, target, info.Mode())
+	})
+}
+
 func copyDir(src, dst string) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {

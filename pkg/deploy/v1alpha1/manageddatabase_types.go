@@ -65,6 +65,8 @@ const (
 // exactly as it did. Each is a [DatabaseFeature]: a platform that runs
 // databases applies it only once it says so, and forge refuses a declaration
 // that uses one where it is not applied rather than let it be dropped.
+//
+// +kubebuilder:validation:AtMostOneOf=restore;branchFrom
 type ManagedDatabaseSpec struct {
 	// Engine is the database engine. Default postgres.
 	// +optional
@@ -139,6 +141,19 @@ type ManagedDatabaseSpec struct {
 	// dataDurability required needs instances >= 3.
 	// +optional
 	Synchronous *DatabaseSynchronous `json:"synchronous,omitempty"`
+
+	// BranchFrom bootstraps this database as a branch of a database in
+	// ANOTHER environment of the same app: a full copy, a masked copy or the
+	// schema alone. Like Restore it is honoured once, at bootstrap, and the
+	// two are exclusive. The source must offer the branch (its Branching);
+	// the platform checks the source's recorded declaration, never this one.
+	// +optional
+	BranchFrom *DatabaseBranchFrom `json:"branchFrom,omitempty"`
+
+	// Branching is what other environments may branch from this database,
+	// in which forms, and how a masked copy is made. Absent, nobody may.
+	// +optional
+	Branching *DatabaseBranching `json:"branching,omitempty"`
 }
 
 // DatabaseBackupSpec is a database's backup tuning: how far back a
@@ -247,6 +262,18 @@ const (
 	// DatabaseFeaturePooledRef is DatabaseRef.Pooled on a workload's env
 	// var: the workload reads the pooler's credential.
 	DatabaseFeaturePooledRef DatabaseFeature = "databaseRef.pooled"
+	// DatabaseFeatureBranchFrom is ManagedDatabaseSpec.BranchFrom: the
+	// database bootstraps as a branch of another env's database.
+	DatabaseFeatureBranchFrom DatabaseFeature = "branchFrom"
+	// DatabaseFeatureBranchFromMasked is a BranchFrom of form masked: the
+	// branch reads the source's masked base.
+	DatabaseFeatureBranchFromMasked DatabaseFeature = "branchFrom.masked"
+	// DatabaseFeatureBranching is ManagedDatabaseSpec.Branching: the
+	// database offers branches to other envs.
+	DatabaseFeatureBranching DatabaseFeature = "branching"
+	// DatabaseFeatureBranchingMasked is a Branching that offers the masked
+	// form: the platform keeps a masked base of the database.
+	DatabaseFeatureBranchingMasked DatabaseFeature = "branching.masked"
 )
 
 // DatabaseFeatures is every DatabaseFeature, in a stable order.
@@ -256,6 +283,10 @@ var DatabaseFeatures = []DatabaseFeature{
 	DatabaseFeaturePooler,
 	DatabaseFeatureSynchronous,
 	DatabaseFeaturePooledRef,
+	DatabaseFeatureBranchFrom,
+	DatabaseFeatureBranchFromMasked,
+	DatabaseFeatureBranching,
+	DatabaseFeatureBranchingMasked,
 }
 
 // Features is the optional features this spec declares, in DatabaseFeatures
@@ -273,6 +304,18 @@ func (s ManagedDatabaseSpec) Features() []DatabaseFeature {
 	}
 	if s.Synchronous != nil {
 		out = append(out, DatabaseFeatureSynchronous)
+	}
+	if b := s.BranchFrom; b != nil {
+		out = append(out, DatabaseFeatureBranchFrom)
+		if b.WithDefaults().Form == DatabaseBranchMasked {
+			out = append(out, DatabaseFeatureBranchFromMasked)
+		}
+	}
+	if b := s.Branching; b != nil {
+		out = append(out, DatabaseFeatureBranching)
+		if b.Offers(DatabaseBranchMasked) {
+			out = append(out, DatabaseFeatureBranchingMasked)
+		}
 	}
 	return out
 }
@@ -482,6 +525,14 @@ func (s ManagedDatabaseSpec) WithDefaults() ManagedDatabaseSpec {
 	if s.Synchronous != nil {
 		y := s.Synchronous.WithDefaults()
 		s.Synchronous = &y
+	}
+	if s.BranchFrom != nil {
+		b := s.BranchFrom.WithDefaults()
+		s.BranchFrom = &b
+	}
+	if s.Branching != nil {
+		b := s.Branching.WithDefaults()
+		s.Branching = &b
 	}
 	return s
 }

@@ -119,6 +119,24 @@ func TestFrontendRuntimeKeysMatchTheGeneratedReaders(t *testing.T) {
 	for _, m := range regexp.MustCompile(`\{([A-Z][A-Z0-9_]*) = `).FindAllStringSubmatch(body, -1) {
 		found[m[1]] = true
 	}
+	// render.k's _skew_runtime_config lambda: the release handshake's keys,
+	// which the runtime package reads itself (web-runtime/src/release.ts
+	// RELEASE_CONFIG_KEYS) rather than a generated template.
+	skewStart := strings.Index(renderK, "_skew_runtime_config = lambda")
+	if skewStart < 0 {
+		t.Fatal("kcl/render.k no longer defines _skew_runtime_config; update this test")
+	}
+	skew := renderK[skewStart:]
+	if end := strings.Index(skew, "\n}"); end > 0 {
+		skew = skew[:end]
+	}
+	runtimeRelease := read("web-runtime/src/release.ts")
+	for _, m := range regexp.MustCompile(`\{([A-Z][A-Z0-9_]*) = `).FindAllStringSubmatch(skew, -1) {
+		found[m[1]] = true
+		if !strings.Contains(runtimeRelease, `"`+m[1]+`"`) {
+			t.Errorf("render.k derives %s for the release handshake, but web-runtime/src/release.ts never reads it", m[1])
+		}
+	}
 
 	var got []string
 	for k := range found {

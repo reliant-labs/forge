@@ -23,6 +23,7 @@ func TestWalkerSetIsFoundFromSources(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-test-packages.sh with real go list over a throwaway module; runs in task test")
 	}
+	requireBash4(t)
 	for _, tool := range []string{"bash", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s not on PATH", tool)

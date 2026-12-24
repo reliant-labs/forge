@@ -87,10 +87,10 @@
 //
 // A new rule goes in gradableRules (TestEveryEmittedRuleIsGradable) and in
 // lint_rollout_table.go (TestEveryGradableRuleDeclaresItsRollout). Declare
-// IntroducedIn as the release it ships in: NEXT_VERSION, until a tag carries
-// it. A warning window requires an explicit Grace marker that gates from the
-// minor after IntroducedIn; the table guard rejects any other grace
-// declaration (lint_rollout_table.go).
+// IntroducedIn as nextRelease: the release that ships the rule fills it in. A
+// warning window requires an explicit Grace marker, which gates from the minor
+// after that release; the table guard rejects any other grace declaration
+// (lint_rollout_table.go).
 
 package lint
 

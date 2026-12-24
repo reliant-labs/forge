@@ -178,8 +178,11 @@ func TestQueryComponentRenders(t *testing.T) {
 	}
 	for key, o := range objs {
 		for _, r := range o.Rules {
-			if slices.Contains(r.Resources, "secrets") || slices.Contains(r.Resources, "pods/portforward") {
-				t.Errorf("%s grants %v", key, r.Resources)
+			// The one grant on Secrets: the Job that makes the reader
+			// password may create, and do nothing else.
+			createOnly := key == "Role/forge-query-ensure-reader" && slices.Equal(r.Verbs, []string{"create"})
+			if (slices.Contains(r.Resources, "secrets") && !createOnly) || slices.Contains(r.Resources, "pods/portforward") {
+				t.Errorf("%s grants %v %v", key, r.Verbs, r.Resources)
 			}
 		}
 	}

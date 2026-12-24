@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -70,6 +72,84 @@ func TestPromote_FilesOnlyReleaseOfAnImagelessExternalEnv(t *testing.T) {
 	}
 }
 
+// commitEnvDoc is an env of one workload a platform builds from git: no
+// image, no build, OnExternal.from_commit (what render.GitService sets).
+const commitEnvDoc = `apiVersion: forge.dev/env/v1
+project: "acme"
+env: "prod"
+workloads:
+  - name: "web"
+    runtime:
+      type: external
+      from_commit: true
+      deploy: ["true"]
+`
+
+// A workload a platform builds from git (render.GitService) pins the commit
+// the release is cut from, as a git artifact keyed by the workload. Before,
+// such an env declared "nothing a release can pin" and could not deploy at
+// all. The release that pins only it promotes with no image pins, a tree with
+// uncommitted changes or no remote is refused, and a release without the pin
+// does not cover the env.
+func TestRelease_FromCommitWorkloadPinsTheCommit(t *testing.T) {
+	testkit.Slow(t, "renders an env document and execs git")
+	dir := writeAppTree(t, map[string]string{
+		"forge.yaml":            "name: acme\n",
+		".gitignore":            ".forge/\n",
+		"deploy/envs/prod.yaml": commitEnvDoc,
+	})
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
+	t.Chdir(dir)
+	entities, err := RenderKCL(t.Context(), dir, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, empty := releaseCapturesNothing(dir, entities, buildTargetSet{}, buildOptions{env: "prod", release: "v1"}); empty {
+		t.Fatal("an env of a from_commit workload was refused as pinning nothing")
+	}
+
+	// No remote: the platform could not have built it.
+	if err := addExternalCommitArtifacts(t.Context(), dir, entities, map[string]release.Artifact{}); err == nil || !strings.Contains(err.Error(), "no remote") {
+		t.Fatalf("no remote: %v", err)
+	}
+	gitIn(t, dir, "remote", "add", "origin", "https://github.com/acme/web.git")
+	head := gitOut(t, dir, "rev-parse", "HEAD")
+	artifacts := map[string]release.Artifact{}
+	if missing := releaseCoverageGaps(entities, artifacts, "prod"); len(missing) != 1 || !strings.Contains(missing[0], "web (commit pin") {
+		t.Fatalf("coverage gaps without the pin = %v", missing)
+	}
+	if err := addExternalCommitArtifacts(t.Context(), dir, entities, artifacts); err != nil {
+		t.Fatal(err)
+	}
+	a := artifacts["web"]
+	if a.Kind != release.KindGit || a.Mode != release.ModeSource || a.Source == nil || a.Source.Commit != head || a.Source.Repo != "github.com/acme/web" {
+		t.Fatalf("web artifact = %+v (source %+v), want a git pin of %s", a, a.Source, head)
+	}
+	if missing := releaseCoverageGaps(entities, artifacts, "prod"); len(missing) != 0 {
+		t.Fatalf("coverage gaps with the pin = %v", missing)
+	}
+	rel := release.Release{Version: "v1", Artifacts: artifacts}
+	if err := rel.Artifacts["web"].Validate("web"); err != nil {
+		t.Fatalf("the pin is not a valid artifact: %v", err)
+	}
+	if pins, err := promoteTargetPins(t.Context(), dir, "prod", rel); err != nil || len(pins) != 0 {
+		t.Fatalf("pins = %v, %v; want the commit-only release promoted with no image pins", pins, err)
+	}
+	if got := externalReleaseCommit(&rel, "web"); got != head {
+		t.Errorf("FORGE_RELEASE_COMMIT = %q, want %s", got, head)
+	}
+
+	// Uncommitted changes are no commit's.
+	if err := os.WriteFile(filepath.Join(dir, "x.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := addExternalCommitArtifacts(t.Context(), dir, entities, map[string]release.Artifact{}); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("dirty tree: %v", err)
+	}
+}
+
 // The build half of the same env: `forge env build <env> --release` (which
 // implies --push) refused it with "no workload declares an image forge builds
 // AND pushes", while `forge env deploy <env>` cut the identical release. The
@@ -130,6 +210,29 @@ func TestBuildPlan_ReleaseOfImagelessExternalEnvRecordsItsFiles(t *testing.T) {
 		"would record: functions/dist/functions.tgz, ios-app/build/Acme.ipa",
 		"every artifact the env declares would be in the ledger",
 		"Nothing was built or pushed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("plan output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A from_commit workload's release content is its commit pin, which the cut
+// adds (addExternalCommitArtifacts). `forge env build prod --release <v>
+// --plan` previews that cut, so it must count the pin too: without it the
+// plan's coverage reported "web (commit pin …)" missing and refused a cut the
+// real build makes.
+func TestBuildPlan_ReleaseOfFromCommitEnvRecordsItsCommitPin(t *testing.T) {
+	planProject(t, `{"output": {"workloads": [
+  {"name": "web", "kind": "service", "runtime": {"type": "external", "deploy": ["true"], "from_commit": true}, "spec": {"kind": "service"}}
+]}}`)
+	out, err := runBuildCommand(t, "prod", "--release", "v1.0.0", "--plan", "--no-generate")
+	if err != nil {
+		t.Fatalf("release plan of a from_commit env: want nil, got %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"would record: web",
+		"every artifact the env declares would be in the ledger",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("plan output lacks %q:\n%s", want, out)

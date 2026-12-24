@@ -3,13 +3,12 @@ package codegen
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/internal/kcltest"
+	"github.com/reliant-labs/forge/internal/kclrender"
 )
 
 // workloadsPrefix is everything above the ALL list in the fixtures: real,
@@ -219,28 +218,25 @@ func TestAppendWorkloadStanza_AmbiguousListIsNotEdited(t *testing.T) {
 }
 
 // TestAppendWorkloadStanza_ResultEvaluates runs every appended file through
-// the real kcl against forge's own KCL module and checks what ALL evaluates
+// forge's KCL runtime against forge's own KCL module and checks what ALL evaluates
 // to. The byte-exact test above proves the edit is minimal; this one proves
 // the result is a valid KCL program that deploys exactly the intended
 // workloads, in order.
 func TestAppendWorkloadStanza_ResultEvaluates(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs kcl; full mode only")
-	}
-	if _, err := exec.LookPath("kcl"); err != nil {
-		t.Skip("kcl not on PATH")
+		t.Skip("evaluates KCL; full mode only")
 	}
 	for _, tc := range allListShapes {
 		t.Run(tc.name, func(t *testing.T) {
 			got, _ := appendInto(t, workloadsPrefix+allListComment+tc.list, overviewAdmin)
 			dir := t.TempDir()
-			mod := "[package]\nname = \"appendcheck\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n\n[dependencies]\nforge = { path = \"" + forgeKCLModuleDir(t) + "\" }\n"
+			mod := "[package]\nname = \"appendcheck\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n"
 			for f, c := range map[string]string{"kcl.mod": mod, "main.k": got} {
 				if err := os.WriteFile(filepath.Join(dir, f), []byte(c), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
-			out, err := kcltest.Run(t.Context(), dir, "run", "main.k", "--format", "json")
+			out, err := kclrender.Run(dir, filepath.Join(dir, "main.k"), nil)
 			if err != nil {
 				t.Fatalf("kcl rejected the appended workloads.k: %v\n%s\n--- file ---\n%s", err, out, got)
 			}

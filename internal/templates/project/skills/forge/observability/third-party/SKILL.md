@@ -47,7 +47,7 @@ _TEMPORAL_ALLOW = "service_(requests|errors)|service_latency(_bucket|_sum|_count
 
 _temporal = fw.Workload {
     name = "temporal"
-    image = "docker.io/temporalio/server:1.26.2"      # a cluster image needs its registry host
+    image = "docker.io/temporalio/server:1.32.3"      # a cluster image needs its registry host
     ports = [fw.Port {name = "frontend", port = 7233}, fw.Port {name = "metrics", port = 9090}]
     runtime = forge.OnCluster {target = _k3d}
     telemetry = forge.Telemetry {

@@ -113,3 +113,43 @@ func TestInspectSkipsContainersRemovedMidRun(t *testing.T) {
 		}
 	})
 }
+
+// TestContainerReferencesSkipsImagesRemovedMidRun: registry GC failed when an
+// image its containers listed was removed before `docker image inspect` read
+// it ("No such image", the TestRegistryMaintenanceEndToEnd red on a busy gate
+// host). The surviving images' digests are still references.
+func TestContainerReferencesSkipsImagesRemovedMidRun(t *testing.T) {
+	images := map[string]string{"sha256:kept": `{"RepoDigests":["reg/app@sha256:aaa"]}`}
+	var calls []string
+	command := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		calls = append(calls, joined)
+		switch {
+		case joined == "ps -aq":
+			return []byte("c0\nc1\n"), nil
+		case args[0] == "inspect":
+			return []byte(`[{"Config":{"Image":"app:kept"},"Image":"sha256:kept"},{"Config":{"Image":"app:gone"},"Image":"sha256:gone"}]`), nil
+		case len(args) > 2 && args[0] == "image" && args[1] == "inspect":
+			var rows []string
+			for _, id := range args[2:] {
+				row, ok := images[id]
+				if !ok {
+					return nil, fmt.Errorf("docker %v: exit status 1: Error response from daemon: No such image: %s", args, id)
+				}
+				rows = append(rows, row)
+			}
+			return []byte("[" + strings.Join(rows, ",") + "]"), nil
+		}
+		return nil, fmt.Errorf("unexpected %s %s", name, joined)
+	}
+	refs, err := Runner{Command: command}.containerReferences(context.Background())
+	if err != nil {
+		t.Fatalf("a vanished image failed the scan: %v (calls %q)", err, calls)
+	}
+	got := strings.Join(refs, " ")
+	for _, want := range []string{"app:kept", "app:gone", "reg/app@sha256:aaa"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("refs = %q, missing %q", refs, want)
+		}
+	}
+}

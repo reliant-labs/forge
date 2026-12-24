@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,6 +57,8 @@ const goCacheLongLived = 3 * time.Hour
 
 // goToolchainProcs are the commands that open entries in the Go build cache.
 // gopls and other language servers keep their own cache and are not listed.
+// forge itself, which loads packages in process, is judged by its command
+// (forgeLoadsPackages).
 var goToolchainProcs = map[string]bool{
 	"go": true, "golangci-lint": true, "staticcheck": true, "govulncheck": true,
 	"compile": true, "link": true, "vet": true, "asm": true, "cgo": true,
@@ -94,10 +97,43 @@ func (r Runner) liveBuildBound(ctx context.Context, now time.Time) (bound time.T
 	return now.Add(-oldest - liveBuildMargin), oldest, true
 }
 
+// initPIDNamespace is the Linux kernel's inode number for the initial PID
+// namespace (PROC_PID_INIT_INO), what /proc/self/ns/pid reads in it.
+const initPIDNamespace = "pid:[4026531836]"
+
+// selfPIDNamespace is the readlink of /proc/self/ns/pid; a var so tests can
+// answer.
+var selfPIDNamespace = func() (string, error) { return os.Readlink("/proc/self/ns/pid") }
+
+// errPartialProcessTable is a process table that cannot show every build on
+// the machine: the trim runs in a PID namespace of its own (a sandboxed
+// command, a container), so ps lists only that namespace's processes.
+var errPartialProcessTable = errors.New("this process runs in a PID namespace of its own, so ps cannot see builds outside it")
+
+// pidNamespaceIsPartial reports whether ps here lists only a nested PID
+// namespace's processes. A trim run from a sandboxed command once saw no
+// build while reliant's release-gate lint, 17 minutes into a load in another
+// namespace, still held entries it had resolved; it treated the machine as
+// idle and removed one ("could not import … could not load export data: open
+// …/go-build-trusted/…-d: no such file or directory", v1.68.0-rc.2). A
+// namespace that cannot be read is not judged partial: that is no evidence.
+func pidNamespaceIsPartial() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	ns, err := selfPIDNamespace()
+	return err == nil && ns != initPIDNamespace
+}
+
 // psToolchainAges is how long each running Go toolchain process has lived.
+// It fails where the process table is partial (pidNamespaceIsPartial), so the
+// lease fails closed rather than reading other namespaces' builds as none.
 func psToolchainAges(ctx context.Context) ([]time.Duration, error) {
 	if runtime.GOOS == "windows" {
 		return nil, fmt.Errorf("process listing is not supported on windows")
+	}
+	if pidNamespaceIsPartial() {
+		return nil, errPartialProcessTable
 	}
 	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,etime=,comm=").Output()
 	if err != nil {
@@ -155,7 +191,7 @@ func parsePsToolchainAges(out string, argv func(pid string) ([]string, bool)) []
 	}
 	var ages []time.Duration
 	for _, p := range procs {
-		if !goToolchainProcs[p.name] {
+		if !goToolchainProcs[p.name] && !forgeLoadsPackages(p, argv) {
 			continue
 		}
 		if argv != nil && goRunsProgram(p, procs, children[p.pid], argv) {
@@ -164,6 +200,52 @@ func parsePsToolchainAges(out string, argv func(pid string) ([]string, bool)) []
 		ages = append(ages, p.age)
 	}
 	return ages
+}
+
+// forgeLoaders are the forge commands that load Go packages in their own
+// process, for minutes, as a matter of course. A long-lived forge (env, mcp, a
+// queued slot) must not be here: it would hold the trim back while it lives.
+var forgeLoaders = map[string]bool{"lint": true, "generate": true}
+
+// forgeLoadsPackages reports whether p is a forge (or `reliant forge`) running
+// one of forgeLoaders. go/packages takes export-data paths from a `go list`
+// that has exited and reads them afterwards, so no toolchain process shows for
+// it, and a trim removed what forge lint's contract linter was reading
+// (control-plane#5549: "packages failed to load: …/go-build/…-d: no such file
+// or directory"). Without a readable argv (outside Linux) it cannot tell.
+func forgeLoadsPackages(p psProc, argv func(string) ([]string, bool)) bool {
+	isForge := p.name == "forge" || strings.HasPrefix(p.name, "forge-")
+	if argv == nil || !isForge && p.name != "reliant" {
+		return false
+	}
+	args, ok := argv(p.pid)
+	if !ok || len(args) == 0 {
+		return false
+	}
+	if !isForge {
+		if len(args) < 2 || args[1] != "forge" {
+			return false
+		}
+		args = args[1:]
+	}
+	return forgeLoaders[forgeSubcommand(args)]
+}
+
+// forgeSubcommand skips forge's global flags, including the directory value
+// accepted by --project-dir / -C (internal/cli.addGlobalFlags).
+func forgeSubcommand(args []string) string {
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		if a == "--project-dir" || a == "-C" {
+			i++ // the directory is not the command
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return a
+	}
+	return ""
 }
 
 // goRunsProgram reports whether p is a `go run` or `go tool` that has built

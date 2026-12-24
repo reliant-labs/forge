@@ -20,7 +20,7 @@ import (
 // database or cluster. The npm boundary serves a tiny fixture instead of
 // downloading Next: orchestration must launch it in the DECLARED directory,
 // on the rendered port, without invoking any infrastructure CLI.
-func TestE2EFrontendOnlyLifecycle(t *testing.T) {
+func TestE2ENightlyFrontendOnlyLifecycle(t *testing.T) {
 	requireTool(t, "go", "node")
 	root := t.TempDir()
 	bin := filepath.Join(root, "forge")

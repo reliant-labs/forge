@@ -15,6 +15,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/kclvendor"
 )
 
 // The KCL module corpus renders ~340 fixtures, and kclplugin.Serialized lets
@@ -39,6 +40,9 @@ type kclRenderRequest struct {
 	WorkDir string
 	Entry   string
 	DArgs   []string
+	// ModuleDir, when set, is the forge KCL module this render imports instead
+	// of the one embedded in the binary (the main-compat guard's baseline).
+	ModuleDir string
 }
 
 type kclRenderResponse struct {
@@ -55,6 +59,7 @@ func TestKCLRenderWorker(t *testing.T) {
 	kclplugin.Register()
 	dec := json.NewDecoder(os.Stdin)
 	enc := json.NewEncoder(os.Stdout)
+	var module string
 	for {
 		var req kclRenderRequest
 		if err := dec.Decode(&req); err != nil {
@@ -62,6 +67,10 @@ func TestKCLRenderWorker(t *testing.T) {
 				return
 			}
 			t.Fatalf("decode request: %v", err)
+		}
+		if req.ModuleDir != module {
+			kclvendor.SetModuleDirForTest(req.ModuleDir)
+			module = req.ModuleDir
 		}
 		out, err := kclrender.Run(req.WorkDir, req.Entry, req.DArgs)
 		resp := kclRenderResponse{Out: out}
@@ -159,6 +168,13 @@ func kclPoolInit(t *testing.T) {
 // died is replaced, so one bad render cannot starve the rest of the corpus.
 func runKCLInWorker(t *testing.T, workDir, entry string, dArgs []string) ([]byte, error) {
 	t.Helper()
+	return runKCLInWorkerWithModule(t, "", workDir, entry, dArgs)
+}
+
+// runKCLInWorkerWithModule is runKCLInWorker against the forge KCL module in
+// moduleDir ("": the one embedded in this binary).
+func runKCLInWorkerWithModule(t *testing.T, moduleDir, workDir, entry string, dArgs []string) ([]byte, error) {
+	t.Helper()
 	kclPoolInit(t)
 	w := <-kclPool.workers
 	if w == nil {
@@ -171,7 +187,7 @@ func runKCLInWorker(t *testing.T, workDir, entry string, dArgs []string) ([]byte
 		kclPool.started = append(kclPool.started, w)
 		kclPool.all.Unlock()
 	}
-	resp, err := w.render(kclRenderRequest{WorkDir: workDir, Entry: entry, DArgs: dArgs})
+	resp, err := w.render(kclRenderRequest{WorkDir: workDir, Entry: entry, DArgs: dArgs, ModuleDir: moduleDir})
 	if err != nil {
 		_ = w.cmd.Process.Kill()
 		kclPool.workers <- nil

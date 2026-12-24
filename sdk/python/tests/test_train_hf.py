@@ -3,6 +3,7 @@ without transformers."""
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -37,6 +38,29 @@ def test_callback_maps_trainer_events(tmp_path):
     (save,) = tel.ended("ml.checkpoint.save")
     assert save.attributes["ml.checkpoint.bytes"] == 10 and save.attributes["ml.checkpoint.fenced"] is False
     assert [s.attributes["ml.train.step"] for s in tel.ended("ml.train.step")] == [1]
+    # Each step's batch fetch, from train begin and from the step before it.
+    (wait,) = [p for p in tel.points("ml.train.rank.step.duration") if p.attributes.get("ml.step.phase") == "data_wait"]
+    assert wait.count == 2 and wait.attributes["ml.rank"] == 0
+    assert tel.points("ml.train.heartbeat")
+
+
+def test_evaluation_and_saving_are_not_data_wait(tmp_path):
+    tel = Telemetry()
+    cb = ReliantCallback(tel.init())
+    args = SimpleNamespace(output_dir=str(tmp_path))
+    state = SimpleNamespace(global_step=0, max_steps=2)
+    cb.on_train_begin(args, state, None)
+    cb.on_step_begin(args, state, None)
+    state.global_step += 1
+    cb.on_step_end(args, state, None)
+    before = tel.points("ml.train.heartbeat")[0].value
+    time.sleep(0.2)  # an evaluation
+    cb.on_prediction_step(args, state, None)
+    cb.on_evaluate(args, state, None)
+    assert tel.points("ml.train.heartbeat")[0].value > before
+    cb.on_step_begin(args, state, None)
+    (wait,) = [p for p in tel.points("ml.train.rank.step.duration") if p.attributes.get("ml.step.phase") == "data_wait"]
+    assert wait.count == 2 and wait.sum < 0.1
 
 
 class _Regressor(torch.nn.Module):
@@ -72,3 +96,5 @@ def test_callback_under_a_real_trainer(tmp_path):
     saves = tel.ended("ml.checkpoint.save")
     assert [s.attributes["ml.checkpoint.step"] for s in saves] == [2, 4]
     assert all(s.attributes["ml.checkpoint.bytes"] > 0 for s in saves)
+    (wait,) = [p for p in tel.points("ml.train.rank.step.duration") if p.attributes.get("ml.step.phase") == "data_wait"]
+    assert wait.count == 4

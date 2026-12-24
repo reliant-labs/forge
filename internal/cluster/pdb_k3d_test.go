@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
+	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 func k3dPDBStream(replicas int) string {
@@ -55,9 +57,13 @@ func TestPrunePDBs_K3d(t *testing.T) {
 	if _, err := exec.LookPath("k3d"); err != nil {
 		t.Skip("k3d not installed")
 	}
+	testhost.RequireK3dImages(t)
+	// A cluster an earlier, killed run of this test left behind goes first.
+	testdocker.ReapStaleK3d(t, "cluster-pdb", "forge-pdbtest")
 	name := fmt.Sprintf("forge-pdbtest-%d", time.Now().UnixNano()%1e8)
 	ctx := context.Background()
-	createArgs, err := k3dkmsg.AddArgs([]string{"cluster", "create", name, "--no-lb", "--wait", "--timeout", "180s"})
+	createArgs, err := k3dkmsg.AddArgs(append([]string{"cluster", "create", name, "--no-lb", "--wait", "--timeout", "180s"},
+		testdocker.K3dRuntimeLabels("cluster-pdb")...))
 	if err != nil {
 		t.Fatalf("k3d create: %v", err)
 	}

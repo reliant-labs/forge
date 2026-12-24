@@ -106,7 +106,7 @@ func TestAppleCrashReport(t *testing.T) {
 		{"main", "main.swift", 27, false},
 	})
 	keys := FrameKeys(res.Stack.Frames)
-	if got, want := strings.Join(keys, ","), "main.swift#checkout,main.swift#buy,main.swift#main"; got != want {
+	if got, want := strings.Join(keys, ","), "main.swift#Cart.checkout,main.swift#Store.buy,main.swift#main"; got != want {
 		t.Errorf("FrameKeys = %s, want %s", got, want)
 	}
 
@@ -197,8 +197,8 @@ func TestAppleNames(t *testing.T) {
 	st, _ := ParseStack("2   Shop  0x100003d68 0x100000000 + 15720")
 	res := b.Symbolicate(st, "")
 	checkFrames(t, res.Stack.Frames, []wantFrame{{"specialized Store.buy(_:)", "main.swift", 23, false}})
-	if k := res.Stack.Frames[0].Key(); k != "main.swift#buy" {
-		t.Errorf("Key = %q, want main.swift#buy", k)
+	if k := res.Stack.Frames[0].Key(); k != "main.swift#Store.buy" {
+		t.Errorf("Key = %q, want main.swift#Store.buy", k)
 	}
 }
 

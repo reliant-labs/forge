@@ -346,10 +346,22 @@ func staticSitesWhere(docs []parsedDoc, want func(spec map[string]any) bool) []s
 	return out
 }
 
+// specClusterAPIs: the spec names a workload on the control plane's own
+// cluster as a same-origin API.
+func specClusterAPIs(spec map[string]any) bool {
+	return len(mapAt(spec, "clusterAPIs")) > 0
+}
+
 // specMarkdownNegotiation: the spec asks for Markdown negotiation.
 func specMarkdownNegotiation(spec map[string]any) bool {
 	v, _ := spec["markdownNegotiation"].(bool)
 	return v
+}
+
+// specKeepAssetReleases: the spec declares its asset retention depth.
+func specKeepAssetReleases(spec map[string]any) bool {
+	_, ok := spec["keepAssetReleases"]
+	return ok
 }
 
 // specEdgeLogsOff: the spec opts out of edge logs (an explicit false).

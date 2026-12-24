@@ -42,7 +42,7 @@ func TestResolveShapeAlerts_ASiteRecordsTheUptimeDefaults(t *testing.T) {
 		t.Fatalf("a site with an uptime check records %q, want the four uptime rules", names)
 	}
 	for _, a := range got {
-		if a.Source != release.AlertSourceDefault || !strings.Contains(a.Expr, "IN ('web')") || !strings.Contains(a.Expr, "= 'prod'") {
+		if a.Source != release.AlertSourceDefault || !strings.Contains(a.Expr, "['web']") || !strings.Contains(a.Expr, "= 'prod'") {
 			t.Errorf("%s = %+v", a.Alert, a)
 		}
 	}
@@ -163,7 +163,7 @@ func TestHostedStaticSiteUptimeAlertsFollowTheRender(t *testing.T) {
 		t.Fatalf("a hosted static site records %q, want the four uptime rules", siteAlertNames(got))
 	}
 	for _, a := range got {
-		if !strings.Contains(a.Expr, "IN ('web')") {
+		if !strings.Contains(a.Expr, "['web']") {
 			t.Errorf("%s does not read the site's derived check:\n%s", a.Alert, a.Expr)
 		}
 	}

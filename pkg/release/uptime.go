@@ -31,6 +31,8 @@ const (
 	MaxUptimeTimeout  = time.Minute
 	// MaxUptimeExpectBody bounds the body substring a check looks for.
 	MaxUptimeExpectBody = 256
+	// MaxUptimeBackend bounds a check's recorded backend.
+	MaxUptimeBackend = 256
 )
 
 // DefaultUptimeExpectStatus is what a check with no declared statuses accepts:
@@ -76,8 +78,27 @@ type ShapeUptimeCheck struct {
 	// ExpectBody is a substring the response body must contain. Empty means
 	// the body is not read. Needs Method GET.
 	ExpectBody string `json:"expect_body,omitempty"`
+	// DefaultAlerts, when false, keeps the check out of forge's uptime alert
+	// defaults (forge.UptimeCheck.default_alerts): it is still probed and
+	// recorded, and never alerts. Nil (the canonical form of true) arms them,
+	// so a shape recorded before the field existed means what it meant. Only
+	// a reader naming [BundleFeatureUptimeCheckDefaultAlerts] is sent it.
+	DefaultAlerts *bool `json:"default_alerts,omitempty"`
+	// Backend is the Service a route check's HTTPRoute sends to, as
+	// "<namespace>/<service>:<port>" ("<service>:<port>" when the env has no
+	// namespace), recorded when forge resolves the route: a derived
+	// route-<name> check, or a declared check with `route`. Empty for a url
+	// or target check. The uptime alert defaults read it to raise one alert
+	// per backend rather than one per check. Only a reader naming [BundleFeatureUptimeCheckBackend] is sent
+	// it.
+	Backend string `json:"backend,omitempty"`
 	// Source is [UptimeSourceUser] or [UptimeSourceDefault].
 	Source string `json:"source"`
+}
+
+// AlertsArmed reports whether the check feeds the uptime alert defaults.
+func (c ShapeUptimeCheck) AlertsArmed() bool {
+	return c.DefaultAlerts == nil || *c.DefaultAlerts
 }
 
 // Interval is IntervalSeconds as a duration.
@@ -160,6 +181,9 @@ func (c ShapeUptimeCheck) validate() error {
 	if c.ExpectBody != "" && c.Method != "GET" {
 		return bad("expect_body needs method GET: a HEAD response has no body")
 	}
+	if len(c.Backend) > MaxUptimeBackend || strings.ContainsAny(c.Backend, " \t\r\n'\\") {
+		return bad("backend %q is not a <namespace>/<service>:<port> of at most %d bytes", c.Backend, MaxUptimeBackend)
+	}
 	switch c.Source {
 	case UptimeSourceUser, UptimeSourceDefault:
 	default:
@@ -205,7 +229,8 @@ var ErrUptimeWildcardHost = errors.New("the host is a wildcard, which no prober 
 
 // canonicalUptimeChecks is the checks sorted by name, with each check's
 // statuses spelled the way the default is: a producer that lists the default
-// statuses explicitly hashes the same as one that leaves them out.
+// statuses explicitly hashes the same as one that leaves them out. Armed
+// alerts are spelled absent for the same reason.
 func canonicalUptimeChecks(in []ShapeUptimeCheck) []ShapeUptimeCheck {
 	if len(in) == 0 {
 		return nil
@@ -218,6 +243,11 @@ func canonicalUptimeChecks(in []ShapeUptimeCheck) []ShapeUptimeCheck {
 		}
 		if c.Path == "/" {
 			c.Path = ""
+		}
+		if c.AlertsArmed() {
+			c.DefaultAlerts = nil
+		} else {
+			c.DefaultAlerts = new(bool)
 		}
 		out[i] = c
 	}
@@ -270,4 +300,10 @@ const (
 	// response: timeout, dns, connect, tls, refused (a destination the SSRF
 	// guard will not dial), status or body.
 	UptimeAttrError = "error.type"
+	// UptimeAttrMaintenance, "true" on [UptimeMetricUp], marks a probe made
+	// inside a status page maintenance window that covers its check. The
+	// check is still probed and measured; the uptime alert defaults judge it
+	// on the probes since its last marked one, so it raises no alert during
+	// the window. Absent otherwise.
+	UptimeAttrMaintenance = "uptime.maintenance"
 )

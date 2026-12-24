@@ -27,15 +27,15 @@ import (
 const ClientSymbolsRepositorySuffix = "-symbols"
 
 // ClientSymbolsRepository is the repository an app's debug files are pushed
-// to: `<registryBase>/<app>-symbols`. A forge.ClientApp name may hold `.` and
-// `_`, which a repository segment cannot; each becomes `-`. The rewrite is
-// part of the keying, applied by writer and reader alike.
+// to: `<registryBase>/<encoded-app>-symbols`. Encode '-', '.' and '_' as
+// '-h', '-d' and '-u': escaping the escape character keeps distinct app
+// identities distinct. Writers and readers must use this same encoding.
 func ClientSymbolsRepository(registryBase, app string) (string, error) {
 	base := strings.TrimSuffix(strings.TrimSpace(registryBase), "/")
 	if base == "" {
 		return "", fmt.Errorf("debug files need a registry base (<host>/<org>/<project>) to be filed under")
 	}
-	label := strings.NewReplacer(".", "-", "_", "-").Replace(strings.ToLower(app))
+	label := strings.NewReplacer("-", "-h", ".", "-d", "_", "-u").Replace(app)
 	segment := label + ClientSymbolsRepositorySuffix
 	if !labelPattern.MatchString(label) || len(segment) > maxRepositoryLabel {
 		return "", fmt.Errorf("client app %q cannot name a debug-file repository: as a registry label (%q) it must be lower-case letters, digits and '-' of at most %d characters",

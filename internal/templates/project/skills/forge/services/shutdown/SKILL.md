@@ -12,7 +12,8 @@ description: Graceful shutdown of a forge server — the drain sequence (readine
    load balancers notice. A pod leaves EndpointSlices and cloud LB backends
    asynchronously to SIGTERM; stopping at once drops requests on every rollout.
 3. **The listener drains** — it stops accepting, in-flight unary requests
-   finish, and long-lived streams end (below).
+   finish, and long-lived streams end (below). `Server.AdminListener` (the
+   admin-actions listener, `api-admin`) drains alongside it, in the same budget.
 4. **Workers, then operators stop; `OnShutdown` runs** (close the DB pool here);
    telemetry flushes last.
 

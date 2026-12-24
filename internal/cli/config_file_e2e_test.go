@@ -11,12 +11,12 @@ import (
 	"time"
 )
 
-// TestE2EConfigFileVariableIsTheProjectsOwn pins, on a scaffolded binary, that
+// TestE2ENightlyConfigFileVariableIsTheProjectsOwn pins, on a scaffolded binary, that
 // the config-file path variable belongs to the project: every forge binary
 // read FORGE_CONFIG, so a shell that set it for one forge app made every other
 // forge binary launched from that shell load the wrong file and die at
 // startup. The project-global AppConfig now answers to <PROJECT>_CONFIG.
-func TestE2EConfigFileVariableIsTheProjectsOwn(t *testing.T) {
+func TestE2ENightlyConfigFileVariableIsTheProjectsOwn(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -512,8 +512,8 @@ func (r *typeReach) walkTuple(t *types.Tuple) {
 // judge. The exported methods a command does have are almost always a
 // stdlib interface it hands to the stdlib — flag.Value's Set, sort's Less —
 // and demanding a contract.go for them only trained authors to spend the
-// //forge:exclude-contract opt-out on every command
-// (internal/consumercanary, internal/apigate). The command's collaborators,
+// //forge:exclude-contract opt-out on every command.
+// The command's collaborators,
 // the packages it imports, are analyzed on their own.
 func isMainPackage(pass *analysis.Pass) bool {
 	return pass.Pkg.Name() == "main"

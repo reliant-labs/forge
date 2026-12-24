@@ -26,14 +26,15 @@ import (
 // v1.15.0 and first shipped in v1.19.0, so ranger's v1.18.1 → v1.20.0
 // upgrade skipped it and kept the hook that refuses a release tag. Eight
 // other template fixes were keyed the same way, each to the NEXT_VERSION of
-// the day its PR was written rather than the release it merged into.
+// the day its PR was written rather than the release it merged into. A new one
+// declares releasekey.Next, and the release that ships it names itself.
 //
 // (A codemod for a breaking change, operatorkit's rename, is keyed to the
 // release that broke the code: a project already past it compiles, and has
 // nothing left to rewrite. These guards are for template fixes alone.)
 //
 // They are the lint rollout table's (lint_rollout_test.go): a change that
-// adds a template fix keys it to a release not yet cut, and one keyed to a
+// adds a template fix declares it releasekey.Next, and one keyed to a
 // release already cut names a release whose tag carries it.
 
 // templateFixesInSource are the template fixes (Upgrade and Advise codemods)
@@ -59,8 +60,9 @@ func templateFixesInSource(t *testing.T) []codemod.Codemod {
 }
 
 // A template fix this change adds (its name is in the tree's source but not
-// the base's) is keyed to a release after VERSION: the one it ships in.
-// Needs no tag, only the base commit, so it runs in a tagless clone.
+// the base's) declares releasekey.Next. A release named by hand can be tagged
+// before the change merges, while VERSION still names the one before it
+// (forge#3805). Needs no tag, only the base commit, so it runs in a tagless clone.
 func TestTemplateFixesThisChangeAddsAreKeyedToAReleaseNotYetCut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("execs git against the base commit, which Go's test cache cannot see; runs in task test")
@@ -69,7 +71,6 @@ func TestTemplateFixesThisChangeAddsAreKeyedToAReleaseNotYetCut(t *testing.T) {
 		t.Skip("git is not on PATH")
 	}
 	base := codemodChangeBase(t)
-	last := repoVersionFile(t, "VERSION")
 	mods := templateFixesInSource(t)
 	names := make([]string, 0, len(mods))
 	for _, c := range mods {
@@ -77,10 +78,10 @@ func TestTemplateFixesThisChangeAddsAreKeyedToAReleaseNotYetCut(t *testing.T) {
 	}
 	carried := codemodsCarriedBy(t, base, names)
 	for _, c := range mods {
-		if !carried[c.Name] && semver.Compare(c.Version, last) <= 0 {
-			t.Errorf("template fix %s: this change adds it (base %.12s does not carry it), so it ships after %s, but it is keyed to %s, "+
-				"a release already cut: an upgrade from a project past %s never runs it. Key it to NEXT_VERSION",
-				c.Name, base, last, c.Version, c.Version)
+		if !carried[c.Name] && !c.Unreleased() {
+			t.Errorf("template fix %s: this change adds it (base %.12s does not carry it), but it is keyed to %s, which may be tagged before this merges: "+
+				"an upgrade from a project past %s would never run it. Declare its version releasekey.Next",
+				c.Name, base, c.Version, c.Version)
 		}
 	}
 }
@@ -114,7 +115,7 @@ func TestTemplateFixesNameAReleaseThatCarriesThem(t *testing.T) {
 		for _, name := range byTag[tag] {
 			if !carried[name] {
 				t.Errorf("template fix %s is keyed to %s, but that tag does not carry it (no %q in its Go source): "+
-					"an upgrade from a project already past %s never runs it. Key it to NEXT_VERSION, the release it reaches projects in",
+					"an upgrade from a project already past %s never runs it. Declare its version releasekey.Next, for the release it reaches projects in",
 					name, tag, name, tag)
 			}
 		}

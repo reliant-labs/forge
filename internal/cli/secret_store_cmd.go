@@ -159,8 +159,8 @@ already has a value REPLACES it — for a hosted store that is a new version,
 which is how a secret is rotated (there is no separate rotate command).
 
 The VALUE is read from stdin, never from argv — an argv value would land
-in shell history and in the process table. Pipe it, or type it and press
-Ctrl-D:
+in shell history and in the process table. Pipe it, or run it at a terminal:
+it prompts, reads with no echo, and ends the value at Ctrl-D:
 
   printf '%s' "$TOKEN" | forge secret set --env dev STRIPE_SECRET_KEY
   forge secret set --env dev TLS_KEY --from-file ./key.pem
@@ -172,7 +172,10 @@ round-trip unchanged.`,
 			if err != nil {
 				return err
 			}
-			return runSecretSetWith(cmd.Context(), envName, args[0], store, fromFile, cmd.InOrStdin(), cmd.OutOrStdout())
+			// On a terminal, say what is being waited for and read with no
+			// echo; a pipe is read as it always was.
+			stdin := promptOnTerminal(cmd.InOrStdin(), cmd.ErrOrStderr(), args[0])
+			return runSecretSetWith(cmd.Context(), envName, args[0], store, fromFile, stdin, cmd.OutOrStdout())
 		},
 	}
 	addSecretEnvFlag(cmd, &env)
@@ -434,7 +437,9 @@ func runSecretSetWith(ctx context.Context, envName, key string, store storeOptio
 		}
 		return runHostedSecretSet(ctx, envName, key, hosted, value, out)
 	}
-	path, _, err := secretStorePath(ctx, envName)
+	// The render above already has the provider: rendering again to find
+	// the file printed every [render] line twice before the value was read.
+	path, err := fileSecretStorePath(envName, entities)
 	if err != nil {
 		return err
 	}
@@ -464,14 +469,15 @@ func runSecretSetWith(ctx context.Context, envName, key string, store storeOptio
 }
 
 func runSecretUnset(ctx context.Context, envName, key string, out io.Writer) error {
-	hosted, err := hostedEntitiesFor(ctx, envName)
+	// One render answers both questions (hosted? which file?).
+	entities, err := renderEntitiesForSecrets(ctx, envName)
 	if err != nil {
-		return err
+		return fmt.Errorf("render KCL: %w", err)
 	}
-	if hosted != nil {
-		return runHostedSecretUnset(ctx, envName, key, hosted, out)
+	if isHostedSecretEnv(entities) {
+		return runHostedSecretUnset(ctx, envName, key, entities, out)
 	}
-	path, _, err := secretStorePath(ctx, envName)
+	path, err := fileSecretStorePath(envName, entities)
 	if err != nil {
 		return err
 	}

@@ -29,7 +29,7 @@ observability = forge.Observability {
 
 Each export becomes one exporter in **every collector forge renders for the env** (the node agent on a cluster, the `otel-forwarder` of `forge env up`), added to the pipelines that carry its signals beside the destination. Apps are unchanged.
 
-| `kind` | Exporter (contrib 0.162.0) | `credential` holds | Signals |
+| `kind` | Exporter (contrib 0.167.0) | `credential` holds | Signals |
 |---|---|---|---|
 | `otlp` | `otlphttp` (or `otlp` with `protocol = "grpc"`) | JSON object of headers, like `headers_secret`; optional | traces, metrics, logs |
 | `sentry` | `sentry` (alpha) | an auth token (`project:read` + `org:read`; `project:write` for `auto_create_projects`); `org_slug` required, `url` defaults to `https://sentry.io` | traces, logs |

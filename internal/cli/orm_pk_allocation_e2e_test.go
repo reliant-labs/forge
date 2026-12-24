@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EORMKeyAllocationFollowsTheAppliedSchema pins who supplies a primary
+// TestE2ENightlyORMKeyAllocationFollowsTheAppliedSchema pins who supplies a primary
 // key on the generated Create<E>: the applied schema, never the key's type.
 //
 // reliant's legacy_credential_copy is
@@ -22,7 +22,7 @@ import (
 // schema gives it a value — serial, an identity column, or any DEFAULT — and
 // this walks the real path: migration → introspection → `forge generate` →
 // the generated Create against the migrated database.
-func TestE2EORMKeyAllocationFollowsTheAppliedSchema(t *testing.T) {
+func TestE2ENightlyORMKeyAllocationFollowsTheAppliedSchema(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

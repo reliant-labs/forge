@@ -41,11 +41,17 @@ const StaleMargin = 30 * time.Minute
 type origin struct {
 	host string
 	pid  int
+	// procHost and start name the process for the owner labels (owner.go):
+	// both empty where /proc cannot say.
+	procHost string
+	start    string
 }
 
 func self() origin {
 	host, _ := os.Hostname()
-	return origin{host: host, pid: os.Getpid()}
+	o := origin{host: host, pid: os.Getpid()}
+	o.procHost, o.start = procOwner(o.pid)
+	return o
 }
 
 // Labels is the `docker run` / `docker network create` flags that mark a
@@ -54,19 +60,34 @@ func Labels(owner string) []string {
 	return labelArgs(owner, time.Now(), self())
 }
 
+// LabelPairs is the labels Labels sets, as KEY=VALUE, for a tool that takes
+// them another way than `--label`: a compose override (ComposeLabels) or k3d's
+// `--runtime-label` (K3dRuntimeLabels).
+func LabelPairs(owner string) []string {
+	return labelPairs(owner, time.Now(), self())
+}
+
 func labelArgs(owner string, now time.Time, o origin) []string {
-	args := []string{
-		"--label", OwnerLabel + "=" + owner,
-		"--label", CreatedLabel + "=" + now.UTC().Format(time.RFC3339Nano),
+	var args []string
+	for _, p := range labelPairs(owner, now, o) {
+		args = append(args, "--label", p)
+	}
+	return args
+}
+
+func labelPairs(owner string, now time.Time, o origin) []string {
+	pairs := []string{
+		OwnerLabel + "=" + owner,
+		CreatedLabel + "=" + now.UTC().Format(time.RFC3339Nano),
 	}
 	// A host with no name (or one that would break the tab-separated listing
 	// ReapStale reads) gets no origin labels: its resources fall back to age.
 	if o.host != "" && o.pid > 0 && !strings.ContainsAny(o.host, "\t\n") {
-		args = append(args,
-			"--label", HostLabel+"="+o.host,
-			"--label", PIDLabel+"="+strconv.Itoa(o.pid))
+		pairs = append(pairs,
+			HostLabel+"="+o.host,
+			PIDLabel+"="+strconv.Itoa(o.pid))
 	}
-	return args
+	return append(pairs, ownerPairs(o)...)
 }
 
 // Network creates the docker network name, labelled as owner's (Labels), with

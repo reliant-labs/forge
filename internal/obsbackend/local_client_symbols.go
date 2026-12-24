@@ -90,6 +90,13 @@ func (l Local) clientStacks(ctx context.Context, n Narrow, exclude []string) (cl
 		return cs, stmts, err
 	}
 	builds := map[[2]string]*symbolicate.Build{}
+	defer func() {
+		for _, b := range builds {
+			if b != nil {
+				_ = b.Close()
+			}
+		}
+	}()
 	for i, row := range r.Rows {
 		if i == obsquery.MaxClientStacks {
 			break

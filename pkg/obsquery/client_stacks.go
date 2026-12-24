@@ -104,7 +104,7 @@ var ClientIssueStackColumns = []string{"service", "build", "hash", "stack", "exc
 // fingerprint is the server one of the stack's newest record: the issue the
 // stack groups under while it is not re-keyed.
 func (q ClientIssueStacks) Compile() (Stmt, error) {
-	if err := q.Scope.validate(MaxRangeLogs); err != nil {
+	if err := q.Scope.validate(MaxRangeIssues); err != nil {
 		return Stmt{}, err
 	}
 	if len(q.Services) == 0 {

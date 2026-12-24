@@ -1080,6 +1080,16 @@ func TestGeneratePlanORM_MaskedUpdate(t *testing.T) {
 	if !strings.Contains(masked, "return taskRepo.UpdateMasked(ctx, db, msg, fields, opts...)") {
 		t.Error("UpdateTaskMasked should delegate to taskRepo.UpdateMasked with the fields slice")
 	}
+	// The managed updated_at stamp is the one column a masked write sets
+	// beyond its mask, and a caller reading the generated store is who has
+	// to learn how to leave it alone: an append-only ledger's hide (an
+	// immutability trigger refusing any updated_at change) bypassed this
+	// delegate with a hand-built UPDATE because the doc did not say.
+	doc := task[:maskedIdx]
+	doc = doc[strings.LastIndex(doc, "}\n")+2:]
+	if !strings.Contains(doc, "crud.KeepUpdatedAt()") {
+		t.Errorf("UpdateTaskMasked's doc must name crud.KeepUpdatedAt(), the per-call opt-out of the updated_at stamp; got:\n%s", doc)
+	}
 	// None of the old inline machinery should survive in the generated file.
 	for _, gone := range []string{"orm.UnknownFieldError", "Column(cols...)", "stampUpdatedAt", `deleted_at\" IS NULL`} {
 		if strings.Contains(masked, gone) {

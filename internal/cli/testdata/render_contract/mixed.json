@@ -93,6 +93,7 @@
             "invalidate": "entrypoints",
             "url_map": "acme-lb"
           },
+          "keep_asset_releases": 2,
           "keep_releases": 10,
           "type": "bucket"
         },

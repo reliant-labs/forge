@@ -336,7 +336,7 @@ func (c Cloud) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 // withIssueID runs call, a non-mutating request about the issue id names, and
 // returns the id it succeeded with. When the control plane does not know id
 // and id can only be a SHORT ID (issueIDPrefix), the prefix is resolved
-// (ResolveIssueID) and call runs again with the full id. Mutations must resolve
+// (resolveIssueID) and call runs again with the full id. Mutations must resolve
 // through a read first and then write once: NotFound does not prove a write
 // changed nothing. Every Cloud method that takes an issue id goes through here, so
 // `obs issue` and each of its triage and discussion verbs accept the same ids
@@ -347,7 +347,7 @@ func (c Cloud) withIssueID(ctx context.Context, id string, n Narrow, call func(i
 	if err == nil || !issueIDPrefix(id) || !isCloudNotFound(err) {
 		return id, err
 	}
-	full, err := c.ResolveIssueID(ctx, id, n)
+	full, err := c.resolveIssueID(ctx, id, n)
 	if err != nil {
 		return id, err
 	}
@@ -358,12 +358,12 @@ func (c Cloud) withIssueID(ctx context.Context, id string, n Narrow, call func(i
 // names none: the triage and discussion verbs take no --since.
 const issueIDLookback = 30 * 24 * time.Hour
 
-// ResolveIssueID is the full id of the issue id names. A SHORT ID, like the 8
+// resolveIssueID is the full id of the issue id names. A SHORT ID, like the 8
 // characters a table, a log line or a bug report shows, is resolved to the one
 // issue of this env it prefixes (obs d42c4b4c): the control plane answers only
 // full ids. Any other id is returned as it is, without a lookup. n's range
 // bounds the issues searched; a zero range is the issueIDLookback before n.Now.
-func (c Cloud) ResolveIssueID(ctx context.Context, id string, n Narrow) (string, error) {
+func (c Cloud) resolveIssueID(ctx context.Context, id string, n Narrow) (string, error) {
 	if !issueIDPrefix(id) {
 		return id, nil
 	}

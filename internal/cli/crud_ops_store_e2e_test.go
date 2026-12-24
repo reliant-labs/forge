@@ -14,7 +14,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
-// TestE2ECRUDOpsOverDeclaredStore is the acceptance gate for generated CRUD
+// TestE2ENightlyCRUDOpsOverDeclaredStore is the acceptance gate for generated CRUD
 // ops that persist through a declared store instead of `DB orm.Context`.
 //
 // The claim is that a handler can name its entity's generated store as its
@@ -35,7 +35,7 @@ import (
 //  4. the scaffolded lifecycle test, which seeds through WithDB, passes too:
 //     the harness defaults the store to the real one over its test database;
 //  5. the built server persists a row through the store over HTTP.
-func TestE2ECRUDOpsOverDeclaredStore(t *testing.T) {
+func TestE2ENightlyCRUDOpsOverDeclaredStore(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

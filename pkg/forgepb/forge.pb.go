@@ -207,6 +207,113 @@ func (ServiceVisibility) EnumDescriptor() ([]byte, []int) {
 	return file_forge_v1_forge_proto_rawDescGZIP(), []int{2}
 }
 
+// AdminConfirm selects how an operator confirms an admin action.
+type AdminConfirm int32
+
+const (
+	// ADMIN_CONFIRM_UNSPECIFIED is CLICK.
+	AdminConfirm_ADMIN_CONFIRM_UNSPECIFIED AdminConfirm = 0
+	// ADMIN_CONFIRM_CLICK: one confirming click.
+	AdminConfirm_ADMIN_CONFIRM_CLICK AdminConfirm = 1
+	// ADMIN_CONFIRM_TYPED: the operator types the env's name.
+	AdminConfirm_ADMIN_CONFIRM_TYPED AdminConfirm = 2
+)
+
+// Enum value maps for AdminConfirm.
+var (
+	AdminConfirm_name = map[int32]string{
+		0: "ADMIN_CONFIRM_UNSPECIFIED",
+		1: "ADMIN_CONFIRM_CLICK",
+		2: "ADMIN_CONFIRM_TYPED",
+	}
+	AdminConfirm_value = map[string]int32{
+		"ADMIN_CONFIRM_UNSPECIFIED": 0,
+		"ADMIN_CONFIRM_CLICK":       1,
+		"ADMIN_CONFIRM_TYPED":       2,
+	}
+)
+
+func (x AdminConfirm) Enum() *AdminConfirm {
+	p := new(AdminConfirm)
+	*p = x
+	return p
+}
+
+func (x AdminConfirm) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AdminConfirm) Descriptor() protoreflect.EnumDescriptor {
+	return file_forge_v1_forge_proto_enumTypes[3].Descriptor()
+}
+
+func (AdminConfirm) Type() protoreflect.EnumType {
+	return &file_forge_v1_forge_proto_enumTypes[3]
+}
+
+func (x AdminConfirm) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AdminConfirm.Descriptor instead.
+func (AdminConfirm) EnumDescriptor() ([]byte, []int) {
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{3}
+}
+
+// AdminReason selects whether an operator gives a reason for a run.
+type AdminReason int32
+
+const (
+	// ADMIN_REASON_UNSPECIFIED is REQUIRED.
+	AdminReason_ADMIN_REASON_UNSPECIFIED AdminReason = 0
+	// ADMIN_REASON_REQUIRED: every run records the operator's reason.
+	AdminReason_ADMIN_REASON_REQUIRED AdminReason = 1
+	// ADMIN_REASON_OPTIONAL: a reason may be given. Only for an rpc that
+	// does not mutate.
+	AdminReason_ADMIN_REASON_OPTIONAL AdminReason = 2
+)
+
+// Enum value maps for AdminReason.
+var (
+	AdminReason_name = map[int32]string{
+		0: "ADMIN_REASON_UNSPECIFIED",
+		1: "ADMIN_REASON_REQUIRED",
+		2: "ADMIN_REASON_OPTIONAL",
+	}
+	AdminReason_value = map[string]int32{
+		"ADMIN_REASON_UNSPECIFIED": 0,
+		"ADMIN_REASON_REQUIRED":    1,
+		"ADMIN_REASON_OPTIONAL":    2,
+	}
+)
+
+func (x AdminReason) Enum() *AdminReason {
+	p := new(AdminReason)
+	*p = x
+	return p
+}
+
+func (x AdminReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AdminReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_forge_v1_forge_proto_enumTypes[4].Descriptor()
+}
+
+func (AdminReason) Type() protoreflect.EnumType {
+	return &file_forge_v1_forge_proto_enumTypes[4]
+}
+
+func (x AdminReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AdminReason.Descriptor instead.
+func (AdminReason) EnumDescriptor() ([]byte, []int) {
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{4}
+}
+
 // ActivityWriter selects who writes a declared activity event.
 type ActivityWriter int32
 
@@ -248,11 +355,11 @@ func (x ActivityWriter) String() string {
 }
 
 func (ActivityWriter) Descriptor() protoreflect.EnumDescriptor {
-	return file_forge_v1_forge_proto_enumTypes[3].Descriptor()
+	return file_forge_v1_forge_proto_enumTypes[5].Descriptor()
 }
 
 func (ActivityWriter) Type() protoreflect.EnumType {
-	return &file_forge_v1_forge_proto_enumTypes[3]
+	return &file_forge_v1_forge_proto_enumTypes[5]
 }
 
 func (x ActivityWriter) Number() protoreflect.EnumNumber {
@@ -261,7 +368,7 @@ func (x ActivityWriter) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ActivityWriter.Descriptor instead.
 func (ActivityWriter) EnumDescriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{3}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{5}
 }
 
 // ConfigFieldRole enumerates the semantic roles a config field can carry.
@@ -326,11 +433,11 @@ func (x ConfigFieldRole) String() string {
 }
 
 func (ConfigFieldRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_forge_v1_forge_proto_enumTypes[4].Descriptor()
+	return file_forge_v1_forge_proto_enumTypes[6].Descriptor()
 }
 
 func (ConfigFieldRole) Type() protoreflect.EnumType {
-	return &file_forge_v1_forge_proto_enumTypes[4]
+	return &file_forge_v1_forge_proto_enumTypes[6]
 }
 
 func (x ConfigFieldRole) Number() protoreflect.EnumNumber {
@@ -339,7 +446,7 @@ func (x ConfigFieldRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ConfigFieldRole.Descriptor instead.
 func (ConfigFieldRole) EnumDescriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{4}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{6}
 }
 
 // ListFilterOptions declares how a generated List op applies one request
@@ -1057,7 +1164,14 @@ type MethodOptions struct {
 	// anything not declaring idempotency_level = NO_SIDE_EFFECTS and not
 	// read-named). Without it a mutating rpc is never served, whatever mcp
 	// says; with it the tool is announced with destructiveHint.
-	McpMutating   bool `protobuf:"varint,9,opt,name=mcp_mutating,json=mcpMutating,proto3" json:"mcp_mutating,omitempty"`
+	McpMutating bool `protobuf:"varint,9,opt,name=mcp_mutating,json=mcpMutating,proto3" json:"mcp_mutating,omitempty"`
+	// Offer this rpc as an admin action: an operation an operator runs
+	// against a deployed env from the Forge console, the CLI or a workflow.
+	// Unset: not an action (the default). There is no service-wide default:
+	// each action is its own decision. `forge generate` records every action
+	// under gen/forge_admin_actions/ and refuses one on a streaming rpc. See
+	// AdminAction.
+	Admin         *AdminAction `protobuf:"bytes,10,opt,name=admin,proto3" json:"admin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1148,6 +1262,276 @@ func (x *MethodOptions) GetMcpMutating() bool {
 	return false
 }
 
+func (x *MethodOptions) GetAdmin() *AdminAction {
+	if x != nil {
+		return x.Admin
+	}
+	return nil
+}
+
+// AdminAction declares an rpc an operator may run against a deployed env.
+// The control plane calls it with a short-lived operator token on the app's
+// internal admin listener. The rpc's leading comment is the action's help
+// text, each request field's leading comment its form help, and its
+// buf.validate rules become form validation (the app re-checks them).
+//
+//	// Refunds an order in full and emails the customer a receipt.
+//	rpc RefundOrder(RefundOrderRequest) returns (RefundOrderResponse) {
+//	  option (forge.v1.method) = {
+//	    admin: { roles: ["billing"], subject: "orders", confirm: ADMIN_CONFIRM_TYPED }
+//	  };
+//	}
+type AdminAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The action's name in the console ("Refund order"). Empty: the rpc's
+	// name, spaced ("Refund order" for RefundOrder).
+	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	// The operator roles that may run it, lower_snake ("support",
+	// "billing"). At least one. Who holds a role is declared per env.
+	Roles []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
+	// A table name, as db/migrations creates it, whose rows offer this
+	// action in the console's data browser. Request fields name the row's
+	// columns they take with (forge.v1.admin_field).from_row.
+	Subject string `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
+	// How the operator confirms a run. Unspecified is CLICK.
+	Confirm AdminConfirm `protobuf:"varint,4,opt,name=confirm,proto3,enum=forge.v1.AdminConfirm" json:"confirm,omitempty"`
+	// Whether the operator must give a reason. Unspecified is REQUIRED;
+	// OPTIONAL is for an rpc that does not mutate (named with a read verb, or
+	// declaring idempotency_level = NO_SIDE_EFFECTS).
+	Reason AdminReason `protobuf:"varint,5,opt,name=reason,proto3,enum=forge.v1.AdminReason" json:"reason,omitempty"`
+	// The console sends an Idempotency-Key header with each run, so the
+	// handler may deduplicate a retried run.
+	Idempotent bool `protobuf:"varint,6,opt,name=idempotent,proto3" json:"idempotent,omitempty"`
+	// The action may run "as user X": the handler sees that user as the
+	// caller and the operator as the actor. The env must allow
+	// impersonation too.
+	Impersonate bool `protobuf:"varint,7,opt,name=impersonate,proto3" json:"impersonate,omitempty"`
+	// A destructive action: the console shows it in red, forces the typed
+	// confirmation, never runs it in bulk and never offers it to an agent.
+	Dangerous bool `protobuf:"varint,8,opt,name=dangerous,proto3" json:"dangerous,omitempty"`
+	// Also serve the rpc to the app's own users on its public listener.
+	// Unset (the default): the rpc is admin-only, and the public listener
+	// answers 404 for it. Until forge ships the admin listener, every rpc is
+	// still served on the public listener, behind its usual authentication.
+	UserCallable bool `protobuf:"varint,9,opt,name=user_callable,json=userCallable,proto3" json:"user_callable,omitempty"`
+	// The handler honours a dry run (it computes and reports without
+	// changing anything), which enables dry-running a bulk run first.
+	DryRun bool `protobuf:"varint,10,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	// The most rows one bulk run may cover; 0 (the default) is not
+	// bulk-runnable. Capped by the env and by a hard ceiling of 1000.
+	BulkMaxRows   int32 `protobuf:"varint,11,opt,name=bulk_max_rows,json=bulkMaxRows,proto3" json:"bulk_max_rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminAction) Reset() {
+	*x = AdminAction{}
+	mi := &file_forge_v1_forge_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminAction) ProtoMessage() {}
+
+func (x *AdminAction) ProtoReflect() protoreflect.Message {
+	mi := &file_forge_v1_forge_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminAction.ProtoReflect.Descriptor instead.
+func (*AdminAction) Descriptor() ([]byte, []int) {
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *AdminAction) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *AdminAction) GetRoles() []string {
+	if x != nil {
+		return x.Roles
+	}
+	return nil
+}
+
+func (x *AdminAction) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *AdminAction) GetConfirm() AdminConfirm {
+	if x != nil {
+		return x.Confirm
+	}
+	return AdminConfirm_ADMIN_CONFIRM_UNSPECIFIED
+}
+
+func (x *AdminAction) GetReason() AdminReason {
+	if x != nil {
+		return x.Reason
+	}
+	return AdminReason_ADMIN_REASON_UNSPECIFIED
+}
+
+func (x *AdminAction) GetIdempotent() bool {
+	if x != nil {
+		return x.Idempotent
+	}
+	return false
+}
+
+func (x *AdminAction) GetImpersonate() bool {
+	if x != nil {
+		return x.Impersonate
+	}
+	return false
+}
+
+func (x *AdminAction) GetDangerous() bool {
+	if x != nil {
+		return x.Dangerous
+	}
+	return false
+}
+
+func (x *AdminAction) GetUserCallable() bool {
+	if x != nil {
+		return x.UserCallable
+	}
+	return false
+}
+
+func (x *AdminAction) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+func (x *AdminAction) GetBulkMaxRows() int32 {
+	if x != nil {
+		return x.BulkMaxRows
+	}
+	return 0
+}
+
+// AdminFieldOptions is how an admin action's form treats one field,
+// `[(forge.v1.admin_field) = { ... }]`:
+//
+//	message RefundOrderRequest {
+//	  // The order to refund.
+//	  string order_id = 1 [(forge.v1.admin_field) = { from_row: "id", hidden: true }];
+//	}
+type AdminFieldOptions struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The column of the action's subject row that prefills this request
+	// field ("id"). Needs (forge.v1.method).admin.subject.
+	FromRow string `protobuf:"bytes,1,opt,name=from_row,json=fromRow,proto3" json:"from_row,omitempty"`
+	// Not shown in the form: the value comes from the row (from_row) or the
+	// field is optional and left unset.
+	Hidden bool `protobuf:"varint,2,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	// The field's label in the form. Empty: the field name, spaced.
+	Label string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	// On a response field: cleared before an operator sees the response,
+	// as debug_redact fields are.
+	Redact bool `protobuf:"varint,4,opt,name=redact,proto3" json:"redact,omitempty"`
+	// On a repeated message field of an admin action's response: each item
+	// is a row of this subject (a table, as db/migrations creates it, and
+	// as an action's (forge.v1.method).admin.subject names it), so a result
+	// table offers that subject's actions on every row, prefilled by their
+	// from_row columns from the item's fields. Recorded in the manifest as
+	// x-forge-row-subject on the field's schema.
+	//
+	//   message GetCustomerResponse {
+	//     // The customer's machines.
+	//     repeated Daemon daemons = 3 [(forge.v1.admin_field) = { row_subject: "daemons" }];
+	//   }
+	RowSubject    string `protobuf:"bytes,5,opt,name=row_subject,json=rowSubject,proto3" json:"row_subject,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminFieldOptions) Reset() {
+	*x = AdminFieldOptions{}
+	mi := &file_forge_v1_forge_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminFieldOptions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminFieldOptions) ProtoMessage() {}
+
+func (x *AdminFieldOptions) ProtoReflect() protoreflect.Message {
+	mi := &file_forge_v1_forge_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminFieldOptions.ProtoReflect.Descriptor instead.
+func (*AdminFieldOptions) Descriptor() ([]byte, []int) {
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *AdminFieldOptions) GetFromRow() string {
+	if x != nil {
+		return x.FromRow
+	}
+	return ""
+}
+
+func (x *AdminFieldOptions) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *AdminFieldOptions) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *AdminFieldOptions) GetRedact() bool {
+	if x != nil {
+		return x.Redact
+	}
+	return false
+}
+
+func (x *AdminFieldOptions) GetRowSubject() string {
+	if x != nil {
+		return x.RowSubject
+	}
+	return ""
+}
+
 // ActivityOptions declares the activity event an rpc records, or that it
 // records none.
 //
@@ -1202,7 +1586,7 @@ type ActivityOptions struct {
 
 func (x *ActivityOptions) Reset() {
 	*x = ActivityOptions{}
-	mi := &file_forge_v1_forge_proto_msgTypes[8]
+	mi := &file_forge_v1_forge_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1214,7 +1598,7 @@ func (x *ActivityOptions) String() string {
 func (*ActivityOptions) ProtoMessage() {}
 
 func (x *ActivityOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[8]
+	mi := &file_forge_v1_forge_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1227,7 +1611,7 @@ func (x *ActivityOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityOptions.ProtoReflect.Descriptor instead.
 func (*ActivityOptions) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{8}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ActivityOptions) GetVerb() string {
@@ -1295,7 +1679,7 @@ type ActivityTarget struct {
 
 func (x *ActivityTarget) Reset() {
 	*x = ActivityTarget{}
-	mi := &file_forge_v1_forge_proto_msgTypes[9]
+	mi := &file_forge_v1_forge_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1307,7 +1691,7 @@ func (x *ActivityTarget) String() string {
 func (*ActivityTarget) ProtoMessage() {}
 
 func (x *ActivityTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[9]
+	mi := &file_forge_v1_forge_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1320,7 +1704,7 @@ func (x *ActivityTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityTarget.ProtoReflect.Descriptor instead.
 func (*ActivityTarget) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{9}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ActivityTarget) GetKind() string {
@@ -1562,7 +1946,7 @@ type ConfigFieldOptions struct {
 
 func (x *ConfigFieldOptions) Reset() {
 	*x = ConfigFieldOptions{}
-	mi := &file_forge_v1_forge_proto_msgTypes[10]
+	mi := &file_forge_v1_forge_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1574,7 +1958,7 @@ func (x *ConfigFieldOptions) String() string {
 func (*ConfigFieldOptions) ProtoMessage() {}
 
 func (x *ConfigFieldOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[10]
+	mi := &file_forge_v1_forge_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1587,7 +1971,7 @@ func (x *ConfigFieldOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigFieldOptions.ProtoReflect.Descriptor instead.
 func (*ConfigFieldOptions) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{10}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ConfigFieldOptions) GetEnvVar() string {
@@ -1705,7 +2089,7 @@ type ConfigCondition struct {
 
 func (x *ConfigCondition) Reset() {
 	*x = ConfigCondition{}
-	mi := &file_forge_v1_forge_proto_msgTypes[11]
+	mi := &file_forge_v1_forge_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1717,7 +2101,7 @@ func (x *ConfigCondition) String() string {
 func (*ConfigCondition) ProtoMessage() {}
 
 func (x *ConfigCondition) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[11]
+	mi := &file_forge_v1_forge_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1730,7 +2114,7 @@ func (x *ConfigCondition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigCondition.ProtoReflect.Descriptor instead.
 func (*ConfigCondition) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{11}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ConfigCondition) GetField() string {
@@ -1787,7 +2171,7 @@ type EnvVarAlias struct {
 
 func (x *EnvVarAlias) Reset() {
 	*x = EnvVarAlias{}
-	mi := &file_forge_v1_forge_proto_msgTypes[12]
+	mi := &file_forge_v1_forge_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1799,7 +2183,7 @@ func (x *EnvVarAlias) String() string {
 func (*EnvVarAlias) ProtoMessage() {}
 
 func (x *EnvVarAlias) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[12]
+	mi := &file_forge_v1_forge_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1812,7 +2196,7 @@ func (x *EnvVarAlias) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvVarAlias.ProtoReflect.Descriptor instead.
 func (*EnvVarAlias) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{12}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *EnvVarAlias) GetName() string {
@@ -1938,7 +2322,7 @@ type BinaryConfigOptions struct {
 
 func (x *BinaryConfigOptions) Reset() {
 	*x = BinaryConfigOptions{}
-	mi := &file_forge_v1_forge_proto_msgTypes[13]
+	mi := &file_forge_v1_forge_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +2334,7 @@ func (x *BinaryConfigOptions) String() string {
 func (*BinaryConfigOptions) ProtoMessage() {}
 
 func (x *BinaryConfigOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[13]
+	mi := &file_forge_v1_forge_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +2347,7 @@ func (x *BinaryConfigOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BinaryConfigOptions.ProtoReflect.Descriptor instead.
 func (*BinaryConfigOptions) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{13}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *BinaryConfigOptions) GetBinary() string {
@@ -1998,7 +2382,7 @@ type CommandPath struct {
 
 func (x *CommandPath) Reset() {
 	*x = CommandPath{}
-	mi := &file_forge_v1_forge_proto_msgTypes[14]
+	mi := &file_forge_v1_forge_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2010,7 +2394,7 @@ func (x *CommandPath) String() string {
 func (*CommandPath) ProtoMessage() {}
 
 func (x *CommandPath) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[14]
+	mi := &file_forge_v1_forge_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2023,7 +2407,7 @@ func (x *CommandPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandPath.ProtoReflect.Descriptor instead.
 func (*CommandPath) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{14}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CommandPath) GetPath() []string {
@@ -2080,7 +2464,7 @@ type FrontendConfigOptions struct {
 
 func (x *FrontendConfigOptions) Reset() {
 	*x = FrontendConfigOptions{}
-	mi := &file_forge_v1_forge_proto_msgTypes[15]
+	mi := &file_forge_v1_forge_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2092,7 +2476,7 @@ func (x *FrontendConfigOptions) String() string {
 func (*FrontendConfigOptions) ProtoMessage() {}
 
 func (x *FrontendConfigOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_forge_v1_forge_proto_msgTypes[15]
+	mi := &file_forge_v1_forge_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2105,7 +2489,7 @@ func (x *FrontendConfigOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FrontendConfigOptions.ProtoReflect.Descriptor instead.
 func (*FrontendConfigOptions) Descriptor() ([]byte, []int) {
-	return file_forge_v1_forge_proto_rawDescGZIP(), []int{15}
+	return file_forge_v1_forge_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *FrontendConfigOptions) GetFrontend() string {
@@ -2165,6 +2549,14 @@ var file_forge_v1_forge_proto_extTypes = []protoimpl.ExtensionInfo{
 		Filename:      "forge/v1/forge.proto",
 	},
 	{
+		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
+		ExtensionType: (*AdminFieldOptions)(nil),
+		Field:         50600,
+		Name:          "forge.v1.admin_field",
+		Tag:           "bytes,50600,opt,name=admin_field",
+		Filename:      "forge/v1/forge.proto",
+	},
+	{
 		ExtendedType:  (*descriptorpb.ServiceOptions)(nil),
 		ExtensionType: (*ServiceOptions)(nil),
 		Field:         50000,
@@ -2215,18 +2607,24 @@ var (
 	//
 	// optional forge.v1.ListFilterOptions filter = 50500;
 	E_Filter = &file_forge_v1_forge_proto_extTypes[5]
+	// How an admin action's form treats this field of the request of an rpc
+	// declaring (forge.v1.method).admin, or that a response field is cleared
+	// for operators. See AdminFieldOptions.
+	//
+	// optional forge.v1.AdminFieldOptions admin_field = 50600;
+	E_AdminField = &file_forge_v1_forge_proto_extTypes[6]
 )
 
 // Extension fields to descriptorpb.ServiceOptions.
 var (
 	// optional forge.v1.ServiceOptions service = 50000;
-	E_Service = &file_forge_v1_forge_proto_extTypes[6]
+	E_Service = &file_forge_v1_forge_proto_extTypes[7]
 )
 
 // Extension fields to descriptorpb.MethodOptions.
 var (
 	// optional forge.v1.MethodOptions method = 50100;
-	E_Method = &file_forge_v1_forge_proto_extTypes[7]
+	E_Method = &file_forge_v1_forge_proto_extTypes[8]
 )
 
 var File_forge_v1_forge_proto protoreflect.FileDescriptor
@@ -2291,7 +2689,7 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\n" +
 	"AuthConfig\x12#\n" +
 	"\rauth_required\x18\x01 \x01(\bR\fauthRequired\x12#\n" +
-	"\rauth_provider\x18\x02 \x01(\tR\fauthProvider\"\xda\x02\n" +
+	"\rauth_provider\x18\x02 \x01(\tR\fauthProvider\"\x87\x03\n" +
 	"\rMethodOptions\x12(\n" +
 	"\rauth_required\x18\x01 \x01(\bH\x00R\fauthRequired\x88\x01\x01\x12\x1e\n" +
 	"\n" +
@@ -2302,9 +2700,33 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\x06errors\x18\x06 \x03(\tR\x06errors\x125\n" +
 	"\bactivity\x18\a \x01(\v2\x19.forge.v1.ActivityOptionsR\bactivity\x12\x15\n" +
 	"\x03mcp\x18\b \x01(\bH\x01R\x03mcp\x88\x01\x01\x12!\n" +
-	"\fmcp_mutating\x18\t \x01(\bR\vmcpMutatingB\x10\n" +
+	"\fmcp_mutating\x18\t \x01(\bR\vmcpMutating\x12+\n" +
+	"\x05admin\x18\n" +
+	" \x01(\v2\x15.forge.v1.AdminActionR\x05adminB\x10\n" +
 	"\x0e_auth_requiredB\x06\n" +
-	"\x04_mcp\"\xdd\x01\n" +
+	"\x04_mcp\"\xf6\x02\n" +
+	"\vAdminAction\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
+	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x18\n" +
+	"\asubject\x18\x03 \x01(\tR\asubject\x120\n" +
+	"\aconfirm\x18\x04 \x01(\x0e2\x16.forge.v1.AdminConfirmR\aconfirm\x12-\n" +
+	"\x06reason\x18\x05 \x01(\x0e2\x15.forge.v1.AdminReasonR\x06reason\x12\x1e\n" +
+	"\n" +
+	"idempotent\x18\x06 \x01(\bR\n" +
+	"idempotent\x12 \n" +
+	"\vimpersonate\x18\a \x01(\bR\vimpersonate\x12\x1c\n" +
+	"\tdangerous\x18\b \x01(\bR\tdangerous\x12#\n" +
+	"\ruser_callable\x18\t \x01(\bR\fuserCallable\x12\x17\n" +
+	"\adry_run\x18\n" +
+	" \x01(\bR\x06dryRun\x12\"\n" +
+	"\rbulk_max_rows\x18\v \x01(\x05R\vbulkMaxRows\"\x95\x01\n" +
+	"\x11AdminFieldOptions\x12\x19\n" +
+	"\bfrom_row\x18\x01 \x01(\tR\afromRow\x12\x16\n" +
+	"\x06hidden\x18\x02 \x01(\bR\x06hidden\x12\x14\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\x12\x16\n" +
+	"\x06redact\x18\x04 \x01(\bR\x06redact\x12\x1f\n" +
+	"\vrow_subject\x18\x05 \x01(\tR\n" +
+	"rowSubject\"\xdd\x01\n" +
 	"\x0fActivityOptions\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x120\n" +
 	"\x06target\x18\x02 \x01(\v2\x18.forge.v1.ActivityTargetR\x06target\x12\x10\n" +
@@ -2371,7 +2793,15 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\x11ServiceVisibility\x12\"\n" +
 	"\x1eSERVICE_VISIBILITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SERVICE_VISIBILITY_API\x10\x01\x12\x1f\n" +
-	"\x1bSERVICE_VISIBILITY_INTERNAL\x10\x02*o\n" +
+	"\x1bSERVICE_VISIBILITY_INTERNAL\x10\x02*_\n" +
+	"\fAdminConfirm\x12\x1d\n" +
+	"\x19ADMIN_CONFIRM_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13ADMIN_CONFIRM_CLICK\x10\x01\x12\x17\n" +
+	"\x13ADMIN_CONFIRM_TYPED\x10\x02*a\n" +
+	"\vAdminReason\x12\x1c\n" +
+	"\x18ADMIN_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15ADMIN_REASON_REQUIRED\x10\x01\x12\x19\n" +
+	"\x15ADMIN_REASON_OPTIONAL\x10\x02*o\n" +
 	"\x0eActivityWriter\x12\x1f\n" +
 	"\x1bACTIVITY_WRITER_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bACTIVITY_WRITER_INTERCEPTOR\x10\x01\x12\x1b\n" +
@@ -2388,7 +2818,9 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\x0ffrontend_config\x12\x1f.google.protobuf.MessageOptions\x18\x9a\x88\x03 \x01(\v2\x1f.forge.v1.FrontendConfigOptionsR\x0efrontendConfig:M\n" +
 	"\x05field\x12\x1d.google.protobuf.FieldOptions\x18\xfc\x88\x03 \x01(\v2\x16.forge.v1.FieldOptionsR\x05field:U\n" +
 	"\x06config\x12\x1d.google.protobuf.FieldOptions\x18\xe0\x89\x03 \x01(\v2\x1c.forge.v1.ConfigFieldOptionsR\x06config:T\n" +
-	"\x06filter\x12\x1d.google.protobuf.FieldOptions\x18Ċ\x03 \x01(\v2\x1b.forge.v1.ListFilterOptionsR\x06filter:U\n" +
+	"\x06filter\x12\x1d.google.protobuf.FieldOptions\x18Ċ\x03 \x01(\v2\x1b.forge.v1.ListFilterOptionsR\x06filter:]\n" +
+	"\vadmin_field\x12\x1d.google.protobuf.FieldOptions\x18\xa8\x8b\x03 \x01(\v2\x1b.forge.v1.AdminFieldOptionsR\n" +
+	"adminField:U\n" +
 	"\aservice\x12\x1f.google.protobuf.ServiceOptions\x18І\x03 \x01(\v2\x18.forge.v1.ServiceOptionsR\aservice:Q\n" +
 	"\x06method\x12\x1e.google.protobuf.MethodOptions\x18\xb4\x87\x03 \x01(\v2\x17.forge.v1.MethodOptionsR\x06methodB3Z1github.com/reliant-labs/forge/pkg/forgepb;forgepbb\x06proto3"
 
@@ -2404,74 +2836,83 @@ func file_forge_v1_forge_proto_rawDescGZIP() []byte {
 	return file_forge_v1_forge_proto_rawDescData
 }
 
-var file_forge_v1_forge_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_forge_v1_forge_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_forge_v1_forge_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_forge_v1_forge_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_forge_v1_forge_proto_goTypes = []any{
 	(ListFilterOp)(0),                   // 0: forge.v1.ListFilterOp
 	(StoreAs)(0),                        // 1: forge.v1.StoreAs
 	(ServiceVisibility)(0),              // 2: forge.v1.ServiceVisibility
-	(ActivityWriter)(0),                 // 3: forge.v1.ActivityWriter
-	(ConfigFieldRole)(0),                // 4: forge.v1.ConfigFieldRole
-	(*ListFilterOptions)(nil),           // 5: forge.v1.ListFilterOptions
-	(*EntityOptions)(nil),               // 6: forge.v1.EntityOptions
-	(*IndexDef)(nil),                    // 7: forge.v1.IndexDef
-	(*FieldOptions)(nil),                // 8: forge.v1.FieldOptions
-	(*ValidationRules)(nil),             // 9: forge.v1.ValidationRules
-	(*ServiceOptions)(nil),              // 10: forge.v1.ServiceOptions
-	(*AuthConfig)(nil),                  // 11: forge.v1.AuthConfig
-	(*MethodOptions)(nil),               // 12: forge.v1.MethodOptions
-	(*ActivityOptions)(nil),             // 13: forge.v1.ActivityOptions
-	(*ActivityTarget)(nil),              // 14: forge.v1.ActivityTarget
-	(*ConfigFieldOptions)(nil),          // 15: forge.v1.ConfigFieldOptions
-	(*ConfigCondition)(nil),             // 16: forge.v1.ConfigCondition
-	(*EnvVarAlias)(nil),                 // 17: forge.v1.EnvVarAlias
-	(*BinaryConfigOptions)(nil),         // 18: forge.v1.BinaryConfigOptions
-	(*CommandPath)(nil),                 // 19: forge.v1.CommandPath
-	(*FrontendConfigOptions)(nil),       // 20: forge.v1.FrontendConfigOptions
-	nil,                                 // 21: forge.v1.EnvVarAlias.ValuesEntry
-	(*durationpb.Duration)(nil),         // 22: google.protobuf.Duration
-	(*descriptorpb.MessageOptions)(nil), // 23: google.protobuf.MessageOptions
-	(*descriptorpb.FieldOptions)(nil),   // 24: google.protobuf.FieldOptions
-	(*descriptorpb.ServiceOptions)(nil), // 25: google.protobuf.ServiceOptions
-	(*descriptorpb.MethodOptions)(nil),  // 26: google.protobuf.MethodOptions
+	(AdminConfirm)(0),                   // 3: forge.v1.AdminConfirm
+	(AdminReason)(0),                    // 4: forge.v1.AdminReason
+	(ActivityWriter)(0),                 // 5: forge.v1.ActivityWriter
+	(ConfigFieldRole)(0),                // 6: forge.v1.ConfigFieldRole
+	(*ListFilterOptions)(nil),           // 7: forge.v1.ListFilterOptions
+	(*EntityOptions)(nil),               // 8: forge.v1.EntityOptions
+	(*IndexDef)(nil),                    // 9: forge.v1.IndexDef
+	(*FieldOptions)(nil),                // 10: forge.v1.FieldOptions
+	(*ValidationRules)(nil),             // 11: forge.v1.ValidationRules
+	(*ServiceOptions)(nil),              // 12: forge.v1.ServiceOptions
+	(*AuthConfig)(nil),                  // 13: forge.v1.AuthConfig
+	(*MethodOptions)(nil),               // 14: forge.v1.MethodOptions
+	(*AdminAction)(nil),                 // 15: forge.v1.AdminAction
+	(*AdminFieldOptions)(nil),           // 16: forge.v1.AdminFieldOptions
+	(*ActivityOptions)(nil),             // 17: forge.v1.ActivityOptions
+	(*ActivityTarget)(nil),              // 18: forge.v1.ActivityTarget
+	(*ConfigFieldOptions)(nil),          // 19: forge.v1.ConfigFieldOptions
+	(*ConfigCondition)(nil),             // 20: forge.v1.ConfigCondition
+	(*EnvVarAlias)(nil),                 // 21: forge.v1.EnvVarAlias
+	(*BinaryConfigOptions)(nil),         // 22: forge.v1.BinaryConfigOptions
+	(*CommandPath)(nil),                 // 23: forge.v1.CommandPath
+	(*FrontendConfigOptions)(nil),       // 24: forge.v1.FrontendConfigOptions
+	nil,                                 // 25: forge.v1.EnvVarAlias.ValuesEntry
+	(*durationpb.Duration)(nil),         // 26: google.protobuf.Duration
+	(*descriptorpb.MessageOptions)(nil), // 27: google.protobuf.MessageOptions
+	(*descriptorpb.FieldOptions)(nil),   // 28: google.protobuf.FieldOptions
+	(*descriptorpb.ServiceOptions)(nil), // 29: google.protobuf.ServiceOptions
+	(*descriptorpb.MethodOptions)(nil),  // 30: google.protobuf.MethodOptions
 }
 var file_forge_v1_forge_proto_depIdxs = []int32{
 	0,  // 0: forge.v1.ListFilterOptions.op:type_name -> forge.v1.ListFilterOp
-	7,  // 1: forge.v1.EntityOptions.indexes:type_name -> forge.v1.IndexDef
+	9,  // 1: forge.v1.EntityOptions.indexes:type_name -> forge.v1.IndexDef
 	1,  // 2: forge.v1.FieldOptions.store:type_name -> forge.v1.StoreAs
-	9,  // 3: forge.v1.FieldOptions.validate:type_name -> forge.v1.ValidationRules
+	11, // 3: forge.v1.FieldOptions.validate:type_name -> forge.v1.ValidationRules
 	2,  // 4: forge.v1.ServiceOptions.visibility:type_name -> forge.v1.ServiceVisibility
-	11, // 5: forge.v1.ServiceOptions.auth:type_name -> forge.v1.AuthConfig
-	22, // 6: forge.v1.MethodOptions.timeout:type_name -> google.protobuf.Duration
-	13, // 7: forge.v1.MethodOptions.activity:type_name -> forge.v1.ActivityOptions
-	14, // 8: forge.v1.ActivityOptions.target:type_name -> forge.v1.ActivityTarget
-	3,  // 9: forge.v1.ActivityOptions.writer:type_name -> forge.v1.ActivityWriter
-	4,  // 10: forge.v1.ConfigFieldOptions.role:type_name -> forge.v1.ConfigFieldRole
-	17, // 11: forge.v1.ConfigFieldOptions.env_var_aliases:type_name -> forge.v1.EnvVarAlias
-	16, // 12: forge.v1.ConfigFieldOptions.required_when:type_name -> forge.v1.ConfigCondition
-	21, // 13: forge.v1.EnvVarAlias.values:type_name -> forge.v1.EnvVarAlias.ValuesEntry
-	19, // 14: forge.v1.BinaryConfigOptions.subtrees:type_name -> forge.v1.CommandPath
-	23, // 15: forge.v1.entity:extendee -> google.protobuf.MessageOptions
-	23, // 16: forge.v1.binary_config:extendee -> google.protobuf.MessageOptions
-	23, // 17: forge.v1.frontend_config:extendee -> google.protobuf.MessageOptions
-	24, // 18: forge.v1.field:extendee -> google.protobuf.FieldOptions
-	24, // 19: forge.v1.config:extendee -> google.protobuf.FieldOptions
-	24, // 20: forge.v1.filter:extendee -> google.protobuf.FieldOptions
-	25, // 21: forge.v1.service:extendee -> google.protobuf.ServiceOptions
-	26, // 22: forge.v1.method:extendee -> google.protobuf.MethodOptions
-	6,  // 23: forge.v1.entity:type_name -> forge.v1.EntityOptions
-	18, // 24: forge.v1.binary_config:type_name -> forge.v1.BinaryConfigOptions
-	20, // 25: forge.v1.frontend_config:type_name -> forge.v1.FrontendConfigOptions
-	8,  // 26: forge.v1.field:type_name -> forge.v1.FieldOptions
-	15, // 27: forge.v1.config:type_name -> forge.v1.ConfigFieldOptions
-	5,  // 28: forge.v1.filter:type_name -> forge.v1.ListFilterOptions
-	10, // 29: forge.v1.service:type_name -> forge.v1.ServiceOptions
-	12, // 30: forge.v1.method:type_name -> forge.v1.MethodOptions
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	23, // [23:31] is the sub-list for extension type_name
-	15, // [15:23] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	13, // 5: forge.v1.ServiceOptions.auth:type_name -> forge.v1.AuthConfig
+	26, // 6: forge.v1.MethodOptions.timeout:type_name -> google.protobuf.Duration
+	17, // 7: forge.v1.MethodOptions.activity:type_name -> forge.v1.ActivityOptions
+	15, // 8: forge.v1.MethodOptions.admin:type_name -> forge.v1.AdminAction
+	3,  // 9: forge.v1.AdminAction.confirm:type_name -> forge.v1.AdminConfirm
+	4,  // 10: forge.v1.AdminAction.reason:type_name -> forge.v1.AdminReason
+	18, // 11: forge.v1.ActivityOptions.target:type_name -> forge.v1.ActivityTarget
+	5,  // 12: forge.v1.ActivityOptions.writer:type_name -> forge.v1.ActivityWriter
+	6,  // 13: forge.v1.ConfigFieldOptions.role:type_name -> forge.v1.ConfigFieldRole
+	21, // 14: forge.v1.ConfigFieldOptions.env_var_aliases:type_name -> forge.v1.EnvVarAlias
+	20, // 15: forge.v1.ConfigFieldOptions.required_when:type_name -> forge.v1.ConfigCondition
+	25, // 16: forge.v1.EnvVarAlias.values:type_name -> forge.v1.EnvVarAlias.ValuesEntry
+	23, // 17: forge.v1.BinaryConfigOptions.subtrees:type_name -> forge.v1.CommandPath
+	27, // 18: forge.v1.entity:extendee -> google.protobuf.MessageOptions
+	27, // 19: forge.v1.binary_config:extendee -> google.protobuf.MessageOptions
+	27, // 20: forge.v1.frontend_config:extendee -> google.protobuf.MessageOptions
+	28, // 21: forge.v1.field:extendee -> google.protobuf.FieldOptions
+	28, // 22: forge.v1.config:extendee -> google.protobuf.FieldOptions
+	28, // 23: forge.v1.filter:extendee -> google.protobuf.FieldOptions
+	28, // 24: forge.v1.admin_field:extendee -> google.protobuf.FieldOptions
+	29, // 25: forge.v1.service:extendee -> google.protobuf.ServiceOptions
+	30, // 26: forge.v1.method:extendee -> google.protobuf.MethodOptions
+	8,  // 27: forge.v1.entity:type_name -> forge.v1.EntityOptions
+	22, // 28: forge.v1.binary_config:type_name -> forge.v1.BinaryConfigOptions
+	24, // 29: forge.v1.frontend_config:type_name -> forge.v1.FrontendConfigOptions
+	10, // 30: forge.v1.field:type_name -> forge.v1.FieldOptions
+	19, // 31: forge.v1.config:type_name -> forge.v1.ConfigFieldOptions
+	7,  // 32: forge.v1.filter:type_name -> forge.v1.ListFilterOptions
+	16, // 33: forge.v1.admin_field:type_name -> forge.v1.AdminFieldOptions
+	12, // 34: forge.v1.service:type_name -> forge.v1.ServiceOptions
+	14, // 35: forge.v1.method:type_name -> forge.v1.MethodOptions
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	27, // [27:36] is the sub-list for extension type_name
+	18, // [18:27] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_forge_v1_forge_proto_init() }
@@ -2486,9 +2927,9 @@ func file_forge_v1_forge_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_forge_v1_forge_proto_rawDesc), len(file_forge_v1_forge_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   17,
-			NumExtensions: 8,
+			NumEnums:      7,
+			NumMessages:   19,
+			NumExtensions: 9,
 			NumServices:   0,
 		},
 		GoTypes:           file_forge_v1_forge_proto_goTypes,

@@ -838,7 +838,7 @@ func TestBufLocalPluginNames(t *testing.T) {
 // The forge that ran is the forge that produced the outputs, and it cannot
 // change under its own process. A delegated forge runs from a shared cache
 // entry another process may publish over or prune mid-run (CI:
-// TestE2EFixtureCorpusKalshiShaped / ZeroService, "the forge binary changed
+// TestE2ENightlyFixtureCorpusKalshiShaped / ZeroService, "the forge binary changed
 // while generate ran"); re-reading os.Executable afterwards called the run
 // impure for a file the run never read again. The next run sees the new
 // binary and runs in full — that half is TestGenerateCacheEveryInputClassInvalidates.

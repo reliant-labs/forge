@@ -9,3 +9,5 @@ import "deadcodeguardfixture/internal/phantom"
 func Configure(c *phantom.Cross) {
 	c.CrossWritten = "set from another package"
 }
+
+func ReadTestOnly(c phantom.Cross) string { return c.TestOnly }

@@ -340,7 +340,7 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 // records) — about 25 of the 32 seconds a projection of control-plane's prod
 // took, and every `forge env build --release` projects twice: its
 // declaration, and its bundle.
-func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+func envShapeRenderDefaults(envName string) (kclDir, fallbackNamespace string) {
 	// The project config supplies two facts, and BOTH have a fallback, so a
 	// config that does not load is not fatal here. That is deliberate:
 	// `forge env build` has always worked against an incomplete forge.yaml,
@@ -348,13 +348,18 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	// break a working command for a reason unrelated to what the user
 	// asked for. The project NAME is resolved separately, through
 	// hostedProjectName, which tolerates the same failure.
-	kclDir, fallbackNamespace := "deploy/kcl", envName
+	kclDir, fallbackNamespace = "deploy/kcl", envName
 	if store, err := loadProjectStore(); err == nil {
 		if declared := store.K8s().KCLDir; declared != "" {
 			kclDir = declared
 		}
 		fallbackNamespace = store.Meta().Name + "-" + envName
 	}
+	return kclDir, fallbackNamespace
+}
+
+func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
+	kclDir, fallbackNamespace := envShapeRenderDefaults(envName)
 	shown, mainK := envEntrypoint(projectDir, kclDir, envName)
 	if !envHasDeclaration(projectDir, envName, mainK) {
 		envs, _ := ListEnvs(projectDir)
@@ -370,6 +375,10 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		}
 		entities = rendered
 	}
+	// The shape is what a deploy records, so a hosted identity input the
+	// control plane reads but that sits outside the reserved prefix is
+	// warned here too, where `forge env deploy` passes.
+	writeIdentityInputWarnings(errOut, entities)
 
 	namespace := k8sClusterFieldFromEntities(entities, "namespace")
 	if namespace == "" {
@@ -461,6 +470,14 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	if telErr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, telErr)
 	}
+	// The env's admin actions: its policy, joined with the release's
+	// admin-action manifest (gen/forge_admin_actions), each action with the
+	// workload that serves it. An enabled action no workload serves, or an
+	// override naming no action, is refused here.
+	adminActions, adminErr := projectAdminActions(projectDir, entities)
+	if adminErr != nil {
+		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, adminErr)
+	}
 	shape, err := bundle.ProjectShape(bundle.ShapeInput{
 		Kind:              shapeEnvKindOf(entities),
 		Workloads:         withShapeWorkloadUnits(shapeWorkloadsOf(entities), entities, split),
@@ -481,6 +498,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		ReleaseHealth:       shapeReleaseHealthOf(entities),
 		UptimeChecks:        shapeUptimeChecksOf(entities),
 		StatusPage:          shapeStatusPageOf(entities),
+		AgentEvents:         shapeAgentEventsOf(entities),
 		Identity:            shapeIdentityOf(entities),
 		Identities:          shapeIdentitiesOf(entities),
 		Databases:           shapeDatabasesOf(entities),
@@ -495,6 +513,9 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Changes:             changes,
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
+		Slos:                shapeSlosOf(entities),
+		AdminActions:        adminActions,
+		Protection:          entities.Protection,
 		Store:               store,
 	})
 	if err != nil {
@@ -586,7 +607,7 @@ func shapeWorkloadsOf(e *KCLEntities) []release.ShapeWorkload {
 	out := make([]release.ShapeWorkload, 0, len(e.Workloads)+len(e.Frontends)+len(e.Databases))
 	for i := range e.Workloads {
 		w := &e.Workloads[i]
-		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image}
+		item := release.ShapeWorkload{Name: w.Name, Runtime: w.Runtime.Type, Artifact: w.Image, TestLanes: w.TestLanes}
 		if c := w.Runtime.Cluster; c != nil {
 			item.Cluster = c.Cluster
 		}
@@ -635,7 +656,7 @@ func withShapeWorkloadUnits(ws []release.ShapeWorkload, e *KCLEntities, split un
 }
 
 // shapeSecretsOf projects the env's declared secrets: NAMES, their provider,
-// and which workloads read each one.
+// and which workloads or protection targets read each one.
 //
 // This is what #353's set-secret form reads, which is why declared_by matters
 // — "DATABASE_URL, needed by platform-api and the workers" is the sentence a
@@ -665,6 +686,18 @@ func shapeSecretsOf(e *KCLEntities) []release.ShapeSecret {
 			}
 			readers[ref.SecretName][w.Name] = true
 		}
+	}
+	// A protection password is required even when its target is a frontend
+	// with no workload secret references of its own.
+	for _, protection := range e.Protection {
+		name := protection.PasswordSecret
+		if name == "" {
+			continue
+		}
+		if readers[name] == nil {
+			readers[name] = map[string]bool{}
+		}
+		readers[name][protection.Target] = true
 	}
 	// A declared external prerequisite is part of the env's secret surface
 	// even when no workload in this render reads it: forge does not create
@@ -937,25 +970,80 @@ func shapeBucketsOf(e *KCLEntities) []release.ShapeBucket {
 }
 
 // shapeDatabasesOf projects what the env declares about its managed databases:
-// the live-dashboard limits of each database that enables them. A database
-// that does not records nothing, and absence reads as disabled, never open.
+// the live-dashboard limits of each database that enables them, and each
+// database's branch declarations (branchFrom, branching). A database that
+// declares none of them records nothing, and absence reads as disabled and
+// ungranted, never open.
 func shapeDatabasesOf(e *KCLEntities) []release.ShapeDatabase {
 	if e == nil {
 		return nil
 	}
 	var out []release.ShapeDatabase
 	for _, d := range e.Databases {
-		dash := d.Spec.Dashboards
-		if dash == nil || !dash.Enabled {
+		entry := release.ShapeDatabase{Name: d.Name}
+		if dash := d.Spec.Dashboards; dash != nil && dash.Enabled {
+			w := dash.WithDefaults()
+			entry.Dashboards = &release.ShapeDatabaseDashboards{
+				Enabled:        true,
+				RowCap:         int(w.RowCap),
+				TimeoutMs:      int(w.TimeoutMs),
+				MaxConcurrency: int(w.MaxConcurrency),
+			}
+		}
+		if b := d.Spec.BranchFrom; b != nil {
+			entry.BranchFrom = shapeDatabaseBranchFrom(d.Name, *b)
+		}
+		if b := d.Spec.Branching; b != nil {
+			entry.Branching = shapeDatabaseBranching(*b)
+		}
+		if entry.Dashboards == nil && entry.BranchFrom == nil && entry.Branching == nil {
 			continue
 		}
-		w := dash.WithDefaults()
-		out = append(out, release.ShapeDatabase{Name: d.Name, Dashboards: &release.ShapeDatabaseDashboards{
-			Enabled:        true,
-			RowCap:         int(w.RowCap),
-			TimeoutMs:      int(w.TimeoutMs),
-			MaxConcurrency: int(w.MaxConcurrency),
-		}})
+		out = append(out, entry)
+	}
+	return out
+}
+
+// shapeDatabaseBranchFrom records a database's branchFrom with its defaults
+// resolved: the source database named, the form spelled out.
+func shapeDatabaseBranchFrom(name string, b deployv1alpha1.DatabaseBranchFrom) *release.ShapeDatabaseBranchFrom {
+	w := b.WithDefaults()
+	return &release.ShapeDatabaseBranchFrom{
+		Environment: w.Environment,
+		Database:    w.SourceDatabase(name),
+		Form:        string(w.Form),
+		PointInTime: w.PointInTime,
+	}
+}
+
+// shapeDatabaseBranching records a database's branching with its defaults
+// resolved, in the shape's vocabulary.
+func shapeDatabaseBranching(b deployv1alpha1.DatabaseBranching) *release.ShapeDatabaseBranching {
+	w := b.WithDefaults()
+	out := &release.ShapeDatabaseBranching{RefreshHours: int(w.RefreshInterval().Hours())}
+	for _, g := range w.Allow {
+		forms := make([]string, len(g.Forms))
+		for i, f := range g.Forms {
+			forms[i] = string(f)
+		}
+		out.Allow = append(out.Allow, release.ShapeDatabaseBranchGrant{Environments: g.Environments, PreviewsOf: g.PreviewsOf, Forms: forms})
+	}
+	if m := w.Masking; m != nil {
+		sm := &release.ShapeDatabaseMasking{Unclassified: string(m.Unclassified)}
+		if len(m.Tables) > 0 {
+			sm.Tables = make(map[string]release.ShapeTableMasking, len(m.Tables))
+			for name, t := range m.Tables {
+				st := release.ShapeTableMasking{Rows: string(t.Rows), Where: t.Where}
+				if len(t.Columns) > 0 {
+					st.Columns = make(map[string]string, len(t.Columns))
+					for c, strategy := range t.Columns {
+						st.Columns[c] = string(strategy)
+					}
+				}
+				sm.Tables[name] = st
+			}
+		}
+		out.Masking = sm
 	}
 	return out
 }
@@ -1109,6 +1197,16 @@ func shapeStatusPageOf(e *KCLEntities) *release.ShapeStatusPage {
 		return nil
 	}
 	return e.StatusPage
+}
+
+// shapeAgentEventsOf projects the env's forge.AgentEvents declarations,
+// resolved by the render. Nil when nothing declares one, so the shape encodes
+// as it did before the field.
+func shapeAgentEventsOf(e *KCLEntities) *release.ShapeAgentEvents {
+	if e == nil {
+		return nil
+	}
+	return e.AgentEvents
 }
 
 // shapeIdentityOf projects the env's managed identity. The render already
@@ -1543,6 +1641,17 @@ func hostedBundleObjectsRendered(ctx context.Context, projectDir, envName string
 	}
 	if group == nil {
 		return nil, false, nil
+	}
+	// Required CR features are checked before these records can enter a
+	// published bundle or an immutable seal, not just at the later apply.
+	if required := deploytarget.RequiredHostedResourceFeatures(*group); len(required) > 0 {
+		client, _, err := envDeclarationClient(envName, entities)
+		if err != nil {
+			return nil, false, err
+		}
+		if err := deploytarget.RequireHostedResourceFeatures(ctx, client, required); err != nil {
+			return nil, false, err
+		}
 	}
 	// A COMPOSITION'S RECORDS COME FROM ITS SNAPSHOT. The ledger and the
 	// env's current promotion name what is live, not what the candidate

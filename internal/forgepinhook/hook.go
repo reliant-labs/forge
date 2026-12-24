@@ -5,9 +5,9 @@
 // decision behind it (which commands are handed to the pin, how a pin is
 // compared with this forge, how the pinned forge is found or built) lives in
 // internal/cli, whose import closure is the whole forge CLI: KCL, docker, the
-// cloud SDKs, k8s. internal/cli sets Resolve when it is linked, so a host that
-// embeds forge's CLI gets the real answer and a package that only names the
-// types links none of that.
+// cloud SDKs, k8s. internal/cli installs its resolver (SetResolve) when it is
+// linked, so a host that embeds forge's CLI gets the real answer and a
+// package that only names the types links none of that.
 //
 // This package must import only the standard library: pkg/forgepin's guard
 // test walks into it.
@@ -34,6 +34,18 @@ type Result struct {
 	Checkout string
 }
 
-// Resolve is internal/cli's ResolvePinnedForge, set by its init. Nil when the
-// forge CLI is not linked into the binary.
-var Resolve func(ctx context.Context, projectRoot, command string, log io.Writer) (Result, bool, error)
+// ResolveFunc is internal/cli's ResolvePinnedForge, in the hook's types.
+type ResolveFunc func(ctx context.Context, projectRoot, command string, log io.Writer) (Result, bool, error)
+
+// resolve is what SetResolve installed: nil when the forge CLI is not linked
+// into the binary.
+var resolve ResolveFunc
+
+// SetResolve installs fn as the answer Resolver returns. internal/cli's init
+// calls it, so it is set before any caller asks; a test that swaps it puts
+// the previous one back.
+func SetResolve(fn ResolveFunc) { resolve = fn }
+
+// Resolver is the installed ResolvePinnedForge, nil when the forge CLI is not
+// linked into the binary.
+func Resolver() ResolveFunc { return resolve }

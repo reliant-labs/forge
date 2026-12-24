@@ -79,7 +79,7 @@ func TestIntegrationPackagesRunOnMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, lane := range []string{"integration-storage", "integration-clickhouse", "integration"} {
-		if !strings.Contains(string(gate), "scaffold integration-storage integration-clickhouse integration)") ||
+		if !strings.Contains(string(gate), "guards integration-storage integration-clickhouse integration)") ||
 			!strings.Contains(string(gate), `bash scripts/ci-test-integration.sh "$1"`) {
 			t.Fatalf("automatic gate does not run %s", lane)
 		}

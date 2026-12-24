@@ -23,6 +23,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { userMessage as errorUserMessage } from "./errors.js";
+import { userMessage } from "./interceptors.js";
+
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const pkgDir = resolve(srcDir, "..");
 
@@ -103,6 +106,11 @@ function moduleGraph(entry: string): { files: string[]; bare: string[] } {
 }
 
 describe("the ./interceptors entry point", () => {
+  it("exports the same error formatter without a browser barrel dependency", () => {
+    expect(userMessage).toBe(errorUserMessage);
+    expect(userMessage(new Error("unavailable"))).toBe("unavailable");
+  });
+
   it("reaches no React anywhere in its import graph", () => {
     const { files, bare } = moduleGraph(ENTRY_SRC);
 
@@ -124,13 +132,17 @@ describe("the ./interceptors entry point", () => {
     // rpc-span.ts is the per-RPC client span stage, and rpc-forensics.ts the
     // request classifier it calls on failure, which reflects over the
     // request with @bufbuild/protobuf (already a peer of this entry point).
+    // release.ts is the release handshake stage, and runtime-config.ts the
+    // globalThis.__FORGE_CONFIG__ reader it defaults its settings from.
     expect(files.sort()).toEqual([
       "src/errors.ts",
       "src/interaction-context.ts",
       "src/interceptors.ts",
+      "src/release.ts",
       "src/rpc-failure-log.ts",
       "src/rpc-forensics.ts",
       "src/rpc-span.ts",
+      "src/runtime-config.ts",
       "src/telemetry-gate.ts",
       "src/trace.ts",
     ]);

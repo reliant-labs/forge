@@ -67,6 +67,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -284,6 +285,64 @@ func (c *Client) resolve(ctx context.Context, t Target) (pod string, port int, e
 	}
 	c0 := ready[pick(len(ready))]
 	return c0.pod, c0.port, nil
+}
+
+// PodPort is one ready pod behind a Service and the pod-side port a named
+// Service port forwards to in it.
+type PodPort struct {
+	Pod  string
+	Port int
+}
+
+// ReadyPods lists the ready pods behind t's Service, each with the pod-side
+// port of the Service port named portName, sorted by pod name. A pod is
+// listed once even when several slices carry it. It is for a caller that
+// must choose the pod before it dials, such as one whose credential is bound
+// to a single pod (`forge admin call`, port forge-admin); [Client.Dial]
+// chooses for itself. No ready pod is [ErrNoReadyEndpoint].
+func (c *Client) ReadyPods(ctx context.Context, t Target, portName string) ([]PodPort, error) {
+	if t.Namespace == "" || t.Service == "" || portName == "" {
+		return nil, errors.New("kubedial: ready pods need a namespace, a service and a port name")
+	}
+	slices, err := c.cs.DiscoveryV1().EndpointSlices(t.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: discoveryv1.LabelServiceName + "=" + t.Service,
+	})
+	if err != nil {
+		hint := ""
+		if apierrors.IsForbidden(err) {
+			hint = fmt.Sprintf("\nfix: the identity needs endpointslices (get, list) and pods/portforward (get, create) in namespace %s", t.Namespace)
+		}
+		return nil, fmt.Errorf("kubedial: list endpointslices of %s/%s: %w%s", t.Namespace, t.Service, err, hint)
+	}
+	seen := map[string]bool{}
+	var ready []PodPort
+	for i := range slices.Items {
+		s := &slices.Items[i]
+		port := 0
+		for _, p := range s.Ports {
+			if p.Name != nil && *p.Name == portName && p.Port != nil {
+				port = int(*p.Port)
+			}
+		}
+		if port == 0 {
+			continue
+		}
+		for _, ep := range s.Endpoints {
+			if ep.Conditions.Ready != nil && !*ep.Conditions.Ready {
+				continue
+			}
+			if ep.TargetRef == nil || ep.TargetRef.Kind != "Pod" || ep.TargetRef.Name == "" || seen[ep.TargetRef.Name] {
+				continue
+			}
+			seen[ep.TargetRef.Name] = true
+			ready = append(ready, PodPort{Pod: ep.TargetRef.Name, Port: port})
+		}
+	}
+	if len(ready) == 0 {
+		return nil, fmt.Errorf("kubedial: service %s/%s port %s: %w", t.Namespace, t.Service, portName, ErrNoReadyEndpoint)
+	}
+	sort.Slice(ready, func(i, j int) bool { return ready[i].Pod < ready[j].Pod })
+	return ready, nil
 }
 
 // slicePort is the pod-side port of the slice's Postgres port: the one numbered

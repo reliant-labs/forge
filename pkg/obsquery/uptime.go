@@ -137,7 +137,7 @@ incidents AS (
 const uptimeDowntime = "greatest(0, dateDiff('second', greatest(started, {from:DateTime64(9)}), least(ifNull(ended, {to:DateTime64(9)}), {to:DateTime64(9)})))"
 
 // uptimeChecksCTEs add checks to uptimeIncidentCTEs: one row per check with
-// probes in the range or an incident that reaches it: its label, status at
+// known probes (including lookback-only probes): its label, status at
 // the end of the range, probes, failed probes, availability (a fraction),
 // incidents, downtime in seconds, the open incident's start, the p50 and p95
 // probe time in milliseconds, the certificate's days left and the newest
@@ -174,8 +174,7 @@ checks AS (
          c.last_probe AS last_probe
   FROM per_check AS c
   LEFT JOIN per_incident AS i ON i.env_id = c.env_id AND i.check = c.check
-  LEFT JOIN per_timing AS t ON t.env_id = c.env_id AND t.check = c.check
-  WHERE c.probes > 0 OR ifNull(i.n, 0) > 0)`
+  LEFT JOIN per_timing AS t ON t.env_id = c.env_id AND t.check = c.check)`
 }
 
 // UptimeChecksSQL is one row per uptime check in scope: "Check", "Status"

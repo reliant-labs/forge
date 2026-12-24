@@ -24,6 +24,9 @@ const (
 	SignalSpans   = "spans"
 	SignalIngress = "ingress"
 	SignalBrowser = "browser"
+	// SignalMetrics: the service's request metrics (counters and a duration
+	// histogram) read from a Prometheus-compatible source, not its spans.
+	SignalMetrics = "metrics"
 )
 
 // BrowserStats are one frontend's browser figures over one window. Its fields

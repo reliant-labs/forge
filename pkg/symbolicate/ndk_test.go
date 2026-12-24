@@ -152,7 +152,7 @@ func TestNDKTombstone(t *testing.T) {
 	if f := res.Stack.Frames[0]; f.Function != "abort+164" || f.Module != "libc.so" || f.InApp {
 		t.Errorf("libc frame = %+v", f)
 	}
-	if got := strings.Join(FrameKeys(res.Stack.Frames), ","); got != "shop.cpp#total,shop.cpp#checkout,shop.cpp#buy,shop.cpp#Java_com_example_shop_Cart_checkout" {
+	if got := strings.Join(FrameKeys(res.Stack.Frames), ","); got != "shop.cpp#shop::Cart::total,shop.cpp#shop::checkout,shop.cpp#shop::Store::buy,shop.cpp#Java_com_example_shop_Cart_checkout" {
 		t.Errorf("FrameKeys = %s", got)
 	}
 }
@@ -191,7 +191,7 @@ func TestNDKDemangledNames(t *testing.T) {
 	}
 	res := b.Symbolicate(readStack(t, "testdata/ndk/abort.txt", "", ""), "SIGABRT")
 	checkNDKFrames(t, res.Stack.Frames, ndkStackFrames(t, "testdata/ndk/abort_ndk_stack.txt"), func(s string) string { return s })
-	if got := strings.Join(FrameKeys(res.Stack.Frames), ","); !strings.HasPrefix(got, "shop.cpp#total,shop.cpp#checkout,") {
+	if got := strings.Join(FrameKeys(res.Stack.Frames), ","); !strings.HasPrefix(got, "shop.cpp#shop::Cart::total,shop.cpp#shop::checkout,") {
 		t.Errorf("FrameKeys = %s", got)
 	}
 }
@@ -295,7 +295,7 @@ func TestNDKFingerprint(t *testing.T) {
 		t.Errorf("two builds of one crash site group apart: %s != %s", a, b)
 	}
 	// Frozen: a change to the algorithm re-keys every symbolicated issue.
-	if a != "108ec286d42e2ef8" {
+	if a != "4bd3b01744e9b508" {
 		t.Errorf("csfp1 changed: %s", a)
 	}
 	trapBuild := assembleBuild(t, AssembleOptions{}, "testdata/ndk/libshop.so")

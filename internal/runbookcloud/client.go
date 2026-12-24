@@ -13,6 +13,8 @@
 // Trust, authorship and sources are fields of a revision, never frontmatter:
 // a revision is unreviewed until a member holding runbooks:review reviews it,
 // and the review pins its content hash.
+//
+//forge:exclude-contract: a typed client over an injected Caller (*cloud.Client in the CLI, runbookcloudtest's fake server in tests); Caller is the seam every call goes through, so a Service over Client would be a second seam over the same calls
 package runbookcloud
 
 import (

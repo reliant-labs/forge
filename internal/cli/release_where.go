@@ -73,6 +73,9 @@ type whereSource struct {
 	Location string
 	// Hosted, when set, asks a control plane for the release's environments.
 	Hosted cloudCaller
+	// Project is the project the hosted release belongs to: a version is
+	// unique per project, not per org (see hostedStore.Get).
+	Project string
 	// Files maps a file-ledger env name to its store.
 	Files map[string]bindingStore
 }
@@ -107,7 +110,7 @@ func releaseWhereSources(ctx context.Context, projectDir, env, token string) ([]
 		if err != nil {
 			return nil, err
 		}
-		hosted[loc] = whereSource{Location: loc, Hosted: cloud.NewClient(ep, cred)}
+		hosted[loc] = hostedWhereSource(l, cloud.NewClient(ep, cred))
 	}
 	var out []whereSource
 	if len(files) > 0 {
@@ -131,6 +134,15 @@ func releaseWhereSources(ctx context.Context, projectDir, env, token string) ([]
 		out = append(out, hosted[loc])
 	}
 	return out, nil
+}
+
+// hostedWhereSource asks client for the releases of l's project.
+func hostedWhereSource(l envLedger, client cloudCaller) whereSource {
+	src := whereSource{Location: l.Bindings.Location(), Hosted: client}
+	if hs, ok := l.Bindings.(*hostedStore); ok {
+		src.Project = hs.project
+	}
+	return src
 }
 
 // releaseWhereDocument is the --json output.
@@ -193,7 +205,7 @@ func runReleaseWhere(ctx context.Context, version string, sources []whereSource,
 // release was found (cut) here at all.
 func (s whereSource) boundTo(ctx context.Context, version string) ([]string, bool, error) {
 	if s.Hosted != nil {
-		return hostedReleaseEnvs(ctx, s.Hosted, version)
+		return hostedReleaseEnvs(ctx, s.Hosted, s.Project, version)
 	}
 	var envs []string
 	cut := false
@@ -216,12 +228,16 @@ func (s whereSource) boundTo(ctx context.Context, version string) ([]string, boo
 }
 
 // hostedReleaseEnvs asks GetRelease which environments currently bind the
-// release, and names them. NotFound is "never cut here", not an error.
-func hostedReleaseEnvs(ctx context.Context, client cloudCaller, version string) ([]string, bool, error) {
+// project's release, and names them. NotFound is "never cut here", not an error.
+func hostedReleaseEnvs(ctx context.Context, client cloudCaller, project, version string) ([]string, bool, error) {
 	var resp struct {
 		CurrentEnvironmentIDs []string `json:"currentEnvironmentIds"`
 	}
-	if err := client.Call(ctx, procGetRelease, map[string]any{"version": version}, &resp); err != nil {
+	req := map[string]any{"version": version}
+	if project != "" {
+		req["project"] = project
+	}
+	if err := client.Call(ctx, procGetRelease, req, &resp); err != nil {
 		if hostedErrorHasCode(err, cloud.CodeNotFound) {
 			return nil, false, nil
 		}

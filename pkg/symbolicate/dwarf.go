@@ -109,11 +109,13 @@ type dieName struct {
 	declFile             string
 }
 
-// keyName is the name a frame's grouping key uses: the bare DWARF name,
-// which a specialization or an outlined copy of a function shares with it
-// (a linkage name does not), else the linkage name.
+// keyName uses the qualified DWARF name, which a specialization or an
+// outlined copy shares with its source function (a linkage name does not).
 func (n dieName) keyName() string {
 	if n.name != "" {
+		if n.scope != "" {
+			return n.scope + n.sep + n.name
+		}
 		return n.name
 	}
 	return n.linkage

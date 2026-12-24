@@ -158,7 +158,8 @@ verdict), so a panel carries no query: no `signal`, `series`, `sql`, `where`,
   windows around the promotion.
 - `promotions` lists the promotions and rollbacks in the range, newest first
   (`limit` 1 to 200, default 50); `delivery` is the four DORA figures over the
-  range, each with its definition.
+  range, each with its definition: the read `forge obs dora <env>` makes, and
+  what `forge obs query --panel` prints for it (`observability/dora`).
 - They follow the viewer's environments (every environment of the project when
   none is selected); a service selection does not narrow them.
 

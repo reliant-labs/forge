@@ -313,6 +313,8 @@ ci:
     env: { GOPRIVATE: "github.com/acme/*" } # every check, forge's too
     path: [.tools/bin]                       # first on every check's PATH (your own pins)
     affected_ignore: ["*.md", "docs/**"]     # files no Go test reads
+    affected_readers: true                   # tests that name a repo file run when it changes (affected)
+    affected_ignore_keeps_readers: true      # …even when affected_ignore lists that file
     affected_rules:                          # what other paths select (above)
       - paths: ["frontends/web/**"]
         frontends: [web]

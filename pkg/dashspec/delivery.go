@@ -4,7 +4,9 @@ package dashspec
 // what a team ships rather than what its services emit: the release ledger and
 // the release-health verdict. That data is the control plane's (Postgres, not
 // ClickHouse), and each kind names one read the console already makes, so a
-// panel carries no query at all. Its scope is the dashboard's: the
+// panel carries no query at all. `forge obs query --panel` runs a delivery
+// panel's read (GetDoraMetrics, as `forge obs dora` does) and names the verbs
+// of the other two (obs changes, obs check). Its scope is the dashboard's: the
 // environments the viewer selected (every environment of the project when
 // none is), and, for promotions and delivery, the selected time range. A
 // service selection does not narrow them: a release, a promotion and DORA are

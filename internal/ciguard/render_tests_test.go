@@ -78,6 +78,30 @@ func TestRenderTestsNameDeclaredTests(t *testing.T) {
 	checkNamedTestsAndTriggers(t, renderTestsScript)
 }
 
+func TestProductionConfigRenderStaysInMergeTier(t *testing.T) {
+	script := readText(t, renderTestsScript)
+	if !slices.Contains(bashArray(t, renderTestsScript, script, "tests"), "internal/templates.TestScaffoldRenderSmoke") {
+		t.Fatal("merge tier must render production config writer output with the scaffold")
+	}
+	triggers := bashArray(t, renderTestsScript, script, "triggers")
+	for _, input := range []string{
+		"internal/templates/scaffold_render_smoke_test.go",
+		"internal/codegen/config_native_emit.go",
+		"internal/codegen/config_gen.go",
+		":(glob)internal/codegen/composition_roots*",
+		":(glob)internal/codegen/config_projection*",
+		":(glob)internal/templates/deploy/kcl/**",
+		":(glob)internal/templates/project/**/*.k.tmpl",
+		":(glob)internal/templates/project/*.tmpl",
+		":(glob)internal/generator/*.go",
+		":(glob)kcl/**/*.k",
+	} {
+		if !slices.Contains(triggers, input) {
+			t.Errorf("production config render input %s has no trigger", input)
+		}
+	}
+}
+
 // checkNamedTestsAndTriggers proves every <package dir>.<TestName> in the
 // script's tests=( ... ) array is a top-level test its package declares, and
 // every pathspec in its triggers=( ... ) array names a path that exists.

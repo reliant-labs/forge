@@ -146,8 +146,10 @@ type FloorRaise func(floors []release.Floor, promoted release.Promotion) []relea
 // inside the same lock hold: admit judges the promotion against them, and the
 // floors raise returns are appended with it, so the promotion is never
 // visible without the floors it raised and no floor can land between the
-// check and the append.
-func (s *Store) AppendPromotionWithFloors(p release.Promotion, admit FlooredAdmit, raise FloorRaise) (release.Promotion, error) {
+// check and the append. Optional beforeWrite checks run for a real append
+// under that same lock, with current history and freezes; they may update
+// the promotion's evidence or refuse it. They must not call locking store methods.
+func (s *Store) AppendPromotionWithFloors(p release.Promotion, admit FlooredAdmit, raise FloorRaise, beforeWrite ...func([]release.Promotion, []release.DeployFreeze, *release.Promotion) error) (release.Promotion, error) {
 	if err := p.Validate(); err != nil {
 		return release.Promotion{}, err
 	}
@@ -168,6 +170,16 @@ func (s *Store) AppendPromotionWithFloors(p release.Promotion, admit FlooredAdmi
 		if existing != nil {
 			out = *existing
 		} else {
+			// Freeze admission shares the append lock with freeze changes.
+			for _, check := range beforeWrite {
+				freezes, err := s.freezesLocked(p.Env)
+				if err != nil {
+					return err
+				}
+				if err := check(history, freezes, &p); err != nil {
+					return err
+				}
+			}
 			p.ID = newID()
 			p.PromotedAt = time.Now().UTC().Truncate(time.Second)
 			out = p

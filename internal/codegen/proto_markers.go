@@ -255,7 +255,15 @@ const (
 	//
 	// Read by the descriptor path (ServiceDef.Unmanaged) and by the raw
 	// scanner (RawProtoService.Unmanaged), from the comment block above
-	// `service X {`, with the entity markers' placement rule.
+	// `service X {`, with the entity markers' placement rule — or, naming
+	// the service, from the file header (`// forge:unmanaged X` above
+	// `syntax` or `package`; see HeaderUnmanagedMarkers). The header form
+	// exists because code generators render a service's leading comments,
+	// detached blocks included, into the generated API docs (protoc's Python
+	// gRPC plugin copies them into the servicer docstrings); no generator
+	// attaches a syntax or package comment to a service. The skills teach
+	// the comment trailing `package`, because protoc-gen-go and connect-go
+	// copy the leading syntax/package comments into every Go file header.
 	ProtoMarkerUnmanaged = "forge:unmanaged"
 
 	// ProtoMarkerRequestOption declares that a List request field is a
@@ -460,6 +468,35 @@ var unmanagedCommentRE = ProtoMarkerCommentRE(ProtoMarkerUnmanaged)
 // already stripped, the descriptor path's shape) carries ProtoMarkerUnmanaged.
 func CommentMarksUnmanaged(comment string) bool {
 	return unmanagedCommentRE.MatchString(comment)
+}
+
+// headerUnmanagedRE reads the file-header form of ProtoMarkerUnmanaged off one
+// comment line, with or without its `//`: the marker, then optionally the
+// service it names. Group 1 is the name, empty for a bare marker.
+var headerUnmanagedRE = regexp.MustCompile(`(?m)^[ \t]*(?://+)?[ \t]*` + regexp.QuoteMeta(ProtoMarkerUnmanaged) + `(?:[ \t]+([A-Z]\w*))?(?:[^\w-]|$)`)
+
+// HeaderUnmanagedMarkers returns, in source order, one entry per
+// `forge:unmanaged` line in the comment text of a file header (the comments
+// above `syntax` and above `package`, slashes stripped or not): the service
+// the line names, or "" for a bare marker that names none.
+//
+// The marker belongs to a service, and a generator that renders a service's
+// leading comments (the Python gRPC plugin copies them into its servicer
+// docstrings) would publish it as API documentation. A header comment is
+// attached to the syntax or package declaration instead, so
+// `// forge:unmanaged ChatService — <why>` there marks ChatService
+// unmanaged without being rendered as service docs. The documented spot is
+// the comment TRAILING `package` (the line after it, then a blank line):
+// protoc-gen-go and protoc-gen-connect-go copy the LEADING comments of
+// `syntax` and `package` into every generated Go file's header, and no
+// generator renders a trailing one. A marker that names no service does
+// nothing in a header.
+func HeaderUnmanagedMarkers(comment string) []string {
+	var out []string
+	for _, m := range headerUnmanagedRE.FindAllStringSubmatch(comment, -1) {
+		out = append(out, m[1])
+	}
+	return out
 }
 
 // forgeTokenRE finds every `forge:<name>` token in comment text.

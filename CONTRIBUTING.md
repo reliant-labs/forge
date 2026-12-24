@@ -94,9 +94,19 @@ the last release instead is how a generated tree came to call
 Keep the feedback loop tight — run these locally and make sure they're green:
 
 ```bash
-task lint   # golangci-lint + buf lint (+ frontend lint if configured)
-task test   # the module under -race in CI's three lanes: unit, internal/cli, guards (excludes e2e by build tag)
+task lint         # golangci-lint over the root, then pkg/
+task lint:forge   # forge lint over forge itself: the lanes main's gate runs that task lint does not
+task test         # the module under -race in CI's three lanes: unit, internal/cli, guards (excludes e2e by build tag)
 ```
+
+`task lint:forge` (`scripts/forge-lint.sh`) builds this checkout's forge and runs
+`forge lint --quiet --no-fix` with the pinned golangci-lint, which it links into
+`.forge/tools/bin` itself: nothing to install. It is the `forge_lint` lane of
+main's gate (`task gate:lint`), whose contract, test-waits and per-build-tag
+golangci lanes go red on code `task lint` passes. It takes minutes, nearly all
+of them golangci-lint; while iterating, run one lane (`task lint:forge --
+--contract`) or every lane but golangci-lint (`task lint:forge --
+--skip-golangci`), then the whole of it once before the PR.
 
 For changes to scaffolding, templates or the generate pipeline, also run the
 e2e suite, or the part of it your change reaches:

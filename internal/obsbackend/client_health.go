@@ -135,6 +135,9 @@ func ClientCrashIssues(ctx context.Context, b Backend, req ClientBuildsRequest) 
 	if err != nil || n.Explain {
 		return res, err
 	}
+	if q.Truncated {
+		return res, Undetermined("the app's crash history exceeds %d issue/build rows; cannot determine new crash issues from incomplete history", MaxClientCrashIssueRows)
+	}
 	if res.Rows, err = obsquery.ParseClientCrashIssues(RowsOf(Result{Rows: q.Rows})); err != nil {
 		return res, Undetermined("reading the app's crash issues per build").Cause(err)
 	}

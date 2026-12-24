@@ -68,6 +68,38 @@ func identity(r *resourcepb.Resource) map[string]string {
 	return out
 }
 
+// signalResources decodes the resources of one OTLP/HTTP export request, by
+// the path it was posted to.
+var signalResources = map[string]func([]byte) ([]*resourcepb.Resource, error){
+	"/v1/traces": func(b []byte) ([]*resourcepb.Resource, error) {
+		var req collectortrace.ExportTraceServiceRequest
+		err := proto.Unmarshal(b, &req)
+		var out []*resourcepb.Resource
+		for _, rs := range req.GetResourceSpans() {
+			out = append(out, rs.GetResource())
+		}
+		return out, err
+	},
+	"/v1/metrics": func(b []byte) ([]*resourcepb.Resource, error) {
+		var req collectormetrics.ExportMetricsServiceRequest
+		err := proto.Unmarshal(b, &req)
+		var out []*resourcepb.Resource
+		for _, rm := range req.GetResourceMetrics() {
+			out = append(out, rm.GetResource())
+		}
+		return out, err
+	},
+	"/v1/logs": func(b []byte) ([]*resourcepb.Resource, error) {
+		var req collectorlogs.ExportLogsServiceRequest
+		err := proto.Unmarshal(b, &req)
+		var out []*resourcepb.Resource
+		for _, rl := range req.GetResourceLogs() {
+			out = append(out, rl.GetResource())
+		}
+		return out, err
+	},
+}
+
 // The contract: a log line read from stdout carries the same service.name,
 // service.version, service.namespace, deployment.environment.name and
 // service.instance.id as the traces, metrics and OTLP logs the same process
@@ -106,36 +138,7 @@ func TestLogLinesCarryTheResourceEverySignalExports(t *testing.T) {
 		t.Fatalf("stdout line resource = %v, want %v", lines, wantLineResource)
 	}
 
-	signals := map[string]func([]byte) ([]*resourcepb.Resource, error){
-		"/v1/traces": func(b []byte) ([]*resourcepb.Resource, error) {
-			var req collectortrace.ExportTraceServiceRequest
-			err := proto.Unmarshal(b, &req)
-			var out []*resourcepb.Resource
-			for _, rs := range req.GetResourceSpans() {
-				out = append(out, rs.GetResource())
-			}
-			return out, err
-		},
-		"/v1/metrics": func(b []byte) ([]*resourcepb.Resource, error) {
-			var req collectormetrics.ExportMetricsServiceRequest
-			err := proto.Unmarshal(b, &req)
-			var out []*resourcepb.Resource
-			for _, rm := range req.GetResourceMetrics() {
-				out = append(out, rm.GetResource())
-			}
-			return out, err
-		},
-		"/v1/logs": func(b []byte) ([]*resourcepb.Resource, error) {
-			var req collectorlogs.ExportLogsServiceRequest
-			err := proto.Unmarshal(b, &req)
-			var out []*resourcepb.Resource
-			for _, rl := range req.GetResourceLogs() {
-				out = append(out, rl.GetResource())
-			}
-			return out, err
-		},
-	}
-	for path, decode := range signals {
+	for path, decode := range signalResources {
 		reqs := rcv.requests(path)
 		if len(reqs) == 0 {
 			t.Errorf("%s: nothing exported", path)

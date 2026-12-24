@@ -125,6 +125,8 @@ type Build struct {
 	fsys     fs.FS
 
 	mu       sync.Mutex
+	readers  []io.Closer
+	closed   bool
 	images   map[string]*AppleImage // by UUID
 	elfs     map[string]*ELFImage   // by build-id
 	loaded   map[string]error       // dSYM or ELF path -> its load error
@@ -333,15 +335,33 @@ func (b *Build) loadDSYM(f ManifestFile) error {
 	return nil
 }
 
+// Close releases debug-file readers, including those whose load failed.
+// Call it after the symbolication pass; the build must not be used afterward.
+func (b *Build) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	var errs []error
+	for _, r := range b.readers {
+		errs = append(errs, r.Close())
+	}
+	b.readers = nil
+	return errors.Join(errs...)
+}
+
 // openReaderAt opens a build file for a debug/macho or debug/elf reader.
 // The file stays open while the build is in use: they read sections lazily.
 // A Build lives as long as one symbolication pass.
 func (b *Build) openReaderAt(p string) (io.ReaderAt, error) {
+	if b.closed {
+		return nil, fs.ErrClosed
+	}
 	fh, err := b.fsys.Open(p)
 	if err != nil {
 		return nil, err
 	}
 	if ra, ok := fh.(io.ReaderAt); ok {
+		b.readers = append(b.readers, fh)
 		return ra, nil
 	}
 	data, err := io.ReadAll(fh)

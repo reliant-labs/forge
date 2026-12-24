@@ -86,6 +86,8 @@ type dbQueryOptions struct {
 	// allowWritableRole lets a real env be read as a role that can do more
 	// than read (checkDBQueryRole).
 	allowWritableRole bool
+	// member is --member: which data_access.component member to query as.
+	member string
 	// appRole reads a direct-transport env as the app's own role instead of
 	// switching to the read-only role (readAsReadOnlyRole).
 	appRole bool
@@ -135,8 +137,15 @@ The connection follows the workload (` + "`--workload`" + `, default "api"):
 Where forge reads a real env itself (no server query route), one line on stderr
 says so: the grant is not checked there and the audit record is local.
 
-A ManagedDatabase of a real (not scratch) cluster env is not reachable from
-forge yet (exit 2), unless you bring your own route: --addr.
+An env with data_access.component = forge.QueryComponent {} runs its cluster
+and external databases' queries in that component, which holds their
+credentials: forge reads no Secret and opens no port-forward. With a
+control_plane the control plane asks it. Without one, forge mints a ten-minute
+token for your member ServiceAccount and reaches it through the Kubernetes API
+server; --member picks the member when you are more than one.
+
+A ManagedDatabase of a real (not scratch) cluster env with no component is not
+reachable from forge (exit 2), unless you bring your own route: --addr.
 
 --addr <host:port> dials that address directly instead of any transport above,
 for a database forge cannot route to itself. The route (a VPN, a kubectl
@@ -224,6 +233,7 @@ connection lost).
 	cmd.Flags().StringVar(&o.reason, "reason", "", "Required on a real env: why you are reading it (at most 500 characters)")
 	cmd.Flags().StringVar(&o.addr, "addr", "", "Dial host:port directly (your VPN, kubectl port-forward or bastion) instead of forge's own transport; not for a hosted env")
 	cmd.Flags().StringVar(&o.sslmode, "sslmode", "", "With --addr on a cluster database: verify-full (default, against the cluster CA), require or disable")
+	cmd.Flags().StringVar(&o.member, "member", "", "query as this data_access.component member (default: the one the cluster says you are)")
 	cmd.Flags().BoolVar(&o.appRole, "app-role", false, "On a local env reached by the workload's DATABASE_URL, read as the app's own role instead of switching to "+dbgrants.RoleName+" (forge:secret columns become readable)")
 	cmd.Flags().BoolVar(&o.allowWritableRole, "allow-writable-role", false, "On a real env, read as a role that can do more than read (still in a READ ONLY transaction; the audit record says so)")
 	return cmd
@@ -461,6 +471,14 @@ func resolveDBQueryTarget(ctx context.Context, o dbQueryOptions) (dbQueryTarget,
 }
 
 func resolveDBQueryTransport(ctx context.Context, o dbQueryOptions, projectDir string, e *KCLEntities) (dbQueryTarget, error) {
+	// An env that runs the query component queries its cluster databases
+	// through it and nothing else: it holds the credentials.
+	if queryComponentServes(o, e) {
+		return resolveDBQueryComponent(ctx, o, e, "")
+	}
+	if o.member != "" && queryComponentOf(e) == nil {
+		return dbQueryTarget{}, exitCodeError{code: exitWrong, msg: fmt.Sprintf("--member picks a data_access.component member, and %s runs no query component", o.env)}
+	}
 	// An external database is reached through its own Service, not through
 	// a workload: --database naming one, or an env whose only database is
 	// one, needs no --workload.
@@ -486,6 +504,9 @@ func resolveDBQueryTransport(ctx context.Context, o dbQueryOptions, projectDir s
 			}
 		}
 	case RuntimeCluster:
+		if queryComponentOf(e) != nil {
+			return resolveDBQueryComponent(ctx, o, e, w.Name)
+		}
 		return resolveDBQueryCluster(ctx, o, e, w)
 	case RuntimeHosted:
 		if o.addr != "" {

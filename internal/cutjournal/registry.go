@@ -18,10 +18,9 @@ import (
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
-	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/retry"
 
 	"github.com/reliant-labs/forge/internal/dockercred"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 )
 
 // maxJournalBytes bounds what Fetch reads: a journal is a few KiB of state.
@@ -43,7 +42,7 @@ type Target interface {
 
 // Open is the repository at `<host>/<path>` (no tag), authenticated from the
 // ambient docker credential store — what `docker push` to it would present.
-func Open(repository string) (*remote.Repository, error) {
+func Open(repository string) (*ocirepo.Repository, error) {
 	repo, err := remote.NewRepository(repository)
 	if err != nil {
 		return nil, fmt.Errorf("cut journal repository %q: %w", repository, err)
@@ -53,8 +52,7 @@ func Open(repository string) (*remote.Repository, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read docker credentials: %w", err)
 	}
-	repo.Client = &auth.Client{Client: retry.DefaultClient, Cache: auth.NewCache(), Credential: credential}
-	return repo, nil
+	return ocirepo.New(repo, credential), nil
 }
 
 // plainHTTPRegistry reports the loopback registries a local k3d publishes,

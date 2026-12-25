@@ -1103,11 +1103,11 @@ benefits:
 
   - id: managed-postgres-restore-drill
     category: data
-    title: Restores are drilled, not assumed
+    title: Database restores tested end to end
     claim: >-
-      An automated drill takes a real backup, destroys the cluster and volumes,
+      A restore drill takes a real backup, destroys the cluster and volumes,
       restores to a timestamp, and asserts rows before it came back and rows
-      after it did not.
+      after it did not; it is run by hand, not on a schedule.
     availability: hosted
     why: >-
       The first drill attempt failed ("Expected empty archive") because a
@@ -3691,8 +3691,9 @@ benefits:
     category: security
     title: Signed release delivery
     claim: >-
-      Delivery bundles are signed with the org's key and the cluster applies a
-      digest only if the signature verifies.
+      Delivery bundles are signed with the org's key and each signature is
+      verified and recorded; an env can opt in to applying a digest only if its
+      signature verifies.
     availability: hosted
     evidence:
       - external: control-plane:internal/deliverysign
@@ -3703,8 +3704,8 @@ benefits:
     title: Tenant workloads sandboxed
     claim: >-
       Hosted workloads run on an isolated-pool runtime with per-(org, env)
-      namespaces, and a cross-tenant acceptance suite proves no query, secret or
-      network path crosses tenants.
+      namespaces, and a cross-tenant acceptance suite checks that secrets,
+      hostnames and image registry paths stay with their own org.
     availability: hosted
     evidence:
       - external: control-plane:internal/isolation

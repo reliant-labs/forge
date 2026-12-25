@@ -33,6 +33,67 @@ func splitDocs(s string) []string {
 	return out
 }
 
+func TestDelivery_ConfigMapsAreIndependentAndGuarded(t *testing.T) {
+	maps, err := parseDeliveryConfigMaps([]string{"ns/forge-admin-jwks", "ns/forge-admin-jwks", "other/keys"})
+	if err != nil || len(maps) != 2 {
+		t.Fatalf("maps = %v, err = %v", maps, err)
+	}
+	for _, bad := range []string{"", "ns", "ns/", "/name", "NS/name", "ns/a'b", "ns/*", "a/b/c"} {
+		if _, err := parseDeliveryConfigMaps([]string{bad}); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	for _, withSecret := range []bool{false, true} {
+		r := deliveryRBAC(nil)
+		if withSecret {
+			r = deliveryRBAC(nil, "ns/token")
+		}
+		r.DeliveryConfigMaps = maps
+		if !r.deliveryEnabled() || r.validateDelivery() != nil || len(r.bootstrapStages()) != 3 {
+			t.Fatal("ConfigMap delivery must enable guarded delivery stages")
+		}
+		for _, doc := range r.deliveryGrantManifests() {
+			var role rbacv1.Role
+			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+				t.Fatal(err)
+			}
+			if role.Kind != "Role" {
+				continue
+			}
+			for _, rule := range role.Rules {
+				if reflect.DeepEqual(rule.Resources, []string{"secrets"}) {
+					if !withSecret || role.Namespace != "ns" || (len(rule.ResourceNames) > 0 && !reflect.DeepEqual(rule.ResourceNames, []string{"token"})) {
+						t.Fatalf("ConfigMap grant widened Secret permissions: %+v", role)
+					}
+					continue
+				}
+				want := "forge-admin-jwks"
+				if role.Namespace == "other" {
+					want = "keys"
+				}
+				if !reflect.DeepEqual(rule.Resources, []string{"configmaps"}) ||
+					!(reflect.DeepEqual(rule.Verbs, []string{"create"}) && len(rule.ResourceNames) == 0 ||
+						reflect.DeepEqual(rule.Verbs, []string{"get", "update", "patch", "delete"}) && reflect.DeepEqual(rule.ResourceNames, []string{want})) {
+					t.Fatalf("unexpected ConfigMap rule: %+v", rule)
+				}
+			}
+		}
+		p, _ := loadDeliveryPolicy(t, r)
+		for _, resource := range []string{"configmaps", "secrets"} {
+			for _, op := range []string{"CREATE", "UPDATE", "DELETE"} {
+				for _, target := range []struct{ ns, name string }{{"ns", "forge-admin-jwks"}, {"ns", "token"}, {"other", "forge-admin-jwks"}, {"ns", ""}} {
+					want := resource == "configmaps" && target.ns == "ns" && target.name == "forge-admin-jwks" ||
+						resource == "secrets" && withSecret && target.ns == "ns" && target.name == "token"
+					applies, admitted, msg := evalResourcePolicy(t, p, resource, admissionRequest{r.connectSubject().username(), target.ns, target.name, op, "Opaque"})
+					if !applies || admitted != want {
+						t.Errorf("%s %s %v: admitted=%v want=%v: %s", resource, op, target, admitted, want, msg)
+					}
+				}
+			}
+		}
+	}
+}
+
 // ── flag parsing ────────────────────────────────────────────────────────────
 
 func TestParseDeliverySecrets(t *testing.T) {
@@ -252,7 +313,7 @@ func TestDelivery_PolicyShape(t *testing.T) {
 		t.Errorf("binding actions %v do not Deny", b.Spec.ValidationActions)
 	}
 	rr := p.Spec.MatchConstraints.ResourceRules
-	if len(rr) != 1 || !reflect.DeepEqual(rr[0].Resources, []string{"secrets"}) || len(rr[0].Operations) != 3 {
+	if len(rr) != 1 || !reflect.DeepEqual(rr[0].Resources, []string{"secrets", "configmaps"}) || len(rr[0].Operations) != 3 {
 		t.Errorf("match constraints = %+v, want secrets CREATE/UPDATE/DELETE", rr)
 	}
 }
@@ -267,16 +328,25 @@ type admissionRequest struct {
 // be true.
 func evalPolicy(t *testing.T, p *admissionv1.ValidatingAdmissionPolicy, req admissionRequest) (applies, admitted bool, msg string) {
 	t.Helper()
+	return evalResourcePolicy(t, p, "secrets", req)
+}
+
+func evalResourcePolicy(t *testing.T, p *admissionv1.ValidatingAdmissionPolicy, resource string, req admissionRequest) (applies, admitted bool, msg string) {
+	t.Helper()
 	env, err := cel.NewEnv(cel.Variable("request", cel.DynType), cel.Variable("object", cel.DynType))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var object any
 	if req.op != "DELETE" {
-		object = map[string]any{"type": req.typ}
+		object = map[string]any{}
+		if resource == "secrets" {
+			object = map[string]any{"type": req.typ}
+		}
 	}
 	act := map[string]any{
 		"request": map[string]any{
+			"resource":  map[string]any{"resource": resource},
 			"userInfo":  map[string]any{"username": req.user},
 			"namespace": req.ns, "name": req.name, "operation": req.op,
 		},

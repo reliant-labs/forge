@@ -177,6 +177,16 @@ an exception. It needs a control plane advertising
 default is `"secret"`. Either way, write access to the object decides which
 keys the app trusts, so grant it as narrowly.
 
+For a connected cluster, re-run `forge cloud cluster connect <cluster> --env
+<env> --context <context> --delivery-config-map <namespace>/forge-admin-jwks`
+for `keys_object = "config_map"` (repeat the flag for every serving namespace).
+For the default Secret use `--delivery-secret <namespace>/forge-admin-jwks`
+instead. Include any other delivery grants you already need on the same run.
+The derived object is not an applied manifest, so the render-derived apply
+grant does not authorize delivery. Connect installs name-scoped permissions
+and a fail-closed admission guard before granting create; the ConfigMap flag
+grants no Secret permissions.
+
 ## Loosening is a policy change
 
 Enabling the block, adding members or roles, dropping or lowering approvals and

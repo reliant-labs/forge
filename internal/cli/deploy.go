@@ -2296,7 +2296,7 @@ func resolveDeployTags(ctx context.Context, projectDir, envName string, opts dep
 		if eerr != nil {
 			return deployTagResolution{}, fmt.Errorf("read env %q's declaration to verify release %s pins every image: %w", envName, boundRel, eerr)
 		}
-		if perr := checkReleasePinned(entities, digests, boundRel, envName); perr != nil {
+		if perr := checkReleaseHonoured(ctx, ledger.Releases, entities, digests, boundRel, envName); perr != nil {
 			return deployTagResolution{}, perr
 		}
 		res.releaseSeqs = releaseSeqs(ctx, ledger.Releases, boundRel, skewFloorsOf(entities), os.Stderr)
@@ -4098,9 +4098,14 @@ func resolveDeployDigests(ctx context.Context, projectDir, envName string, noDig
 	// recorded, however long ago. A release cut after it already carries
 	// (or deliberately replaced) that build, so a differing digest is news
 	// only when the build is newer than the release.
-	var releaseCut time.Time
+	var (
+		releaseCut time.Time
+		// What a release of published images declared, by repository.
+		declared map[string]string
+	)
 	if rel, rerr := releases.Get(ctx, binding.Release); rerr == nil && rel != nil {
 		releaseCut = rel.CreatedAt
+		declared = declaredPins(rel.Artifacts)
 	}
 	buildAt := latestBuildStateTime(projectDir, envName)
 	buildIsNews := releaseCut.IsZero() || buildAt.IsZero() || buildAt.After(releaseCut)
@@ -4126,6 +4131,11 @@ func resolveDeployDigests(ctx context.Context, projectDir, envName string, noDig
 		}
 		base[image] = digest
 		overrideTaggedKeys(base, image, digest)
+		// A tag the release resolved at its cut: the render keys a
+		// tag-pinned image by the whole reference.
+		if pin := declared[image]; pin != "" && !strings.Contains(pin, ":") {
+			base[image+":"+pin] = digest
+		}
 		// Only for a NAMED release: its render binds image_tag to the
 		// release version (releaseTagFor), so that is the key a
 		// hand-composed ref looks up. See releaseVersionTag.

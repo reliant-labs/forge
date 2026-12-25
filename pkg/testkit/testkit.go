@@ -283,7 +283,11 @@ func applyUpMigrations(db *sql.DB, migrations fs.FS) error {
 	if err != nil {
 		return err
 	}
-	if len(violations) > 0 {
+	_, canLogin, err := dbgrants.RoleLogin(ctx, db, dbgrants.DashboardRoleName)
+	if err != nil {
+		return err
+	}
+	if fail, _ := dbgrants.EnforcedViolations(violations, canLogin); len(fail) > 0 {
 		return &migrationError{file: "(after the last migration)", err: errors.New(
 			dbgrants.DescribeViolations(dbgrants.DashboardRoleName, violations))}
 	}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -423,9 +424,10 @@ func TestObsCheckEarlyPass(t *testing.T) {
 		{"a warn finding waits for the window", []string{healthReply("RELEASE_VERDICT_INCONCLUSIVE", false, latencyFinding, ""), done}, "5m", 1, false},
 		{"rollout not finished", []string{strings.Replace(open, `"versionShare":1`, `"versionShare":0.6`, 1), done}, "5m", 1, false},
 		{"a second service too quiet so far waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"900"},"after":{"requests":"3"},"versionShare":1}]`, 1), done}, "5m", 1, false},
-		// A thin baseline can be ignored only while the service has no
-		// after requests; observed request traffic needs its own proof.
-		{"a baseline-thin service with requests waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"}}]`, 1), done}, "5m", 1, false},
+		// A thin baseline is not waited for, but requests it served since
+		// must be measured on the judged version.
+		{"a baseline-thin service on the judged version is not waited for", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"},"versionShare":1}]`, 1), done}, "5m", 0, true},
+		{"a baseline-thin service with unmeasured requests waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"}}]`, 1), done}, "5m", 1, false},
 		{"a baseline-thin service without requests is not waited for", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"}}]`, 1), done}, "5m", 0, true},
 		{"a frontend with too few page views to judge is not waited for", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","browser":{"before":{"pageViews":"1"},"after":{"requests":"229","failedRequests":"5"}}}]`, 1), done}, "5m", 0, true},
 		{"a judged frontend short of page views waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","browser":{"before":{"pageViews":"900"},"after":{"pageViews":"3"}}}]`, 1), done}, "5m", 1, false},
@@ -470,6 +472,79 @@ func TestObsCheckEarlyPassBrowserOnlyVersionShare(t *testing.T) {
 		if why := earlyPassWhy(r, 5*time.Minute); (why != "") != wantPass {
 			t.Errorf("browser-only service early pass = %q with share %v, want pass %v", why, share, wantPass)
 		}
+	}
+}
+
+// The first 8 minutes of control-plane prod's after windows on 2026-12-25, as
+// `forge obs check --window 8m` read them. admin-api answers one request a
+// minute, so its baseline is always thin; it held every early pass of the env.
+func TestObsCheckEarlyPassOnProdWindows(t *testing.T) {
+	type svc struct {
+		name          string
+		before, after int64
+		share         float64 // -1: unmeasured
+	}
+	latency := releasehealth.Finding{
+		Code: "latency", Service: "admin-server", Value: 1.8460986045712289, Threshold: 1.5, Policy: "warn",
+		Message: "admin-server: p95 153ms -> 223ms (1.85x per endpoint, limit 1.5x)",
+	}
+	v1820 := []svc{
+		{"admin-server", 4219, 4094, 1}, {"reliant-temporal-worker", 1835, 2370, 1}, {"reliant-api-server", 5246, 1968, 1},
+		{"workspace-proxy", 1213, 548, 1}, {"admin-api", 8, 8, 1}, {"workspace-controller", 0, 4, 1}, {"reliant-web", 0, 0, -1},
+	}
+	// v1820 with admin-api's version share replaced.
+	adminAPI := func(share float64) []svc {
+		out := slices.Clone(v1820)
+		out[4].share = share
+		return out
+	}
+	for _, tc := range []struct {
+		name     string
+		services []svc
+		findings []releasehealth.Finding
+		quiet    string // the services named as not waited for; "" when the wait goes on
+	}{
+		{"v1.82.0-rc.3", v1820, nil, "admin-api, workspace-controller, reliant-web"},
+		{"v1.81.0-rc.1", []svc{
+			{"admin-server", 4777, 3792, 1}, {"reliant-temporal-worker", 1920, 1359, 1}, {"workspace-proxy", 561, 770, 1},
+			{"reliant-api-server", 1486, 660, 1}, {"admin-api", 8, 8, 1}, {"identity-reconciler", 0, 4, 1},
+			{"workspace-controller", 4, 0, -1}, {"reliant-web", 0, 0, -1},
+		}, nil, "admin-api, identity-reconciler, workspace-controller, reliant-web"},
+		{"v1.81.1-rc.1 waits on admin-server's latency", []svc{
+			{"admin-server", 2357, 4447, 1}, {"reliant-api-server", 624, 1880, 1}, {"reliant-temporal-worker", 1377, 1491, 1},
+			{"workspace-proxy", 470, 548, 1}, {"admin-api", 8, 8, 1}, {"identity-reconciler", 0, 4, 1},
+			{"workspace-controller", 0, 4, 1}, {"reliant-web", 0, 0, -1},
+		}, []releasehealth.Finding{latency}, ""},
+		{"admin-api at 99%", adminAPI(0.99), nil, "admin-api, workspace-controller, reliant-web"},
+		{"admin-api below 99%", adminAPI(0.98), nil, ""},
+		{"admin-api unmeasured", adminAPI(-1), nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := time.Date(2026, 12, 25, 8, 41, 3, 0, time.UTC)
+			r := releasehealth.Report{After: releasehealth.Range{From: live, To: live.Add(8 * time.Minute)}, Findings: tc.findings}
+			for _, s := range tc.services {
+				h := releasehealth.ServiceHealth{
+					Service: s.name, Before: releasehealth.WindowStats{Requests: s.before}, After: releasehealth.WindowStats{Requests: s.after},
+				}
+				if s.share >= 0 {
+					h.VersionShare = &s.share
+				}
+				if s.name == "reliant-web" {
+					h.Browser = &releasehealth.BrowserHealth{}
+				}
+				r.Services = append(r.Services, h)
+			}
+			why := earlyPassWhy(r, 8*time.Minute)
+			if tc.quiet == "" {
+				if why != "" {
+					t.Fatalf("passed early: %q", why)
+				}
+				return
+			}
+			if !strings.HasSuffix(why, "judge in any window: "+tc.quiet) {
+				t.Errorf("early pass = %q, want it to name %s as not waited for", why, tc.quiet)
+			}
+		})
 	}
 }
 

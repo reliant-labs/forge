@@ -14,10 +14,23 @@ import (
 	"github.com/reliant-labs/forge/internal/testhost"
 )
 
+// Keep the quarantined end-to-end initialization/storage-write scenario separate
+// from server authentication so its quarantine cannot suppress TLS denial coverage.
+func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
+	testPostgresCA(t, true)
+}
+
 // Exercise the driver shipped IN OpenBao, not a reimplementation of its TLS
 // options. Both the config and PGSSL* environment come from Render. Only the
 // Kubernetes Secret delivery and volume projection are replaced by local files.
-func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
+// Each case stops at startup: no initialization or shared-schema reset can
+// interfere with the next case's authentication result.
+func TestSmoke_PostgresCA_DriverAuthentication(t *testing.T) {
+	testPostgresCA(t, false)
+}
+
+func testPostgresCA(t *testing.T, initialize bool) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("-short: boots OpenBao and TLS PostgreSQL; runs in task test")
 	}
@@ -77,6 +90,9 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 		{name: "existing/explicit-verify-full", host: "pg-wrong", existing: true, options: "sslmode=verify-full", denial: "pg-wrong"},
 		{name: "existing/explicit-root-overrides-env", host: "pg-good", existing: true, options: "sslmode=verify-full&sslrootcert=/other-ca/ca.crt", denial: "unknown authority"},
 	} {
+		if initialize && tc.name != "composed/trusted" {
+			continue // Only the storage-initialization check remains quarantined.
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			spec := hostSpec()
 			spec.Storage.Postgres.Host = tc.host
@@ -130,10 +146,12 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 					if tc.denial != "" {
 						t.Fatal("OpenBao started with an unauthenticated PostgreSQL server")
 					}
-					// Initialization forces storage writes as well as startup reads.
-					code, _ = client.api("", http.MethodPut, "sys/init", map[string]any{"recovery_shares": 1, "recovery_threshold": 1})
-					if code != 200 {
-						t.Fatalf("initialize OpenBao storage: HTTP %d", code)
+					if initialize {
+						// Initialization forces storage writes as well as startup reads.
+						code, _ = client.api("", http.MethodPut, "sys/init", map[string]any{"recovery_shares": 1, "recovery_threshold": 1})
+						if code != 200 {
+							t.Fatalf("initialize OpenBao storage: HTTP %d", code)
+						}
 					}
 					return
 				}
@@ -147,10 +165,5 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 				time.Sleep(300 * time.Millisecond)
 			}
 		})
-		// Each positive case initializes OpenBao; clear its tables before the
-		// next case so successful initialization remains the positive control.
-		if out, err := exec.Command("docker", "exec", pgName, "psql", "-U", "openbao", "-c", "DROP SCHEMA public CASCADE; CREATE SCHEMA public;").CombinedOutput(); err != nil {
-			t.Fatalf("reset PostgreSQL fixture: %v\n%s", err, out)
-		}
 	}
 }

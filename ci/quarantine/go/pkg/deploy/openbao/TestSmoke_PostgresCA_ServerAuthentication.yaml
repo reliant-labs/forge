@@ -1,5 +1,7 @@
 # Quarantined by the Tests flake sweep. Delete this file in the pull request
 # that deletes the test or rewrites it as a deterministic test.
+# Limited to the end-to-end storage initialization scenario. Driver admission
+# and TLS denials run independently in TestSmoke_PostgresCA_DriverAuthentication.
 lang: go
 package: github.com/reliant-labs/forge/pkg/deploy/openbao
 test: TestSmoke_PostgresCA_ServerAuthentication

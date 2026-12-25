@@ -193,33 +193,6 @@ func Build(spec JobSpec) (Objects, error) {
 		RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: base},
 	}
 
-	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
-	port := func(p int32, proto *corev1.Protocol) networkingv1.NetworkPolicyPort {
-		v := intstr.FromInt32(p)
-		return networkingv1.NetworkPolicyPort{Protocol: proto, Port: &v}
-	}
-	policy := &networkingv1.NetworkPolicy{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
-		ObjectMeta: meta(base, nil),
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{PodLabel: base}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress: []networkingv1.NetworkPolicyEgressRule{
-				{
-					To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}}},
-					Ports: []networkingv1.NetworkPolicyPort{port(53, &udp), port(53, &tcp)},
-				},
-				// The API server is reached through the kubernetes Service,
-				// which a policy sees AFTER translation to the control
-				// plane's own address: 443 on most clusters, 6443 on others.
-				{
-					To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}},
-					Ports: []networkingv1.NetworkPolicyPort{port(443, &tcp), port(6443, &tcp)},
-				},
-			},
-		},
-	}
-
 	uid := int64(runAsUser)
 	pod := corev1.PodSpec{
 		ServiceAccountName:           base,
@@ -297,7 +270,38 @@ func Build(spec JobSpec) (Objects, error) {
 			},
 		},
 	}
-	return Objects{ServiceAccount: sa, Role: role, RoleBinding: binding, NetworkPolicy: policy, Job: job}, nil
+	return Objects{ServiceAccount: sa, Role: role, RoleBinding: binding, NetworkPolicy: networkPolicy(meta(base, nil), base), Job: job}, nil
+}
+
+// networkPolicy is the egress the pods labelled base need where a namespace
+// denies by default: DNS and the API server's ports.
+func networkPolicy(meta metav1.ObjectMeta, base string) *networkingv1.NetworkPolicy {
+	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
+	port := func(p int32, proto *corev1.Protocol) networkingv1.NetworkPolicyPort {
+		v := intstr.FromInt32(p)
+		return networkingv1.NetworkPolicyPort{Protocol: proto, Port: &v}
+	}
+	return &networkingv1.NetworkPolicy{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
+		ObjectMeta: meta,
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{PodLabel: base}},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress: []networkingv1.NetworkPolicyEgressRule{
+				{
+					To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}}},
+					Ports: []networkingv1.NetworkPolicyPort{port(53, &udp), port(53, &tcp)},
+				},
+				// The API server is reached through the kubernetes Service,
+				// which a policy sees AFTER translation to the control
+				// plane's own address: 443 on most clusters, 6443 on others.
+				{
+					To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}},
+					Ports: []networkingv1.NetworkPolicyPort{port(443, &tcp), port(6443, &tcp)},
+				},
+			},
+		},
+	}
 }
 
 // Manifests encodes the objects as the plain documents a render stream

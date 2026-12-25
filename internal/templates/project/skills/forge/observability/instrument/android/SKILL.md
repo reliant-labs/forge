@@ -1,6 +1,6 @@
 ---
 name: observability/instrument/android
-description: Instrument an Android app (Kotlin, Java) for `forge obs` — the OpenTelemetry Android agent (io.opentelemetry.android:android-agent via opentelemetry-android-bom, OpenTelemetryRumInitializer with httpExport to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), resource overrides for service.name, service.version = versionName+versionCode, app.build = versionCode and deployment.environment.name), the agent's session.id and built-in crash instrumentation (app.crash, an issue and a crashed session), OkHttp client spans, caught errors as ERROR records with exception.* and error.group, ApplicationExitInfo, crash-free sessions and users per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), product events, and what forge cannot do for an app.
+description: Instrument an Android app (Kotlin, Java) for `forge obs` — the OpenTelemetry Android agent (io.opentelemetry.android:android-agent via opentelemetry-android-bom, OpenTelemetryRumInitializer with httpExport to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), resource overrides for service.name, service.version = versionName+versionCode, app.build = versionCode and deployment.environment.name), the agent's session.id and built-in crash instrumentation (app.crash, an issue and a crashed session), OkHttp client spans, caught errors as ERROR records with exception.* and error.group, ApplicationExitInfo, crash-free sessions and users per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), product events, optional Play Integrity attestation (forge.ClientApp attestation: StandardIntegrityManager, a session per install sent as X-Reliant-Attestation), and what forge cannot do for an app.
 emit: both
 applies: any
 ---
@@ -95,6 +95,152 @@ about 20 seconds apart.
 An app sends no SERVER spans, so its own requests are never "endpoints" in
 forge; your backend's spans are.
 
+## Attestation (optional): proving the batches are your app's
+
+The app key is public: anyone who lifts it from the APK can post as the app.
+Declare `attestation` on the `forge.ClientApp` and the platform checks, once per
+install, that the sender is your genuine build on a genuine device (Play
+Integrity), then admits the install's batches on a 12-hour session:
+
+```kcl
+forge.ClientApp {
+    name = "corewake-android", platform = "android", app_id = "com.corewake.app"
+    attestation = forge.ClientAppAttestation {
+        mode = "audit"                                   # then "enforce"
+        android = forge.ClientAppAttestationAndroid {
+            cloud_project_number = "123456789012"        # Play Console › App integrity › linked Cloud project
+            credential_secret = "PLAY_INTEGRITY_SA"      # forge secret set: a service account key of that project
+            certificate_sha256 = ["<base64url SHA-256 of the app signing certificate>"]   # optional
+            device_integrity = "device"                  # none | basic | device | strong
+        }
+    }
+}
+```
+
+Play Integrity's standard tokens can only be decrypted by Google, so the
+platform decodes them (`decodeIntegrityToken`) with the service account whose
+JSON key you store as the env secret `credential_secret` (enable the Play
+Integrity API in that project). Run `forge obs client-key` again after
+declaring it: it sends the declaration, prints the two attestation routes, and
+exits 2 on a control plane that does not verify attestation. Start with
+`audit`: every batch is still admitted and stamped `forge.client_app.attested`
+= `true` or `false`; under `enforce` a batch without a valid session is
+answered 401 and dropped. A sideloaded or debug build is not
+`PLAY_RECOGNIZED`, so it is unattested.
+
+```kotlin
+// app/build.gradle.kts — 1.4.0 was current when this was written; pin what you test
+implementation("com.google.android.play:integrity:1.4.0")
+```
+
+```kotlin
+object Attestation {
+    // All provider state, callbacks and blocking HTTP run on this worker,
+    // including Task listeners (their default executor is the MAIN thread).
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    private var provider: StandardIntegrityManager.StandardIntegrityTokenProvider? = null
+    private var token: String? = null
+    private var expiresAt = 0L
+    private var busy = false
+    @Volatile private var current: Pair<String, Long>? = null
+    val session: String?
+        get() = current?.takeIf { SystemClock.elapsedRealtime() < it.second }?.first
+
+    // Implement this adapter for ALL signals: see below. It must atomically
+    // replace fixed-header exporters, or clear their headers on expiry.
+    lateinit var replaceExporterHeaders: (Map<String, String>) -> Unit
+
+    // Call once with applicationContext, after installing the adapter.
+    fun prepare(context: Context) {
+        worker.scheduleWithFixedDelay({ renew(context) }, 0, 60, TimeUnit.SECONDS)
+    }
+
+    // Also call on foreground: Android may suspend the worker in background.
+    fun refresh(context: Context) { worker.execute { renew(context) } }
+
+    private fun failed(e: Exception) {
+        busy = false
+        Log.w("Attestation", "Session renewal failed; retrying on next tick", e)
+    }
+
+    private fun renew(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (token != null && now >= expiresAt) {
+            current = null
+            token = null
+            replaceExporterHeaders(emptyMap())
+        }
+        if (busy || (token != null && expiresAt - now > 600_000)) return
+        busy = true
+        try {
+            val p = provider
+            if (p == null) {
+                IntegrityManagerFactory.createStandard(context)
+                    .prepareIntegrityToken(PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(123456789012L).build())
+                    .addOnSuccessListener(worker) { provider = it; busy = false; renew(context) }
+                    .addOnFailureListener(worker) { failed(it) }
+                return
+            }
+            val install = installId(context) // persisted UUID, never a device id
+            val challenge = post("attest/challenge", JSONObject().put("install_id", install)).getString("challenge")
+            p.request(StandardIntegrityTokenRequest.builder().setRequestHash(challenge).build())
+                .addOnSuccessListener(worker) { response ->
+                    try {
+                        val reply = post("attest/session", JSONObject()
+                            .put("install_id", install).put("challenge", challenge)
+                            .put("platform", "android").put("integrity_token", response.token()))
+                        val next = reply.getString("token")
+                        val ttl = reply.getLong("expires_in")
+                        require(next.isNotEmpty() && ttl > 0)
+                        replaceExporterHeaders(mapOf("X-Reliant-Attestation" to next))
+                        expiresAt = SystemClock.elapsedRealtime() + ttl * 1000
+                        token = next
+                        current = next to expiresAt
+                        busy = false
+                    } catch (e: Exception) { failed(e) }
+                }
+                .addOnFailureListener(worker) { failed(it) }
+        } catch (e: Exception) { failed(e) }
+    }
+}
+```
+
+`post` is your blocking JSON HTTP helper against the publishable endpoint;
+make it throw on non-200 responses and use bounded connect/read timeouts.
+Import `Executors`, `TimeUnit`, `SystemClock` and `Log`. The worker checks the
+server's `expires_in` every minute and renews ten minutes early, even while
+the app remains active overnight. Failed requests retry on the next tick; an
+expired session is never returned. Do not log tokens or integrity proofs.
+
+Send `X-Reliant-Attestation` on **every trace, log and metric batch**. For
+exporters with per-export header suppliers, install the supplier on all three:
+
+```kotlin
+val headers = java.util.function.Supplier {
+    Attestation.session?.let { mapOf("X-Reliant-Attestation" to it) } ?: emptyMap()
+}
+val traces = OtlpHttpSpanExporter.builder().setEndpoint("$endpoint/v1/traces").setHeaders(headers).build()
+val logs = OtlpHttpLogRecordExporter.builder().setEndpoint("$endpoint/v1/logs").setHeaders(headers).build()
+val metrics = OtlpHttpMetricExporter.builder().setEndpoint("$endpoint/v1/metrics").setHeaders(headers).build()
+Attestation.replaceExporterHeaders = { /* suppliers read the new session per batch */ }
+Attestation.prepare(applicationContext)
+```
+
+Check these APIs against the versions you pin. If your agent's `httpExport`
+only takes fixed headers at startup, **do not keep the initial exporters**.
+Implement `replaceExporterHeaders` in your telemetry owner: build replacement
+trace, log and metric exporters with the supplied headers, atomically swap
+all three delegates under the same lock used by export/flush/shutdown, then
+flush and shut down the old delegates after in-flight calls finish. Preserve
+other configured headers and processors; an empty map removes only the
+attestation header. Invoke this adapter on every renewal and expiry, not just
+startup. If the agent cannot replace exporters safely, use configurable OTLP
+exporters with the suppliers above instead of its fixed-header path. Do not
+repeatedly initialize the global RUM agent. Under enforce, pause/buffer exports
+until a valid session is available, with a bounded queue; audit can export
+unattested. Test renewal with a short test TTL, for all three signals, without
+restarting or foregrounding the process.
+
 ## Crashes
 
 The crash instrumentation (on by default with the agent) writes each uncaught
@@ -187,6 +333,7 @@ logger.logRecordBuilder()
 ## What forge does not do for an app
 
 No R8 deobfuscation or native symbolication (a crash counts, and groups by
-class and message, whatever its stack), and no proof that telemetry sent with
-the app's publishable key came from your app (a public credential: rate
-limits, the stamped identity and revocation bound it). Say so when quoting.
+class and message, whatever its stack), and, unless the app declares
+`attestation` (above), no proof that telemetry sent with its publishable key
+came from your app (a public credential: rate limits, the stamped identity and
+revocation bound it). Say so when quoting.

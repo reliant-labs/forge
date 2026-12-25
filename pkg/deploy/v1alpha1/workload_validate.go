@@ -1054,8 +1054,17 @@ func validateVolumes(s WorkloadSpec) []error {
 				errs = append(errs, fmt.Errorf("%s: source.pvc.claimName is required", label))
 			}
 		}
+		if src.Kubeconfig != nil {
+			set++
+			if src.Kubeconfig.ConfigMap == "" {
+				errs = append(errs, fmt.Errorf("%s: source.kubeconfig.configMap is required", label))
+			}
+			if k := src.Kubeconfig.Key; k == KubeconfigTokenFile || k == KubeconfigCAFile {
+				errs = append(errs, fmt.Errorf("%s: source.kubeconfig.key %q is the name of a file the volume already holds", label, k))
+			}
+		}
 		if set != 1 {
-			errs = append(errs, fmt.Errorf("%s: source must set exactly one of secret, configMap, emptyDir, pvc (got %d): a volume with no source has nothing to mount, and one with two has no correct reading", label, set))
+			errs = append(errs, fmt.Errorf("%s: source must set exactly one of secret, configMap, emptyDir, pvc, kubeconfig (got %d): a volume with no source has nothing to mount, and one with two has no correct reading", label, set))
 		}
 	}
 	return errs

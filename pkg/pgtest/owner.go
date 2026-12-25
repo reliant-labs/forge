@@ -222,18 +222,16 @@ func sweepScratchOnce(base *sql.DB, baseURL string) {
 	reapAbandonedScratch(ctx, base, selfOwner(), probePid, time.Now(), scratchGrace)
 }
 
-// reapAbandonedScratch drops every scratch database on base's server that
-// abandoned says may go, and returns the names it dropped. Many processes may
-// sweep one server at once: a database two of them drop is dropped once (IF
-// EXISTS), and a failure — a database another role owns, one still in use —
-// leaves it for a later sweep.
-func reapAbandonedScratch(ctx context.Context, base *sql.DB, me owner, probe pidProbe, now time.Time, grace time.Duration) []string {
+// scratchNames lists the scratch databases on base's server. A failed read
+// lists none: the sweep is best-effort, and a later one retries.
+func scratchNames(ctx context.Context, base *sql.DB) []string {
 	rows, err := base.QueryContext(ctx, `
 		SELECT datname FROM pg_database
 		WHERE starts_with(datname, $1) OR starts_with(datname, $2)`, scratchTestPrefix, scratchShadowPrefix)
 	if err != nil {
 		return nil
 	}
+	defer func() { _ = rows.Close() }()
 	var names []string
 	for rows.Next() {
 		var name string
@@ -241,10 +239,20 @@ func reapAbandonedScratch(ctx context.Context, base *sql.DB, me owner, probe pid
 			names = append(names, name)
 		}
 	}
-	_ = rows.Close()
+	if rows.Err() != nil {
+		return nil
+	}
+	return names
+}
 
+// reapAbandonedScratch drops every scratch database on base's server that
+// abandoned says may go, and returns the names it dropped. Many processes may
+// sweep one server at once: a database two of them drop is dropped once (IF
+// EXISTS), and a failure — a database another role owns, one still in use —
+// leaves it for a later sweep.
+func reapAbandonedScratch(ctx context.Context, base *sql.DB, me owner, probe pidProbe, now time.Time, grace time.Duration) []string {
 	var dropped []string
-	for _, name := range names {
+	for _, name := range scratchNames(ctx, base) {
 		rec, ok := parseScratchName(name)
 		if !ok || !abandoned(rec, me, probe, now, grace) {
 			continue

@@ -114,7 +114,8 @@ An external value (a password you chose) omits `generate` and is provided with
 ### The recovery escrow
 
 The converge Job runs the **escrow hook** after `operator init` and after the
-in-cluster recovery Secret is written, and **before it converges anything**. If
+in-cluster recovery Secret is written, and **before it converges anything**. (You
+may delete that Secret later: see "Removing the recovery Secret" below.) If
 the hook fails the run fails: a store whose recovery output is not escrowed
 outside the cluster is not converged.
 
@@ -173,6 +174,26 @@ seal = forge.StaticSeal {
   `OutOfBand` you provide all three, and before release 3 `static-key` must hold
   the new key.
 - Keep the old key escrowed while a backup taken under it must stay readable.
+
+### Removing the recovery Secret
+
+Once the recovery output is kept outside the cluster (the escrow, or your own
+copy under `OutOfBand`), `<name>-recovery` may be deleted. An initialised store
+converges without it: the Job logs in as its own service account, and the
+escrow step logs that the ledger records the copy (or warns that nothing does).
+
+Two things to know before you delete it:
+
+- It holds the initial root token too (in `init.json` as well as `root-token`).
+  The converge Job revokes that token after first use; confirm it is revoked if
+  the Secret may have been copied or exposed.
+- It is one of the two signs that stop a wiped or mispointed store from being
+  initialised afresh. The other is the `<name>-access-applied` ConfigMap, which
+  stays: a store that reports itself uninitialised while either exists is
+  refused. To really start over, delete both.
+
+Recreating access to a store whose own login is broken needs the recovery keys
+from your copy (`OPENBAO_BREAK_GLASS_TOKEN`, see the Job's refusal).
 
 ## `forge.OutOfBand` and the escrow warning
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/hostedimage"
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 // validateResizeReleaseOwner is opt-in: old non-snapshot renders retain their

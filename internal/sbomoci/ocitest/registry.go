@@ -45,12 +45,18 @@ type Registry struct {
 	loseIndexWrites int
 	// CorruptBlob serves different bytes for this digest.
 	CorruptBlob digest.Digest
+	// FailUpload answers a blob upload's POST or PUT with an error instead of
+	// serving it, when it returns a status other than 0. A PUT it fails loses
+	// its session, as in distribution: every later PUT to that session is 404.
+	// code is the registry error in the body; "" sends none, as a proxy does.
+	FailUpload func(method string) (status int, code string)
 
 	mu        sync.Mutex
 	manifests map[string]map[digest.Digest]storedManifest // repo → digest → manifest
 	tags      map[string]map[string]digest.Digest
 	blobs     map[digest.Digest][]byte
 	uploads   int
+	lost      map[string]bool // upload sessions a failed PUT ended
 	requests  []string
 	deletes   int
 }
@@ -69,6 +75,7 @@ func New(t testing.TB, configure func(*Registry)) *Registry {
 		manifests: map[string]map[digest.Digest]storedManifest{},
 		tags:      map[string]map[string]digest.Digest{},
 		blobs:     map[digest.Digest][]byte{},
+		lost:      map[string]bool{},
 	}
 	if configure != nil {
 		configure(f)
@@ -202,6 +209,29 @@ func (f *Registry) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *Registry) serveUpload(w http.ResponseWriter, r *http.Request, repo, id string) {
+	f.mu.Lock()
+	lost := f.lost[id]
+	f.mu.Unlock()
+	if lost {
+		writeErr(w, http.StatusNotFound, "BLOB_UPLOAD_UNKNOWN")
+		return
+	}
+	if f.FailUpload != nil {
+		if status, code := f.FailUpload(r.Method); status != 0 {
+			_, _ = io.Copy(io.Discard, r.Body)
+			if r.Method == http.MethodPut {
+				f.mu.Lock()
+				f.lost[id] = true
+				f.mu.Unlock()
+			}
+			if code == "" {
+				w.WriteHeader(status)
+				return
+			}
+			writeErr(w, status, code)
+			return
+		}
+	}
 	switch r.Method {
 	case http.MethodPost:
 		f.mu.Lock()

@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -55,6 +56,20 @@ func TestE2EMobileConsumerConformance(t *testing.T) {
 	}
 }
 
+// withDevPostgresPassword is a scaffolded dev main.k whose host Postgres, the
+// IdP that logs in to it and the api's DATABASE_URL use password instead of the
+// scaffold's shared default.
+func withDevPostgresPassword(t *testing.T, dev, password string) string {
+	t.Helper()
+	const dsn = "postgres://postgres:postgres@"
+	infra := regexp.MustCompile(`(?m)^( *)name = "(?:postgres|idp)"$`)
+	if n, d := len(infra.FindAllString(dev, -1)), strings.Count(dev, dsn); n != 2 || d != 1 {
+		t.Fatalf("dev main.k declares %d of postgres and idp and %d %q; update this helper:\n%s", n, d, dsn, dev)
+	}
+	dev = strings.Replace(dev, dsn, "postgres://postgres:"+password+"@", 1)
+	return infra.ReplaceAllString(dev, "$0\n${1}password = \""+password+"\"")
+}
+
 // A project born with no frontend and no service that scaffolds an Expo app
 // grows the login broker; its dev env must then RUN the api that hosts it. The
 // test brings the stack up with `forge env up dev` and starts a handoff against
@@ -88,7 +103,8 @@ func TestE2EMobileOnlyEnvUpServesTheLoginBroker(t *testing.T) {
 	if !apiPortOf.MatchString(dev) {
 		t.Fatalf("dev main.k no longer resolves the api port from 8085; update this test's port override:\n%s", dev)
 	}
-	writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortE2E(t))))
+	dev = apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortE2E(t)))
+	writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), withDevPostgresPassword(t, dev, rand.Text()))
 
 	t.Cleanup(func() {
 		if out, _, err := r.runExit(t, project, bin, "env", "down", "dev"); err != nil {

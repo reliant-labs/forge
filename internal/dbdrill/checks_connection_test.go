@@ -84,6 +84,9 @@ func TestInspectConnection(t *testing.T) {
 	}
 	// Only transport routing changes. TLS/authentication/session parameters all
 	// come from the production builder, as with a Kubernetes port forward.
+	cfg.LookupFunc = func(_ context.Context, host string) ([]string, error) {
+		return []string{host}, nil
+	}
 	cfg.DialFunc = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, address)
 	}

@@ -133,7 +133,7 @@ What it writes:
         SELECT USING (true) only                    -> forge:public
         RLS on, no policy                           -> forge:unscoped
       Everything else is listed in the report, verbatim, to port by hand.
-  .forge/import/supabase/   (gitignored, files 0600: customer data and hashes)
+  .forge/import/supabase/   customer data and hashes (` + supabaseimport.PrivateNote() + `)
       data.sql       every row of those schemas (COPY), loaded by --data-dsn
       users.jsonl    the identity import file: same user ids, bcrypt hashes,
                      confirmed flags, GitHub/Google links
@@ -725,7 +725,7 @@ func printImportSummary(w io.Writer, rep *supabaseimport.Report) {
 		}
 		extra := ""
 		if f.Private {
-			extra = "  (private: gitignored, 0600)"
+			extra = "  (private: " + supabaseimport.PrivateNote() + ")"
 		}
 		p("  %-11s %s%s\n", state, f.Path, extra)
 	}
@@ -753,7 +753,7 @@ func markWritten(rep *supabaseimport.Report, path string) {
 }
 
 // writeSupabaseImportFile writes body atomically; a private file is 0600 in a 0700
-// directory.
+// directory, which restricts nothing on Windows (supabaseimport.PrivateNote).
 func writeSupabaseImportFile(path string, body []byte, private bool) error {
 	dirMode, mode := os.FileMode(0o755), os.FileMode(0o644)
 	if private {

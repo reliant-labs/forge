@@ -58,3 +58,29 @@ func TestReportListsWhatIsLeftAndNoSecrets(t *testing.T) {
 		}
 	}
 }
+
+// The report may promise mode 0600 only where the host has mode bits.
+func TestReportSaysHowPrivateFilesAreProtected(t *testing.T) {
+	was := hostOS
+	t.Cleanup(func() { hostOS = was })
+	for goos, want := range map[string]string{
+		"linux":   "gitignored, 0600",
+		"darwin":  "gitignored, 0600",
+		"windows": "gitignored; on Windows, readable by everyone who can read its folder",
+	} {
+		hostOS = goos
+		r := &Report{
+			Files:    []OutputFile{{Path: CronCommandsPath, Private: true, Written: true}},
+			CronJobs: []CronJobSummary{{Name: "nightly", Schedule: "0 3 * * *"}},
+		}
+		r.CompileLeft()
+		md := r.Markdown()
+		// Once in the list of files, once in what is left to do.
+		if n := strings.Count(md, want); n != 2 {
+			t.Errorf("%s: the report says %q %d time(s), want 2:\n%s", goos, want, n, md)
+		}
+		if goos == "windows" && strings.Contains(md, "0600") {
+			t.Errorf("the report promises mode 0600 on Windows:\n%s", md)
+		}
+	}
+}

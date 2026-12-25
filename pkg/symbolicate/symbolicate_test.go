@@ -33,6 +33,18 @@ const (
 	shopUUIDx = "0F439E54-47D9-3B93-9675-F1A412615224"
 )
 
+// closeBuild closes b when the test ends. Call it after the t.TempDir that holds
+// b's files: cleanups run last first, and Windows refuses to delete a file that
+// is still open.
+func closeBuild(t *testing.T, b *Build) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := b.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+}
+
 func assembleBuild(t *testing.T, opts AssembleOptions, inputs ...string) *Build {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "build")
@@ -43,6 +55,7 @@ func assembleBuild(t *testing.T, opts AssembleOptions, inputs ...string) *Build 
 	if err != nil {
 		t.Fatalf("OpenBuild: %v", err)
 	}
+	closeBuild(t, b)
 	if err := CheckBuild(b); err != nil {
 		t.Fatalf("CheckBuild: %v", err)
 	}

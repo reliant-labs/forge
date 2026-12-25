@@ -1,6 +1,6 @@
 ---
 name: observability/query/releases
-description: Find what release was live at a timestamp or trace, inspect promotions and rollbacks, and read release health without expensive polling.
+description: Find which release was live at a timestamp or trace, inspect promotions and rollbacks, read release health without expensive polling, and follow live-release fields from issues, traces and database queries.
 ---
 
 # What was live when: `forge env releases`

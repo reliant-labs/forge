@@ -287,7 +287,7 @@ func readEnvRecordsFor(ctx context.Context, projectDir, env string, entities *KC
 	// The ledger, not the session target, says where the records are: a
 	// hosted env reports no sessions (its sessionTarget is not Hosted), yet
 	// its promotions and floors live on its control plane.
-	if l, lerr := ledgerForEntities(env, entities, projectDir); lerr == nil && l.Hosted {
+	if l, lerr := ledgerForEntitiesWith(env, entities, projectDir, resolveStatusCredential); lerr == nil && l.Hosted {
 		return readHostedEnvRecords(ctx, env, entities, now)
 	}
 	target, err := sessionTargetForEntities(env, entities, projectDir)
@@ -391,7 +391,7 @@ func readMachineEnvRecords(env, projectDir string, target sessionTarget, now tim
 // both of which are secondary observations of what the reconciler actually
 // did.
 func readHostedEnvRecords(ctx context.Context, env string, entities *KCLEntities, now time.Time) (envStatusRecords, error) {
-	ledger, err := ledgerForEntities(env, entities, projectDirForKCL())
+	ledger, err := ledgerForEntitiesWith(env, entities, projectDirForKCL(), resolveStatusCredential)
 	if err != nil {
 		return envStatusRecords{}, err
 	}

@@ -69,6 +69,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
@@ -1319,7 +1320,7 @@ func Introspect(db Queryer) ([]Table, error) { return introspect(db) }
 // and its catalog comment, where an opt-in (ViewMarkerEntity) lives.
 func IntrospectViews(db Queryer) ([]Table, error) {
 	ctx := context.Background()
-	rows, err := db.QueryContext(ctx, `
+	refs, err := listRelations(ctx, db, `
 		SELECT n.nspname, c.relname
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind IN ('v', 'm')
@@ -1328,21 +1329,6 @@ func IntrospectViews(db Queryer) ([]Table, error) {
 		ORDER BY n.nspname, c.relname`)
 	if err != nil {
 		return nil, fmt.Errorf("list shadow views: %w", err)
-	}
-	type ref struct{ schema, name string }
-	var refs []ref
-	for rows.Next() {
-		var r ref
-		if err := rows.Scan(&r.schema, &r.name); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		refs = append(refs, r)
-	}
-	cerr := rows.Err()
-	_ = rows.Close()
-	if cerr != nil {
-		return nil, cerr
 	}
 	var views []Table
 	for _, r := range refs {
@@ -1353,6 +1339,25 @@ func IntrospectViews(db Queryer) ([]Table, error) {
 		views = append(views, v)
 	}
 	return views, nil
+}
+
+// relationRef names one relation: its schema and its name.
+type relationRef struct{ schema, name string }
+
+// listRelations runs query, which selects (schema, name) pairs. The rows are
+// closed before it returns: the caller introspects each relation next, on
+// what may be a single connection.
+func listRelations(ctx context.Context, db Queryer, query string) ([]relationRef, error) {
+	var refs []relationRef
+	err := sqlrows.Each(ctx, db, query, nil, func(rows *sql.Rows) error {
+		var r relationRef
+		if err := rows.Scan(&r.schema, &r.name); err != nil {
+			return err
+		}
+		refs = append(refs, r)
+		return nil
+	})
+	return refs, err
 }
 
 // introspectView reads a view's comment and columns. pg_attribute rather
@@ -1409,7 +1414,7 @@ func introspect(db Queryer) ([]Table, error) {
 	// schema_migrations, migratekit's schema_migrations_compat and
 	// schema_migrations_applied); keep
 	// everything a project defined, including non-public schemas.
-	rows, err := db.QueryContext(ctx, `
+	refs, err := listRelations(ctx, db, `
 		SELECT table_schema, table_name
 		FROM information_schema.tables
 		WHERE table_type = 'BASE TABLE'
@@ -1418,21 +1423,6 @@ func introspect(db Queryer) ([]Table, error) {
 		ORDER BY table_schema, table_name`)
 	if err != nil {
 		return nil, fmt.Errorf("list shadow tables: %w", err)
-	}
-	type ref struct{ schema, name string }
-	var refs []ref
-	for rows.Next() {
-		var r ref
-		if err := rows.Scan(&r.schema, &r.name); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		refs = append(refs, r)
-	}
-	cerr := rows.Err()
-	_ = rows.Close()
-	if cerr != nil {
-		return nil, cerr
 	}
 
 	var tables []Table
@@ -1480,54 +1470,11 @@ func introspectTable(ctx context.Context, db Queryer, schema, name string) (Tabl
 	// column's `forge:*` declarations live. information_schema exposes no
 	// path to it, so it is read from the catalog by regclass + ordinal —
 	// the same shape introspectForeignKeys uses for constraint comments.
-	rows, err := db.QueryContext(ctx, `
-		SELECT column_name, data_type, udt_name, is_nullable, column_default, is_generated,
-		       is_identity, character_maximum_length,
-		       COALESCE(col_description(format('%I.%I', table_schema, table_name)::regclass,
-		                                ordinal_position), '')
-		FROM information_schema.columns
-		WHERE table_schema = $1 AND table_name = $2
-		ORDER BY ordinal_position`, schema, name)
+	cols, err := introspectColumns(ctx, db, schema, name)
 	if err != nil {
 		return t, err
 	}
-	for rows.Next() {
-		var (
-			col         Column
-			dataType    string
-			udtName     string
-			isNullable  string
-			deflt       sql.NullString
-			isGenerated string
-			isIdentity  string
-			maxChars    sql.NullInt64
-			comment     string
-		)
-		if err := rows.Scan(&col.Name, &dataType, &udtName, &isNullable, &deflt, &isGenerated, &isIdentity, &maxChars, &comment); err != nil {
-			_ = rows.Close()
-			return t, err
-		}
-		col.Comment = comment
-		if maxChars.Valid && maxChars.Int64 > 0 {
-			col.MaxChars = int(maxChars.Int64)
-		}
-		col.DeclType = pgDeclType(dataType, udtName)
-		col.Type, col.IsArray, col.TypeKnown = MapDeclaredType(col.DeclType)
-		col.NotNull = isNullable == "NO"
-		// is_generated is 'ALWAYS' for GENERATED ALWAYS AS (...) STORED
-		// columns, 'NEVER' otherwise.
-		col.IsGenerated = isGenerated == "ALWAYS"
-		col.IsIdentity = isIdentity == "YES"
-		if deflt.Valid {
-			col.Default = deflt.String
-		}
-		t.Columns = append(t.Columns, col)
-	}
-	cerr := rows.Err()
-	_ = rows.Close()
-	if cerr != nil {
-		return t, cerr
-	}
+	t.Columns = cols
 
 	pks, err := introspectPrimaryKey(ctx, db, schema, name)
 	if err != nil {
@@ -1566,6 +1513,51 @@ func introspectTable(ctx context.Context, db Queryer, schema, name string) (Tabl
 	t.Checks = checks
 
 	return t, nil
+}
+
+// introspectColumns reads the columns of schema.name in ordinal order.
+func introspectColumns(ctx context.Context, db Queryer, schema, name string) ([]Column, error) {
+	var cols []Column
+	err := sqlrows.Each(ctx, db, `
+		SELECT column_name, data_type, udt_name, is_nullable, column_default, is_generated,
+		       is_identity, character_maximum_length,
+		       COALESCE(col_description(format('%I.%I', table_schema, table_name)::regclass,
+		                                ordinal_position), '')
+		FROM information_schema.columns
+		WHERE table_schema = $1 AND table_name = $2
+		ORDER BY ordinal_position`, []any{schema, name}, func(rows *sql.Rows) error {
+		var (
+			col         Column
+			dataType    string
+			udtName     string
+			isNullable  string
+			deflt       sql.NullString
+			isGenerated string
+			isIdentity  string
+			maxChars    sql.NullInt64
+			comment     string
+		)
+		if err := rows.Scan(&col.Name, &dataType, &udtName, &isNullable, &deflt, &isGenerated, &isIdentity, &maxChars, &comment); err != nil {
+			return err
+		}
+		col.Comment = comment
+		if maxChars.Valid && maxChars.Int64 > 0 {
+			col.MaxChars = int(maxChars.Int64)
+		}
+		col.DeclType = pgDeclType(dataType, udtName)
+		col.Type, col.IsArray, col.TypeKnown = MapDeclaredType(col.DeclType)
+		col.NotNull = isNullable == "NO"
+		// is_generated is 'ALWAYS' for GENERATED ALWAYS AS (...) STORED
+		// columns, 'NEVER' otherwise.
+		col.IsGenerated = isGenerated == "ALWAYS"
+		col.IsIdentity = isIdentity == "YES"
+		if deflt.Valid {
+			col.Default = deflt.String
+		}
+		cols = append(cols, col)
+		return nil
+	})
+	return cols, err
 }
 
 // introspectChecks returns the table's CHECK constraints via pg_catalog:

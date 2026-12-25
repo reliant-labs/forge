@@ -112,7 +112,7 @@ type Context struct {
 // Workload attachments are read, matched by Source "workload:<name>") and
 // the collector their pulls come from.
 type WorkloadTelemetry struct {
-	Collector collector.CollectorRef
+	Collector collector.Ref
 	Targets   []telemetry.Target
 }
 

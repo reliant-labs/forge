@@ -239,8 +239,7 @@ func TestObsCheckWaitDoesNotSpinOnAnEndAlreadyPast(t *testing.T) {
 func TestObsCheckWaitStillJudgesAWindowEndingInTheLastMinuteOfTimeout(t *testing.T) {
 	for _, skew := range []time.Duration{0, 30 * time.Second} {
 		for _, timeout := range []time.Duration{5 * time.Minute, 7*time.Minute + 30*time.Second, 14 * time.Minute} {
-			for _, before := range []time.Duration{59, 45, 30, 16, 15, 12, 10} {
-				before *= time.Second
+			for _, before := range []time.Duration{59 * time.Second, 45 * time.Second, 30 * time.Second, 16 * time.Second, 15 * time.Second, 12 * time.Second, 10 * time.Second} {
 				t.Run(fmt.Sprintf("control plane %s behind, --timeout %s, the window closes %s before it", skew, timeout, before), func(t *testing.T) {
 					closes := timeout - before
 					p := obsNow.Add(closes - skew - 15*time.Minute)

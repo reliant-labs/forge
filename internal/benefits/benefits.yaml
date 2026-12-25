@@ -6595,8 +6595,7 @@ tiers:
     title: Observe
     do: >-
       Send the app's telemetry with `forge obs init <env>` (any language, any
-      host; `--lang <lang>` prints the bootstrap file), and check scheduled jobs
-      in with `forge obs checkin`.
+      host; `--lang <lang>` prints the bootstrap file).
     start: obs init prod
     skill: observability/monitoring-only
     benefits:
@@ -6604,7 +6603,6 @@ tiers:
       - otel-bootstrap-any-language
       - obs-check
       - obs-health-digest
-      - heartbeats-external-jobs
       - issues-triage
   - rung: 1
     id: record
@@ -6638,6 +6636,7 @@ tiers:
       - env-verify-parity
       - promotion-required-gates-approval-hook
       - rollback-floors
+      - heartbeats-external-jobs
   - rung: 3
     id: host
     title: Host

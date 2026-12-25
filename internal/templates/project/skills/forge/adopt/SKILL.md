@@ -29,6 +29,8 @@ This skill has two jobs: to let you tell the user, truthfully and briefly, what
 forge would do for this repo and what it costs; and to send you to the
 sub-skill that does the work. Survey before you quote a number.
 
+It plans adoption. To find problems in the app as it is, load `readiness`.
+
 `forge project benefits` lists what applies to the repo you are in: outside a
 forge project, only what works with no forge.yaml, each with its first step and
 an estimate (`--json` to query it, `--all` for everything). Run it during the
@@ -57,7 +59,7 @@ Say these in the user's terms. Each names its entry in forge's benefits registry
 | **Telemetry with no SDK to configure** (Node) | `initNodeTelemetry` ships logs, uncaught errors and spans over OTLP/HTTP | `node-telemetry` |
 | **Playbooks that match the tool** | 180+ skills served by the forge binary, and its MCP tools | `skills-in-the-binary`, `mcp-server` |
 | **A static site or SPA live, with environments** | an existing Vite or Next.js app adopted in place; hosted, free in one organization per person | `static-site-first-class`, `free-static-site`, `claimable-deploys` |
-| **Dashboards, issues and alerts for the app as it runs** | `forge obs init` mints an ingest token; three `OTEL_*` variables send any app's telemetry to dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in required); forge need not build or deploy it | `monitoring-any-language`, `obs-check` |
+| **Dashboards and issues for the app as it runs** | `forge obs init` mints an ingest token; three `OTEL_*` variables send any app's telemetry to dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in required); forge need not build or deploy it | `monitoring-any-language`, `obs-check` |
 | **Deploys with a memory** | one `forge release record` step after the user's own deploy job: a deploy marker and an `obs check` verdict per release, a Releases page | `record-deploys`, `release-ledger` |
 | **Proof before forge touches a deploy** | `forge.OnExternal` drives their own Helm, Fly, Cloud Run or script; `forge env verify` shows no diff first and changes nothing | `external-deploy-tooling`, `env-verify-parity` |
 | **Their migration tool, forge's checks** | goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle, Alembic, Django, Rails, Knex, Sequelize or their own command stays; forge lints what it applies | `keep-your-migration-tool` |
@@ -83,7 +85,7 @@ to trust, and the user can stop after any of them.
 | **Supply-chain scan** | `forge security scan`: SBOM, known vulnerabilities, committed secrets, licenses and unpinned GitHub Actions in one report, a suggested fix per finding; a step in their CI | nothing (any language) | ~5 min / ~1 min | `vuln` |
 | **Runtime libraries** | `forge/pkg` (Go), `@reliantlabs/forge-web-runtime` (Node, browser) | a Go module, or Node ≥ 22 | ~15–30 min / ~2 min | `adopt/libraries` |
 | **Monitoring: instrument** | logs, traces and RED metrics in forge's shape, to any OTLP backend | nothing | ~30–60 min / ~5 min | `adopt/monitoring` |
-| **Monitoring: hosted dashboards** | dashboards, issues, alerts, `forge obs` for agents, an `obs check` verdict per `service.version` — for any app, wherever it runs | sign-in | ~15 min with an OTel SDK in place, ~30–60 min without / ~10 min | `observability/monitoring-only` |
+| **Monitoring: hosted dashboards** | dashboards, issues, `forge obs` for agents, an `obs check` verdict per `service.version` — for any app, wherever it runs; alerts need an env forge deploys | sign-in | ~15 min with an OTel SDK in place, ~30–60 min without / ~10 min | `observability/monitoring-only` |
 | **Monitoring + recorded deploys, at once** | `--kind observe` (below): each env's document, its build units external | nothing | ~5 min / ~1 min | `observability/monitoring-only` |
 | **Record deploys** | a deploy marker and an `obs check` verdict per release, a Releases page; their pipeline unchanged | the env's document (`deploy/envs/<env>.yaml`, from `obs init`) listing the workloads they deploy as `runtime: {type: external}`, no forge.yaml; a CI token | ~15 min / ~5 min | `deploy/record` |
 | **Every build unit, record-only** | `forge project detect` names each unit's framework; `--kind any` (below) declares each (Dockerfile, Next.js, Astro, Vite, Django, Rails, Go, Supabase, iOS …) as a workload on `forge.OnExternal` | a build unit | ~15 min / ~2 min | `deploy/external` |
@@ -198,7 +200,7 @@ The playbooks marked `applies: any` are worth reading in any repo: `debug`,
 `testing`, `forge-libraries`, `observability/tracing-lint`,
 `observability/monitoring-only`, `deploy/record`, `deploy/external`,
 `deploy/polyrepo`, `deploy/static-site`, `db/orm-and-safety`,
-`db/own-migration-tool`, `migration/ownership`, `connect` and this one. The rest describe a forge project:
+`db/own-migration-tool`, `migration/ownership`, `connect`, `readiness` and this one. The rest describe a forge project:
 adapt them, do not obey them blindly.
 
 ## Leaving is easy too

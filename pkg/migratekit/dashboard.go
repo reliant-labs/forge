@@ -36,14 +36,16 @@ import (
 // run asks Postgres what the role can effectively do — through PUBLIC and
 // through ownership as well as through grants to it — and fails with a
 // *DashboardPrivilegeError naming each object, privilege and fix if it can do
-// anything but read (dbgrants.DashboardPrivilegeViolations). The migrations
+// anything but read (dbgrants.DashboardPrivilegeViolations). One state only
+// warns, while the role cannot log in: PUBLIC's CREATE on a public schema from
+// before Postgres 15 (dbgrants.EnforcedViolations). The migrations
 // are committed by then, so the run keeps failing until a migration revokes
 // it, and the release that over-granted never serves; the check detects, it
 // does not prevent. It fails rather than warns because a dashboard role that
 // can write is not a dashboard role. What it holds through PUBLIC is the one
 // state an existing database can already be in (Postgres 14's CREATE on
-// public); the error names the REVOKE, which the project writes: forge
-// revokes nothing.
+// public); the warning and the error name the REVOKE, which the project
+// writes: forge revokes nothing.
 //
 // Neither runs when the schema is ahead of this binary: nothing is applied,
 // and the newer release's own run does both.
@@ -64,6 +66,10 @@ type DashboardRole struct {
 	// CanLogin is true when dashboards are on: the deploy made the role
 	// login-capable. Off, its grants stay in place and nobody can use them.
 	CanLogin bool
+	// Warnings are privileges beyond reading that did not fail the run
+	// because the role cannot log in (dbgrants.EnforcedViolations). The run
+	// fails on them once it can.
+	Warnings []dbgrants.Violation
 	// SecurityDefiner lists the SECURITY DEFINER functions the role can
 	// execute (dbgrants.SecurityDefinerExposure), whether or not it can log in
 	// now: each runs as its owner, so it can read past the column grants and
@@ -175,13 +181,16 @@ func checkDashboardRole(ctx context.Context, conn *sql.Conn, d *DashboardRole) e
 	if err != nil {
 		return err
 	}
-	if len(violations) > 0 {
-		return &DashboardPrivilegeError{Role: dashboardRole, Violations: violations}
-	}
 	_, d.CanLogin, err = dbgrants.RoleLogin(ctx, conn, dashboardRole)
 	if err != nil {
 		return err
 	}
+	fail, warn := dbgrants.EnforcedViolations(violations, d.CanLogin)
+	if len(fail) > 0 {
+		// Name everything, the warnings included: all of it must go.
+		return &DashboardPrivilegeError{Role: dashboardRole, Violations: violations}
+	}
+	d.Warnings = warn
 	// Informational, like the read-only role's: a failed lookup does not
 	// fail a run that succeeded.
 	if fns, err := dbgrants.SecurityDefinerExposure(ctx, conn, dashboardRole); err == nil {

@@ -367,6 +367,16 @@ func mlRemediationsConnect(ctx context.Context, o mlRemediationsOptions) (cloudC
 	return client, org, nil
 }
 
+// personOnlyFix is what to do when a control plane takes an action from a
+// person only and refused the token presented. Under a host application there
+// is no `forge login` to suggest.
+func personOnlyFix() string {
+	if cloud.HostSignsIn() {
+		return "review them in the console"
+	}
+	return "run `forge login` and retry without --token or the token env var, or review them in the console"
+}
+
 // mlRemediationsCallError maps a failed call onto exit 2 with what to do.
 //
 // The control plane gives the reads to a person only: a machine credential is
@@ -378,7 +388,7 @@ func mlRemediationsCallError(what, env string, err error) error {
 	if errors.As(err, &ce) {
 		switch {
 		case ce.HasReason("human_only"):
-			return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s: env %s's control plane gives ML remediations to a person only and refused this credential, a token (human_only): run `forge login` and retry without --token or the token env var, or review them in the console", what, env)}
+			return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s: env %s's control plane gives ML remediations to a person only and refused this credential, a token (human_only): %s", what, env, personOnlyFix())}
 		case ce.HasReason("cli_login_not_allowed"):
 			return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s: env %s's control plane does not admit a forge CLI login to ML remediations yet (cli_login_not_allowed): review them in the console until it does", what, env)}
 		case ce.HasReason("FEATURE_NOT_ENTITLED"):

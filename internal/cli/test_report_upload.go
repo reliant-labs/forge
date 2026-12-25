@@ -277,9 +277,9 @@ func uploadTestReport(ctx context.Context, in testUploadInput) *testUpload {
 			ep.URL, why, ep.TokenEnv))
 	}
 	if err != nil {
-		return finish(testUploadSkipped, fmt.Sprintf("not signed in to %s (%v); sign in with `%s login`, set %s to a token with tests:write (%s), "+
+		return finish(testUploadSkipped, fmt.Sprintf("not signed in to %s (%v); to fix it: %s, set %s to a token with tests:write (%s), "+
 			"or in GitHub Actions grant the job `permissions: id-token: write`",
-			ep.URL, firstLine(err.Error()), Name(), ep.TokenEnv, cloud.TokenSettingsWhere(ep.URL)))
+			ep.URL, firstLine(err.Error()), cloud.SignInHint(), ep.TokenEnv, cloud.TokenSettingsWhere(ep.URL)))
 	}
 	client := cloud.NewClient(ep, cred)
 	client.HTTP.Timeout = testUploadTimeout

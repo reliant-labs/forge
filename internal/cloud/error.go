@@ -115,6 +115,11 @@ type Error struct {
 	Procedure string
 	Endpoint  string
 
+	// signIn and project are which sign-in made the call (never the token) and
+	// the project it acts for, for a message that names them.
+	signIn  string
+	project string
+
 	// message is the rendered, actionable text (see connectError). Held
 	// separately so Error() stays the human-facing sentence while the
 	// fields above stay machine-readable.
@@ -280,6 +285,19 @@ func (c *Client) connectError(procedure string, resp *http.Response, raw []byte)
 	}
 
 	cred := c.credential()
+	out.signIn, out.project = cred.describe(), c.Endpoint.ProjectName
+	if out.Reason == ReasonHostedProjectNotFound {
+		// The control plane answers the same for a project that does not
+		// exist and one this account may not see: claim neither.
+		subject := "that project"
+		if out.project != "" {
+			subject = "project " + out.project
+		}
+		out.message = fmt.Sprintf("%s failed (HTTP %d%s) against %s\n  this sign-in cannot see %s\n  sign-in: %s%s%s\n  reason: %s",
+			procedure, resp.StatusCode, codeSuffix(out.Code), c.Endpoint.URL, subject, out.signIn,
+			cred.otherAccountFix(c.Endpoint), detailSuffix(detail), out.Reason)
+		return out
+	}
 	switch resp.StatusCode {
 	case http.StatusServiceUnavailable:
 		if out.Reason == ReasonAccessTokenUnavailable {
@@ -386,6 +404,13 @@ func authFix(detail, endpoint, tokenEnv string, cred Credential) string {
 		return fmt.Sprintf(
 			"fix: sign in again in the application that provided this credential (%s)\n"+
 				"     export %s=<token>      (CI — a token bypasses the credential helper)", cred.From, tokenEnv)
+	}
+	if (cred.Source == SourceFlag || cred.Source == SourceEnv) && cred.Kind != KindHuman && HostSignsIn() {
+		// `forge login` is refused under a host: the way back to the host's
+		// sign-in is to stop overriding it.
+		return fmt.Sprintf(
+			"fix: drop %s to use your host application's sign-in, or set %s to a token that is accepted and holds what the call needs",
+			cred.From, tokenEnv)
 	}
 	if m := missingScopeRe.FindStringSubmatch(detail); m != nil {
 		return fmt.Sprintf(

@@ -160,9 +160,9 @@ func (r *securityScanRun) sendSourceSBOM(ctx context.Context) *securityreport.Up
 			ep.URL, why, ep.TokenEnv, accesstoken.ScopeSBOMWrite)
 	}
 	if err != nil {
-		return fail(securityreport.UploadRefused, "not signed in to %s (%v); sign in with `%s login`, set %s to a token with %s (%s), "+
+		return fail(securityreport.UploadRefused, "not signed in to %s (%v); to fix it: %s, set %s to a token with %s (%s), "+
 			"or in GitHub Actions grant the job `permissions: id-token: write`",
-			ep.URL, firstLine(err.Error()), Name(), ep.TokenEnv, accesstoken.ScopeSBOMWrite, cloud.TokenSettingsWhere(ep.URL))
+			ep.URL, firstLine(err.Error()), cloud.SignInHint(), ep.TokenEnv, accesstoken.ScopeSBOMWrite, cloud.TokenSettingsWhere(ep.URL))
 	}
 	org := strings.TrimSpace(opts.org)
 	if cred.Kind == "human" && ep.ProjectID == "" {

@@ -2241,18 +2241,18 @@ var removals = []removal{
 		},
 		Allowances: []allowance{
 			{
-				Name:    "ML remediator image release script and Docker buildx",
+				Name:    "component image release script and Docker buildx",
 				Reason:  "This standalone image-release script takes a version and repository; it does not invoke forge build. Docker buildx's boolean --push is followed by its build context, not a forge registry override.",
 				Token:   regexp.MustCompile(`--push\s+["<]`),
-				Context: regexp.MustCompile(`scripts/build-ml-remediator-image\.sh --push|--metadata-file "\$meta" --push "\$ctx"|"\$build" --push "\$tag" "\$IMAGE"`),
-				Paths:   []string{"scripts/build-ml-remediator-image.sh", "scripts/release-ml-remediator.sh", ".github/workflows/release-ml-remediator.yml"},
+				Context: regexp.MustCompile(`scripts/build-(ml-remediator|query|component)-image\.sh( <component>)? --push|--metadata-file "\$meta" --push "\$ctx"|"\$build" --push "\$tag" "\$IMAGE"`),
+				Paths:   []string{"scripts/build-component-image.sh", "scripts/release-component-image.sh", ".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml"},
 			},
 			{
-				Name:    "ML remediator image release script's test",
-				Reason:  "The hermetic test of scripts/release-ml-remediator.sh asserts the argv its stub image build received: the build script's own version argument, not a forge registry override.",
+				Name:    "component image release script's test",
+				Reason:  "The hermetic test of scripts/release-component-image.sh asserts the argv its stub image build received: the build script's own version argument, not a forge registry override.",
 				Token:   regexp.MustCompile(`--push v1\.`),
 				Context: regexp.MustCompile(`called "\^build --push v1\.2\.3 \$image`),
-				Paths:   []string{"scripts/test-release-ml-remediator.sh"},
+				Paths:   []string{"scripts/test-release-component-image.sh"},
 			},
 			{
 				Name: "the migration that removes the helper, and its tests",

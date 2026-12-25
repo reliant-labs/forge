@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,6 +159,43 @@ func TestConnConfigMountedRotation(t *testing.T) {
 		if cfg, err := connConfig(d, "invalid"); err == nil || cfg != nil {
 			t.Fatal("malformed mounted trust did not fail closed")
 		}
+	}
+}
+
+func TestConnConfigRejectsInvalidTrust(t *testing.T) {
+	d := mountedDatabase(t)
+	root, cert := databaseCertificate(t, d.Host)
+	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"malformed PEM", []byte("-----BEGIN CERTIFICATE-----\nprivate-sentinel\n-----END CERTIFICATE-----")},
+		{"invalid DER", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("private-sentinel")})},
+		{"private key", keyPEM},
+		{"certificate then private key", append(append([]byte{}, root...), keyPEM...)},
+		{"certificate then garbage", append(append([]byte{}, root...), []byte("private-sentinel")...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeMount(t, d.CAFile, tc.data)
+			cfg, err := connConfig(d, "invalid")
+			if err == nil || cfg != nil {
+				t.Fatal("invalid trust must fail closed, not return a connection or plaintext fallback")
+			}
+			// Only these bounded diagnostics may leave the credential holder.
+			switch err.Error() {
+			case "database ledger: CA bundle is not certificate PEM", "database ledger: CA bundle contains an invalid certificate":
+			default:
+				t.Fatal("unexpected diagnostic for invalid trust")
+			}
+			if strings.Contains(err.Error(), "private-sentinel") || strings.Contains(err.Error(), string(keyPEM)) {
+				t.Fatal("trust material leaked in error")
+			}
+		})
 	}
 }
 

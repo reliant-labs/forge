@@ -86,6 +86,11 @@ func TestBenefitsEvidenceExists(t *testing.T) {
 		checkEvidence(fmt.Sprintf("limit %q", l.ID), l.Evidence)
 	}
 
+	// A rung's playbook is quoted by `forge why --cloud` and the tier page.
+	for _, tr := range reg.Tiers {
+		checkEvidence(fmt.Sprintf("tier %q", tr.ID), []benefits.Evidence{{Skill: tr.Skill}})
+	}
+
 	for _, b := range reg.Benefits {
 		checkEvidence(fmt.Sprintf("benefit %q", b.ID), b.Evidence)
 		// A rule's lane is the flag that runs it alone; "" is a rule only

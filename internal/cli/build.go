@@ -1090,7 +1090,7 @@ func recordBuild(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEn
 // is what keeps a refused release from pushing images under its version.
 //
 // A LIGHT build (no go build, no image build: a static site) is admitted
-// under the light-build reserve; every heavy lane it does not have checks
+// when what it writes fits; every heavy lane it does not have checks
 // the full reserve again before it runs.
 func preflightRealBuild(ctx context.Context, entities *KCLEntities, targets buildTargetSet, opts buildOptions, light bool) error {
 	// A project image that would compile a different forge than the host
@@ -1098,11 +1098,14 @@ func preflightRealBuild(ctx context.Context, entities *KCLEntities, targets buil
 	if err := preflightForgeBridge(opts, targets); err != nil {
 		return err
 	}
+	project := projectDirForKCL()
 	check := checkBuildStorageFn
 	if light {
-		check = checkLightBuildStorageFn
+		check = func(project string) error {
+			return checkLightBuildStorageFn(project, siteBuilds(project, entities)...)
+		}
 	}
-	if err := check(projectDirForKCL()); err != nil {
+	if err := check(project); err != nil {
 		return err
 	}
 	// Push access for the in-process pushes, with the credential docker was
@@ -2872,7 +2875,7 @@ func buildFrontend(ctx context.Context, fe config.FrontendConfig, memCaps buildM
 		fmt.Printf("[build] %s: a static site (type %q): built by the deploy that publishes it\n", fe.Name, fe.Type)
 		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start)}
 	}
-	// A package-manager build, not an image or go build: the light reserve.
+	// A package-manager build, not an image or go build: the light lane.
 	if err := checkLightBuildStorageFn(feDir); err != nil {
 		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start), err: err}
 	}

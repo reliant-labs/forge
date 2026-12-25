@@ -35,7 +35,7 @@ func TestIsolatedLoginIsWhatTheOrasPushesPresent(t *testing.T) {
 
 	dst := t.TempDir()
 	// keepCredentials: a deploy that builds a Dockerfile, as the eval's did.
-	if err := populateIsolatedDockerConfig(user, dst, true, host); err != nil {
+	if _, err := populateIsolatedDockerConfig(user, dst, true, host); err != nil {
 		t.Fatal(err)
 	}
 	// What `docker login` writes for a host pinned to the file.

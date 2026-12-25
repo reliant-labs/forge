@@ -20,6 +20,7 @@ import (
 
 type handoff struct {
 	path string
+	name string // argv[0], "" for path
 	args []string
 	env  []string
 }
@@ -47,8 +48,8 @@ func armDelegation(t *testing.T) (*handoff, *[]string) {
 			},
 		}
 	}
-	pinDelegateExec = func(path string, args, env []string) error {
-		got = handoff{path, args, env}
+	pinDelegateExec = func(path, name string, args, env []string) error {
+		got = handoff{path, name, args, env}
 		return nil
 	}
 	return &got, &installs

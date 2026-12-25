@@ -876,7 +876,14 @@ func execPinned(t delegateTarget, res forgedelegate.Result, args []string, respe
 	if v := resolved.env(); v != "" {
 		env = append(env, handoffTimingEnv+"="+v)
 	}
-	return pinDelegateExec(res.Path, args, env)
+	// A forge embedded in a host is typed `reliant forge`, and that is what the
+	// pinned forge has to print in its next steps, guide and skills: a bare
+	// `forge` is another program, or none.
+	name := ""
+	if host, _ := forgeEmbedding(); host != "" {
+		name = Name()
+	}
+	return pinDelegateExec(res.Path, name, args, env)
 }
 
 // pinBridge is the project's link to a local forge checkout, as the pin

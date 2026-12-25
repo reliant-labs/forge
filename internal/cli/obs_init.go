@@ -304,7 +304,7 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 	if err != nil {
 		return err
 	}
-	projectDir := ""
+	var projectDir string
 	if cfgPath != "" {
 		projectDir = filepath.Dir(cfgPath)
 	} else if projectDir, err = d.Getwd(); err != nil {

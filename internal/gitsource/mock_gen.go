@@ -14,7 +14,7 @@ import (
 )
 
 // forge:section MockSourceResolver
-// forge:hash=93656f30dc7c1e14403c5b94f6b7341e365892e60b9c31ad7ebbf480dc73218f
+// forge:hash=535ef8d4002e5a7984b96a61ec7873e5e0522ab4e4d842d125684d791927e3ca
 
 // MockSourceResolver is a test mock for the SourceResolver interface.
 //
@@ -26,7 +26,7 @@ import (
 type MockSourceResolver struct {
 	contractkit.Recorder
 	ResolveFunc func(context.Context, Source) (Resolution, error)
-	RefreshFunc func(Source) error
+	RefreshFunc func(context.Context, Source) error
 }
 
 // Resolve records the call and delegates to ResolveFunc when set.
@@ -39,10 +39,10 @@ func (m *MockSourceResolver) Resolve(ctx context.Context, src Source) (Resolutio
 }
 
 // Refresh records the call and delegates to RefreshFunc when set.
-func (m *MockSourceResolver) Refresh(src Source) error {
-	m.Recorder.Record("Refresh", src)
+func (m *MockSourceResolver) Refresh(ctx context.Context, src Source) error {
+	m.Recorder.Record("Refresh", ctx, src)
 	if m.RefreshFunc != nil {
-		return m.RefreshFunc(src)
+		return m.RefreshFunc(ctx, src)
 	}
 	return contractkit.MockNotSet("MockSourceResolver", "Refresh")
 }
@@ -70,6 +70,7 @@ func (m *MockSourceResolver) ResolveCalls() []MockSourceResolverResolveCall {
 // MockSourceResolverRefreshCall is one recorded call of MockSourceResolver.Refresh, one
 // field per parameter.
 type MockSourceResolverRefreshCall struct {
+	Ctx context.Context
 	Src Source
 }
 
@@ -79,7 +80,8 @@ func (m *MockSourceResolver) RefreshCalls() []MockSourceResolverRefreshCall {
 	var out []MockSourceResolverRefreshCall
 	for _, c := range m.Recorder.Calls("Refresh") {
 		var r MockSourceResolverRefreshCall
-		r.Src, _ = c.Args[0].(Source)
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Src, _ = c.Args[1].(Source)
 		out = append(out, r)
 	}
 	return out

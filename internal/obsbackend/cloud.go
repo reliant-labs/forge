@@ -245,7 +245,7 @@ func (refuseRun) Run(context.Context, obsquery.Stmt, Limits) (Result, error) {
 func explained(st []Statement) []Statement {
 	out := make([]Statement, len(st))
 	for i, s := range st {
-		s.Purpose += " (compiled locally; the control plane runs it against the org's own database)"
+		s.Purpose += " (compiled locally; the control plane runs it)"
 		out[i] = s
 	}
 	return out

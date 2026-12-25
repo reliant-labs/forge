@@ -67,7 +67,8 @@ type Role struct {
 // The fixed principals and policies every store gets.
 const (
 	// PolicyAccessAdmin is what `delegated` grants: author JWT mounts, roles
-	// and env-* policies, and nothing under the KV mount.
+	// and env-* policies, nothing under the KV mount, and no change to the
+	// self mount beyond its roles (see [denyMountRewrite]).
 	PolicyAccessAdmin = "access-admin"
 	// PolicyConverge is the converge Job's own: access-admin plus the KV
 	// mount, and policies of any name (consumers').
@@ -158,7 +159,7 @@ func BuildAccess(s Spec) (AccessDoc, error) {
 	envDir := fmt.Sprintf("%s/%s/%s", root, a.Org, a.Env)
 
 	doc.Policies = append(doc.Policies,
-		Policy{Name: PolicyAccessAdmin, Rules: accessAdminRules()},
+		Policy{Name: PolicyAccessAdmin, Rules: append(accessAdminRules(), denyMountRewrite(selfMount)...)},
 		Policy{Name: PolicyConverge, Rules: convergeRules(kv, doc.Transit, doc.Retired)},
 	)
 	selfAud := self.Audience
@@ -236,6 +237,20 @@ func accessAdminRules() []Rule {
 		{Path: "auth/jwt-*", Capabilities: []string{"create", "read", "update", "delete", "list"}},
 		{Path: "sys/policies/acl", Capabilities: []string{"list"}},
 		{Path: "sys/policies/acl/env-*", Capabilities: []string{"create", "read", "update", "delete"}},
+	}
+}
+
+// denyMountRewrite keeps access-admin off a mount the component converges: it
+// may add roles there, but not change how the mount verifies a login, nor
+// enable, disable or tune it. These paths are more specific than the
+// auth/jwt-* and sys/auth/jwt-* globs, so they win. The converge Job's own
+// policy does not carry them: it is what writes those mounts.
+func denyMountRewrite(mount string) []Rule {
+	deny := []string{"deny"}
+	return []Rule{
+		{Path: "auth/" + mount + "/config", Capabilities: deny},
+		{Path: "sys/auth/" + mount, Capabilities: deny},
+		{Path: "sys/auth/" + mount + "/*", Capabilities: deny},
 	}
 }
 

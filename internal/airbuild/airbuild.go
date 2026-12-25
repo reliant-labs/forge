@@ -138,7 +138,7 @@ func Run(ctx context.Context, o Options) Result {
 	}
 	sigs := o.Signals
 
-	code := 0
+	var code int
 	var err error
 	var installed bool
 	// Discard earlier output before the build: metadata changes alone do

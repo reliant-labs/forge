@@ -35,7 +35,7 @@ npx -y @reliantlabs/forge@latest env deploy prod --claimable --plan-only   # che
 npx -y @reliantlabs/forge@latest env deploy prod --claimable
 ```
 
-Unclaimed, it lives 72 hours, gets 125m CPU / 128 MiB and 256 MiB of Postgres
+Unclaimed, it lives 72 hours, gets 125m CPU / 256 MiB and 256 MiB of Postgres
 data, and has no outbound internet (this app needs none). Claim it, or deploy
 signed in (`reliant forge env deploy prod --yes`), to keep it; a backend and a
 database need billing on your organization. See [the examples

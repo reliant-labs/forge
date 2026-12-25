@@ -104,8 +104,10 @@ forge does not run a feed; whoever owns the pin does.
 
 ## Rolling back
 
-There is no rollback command (`deploy`). A bad Flux is a forge release that pins
-the previous operator version; CRD changes are additive, so the older controller
+Roll back by deploying the env's previous release (`forge env deploy <env>
+<previous-release>`, shown as BEHIND in the plan and bounded by the env's
+rollback floors), or roll forward with a forge release that pins the previous
+operator version; CRD changes are additive, so the older controller
 still reads them. To stop the operator from touching Flux while you work,
 annotate the FluxInstance `fluxcd.controlplane.io/reconcile=disabled`. **Never
 delete the FluxInstance to roll back**: deletion uninstalls Flux (forge marks

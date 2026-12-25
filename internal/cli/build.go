@@ -2068,12 +2068,19 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	mergeReleaseArtifacts(artifacts, models)
-	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	// Workloads a platform builds from git pin the commit, which is all a
 	// release of only them carries.
 	if err := addExternalCommitArtifacts(ctx, projectDir, entities, artifacts); err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
+	// An env that builds no image ships only published ones: record them, or
+	// its release would name nothing (release_declared_images.go).
+	if err := timedStep(ctx, "declared-images", func(ctx context.Context) error {
+		return recordDeclaredImages(ctx, entities, artifacts)
+	}); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
+	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+
 			"  A release pins immutable digests, which require a registry push — re-run with --push\n"+
@@ -2194,10 +2201,20 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 }
 
 // recordCutEvidence attaches a cut's evidence to rel, each step its own timed
-// stage: the artifacts' SBOMs, the commit's test report and the advisory vuln
+// stage: where its files' copies are kept, the artifacts' SBOMs, the commit's test report and the advisory vuln
 // scan of those SBOMs, whose verdict it returns. None of them fails the cut.
 // Extracted to hold cutReleaseFromBuildState under its statement budget.
 func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, ledger envLedger, noVulnDBPull bool) *cutVulnVerdict {
+	// A copy of each declared output's bytes, kept where the env's later
+	// deploys can reach it, so deploying this release from a checkout that
+	// never built it (a rollback) hands the hook the same bytes
+	// (release_file_copies.go). Never refuses the cut.
+	_ = timedStep(ctx, "file-copies", func(ctx context.Context) error {
+		keepReleaseFileCopies(ctx, fileCopyCut{
+			ProjectDir: cut.ProjectDir, Env: cut.Env, Version: cut.Version, Entities: cut.Entities, Hosted: ledger.Hosted, Log: os.Stdout,
+		}, rel.Artifacts)
+		return nil
+	})
 	// LAST before the record, after every check that can refuse the cut:
 	// an SBOM costs seconds per artifact, and a refused cut should not pay
 	// for them (build_sbom.go).
@@ -2844,6 +2861,12 @@ func buildFrontend(ctx context.Context, fe config.FrontendConfig, memCaps buildM
 	// purpose. Re-deriving through Dir would apply a containment check to
 	// a path that is legitimately external and undo the resolution.
 	feDir := fe.DeclaredDir()
+	if fe.Type == config.FrontendTypeStatic {
+		// A static site is built by its build_cmd where it is published
+		// (env deploy / env build), never by this `npm run build`.
+		fmt.Printf("[build] %s: a static site (type %q): built by the deploy that publishes it\n", fe.Name, fe.Type)
+		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start)}
+	}
 	// A package-manager build, not an image or go build: the light reserve.
 	if err := checkLightBuildStorageFn(feDir); err != nil {
 		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start), err: err}
@@ -4082,7 +4105,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 	dockerArgs = append(dockerArgs[:1:1], append(coverArgs, dockerArgs[1:]...)...)
 	// The image's timestamps follow the last change to ITS inputs (context +
 	// Dockerfile), so an unrelated commit does not move its digest.
-	epoch := ""
+	var epoch string
 	if d != nil && d.ContextDir != "" {
 		// Another repository's checkout: its own history dates it.
 		epoch = resolveSourceDateEpoch(ctx, d.ContextDir)

@@ -53,11 +53,11 @@ import (
 
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/stsresize"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/deploy/openbao"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/stsresize"
 	"github.com/reliant-labs/forge/pkg/telemetry/collector"
 )
 
@@ -1823,7 +1823,7 @@ func expandTierDeclarations(items []any, network *deploy.EnvNetworkPolicy, pullS
 // declared telemetry: each group's Workload targets and the collector of its
 // cluster ride its RenderWorkloads call (deploy.Context.Telemetry), so the
 // workloads' own NetworkPolicies admit the collector that pulls them.
-func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, pullSecrets map[workloadGroupKey][]string, tel *envTelemetry, collectors map[string]collector.CollectorRef) ([]any, error) {
+func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, pullSecrets map[workloadGroupKey][]string, tel *envTelemetry, collectors map[string]collector.Ref) ([]any, error) {
 	groups := map[workloadGroupKey]*workloadGroup{}
 	var order []workloadGroupKey
 	leaders := map[int]workloadGroupKey{}
@@ -2272,6 +2272,11 @@ func KubectlApplyNamespaced(ctx context.Context, kctx, namespace, manifests stri
 // rollout-strategy recovery, and the apply-completeness verification every
 // forge apply is gated on.
 func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests string) error {
+	// A Secret that was once `kubectl apply`d holds a copy of its values in an
+	// annotation, which this apply could refresh (secret_last_applied.go).
+	if err := dropSecretLastApplied(ctx, contextKubectl(kctx), namespace, manifests); err != nil {
+		return err
+	}
 	// Server-side apply removes only fields forge itself owned; a hand edit's
 	// fields and ownerless ones survive it. Claiming them first is what makes
 	// the apply converge each object to its declaration (field_ownership.go).

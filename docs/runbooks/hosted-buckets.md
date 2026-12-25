@@ -72,8 +72,9 @@ every path below; never set `"delete"` to back out, it destroys every object.
   the ManagedBucket resources by hand: the first stops every workload that
   reads them from starting, the second invites a re-provision under a new
   name.
-- **After step 3, forge defect:** roll forward with a forge fix (forge has
-  no rollback; `deploy/release` skill, "Verify + recover"). A consumer that must stop
+- **After step 3, forge defect:** roll forward with a forge fix, or deploy the
+  release before it (BEHIND, above the env's rollback floor; `deploy/release`
+  skill, "Verify + recover"). A consumer that must stop
   using hosted buckets meanwhile rebinds its buckets to `forge.BucketOnS3`
   in its env (the retained bucket's name is in the ManagedBucket's
   `status.bucketName`) and deploys; the retained bucket keeps its objects.

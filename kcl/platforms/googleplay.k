@@ -56,8 +56,10 @@ from a bad build is a new versionCode, never an older one.
 `googleplay.Upload` IS a forge.OnExternal: add a `status` that prints the
 track's latest versionCode, {"version": "<versionCode>"}, for
 `forge env verify` to compare with the release. Play refuses a versionCode
-it has seen, so a build cannot be re-uploaded or un-shipped: recovery is
-shipping a new one.
+it has seen, so a build cannot be re-uploaded or rolled back: `irreversible`
+says so, and rolling the env back to an earlier release is refused for this
+workload before anything is written. Roll the rest of the env back with
+`--target`, and ship a newer build of the app.
 
 Flags checked against fastlane 2.242.0 `fastlane supply --help` (and a local
 run that stopped at the credentials step), https://docs.fastlane.tools/actions/supply/
@@ -81,6 +83,8 @@ schema Upload(forge.OnExternal):
     # A staged rollout's user fraction, above 0 and below 1: the release is
     # uploaded as inProgress to that fraction of users. 0 is a full release.
     rollout: float = 0
+
+    irreversible = "Google Play refuses a versionCode it has seen, so an uploaded build cannot be rolled back"
 
     deploy = ["fastlane", "supply",
         "--aab=$FORGE_ARTIFACT_FILE",

@@ -47,6 +47,9 @@ type server struct {
 	cfg   Config
 	now   func() time.Time
 	stats stats
+	// chtimes is os.Chtimes; a test makes it fail, as for a reader that may
+	// not change the trusted tier's times.
+	chtimes func(name string, atime, mtime time.Time) error
 
 	encMu sync.Mutex
 	bw    *bufio.Writer
@@ -55,7 +58,7 @@ type server struct {
 
 // newServer returns a server over an already Resolved cfg.
 func newServer(cfg Config) *server {
-	return &server{cfg: cfg, now: time.Now}
+	return &server{cfg: cfg, now: time.Now, chtimes: os.Chtimes}
 }
 
 // serve speaks the GOCACHEPROG protocol on r and w until cmd/go sends close
@@ -145,15 +148,14 @@ func (s *server) get(actionID []byte) *response {
 		if e, ok := readIndex(s.cfg.Trusted, actionID); ok {
 			path := fileName(s.cfg.Trusted, e.outputID, "d")
 			if info, ok := outputOK(path, e.size); ok {
-				// Returned in place: no bytes are ever written to trusted.
-				// The restamp is best effort, like markUsed: it fails
-				// (EPERM, EROFS) for a reader that is not the owner or
-				// behind a read-only mount, and changes no bytes.
-				now := s.now()
-				markUsed(path, info, now)
-				markUsed(fileName(s.cfg.Trusted, actionID, "a"), nil, now)
-				s.stats.TrustedHits.Add(1)
-				return hit(e, path)
+				// Returned in place unless the trim may remove it under
+				// this build (readable): no bytes are ever written to
+				// trusted, and a restamp changes none.
+				if path, ok = s.readable(path, info, actionID, e); ok {
+					s.markUsed(fileName(s.cfg.Trusted, actionID, "a"), nil, s.now())
+					s.stats.TrustedHits.Add(1)
+					return hit(e, path)
+				}
 			}
 		}
 	}
@@ -162,22 +164,41 @@ func (s *server) get(actionID []byte) *response {
 		path := fileName(s.cfg.Overlay, e.outputID, "d")
 		info, ok := outputOK(path, e.size)
 		if ok {
-			markUsed(path, info, now)
+			s.markUsed(path, info, now)
 		} else if s.cfg.Trusted != "" {
 			// A deduplicated put: the overlay indexes trusted bytes.
 			path = fileName(s.cfg.Trusted, e.outputID, "d")
 			if info, ok = outputOK(path, e.size); ok {
-				markUsed(path, info, now)
+				path, ok = s.readable(path, info, actionID, e)
 			}
 		}
 		if ok {
-			markUsed(fileName(s.cfg.Overlay, actionID, "a"), nil, now)
+			s.markUsed(fileName(s.cfg.Overlay, actionID, "a"), nil, now)
 			s.stats.OverlayHits.Add(1)
 			return hit(e, path)
 		}
 	}
 	s.stats.Misses.Add(1)
 	return &response{Miss: true}
+}
+
+// readable is the path cmd/go may read trusted output e from for as long as its
+// build runs: the trusted file itself, restamped, or, when this reader may not
+// restamp it and its last use is over leasedAge ago, a copy in the overlay
+// (indexed there too, so it serves after the trim took the original). ok is
+// false when the copy cannot be made: a miss, since the trusted file may go.
+func (s *server) readable(path string, info os.FileInfo, actionID []byte, e indexEntry) (string, bool) {
+	if now := s.now(); now.Sub(s.markUsed(path, info, now)) < leasedAge {
+		return path, true
+	}
+	own := fileName(s.cfg.Overlay, e.outputID, "d")
+	if !s.reuseOutput(own, e.size) {
+		if err := copyOutput(own, path, e.outputID); err != nil {
+			return "", false
+		}
+	}
+	_ = writeAtomic(fileName(s.cfg.Overlay, actionID, "a"), formatIndex(actionID, e.outputID, e.size, e.time))
+	return own, true
 }
 
 func hit(e indexEntry, path string) *response {
@@ -219,13 +240,14 @@ func (s *server) put(actionID, outputID, body []byte) (*response, error) {
 // reuseOutput reports whether path already holds an output of size bytes, and
 // restamps it like a hit: cmd/go opens the path a put answers with later in the
 // build, and the file can be hours past its last use, where the storage trim
-// removes it.
+// removes it. One this process may not restamp is reused only within leasedAge.
 func (s *server) reuseOutput(path string, size int64) bool {
 	info, ok := outputOK(path, size)
-	if ok {
-		markUsed(path, info, s.now())
+	if !ok {
+		return false
 	}
-	return ok
+	now := s.now()
+	return now.Sub(s.markUsed(path, info, now)) < leasedAge
 }
 
 // stats are the counters of one helper process.

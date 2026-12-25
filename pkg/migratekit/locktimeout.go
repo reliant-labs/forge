@@ -463,7 +463,7 @@ func (g *lockGuard) recordOne(ctx context.Context, version int) {
 	}
 	if _, err := g.conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s (version, name) VALUES (%d, %s) ON CONFLICT (version) DO NOTHING",
 		g.appliedAt, f.Version, quoteLiteral(f.Descriptor))); err != nil {
-		g.log.Warn("could not record the migration as it finished; the end of the run records it",
+		g.log.WarnContext(ctx, "could not record the migration as it finished; the end of the run records it",
 			"migration", f.Name, "error", err.Error())
 	}
 }

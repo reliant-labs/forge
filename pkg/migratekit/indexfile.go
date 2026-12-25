@@ -299,10 +299,10 @@ func (g *lockGuard) tryIndexFile(ctx context.Context, name string, f *indexFile,
 	case r.ours && !r.valid:
 		return fmt.Errorf("migration %s ran, but index %s is INVALID; running again rebuilds it", name, r.name)
 	case !r.ours && r.table != "":
-		g.log.Warn("the migration built no index: postgres skipped it, because an index of that name exists on another table",
+		g.log.WarnContext(ctx, "the migration built no index: postgres skipped it, because an index of that name exists on another table",
 			"migration", name, "index", r.name, "table", f.create.table, "exists_on", r.table)
 	case !r.ours:
-		g.log.Warn("the migration built no index: postgres skipped it, because something that is not an index has that name",
+		g.log.WarnContext(ctx, "the migration built no index: postgres skipped it, because something that is not an index has that name",
 			"migration", name, "table", f.create.table, "exists", r.name)
 	}
 	return nil
@@ -333,7 +333,7 @@ func (g *lockGuard) indexFileFailed(ctx context.Context, name string, f *indexFi
 		}
 		return lerr
 	}
-	g.log.Warn("index migration did not finish; the schema stays clean at the version before it, and the next run runs it again",
+	g.log.WarnContext(ctx, "index migration did not finish; the schema stays clean at the version before it, and the next run runs it again",
 		"migration", name, "version", g.prev, "invalid_indexes", strings.Join(invalid, ", "), "error", cause.Error())
 	return cause
 }

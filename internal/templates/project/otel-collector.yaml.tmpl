@@ -73,7 +73,7 @@ receivers:
       - type: regex_parser
         id: forge_air_watch
         if: 'body matches "^watching .+$"'
-        regex: '^(?P<air_watch>watching) .+$'
+        regex: "^(?P<air_watch>watching) .+$"
         on_error: send_quiet
         severity:
           parse_from: attributes.air_watch
@@ -81,7 +81,7 @@ receivers:
             info: [watching]
       - type: remove
         id: forge_air_watch_cleanup
-        if: 'attributes.air_watch != nil'
+        if: "attributes.air_watch != nil"
         field: attributes.air_watch
       - type: json_parser
         if: 'body matches "^\\s*\\{"'

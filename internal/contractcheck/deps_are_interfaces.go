@@ -998,7 +998,7 @@ func importAliases(f *ast.File) map[string]string {
 			continue
 		}
 		p := strings.Trim(imp.Path.Value, `"`)
-		alias := ""
+		var alias string
 		if imp.Name != nil {
 			alias = imp.Name.Name
 		} else {

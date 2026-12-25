@@ -121,7 +121,7 @@ func (l ClaimableLimits) Valid() bool {
 	return l.WorkloadCPUMillicores > 0 && l.WorkloadMemoryBytes > 0 && l.MaxServices > 0
 }
 
-// WorkloadShape is each workload's cap as prose: "125m / 128 MiB".
+// WorkloadShape is each workload's cap as prose: "125m / 256 MiB".
 func (l ClaimableLimits) WorkloadShape() string {
 	return fmt.Sprintf("%dm / %d MiB", l.WorkloadCPUMillicores, l.WorkloadMemoryBytes>>20)
 }

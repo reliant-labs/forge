@@ -181,6 +181,31 @@ Secret annotated `forge.dev/field-ownership: shared` that carries values. Kubern
 only with permissions it holds (or `escalate`/`bind`), so deploying a chart or component whose Role reads Secrets
 (the External Secrets Operator, OpenBao) needs that, or a separate deploy by an identity that has it.
 
+## Secret types
+
+`source.secret_type` sets the Kubernetes type of the synced Secret. The default
+is `Opaque`; two others are accepted, and the render refuses a source that does
+not produce the keys Kubernetes demands of them:
+
+| `secret_type` | Needs keys | For |
+|---|---|---|
+| `kubernetes.io/basic-auth` | `username`, `password` | a CloudNativePG managed role's `passwordSecret` |
+| `kubernetes.io/dockerconfigjson` | `.dockerconfigjson` | a workload's `image_pull_secrets` |
+
+```kcl
+forge.ExternalSecret {
+    name = "ghcr-pull", namespace = "app", keys = [".dockerconfigjson"]
+    source = forge.StoreSource {
+        store = forge.OpenBaoStore {}
+        data = {".dockerconfigjson" = "GHCR_DOCKERCONFIGJSON"}
+        secret_type = "kubernetes.io/dockerconfigjson"
+    }
+}
+```
+
+Kubernetes does not allow a Secret's type to change. To adopt a live Secret,
+declare the type it already has.
+
 ## Rotation without a PR: followed names
 
 A pinned store name rotates by a reviewed pin bump, and the deploy that ships it

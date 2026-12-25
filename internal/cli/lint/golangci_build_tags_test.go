@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"go/build"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,6 +122,10 @@ func TestBuildTagsShareAPassThatBuildsEachPackageAsItsTagAloneDoes(t *testing.T)
 			files: map[string]string{"p/a_test.go": a, "lib/b.go": b},
 			want:  "a b",
 		},
+		"one's package drops a file of the old syntax under the other": {
+			files: map[string]string{"p/a_test.go": a, "p/n_test.go": "// +build !b\n\npackage x\n", "q/b_test.go": b},
+			want:  "a b",
+		},
 		"a test file of a package in no pass": {
 			files: map[string]string{"p/a_test.go": a, "q/b_test.go": b, "lib/n_test.go": "//go:build !b\n\npackage x\n"},
 			want:  "a+b",
@@ -143,6 +148,39 @@ func TestBuildTagsShareAPassThatBuildsEachPackageAsItsTagAloneDoes(t *testing.T)
 			}
 			if g := strings.Join(got, " "); g != tc.want {
 				t.Errorf("passes = %q, want %q", g, tc.want)
+			}
+		})
+	}
+}
+
+// goBuildExpr and go/build must agree on every file: a constraint only one of
+// them sees puts a file in a pass that does not build it, or hides one.
+func TestGoBuildExprReadsConstraintsAsGoBuildDoes(t *testing.T) {
+	for name, header := range map[string]string{
+		"go:build":                       "//go:build a && !b\n\n",
+		"old syntax":                     "// +build a\n\n",
+		"old syntax, no space":           "//+build !b\n\n",
+		"old lines all hold":             "// Copyright.\n\n// +build a\n// +build !b\n\n",
+		"old options and terms":          "// +build a,!b b,!a\n\n",
+		"go:build wins over old lines":   "//go:build a\n// +build b\n\n",
+		"old line is the package's doc":  "// +build a\n",
+		"old lines split by a blank one": "// +build a\n\n// +build b\n",
+		"old line after a block comment": "/* x */\n\n// +build a\n\n",
+		"none":                           "// Package x is x.\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTagTree(t, map[string]string{"x.go": header + "package x\n"})
+			expr := goBuildExpr(filepath.Join(dir, "x.go"))
+			for _, tags := range [][]string{nil, {"a"}, {"b"}, {"a", "b"}} {
+				ctx := build.Default
+				ctx.BuildTags = tags
+				want, err := ctx.MatchFile(dir, "x.go")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := expr == nil || builtUnder(expr, tags); got != want {
+					t.Errorf("tags %v: built = %v, go/build says %v (constraint %v)", tags, got, want, expr)
+				}
 			}
 		})
 	}

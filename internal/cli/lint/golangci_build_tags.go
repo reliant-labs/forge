@@ -83,7 +83,7 @@ func hostTag(tag string) bool {
 	return strings.HasPrefix(tag, "go1.")
 }
 
-// constrainedFile is a Go file of the module whose //go:build line names a
+// constrainedFile is a Go file of the module whose build constraint names a
 // project-defined tag.
 type constrainedFile struct {
 	dir  string // relative to the module root, "./a/b"
@@ -92,8 +92,8 @@ type constrainedFile struct {
 	pin  bool // isToolPinFile
 }
 
-// constrainedFiles walks the module at root for the files whose //go:build
-// line names a project-defined tag.
+// constrainedFiles walks the module at root for the files whose build
+// constraint names a project-defined tag.
 func constrainedFiles(root string) []constrainedFile {
 	var out []constrainedFile
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -219,19 +219,23 @@ func sameBuildTogether(group []buildTagPackages, files []constrainedFile, config
 	return true
 }
 
-// goBuildExpr returns the //go:build constraint of the Go file at p, or nil.
-// The constraint sits above the package clause, so the scan stops there.
+// goBuildExpr returns the build constraint of the Go file at p, or nil, read as
+// go/build reads it: the //go:build line above the package clause, or without
+// one every `// +build` line of the leading // comments, up to their last blank
+// line.
 func goBuildExpr(p string) constraint.Expr {
 	f, err := os.Open(p)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
+	var legacy, unended constraint.Expr // unended: since the last blank line
+	leading := true                     // only // comments and blank lines so far
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if strings.HasPrefix(line, "package ") || line == "package" {
-			return nil
+			break
 		}
 		if constraint.IsGoBuild(line) {
 			expr, err := constraint.Parse(line)
@@ -240,8 +244,29 @@ func goBuildExpr(p string) constraint.Expr {
 			}
 			return expr
 		}
+		switch {
+		case line == "" && leading:
+			legacy, unended = andExpr(legacy, unended), nil
+		case !strings.HasPrefix(line, "//"):
+			leading = false
+		case leading && constraint.IsPlusBuild(line):
+			if expr, err := constraint.Parse(line); err == nil {
+				unended = andExpr(unended, expr)
+			}
+		}
 	}
-	return nil
+	return legacy
+}
+
+// andExpr is x && y, where nil is no constraint.
+func andExpr(x, y constraint.Expr) constraint.Expr {
+	if x == nil {
+		return y
+	}
+	if y == nil {
+		return x
+	}
+	return &constraint.AndExpr{X: x, Y: y}
 }
 
 // isToolPinFile reports a Go file that declares nothing but blank imports:

@@ -269,6 +269,19 @@ func goListPackageName(ctx context.Context, t goBuildTarget) (string, error) {
 }
 
 // planFrontendBuild reports why `npm run build` in dir would fail to start.
+// frontendStageBuild is the build a frontend's static stage runs in dir
+// (deploytarget's frontendBuildCmds, for a person), and whether it is the
+// default `npm run build` planFrontendBuild can preflight.
+func frontendStageBuild(f FrontendEntity, dir string) (what string, npmBuild bool) {
+	switch {
+	case len(f.BuildCmd) > 0:
+		return strings.Join(f.BuildCmd, " "), false
+	case f.Type == frontendTypeStatic && dir != "" && !fileExists(filepath.Join(dir, "package.json")):
+		return "no build (the directory is the site)", false
+	}
+	return "npm run build", true
+}
+
 func planFrontendBuild(dir string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, "package.json")) //nolint:gosec // dir is a declared frontend path
 	if err != nil {
@@ -417,10 +430,15 @@ func planHostedStaticSites(in planInputs) []buildPlanStep {
 		if f.Source != nil && f.Source.Repo != "" {
 			// A cross-repo frontend has no directory here until the real
 			// build resolves its source, so there is nothing to preflight.
-			step.what = fmt.Sprintf("npm run build in %s@%s → %s; push OCI static site", f.Source.Repo, f.Source.Ref, publicDir)
+			build, _ := frontendStageBuild(f, "")
+			step.what = fmt.Sprintf("%s in %s@%s → %s; push OCI static site", build, f.Source.Repo, f.Source.Ref, publicDir)
 		} else {
-			step.what = fmt.Sprintf("npm run build in %s → %s; push OCI static site", f.Path, publicDir)
-			step.problem = planFrontendBuild(resolveProjectPath(in.projectDir, f.Path))
+			dir := resolveProjectPath(in.projectDir, f.Path)
+			build, npmBuild := frontendStageBuild(f, dir)
+			step.what = fmt.Sprintf("%s in %s → %s; push OCI static site", build, f.Path, publicDir)
+			if npmBuild {
+				step.problem = planFrontendBuild(dir)
+			}
 		}
 		if err := checkDeployableFrontendMock(f); err != nil {
 			step.problem = err.Error()

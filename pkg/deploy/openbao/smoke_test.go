@@ -185,6 +185,20 @@ func TestSmoke_ConvergeAgainstARealOpenBao(t *testing.T) {
 		t.Errorf("re-initialising an initialised store answered %d, want 400", code)
 	}
 
+	// ---- 2b. with the recovery Secret deleted, the initialised store still
+	// converges: the Job logs in as itself and needs nothing from it
+	recoveryDir := filepath.Join(s.stateDi, "openbao", "secret-openbao-recovery")
+	held := filepath.Join(s.dir, "recovery-held")
+	if err := os.Rename(recoveryDir, held); err != nil {
+		t.Fatal(err)
+	}
+	out = s.converge(PhaseConverge, 0)
+	mustContain(t, out, "logged in as openbao-converge")
+	mustContain(t, out, "done")
+	if err := os.Rename(held, recoveryDir); err != nil {
+		t.Fatal(err)
+	}
+
 	// ---- 3. values go in through the consumer that was granted write
 	cp := s.login("jwt-local", "consumer-control-plane-service", s.audience(), "system:serviceaccount:cp:admin-server", s.rsaKey)
 	for _, n := range []string{"A_NAME", "B_NAME", "C_NAME", "OTHER_NAME", "TOKEN"} {
@@ -292,12 +306,25 @@ func TestSmoke_ConvergeAgainstARealOpenBao(t *testing.T) {
 	}
 
 	// ---- 9. a store that lost its volume is refused, never re-initialised
+	recovery := filepath.Join(s.stateDi, "openbao", "secret-openbao-recovery")
+	aside := filepath.Join(s.dir, "recovery-aside")
 	s.stop()
 	s.start()
 	out = s.converge(PhaseConverge, exitRefused)
 	mustContain(t, out, "Initialising would strand the recovery material")
 	if code, _ := s.api("", http.MethodGet, "sys/init", nil); code != 200 {
 		t.Fatal(code)
+	}
+
+	// ---- 10. and stays refused once the recovery Secret is deleted: the
+	// applied document still says the store was set up
+	if err := os.Rename(recovery, aside); err != nil {
+		t.Fatal(err)
+	}
+	out = s.converge(PhaseConverge, exitRefused)
+	mustContain(t, out, "records that it was set up before")
+	if _, err := os.Stat(recovery); !os.IsNotExist(err) {
+		t.Errorf("a refused run wrote a recovery Secret: %v", err)
 	}
 }
 

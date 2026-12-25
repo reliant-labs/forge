@@ -346,16 +346,16 @@ _bootstrap_block = lambda ob: any, ctx: any -> any {
     }
 }
 
-# The bootstrap values this declaration asks forge to MINT when absent, by
-# secret id: only under a GCPSecretManager source (the one place forge has a
-# credential to write with), and only the seal key and the Postgres password
-# (the recovery escrow is written by the converge Job, never minted).
 # The BootstrapSecrets holding a seal key: the current one, and during a
 # rotation the previous one.
 _seal_keys = lambda ob: any -> [any] {
     [ob.seal.key] + ([ob.seal.previous.key] if ob.seal.previous else [])
 }
 
+# The bootstrap values this declaration asks forge to MINT when absent, by
+# secret id: only under a GCPSecretManager source (the one place forge has a
+# credential to write with), and only the seal key and the Postgres password
+# (the recovery escrow is written by the converge Job, never minted).
 _bootstrap_generate = lambda ob: any, src: any -> any {
     _on = True if (src and src.type == "gcpsm") else False
     _seal = [[k.name, k.generate] for k in _seal_keys(ob) if k.generate] if _on else []

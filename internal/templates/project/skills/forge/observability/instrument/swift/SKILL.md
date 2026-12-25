@@ -91,6 +91,183 @@ network calls and propagates `traceparent`, so a request your backend serves
 joins the app's trace. An app sends no SERVER spans, so its own requests are
 never "endpoints" in forge; your backend's spans are.
 
+## Attestation (optional): proving the batches are your app's
+
+The app key is public: anyone who lifts it from the binary can post as the
+app. Declare `attestation` on the `forge.ClientApp` and the platform checks,
+once per install, that the sender is your genuine build on a genuine device
+(App Attest), then admits the install's batches on a 12-hour session:
+
+```kcl
+forge.ClientApp {
+    name = "corewake-ios", platform = "ios", app_id = "com.corewake.app"
+    attestation = forge.ClientAppAttestation {
+        mode = "audit"                                   # then "enforce"
+        ios = forge.ClientAppAttestationIOS {team_id = "ABCDE12345"}   # environment = "production" by default
+    }
+}
+```
+
+Run `forge obs client-key` again after declaring it: it sends the declaration
+with the key, prints the two attestation routes, and exits 2 on a control plane
+that does not verify attestation (no `verifies-client-attestation`). Start with
+`audit`: every batch is still admitted and stamped
+`forge.client_app.attested` = `true` or `false`, so you can see what `enforce`
+would refuse before switching (under `enforce` a batch without a valid session
+is answered 401 and dropped).
+
+Add the App Attest capability (the `com.apple.developer.devicecheck.appattest-environment`
+entitlement, `production` for App Store and TestFlight builds, matching
+`environment`). The first session of an install is an attestation; every later
+one an assertion by the same key (cheap, and its counter defeats replays):
+
+```swift
+import CryptoKit
+import DeviceCheck
+
+actor Attestation {
+  static let shared = Attestation()
+  // An id for this install, never a device id: generate once, keep it.
+  private let installID: String = {
+    if let id = UserDefaults.standard.string(forKey: "attest.install") { return id }
+    let id = UUID().uuidString
+    UserDefaults.standard.set(id, forKey: "attest.install")
+    return id
+  }()
+  private var token: String?
+  private var expires = Date.distantPast
+  private var renewal: Task<Void, Never>?
+
+  // Start once at launch, not just on foreground. An actor serializes the
+  // renewal loop; foreground calls can wake it early after suspension.
+  func startRenewal() {
+    guard renewal == nil else { return }
+    renewal = Task {
+      while !Task.isCancelled {
+        await refreshExportHeaders()
+        do { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        catch { return }
+      }
+    }
+  }
+
+  func refreshExportHeaders() async {
+    let next = await session()
+    Telemetry.attestationHeaders.replace(next, expires: expires)
+  }
+
+  /// The session to send as X-Reliant-Attestation, or nil (no App Attest on
+  /// this device, e.g. the simulator: audit labels such batches false).
+  func session() async -> String? {
+    if let token, expires.timeIntervalSinceNow > 600 { return token }
+    let service = DCAppAttestService.shared
+    guard service.isSupported else { return nil }
+    do {
+      let challenge: String = try await post("attest/challenge", ["install_id": installID])["challenge"] as? String ?? ""
+      let clientDataHash = Data(SHA256.hash(data: Data(challenge.utf8)))
+      var body: [String: Any] = ["install_id": installID, "challenge": challenge, "platform": "ios"]
+      let savedKey = UserDefaults.standard.string(forKey: "attest.key")
+      if let keyID = savedKey {
+        body["key_id"] = keyID
+        body["assertion"] = try await service.generateAssertion(keyID, clientDataHash: clientDataHash).base64EncodedString()
+      } else {
+        let keyID = try await service.generateKey()
+        body["key_id"] = keyID
+        body["attestation"] = try await service.attestKey(keyID, clientDataHash: clientDataHash).base64EncodedString()
+      }
+      let reply = try await post("attest/session", body)
+      if savedKey == nil, let keyID = body["key_id"] as? String { UserDefaults.standard.set(keyID, forKey: "attest.key") }
+      token = reply["token"] as? String
+      expires = Date().addingTimeInterval(reply["expires_in"] as? TimeInterval ?? 0)
+    } catch PostError.refused(let status, let error) where status == 403 && error == "attestation_refused" {
+      // The platform does not know this key (a restored device, a new app
+      // key): forget it, and attest a fresh one next time.
+      UserDefaults.standard.removeObject(forKey: "attest.key")
+    } catch {}
+    return expires > Date() ? token : nil
+  }
+
+  enum PostError: Error { case refused(Int, String) }
+
+  private func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+    var request = URLRequest(url: Telemetry.endpoint.appendingPathComponent(path))
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard status == 200 else { throw PostError.refused(status, json["error"] as? String ?? "") }
+    return json
+  }
+}
+```
+
+The exporters' headers are fixed when they are built, so wrap each in an
+exporter that rebuilds it when the session changes (the same for
+`OtlpHttpLogExporter`; check `OtlpConfiguration`'s initializer against the
+version you pin):
+
+```swift
+// Add `static let attestationHeaders = AttestationHeaders()` to Telemetry.
+// Shared by trace, log AND metric exporters; no unsynchronized global token.
+final class AttestationHeaders: @unchecked Sendable {
+  private let lock = NSLock()
+  private var token: String?
+  private var expires = Date.distantPast
+  func replace(_ token: String?, expires: Date) {
+    lock.lock(); defer { lock.unlock() }
+    self.token = token; self.expires = expires
+  }
+  func current() -> String {
+    lock.lock(); defer { lock.unlock() }
+    return expires > Date() ? (token ?? "") : ""
+  }
+}
+
+final class AttestedTraceExporter: SpanExporter {
+  private let lock = NSLock()
+  private let url: URL
+  private var token = ""
+  private var inner: OtlpHttpTraceExporter
+  init(url: URL) { self.url = url; inner = OtlpHttpTraceExporter(endpoint: url) }
+
+  func export(spans: [SpanData], explicitTimeout: TimeInterval?) -> SpanExporterResultCode {
+    lock.lock(); defer { lock.unlock() }
+    let current = Telemetry.attestationHeaders.current()
+    if current != token {
+      token = current
+      _ = inner.flush(explicitTimeout: explicitTimeout)
+      inner.shutdown(explicitTimeout: explicitTimeout)
+      inner = OtlpHttpTraceExporter(endpoint: url, config: OtlpConfiguration(headers: current.isEmpty ? nil : [("X-Reliant-Attestation", current)]))
+    }
+    return inner.export(spans: spans, explicitTimeout: explicitTimeout)
+  }
+  func flush(explicitTimeout: TimeInterval?) -> SpanExporterResultCode {
+    lock.lock(); defer { lock.unlock() }
+    return inner.flush(explicitTimeout: explicitTimeout)
+  }
+  func shutdown(explicitTimeout: TimeInterval?) {
+    lock.lock(); defer { lock.unlock() }
+    inner.shutdown(explicitTimeout: explicitTimeout)
+  }
+}
+```
+
+and pass `AttestedTraceExporter(url: endpoint.appendingPathComponent("v1/traces"))`
+to the `BatchSpanProcessor` above. Apply the same locked delegate replacement
+to `OtlpHttpLogExporter` and your metric exporter: all signals read the shared
+expiry-checked header store on **each export**, rebuild on token change, and
+flush/shut down the old delegate. Preserve any other configured headers. Start
+`Task { await Attestation.shared.startRenewal() }` once at launch and call
+`Task { await Attestation.shared.refreshExportHeaders() }` on foreground. The
+minute loop renews in the last ten minutes of the server's `expires_in`, even
+if the app stays active past twelve hours. On failure it retries next minute;
+the header store clears expired tokens at export time even after suspension.
+Under enforce, buffer/pause exports with a bounded queue until renewal succeeds
+rather than knowingly sending unauthenticated batches. Test all three signals
+across expiry with a short test TTL without restarting or foregrounding.
+
 ## Tier 1: issues from caught errors
 
 ```swift
@@ -210,7 +387,7 @@ For health or other sensitive data, send counts and categories only: no
 
 No dSYM upload or symbolication (a crash counts, and groups by exception type
 and message, whatever its stack), no app-store build tracking beyond what
-`release record` stores, and no proof that telemetry sent with the app's
-publishable key came from your app (it is a public credential: rate limits,
-the stamped identity and revocation bound it). Say so when quoting; do not
+`release record` stores, and, unless the app declares `attestation` (above), no proof that
+telemetry sent with its publishable key came from your app (it is a public
+credential: rate limits, the stamped identity and revocation bound it). Say so when quoting; do not
 promise a Crashlytics replacement.

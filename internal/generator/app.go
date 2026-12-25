@@ -114,6 +114,9 @@ const HostedScratchBytes = 256 << 20
 
 // AppBuild is a forge.DockerBuild.
 type AppBuild struct {
+	// Stack builds from the Dockerfile forge maintains for the stack
+	// (forge.DockerBuild.stack) instead of Dockerfile.
+	Stack      string
 	Dockerfile string
 	Context    string
 	Target     string
@@ -375,6 +378,9 @@ func (s AppSpec) workload(name string) AppWorkload {
 
 func kclDockerBuild(bld AppBuild) string {
 	parts := []string{"dockerfile = " + kclStr(bld.Dockerfile), "context = " + kclStr(emptyAsDot(bld.Context))}
+	if bld.Stack != "" {
+		parts[0] = "stack = " + kclStr(bld.Stack)
+	}
 	if bld.Target != "" {
 		parts = append(parts, "target = "+kclStr(bld.Target))
 	}
@@ -502,10 +508,15 @@ func appDevHostMainK(spec AppSpec) string {
 // prodDoraPolicyKCL is the delivery_policy a NEW prod env is scaffolded with,
 // as the cloud env template writes it: a failed change is a rollback or a
 // release `forge obs check` judges FAIL. An env that declares none counts a
-// rollback only.
+// rollback only, and a control plane only audits its vulnerabilities.
 const prodDoraPolicyKCL = "    # What counts as a failed change in this env's delivery (DORA) figures:\n" +
-	"    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It\n" +
-	"    # blocks nothing (forge skill load deploy/delivery-policy/dora).\n" +
+	"    # a rollback, or a release `forge obs check` judges FAIL, within 24h\n" +
+	"    # (forge skill load deploy/delivery-policy/dora). `dora` blocks nothing,\n" +
+	"    # but this block also turns on the checks every delivery policy has by\n" +
+	"    # default: a release with a known-exploited or a fixable critical\n" +
+	"    # vulnerability, or with an artifact that has no SBOM, is refused here.\n" +
+	"    # To accept one finding until a date: forge vuln exempt prod <advisory-id>\n" +
+	"    # --reason \"<why>\" --expires YYYY-MM-DD (forge skill load vuln).\n" +
 	"    delivery_policy = forge.DeliveryPolicy {\n" +
 	"        dora = forge.DoraPolicy {count_as_failure = [\"rollback\", \"obs_check_regressed\"]}\n" +
 	"    }\n"

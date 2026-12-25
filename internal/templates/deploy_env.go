@@ -75,6 +75,12 @@ type EnvTemplateData struct {
 	// listens on its vite.config `server.port`, or 5173). Zero keeps the
 	// resolved, per-checkout port `forge env up` passes as PORT.
 	FrontendDevPort int
+	// FrontendBuildCmd and FrontendDevCmd are a "static" frontend's
+	// build_cmd and dev_cmd as KCL list literals ("" declares none).
+	// FrontendDevCmd may reference `_<ident>_port`, which the dev template
+	// declares when it is set.
+	FrontendBuildCmd string
+	FrontendDevCmd   string
 	// SiteURL declares the frontend's SITE_URL build variable as a
 	// forge.FrontendURL to itself: the origin a static site writes into its
 	// canonical link, og:url, robots.txt and sitemap. Set for a static site
@@ -96,7 +102,7 @@ type EnvTemplateData struct {
 	// fw.Resources block (deploy.ClaimableLimitsFallback), filled by withDefaults
 	// so the template states no number of its own.
 	ClaimableResources string
-	// ClaimableShape is that shape for prose ("125m / 128 MiB"), and
+	// ClaimableShape is that shape for prose ("125m / 256 MiB"), and
 	// ClaimableDatabaseStorageGiB the database storage it declares.
 	ClaimableShape              string
 	ClaimableDatabaseStorageGiB int32

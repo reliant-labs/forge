@@ -36,8 +36,11 @@
 #   2. persist it to the in-cluster recovery Secret, in ONE create;
 #   3. hand it to the escrow hook (outside the cluster), if one is mounted;
 #   4. only then converge anything.
-# A store that is initialised while its recovery Secret is absent is REFUSED,
-# never re-initialised: the store itself is the single-flight lock.
+# A store that reports itself NOT initialised is REFUSED, never re-initialised,
+# when the recovery Secret or the applied-document ConfigMap shows it was set up
+# before. The recovery Secret may be deleted once its contents are kept outside
+# the cluster: an initialised store converges without it (the Job logs in as
+# itself), and the ConfigMap alone still refuses a wiped store.
 #
 # Exit status 64 is a verdict a retry cannot change (the Job's podFailurePolicy
 # fails the Job on it at once); anything else is retried.
@@ -301,7 +304,17 @@ initialise() {
 # idempotent.
 escrow() {
   [ -f "$ESCROW_HOOK" ] || return 0
-  k8s_has secret "$RECOVERY" || return 0
+  if ! k8s_has secret "$RECOVERY"; then
+    # Removed after it was escrowed. The ledger is this cluster's record that
+    # it was; without one, say so, since nothing here can copy it now.
+    local ledger=${OPENBAO_ESCROW_LEDGER:-}
+    if [ -n "$ledger" ] && k8s_has configmap "$ledger"; then
+      log "Secret $RECOVERY is absent; ConfigMap $ledger records that its init output was escrowed"
+    else
+      log "WARNING: Secret $RECOVERY is absent and no escrow ledger records that its init output was copied out of the cluster. Check that you hold the recovery keys"
+    fi
+    return 0
+  fi
   recovery_field 'init\.json' >"$TMP/escrow.json"
   bash "$ESCROW_HOOK" "$TMP/escrow.json" || die "the escrow hook failed; the store is initialised but its recovery output is not yet escrowed. Rerun after fixing the escrow destination"
   rm -f "$TMP/escrow.json"
@@ -618,6 +631,9 @@ converge)
       # rejoined its peers; give it the chance before calling it a wipe.
       WAIT_SECONDS=${OPENBAO_REJOIN_SECONDS:-90} wait_for "$INIT_ADDR" '.initialized == true' soft ||
         refuse "the store reports it is NOT initialised, but Secret $RECOVERY already exists. Initialising would strand the recovery material it holds. Storage may have been wiped or pointed at an empty database: restore it, or delete the Secret yourself once you are sure the old store is gone"
+    elif k8s_has configmap "$APPLIED_CM"; then
+      WAIT_SECONDS=${OPENBAO_REJOIN_SECONDS:-90} wait_for "$INIT_ADDR" '.initialized == true' soft ||
+        refuse "the store reports it is NOT initialised, but ConfigMap $APPLIED_CM records that it was set up before. Initialising would replace it with an empty store under new recovery keys. Storage may have been wiped or pointed at an empty database: restore it, or delete the ConfigMap yourself once you are sure the old store is gone"
     else
       initialise
     fi

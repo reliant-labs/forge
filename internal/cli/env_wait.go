@@ -167,6 +167,9 @@ type waitTarget struct {
 	// CodeSourceWarning is the env's app's two-repositories warning, read
 	// by the same lookup that resolved EnvironmentID (code_source_warning.go).
 	CodeSourceWarning string
+	// Claimable is set when the target is read with the claimable deploy
+	// token stored on this machine, not a login (status_credential.go).
+	Claimable *cloud.Credential
 }
 
 // ─── The report ──────────────────────────────────────────────────────────────
@@ -269,6 +272,10 @@ type envWaitReport struct {
 	// the env declares none. A declared one that is not ready holds the
 	// wait after the rollout succeeds (phase waiting_on_identity).
 	Identity *envIdentityReport `json:"identity,omitempty"`
+	// Credential is "claimable" when the read was made with the claimable
+	// deploy token stored on this machine (no login): read-only, and without
+	// the identity and secret reads it cannot make. Absent for a login.
+	Credential string `json:"credential,omitempty"`
 }
 
 // ─── Resolution ──────────────────────────────────────────────────────────────
@@ -319,13 +326,20 @@ func resolveDeclaredWaitTarget(ctx context.Context, env string) (waitTarget, err
 	if err != nil {
 		return waitTarget{}, undeterminedf("%v", err)
 	}
-	cred, err := cloud.ResolveCredential("", ep)
+	cred, err := resolveStatusCredential(env, ep)
 	if err != nil {
 		return waitTarget{}, undeterminedf("env %q keeps its promotions on the control plane at %s: %v", env, ep.URL, err)
 	}
 	client := cloud.NewClient(ep, cred)
+	var claimable *cloud.Credential
+	if cred.Source == cloud.SourceClaimable {
+		claimable = &cred
+	}
 	found, err := deploytarget.FindHostedEnvironment(ctx, client, hostedProjectName(), env)
 	if err != nil {
+		if cf := claimableReadFailure(env, err); claimable != nil && cf != nil {
+			return waitTarget{Endpoint: ep.URL, Claimable: claimable}, cf
+		}
 		if errors.Is(err, errHostedEnvNotFound) {
 			// Never promoted, never deployed: a conflict with what
 			// the caller asked for, not an unobservable env.
@@ -334,7 +348,7 @@ func resolveDeclaredWaitTarget(ctx context.Context, env string) (waitTarget, err
 		}
 		return waitTarget{Endpoint: ep.URL}, undeterminedf("resolve env %q on %s: %v", env, ep.URL, err)
 	}
-	return waitTarget{Client: client, EnvironmentID: found.ID, Endpoint: ep.URL, CodeSourceWarning: found.CodeSourceWarning}, nil
+	return waitTarget{Client: client, EnvironmentID: found.ID, Endpoint: ep.URL, CodeSourceWarning: found.CodeSourceWarning, Claimable: claimable}, nil
 }
 
 // undeterminedf is exit 2: we could not look. Its own constructor because
@@ -383,6 +397,9 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 	}
 	client, envID := target.Client, target.EnvironmentID
 	identity := newIdentityWatch(opts, target)
+	if target.Claimable != nil {
+		report.Credential = statusCredentialClaimable
+	}
 
 	progress := progressWriter(opts.JSON || opts.WatchJSON)
 	start := time.Now()
@@ -395,6 +412,7 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 	for {
 		rollout, rerr := readRollout(ctx, client, envID, opts.PromotionID)
 		if rerr != nil {
+			rerr = target.readError(env, rerr)
 			// TERMINAL failures are returned at once, with the code
 			// readRollout already chose. A control plane that does
 			// not serve GetRollout will not start serving it inside
@@ -809,6 +827,11 @@ func rolloutDeadlineError(env string, report envWaitReport, rollout wireRollout,
 // newIdentityWatch follows the target env's managed identity through the
 // wait (env_identity.go).
 func newIdentityWatch(opts envWaitOptions, target waitTarget) *identityWatch {
+	if target.Claimable != nil {
+		// identity:read is not in a claimable deploy's token: not asked, so
+		// no refusal reads as a failed wait.
+		return &identityWatch{}
+	}
 	if opts.Identity != nil {
 		return &identityWatch{read: func(ctx context.Context) (identityStatusDocument, error) { return opts.Identity(ctx, target) }}
 	}
@@ -919,6 +942,9 @@ func emitWatchLine(report envWaitReport, at time.Time, phase string) {
 // renderEnvWaitText is the human report.
 func renderEnvWaitText(out io.Writer, report envWaitReport) {
 	fmt.Fprintf(out, "\nRollout of %s to %s: %s\n", waitReleaseLabel(report), report.Env, strings.ToUpper(report.Phase))
+	if report.Credential == statusCredentialClaimable {
+		fmt.Fprintf(out, "  read with this machine's claimable deploy credential (read-only; identity is not read); `forge login` reads it\n")
+	}
 	if report.Reason != "" {
 		fmt.Fprintf(out, "  %s\n", report.Reason)
 	}

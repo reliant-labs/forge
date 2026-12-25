@@ -220,7 +220,7 @@ func (m *model) statement(masked, orig string, loc func(int) location) {
 		}
 		return
 	}
-	table := ""
+	var table string
 	if g := alterHeadRe.FindStringSubmatchIndex(masked); g != nil {
 		table = masked[g[2]:g[3]]
 	} else if g := createHeadRe.FindStringSubmatchIndex(masked); g != nil {

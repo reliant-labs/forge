@@ -47,7 +47,10 @@ func TestVersionWarnsOnStderrWhenPATHHoldsAnotherForge(t *testing.T) {
 	if !strings.HasPrefix(out, Name()+" version ") || strings.Contains(out, "warning") {
 		t.Errorf("stdout changed shape:\n%s", out)
 	}
-	for _, want := range []string{"warning: PATH holds a forge", "/home/u/go/bin/forge", "v0.0.1", "first on PATH", buildinfo.Current().Version} {
+	if !strings.HasPrefix(errOut, "warning: running "+Name()+" "+buildinfo.Current().Version) {
+		t.Errorf("stderr should lead with the running version:\n%s", errOut)
+	}
+	for _, want := range []string{"/home/u/go/bin/forge", "v0.0.1", "first on PATH"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr is missing %q:\n%s", want, errOut)
 		}

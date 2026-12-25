@@ -122,23 +122,36 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 			if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
 				t.Fatalf("start OpenBao: %v\n%s", err, out)
 			}
-			client := &smoke{t: t, ca: s.ca, port: testdocker.PublishedPort(t, name, 8200)}
 			deadline := time.Now().Add(30 * time.Second)
 			for {
-				code, _ := client.api("", http.MethodGet, "sys/health?uninitcode=200&sealedcode=200", nil)
-				if code == 200 {
-					if tc.denial != "" {
-						t.Fatal("OpenBao started with an unauthenticated PostgreSQL server")
+				// OpenBao exits when it refuses the server, and an exited
+				// container has no published port: read both in one answer.
+				state := inspectClient(t, name)
+				if state.running {
+					client := &smoke{t: t, ca: s.ca, port: state.port}
+					code, _ := client.api("", http.MethodGet, "sys/health?uninitcode=200&sealedcode=200", nil)
+					if code == 200 {
+						if tc.denial != "" {
+							t.Fatal("OpenBao started with an unauthenticated PostgreSQL server")
+						}
+						// Initialization forces storage writes as well as startup reads.
+						code, _ = client.api("", http.MethodPut, "sys/init", map[string]any{"recovery_shares": 1, "recovery_threshold": 1})
+						if code != 200 {
+							t.Fatalf("initialize OpenBao storage: HTTP %d", code)
+						}
+						return
 					}
-					// Initialization forces storage writes as well as startup reads.
-					code, _ = client.api("", http.MethodPut, "sys/init", map[string]any{"recovery_shares": 1, "recovery_threshold": 1})
-					if code != 200 {
-						t.Fatalf("initialize OpenBao storage: HTTP %d", code)
-					}
-					return
 				}
-				logs, _ := exec.Command("docker", "logs", name).CombinedOutput()
-				if tc.denial != "" && strings.Contains(string(logs), "x509:") && strings.Contains(string(logs), tc.denial) {
+				logs, err := exec.Command("docker", "logs", name).CombinedOutput()
+				if err != nil {
+					t.Fatalf("read OpenBao logs: %v\n%s", err, logs)
+				}
+				if !state.running {
+					// The logs are complete, so the refusal is in them or
+					// OpenBao stopped for another reason.
+					if tc.denial == "" || state.exitCode == 0 || !strings.Contains(string(logs), "x509:") || !strings.Contains(string(logs), tc.denial) {
+						t.Fatalf("OpenBao exited %d without the expected TLS result (denial %q):\n%s", state.exitCode, tc.denial, logs)
+					}
 					return
 				}
 				if time.Now().After(deadline) {
@@ -153,4 +166,24 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 			t.Fatalf("reset PostgreSQL fixture: %v\n%s", err, out)
 		}
 	}
+}
+
+type clientState struct {
+	running  bool
+	exitCode int
+	port     int // 0 when docker publishes none, as while the container stops
+}
+
+func inspectClient(t *testing.T, name string) clientState {
+	t.Helper()
+	const format = `{{.State.Running}} {{.State.ExitCode}} {{with index .NetworkSettings.Ports "8200/tcp"}}{{(index . 0).HostPort}}{{else}}0{{end}}`
+	out, err := exec.Command("docker", "inspect", "-f", format, name).CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspect OpenBao: %v\n%s", err, out)
+	}
+	var state clientState
+	if _, err := fmt.Sscan(string(out), &state.running, &state.exitCode, &state.port); err != nil {
+		t.Fatalf("read OpenBao state %q: %v", out, err)
+	}
+	return state
 }

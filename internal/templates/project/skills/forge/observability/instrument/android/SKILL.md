@@ -1,6 +1,6 @@
 ---
 name: observability/instrument/android
-description: Instrument an Android app (Kotlin, Java) for `forge obs` — the OpenTelemetry Android agent (io.opentelemetry.android:android-agent via opentelemetry-android-bom, OpenTelemetryRumInitializer with httpExport to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), resource overrides for service.name, service.version = versionName+versionCode, app.build = versionCode and deployment.environment.name), the agent's session.id and built-in crash instrumentation (app.crash, an issue and a crashed session), OkHttp client spans, caught errors as ERROR records with exception.* and error.group, ApplicationExitInfo, crash-free sessions and users per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), product events, optional Play Integrity attestation (forge.ClientApp attestation: StandardIntegrityManager, a session per install sent as X-Reliant-Attestation), and what forge cannot do for an app.
+description: Instrument an Android app (Kotlin, Java) for `forge obs` — the OpenTelemetry Android agent (io.opentelemetry.android:android-agent via opentelemetry-android-bom, OpenTelemetryRumInitializer with httpExport to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), resource overrides for service.name, service.version = versionName+versionCode, app.build = versionCode and deployment.environment.name), the agent's session.id and built-in crash instrumentation (app.crash, an issue and a crashed session), OkHttp client spans, caught errors as ERROR records with exception.* and error.group, ApplicationExitInfo (native crashes with their tombstone's backtrace, symbolicated from the build's unstripped NDK libraries), crash-free sessions and users per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), product events, optional Play Integrity attestation (forge.ClientApp attestation: StandardIntegrityManager, a session per install sent as X-Reliant-Attestation), and what forge cannot do for an app.
 emit: both
 applies: any
 ---
@@ -249,13 +249,71 @@ class), `exception.message`, `exception.stacktrace` and the session it ended.
 The process is dying, so the record is written to disk and sent at the next
 launch. The class is the outermost exception's: a throw in `Activity.onCreate`
 arrives as `java.lang.RuntimeException` ("Unable to start activity ...") with
-the cause in the message and stack. It sets **no severity**; forge counts such
-a record as a crash, a crashed session and an issue (the issue locally now, on
-Reliant Cloud once its control plane adopts it; a relay's `transform/crashes`
-makes it FATAL for any other backend). Crashes group by exception class and
-message. A release build obfuscated by R8 reports obfuscated class and method
-names; forge does not deobfuscate, so keep the mapping file per build and read
-stacks with it.
+the cause in the message and stack. It sets **no severity**; forge counts
+such a record as a crash, a crashed
+session and an issue (the issue locally now, on Reliant Cloud once its
+control plane adopts it; a relay's `transform/crashes` makes it FATAL for any
+other backend). Crashes group by exception class and message until the
+build's R8 mapping is filed; a release build obfuscated by R8 reports renamed
+classes and methods (`a.b.c`). File the mapping of every build you ship:
+
+```bash
+./gradlew :app:bundleRelease
+forge obs client-symbols upload prod corewake-android --build "$VERSION_CODE" \
+  app/build/outputs/mapping/release/mapping.txt
+```
+
+`--build` is the `versionCode` the app reports as `app.build`. With it filed,
+Java and Kotlin stacks retrace to the original classes, methods, files and
+lines (inlined frames included, as R8's `retrace` prints them), the exception
+type is deobfuscated, and an issue groups by its first in-app frames: crashes
+in different places are different issues. `forge obs issue <id>` shows the
+frames. A hosted env files the mapping in the platform registry, any other env
+in `.forge/client-symbols/<env>/`; on Reliant Cloud the grouping needs a
+control plane that reads it.
+
+An app with NDK code files its **unstripped** native libraries too, in the
+same upload: the APK ships them stripped, and a native frame names its
+library by the build-id both copies carry. Gradle keeps the unstripped ones
+per ABI under `merged_native_libs`; name the directory (a stripped library in
+it, such as the NDK's `libc++_shared.so`, is skipped with a warning):
+
+```bash
+forge obs client-symbols upload prod corewake-android --build "$VERSION_CODE" \
+  app/build/outputs/mapping/release/mapping.txt \
+  app/build/intermediates/merged_native_libs/release   # AGP 8: …/release/mergeReleaseNativeLibs/out/lib
+```
+
+Native frames then resolve like llvm-symbolizer's (`ndk-stack`): function,
+file, line and column, inlined functions as their own frames. C++ names are
+demangled at upload when `llvm-cxxfilt` (the NDK's
+`toolchains/llvm/prebuilt/<host>/bin`) or `c++filt` is on the PATH; without
+one a frame reads its DWARF name (`shop::Cart::total`, no parameters).
+
+### From the release cut
+
+A project that cuts its releases with forge declares the debug files beside
+the bundle instead, and `forge env build prod --release <v>` files them, the
+same way, under the build the bundle's `version_cmd` prints:
+
+```python
+build = forge.ShellBuild {
+    cwd = "android"
+    cmd = "./gradlew :app:bundleRelease"
+    outputs = [
+        forge.BuildOutput {
+            path = "app/build/outputs/bundle/release/app-release.aab"
+            client_app = "corewake-android"
+            version_cmd = ["./scripts/version-code.sh"]   # prints the versionCode
+        }
+        forge.BuildOutput {path = "app/build/outputs/mapping/release/mapping.txt", kind = "mapping", client_app = "corewake-android"}
+        forge.BuildOutput {path = "app/build/intermediates/merged_native_libs/release", kind = "elf", client_app = "corewake-android"}
+    ]
+}
+```
+
+A debug output that cannot be filed refuses the cut; it is filed, never
+recorded as a release artifact.
 
 ## Tier 1: issues from caught errors
 
@@ -284,12 +342,12 @@ object AppLog {
 `io.opentelemetry.api.logs.Severity` and `io.opentelemetry.api.common.Attributes`
 come with the agent's dependencies.
 
-**Process deaths the crash handler never sees** (the system killed the app for
-memory, an ANR, a native crash): on API 30+, read
-`ActivityManager.getHistoricalProcessExitReasons(packageName, 0, 10)` at the
-next launch, and log each `ApplicationExitInfo` you have not reported yet
-(remember the last timestamp) as an ERROR record with `error.group` =
-`exit.<reason>` and `app.exit.reason`, `app.exit.importance` as attributes.
+## Exits: ApplicationExitInfo
+
+The crash handler never sees a native crash, an ANR, or the system killing the
+app. Android records every exit; report each one at the next launch and forge
+counts **crash-free exits** per build. The code (`AppExits`, and `Tombstone`
+for a native crash's backtrace) is in `observability/instrument/android/exits`.
 
 ## Tier 2: release health per build
 
@@ -307,9 +365,10 @@ the previous build's (`max_drop`, one point), set on the app's
 `release_health = forge.ClientAppReleaseHealth {...}`. Fewer than
 `min_sessions` (100) is INCONCLUSIVE `low_adoption`, which is **not final**:
 a Play rollout takes days, so check again, or `--wait --timeout 24h`. Gate a
-staged-rollout step in CI on its exit code. Process deaths the crash handler
-never sees (the ApplicationExitInfo records above) are ERROR issues, not
-crashes.
+staged-rollout step in CI on its exit code. The exits above are judged
+beside the sessions: crash-free exits against the same
+`crash_free_sessions_min`, once a build has `min_sessions` of them, so native
+crashes and ANRs the sessions never see still fail a build.
 
 Record each build your CI uploads, for the release ledger:
 `forge release record --env prod --version 1.4.0+412` (no `--image`;
@@ -332,8 +391,8 @@ logger.logRecordBuilder()
 
 ## What forge does not do for an app
 
-No R8 deobfuscation or native symbolication (a crash counts, and groups by
-class and message, whatever its stack), and, unless the app declares
-`attestation` (above), no proof that telemetry sent with its publishable key
-came from your app (a public credential: rate limits, the stamped identity and
-revocation bound it). Say so when quoting.
+No native stack for a crash on Android 11 and older (no tombstone: it stays
+an `exit.crash_native` issue), and, unless the app declares `attestation`
+(above), no proof that telemetry sent with its publishable key came from your
+app (a public credential: rate limits, the stamped identity and revocation
+bound it). Say so when quoting.

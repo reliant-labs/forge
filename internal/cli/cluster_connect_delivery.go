@@ -109,7 +109,7 @@ func parseDeliveryObjects(specs []string, flag, kind, example string) ([]deliver
 			return nil, fmt.Errorf("--delivery-%s %q is not <namespace>/<name> with DNS-1123 names\n"+
 				"fix: name the exact %s, e.g. --delivery-%s control-plane-prod/%s", flag, spec, kind, flag, example)
 		}
-		s := deliverySecret{Namespace: ns, Name: name}
+		s := deliveryObject{Namespace: ns, Name: name}
 		if !seen[s] {
 			seen[s] = true
 			out = append(out, s)

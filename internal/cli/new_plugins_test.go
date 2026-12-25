@@ -168,7 +168,7 @@ func TestToolsInstallKeepsAV2PluginUnlessAGoModAsksForV1(t *testing.T) {
 			t.Cleanup(func() {
 				_ = os.WriteFile(filepath.Join(gobin, "protoc-gen-connect-go"+exeSuffix()), original, 0o755)
 			})
-			if err := runToolsInstall(context.Background(), "", false, "protoc-gen-connect-go"); err != nil {
+			if err := runToolsInstall(context.Background(), ".", "", false, "protoc-gen-connect-go"); err != nil {
 				t.Fatal(err)
 			}
 			if (installs > 0) != tc.replaces {

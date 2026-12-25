@@ -35,7 +35,8 @@ import (
 // rolls back, and is tried again a little later, when the blocker has very
 // probably finished. A migration that keeps timing out fails the run with the
 // schema left CLEAN at the previous version: nothing was applied, so a
-// re-run is a retry, not a recovery.
+// re-run is a retry, not a recovery. An index built or dropped CONCURRENTLY
+// can be left half done and still be only a re-run away (indexfile.go).
 //
 // WHY SESSION-LEVEL SET AND NOT SET LOCAL. SET LOCAL lasts to the end of the
 // transaction, which is the right scope for a file run as one implicit
@@ -178,9 +179,9 @@ func timeoutSetting(d time.Duration) string {
 }
 
 // LockTimeoutError is a migration that could not get its lock in any of its
-// attempts. Nothing of the migration was applied, and the schema is back at
-// the version before it, clean, so running again simply tries the migration
-// again.
+// attempts. Nothing of the migration was applied (but see Drop and
+// PartlyApplied), and the schema is at the version before it, clean, so
+// running again simply tries the migration again.
 type LockTimeoutError struct {
 	Version uint
 	Name    string
@@ -194,8 +195,13 @@ type LockTimeoutError struct {
 	// up). It was not retried, and part of it may be committed: the schema is
 	// left dirty at Version for a human to inspect.
 	PartlyApplied bool
-	Attempts      int
-	Timeout       time.Duration
+	// Drop is true when the migration is a DROP INDEX CONCURRENTLY IF EXISTS
+	// (indexfile.go). The schema is clean at the version before it, but the
+	// drop may have begun: Leftover then names the index, INVALID, and running
+	// again finishes the drop.
+	Drop     bool
+	Attempts int
+	Timeout  time.Duration
 	// Leftover names the INVALID indexes a CONCURRENTLY attempt left behind
 	// and that could not be dropped while the blocker still ran (dropping
 	// one waits for the same sessions the build did). They do no harm beyond
@@ -218,10 +224,13 @@ func (e *LockTimeoutError) Error() string {
 		e.Name, e.Attempts, e.Timeout)
 	if e.PartlyApplied {
 		fmt.Fprintf(&b, ". This migration was not retried: it is not provably all-or-nothing (it controls its own transaction, or runs outside one), so part of it may be committed and the schema is left dirty at version %d — inspect it, finish or undo the partial migration, then clear the dirty flag with `db migrate force`", e.Version)
+	} else if e.Drop && len(e.Leftover) > 0 {
+		fmt.Fprintf(&b, ". The drop had begun, so index %s is INVALID and no query uses it any more. The schema is clean at the version before this migration, so running again finishes the drop",
+			strings.Join(e.Leftover, ", "))
 	} else {
 		b.WriteString(". Nothing was applied and the schema is unchanged, so running again retries it")
 	}
-	if len(e.Leftover) > 0 {
+	if len(e.Leftover) > 0 && !e.Drop {
 		fmt.Fprintf(&b, " (the attempt left INVALID index(es) %s that could not be dropped while the blocker ran; the retry drops them first)",
 			strings.Join(e.Leftover, ", "))
 	}
@@ -240,9 +249,17 @@ func isLockTimeout(err error) bool {
 }
 
 // lockTimeoutCause is the *pgconn.PgError behind a lock timeout, or nil.
-// golang-migrate's database.Error has no Unwrap, so the postgres error behind
-// a failed Run is reached through its OrigErr.
 func lockTimeoutCause(err error) *pgconn.PgError {
+	if pg := postgresError(err); pg != nil && pg.Code == "55P03" {
+		return pg
+	}
+	return nil
+}
+
+// postgresError is the *pgconn.PgError behind err, or nil. golang-migrate's
+// database.Error has no Unwrap, so the postgres error behind a failed Run is
+// reached through its OrigErr.
+func postgresError(err error) *pgconn.PgError {
 	var dbErr database.Error
 	var dbErrPtr *database.Error
 	switch {
@@ -252,7 +269,7 @@ func lockTimeoutCause(err error) *pgconn.PgError {
 		err = dbErrPtr.OrigErr
 	}
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "55P03" {
+	if errors.As(err, &pg) {
 		return pg
 	}
 	return nil
@@ -281,12 +298,21 @@ type lockGuard struct {
 	// resolved (recordOne).
 	appliedAt string
 
+	// indexFiles are the migrations that can simply be run again
+	// (indexfile.go), by version. schemas is the schemaPath the run started
+	// with.
+	indexFiles map[uint]*indexFile
+	schemas    string
+
 	// The migration in flight, set by SetVersion(v, true).
 	active  bool
 	version int
 	prev    int
 	lock    time.Duration
 	session sessionSettings
+	// index is set when the migration in flight runs as an indexFile: the
+	// schema is then still clean at prev.
+	index *indexFile
 }
 
 func newLockGuard(conn *sql.Conn, drv database.Driver, source sourceSet, run RunOptions, atomic bool) *lockGuard {
@@ -354,7 +380,7 @@ func (g *lockGuard) set(ctx context.Context, version int) error {
 
 // reset gives the session the settings it had before the migration.
 func (g *lockGuard) reset() {
-	g.active = false
+	g.active, g.index = false, nil
 	g.session.restore(g.conn)
 }
 
@@ -373,6 +399,13 @@ func (g *lockGuard) SetVersion(version int, dirty bool) error {
 			g.reset()
 			return err
 		}
+		if g.index, err = g.repeatable(ctx, version); err != nil {
+			g.reset()
+			return err
+		}
+		if g.index != nil {
+			return nil
+		}
 	}
 	// A Force sets a version with no migration in flight, and keeps the
 	// applied record itself (forceApplied).
@@ -388,18 +421,23 @@ func (g *lockGuard) SetVersion(version int, dirty bool) error {
 
 // locateApplied resolves appliedTable before the run's first migration, while
 // the session's search_path is still the run's own: a migration may leave
-// another one set, and the name would then mean another schema's table.
+// another one set, and the name would then mean another schema's table. It
+// notes the schemas that path means for the same reason (repeatable).
 func (g *lockGuard) locateApplied(ctx context.Context) error {
-	if g.appliedAt != "" {
+	if g.schemas != "" {
 		return nil
 	}
+	schemas, err := schemaPath(ctx, g.conn)
+	if err != nil {
+		return err
+	}
 	var at sql.NullString
-	err := g.conn.QueryRowContext(ctx, `SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname)
+	err = g.conn.QueryRowContext(ctx, `SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass('`+appliedTable+`')`).Scan(&at)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read applied-migration record: %w", err)
 	}
-	g.appliedAt = at.String
+	g.appliedAt, g.schemas = at.String, schemas
 	return nil
 }
 
@@ -436,7 +474,11 @@ func (g *lockGuard) Run(migration io.Reader) error {
 		g.reset()
 		return err
 	}
-	err = g.runWithRetry(body)
+	if g.index != nil {
+		err = g.runIndexFile(g.index, body)
+	} else {
+		err = g.runWithRetry(body)
+	}
 	if err != nil {
 		g.reset()
 	}
@@ -500,14 +542,30 @@ func (g *lockGuard) rollback(ctx context.Context) {
 	_, _ = g.conn.ExecContext(ctx, "ROLLBACK")
 }
 
+// migrationName is the file name of the migration in flight, for messages.
+func (g *lockGuard) migrationName() string {
+	if f, ok := g.file(g.version); ok {
+		return f.Name
+	}
+	return fmt.Sprintf("%d", g.version)
+}
+
+// waitToRetry logs that an attempt's lock timed out, waits backoff, and
+// returns the next one.
+func (g *lockGuard) waitToRetry(name string, attempt, attempts int, backoff time.Duration, cause error) time.Duration {
+	wait := jitter(backoff)
+	g.log.Warn("migration lock wait timed out; retrying",
+		"migration", name, "attempt", attempt, "attempts", attempts,
+		"lock_timeout", timeoutSetting(g.lock), "retry_in", wait.String(), "error", cause.Error())
+	g.sleep(wait)
+	return min(backoff*2, retryBackoffMax)
+}
+
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
 func (g *lockGuard) runWithRetry(body []byte) error {
 	ctx := context.Background()
-	name := fmt.Sprintf("%d", g.version)
-	if f, ok := g.file(g.version); ok {
-		name = f.Name
-	}
+	name := g.migrationName()
 	// Retrying is safe only when a failed attempt rolled back completely, and
 	// that is proven from the file, not assumed (sqlscan.go): one implicit
 	// transaction, no transaction control of its own, and nothing concurrent
@@ -554,12 +612,7 @@ func (g *lockGuard) runWithRetry(body []byte) error {
 		if attempt >= attempts {
 			return g.exhausted(ctx, name, attempt, err, plan, retryable)
 		}
-		wait := jitter(backoff)
-		g.log.Warn("migration lock wait timed out; retrying",
-			"migration", name, "attempt", attempt, "attempts", attempts,
-			"lock_timeout", timeoutSetting(g.lock), "retry_in", wait.String(), "error", err.Error())
-		g.sleep(wait)
-		backoff = min(backoff*2, retryBackoffMax)
+		backoff = g.waitToRetry(name, attempt, attempts, backoff, err)
 	}
 }
 
@@ -614,16 +667,8 @@ func (g *lockGuard) cancelledByStatementTimeout(name string, cause error) error 
 // isStatementTimeout reports whether err is postgres cancelling a statement
 // for its statement_timeout (57014, query_canceled).
 func isStatementTimeout(err error) bool {
-	var dbErr database.Error
-	var dbErrPtr *database.Error
-	switch {
-	case errors.As(err, &dbErr):
-		err = dbErr.OrigErr
-	case errors.As(err, &dbErrPtr):
-		err = dbErrPtr.OrigErr
-	}
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "57014"
+	pg := postgresError(err)
+	return pg != nil && pg.Code == "57014"
 }
 
 // jitter spreads d by up to ±25%, so replicas that timed out together do not

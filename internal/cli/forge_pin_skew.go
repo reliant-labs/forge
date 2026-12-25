@@ -276,6 +276,12 @@ func isHexCommit(s string) bool {
 // forge's own repository, a project bridged to the checkout this binary was
 // built from, a replaced (local) forge, or a side that names no forge.
 func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag bool) {
+	return pinSkewFrom(projectRoot, forgecompat.PublishedOnly())
+}
+
+// pinSkewFrom is pinSkewFor; published ignores a link to a forge checkout
+// (pinBridge).
+func pinSkewFrom(projectRoot string, published bool) (pin, binary string, skewed, devAgainstTag bool) {
 	cfg, ok := readPinFields(projectRoot)
 	if !ok {
 		return "", "", false, false
@@ -298,7 +304,7 @@ func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag b
 	// that matters is the bridge's own. A bridged
 	// project run by a binary that is NOT its checkout's — a stale
 	// ~/go/bin/forge, the 2026-10-07 case — is checked like any other.
-	if rep := forgecompat.InspectBridge(projectRoot); rep.Bridged && rep.CheckoutOK && !rep.Skewed {
+	if rep := pinBridge(projectRoot, published); rep.Bridged && rep.CheckoutOK && !rep.Skewed {
 		return "", "", false, false
 	}
 	// build.Commit, not buildinfo.GitCommit(): the latter falls back to the
@@ -579,7 +585,7 @@ func writePinSkewRemedy(b *strings.Builder, indent, projectRoot, pin string, cur
 	if forgecompat.DirtyVersion(pin) {
 		// `go run`/`go install …@<pin>` would build the clean commit, not
 		// the working tree the pin names (forgedelegate.dirtyPinError).
-		if local, ok := pinDelegateResolver(io.Discard).LocalPinned(context.Background(), projectRoot, pin); ok {
+		if local, ok := pinnedForgeResolver(io.Discard, false).LocalPinned(context.Background(), projectRoot, pin); ok {
 			fmt.Fprintf(b, "%sRun it with the project's forge, which reports that version:\n", indent)
 			fmt.Fprintf(b, "%s    %s\n", indent, forgecompat.RunBinaryCommand(local, forgeInvocationArgs()))
 			return

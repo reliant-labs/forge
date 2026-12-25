@@ -928,15 +928,15 @@ func TestSemverNextScript(t *testing.T) {
 	}
 }
 
-// TestReleaseMLRemediatorScript runs scripts/test-release-ml-remediator.sh,
-// the hermetic test of the steps .github/workflows/release-ml-remediator.yml
-// runs: tag rejection, existing-digest reuse, signature and provenance
+// TestReleaseComponentImageScript runs scripts/test-release-component-image.sh,
+// the hermetic test of the steps the component image workflows run, for each
+// component: tag rejection, existing-digest reuse, signature and provenance
 // verified before the digest is attached or pinned, the pin pull request for
 // a stable tag only, and a push whose token is in no command's arguments.
-func TestReleaseMLRemediatorScript(t *testing.T) {
+func TestReleaseComponentImageScript(t *testing.T) {
 	testkit.Slow(t, "runs bash, jq and git against a throwaway remote",
-		testkit.Inputs("scripts/release-ml-remediator.sh", "scripts/test-release-ml-remediator.sh",
-			".github/workflows/release-ml-remediator.yml"))
+		testkit.Inputs("scripts/release-component-image.sh", "scripts/test-release-component-image.sh",
+			".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml"))
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not on PATH")
 	}
@@ -944,9 +944,9 @@ func TestReleaseMLRemediatorScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", filepath.Join(root, "scripts", "test-release-ml-remediator.sh"))
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "test-release-component-image.sh"))
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("scripts/test-release-ml-remediator.sh: %v\n%s", err, out)
+		t.Fatalf("scripts/test-release-component-image.sh: %v\n%s", err, out)
 	}
 }
 

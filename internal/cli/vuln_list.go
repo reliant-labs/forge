@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -82,7 +84,8 @@ func newVulnShowCmd(deps vulnDeps) *cobra.Command {
 of the same advisory) or of one package (by name or purl) in the release an env
 runs, exempt ones included. Reads the ledger the way ` + "`forge vuln list`" + ` does, and
 exits the way it does; on a control-plane env the advisory's summary, references
-and history per environment follow.`,
+and history per environment follow. Text output includes the locations the
+scanner recorded for each match.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			filter := vulnscan.Filter{Match: args[1], IncludeExempt: true}
@@ -165,6 +168,30 @@ func runVulnList(ctx context.Context, out, errOut io.Writer, deps vulnDeps, envN
 			_, _ = fmt.Fprintf(out, "no finding in %s release %s matches %q\n", envName, rel.Version, filter.Match)
 		}
 		writeVulnDocument(out, doc, now, "")
+		if filter.Match != "" {
+			writeVulnFindingLocations(out, doc.Findings)
+		}
 	}
 	return vulnExit(doc)
+}
+
+// writeVulnFindingLocations uses the scanner's occurrence data, which is
+// already in JSON. A lockfile occurrence alone cannot prove which code was
+// included in the deployed bundle, or which dependency pulled it in.
+func writeVulnFindingLocations(w io.Writer, findings []vulnscan.DocumentFinding) {
+	lockfile := false
+	for _, f := range findings {
+		for _, occurrence := range f.Occurrences {
+			if occurrence.Location == "" {
+				continue
+			}
+			artifact := emptyAs(occurrence.Artifact, "release")
+			_, _ = fmt.Fprintf(w, "  %s (%s): %s\n", f.ID, artifact, occurrence.Location)
+			name := path.Base(strings.ReplaceAll(occurrence.Location, `\`, "/"))
+			lockfile = lockfile || slices.Contains(jsLockfiles, name)
+		}
+	}
+	if lockfile {
+		_, _ = fmt.Fprintln(w, "note: a lockfile match can include build or test dependencies. Use your package manager's dependency tree to trace why the package was installed.")
+	}
 }

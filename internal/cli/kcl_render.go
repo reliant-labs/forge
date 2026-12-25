@@ -142,6 +142,9 @@ type KCLEntities struct {
 	// otherwise. Read it through unitSplitOf and DirectApplyAllowed rather
 	// than comparing strings.
 	Applier string `json:"applier,omitempty"`
+	// SecretChecks is Bundle.secret_checks: "declared" keeps the deploy's
+	// checks off Secret objects; empty reads them ("live").
+	SecretChecks string `json:"secret_checks,omitempty"`
 
 	// FluxDelivery is the resolved self-hosted delivery of an
 	// `applier = "flux"` env; nil for every other env.
@@ -921,11 +924,22 @@ type ControlPlaneSecretEntity struct {
 	// Required is true when a workload reads the Secret without an optional
 	// marker, so its pods wait for the first delivery.
 	Required bool `json:"required,omitempty"`
+	// Object is release.ControlPlaneSecretObjectConfigMap when the delivery
+	// is a ConfigMap rather than a Secret; empty means a Secret.
+	Object string `json:"object,omitempty"`
 	// Delivery is release.ControlPlaneSecretDeliveryStore when the control
 	// plane writes the store and ESO delivers the Secret; Source is then the
 	// floating store source ESO reads.
 	Delivery string             `json:"delivery,omitempty"`
 	Source   *StoreSourceEntity `json:"source,omitempty"`
+}
+
+// objectKind is the Kubernetes kind the control plane writes for c.
+func (c ControlPlaneSecretEntity) objectKind() string {
+	if c.Object == release.ControlPlaneSecretObjectConfigMap {
+		return "ConfigMap"
+	}
+	return "Secret"
 }
 
 // DNSRecordEntity mirrors the kcl/schema.k DNSRecord — a DNS record a
@@ -1222,6 +1236,13 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// Kind is "" for a file the release ships, else the debug file kind
+	// (pkg/symbolicate's: dsym, mapping, sourcemap, elf) of ClientApp's
+	// build, which the cut files instead (release_client_symbols.go).
+	Kind string `json:"kind,omitempty"`
+	// ClientApp is the forge.ClientApp the output is a build (Kind "") or a
+	// debug file (Kind set) of.
+	ClientApp string `json:"client_app,omitempty"`
 	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
 	// a later deploy of the release (a rollback from a checkout that never
 	// built it) hands the hook those bytes. Default true; false when your
@@ -1229,6 +1250,10 @@ type BuildOutput struct {
 	// KeepsCopy: unset is true.
 	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// IsDebugFile reports whether the output is a debug file the cut files
+// rather than a file the release ships.
+func (o BuildOutput) IsDebugFile() bool { return o.Kind != "" }
 
 // KeepsCopy reports whether the cut keeps a copy of the output's bytes
 // (release.FileCopy): keep_copy, default true.
@@ -2166,6 +2191,7 @@ type kclRenderRaw struct {
 	Tests                    *TestsEntity                              `json:"tests,omitempty"`
 	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
+	SecretChecks             string                                    `json:"secret_checks,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
 	HubConverges             *[]string                                 `json:"hub_converges,omitempty"`
@@ -2671,6 +2697,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Tests:                    raw.Tests,
 		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
+		SecretChecks:             raw.SecretChecks,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),
 		ReleaseManifestConsumers: raw.ReleaseManifestConsumers,

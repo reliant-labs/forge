@@ -260,7 +260,9 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 		"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "WARN", "msg": "gate-file-log",
 		"trace_id": hex.EncodeToString(fileTrace), "span_id": hex.EncodeToString(fileSpan), "procedure": "/shop.v1.Orders/List",
 	})
-	if err := os.WriteFile(filepath.Join(logDir, svcFile+".log"), append(line, '\n'), 0o644); err != nil {
+	fileLogs := append(line, '\n')
+	fileLogs = append(fileLogs, "watching docs/runbooks/alerts\n"...)
+	if err := os.WriteFile(filepath.Join(logDir, svcFile+".log"), fileLogs, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -278,8 +280,10 @@ func TestGeneratedProjectDeliversTelemetryToClickStack(t *testing.T) {
 		fmt.Sprintf(`SELECT Body, TraceId, SpanId FROM default.otel_logs WHERE ServiceName='%s'`, svcOTLP),
 		"gate-otlp-log\t"+hex.EncodeToString(traceID)+"\t"+hex.EncodeToString(spanID))
 	waitRows("file log: service name is the FILE name; body, severity, trace link and env come from the JSON line",
-		fmt.Sprintf(`SELECT ServiceName, Body, SeverityText, TraceId, SpanId, ResourceAttributes['deployment.environment.name'] FROM default.otel_logs WHERE ServiceName='%s'`, svcFile),
+		fmt.Sprintf(`SELECT ServiceName, Body, SeverityText, TraceId, SpanId, ResourceAttributes['deployment.environment.name'] FROM default.otel_logs WHERE ServiceName='%s' AND Body='gate-file-log'`, svcFile),
 		strings.Join([]string{svcFile, "gate-file-log", "warn", hex.EncodeToString(fileTrace), hex.EncodeToString(fileSpan), "dev"}, "\t"))
+	waitRows("Air watch notices retain their body and arrive at INFO severity",
+		fmt.Sprintf(`SELECT SeverityNumber FROM default.otel_logs WHERE ServiceName='%s' AND Body='watching docs/runbooks/alerts'`, svcFile), "9")
 
 	// ── Continuous profiles: pushed over OTLP to the profiles collector ──
 	//

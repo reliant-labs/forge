@@ -13,8 +13,9 @@ type Report struct {
 	// Dir is the class's slot directory.
 	Dir     string
 	Holders []Holder
-	// Waiting is the queue in the order it is served: express waiters, then
-	// bulk waiters, each lane oldest first. Holder.Lane names the lane.
+	// Waiting is the queue in the order it is served: express waiters by
+	// their order (Holder.Order), then bulk waiters, oldest first within
+	// each. Holder.Lane names the lane.
 	Waiting []Holder
 	// Share is the CPU share a holder taking a slot now would run on
 	// (Capacity.ShareFor beside the current holders), and ShareSource why.
@@ -70,6 +71,9 @@ func Status(class string, opt Options) (Report, error) {
 		w.Lane = LaneExpress // the queue it sits in decides, whatever its record says
 		rep.Waiting = append(rep.Waiting, w)
 	}
+	sort.SliceStable(rep.Waiting, func(a, b int) bool {
+		return parseOrder(rep.Waiting[a].Order) > parseOrder(rep.Waiting[b].Order)
+	})
 	for _, w := range (queue{dir: filepath.Join(dir, "queue")}).live("") {
 		w.Lane = LaneBulk
 		rep.Waiting = append(rep.Waiting, w)

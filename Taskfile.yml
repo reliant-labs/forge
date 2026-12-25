@@ -103,6 +103,11 @@ tasks:
     cmds:
       - ./scripts/build-ml-remediator-image.sh --check
 
+  image:query:check:
+    desc: "Prove forge-query's Dockerfile builds: cross-compiles cmd/forge-query, builds the image for this machine's architecture and runs it (pushes nothing)"
+    cmds:
+      - ./scripts/build-query-image.sh --check
+
   release:web-runtime:
     desc: "Publish @reliantlabs/forge-web-runtime for a commit if what it ships changed (version computed): task release:web-runtime -- [--plan|--dry-run] [--commit <sha>]"
     cmds:

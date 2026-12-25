@@ -2880,6 +2880,11 @@ benefits:
         bug_class: >-
           An image naming a registry host on a hosted workload, where the
           platform admits only its own subtree
+      - id: docker-build-context/outside-project
+        lane: ""
+        bug_class: >-
+          A `DockerBuild.context` that `forge env build` refuses, in an env that
+          renders cleanly, so it is found only when a release is cut
       - id: flux-job-ttl
         lane: ""
         bug_class: >-
@@ -4955,9 +4960,9 @@ benefits:
     category: run
     title: Production alerts out of the box
     claim: >-
-      Every env gets default alert rules for error rate, latency, silent
-      services, frontend errors and LCP, AI call errors, tool errors, model
-      latency and token spend, new, regressed and spiking issues,
+      Every env of a forge app gets default alert rules for error rate,
+      latency, silent services, frontend errors and LCP, AI call errors, tool
+      errors, model latency and token spend, new, regressed and spiking issues,
       regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM
       kills, memory, image pulls, evictions, failed and missed cron runs,
       failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
@@ -5600,17 +5605,15 @@ benefits:
     claim: >-
       A scheduled job forge does not run (a pg_cron job, a GitHub Actions
       schedule, a Supabase cron, a nightly script) checks in with `forge obs
-      checkin` or one OTLP log record, and a `forge.Heartbeat` on the env
-      raises HeartbeatMissed when a run is late or reports an error.
+      checkin` or one OTLP log record, and a `forge.Heartbeat` on an env forge
+      deploys raises HeartbeatMissed when a run is late or reports an error.
     availability: forge
-    scope: any
     use: >-
-      Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under
-      `observability.alerts` in the env (or `schedule:` with the job's cron
-      line), then end the job with `forge obs checkin prod nightly`, or wrap
-      it: `forge obs checkin prod nightly -- ./job.sh`.
-    adopt: "Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`"
-    estimate: "~15 min"
+      Add `forge.Heartbeat {name = "nightly", every = "24h", grace = "30m"}` to
+      the env's `forge.Alerts.heartbeats` (or `schedule` with the job's cron
+      line), run `forge env deploy prod`, then end the job with `forge obs
+      checkin prod nightly`, or wrap it: `forge obs checkin prod nightly --
+      ./job.sh`. A monitoring-only env (`forge obs init`) cannot use one.
     why: >-
       A job forge does not run leaves nothing forge can see, so it reports in.
       The check-in needs no forge sign-in, only the ingest token the app
@@ -6131,6 +6134,26 @@ limits:
     evidence:
       - skill: deploy/hosting
       - path: pkg/deploy/v1alpha1/profile.go
+  - id: alerts-need-deployed-env
+    title: Alerts need a deployed env
+    claim: >-
+      The control plane reads an env's alert rules and heartbeats from the
+      declaration `forge env deploy` records. `forge obs init` and `forge
+      release record` do not send one, so a monitoring-only env raises no
+      alerts: not for a new issue, and not for a scheduled job that never
+      starts.
+    instead: >-
+      keep alerting in the tool you have; log an ERROR with `exception.*` when
+      a run fails, so `forge obs issues` lists it, and watch for runs that
+      never start in the scheduler itself; or let
+      `forge env deploy` drive the env, through your own deploy tool if you
+      like (`forge.OnExternal`).
+    evidence:
+      - skill: observability/heartbeats
+      - skill: observability/monitoring-only
+      - path: internal/cli/obs_init.go
+      - external: control-plane:internal/alerting/store.go
+      - external: control-plane:internal/handlers/deploy/document_observability.go
   - id: codegen-is-go
     title: Codegen is Go and TypeScript
     claim: >-
@@ -6139,7 +6162,8 @@ limits:
       backend in any other language keeps its own code and still gets
       environments, build-once releases, hosting, managed Postgres, secrets,
       migration safety checks over its own SQL, OpenTelemetry monitoring,
-      issues, default alerts and a pass or fail verdict per deploy.
+      issues, a pass or fail verdict per deploy and, on Reliant Cloud, alerts
+      for new issues and failed deploys.
     instead: >-
       adopt the existing code as it is (monitoring, recorded deploys,
       forge-driven deploys of its Dockerfile: each step works in any language
@@ -6260,10 +6284,11 @@ reasons:
       errors or latency worse is a dashboard someone has to remember to open.
       Forge records every promotion, compares the window after it with the equal
       window before it, per service, against a policy declared in the env, and
-      ties error issues to the release that introduced them. Every env gets
-      default alerts for error rate, latency, regressed releases and more. On
-      Reliant Cloud the control plane judges every promotion on its own, and
-      a declared health gate refuses a prod promote until staging holds a PASS.
+      ties error issues to the release that introduced them. Every env
+      of a forge app gets default alerts for error rate, latency, regressed
+      releases and more. On Reliant Cloud the control plane judges every
+      promotion on its own, and a declared health gate refuses a prod promote
+      until staging holds a PASS.
     mechanism: >-
       Because forge both cuts the release and owns its telemetry, it can mark
       releases on dashboards, judge each promotion with the env's declared
@@ -6576,8 +6601,7 @@ tiers:
     title: Observe
     do: >-
       Send the app's telemetry with `forge obs init <env>` (any language, any
-      host; `--lang <lang>` prints the bootstrap file), and check scheduled jobs
-      in with `forge obs checkin`.
+      host; `--lang <lang>` prints the bootstrap file).
     start: obs init prod
     skill: observability/monitoring-only
     benefits:
@@ -6585,7 +6609,6 @@ tiers:
       - otel-bootstrap-any-language
       - obs-check
       - obs-health-digest
-      - heartbeats-external-jobs
       - issues-triage
   - rung: 1
     id: record
@@ -6619,6 +6642,7 @@ tiers:
       - env-verify-parity
       - promotion-required-gates-approval-hook
       - rollback-floors
+      - heartbeats-external-jobs
   - rung: 3
     id: host
     title: Host

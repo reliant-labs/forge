@@ -59,11 +59,15 @@ const (
 	// obsCheckRefusalWait is the wait on a refusal that says nothing of when
 	// to ask again.
 	obsCheckRefusalWait = time.Minute
+	// obsCheckFaultBackoff is the first wait on a transient fault; each
+	// fault in a row doubles it, up to obsCheckMaxFaultWait.
+	obsCheckFaultBackoff = 15 * time.Second
 	// obsCheckMaxFaultWait caps the backoff on a transient fault.
 	obsCheckMaxFaultWait = 2 * time.Minute
 	// obsCheckFinalReadMargin is the part of --timeout kept for the final
-	// read after a transient fault: the backoff stops this long before the
-	// deadline, so the last read is made inside it.
+	// read, after a transient fault or an open window: the backoff or the
+	// poll stops this long before the deadline, so the last read is made
+	// inside it.
 	obsCheckFinalReadMargin = 10 * time.Second
 )
 
@@ -115,7 +119,7 @@ func checkRetryOf(err error, now time.Time, faults int) (r checkRetry, ok bool) 
 			r.why = fmt.Sprintf("%s answered HTTP %d", se.Host, se.Status)
 			r.wait = se.RetryAfter
 			if r.wait <= 0 {
-				r.wait = min(obsCheckPollEvery<<min(max(faults-1, 0), 4), obsCheckMaxFaultWait)
+				r.wait = min(obsCheckFaultBackoff<<min(max(faults-1, 0), 4), obsCheckMaxFaultWait)
 			}
 			return r, true
 		}
@@ -160,7 +164,7 @@ func checkRetryOf(err error, now time.Time, faults int) (r checkRetry, ok bool) 
 	}
 	r.wait = f.RetryAfter
 	if r.wait <= 0 {
-		r.wait = min(obsCheckPollEvery<<min(max(faults-1, 0), 4), obsCheckMaxFaultWait)
+		r.wait = min(obsCheckFaultBackoff<<min(max(faults-1, 0), 4), obsCheckMaxFaultWait)
 	}
 	return r, true
 }

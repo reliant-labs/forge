@@ -24,7 +24,7 @@ and a team that only wants deploy markers starts at rung 1.
 
 | Rung | You get | First command | Load |
 |---|---|---|---|
-| **0 Observe** | dashboards, issues from ERROR logs, alerts, an `obs check` verdict per `service.version` (an inferred marker) | `forge obs init prod` | `observability/monitoring-only`, `adopt/monitoring`, `observability/instrument` |
+| **0 Observe** | dashboards, issues from ERROR logs, an `obs check` verdict per `service.version` (an inferred marker) | `forge obs init prod` | `observability/monitoring-only`, `adopt/monitoring`, `observability/instrument` |
 | **1 Record & secure** | an exact deploy marker per release, a Releases page, an SBOM per recorded image (or per source tree), vulnerability findings; `forge security scan`'s one report for any tree (vulnerable packages, committed secrets, licenses, unpinned Actions) | `forge release record --env prod --version "$V"` | `deploy/record`, `vuln` |
 | **2 Gate & drive** | forge builds, cuts and promotes; your Helm, Fly, Cloud Run, ECS, Argo or script deploys the frozen digest; `env verify` proves parity first; promotions refused without staging's PASS, your CI's checks, or a clean `vuln_gate` | `forge env verify prod` | `deploy/external`, `deploy/delivery-policy` |
 | **3 Host** | Reliant Cloud from the app's own Dockerfile, or with none from the one forge maintains for its stack: envs, build once and promote by digest, managed Postgres, secrets | `forge project new --in-place --kind app --dry-run` | `adopt/deploy`, `deploy/hosting` |
@@ -123,7 +123,7 @@ once.
 |---|---|---|
 | a deploy that ships no container image (a store build, a function bundle, a DAG folder) | rung 0 and 1: a version-only `forge release record` after it, `--sbom-source .` for the SBOM. Rung 2: declare the file as the workload's `forge.ShellBuild` output (with `version_cmd`) and bind it to `forge.OnExternal`; `forge env deploy` cuts the release and the hook ships that file (`FORGE_ARTIFACT_FILE`), even in an env with no image at all. Supabase Edge Functions and TestFlight have presets (`deploy/external`, "Platform presets") | `supabase db push` as a hook: migrations are a deploy step of their own (`deploy/external`) |
 | a file you build and publish (an installer, an archive, an `.aab`) | a `forge.BuildOnly` workload with no `image` whose `forge.ShellBuild` lists `outputs`: each release records the file's sha256 and size (`deploy/build`); bound to `forge.OnExternal`, a hook publishes it, as above | — |
-| a schedule forge does not run (pg_cron, an orchestrator, a CI schedule) | log an ERROR with `exception.*` when a run fails, so it becomes an issue; a `forge.Heartbeat` per job raises `HeartbeatMissed` when its check-in does not arrive (`observability/heartbeats`) | — |
+| a schedule forge does not run (pg_cron, an orchestrator, a CI schedule) | log an ERROR with `exception.*` when a run fails, so it becomes an issue. In an env `forge env deploy` deploys (rung 2 up), a `forge.Heartbeat` per job raises `HeartbeatMissed` when its check-in does not arrive (`observability/heartbeats`) | on rungs 0 and 1, any alert: watch the scheduler for a run that never starts |
 | a schedule forge runs (`kind = "cron"` / `"job"`) | `obs check` judges an env of crons and jobs alone by its runs (`observability/check`) | — |
 | a mobile app | telemetry through a relay the team runs, which holds the token; version-only records per store release | forge browser telemetry for React Native / Expo |
 

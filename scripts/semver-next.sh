@@ -38,7 +38,7 @@
 #
 # An `API-BREAK:` body line, the declaration of forge's retired pkg/ API gate, counts
 # for nothing: the Go API of a `pkg/` package is no compatibility surface (owner,
-# 2026-12-17), so a change to it is a feat or a fix like any other.
+# 2026-12-17). An incompatible change to it is titled `feat`, so that it ships in a minor.
 #
 # A breaking marker that turned out false (a squash body keeping the BREAKING CHANGE:
 # footer of a commit the same PR later undid) is retracted by a reviewed commit, never

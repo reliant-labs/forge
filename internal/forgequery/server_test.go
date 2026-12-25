@@ -262,7 +262,7 @@ func postgresDatabase(t *testing.T) (reader, owner Database) {
 	cfg := conn.Config()
 	mount := func(name, password string) Database {
 		file := filepath.Join(t.TempDir(), "password")
-		if err := os.WriteFile(file, []byte(password+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(file, []byte(password), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return Database{Name: name, Host: cfg.Host, Port: int(cfg.Port), Database: cfg.Database, PasswordFile: file, SSLMode: sslDisable, Replica: "ro"}

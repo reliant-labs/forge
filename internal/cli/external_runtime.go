@@ -122,6 +122,7 @@ func stampExternalRelease(ctx context.Context, entities *KCLEntities, groups []d
 			if s.Release == "" {
 				s.Release = version
 			}
+			s.Image = pinDeclaredRef(releaseRecord(), s.Image)
 			if s.Artifact == nil {
 				s.Artifact = externalArtifactFor(ctx, s.ProjectDir, s.Workload, releaseRecord(), entities, fetchCopy, warn)
 			}

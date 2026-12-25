@@ -37,7 +37,12 @@ func fakeKCLChildren(t *testing.T, fail *atomic.Bool) *atomic.Int64 {
 		if fail != nil && fail.Load() {
 			code = "1"
 		}
-		return exec.CommandContext(ctx, "sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", strings.Join(opts, ","), code)
+		// The options go through stdin, not the command line: on Windows
+		// Git's sh splits an argument holding quotes (image_tag="v2")
+		// differently from how os/exec joined it.
+		cmd := exec.CommandContext(ctx, "sh", "-c", `cat; exit "$1"`, "sh", code)
+		cmd.Stdin = strings.NewReader(strings.Join(opts, ","))
+		return cmd
 	}
 	return &started
 }

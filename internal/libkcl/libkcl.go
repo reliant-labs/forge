@@ -57,11 +57,13 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"kcl-lang.io/lib/go/install"
 	lib "kcl-lang.io/lib/go/lib"
 	lazypath "kcl-lang.io/lib/go/path"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 )
 
@@ -166,8 +168,13 @@ type provider struct {
 	fetch func(ctx context.Context, t toolfetch.Tool) (string, error)
 	// url is where fetch downloads from, for the error message.
 	url func(t toolfetch.Tool) string
-	// rename moves a verified temp file into the entry.
-	rename func(oldpath, newpath string) error
+	// readFile reads a library or a kcl.version, and rename moves a verified
+	// temp file into the entry.
+	readFile func(path string) ([]byte, error)
+	rename   func(oldpath, newpath string) error
+	// transient reports a refusal that ends once another process lets go of
+	// the file (see settle).
+	transient func(error) bool
 }
 
 func defaultProvider() *provider {
@@ -181,8 +188,10 @@ func defaultProvider() *provider {
 			path, _, err := toolfetch.Ensure(ctx, t)
 			return path, err
 		},
-		url:    func(t toolfetch.Tool) string { return toolfetch.New().URL(t) },
-		rename: os.Rename,
+		url:       func(t toolfetch.Tool) string { return toolfetch.New().URL(t) },
+		readFile:  os.ReadFile,
+		rename:    os.Rename,
+		transient: atomicfile.Transient,
 	}
 }
 
@@ -293,7 +302,13 @@ func (p *provider) choose(ctx context.Context) (choice, error) {
 	}
 
 	installed := filepath.Join(root, p.entryName(want), p.file())
-	if data, err := p.readVerified(installed, want); err == nil {
+	var data []byte
+	readInstalled := func() error {
+		var err error
+		data, err = p.readVerified(installed, want)
+		return err
+	}
+	if err := p.settle(readInstalled); err == nil {
 		return choice{data, SourceInstalled, want, root}, nil
 	}
 
@@ -305,7 +320,7 @@ func (p *provider) choose(ctx context.Context) (choice, error) {
 			"or download %s elsewhere, extract %s, and set %s to its path",
 			p.tool.Version, p.platform(), err, p.url(p.tool), p.tool.Binary(p.goos), EnvPath)
 	}
-	data, err := p.readVerified(path, want)
+	data, err = p.readVerified(path, want)
 	if err != nil {
 		return choice{}, fmt.Errorf("libkcl %s in forge's tool cache: %w", p.tool.Version, err)
 	}
@@ -335,29 +350,62 @@ func (p *provider) place(dir string, data []byte, want string) error {
 		return err
 	}
 	libPath := filepath.Join(dir, p.file())
-	if _, err := p.readVerified(libPath, want); err != nil {
-		// 0755 is how the loader writes it: the dynamic linker maps it
-		// executable.
-		if err := p.writeAtomic(dir, libPath, data, 0o755); err != nil {
-			if _, verr := p.readVerified(libPath, want); verr != nil {
-				return err
-			}
-			// A concurrent forge renamed the same verified bytes into
-			// place first (Windows refuses to replace a loaded DLL).
-		}
+	verifyLib := func() error { _, err := p.readVerified(libPath, want); return err }
+	// 0755 is how the loader writes it: the dynamic linker maps it
+	// executable.
+	if err := p.ensure(dir, libPath, data, 0o755, verifyLib); err != nil {
+		return err
 	}
 	versionPath := filepath.Join(dir, "kcl.version")
-	if got, err := os.ReadFile(versionPath); err != nil || string(got) != p.versionRecord() { // #nosec G304 -- forge's own entry
-		if err := p.writeAtomic(dir, versionPath, []byte(p.versionRecord()), 0o644); err != nil {
-			if got, rerr := os.ReadFile(versionPath); rerr != nil || string(got) != p.versionRecord() { // #nosec G304 -- forge's own entry
-				return err
-			}
+	verifyVersion := func() error {
+		got, err := p.readFile(versionPath)
+		if err == nil && string(got) != p.versionRecord() {
+			err = fmt.Errorf("%s names %q", versionPath, got)
 		}
+		return err
 	}
-	if _, err := p.readVerified(libPath, want); err != nil {
+	if err := p.ensure(dir, versionPath, []byte(p.versionRecord()), 0o644, verifyVersion); err != nil {
+		return err
+	}
+	if err := p.settle(verifyLib); err != nil {
 		return fmt.Errorf("refusing to load it: %w", err)
 	}
 	return nil
+}
+
+// ensure writes data to path in dir unless verify finds it there already. A
+// write that fails is still a success once verify passes: a concurrent forge
+// renamed the same bytes into place first (Windows refuses to replace a
+// loaded DLL).
+func (p *provider) ensure(dir, path string, data []byte, mode os.FileMode, verify func() error) error {
+	return p.settle(func() error {
+		if err := verify(); err == nil || p.transient(err) {
+			return err
+		}
+		err := p.writeAtomic(dir, path, data, mode)
+		if err != nil && verify() == nil {
+			return nil
+		}
+		return err
+	})
+}
+
+// settleBudget bounds how long settle waits for other processes.
+const settleBudget = 2 * time.Second
+
+// settle runs step until it succeeds, fails for good, or settleBudget is
+// spent. Windows refuses to rename over a file another process is reading,
+// and to open one another process is replacing: with several forges
+// installing one entry, either can hit any of them, for an instant.
+func (p *provider) settle(step func() error) error {
+	deadline := time.Now().Add(settleBudget)
+	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
+		err := step()
+		if err == nil || !p.transient(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(delay)
+	}
 }
 
 // writeAtomic writes data to a fresh temp file in dir and renames it to
@@ -390,7 +438,7 @@ var errMismatch = errors.New("sha256 mismatch")
 
 // readVerified reads path and checks the bytes it read against want.
 func (p *provider) readVerified(path, want string) ([]byte, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- a library path forge resolved or the user named
+	data, err := p.readFile(path)
 	if err != nil {
 		return nil, err
 	}

@@ -336,6 +336,11 @@ func resolvePushPlan(opts buildOptions, declared *KCLEntities) (pushPlan, error)
 		// no image to push, the same as `forge env deploy`'s build.
 		return plan, nil
 	}
+	if len(dests) == 0 && envReleasesOnlyPublishedImages(declared) {
+		// Every image is published already: there is nothing to push, and
+		// the cut records each one (release_declared_images.go).
+		return plan, nil
+	}
 	if len(dests) == 0 {
 		return pushPlan{}, noPushableImagesError(fmt.Sprintf("forge env build %s --push", opts.env), opts.env, declared)
 	}

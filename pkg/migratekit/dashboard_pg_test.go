@@ -410,10 +410,58 @@ func handOn(grant, took, undo string) string {
 	return "DO $$ BEGIN " + grant + "; IF NOT (" + took + ") THEN RAISE EXCEPTION 'nothing was granted'; END IF; " + undo + "; END $$"
 }
 
+// TestPostgres14DefaultOnlyWarnsWhileTheRoleCannotLogIn: PUBLIC may create in
+// schema public on a stock Postgres 14, which the role inherits without anyone
+// granting it anything. A first run succeeds and says so; once the role can log
+// in, the same database fails.
+func TestPostgres14DefaultOnlyWarnsWhileTheRoleCannotLogIn(t *testing.T) {
+	dsn := requirePG(t)
+	dash := useDashboardRole(t, dsn)
+	// What Postgres 14 creates, and what pg_upgrade keeps of it on a newer
+	// server: public owned by the superuser, with PUBLIC allowed to create.
+	if _, err := openRecordDB(t, dsn).Exec(`ALTER SCHEMA public OWNER TO CURRENT_USER; GRANT CREATE ON SCHEMA public TO PUBLIC`); err != nil {
+		t.Fatal(err)
+	}
+	up := func() (Result, error) {
+		mg, err := Open(Options{FS: release(map[string]string{"1_users.up.sql": usersSQL}), Dir: "migrations", DSN: dsn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = mg.Close() }()
+		return mg.Up()
+	}
+	for _, run := range []string{"first run", "next run"} {
+		res, err := up()
+		if err != nil {
+			t.Fatalf("%s: %v", run, err)
+		}
+		d := res.Dashboard
+		if d == nil || len(d.Warnings) != 1 || !strings.Contains(d.Warnings[0].String(), "REVOKE CREATE ON SCHEMA public FROM PUBLIC") {
+			t.Fatalf("%s: Dashboard = %+v, want one warning naming the REVOKE", run, d)
+		}
+	}
+
+	enableLogin(t, dsn, dash)
+	var priv *DashboardPrivilegeError
+	if _, err := up(); !errors.As(err, &priv) || !strings.Contains(err.Error(), "GRANT CREATE ON SCHEMA public TO it") {
+		t.Fatalf("once the role can log in: up = %v, want a DashboardPrivilegeError with both statements", err)
+	}
+}
+
 // TestRevokingAWriteGrantLetsTheRunFinish: the fix the error names works.
 func TestRevokingAWriteGrantLetsTheRunFinish(t *testing.T) {
 	dsn := requirePG(t)
 	dash := useDashboardRole(t, dsn)
+	// From Postgres 15, PUBLIC's CREATE on public is a grant somebody made, so
+	// it fails a run even while the role cannot log in. Before 15 it is the
+	// default, and only warns.
+	var owner string
+	if err := openRecordDB(t, dsn).QueryRow(`SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public'`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "pg_database_owner" {
+		t.Skipf("public is owned by %s: a server older than Postgres 15", owner)
+	}
 	files := map[string]string{
 		"1_users.up.sql":     usersSQL,
 		"2_dashboard.up.sql": grantDashboard(dash) + "\nGRANT CREATE ON SCHEMA public TO PUBLIC;",

@@ -149,7 +149,8 @@ func pickAdminAction(actions []wireAdminAction, env, name string) (wireAdminActi
 // delivered), 1 otherwise.
 func adminWhyNot(env string, a wireAdminAction) error {
 	why := adminEnum(a.WhyNot, "ADMIN_ACTION_UNAVAILABLE_REASON_")
-	code, msg := exitWrong, ""
+	code := exitWrong
+	var msg string
 	switch why {
 	case "no_grant":
 		msg = fmt.Sprintf("you hold no admin:invoke grant for %s: an org owner or admin grants it in the console", env)

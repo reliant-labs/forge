@@ -120,7 +120,7 @@ shape:
 
 ```bash
 cd packages/ui-native
-pnpm add tamagui @tamagui/config react-native-reanimated
+pnpm add tamagui @tamagui/config react-native-reanimated@4.7.1  # the version your app declares; `npx expo install` picks it
 ```
 
 Replace `colors` / `spacing` / `radius` in `tokens.ts` with a Tamagui

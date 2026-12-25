@@ -221,6 +221,13 @@ const (
 	// does not name both ([BundleReader.CheckIdentityUserIDFormat]), never
 	// sent with it stripped. An identity that declares none carries no key.
 	BundleFeatureIdentityUserIDFormat = "shape-identity-user-id-format"
+	// BundleFeatureControlPlaneSecretObject is ShapeControlPlaneSecret.Object:
+	// an admin_jwks delivery written as a ConfigMap. A control plane that
+	// predates it refuses the key, and one that decodes it without writing the
+	// ConfigMap ([CapabilityDeliversAdminKeysConfigMap]) would write a Secret
+	// the app does not mount: so a shape that carries it is REFUSED to a
+	// reader that does not name both ([BundleReader.CheckAdminActions]).
+	BundleFeatureControlPlaneSecretObject = "shape-control-plane-secret-object"
 	// BundleFeatureExternalDatabases is Shape.ExternalDatabases: the
 	// databases the env uses but forge does not run, as routes (Service,
 	// database, role, password Secret name). A control plane that predates it
@@ -892,6 +899,15 @@ const CapabilityServesAdminActions = "serves-admin-actions"
 // a control plane names it, forge refuses to enable admin actions there.
 const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 
+// CapabilityDeliversAdminKeysConfigMap is advertised beside
+// [CapabilityDeliversAdminKeys] by a control plane that decodes
+// ShapeControlPlaneSecret.Object and writes an admin_jwks delivery whose
+// object is [ControlPlaneSecretObjectConfigMap] as a ConfigMap. A control
+// plane that would write a Secret instead leaves the app with no keys, so
+// forge refuses such a shape until it is named
+// ([BundleReader.CheckAdminActions]). Hand-advertised.
+const CapabilityDeliversAdminKeysConfigMap = "delivers-admin-keys-config-map"
+
 // CapabilityConvergesIdentityClientApps is advertised beside the bundle
 // features by a control plane that RECORDS a hosted identity's mobile apps
 // (ShapeIdentity.ClientApps) and REPORTS them through
@@ -931,7 +947,7 @@ const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1034,6 +1050,7 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			s.ControlPlaneSecrets = cps
 		}
 	}
+	s = r.limitControlPlaneSecretObject(s)
 	if !r.Supports(BundleFeatureReleaseHealth) {
 		s.ReleaseHealth = nil
 	} else if s.ReleaseHealth != nil {

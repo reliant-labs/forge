@@ -68,7 +68,8 @@ type Role struct {
 const (
 	// PolicyAccessAdmin is what `delegated` grants: author JWT mounts, roles
 	// and env-* policies, nothing under the KV mount, and no change to the
-	// self mount beyond its roles (see [denyMountRewrite]).
+	// self mount beyond its roles (see [denyMountRewrite]). Each delegated
+	// consumer's own policy denies the store's env directory (see [denyStoreDir]).
 	PolicyAccessAdmin = "access-admin"
 	// PolicyConverge is the converge Job's own: access-admin plus the KV
 	// mount, and policies of any name (consumers').
@@ -159,7 +160,7 @@ func BuildAccess(s Spec) (AccessDoc, error) {
 	envDir := fmt.Sprintf("%s/%s/%s", root, a.Org, a.Env)
 
 	doc.Policies = append(doc.Policies,
-		Policy{Name: PolicyAccessAdmin, Rules: append(accessAdminRules(), denyMountRewrite(selfMount)...)},
+		Policy{Name: PolicyAccessAdmin, Rules: slices.Concat(accessAdminRules(), denyMountRewrite(selfMount))},
 		Policy{Name: PolicyConverge, Rules: convergeRules(kv, doc.Transit, doc.Retired)},
 	)
 	selfAud := self.Audience
@@ -178,10 +179,13 @@ func BuildAccess(s Spec) (AccessDoc, error) {
 		}
 		name := ConsumerPrefix + c.Name
 		pols := []string{}
-		if len(c.Grants) > 0 {
+		if len(c.Grants) > 0 || c.Delegated {
 			p := Policy{Name: name}
 			for _, g := range c.Grants {
 				p.Rules = append(p.Rules, Rule{Path: g.Path, Capabilities: slices.Clone(g.Capabilities), Reason: strings.Join(strings.Fields(g.WildcardReadReason), " ")})
+			}
+			if c.Delegated {
+				p.Rules = append(p.Rules, denyStoreDir(kv, envDir, c.Grants)...)
 			}
 			sortRules(p.Rules)
 			doc.Policies = append(doc.Policies, p)
@@ -252,6 +256,35 @@ func denyMountRewrite(mount string) []Rule {
 		{Path: "sys/auth/" + mount, Capabilities: deny},
 		{Path: "sys/auth/" + mount + "/*", Capabilities: deny},
 	}
+}
+
+// kvOps are the KV-v2 API prefixes that address a secret's path.
+var kvOps = []string{"data", "metadata", "detailed-metadata", "subkeys", "delete", "undelete", "destroy"}
+
+// denyStoreDir keeps a delegated consumer out of the directory of the env that
+// runs the store. access-admin grants nothing under the KV mount, but a delegated
+// consumer's token also carries that consumer's own grants, and one written for
+// every env (tenants/+/+/*) would reach this directory too. OpenBao decides a
+// path by its most specific rule across all of a token's policies, so a deny on
+// the literal directory outranks such a pattern, and the trailing glob also
+// covers a LIST of the directory.
+//
+// A grant that names a path inside the directory is more specific still, and
+// keeps working. One that spells a denied path exactly would lose to the deny,
+// so that rule is left out: the declaration says it means this directory. These
+// denies live in the consumer's own policy so its exceptions cannot affect others.
+func denyStoreDir(kv, envDir string, grants []Grant) []Rule {
+	declared := map[string]bool{}
+	for _, g := range grants {
+		declared[g.Path] = true
+	}
+	var rules []Rule
+	for _, op := range kvOps {
+		if path := kv + "/" + op + "/" + envDir + "/*"; !declared[path] {
+			rules = append(rules, Rule{Path: path, Capabilities: []string{"deny"}})
+		}
+	}
+	return rules
 }
 
 // convergeRules: access-admin, the KV mount itself, each transit mount

@@ -22,7 +22,7 @@ deploy it. In an existing app, in any language, the server leads with:
   registers it, mints an ingest token per env and prints its
   `OTEL_*` variables. Set them where
   the app runs and any OpenTelemetry SDK sends its traces, logs and metrics to
-  dashboards, issues and alerts at
+  dashboards and issues at
   `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in
   required).
 - **A deploy history from the CI the repo already has.** One
@@ -318,23 +318,23 @@ asks which organization (and optionally which projects and tools) the connector
 may use. That grant is its authority, and Settings → Access tokens (Reliant Cloud connectors) in Reliant narrows or
 revokes it.
 
-| Tool                                                                                       | CLI equivalent                               | Changes anything                    |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------- | ----------------------------------- |
-| `obs_status` (`project`, `env`, `since`, `services`, `limit`)                              | `forge obs status <env> --json`              | no                                  |
-| `obs_issues` (… `status`, `since_release`, `sort`, `page_token`)                           | `forge obs issues <env> --json`              | no                                  |
-| `obs_issue` (`project`, `env`, `id`, `events`)                                             | `forge obs issue <id> <env> --json`          | no                                  |
-| `obs_logs` (… `query`, `severity`, `trace`, `oldest`, `page_token`)                        | `forge obs logs <env> <query> --json`        | no                                  |
-| `obs_traces` (… `errors`, `slow`, `min_duration`, `route`, `page_token`)                   | `forge obs traces <env> --json`              | no                                  |
-| `obs_ops` (`project`, `env`, `since`, `services`, `sort`, `top`, `kind`)                   | `forge obs ops <env> --json`                 | no                                  |
-| `obs_check` (`project`, `env`, `release`, `promotion`, `window`)                           | `forge obs check <env> --json`               | no                                  |
-| `obs_changes` (`project`, `env`, `since`, `limit`)                                         | `forge obs changes <env> --json`             | no                                  |
-| `obs_digest` (`project`, `env`, `since`, `limit`)                                          | `forge obs digest <env> --json`              | no                                  |
-| `releases_list` (`project`, `env`, `since`, `limit`)                                       | `forge env releases list <env> --json`       | no                                  |
-| `release_show` (`project`, `env`, `ref`)                                                   | `forge env releases show <env> <ref> --json` | no                                  |
-| `envs_list` (`project`)                                                                    | the console's environments                   | no                                  |
-| `obs_init` (`project`, `envs`, `service`, `token_name`, `ttl`)                             | `forge obs init <env…> --no-write --json`    | registers envs, mints ingest tokens |
-| `release_record` (`project`, `env`, `version`, `commit`, `workloads`, `run_url`, `run_id`) | `forge release record`                       | records a release and its promotion |
-| `benefits`, `why`, `skill_list`, `skill_search`, `skill_load`, `explain_error`             | as above                                     | no                                  |
+| Tool                                                                                                        | CLI equivalent                               | Changes anything                    |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------- |
+| `obs_status` (`project`, `env`, `since`, `services`, `limit`)                                               | `forge obs status <env> --json`              | no                                  |
+| `obs_issues` (… `status`, `since_release`, `sort`, `page_token`)                                            | `forge obs issues <env> --json`              | no                                  |
+| `obs_issue` (`project`, `env`, `id`, `events`)                                                              | `forge obs issue <id> <env> --json`          | no                                  |
+| `obs_logs` (… `query`, `severity`, `trace`, `oldest`, `page_token`)                                         | `forge obs logs <env> <query> --json`        | no                                  |
+| `obs_traces` (… `errors`, `slow`, `min_duration`, `route`, `page_token`)                                    | `forge obs traces <env> --json`              | no                                  |
+| `obs_ops` (`project`, `env`, `since`, `services`, `sort`, `top`, `kind`)                                    | `forge obs ops <env> --json`                 | no                                  |
+| `obs_check` (`project`, `env`, `release`, `promotion`, `window`)                                            | `forge obs check <env> --json`               | no                                  |
+| `obs_changes` (`project`, `env`, `since`, `limit`)                                                          | `forge obs changes <env> --json`             | no                                  |
+| `obs_digest` (`project`, `env`, `since`, `limit`)                                                           | `forge obs digest <env> --json`              | no                                  |
+| `releases_list` (`project`, `env`, `since`, `limit`, `health` default true; false skips health for polling) | `forge env releases list <env> --json`       | no                                  |
+| `release_show` (`project`, `env`, `ref`)                                                                    | `forge env releases show <env> <ref> --json` | no                                  |
+| `envs_list` (`project`)                                                                                     | the console's environments                   | no                                  |
+| `obs_init` (`project`, `envs`, `service`, `token_name`, `ttl`)                                              | `forge obs init <env…> --no-write --json`    | registers envs, mints ingest tokens |
+| `release_record` (`project`, `env`, `version`, `commit`, `workloads`, `run_url`, `run_id`)                  | `forge release record`                       | records a release and its promotion |
+| `benefits`, `why`, `skill_list`, `skill_search`, `skill_load`, `explain_error`                              | as above                                     | no                                  |
 
 Every result is the CLI's `--json` document plus `console_url`, the page at
 https://app.reliantlabs.io that shows it, as structured content and as text.

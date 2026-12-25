@@ -88,6 +88,14 @@ func TestUptimeChecksReachTheShape(t *testing.T) {
 		if c.Source != release.UptimeSourceDefault || c.Target != c.Name || c.Method != "GET" || c.IntervalSeconds != 60 || c.TimeoutSeconds != 10 {
 			t.Errorf("derived check = %+v", c)
 		}
+		// An API that serves nothing at `/` answers 404 and is up; a
+		// frontend that does is down. Neither is up on a 5xx.
+		if workload := c.Name == "api"; c.StatusOK(404) != workload || c.StatusOK(401) != workload {
+			t.Errorf("derived check %s: 404 up = %v, 401 up = %v, want both %v", c.Name, c.StatusOK(404), c.StatusOK(401), workload)
+		}
+		if !c.StatusOK(200) || !c.StatusOK(302) || c.StatusOK(502) || c.StatusOK(503) {
+			t.Errorf("derived check %s: want 200 and 302 up, 502 and 503 down: %+v", c.Name, c)
+		}
 	}
 	if err := (release.Shape{Kind: release.EnvPersistent, UptimeChecks: got}).Canonical().Validate(); err != nil {
 		t.Errorf("checks KCL rendered must satisfy the shape's validation: %v", err)

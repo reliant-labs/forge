@@ -461,6 +461,9 @@ func resolveDBQueryTarget(ctx context.Context, o dbQueryOptions) (dbQueryTarget,
 }
 
 func resolveDBQueryTransport(ctx context.Context, o dbQueryOptions, projectDir string, e *KCLEntities) (dbQueryTarget, error) {
+	if e != nil && e.DataAccess.Component != nil {
+		return resolveDBQueryComponent(ctx, o, e)
+	}
 	// An external database is reached through its own Service, not through
 	// a workload: --database naming one, or an env whose only database is
 	// one, needs no --workload.

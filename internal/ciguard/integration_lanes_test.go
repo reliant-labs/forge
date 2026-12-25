@@ -180,9 +180,16 @@ func TestIntegrationPackagesRunOnMain(t *testing.T) {
 	}
 }
 
+// obstestContainer matches a test file that starts its ClickHouse with
+// obstest.Container: untagged, but its tests skip outside the integration
+// lane, so the lane must name them too. The default alerts' SQL tests waited
+// for a variable no lane set, and nothing said so.
+var obstestContainer = regexp.MustCompile(`\bobstest\.Container\(t\)`)
+
 // integrationTests maps, as ./dir, every directory under root holding a
-// _test.go file that builds only with the integration tag to the top-level
-// tests those files declare. Read by this process, so the test cache sees an
+// _test.go file that builds only with the integration tag, or that starts a
+// ClickHouse with obstest.Container, to the top-level tests those files
+// declare. Read by this process, so the test cache sees an
 // added or retagged file.
 func integrationTests(t *testing.T, root string) map[string][]string {
 	t.Helper()
@@ -205,11 +212,11 @@ func integrationTests(t *testing.T, root string) map[string][]string {
 		if err != nil {
 			return err
 		}
-		if only {
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if only || obstestContainer.Match(src) {
 			rel, _ := filepath.Rel(root, filepath.Dir(p))
 			pkg := "./" + path.Clean(filepath.ToSlash(rel))
 			names := seen[pkg]

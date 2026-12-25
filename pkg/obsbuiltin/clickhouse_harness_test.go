@@ -2,12 +2,12 @@ package obsbuiltin
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/dashspec"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
@@ -17,11 +17,10 @@ import (
 // more), seeded per test into a database of its own, and every statement
 // bound the way the console binds a sql panel (obsquery.SQLPanel).
 //
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// and password "pw" (the convention of internal/obsdash's ClickHouse tests):
+// These tests run in the integration lane, each on a container of its own
+// (obstest.Container):
 //
-//	docker run -d --name ch -e CLICKHOUSE_PASSWORD=pw clickhouse/clickhouse-server
-//	FORGE_ALERT_CLICKHOUSE=ch task test -- ./pkg/obsbuiltin/...
+//	go test -tags integration ./pkg/obsbuiltin
 
 // tenantTables creates db's product_events (with the v28 edge columns and
 // v29's OrgId), error_events, otel_traces (the OTel exporter's schema the
@@ -88,14 +87,12 @@ func (c *clickhouse) with(settings ...string) *clickhouse {
 	return &d
 }
 
-// newClickHouse seeds db with seed (after the tenant tables), or skips the
-// test when there is no container.
+// newClickHouse seeds db with seed (after the tenant tables) in a ClickHouse of
+// the test's own; outside the integration lane it skips the test. Call it once
+// per test (obstest.Container).
 func newClickHouse(t *testing.T, db, seed string) *clickhouse {
 	t.Helper()
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container> (runs in task test)")
-	}
+	container := obstest.Container(t)
 	c := &clickhouse{t: t, container: container, db: db}
 	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery")
 	cmd.Stdin = strings.NewReader(tenantTables(db) + seed)

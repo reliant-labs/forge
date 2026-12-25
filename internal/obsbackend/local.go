@@ -32,6 +32,10 @@ type Local struct {
 	// rows carry no instance (nothing stamps one), so it is set only when a
 	// caller asks for one by name.
 	Instances Instances
+	// Symbols are the mobile apps' debug files, which group their issues by
+	// symbolicated frames (local_client_symbols.go). Nil groups every issue
+	// by the server fingerprint.
+	Symbols ClientSymbols
 }
 
 // scope is LocalScope narrowed to l's instances.

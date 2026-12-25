@@ -4061,6 +4061,36 @@ schema BuildOutput:
     file's SBOM (source ci-provided) instead of describing the file
     itself, which an archive or app bundle rarely lets it do well.
 
+    A mobile app's build also writes DEBUG files, which turn its crash
+    stacks back into source frames: `kind` names one, `client_app` the
+    forge.ClientApp (on `observability.client_apps`) whose build it is:
+
+        outputs = [
+            forge.BuildOutput {
+                path = "app/build/outputs/bundle/release/app-release.aab"
+                client_app = "corewake-android"
+                version_cmd = ["./scripts/version-code.sh"]
+            }
+            forge.BuildOutput {path = "app/build/outputs/mapping/release/mapping.txt", kind = "mapping", client_app = "corewake-android"}
+            forge.BuildOutput {path = "app/build/intermediates/merged_native_libs/release", kind = "elf", client_app = "corewake-android"}
+        ]
+
+    `kind` is "dsym" (a .dSYM bundle, or a folder of them), "mapping" (R8 /
+    ProGuard mapping.txt), "sourcemap" (a JavaScript bundle's source map) or
+    "elf" (unstripped native libraries, .so). A release cut files every
+    debug output of an app under the build the app reports as app.build,
+    exactly as `forge obs client-symbols upload` does (where the env's
+    telemetry is read: the platform registry for hosted observability,
+    .forge/client-symbols/<env>/ otherwise). That build is the debug
+    output's own `version_cmd`, else the version of the app's shipped output
+    (the output that names the same `client_app` and no `kind`, in the same
+    build). A debug file is not something the release ships: it is filed,
+    not recorded as a release artifact, so it takes no `platform`, `uri_cmd`
+    or `sbom_from`. A cut refuses a debug output it cannot file (it matched
+    no file, it is not the kind declared, no build number, the registry
+    refused it). A plain build files nothing. `""` (the default) is a
+    shipped file, as above.
+
     `keep_copy` (default True): at the cut forge keeps a copy of every
     matched file, by its hash, so any later deploy of the release — a
     rollback from a checkout that never built it included — hands the
@@ -4086,6 +4116,12 @@ schema BuildOutput:
     # An SBOM the build wrote describing this output, relative to the
     # build's working directory; recorded as the file's SBOM.
     sbom_from: str = ""
+    # "" a shipped file; "dsym", "mapping", "sourcemap" or "elf" a debug
+    # file of client_app's build, filed at the cut (see the docstring).
+    kind: str = ""
+    # The forge.ClientApp (observability.client_apps) this output is a build
+    # of (a shipped output) or a debug file of (kind set).
+    client_app: str = ""
     # Keep a copy of the bytes at the cut, so a later deploy of the release
     # (a rollback) gets them back; see the docstring.
     keep_copy: bool = True
@@ -4108,6 +4144,21 @@ schema BuildOutput:
             "BuildOutput.sbom_from '${sbom_from}' is absolute; it is relative to the build's working directory, like path"
         ".." not in sbom_from.replace("\\", "/").split("/"), \
             "BuildOutput.sbom_from '${sbom_from}' leaves the build's working directory (`..`)"
+        kind in ["", "dsym", "mapping", "sourcemap", "elf"], \
+            "BuildOutput.kind '${kind}' is not a debug file kind: \"dsym\", \"mapping\", \"sourcemap\" or \"elf\" (\"\" for a file the release ships)"
+        not kind or client_app, \
+            "BuildOutput '${path}' is a ${kind} debug file of no app: name the forge.ClientApp whose build it is (client_app = \"<observability.client_apps name>\")"
+        not client_app or regex.match(client_app, _CLIENT_APP_NAME_RE), \
+            "BuildOutput.client_app '${client_app}' is not a forge.ClientApp name (lowercase letters, digits, '_', '.' and '-')"
+        not kind or (not uri_cmd and not sbom_from and not platform), \
+            "BuildOutput '${path}' is a ${kind} debug file, which a release files and does not ship: it takes no platform, uri_cmd or sbom_from"
+
+# The build outputs that name a forge.ClientApp the env does not declare, as
+# "<workload>: <path> (client_app <name>)".
+_undeclared_output_apps = lambda workloads: [any], obs: any, apps: [ClientApp] -> [str] {
+    _apps = [a.name for a in apps] + ([a.name for a in obs.client_apps] if obs else [])
+    ["${w.name}: ${o.path} (client_app ${o.client_app})" for w in workloads if w.build for o in w.build.outputs if o.client_app and o.client_app not in _apps]
+}
 
 schema Build:
     """Base build concept. Concrete build types (GoBuild / DockerBuild /
@@ -4393,7 +4444,11 @@ schema DockerBuild(Build):
     dockerfile: str | GitSource = "Dockerfile"
     # The MAIN build context — the directory `docker build` sends as its
     # context, relative to the project root. Empty is the project root, so
-    # an unset context builds exactly as before. Set it when the Dockerfile
+    # an unset context builds exactly as before. A project in a subdirectory
+    # of a git repository may reach up to the repository root
+    # (`context = ".."`); forge then refuses a context that would send .env*,
+    # .forge/ or .git, because the project's .dockerignore no longer applies.
+    # Set it when the Dockerfile
     # was written to be run from its own directory (`COPY package.json ./`
     # with no path prefix); a Dockerfile that COPYs repo-root paths wants
     # the default. This is DISTINCT from `build_contexts`, which are NAMED
@@ -7362,6 +7417,19 @@ schema OpenBaoPostgres:
             password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
         }
 
+    VERIFYING A HOST'S CERTIFICATE. A `host` is dialled with TLS that
+    encrypts and does not authenticate (sslmode=require), unless you name the
+    CA that signed its certificate, in a ConfigMap (`ca_configmap`) or a
+    Secret (`ca_secret`) in the store's namespace, at key `ca_key`. The
+    connection is then sslmode=verify-full, so the certificate must carry
+    `host` as a subject alternative name:
+
+        storage = forge.OpenBaoPostgres {
+            host = "openbao-pg-rw.db.svc"
+            ca_configmap = "openbao-pg-ca"
+            password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+        }
+
     `max_parallel` bounds the connections each replica holds; keep
     replicas x max_parallel under the database's connection limit."""
     type: "postgres" = "postgres"
@@ -7374,8 +7442,18 @@ schema OpenBaoPostgres:
     # The Google service account the pod federates to, for the Cloud SQL proxy.
     gcp_service_account: str = ""
     max_parallel: int = 4
+    # The CA of a `host`'s server certificate. At most one source.
+    ca_configmap: str = ""
+    ca_secret: str = ""
+    ca_key: str = "ca.crt"
 
     check:
+        not (ca_configmap and ca_secret), \
+            "OpenBaoPostgres takes ca_configmap or ca_secret, not both: name the one object that holds the CA"
+        host or not (ca_configmap or ca_secret), \
+            "OpenBaoPostgres.ca_configmap / ca_secret verify the certificate of a host. With cloudsql_instance the proxy authenticates the instance itself: drop the CA"
+        ca_key, \
+            "OpenBaoPostgres.ca_key names the data key holding the CA certificate (PEM); leave it at ca.crt or name yours"
         bool(cloudsql_instance) != bool(host), \
             "OpenBaoPostgres needs exactly one of cloudsql_instance (a Cloud SQL instance, via the proxy) or host (a Postgres you run)"
         not cloudsql_instance or regex.match(cloudsql_instance, _CLOUDSQL_RE), \
@@ -7592,7 +7670,10 @@ schema OpenBaoConsumer:
     policies (and nothing under `secret/`). That is for an app, such as a
     hosted control plane, that converges per-binding grants itself through
     pkg/secretaccess. The policy is denied the config, tune and disable paths
-    of the store's own login mount.
+    of the store's own login mount, and the KV directory of the env that runs
+    the store (`tenants/<project>/<env>/`): a `grants` glob that spans envs
+    does not reach that one. A grant that names it, or a path inside it,
+    still applies.
 
     `delegated` means the consumer is trusted with the whole store."""
     name: str
@@ -8061,6 +8142,10 @@ schema ControlPlaneSecret:
     # through the connected-cluster credential) or "store" (the control plane
     # writes the env's secret store and ESO delivers it, floating).
     delivery: "push" | "store" = "push"
+    # The kind of object written: a Secret, or for `admin_jwks` alone (public
+    # keys) a ConfigMap of the same name. DERIVED from
+    # AdminActions.keys_object.
+    object: "secret" | "config_map" = "secret"
     # The store a `delivery = "store"` Secret is written to and read from: the
     # env's hosted control plane's own.
     store?: HostedStore
@@ -8073,6 +8158,8 @@ schema ControlPlaneSecret:
             "ControlPlaneSecret '${name}' has delivery = \"store\" and no `store`: name the hosted store the control plane writes it to, `store = forge.HostedStore {org = \"<org id>\", env_id = \"<env id>\"}`"
         delivery == "store" or not store, \
             "ControlPlaneSecret '${name}' sets `store` but delivers by push: a store only applies to delivery = \"store\". Set delivery = \"store\", or drop `store`"
+        object == "secret" or kind == "admin_jwks", \
+            "ControlPlaneSecret '${name}': object = \"config_map\" is defined for the admin_jwks kind only (forge derives it from AdminActions.keys_object). Every other kind holds a credential and stays a Secret"
         delivery == "push" or kind == "telemetry_token", \
             "ControlPlaneSecret '${name}': delivery = \"store\" is defined for kind telemetry_token only (the identity kinds are derived from Bundle.identity)"
         regex.match(refresh, _ALERT_DURATION_RE) and _alert_secs(refresh) >= 300, \
@@ -9125,6 +9212,14 @@ schema AdminActions:
     run "as user X" (off unless both say so). `rate_per_minute` (default 30,
     at most 600) limits one operator in this env; `bulk_max_rows` (default
     100, at most 1000) caps one bulk run over the proto's own cap.
+    `keys_object` is the object a CLUSTER workload reads its operator keys
+    from: the Secret `forge-admin-jwks` (the default), or with "config_map"
+    a ConfigMap of the same name. The document holds public keys, the issuer
+    and the audience, so a ConfigMap discloses nothing; write access to it is
+    what decides who can change which keys the app trusts. "config_map" needs
+    a control plane that advertises `delivers-admin-keys-config-map`. Hosted
+    workloads read managed secrets either way.
+
     `key_generation` is the env's operator-key generation: bump it to rotate
     the signing key. `port` is the admin listener's port (9444), which no
     route, ingress or domain may ever name.
@@ -9147,6 +9242,7 @@ schema AdminActions:
     rate_per_minute: int = 30
     bulk_max_rows: int = 100
     key_generation: int = 1
+    keys_object: "secret" | "config_map" = "secret"
     port: int = 9444
     actions: {str:AdminActionPolicy} = {}
 
@@ -9553,7 +9649,8 @@ schema Uptime:
 
       * every `forge.OnHosted` frontend            -> check `<frontend>`, GET /
       * every `forge.OnHosted` workload exposing a port
-                                                   -> check `<workload>`, GET /
+                                                   -> check `<workload>`, GET /;
+        any answer below 500 is up (an API may serve nothing at `/`)
       * every HTTPRoute whose gateway has a hostname
                                                    -> check `route-<route>`, GET
         its public URL; any answer below 500 is up (the route's own path may
@@ -11118,10 +11215,10 @@ schema ClientAppReleaseHealth:
     the range), not by a window around a promotion.
 
       * `crash_free_sessions_min` — the lowest share of a build's sessions
-        with no crash (default 0.99); also the bar for MetricKit's crash-free
-        exits (iOS), judged beside the sessions when it has min_sessions
-        exits: MetricKit's crashes carry no session, so they are what catch
-        crashes the sessions miss.
+        with no crash (default 0.99); also the bar for its crash-free process
+        exits (MetricKit on iOS, ApplicationExitInfo on Android), judged
+        beside the sessions when it has min_sessions exits: those crashes
+        carry no session, so they are what catch crashes the sessions miss.
       * `crash_free_users_min` — the lowest share of its users with no crash;
         0 (the default) judges none.
       * `min_sessions` — how many sessions a build needs to be judged, and
@@ -11129,17 +11226,22 @@ schema ClientAppReleaseHealth:
         INCONCLUSIVE (low_adoption): check again as adoption grows.
       * `max_drop` — how far a build's crash-free rate may fall below the
         previous build's (default 0.01, one point); 0 compares none.
+      * `new_crash_issue_min_events` — how many events a crash issue the
+        build introduced (no earlier build had it) needs to fail the build.
+        0 (the default) reports each as a warning and fails none.
     """
     crash_free_sessions_min: float = 0.99
     crash_free_users_min: float = 0.0
     min_sessions: int = 100
     max_drop: float = 0.01
+    new_crash_issue_min_events: int = 0
 
     check:
         0 <= crash_free_sessions_min <= 1, "ClientAppReleaseHealth.crash_free_sessions_min ${crash_free_sessions_min} must be a fraction from 0 to 1"
         0 <= crash_free_users_min <= 1, "ClientAppReleaseHealth.crash_free_users_min ${crash_free_users_min} must be a fraction from 0 to 1"
         0 <= max_drop <= 1, "ClientAppReleaseHealth.max_drop ${max_drop} must be a fraction from 0 to 1"
         min_sessions >= 1, "ClientAppReleaseHealth.min_sessions ${min_sessions} must be at least 1"
+        new_crash_issue_min_events >= 0, "ClientAppReleaseHealth.new_crash_issue_min_events ${new_crash_issue_min_events} must not be negative"
 
 schema ClientApp:
     """A mobile app of this project: an iOS, Android or React Native build
@@ -11791,6 +11893,15 @@ schema NetworkPolicy:
     # The namespace running the Gateway API / ingress controller that
     # terminates public traffic. "" = no ingress-controller policy.
     ingress_namespace: str = ""
+    # The namespace running the CloudNativePG operator, which reaches the
+    # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
+    # "cnpg-system", its upstream install; "" = no operator policy.
+    #
+    # The database's pods (instances and a declared pooler's) also read the
+    # API server, so allow-database-apiserver lets THEM reach ANY IPv4
+    # address on 443 and 6443, not only the API server: its address is not
+    # known at render time. A workload's pods get nothing from that rule.
+    database_operator_namespace?: str
 
     check:
         all p in egress_ports { p > 0 and p < 65536 }, "NetworkPolicy.egress_ports entries must be 1..65535"
@@ -12852,6 +12963,17 @@ schema Bundle:
     # delivered by its hub: `hub_converges`). Tuned by `flux_delivery`;
     # bootstrapped by `forge env deploy <env> --target flux-delivery`.
     applier?: "forge" | "flux"
+    # HOW THE DEPLOY CHECKS SECRETS. UNSET or "live": the preflight and the
+    # plan read each referenced Secret, so the deploying identity needs `get
+    # secrets`. "declared": they ask the objects around a Secret instead and
+    # never get, list or patch one. An ExternalSecret (Ready for its current
+    # spec; the keys its spec lists), a cert-manager Certificate or a
+    # CloudNativePG Cluster (Ready) vouches for what it writes, else a ready
+    # pod that already uses the same key does. What nothing proves is a
+    # warning when the live namespace already references it, and a refusal
+    # when this release is the first to. A value_group is compared by store
+    # name and pinned version. See the `deploy/external-secrets` skill.
+    secret_checks?: "live" | "declared"
     # How an `applier = "flux"` env is delivered (forge.FluxDelivery). Unset:
     # every default. Declaring it without `applier = "flux"` is refused.
     flux_delivery?: FluxDelivery
@@ -13345,6 +13467,10 @@ schema Bundle:
             _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)
         not (observability and observability.enabled and observability.destination and observability.destination.token_from_control_plane) or len(_cluster_targets(_agent_workloads)) > 0, \
             "Bundle.observability.destination.token_from_control_plane = True needs a cluster workload: the credential is delivered to the node agent, which forge renders only on a cluster the env deploys to"
+        # A build output names a ClientApp this env declares: its debug files
+        # are filed under that app (forge.BuildOutput.client_app).
+        len(_undeclared_output_apps(workloads, observability, client_apps)) == 0, \
+            "Bundle: a build output names a forge.ClientApp this env does not declare on observability.client_apps: ${', '.join(_undeclared_output_apps(workloads, observability, client_apps))}"
         len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
             "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
         len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \

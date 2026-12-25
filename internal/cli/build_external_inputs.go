@@ -160,6 +160,11 @@ func shellBuildInputScope(cwd, projectDir string) buildtarget.InputScope {
 	scope := buildtarget.InputScope{Cwd: cwd}
 	if abs, err := filepath.Abs(projectDir); err == nil {
 		scope.Roots = []string{filepath.Dir(abs)}
+		// A build context may reach the repository root, so inputs may too.
+		// Appended, so the labels of the roots before it do not move.
+		if repo := buildtarget.EnclosingRepository(abs); repo != "" && repo != scope.Roots[0] {
+			scope.Roots = append(scope.Roots, repo)
+		}
 	}
 	return scope
 }

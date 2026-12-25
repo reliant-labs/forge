@@ -1,6 +1,6 @@
 ---
 name: observability/monitoring-only
-description: Monitoring for an app forge did not build and does not deploy — any language, any CI. forge obs init, ingest tokens, the OTEL_* variables per language, the attribute contract forge's own apps follow, alert receivers, and an estimate to quote.
+description: Monitoring for an app forge did not build and does not deploy — any language, any CI. forge obs init, ingest tokens, the OTEL_* variables per language, the attribute contract forge's own apps follow, what it does not alert on, and an estimate to quote.
 applies: any
 ---
 
@@ -8,7 +8,7 @@ applies: any
 
 For an app forge did **not** build and does **not** deploy: any language, its own CI, its own infrastructure. Nothing in the app changes except three environment variables, and nothing about how it is built or shipped changes at all. Sign-in is required; there is no anonymous path.
 
-**What the team gets:** its traces, logs and metrics in Reliant (dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability/dashboards?env=<env>`); error grouping into issues with new/regressed detection; `forge obs status|logs|traces|issues|issue|metrics|query|changes` for people and agents; alert routing to Slack, PagerDuty, email or a webhook; and `forge obs check`, a before/after judgement of each new `service.version`, even when no deploy is recorded.
+**What the team gets:** its traces, logs and metrics in Reliant (dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability/dashboards?env=<env>`); error grouping into issues with new/regressed detection; `forge obs status|logs|traces|issues|issue|metrics|query|changes` for people and agents; and `forge obs check`, a before/after judgement of each new `service.version`, even when no deploy is recorded. It sends no alerts: keep the alerting the team has.
 
 **Honest estimate to quote** (one service, an OTel SDK not yet installed): about 30-60 minutes. Sign in and `forge obs init`: 2 minutes. Add the OTel SDK and auto-instrumentation: 10-30 minutes per language (less when the app already uses OpenTelemetry: then it is only the variables). Store the header as a secret in the deploy system and set the variables: 10 minutes. Verify with `forge obs status <env>`: 5 minutes. Each further service in a known language: about 10 minutes.
 
@@ -20,7 +20,6 @@ forge obs init prod staging              # registers the envs, mints one ingest 
 forge obs init --lang python --write     # writes the language's OpenTelemetry bootstrap (below)
 forge obs doctor prod                    # after the app has sent anything: which tier each service reached
 forge obs status prod
-forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL"
 ```
 
 `forge project new --in-place --kind observe [--envs staging,prod]` is the scaffold equivalent of the env-document step, with no sign-in and no network: it writes only `deploy/envs/<env>.yaml` per env (default prod), the document below plus a `workloads:` list naming each build unit it finds as deployed by your own pipeline (`runtime: {type: external}`), so `forge release record` works on it unedited (`deploy/record`). `--dry-run` prints them. `obs init` then reads them and writes nothing.
@@ -121,7 +120,7 @@ An LLM or agent app coming from Langfuse, Helicone, OpenLLMetry or OpenInference
 
 - `forge obs check` with no deploy recorded judges the newest `service.version` from the first time telemetry showed it: the output says `marker INFERRED`. A canary or a slow rollout moves that moment, so read it as a weaker marker than a recorded deploy.
 - `forge env status --signal app`'s runtime checks (`/healthz`, the JSON log shape) are forge-runtime facts; they do not apply.
-- Per-env alert rules and their routes come from a deployed env's declaration (`observability/alerts`); a monitoring-only env gets the built-in alerts (new and regressed issues, quota) and the org's receivers.
+- **No alerts.** Alert rules, the built-in ones included, come from the declaration `forge env deploy` records (`observability/alerts`). A monitoring-only env has none, so nothing is sent to the org's receivers for it, not even for a new issue. `forge obs issues <env> --status new` lists those.
 - `observability: {destination: {endpoint: https://otel.example.com}}` in the env document (or the legacy `monitoring: {endpoint: …}` in forge.yaml, which `obs init` copies into a new env's document) sends to a self-hosted OTLP backend instead: `obs init` prints the variables for it and mints nothing, and the `forge obs` read verbs cannot query it.
 
 ## Where it is declared

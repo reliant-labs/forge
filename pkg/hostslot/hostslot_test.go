@@ -642,7 +642,7 @@ func TestEnqueue_SurvivesAProbeOfTheFreshTicket(t *testing.T) {
 			probed <- struct{}{}
 		}()
 	}
-	tk, err := q.enqueue(record{})
+	tk, err := q.enqueue(record{}, orderNone)
 	if err != nil {
 		t.Fatalf("enqueue failed while another waiter probed the new ticket: %v", err)
 	}

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 )
 
 // TestKeyValueStoreAlertsOnClickHouse runs the default alerts of a
@@ -18,15 +20,8 @@ import (
 // refusals that first appear inside the window, a counter reset by a pod
 // restart, a flat counter, a failed AOF rewrite, and another env's store of
 // the same name, which must never fire this env's rules.
-//
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// (password "pw") whose default database has otel_metrics_gauge and
-// otel_metrics_sum.
 func TestKeyValueStoreAlertsOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	raw, err := os.ReadFile(filepath.Join("..", "cli", "testdata", "render_contract", "key-value-store-telemetry.json"))
 	if err != nil {
 		t.Fatal(err)

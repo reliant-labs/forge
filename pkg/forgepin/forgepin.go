@@ -72,7 +72,30 @@ var ErrNotEmbedded = errors.New(`forgepin: the forge CLI is not linked into this
 // CLI set: today Path, Key, Want, Source, Pin and Checkout (Resolve does not
 // run the forge, so Version is not probed).
 func Resolve(ctx context.Context, projectRoot, command string, log io.Writer) (Forge, bool, error) {
-	resolve := forgepinhook.Resolver()
+	return resolveWith(ctx, forgepinhook.Resolver(), projectRoot, command, log)
+}
+
+// PublishedOnlyEnv names the environment variable that, when set to 1 on a
+// forge (or a host that embeds one), makes its hand-off take the forge a project
+// pins from the published module only, as ResolvePublished does. A host sets it on the
+// forge processes it starts for its own use. 0, false, no and off are unset.
+const PublishedOnlyEnv = forgepinhook.PublishedOnlyEnv
+
+// ResolvePublished is Resolve for a host that runs forge on its own account:
+// the forge is the published build of forge_version (the build cache, a release
+// binary, or a build of the module version), so the answer depends on the pin
+// alone. The project's .tools/bin/forge and a go.work or go.mod link to a forge
+// checkout are passed over. A +dirty pin names no published forge and is an
+// error.
+//
+// Run the answer through the host's own forge command with PublishedOnlyEnv
+// set, not by its Path: a forge started by Path decides for itself which forge
+// the project wants, and one older than PublishedOnlyEnv does not know it.
+func ResolvePublished(ctx context.Context, projectRoot, command string, log io.Writer) (Forge, bool, error) {
+	return resolveWith(ctx, forgepinhook.ResolverPublished(), projectRoot, command, log)
+}
+
+func resolveWith(ctx context.Context, resolve forgepinhook.ResolveFunc, projectRoot, command string, log io.Writer) (Forge, bool, error) {
 	if resolve == nil {
 		return Forge{}, false, ErrNotEmbedded
 	}

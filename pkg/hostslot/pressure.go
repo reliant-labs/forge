@@ -321,7 +321,7 @@ func waitForPressure(ctx context.Context, dir, class string, opt Options, lane s
 		if t == nil {
 			pq := queue{dir: filepath.Join(dir, pressureQueueDir)}
 			if err := os.MkdirAll(pq.dir, 0o755); err == nil {
-				t, _ = pq.enqueue(opt.record("", lane))
+				t, _ = pq.enqueue(opt.record("", lane), orderNone)
 			}
 		}
 		if opt.Out != nil && time.Since(lastNotice) >= every {
@@ -365,9 +365,9 @@ func takePressureTurn(dir string) bool {
 func pressureLine(a admission, r reading, waited time.Duration) string {
 	return fmt.Sprintf("⏳ forge: holding a bulk heavy command while the machine is saturated "+
 		"(%s, %s waited, %s at most; %s). "+
-		"Scoped work (the tests or lint of the packages you changed) runs in the express lane and does not wait: %s=%s. "+
+		"%s It does not wait for this. "+
 		"A whole-repo test suite or e2e run that the PR pipeline runs anyway can be left to it.",
-		a.describe(r), waited.Round(time.Second), a.maxWait(), a.sources(), EnvLane, LaneExpress)
+		a.describe(r), waited.Round(time.Second), a.maxWait(), a.sources(), expressRule)
 }
 
 // lookupEnvOK is lookupEnv that also says whether key is set at all.

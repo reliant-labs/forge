@@ -1,0 +1,2055 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c62a9d942b00-1100645/lanes/forge-gate.HOqjYa/e2e.log
+=== FAIL go TestE2EMobileConsumerConformance/standalone/registry (e2e.log)
+--- FAIL: TestE2EMobileConsumerConformance/standalone/registry (68.79s)
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget]: 🔗 this forge (v0.0.0-20261225113152-c62a9d942b00) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'consumer' at consumer
+          Service: widget
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+          ✓ project files (0.6s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ proto codegen plugins (0.0s)
+          ✓ generate code — 70 files written; compile check skipped (--verify runs it) (11s)
+          ✓ git repository — initial commit skipped (0.1s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: consumer/.forge/logs/project-new.log
+        
+        ✅ Project 'consumer' created successfully!
+        
+        Next steps:
+          cd consumer
+          declare your first entity in proto/services/widget/v1/widget.proto:
+        
+              // forge:entity
+              message Item {
+                string name = 2;
+                int64 price_cents = 3;
+                bool active = 4;
+              }
+        
+              ↳ the marker is the tablizing decision; custom RPCs go in the same file
+          forge scaffold
+              ↳ births every marked message — migration pair + CRUD quintet — then generates
+          forge env up dev
+              ↳ applies migrations, seeds demo rows, prints your URLs
+        
+          Field types and markers: forge project annotations --kind field
+    mobile_consumer_conformance_e2e_test.go:50: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+           - deploy/kcl/prod/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/prod/main.k (identity declared)
+           - deploy/kcl/staging/main.k (identity declared)
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +992
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 992, reused 992, downloaded 0, added 992, done
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 2.3s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [generate] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [generate]: 📦 Generating code for project: consumer
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs for mobile...
+          ✅ TypeScript stubs generated for mobile
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+        
+        🔧 Generating service stubs...
+          ✅ Scaffolded 1 new handler stub(s) under internal/handlers/widget/, one file per RPC (yours to edit): GetWidget
+          💡 Run 'go build ./...' to verify the new stubs compile
+          ✅ Generated 1 hook file(s) for frontend mobile
+        🔧 Generating service mocks...
+          ✅ Updated internal/handlers/mocks/widget_mock_gen.go
+          ✅ Generated internal/middleware/procedures_gen.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261225115845_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔧 Generating per-service test helpers...
+          ✅ Generated per-service test helpers
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ deploy/kcl/prod/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ deploy/kcl/staging/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 7 observability file(s) under deploy/observability/
+          ✅ Generated 27 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/alert-defaults_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/services/widget_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/consumer/cmd/roots_gen.go (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 84 file(s) written, 65 changed (41 new, 24 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      deploy/observability/spec/alert-service-widget_gen.json
+           new      docs/runbooks/alerts/ai-cost-spike_gen.md
+           new      docs/runbooks/alerts/ai-error-rate_gen.md
+           new      docs/runbooks/alerts/ai-latency_gen.md
+           new      docs/runbooks/alerts/ai-tool-errors_gen.md
+           new      docs/runbooks/alerts/crash-loop_gen.md
+           new      docs/runbooks/alerts/error-rate_gen.md
+           new      docs/runbooks/alerts/evicted_gen.md
+           new      docs/runbooks/alerts/image-pull-failed_gen.md
+           new      docs/runbooks/alerts/issue-regressed_gen.md
+           new      docs/runbooks/alerts/issue-spike_gen.md
+           new      docs/runbooks/alerts/memory-near-limit_gen.md
+           new      docs/runbooks/alerts/new-issue_gen.md
+           new      docs/runbooks/alerts/oom-killed_gen.md
+           new      docs/runbooks/alerts/p95-latency_gen.md
+           … and 39 more changed file(s) (--verbose lists every one)
+           + 6 forge state file(s) under .forge/
+           + 1 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261225115845_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [config get registry] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [config get registry]: https://registry.npmjs.org/
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [install --no-frozen-lockfile] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [install --no-frozen-lockfile]: Already up to date
+        Done in 5ms using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer]: runtime provenance: 0.14.10 /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile/node_modules/.pnpm/@reliantlabs+forge-web-runtime@0.14.10_@bufbuild+protobuf@2.17.0_@connectrpc+connect@2._e937da469047468951142cf4bbb8de1d/node_modules/@reliantlabs/forge-web-runtime/dist/interceptors.js
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [dlx expo-doctor@1.21.6] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [dlx expo-doctor@1.21.6]: Checking dependencies for compatibility with the installed Expo SDK version is disabled. Unset the EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK environment variable to re-enable this check.
+        Running 18 checks on your project...
+        18/18 checks passed. No issues detected!
+        Done in 17.6s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [exec expo install --check] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [exec expo install --check]: Dependency validation is unreliable in offline-mode
+        Dependencies are up to date
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run typecheck] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run typecheck]: $ tsc --noEmit
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile: exit status 1
+        $ eslint . --max-warnings 0
+        
+        /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile/forge-native-otel-relay.cjs
+          69:20  error  'Buffer' is not defined  no-undef
+        
+        /tmp/TestE2EMobileConsumerConformancestandaloneregistry4217748237/002/consumer/frontends/mobile/tests/telemetry.test.ts
+          27:1  warning  Import in body of module; reorder to top  import/first
+        
+        ✖ 2 problems (1 error, 1 warning)
+          0 errors and 1 warning potentially fixable with the `--fix` option.
+        
+        [ELIFECYCLE] Command failed with exit code 1.
+=== FAIL go TestE2EMobileConsumerConformance/customized/registry (e2e.log)
+--- FAIL: TestE2EMobileConsumerConformance/customized/registry (67.86s)
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget]: 🔗 this forge (v0.0.0-20261225113152-c62a9d942b00) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'consumer' at consumer
+          Service: widget
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+          ✓ project files (1.0s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ proto codegen plugins (0.0s)
+          ✓ generate code — 70 files written; compile check skipped (--verify runs it) (13s)
+          ✓ git repository — initial commit skipped (0.3s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: consumer/.forge/logs/project-new.log
+        
+        ✅ Project 'consumer' created successfully!
+        
+        Next steps:
+          cd consumer
+          declare your first entity in proto/services/widget/v1/widget.proto:
+        
+              // forge:entity
+              message Item {
+                string name = 2;
+                int64 price_cents = 3;
+                bool active = 4;
+              }
+        
+              ↳ the marker is the tablizing decision; custom RPCs go in the same file
+          forge scaffold
+              ↳ births every marked message — migration pair + CRUD quintet — then generates
+          forge env up dev
+              ↳ applies migrations, seeds demo rows, prints your URLs
+        
+          Field types and markers: forge project annotations --kind field
+    mobile_consumer_conformance_e2e_test.go:50: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+           - deploy/kcl/prod/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/prod/main.k (identity declared)
+           - deploy/kcl/staging/main.k (identity declared)
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Progress: resolved 654, reused 992, downloaded 0, added 639
+        Packages: +992
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 992, reused 992, downloaded 0, added 992, done
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 2.3s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [generate] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [generate]: 📦 Generating code for project: consumer
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs for mobile...
+          ✅ TypeScript stubs generated for mobile
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+        
+        🔧 Generating service stubs...
+          ✅ Scaffolded 1 new handler stub(s) under internal/handlers/widget/, one file per RPC (yours to edit): GetWidget
+          💡 Run 'go build ./...' to verify the new stubs compile
+          ✅ Generated 1 hook file(s) for frontend mobile
+        🔧 Generating service mocks...
+          ✅ Updated internal/handlers/mocks/widget_mock_gen.go
+          ✅ Generated internal/middleware/procedures_gen.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261225115848_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔧 Generating per-service test helpers...
+          ✅ Generated per-service test helpers
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ deploy/kcl/prod/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ deploy/kcl/staging/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 7 observability file(s) under deploy/observability/
+          ✅ Generated 27 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed docs/runbooks/services/widget_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/consumer/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/alert-defaults_gen.json (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 84 file(s) written, 65 changed (41 new, 24 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      deploy/observability/spec/alert-service-widget_gen.json
+           new      docs/runbooks/alerts/ai-cost-spike_gen.md
+           new      docs/runbooks/alerts/ai-error-rate_gen.md
+           new      docs/runbooks/alerts/ai-latency_gen.md
+           new      docs/runbooks/alerts/ai-tool-errors_gen.md
+           new      docs/runbooks/alerts/crash-loop_gen.md
+           new      docs/runbooks/alerts/error-rate_gen.md
+           new      docs/runbooks/alerts/evicted_gen.md
+           new      docs/runbooks/alerts/image-pull-failed_gen.md
+           new      docs/runbooks/alerts/issue-regressed_gen.md
+           new      docs/runbooks/alerts/issue-spike_gen.md
+           new      docs/runbooks/alerts/memory-near-limit_gen.md
+           new      docs/runbooks/alerts/new-issue_gen.md
+           new      docs/runbooks/alerts/oom-killed_gen.md
+           new      docs/runbooks/alerts/p95-latency_gen.md
+           … and 39 more changed file(s) (--verbose lists every one)
+           + 6 forge state file(s) under .forge/
+           + 1 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261225115848_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [config get registry] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [config get registry]: https://registry.npmjs.org/
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [install --no-frozen-lockfile] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [install --no-frozen-lockfile]: Already up to date
+        Done in 5ms using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer]: runtime provenance: 0.14.10 /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile/node_modules/.pnpm/@reliantlabs+forge-web-runtime@0.14.10_@bufbuild+protobuf@2.17.0_@connectrpc+connect@2._e937da469047468951142cf4bbb8de1d/node_modules/@reliantlabs/forge-web-runtime/dist/interceptors.js
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [dlx expo-doctor@1.21.6] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [dlx expo-doctor@1.21.6]: Checking dependencies for compatibility with the installed Expo SDK version is disabled. Unset the EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK environment variable to re-enable this check.
+        Running 18 checks on your project...
+        18/18 checks passed. No issues detected!
+        Done in 16.4s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [exec expo install --check] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [exec expo install --check]: Dependency validation is unreliable in offline-mode
+        Dependencies are up to date
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run typecheck] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run typecheck]: $ tsc --noEmit
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile: exit status 1
+        $ eslint . --max-warnings 0
+        
+        /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile/forge-native-otel-relay.cjs
+          69:20  error  'Buffer' is not defined  no-undef
+        
+        /tmp/TestE2EMobileConsumerConformancecustomizedregistry2034382471/002/consumer/frontends/mobile/tests/telemetry.test.ts
+          27:1  warning  Import in body of module; reorder to top  import/first
+        
+        ✖ 2 problems (1 error, 1 warning)
+          0 errors and 1 warning potentially fixable with the `--fix` option.
+        
+        [ELIFECYCLE] Command failed with exit code 1.
+=== FAIL go TestE2EMobileConsumerConformance/workspace/packed (e2e.log)
+--- FAIL: TestE2EMobileConsumerConformance/workspace/packed (98.79s)
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget --frontend-workspaces] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget --frontend-workspaces]: 🔗 this forge (v0.0.0-20261225113152-c62a9d942b00) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'consumer' at consumer
+          Service: widget
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+          ✓ project files (1.5s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ proto codegen plugins (0.0s)
+          ✓ generate code — 70 files written; compile check skipped (--verify runs it) (11s)
+          ✓ git repository — initial commit skipped (0.1s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: consumer/.forge/logs/project-new.log
+        
+        ✅ Project 'consumer' created successfully!
+        
+        Next steps:
+          cd consumer
+          declare your first entity in proto/services/widget/v1/widget.proto:
+        
+              // forge:entity
+              message Item {
+                string name = 2;
+                int64 price_cents = 3;
+                bool active = 4;
+              }
+        
+              ↳ the marker is the tablizing decision; custom RPCs go in the same file
+          forge scaffold
+              ↳ births every marked message — migration pair + CRUD quintet — then generates
+          forge env up dev
+              ↳ applies migrations, seeds demo rows, prints your URLs
+        
+          Field types and markers: forge project annotations --kind field
+    mobile_consumer_conformance_e2e_test.go:50: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend web --kind vite-spa --no-generate] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend web --kind vite-spa --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        Adding Vite SPA frontend 'web' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (frontend 'web' declared)
+           - deploy/kcl/prod/main.k (frontend 'web' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "web"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'web' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "web"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/web ...
+        Scope: all 4 workspace projects
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             ../../node_modules/.pnpm
+        [WARN] 3 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.8.0, @opentelemetry/sdk-trace-web@2.8.0, whatwg-encoding@3.1.1
+        ../..                                    | Progress: resolved 418, reused 418, downloaded 0, added 418, done
+        Agent skills awaiting approval: @tanstack/react-router.
+        Run "pnpm approve" to review them.
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @consumer/api <- ../../packages/api
+        + @consumer/hooks <- ../../packages/hooks
+        + @consumer/ui-web <- ../../packages/ui-web
+        + @fontsource-variable/geist 5.3.1
+        + @fontsource-variable/geist-mono 5.3.1
+        + @hookform/resolvers 7.0.27
+        + @hyperdx/otel-web 0.20.0
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + @tanstack/react-router 1.172.1
+        + lucide-react 1.96.0
+        + react 19.3.1
+        + react-dom 19.3.1
+        + react-hook-form 7.94.0
+        + rrweb 2.1.7
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @eslint/js 9.39.5
+        + @tailwindcss/vite 4.3.5
+        + @tanstack/router-devtools 1.167.7
+        + @testing-library/dom 10.4.2
+        + @testing-library/react 16.3.3
+        + @types/node 22.20.8
+        + @types/react 19.3.4
+        + @types/react-dom 19.3.0
+        + @vitejs/plugin-react 6.4.0
+        + @vitest/coverage-v8 5.1.2
+        + eslint 9.39.5
+        + eslint-plugin-jsx-a11y 6.10.2
+        + eslint-plugin-react-hooks 5.2.0
+        + eslint-plugin-react-refresh 0.4.26
+        + jsdom 26.1.0
+        + prettier 3.5.3
+        + tailwindcss 4.3.5
+        + typescript 5.9.3
+        + typescript-eslint 8.77.0
+        + vite 8.4.6
+        + vitest 5.1.2
+        
+        Done in 939ms using pnpm v12.15.0
+          ♻️  aimed web-runtime peer pins for web at the installed layout and declaration files
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "web" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'web' added successfully!
+        
+        🌐 'web' is a PUBLIC frontend (--auth-mode none): this project's dev environment declares no
+           identity provider, so no sign-in gate was scaffolded — every page renders for every visitor.
+           The API's own auth is unchanged. To gate it later: `forge skill load auth/frontend`.
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate]:    - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+           - deploy/kcl/prod/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/prod/main.k (identity declared)
+           - deploy/kcl/staging/main.k (identity declared)
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+           This project also has a web frontend, so the built-in pages stay off: the app signs in through that
+           frontend's /auth/sign-in (scaffold it with --auth-mode native), or set BUILTIN_AUTH_PAGES=true on the api.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile ...
+        Scope: all 6 workspace projects
+        ✓ Lockfile at ../../pnpm-lock.yaml passes supply-chain policies (verified 934ms ago)
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        [WARN] 7 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.8.0, @opentelemetry/sdk-trace-web@2.8.0, glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        ../..                                    | Progress: resolved 725, reused 1064, downloaded 0, added 725, done
+        Agent skills awaiting approval: @tanstack/react-router.
+        Run "pnpm approve" to review them.
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @consumer/api <- ../../packages/api
+        + @consumer/hooks <- ../../packages/hooks
+        + @consumer/ui-native <- ../../packages/ui-native
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 1.9s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [generate] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [generate]: 📦 Generating code for project: consumer
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs into packages/api/src/gen...
+          ✅ TypeScript stubs generated into packages/api/src/gen
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+        
+        🔧 Generating service stubs...
+          ✅ Scaffolded 1 new handler stub(s) under internal/handlers/widget/, one file per RPC (yours to edit): GetWidget
+          💡 Run 'go build ./...' to verify the new stubs compile
+          ✅ Generated 1 hook file(s) at packages/hooks/src/generated
+        🔧 Generating service mocks...
+          ✅ Updated internal/handlers/mocks/widget_mock_gen.go
+          ✅ Generated internal/middleware/procedures_gen.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261225115902_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔧 Generating per-service test helpers...
+          ✅ Generated per-service test helpers
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile, web
+          ✅ deploy/kcl/prod/config.k: added runtime config instance(s) for frontend(s) mobile, web
+          ✅ deploy/kcl/staging/config.k: added runtime config instance(s) for frontend(s) mobile, web
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 8 observability file(s) under deploy/observability/
+          ✅ Generated 30 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+          ✅ Generated 0 mock data file(s) + transport for frontend web
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed docs/runbooks/alerts/uptime-check-failing_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/alert-defaults_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/observability-quota_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/certificate-expiring_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/deploy-failed_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/telemetry-target-down_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/services/widget_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed frontends/web/src/mocks/scenario-rpcs_gen.ts (pristine older forge render → current template output)
+        ♻️  refreshed cmd/consumer/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/telemetry-check-failing_gen.md (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 104 file(s) written, 85 changed (50 new, 35 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      deploy/observability/dashboards/consumer-frontend_gen.json
+           new      deploy/observability/spec/alert-service-widget_gen.json
+           new      docs/runbooks/alerts/ai-cost-spike_gen.md
+           new      docs/runbooks/alerts/ai-error-rate_gen.md
+           new      docs/runbooks/alerts/ai-latency_gen.md
+           new      docs/runbooks/alerts/ai-tool-errors_gen.md
+           new      docs/runbooks/alerts/crash-loop_gen.md
+           new      docs/runbooks/alerts/error-rate_gen.md
+           new      docs/runbooks/alerts/evicted_gen.md
+           new      docs/runbooks/alerts/frontend-js-errors_gen.md
+           new      docs/runbooks/alerts/frontend-lcp-poor_gen.md
+           new      docs/runbooks/alerts/image-pull-failed_gen.md
+           new      docs/runbooks/alerts/issue-regressed_gen.md
+           new      docs/runbooks/alerts/issue-spike_gen.md
+           new      docs/runbooks/alerts/memory-near-limit_gen.md
+           … and 57 more changed file(s) (--verbose lists every one)
+           + 8 forge state file(s) under .forge/
+           + 2 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261225115902_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:50: running npm [install --ignore-scripts] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/003/web-runtime
+    mobile_consumer_conformance_e2e_test.go:50: npm [install --ignore-scripts]: npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+        npm warn deprecated @opentelemetry/sdk-trace-base@2.8.0: Use @opentelemetry/sdk-trace package
+        
+        added 179 packages, and audited 180 packages in 6s
+        
+        29 packages are looking for funding
+          run `npm fund` for details
+        
+        7 vulnerabilities (3 moderate, 3 high, 1 critical)
+        
+        To address issues that do not require attention, run:
+          npm audit fix
+        
+        To address all issues (including breaking changes), run:
+          npm audit fix --force
+        
+        Run `npm audit` for details.
+    mobile_consumer_conformance_e2e_test.go:50: running npm [run build] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/003/web-runtime
+    mobile_consumer_conformance_e2e_test.go:50: npm [run build]: 
+        > @reliantlabs/forge-web-runtime@0.14.10 build
+        > node scripts/build.mjs
+        
+    mobile_consumer_conformance_e2e_test.go:50: running npm [pack --ignore-scripts --pack-destination /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/004] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/003/web-runtime
+    mobile_consumer_conformance_e2e_test.go:50: npm [pack --ignore-scripts --pack-destination /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/004]: 
+        > @reliantlabs/forge-web-runtime@0.14.10 prepare
+        > node scripts/build.mjs
+        
+        npm notice
+        npm notice 📦  @reliantlabs/forge-web-runtime@0.14.10
+        npm notice Tarball Contents
+        npm notice 11.4kB LICENSE
+        npm notice 136B NOTICE
+        npm notice 68.0kB README.md
+        npm notice 7.2kB dist/attribution.d.ts
+        npm notice 23.0kB dist/attribution.js
+        npm notice 42.5kB dist/attribution.js.map
+        npm notice 3.8kB dist/auth-events.d.ts
+        npm notice 10.2kB dist/auth-events.js
+        npm notice 17.7kB dist/auth-events.js.map
+        npm notice 882B dist/auth/auth0.d.ts
+        npm notice 2.4kB dist/auth/auth0.js
+        npm notice 4.1kB dist/auth/auth0.js.map
+        npm notice 746B dist/auth/clerk.d.ts
+        npm notice 2.2kB dist/auth/clerk.js
+        npm notice 3.8kB dist/auth/clerk.js.map
+        npm notice 1.7kB dist/auth/firebase.d.ts
+        npm notice 5.2kB dist/auth/firebase.js
+        npm notice 8.9kB dist/auth/firebase.js.map
+        npm notice 542B dist/auth/identity.d.ts
+        npm notice 1.8kB dist/auth/identity.js
+        npm notice 3.1kB dist/auth/identity.js.map
+        npm notice 1.6kB dist/auth/supabase.d.ts
+        npm notice 3.5kB dist/auth/supabase.js
+        npm notice 6.1kB dist/auth/supabase.js.map
+        npm notice 2.5kB dist/basepath.d.ts
+        npm notice 4.5kB dist/basepath.js
+        npm notice 6.6kB dist/basepath.js.map
+        npm notice 1.5kB dist/benign-errors.d.ts
+        npm notice 5.0kB dist/benign-errors.js
+        npm notice 8.5kB dist/benign-errors.js.map
+        npm notice 1.6kB dist/changes-provider.d.ts
+        npm notice 3.3kB dist/changes-provider.js
+        npm notice 10.1kB dist/changes-provider.js.map
+        npm notice 2.0kB dist/changes-server.d.ts
+        npm notice 5.5kB dist/changes-server.js
+        npm notice 11.1kB dist/changes-server.js.map
+        npm notice 2.3kB dist/changes-store.d.ts
+        npm notice 5.6kB dist/changes-store.js
+        npm notice 10.3kB dist/changes-store.js.map
+        npm notice 3.5kB dist/changes.d.ts
+        npm notice 18.7kB dist/changes.js
+        npm notice 38.5kB dist/changes.js.map
+        npm notice 2.0kB dist/click-capture.d.ts
+        npm notice 7.8kB dist/click-capture.js
+        npm notice 13.5kB dist/click-capture.js.map
+        npm notice 1.5kB dist/client-context.d.ts
+        npm notice 8.0kB dist/client-context.js
+        npm notice 14.3kB dist/client-context.js.map
+        npm notice 276B dist/crawler.d.ts
+        npm notice 2.1kB dist/crawler.js
+        npm notice 3.0kB dist/crawler.js.map
+        npm notice 2.0kB dist/devlog.d.ts
+        npm notice 19.3kB dist/devlog.js
+        npm notice 32.0kB dist/devlog.js.map
+        npm notice 1.2kB dist/early-errors.d.ts
+        npm notice 3.2kB dist/early-errors.js
+        npm notice 6.8kB dist/early-errors.js.map
+        npm notice 1.2kB dist/error-boundary.d.ts
+        npm notice 3.8kB dist/error-boundary.js
+        npm notice 7.4kB dist/error-boundary.js.map
+        npm notice 2.1kB dist/error-reporter.d.ts
+        npm notice 3.4kB dist/error-reporter.js
+        npm notice 4.9kB dist/error-reporter.js.map
+        npm notice 6.6kB dist/errors.d.ts
+        npm notice 12.3kB dist/errors.js
+        npm notice 18.2kB dist/errors.js.map
+        npm notice 2.8kB dist/exposure.d.ts
+        npm notice 7.3kB dist/exposure.js
+        npm notice 13.0kB dist/exposure.js.map
+        npm notice 8.6kB dist/fixture-transport.d.ts
+        npm notice 22.9kB dist/fixture-transport.js
+        npm notice 51.5kB dist/fixture-transport.js.map
+        npm notice 1.3kB dist/frame-stalls.d.ts
+        npm notice 6.4kB dist/frame-stalls.js
+        npm notice 10.9kB dist/frame-stalls.js.map
+        npm notice 13.6kB dist/genai.d.ts
+        npm notice 20.7kB dist/genai.js
+        npm notice 40.0kB dist/genai.js.map
+        npm notice 97B dist/hyperdx-otel-web.node.d.ts
+        npm notice 1.1MB dist/hyperdx-otel-web.node.js
+        npm notice 12.0kB dist/index.d.ts
+        npm notice 11.7kB dist/index.js
+        npm notice 17.1kB dist/index.js.map
+        npm notice 1.8kB dist/interaction-context.d.ts
+        npm notice 7.7kB dist/interaction-context.js
+        npm notice 11.5kB dist/interaction-context.js.map
+        npm notice 625B dist/interaction-hooks.d.ts
+        npm notice 1.1kB dist/interaction-hooks.js
+        npm notice 1.8kB dist/interaction-hooks.js.map
+        npm notice 3.1kB dist/interaction.d.ts
+        npm notice 11.8kB dist/interaction.js
+        npm notice 22.9kB dist/interaction.js.map
+        npm notice 7.7kB dist/interceptors.d.ts
+        npm notice 13.8kB dist/interceptors.js
+        npm notice 24.6kB dist/interceptors.js.map
+        npm notice 1.5kB dist/mock-rules.d.ts
+        npm notice 10.6kB dist/mock-rules.js
+        npm notice 22.2kB dist/mock-rules.js.map
+        npm notice 7.5kB dist/mock-transport.d.ts
+        npm notice 31.3kB dist/mock-transport.js
+        npm notice 60.0kB dist/mock-transport.js.map
+        npm notice 7.0kB dist/mock-values.d.ts
+        npm notice 60.6kB dist/mock-values.js
+        npm notice 132.0kB dist/mock-values.js.map
+        npm notice 3.5kB dist/money.d.ts
+        npm notice 16.0kB dist/money.js
+        npm notice 29.8kB dist/money.js.map
+        npm notice 1.9kB dist/native-telemetry.d.ts
+        npm notice 8.0kB dist/native-telemetry.js
+        npm notice 16.1kB dist/native-telemetry.js.map
+        npm notice 3.7kB dist/node-exception.d.ts
+        npm notice 10.4kB dist/node-exception.js
+        npm notice 19.5kB dist/node-exception.js.map
+        npm notice 5.5kB dist/node-otlp.d.ts
+        npm notice 8.2kB dist/node-otlp.js
+        npm notice 18.6kB dist/node-otlp.js.map
+        npm notice 2.0kB dist/node-trace.d.ts
+        npm notice 10.7kB dist/node-trace.js
+        npm notice 23.8kB dist/node-trace.js.map
+        npm notice 8.9kB dist/node.d.ts
+        npm notice 25.8kB dist/node.js
+        npm notice 50.8kB dist/node.js.map
+        npm notice 5.0kB dist/otel-proxy.d.ts
+        npm notice 16.9kB dist/otel-proxy.js
+        npm notice 29.8kB dist/otel-proxy.js.map
+        npm notice 2.5kB dist/page-engagement.d.ts
+        npm notice 14.6kB dist/page-engagement.js
+        npm notice 25.4kB dist/page-engagement.js.map
+        npm notice 4.3kB dist/page-views.d.ts
+        npm notice 15.8kB dist/page-views.js
+        npm notice 28.9kB dist/page-views.js.map
+        npm notice 1.6kB dist/providers.d.ts
+        npm notice 3.1kB dist/providers.js
+        npm notice 6.2kB dist/providers.js.map
+        npm notice 4.8kB dist/release.d.ts
+        npm notice 16.7kB dist/release.js
+        npm notice 32.0kB dist/release.js.map
+        npm notice 14.1kB dist/replay-recorder.d.ts
+        npm notice 47.1kB dist/replay-recorder.js
+        npm notice 85.2kB dist/replay-recorder.js.map
+        npm notice 4.2kB dist/resource.d.ts
+        npm notice 12.9kB dist/resource.js
+        npm notice 26.8kB dist/resource.js.map
+        npm notice 1.6kB dist/route-changes.d.ts
+        npm notice 4.9kB dist/route-changes.js
+        npm notice 8.0kB dist/route-changes.js.map
+        npm notice 393B dist/route-guard.d.ts
+        npm notice 1.2kB dist/route-guard.js
+        npm notice 2.1kB dist/route-guard.js.map
+        npm notice 1.3kB dist/rpc-failure-log.d.ts
+        npm notice 2.5kB dist/rpc-failure-log.js
+        npm notice 4.5kB dist/rpc-failure-log.js.map
+        npm notice 3.0kB dist/rpc-forensics.d.ts
+        npm notice 16.0kB dist/rpc-forensics.js
+        npm notice 26.9kB dist/rpc-forensics.js.map
+        npm notice 811B dist/rpc-span.d.ts
+        npm notice 9.1kB dist/rpc-span.js
+        npm notice 15.9kB dist/rpc-span.js.map
+        npm notice 377B dist/runtime-config.d.ts
+        npm notice 1.5kB dist/runtime-config.js
+        npm notice 2.3kB dist/runtime-config.js.map
+        npm notice 2.7kB dist/sdk-client.d.ts
+        npm notice 8.4kB dist/sdk-client.js
+        npm notice 15.4kB dist/sdk-client.js.map
+        npm notice 26.1kB dist/service-hooks.d.ts
+        npm notice 15.7kB dist/service-hooks.js
+        npm notice 45.8kB dist/service-hooks.js.map
+        npm notice 170B dist/service-name.d.ts
+        npm notice 779B dist/service-name.js
+        npm notice 1.1kB dist/service-name.js.map
+        npm notice 2.5kB dist/session-cookie-fallback.d.ts
+        npm notice 14.5kB dist/session-cookie-fallback.js
+        npm notice 25.6kB dist/session-cookie-fallback.js.map
+        npm notice 1.3kB dist/session-identity.d.ts
+        npm notice 6.6kB dist/session-identity.js
+        npm notice 11.1kB dist/session-identity.js.map
+        npm notice 3.1kB dist/session.d.ts
+        npm notice 4.4kB dist/session.js
+        npm notice 8.8kB dist/session.js.map
+        npm notice 1.7kB dist/telemetry-gate.d.ts
+        npm notice 4.9kB dist/telemetry-gate.js
+        npm notice 8.6kB dist/telemetry-gate.js.map
+        npm notice 1.1kB dist/telemetry-start.d.ts
+        npm notice 6.6kB dist/telemetry-start.js
+        npm notice 12.4kB dist/telemetry-start.js.map
+        npm notice 19.5kB dist/telemetry.d.ts
+        npm notice 76.6kB dist/telemetry.js
+        npm notice 138.7kB dist/telemetry.js.map
+        npm notice 1.8kB dist/toast-host.d.ts
+        npm notice 1.5kB dist/toast-host.js
+        npm notice 4.6kB dist/toast-host.js.map
+        npm notice 418B dist/trace-id.d.ts
+        npm notice 1.3kB dist/trace-id.js
+        npm notice 2.1kB dist/trace-id.js.map
+        npm notice 3.1kB dist/trace.d.ts
+        npm notice 7.2kB dist/trace.js
+        npm notice 11.6kB dist/trace.js.map
+        npm notice 12.3kB dist/track.d.ts
+        npm notice 28.0kB dist/track.js
+        npm notice 46.1kB dist/track.js.map
+        npm notice 4.6kB dist/transport-scope.d.ts
+        npm notice 4.6kB dist/transport-scope.js
+        npm notice 11.8kB dist/transport-scope.js.map
+        npm notice 3.6kB dist/url-scrub.d.ts
+        npm notice 16.0kB dist/url-scrub.js
+        npm notice 28.0kB dist/url-scrub.js.map
+        npm notice 2.6kB dist/vite-site-files.d.ts
+        npm notice 10.1kB dist/vite-site-files.js
+        npm notice 20.5kB dist/vite-site-files.js.map
+        npm notice 4.9kB dist/vite.d.ts
+        npm notice 14.4kB dist/vite.js
+        npm notice 24.8kB dist/vite.js.map
+        npm notice 775B interceptors/package.json
+        npm notice 8.9kB package.json
+        npm notice Tarball Details
+        npm notice name: @reliantlabs/forge-web-runtime
+        npm notice version: 0.14.10
+        npm notice filename: reliantlabs-forge-web-runtime-0.14.10.tgz
+        npm notice package size: 983.3 kB
+        npm notice unpacked size: 3.8 MB
+        npm notice shasum: 93b21711a9d68a237303dc603bb42f62a0f1d7db
+        npm notice integrity: sha512-XncYPbtA+Hv6X[...]Ntb86Ly02AM4A==
+        npm notice total files: 214
+        npm notice
+        reliantlabs-forge-web-runtime-0.14.10.tgz
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [config get registry] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [config get registry]: https://registry.npmjs.org/
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [install --no-frozen-lockfile] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [install --no-frozen-lockfile]: Scope: all 6 workspace projects
+        ✓ Lockfile passes supply-chain policies (verified 46s ago)
+        frontends/mobile                         | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Progress: resolved 0, reused 1082, downloaded 0, added 0
+        [WARN] 7 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.8.0, @opentelemetry/sdk-trace-web@2.8.0, glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +2 -1
+        ++-
+        Progress: resolved 2, reused 1125, downloaded 0, added 2, done
+        Agent skills awaiting approval: @tanstack/react-router.
+        Run "pnpm approve" to review them.
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        Done in 2.3s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer]: runtime provenance: 0.14.10 /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/node_modules/.pnpm/@reliantlabs+forge-web-runtime@file+..+..+004+reliantlabs-forge-web-runtime-0.14.10.tgz_61795ad8e311c00205b57aff827a52fc/node_modules/@reliantlabs/forge-web-runtime/dist/interceptors.js
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [dlx expo-doctor@1.21.6] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [dlx expo-doctor@1.21.6]: Checking dependencies for compatibility with the installed Expo SDK version is disabled. Unset the EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK environment variable to re-enable this check.
+        Running 18 checks on your project...
+        18/18 checks passed. No issues detected!
+        Done in 18.9s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [exec expo install --check] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [exec expo install --check]: Dependency validation is unreliable in offline-mode
+        Dependencies are up to date
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run typecheck] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run typecheck]: $ tsc --noEmit
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile: exit status 1
+        $ eslint . --max-warnings 0
+        
+        /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile/forge-native-otel-relay.cjs
+          69:20  error  'Buffer' is not defined  no-undef
+        
+        /tmp/TestE2EMobileConsumerConformanceworkspacepacked3204466050/002/consumer/frontends/mobile/tests/telemetry.test.ts
+          27:1  warning  Import in body of module; reorder to top  import/first
+        
+        ✖ 2 problems (1 error, 1 warning)
+          0 errors and 1 warning potentially fixable with the `--fix` option.
+        
+        [ELIFECYCLE] Command failed with exit code 1.
+=== FAIL go TestE2EMobileConsumerConformance/workspace/registry (e2e.log)
+--- FAIL: TestE2EMobileConsumerConformance/workspace/registry (67.80s)
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget --frontend-workspaces] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget --frontend-workspaces]: 🔗 this forge (v0.0.0-20261225113152-c62a9d942b00) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'consumer' at consumer
+          Service: widget
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+          ✓ project files (0.5s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ proto codegen plugins (0.0s)
+          ✓ generate code — 70 files written; compile check skipped (--verify runs it) (8.3s)
+          ✓ git repository — initial commit skipped (0.1s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.1s)
+          full output of each step: consumer/.forge/logs/project-new.log
+        
+        ✅ Project 'consumer' created successfully!
+        
+        Next steps:
+          cd consumer
+          declare your first entity in proto/services/widget/v1/widget.proto:
+        
+              // forge:entity
+              message Item {
+                string name = 2;
+                int64 price_cents = 3;
+                bool active = 4;
+              }
+        
+              ↳ the marker is the tablizing decision; custom RPCs go in the same file
+          forge scaffold
+              ↳ births every marked message — migration pair + CRUD quintet — then generates
+          forge env up dev
+              ↳ applies migrations, seeds demo rows, prints your URLs
+        
+          Field types and markers: forge project annotations --kind field
+    mobile_consumer_conformance_e2e_test.go:50: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend web --kind vite-spa --no-generate] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend web --kind vite-spa --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        Adding Vite SPA frontend 'web' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (frontend 'web' declared)
+           - deploy/kcl/prod/main.k (frontend 'web' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "web"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'web' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "web"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/web ...
+        Scope: all 4 workspace projects
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             ../../node_modules/.pnpm
+        [WARN] 3 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.8.0, @opentelemetry/sdk-trace-web@2.8.0, whatwg-encoding@3.1.1
+        ../..                                    | Progress: resolved 418, reused 418, downloaded 0, added 418, done
+        Agent skills awaiting approval: @tanstack/react-router.
+        Run "pnpm approve" to review them.
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @consumer/api <- ../../packages/api
+        + @consumer/hooks <- ../../packages/hooks
+        + @consumer/ui-web <- ../../packages/ui-web
+        + @fontsource-variable/geist 5.3.1
+        + @fontsource-variable/geist-mono 5.3.1
+        + @hookform/resolvers 7.0.27
+        + @hyperdx/otel-web 0.20.0
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + @tanstack/react-router 1.172.1
+        + lucide-react 1.96.0
+        + react 19.3.1
+        + react-dom 19.3.1
+        + react-hook-form 7.94.0
+        + rrweb 2.1.7
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @eslint/js 9.39.5
+        + @tailwindcss/vite 4.3.5
+        + @tanstack/router-devtools 1.167.7
+        + @testing-library/dom 10.4.2
+        + @testing-library/react 16.3.3
+        + @types/node 22.20.8
+        + @types/react 19.3.4
+        + @types/react-dom 19.3.0
+        + @vitejs/plugin-react 6.4.0
+        + @vitest/coverage-v8 5.1.2
+        + eslint 9.39.5
+        + eslint-plugin-jsx-a11y 6.10.2
+        + eslint-plugin-react-hooks 5.2.0
+        + eslint-plugin-react-refresh 0.4.26
+        + jsdom 26.1.0
+        + prettier 3.5.3
+        + tailwindcss 4.3.5
+        + typescript 5.9.3
+        + typescript-eslint 8.77.0
+        + vite 8.4.6
+        + vitest 5.1.2
+        
+        Done in 1.4s using pnpm v12.15.0
+          ♻️  aimed web-runtime peer pins for web at the installed layout and declaration files
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "web" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'web' added successfully!
+        
+        🌐 'web' is a PUBLIC frontend (--auth-mode none): this project's dev environment declares no
+           identity provider, so no sign-in gate was scaffolded — every page renders for every visitor.
+           The API's own auth is unchanged. To gate it later: `forge skill load auth/frontend`.
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate]:    - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+           - deploy/kcl/prod/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/prod/main.k (identity declared)
+           - deploy/kcl/staging/main.k (identity declared)
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+           This project also has a web frontend, so the built-in pages stay off: the app signs in through that
+           frontend's /auth/sign-in (scaffold it with --auth-mode native), or set BUILTIN_AUTH_PAGES=true on the api.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile ...
+        Scope: all 6 workspace projects
+        ✓ Lockfile at ../../pnpm-lock.yaml passes supply-chain policies (verified 1s ago)
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        [WARN] 7 deprecated subdependencies found: @opentelemetry/sdk-trace-base@2.8.0, @opentelemetry/sdk-trace-web@2.8.0, glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        ../..                                    | Progress: resolved 725, reused 1064, downloaded 0, added 725, done
+        Agent skills awaiting approval: @tanstack/react-router.
+        Run "pnpm approve" to review them.
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @consumer/api <- ../../packages/api
+        + @consumer/hooks <- ../../packages/hooks
+        + @consumer/ui-native <- ../../packages/ui-native
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 2.5s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [generate] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [generate]: 📦 Generating code for project: consumer
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs into packages/api/src/gen...
+          ✅ TypeScript stubs generated into packages/api/src/gen
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+        
+        🔧 Generating service stubs...
+          ✅ Scaffolded 1 new handler stub(s) under internal/handlers/widget/, one file per RPC (yours to edit): GetWidget
+          💡 Run 'go build ./...' to verify the new stubs compile
+          ✅ Generated 1 hook file(s) at packages/hooks/src/generated
+        🔧 Generating service mocks...
+          ✅ Updated internal/handlers/mocks/widget_mock_gen.go
+          ✅ Generated internal/middleware/procedures_gen.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261225115937_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔧 Generating per-service test helpers...
+          ✅ Generated per-service test helpers
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile, web
+          ✅ deploy/kcl/prod/config.k: added runtime config instance(s) for frontend(s) mobile, web
+          ✅ deploy/kcl/staging/config.k: added runtime config instance(s) for frontend(s) mobile, web
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 8 observability file(s) under deploy/observability/
+          ✅ Generated 30 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+          ✅ Generated 0 mock data file(s) + transport for frontend web
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed docs/runbooks/alerts/telemetry-target-down_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/services/widget_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/certificate-expiring_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/deploy-failed_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/uptime-check-failing_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/consumer/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/alert-defaults_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/observability-quota_gen.md (pristine older forge render → current template output)
+        ♻️  refreshed frontends/web/src/mocks/scenario-rpcs_gen.ts (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/alerts/telemetry-check-failing_gen.md (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 104 file(s) written, 85 changed (50 new, 35 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      deploy/observability/dashboards/consumer-frontend_gen.json
+           new      deploy/observability/spec/alert-service-widget_gen.json
+           new      docs/runbooks/alerts/ai-cost-spike_gen.md
+           new      docs/runbooks/alerts/ai-error-rate_gen.md
+           new      docs/runbooks/alerts/ai-latency_gen.md
+           new      docs/runbooks/alerts/ai-tool-errors_gen.md
+           new      docs/runbooks/alerts/crash-loop_gen.md
+           new      docs/runbooks/alerts/error-rate_gen.md
+           new      docs/runbooks/alerts/evicted_gen.md
+           new      docs/runbooks/alerts/frontend-js-errors_gen.md
+           new      docs/runbooks/alerts/frontend-lcp-poor_gen.md
+           new      docs/runbooks/alerts/image-pull-failed_gen.md
+           new      docs/runbooks/alerts/issue-regressed_gen.md
+           new      docs/runbooks/alerts/issue-spike_gen.md
+           new      docs/runbooks/alerts/memory-near-limit_gen.md
+           … and 57 more changed file(s) (--verbose lists every one)
+           + 8 forge state file(s) under .forge/
+           + 2 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261225115937_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [config get registry] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [config get registry]: https://registry.npmjs.org/
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [install --no-frozen-lockfile] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [install --no-frozen-lockfile]: Scope: all 6 workspace projects
+        Already up to date
+        Done in 23ms using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer]: runtime provenance: 0.14.10 /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/node_modules/.pnpm/@reliantlabs+forge-web-runtime@0.14.10_@bufbuild+protobuf@2.17.0_@connectrpc+connect@2._4320ee65ca1388321d8f42b5c4abe2bc/node_modules/@reliantlabs/forge-web-runtime/dist/interceptors.js
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [dlx expo-doctor@1.21.6] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [dlx expo-doctor@1.21.6]: Checking dependencies for compatibility with the installed Expo SDK version is disabled. Unset the EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK environment variable to re-enable this check.
+        Running 18 checks on your project...
+        18/18 checks passed. No issues detected!
+        Done in 17.9s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [exec expo install --check] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [exec expo install --check]: Dependency validation is unreliable in offline-mode
+        Dependencies are up to date
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run typecheck] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run typecheck]: $ tsc --noEmit
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile: exit status 1
+        $ eslint . --max-warnings 0
+        
+        /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile/forge-native-otel-relay.cjs
+          69:20  error  'Buffer' is not defined  no-undef
+        
+        /tmp/TestE2EMobileConsumerConformanceworkspaceregistry188401514/002/consumer/frontends/mobile/tests/telemetry.test.ts
+          27:1  warning  Import in body of module; reorder to top  import/first
+        
+        ✖ 2 problems (1 error, 1 warning)
+          0 errors and 1 warning potentially fixable with the `--fix` option.
+        
+        [ELIFECYCLE] Command failed with exit code 1.
+=== FAIL go TestE2EMobileConsumerConformance/standalone/packed (e2e.log)
+--- FAIL: TestE2EMobileConsumerConformance/standalone/packed (94.54s)
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [project new consumer --mod example.com/consumer --service widget]: 🔗 this forge (v0.0.0-20261225113152-c62a9d942b00) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'consumer' at consumer
+          Service: widget
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+          ✓ project files (0.4s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ proto codegen plugins (0.0s)
+          ✓ generate code — 70 files written; compile check skipped (--verify runs it) (10s)
+          ✓ git repository — initial commit skipped (0.1s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: consumer/.forge/logs/project-new.log
+        
+        ✅ Project 'consumer' created successfully!
+        
+        Next steps:
+          cd consumer
+          declare your first entity in proto/services/widget/v1/widget.proto:
+        
+              // forge:entity
+              message Item {
+                string name = 2;
+                int64 price_cents = 3;
+                bool active = 4;
+              }
+        
+              ↳ the marker is the tablizing decision; custom RPCs go in the same file
+          forge scaffold
+              ↳ births every marked message — migration pair + CRUD quintet — then generates
+          forge env up dev
+              ↳ applies migrations, seeds demo rows, prints your URLs
+        
+          Field types and markers: forge project annotations --kind field
+    mobile_consumer_conformance_e2e_test.go:50: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+           - deploy/kcl/prod/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/prod/main.k
+           - deploy/kcl/staging/main.k (frontend 'mobile' declared)
+             ↳ hosted: a service answers this site's browser calls only once its CORS_ORIGINS names it — add
+               `CORS_ORIGINS = forge.WorkloadURL {workload = "mobile"}, CORS_ALLOW_CREDENTIALS = "true"` to the `_hosted` binder's env in deploy/kcl/staging/main.k
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/prod/main.k (identity declared)
+           - deploy/kcl/staging/main.k (identity declared)
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +992
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 992, reused 992, downloaded 0, added 992, done
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 1.8s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:50: running /tmp/forge-e2e-bin-4001902893/forge [generate] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer
+    mobile_consumer_conformance_e2e_test.go:50: /tmp/forge-e2e-bin-4001902893/forge [generate]: 📦 Generating code for project: consumer
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs for mobile...
+          ✅ TypeScript stubs generated for mobile
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+        
+        🔧 Generating service stubs...
+          ✅ Scaffolded 1 new handler stub(s) under internal/handlers/widget/, one file per RPC (yours to edit): GetWidget
+          💡 Run 'go build ./...' to verify the new stubs compile
+          ✅ Generated 1 hook file(s) for frontend mobile
+        🔧 Generating service mocks...
+          ✅ Updated internal/handlers/mocks/widget_mock_gen.go
+          ✅ Generated internal/middleware/procedures_gen.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261225115945_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔧 Generating per-service test helpers...
+          ✅ Generated per-service test helpers
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ deploy/kcl/prod/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ deploy/kcl/staging/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 7 observability file(s) under deploy/observability/
+          ✅ Generated 27 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/consumer/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/alert-defaults_gen.json (pristine older forge render → current template output)
+        ♻️  refreshed docs/runbooks/services/widget_gen.md (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 84 file(s) written, 65 changed (41 new, 24 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      deploy/observability/spec/alert-service-widget_gen.json
+           new      docs/runbooks/alerts/ai-cost-spike_gen.md
+           new      docs/runbooks/alerts/ai-error-rate_gen.md
+           new      docs/runbooks/alerts/ai-latency_gen.md
+           new      docs/runbooks/alerts/ai-tool-errors_gen.md
+           new      docs/runbooks/alerts/crash-loop_gen.md
+           new      docs/runbooks/alerts/error-rate_gen.md
+           new      docs/runbooks/alerts/evicted_gen.md
+           new      docs/runbooks/alerts/image-pull-failed_gen.md
+           new      docs/runbooks/alerts/issue-regressed_gen.md
+           new      docs/runbooks/alerts/issue-spike_gen.md
+           new      docs/runbooks/alerts/memory-near-limit_gen.md
+           new      docs/runbooks/alerts/new-issue_gen.md
+           new      docs/runbooks/alerts/oom-killed_gen.md
+           new      docs/runbooks/alerts/p95-latency_gen.md
+           … and 39 more changed file(s) (--verbose lists every one)
+           + 6 forge state file(s) under .forge/
+           + 1 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261225115945_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:50: running npm [install --ignore-scripts] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/003/web-runtime
+    mobile_consumer_conformance_e2e_test.go:50: npm [install --ignore-scripts]: npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+        npm warn deprecated @opentelemetry/sdk-trace-base@2.8.0: Use @opentelemetry/sdk-trace package
+        
+        added 179 packages, and audited 180 packages in 8s
+        
+        29 packages are looking for funding
+          run `npm fund` for details
+        
+        7 vulnerabilities (3 moderate, 3 high, 1 critical)
+        
+        To address issues that do not require attention, run:
+          npm audit fix
+        
+        To address all issues (including breaking changes), run:
+          npm audit fix --force
+        
+        Run `npm audit` for details.
+    mobile_consumer_conformance_e2e_test.go:50: running npm [run build] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/003/web-runtime
+    mobile_consumer_conformance_e2e_test.go:50: npm [run build]: 
+        > @reliantlabs/forge-web-runtime@0.14.10 build
+        > node scripts/build.mjs
+        
+    mobile_consumer_conformance_e2e_test.go:50: running npm [pack --ignore-scripts --pack-destination /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/004] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/003/web-runtime
+    mobile_consumer_conformance_e2e_test.go:50: npm [pack --ignore-scripts --pack-destination /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/004]: 
+        > @reliantlabs/forge-web-runtime@0.14.10 prepare
+        > node scripts/build.mjs
+        
+        npm notice
+        npm notice 📦  @reliantlabs/forge-web-runtime@0.14.10
+        npm notice Tarball Contents
+        npm notice 11.4kB LICENSE
+        npm notice 136B NOTICE
+        npm notice 68.0kB README.md
+        npm notice 7.2kB dist/attribution.d.ts
+        npm notice 23.0kB dist/attribution.js
+        npm notice 42.5kB dist/attribution.js.map
+        npm notice 3.8kB dist/auth-events.d.ts
+        npm notice 10.2kB dist/auth-events.js
+        npm notice 17.7kB dist/auth-events.js.map
+        npm notice 882B dist/auth/auth0.d.ts
+        npm notice 2.4kB dist/auth/auth0.js
+        npm notice 4.1kB dist/auth/auth0.js.map
+        npm notice 746B dist/auth/clerk.d.ts
+        npm notice 2.2kB dist/auth/clerk.js
+        npm notice 3.8kB dist/auth/clerk.js.map
+        npm notice 1.7kB dist/auth/firebase.d.ts
+        npm notice 5.2kB dist/auth/firebase.js
+        npm notice 8.9kB dist/auth/firebase.js.map
+        npm notice 542B dist/auth/identity.d.ts
+        npm notice 1.8kB dist/auth/identity.js
+        npm notice 3.1kB dist/auth/identity.js.map
+        npm notice 1.6kB dist/auth/supabase.d.ts
+        npm notice 3.5kB dist/auth/supabase.js
+        npm notice 6.1kB dist/auth/supabase.js.map
+        npm notice 2.5kB dist/basepath.d.ts
+        npm notice 4.5kB dist/basepath.js
+        npm notice 6.6kB dist/basepath.js.map
+        npm notice 1.5kB dist/benign-errors.d.ts
+        npm notice 5.0kB dist/benign-errors.js
+        npm notice 8.5kB dist/benign-errors.js.map
+        npm notice 1.6kB dist/changes-provider.d.ts
+        npm notice 3.3kB dist/changes-provider.js
+        npm notice 10.1kB dist/changes-provider.js.map
+        npm notice 2.0kB dist/changes-server.d.ts
+        npm notice 5.5kB dist/changes-server.js
+        npm notice 11.1kB dist/changes-server.js.map
+        npm notice 2.3kB dist/changes-store.d.ts
+        npm notice 5.6kB dist/changes-store.js
+        npm notice 10.3kB dist/changes-store.js.map
+        npm notice 3.5kB dist/changes.d.ts
+        npm notice 18.7kB dist/changes.js
+        npm notice 38.5kB dist/changes.js.map
+        npm notice 2.0kB dist/click-capture.d.ts
+        npm notice 7.8kB dist/click-capture.js
+        npm notice 13.5kB dist/click-capture.js.map
+        npm notice 1.5kB dist/client-context.d.ts
+        npm notice 8.0kB dist/client-context.js
+        npm notice 14.3kB dist/client-context.js.map
+        npm notice 276B dist/crawler.d.ts
+        npm notice 2.1kB dist/crawler.js
+        npm notice 3.0kB dist/crawler.js.map
+        npm notice 2.0kB dist/devlog.d.ts
+        npm notice 19.3kB dist/devlog.js
+        npm notice 32.0kB dist/devlog.js.map
+        npm notice 1.2kB dist/early-errors.d.ts
+        npm notice 3.2kB dist/early-errors.js
+        npm notice 6.8kB dist/early-errors.js.map
+        npm notice 1.2kB dist/error-boundary.d.ts
+        npm notice 3.8kB dist/error-boundary.js
+        npm notice 7.4kB dist/error-boundary.js.map
+        npm notice 2.1kB dist/error-reporter.d.ts
+        npm notice 3.4kB dist/error-reporter.js
+        npm notice 4.9kB dist/error-reporter.js.map
+        npm notice 6.6kB dist/errors.d.ts
+        npm notice 12.3kB dist/errors.js
+        npm notice 18.2kB dist/errors.js.map
+        npm notice 2.8kB dist/exposure.d.ts
+        npm notice 7.3kB dist/exposure.js
+        npm notice 13.0kB dist/exposure.js.map
+        npm notice 8.6kB dist/fixture-transport.d.ts
+        npm notice 22.9kB dist/fixture-transport.js
+        npm notice 51.5kB dist/fixture-transport.js.map
+        npm notice 1.3kB dist/frame-stalls.d.ts
+        npm notice 6.4kB dist/frame-stalls.js
+        npm notice 10.9kB dist/frame-stalls.js.map
+        npm notice 13.6kB dist/genai.d.ts
+        npm notice 20.7kB dist/genai.js
+        npm notice 40.0kB dist/genai.js.map
+        npm notice 97B dist/hyperdx-otel-web.node.d.ts
+        npm notice 1.1MB dist/hyperdx-otel-web.node.js
+        npm notice 12.0kB dist/index.d.ts
+        npm notice 11.7kB dist/index.js
+        npm notice 17.1kB dist/index.js.map
+        npm notice 1.8kB dist/interaction-context.d.ts
+        npm notice 7.7kB dist/interaction-context.js
+        npm notice 11.5kB dist/interaction-context.js.map
+        npm notice 625B dist/interaction-hooks.d.ts
+        npm notice 1.1kB dist/interaction-hooks.js
+        npm notice 1.8kB dist/interaction-hooks.js.map
+        npm notice 3.1kB dist/interaction.d.ts
+        npm notice 11.8kB dist/interaction.js
+        npm notice 22.9kB dist/interaction.js.map
+        npm notice 7.7kB dist/interceptors.d.ts
+        npm notice 13.8kB dist/interceptors.js
+        npm notice 24.6kB dist/interceptors.js.map
+        npm notice 1.5kB dist/mock-rules.d.ts
+        npm notice 10.6kB dist/mock-rules.js
+        npm notice 22.2kB dist/mock-rules.js.map
+        npm notice 7.5kB dist/mock-transport.d.ts
+        npm notice 31.3kB dist/mock-transport.js
+        npm notice 60.0kB dist/mock-transport.js.map
+        npm notice 7.0kB dist/mock-values.d.ts
+        npm notice 60.6kB dist/mock-values.js
+        npm notice 132.0kB dist/mock-values.js.map
+        npm notice 3.5kB dist/money.d.ts
+        npm notice 16.0kB dist/money.js
+        npm notice 29.8kB dist/money.js.map
+        npm notice 1.9kB dist/native-telemetry.d.ts
+        npm notice 8.0kB dist/native-telemetry.js
+        npm notice 16.1kB dist/native-telemetry.js.map
+        npm notice 3.7kB dist/node-exception.d.ts
+        npm notice 10.4kB dist/node-exception.js
+        npm notice 19.5kB dist/node-exception.js.map
+        npm notice 5.5kB dist/node-otlp.d.ts
+        npm notice 8.2kB dist/node-otlp.js
+        npm notice 18.6kB dist/node-otlp.js.map
+        npm notice 2.0kB dist/node-trace.d.ts
+        npm notice 10.7kB dist/node-trace.js
+        npm notice 23.8kB dist/node-trace.js.map
+        npm notice 8.9kB dist/node.d.ts
+        npm notice 25.8kB dist/node.js
+        npm notice 50.8kB dist/node.js.map
+        npm notice 5.0kB dist/otel-proxy.d.ts
+        npm notice 16.9kB dist/otel-proxy.js
+        npm notice 29.8kB dist/otel-proxy.js.map
+        npm notice 2.5kB dist/page-engagement.d.ts
+        npm notice 14.6kB dist/page-engagement.js
+        npm notice 25.4kB dist/page-engagement.js.map
+        npm notice 4.3kB dist/page-views.d.ts
+        npm notice 15.8kB dist/page-views.js
+        npm notice 28.9kB dist/page-views.js.map
+        npm notice 1.6kB dist/providers.d.ts
+        npm notice 3.1kB dist/providers.js
+        npm notice 6.2kB dist/providers.js.map
+        npm notice 4.8kB dist/release.d.ts
+        npm notice 16.7kB dist/release.js
+        npm notice 32.0kB dist/release.js.map
+        npm notice 14.1kB dist/replay-recorder.d.ts
+        npm notice 47.1kB dist/replay-recorder.js
+        npm notice 85.2kB dist/replay-recorder.js.map
+        npm notice 4.2kB dist/resource.d.ts
+        npm notice 12.9kB dist/resource.js
+        npm notice 26.8kB dist/resource.js.map
+        npm notice 1.6kB dist/route-changes.d.ts
+        npm notice 4.9kB dist/route-changes.js
+        npm notice 8.0kB dist/route-changes.js.map
+        npm notice 393B dist/route-guard.d.ts
+        npm notice 1.2kB dist/route-guard.js
+        npm notice 2.1kB dist/route-guard.js.map
+        npm notice 1.3kB dist/rpc-failure-log.d.ts
+        npm notice 2.5kB dist/rpc-failure-log.js
+        npm notice 4.5kB dist/rpc-failure-log.js.map
+        npm notice 3.0kB dist/rpc-forensics.d.ts
+        npm notice 16.0kB dist/rpc-forensics.js
+        npm notice 26.9kB dist/rpc-forensics.js.map
+        npm notice 811B dist/rpc-span.d.ts
+        npm notice 9.1kB dist/rpc-span.js
+        npm notice 15.9kB dist/rpc-span.js.map
+        npm notice 377B dist/runtime-config.d.ts
+        npm notice 1.5kB dist/runtime-config.js
+        npm notice 2.3kB dist/runtime-config.js.map
+        npm notice 2.7kB dist/sdk-client.d.ts
+        npm notice 8.4kB dist/sdk-client.js
+        npm notice 15.4kB dist/sdk-client.js.map
+        npm notice 26.1kB dist/service-hooks.d.ts
+        npm notice 15.7kB dist/service-hooks.js
+        npm notice 45.8kB dist/service-hooks.js.map
+        npm notice 170B dist/service-name.d.ts
+        npm notice 779B dist/service-name.js
+        npm notice 1.1kB dist/service-name.js.map
+        npm notice 2.5kB dist/session-cookie-fallback.d.ts
+        npm notice 14.5kB dist/session-cookie-fallback.js
+        npm notice 25.6kB dist/session-cookie-fallback.js.map
+        npm notice 1.3kB dist/session-identity.d.ts
+        npm notice 6.6kB dist/session-identity.js
+        npm notice 11.1kB dist/session-identity.js.map
+        npm notice 3.1kB dist/session.d.ts
+        npm notice 4.4kB dist/session.js
+        npm notice 8.8kB dist/session.js.map
+        npm notice 1.7kB dist/telemetry-gate.d.ts
+        npm notice 4.9kB dist/telemetry-gate.js
+        npm notice 8.6kB dist/telemetry-gate.js.map
+        npm notice 1.1kB dist/telemetry-start.d.ts
+        npm notice 6.6kB dist/telemetry-start.js
+        npm notice 12.4kB dist/telemetry-start.js.map
+        npm notice 19.5kB dist/telemetry.d.ts
+        npm notice 76.6kB dist/telemetry.js
+        npm notice 138.7kB dist/telemetry.js.map
+        npm notice 1.8kB dist/toast-host.d.ts
+        npm notice 1.5kB dist/toast-host.js
+        npm notice 4.6kB dist/toast-host.js.map
+        npm notice 418B dist/trace-id.d.ts
+        npm notice 1.3kB dist/trace-id.js
+        npm notice 2.1kB dist/trace-id.js.map
+        npm notice 3.1kB dist/trace.d.ts
+        npm notice 7.2kB dist/trace.js
+        npm notice 11.6kB dist/trace.js.map
+        npm notice 12.3kB dist/track.d.ts
+        npm notice 28.0kB dist/track.js
+        npm notice 46.1kB dist/track.js.map
+        npm notice 4.6kB dist/transport-scope.d.ts
+        npm notice 4.6kB dist/transport-scope.js
+        npm notice 11.8kB dist/transport-scope.js.map
+        npm notice 3.6kB dist/url-scrub.d.ts
+        npm notice 16.0kB dist/url-scrub.js
+        npm notice 28.0kB dist/url-scrub.js.map
+        npm notice 2.6kB dist/vite-site-files.d.ts
+        npm notice 10.1kB dist/vite-site-files.js
+        npm notice 20.5kB dist/vite-site-files.js.map
+        npm notice 4.9kB dist/vite.d.ts
+        npm notice 14.4kB dist/vite.js
+        npm notice 24.8kB dist/vite.js.map
+        npm notice 775B interceptors/package.json
+        npm notice 8.9kB package.json
+        npm notice Tarball Details
+        npm notice name: @reliantlabs/forge-web-runtime
+        npm notice version: 0.14.10
+        npm notice filename: reliantlabs-forge-web-runtime-0.14.10.tgz
+        npm notice package size: 983.3 kB
+        npm notice unpacked size: 3.8 MB
+        npm notice shasum: 93b21711a9d68a237303dc603bb42f62a0f1d7db
+        npm notice integrity: sha512-XncYPbtA+Hv6X[...]Ntb86Ly02AM4A==
+        npm notice total files: 214
+        npm notice
+        reliantlabs-forge-web-runtime-0.14.10.tgz
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [config get registry] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [config get registry]: https://registry.npmjs.org/
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [install --no-frozen-lockfile] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [install --no-frozen-lockfile]: Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        ✓ Lockfile passes supply-chain policies (verified 44s ago)
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +1 -1
+        +-
+        Progress: resolved 1, reused 992, downloaded 0, added 1, done
+        [WARN] Issues with peer dependencies found. Run "pnpm peers check" to list them.
+        Done in 1.3s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: node [-e const fs=require('fs'),path=require('path'); const root=fs.realpathSync(process.argv[1])+path.sep; const p=fs.realpathSync(require.resolve('@reliantlabs/forge-web-runtime/interceptors')); if(!p.startsWith(root)||!p.includes('node_modules')||p.includes('.forge-link')) throw Error(p); const pkg=require('@reliantlabs/forge-web-runtime/package.json'); console.log('runtime provenance: '+pkg.version+' '+p); /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer]: runtime provenance: 0.14.10 /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile/node_modules/.pnpm/@reliantlabs+forge-web-runtime@file+..+..+..+..+004+reliantlabs-forge-web-runtime-0.14._2805651b88427ed3cb81fe5d700b5b27/node_modules/@reliantlabs/forge-web-runtime/dist/interceptors.js
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [dlx expo-doctor@1.21.6] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [dlx expo-doctor@1.21.6]: Checking dependencies for compatibility with the installed Expo SDK version is disabled. Unset the EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK environment variable to re-enable this check.
+        Running 18 checks on your project...
+        18/18 checks passed. No issues detected!
+        Done in 17.2s using pnpm v12.15.0
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [exec expo install --check] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [exec expo install --check]: Dependency validation is unreliable in offline-mode
+        Dependencies are up to date
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run typecheck] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run typecheck]: $ tsc --noEmit
+    mobile_consumer_conformance_e2e_test.go:50: running pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile
+    mobile_consumer_conformance_e2e_test.go:50: pnpm [run lint --max-warnings 0] in /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile: exit status 1
+        $ eslint . --max-warnings 0
+        
+        /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile/forge-native-otel-relay.cjs
+          69:20  error  'Buffer' is not defined  no-undef
+        
+        /tmp/TestE2EMobileConsumerConformancestandalonepacked2821629067/002/consumer/frontends/mobile/tests/telemetry.test.ts
+          27:1  warning  Import in body of module; reorder to top  import/first
+        
+        ✖ 2 problems (1 error, 1 warning)
+          0 errors and 1 warning potentially fixable with the `--fix` option.
+        
+        [ELIFECYCLE] Command failed with exit code 1.
+=== FAIL go TestE2EMobileConsumerConformance (e2e.log)
+--- FAIL: TestE2EMobileConsumerConformance (0.00s)

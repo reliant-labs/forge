@@ -680,7 +680,7 @@ func TestClaimableIneligibility(t *testing.T) {
 	svc := func(name, kind string) WorkloadEntity {
 		w := WorkloadEntity{Name: name, Runtime: RuntimeEntity{Type: RuntimeHosted}}
 		w.Spec.Kind = v1alpha1.WorkloadKind(kind)
-		w.Spec.Resources = v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 128 << 20}
+		w.Spec.Resources = v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 256 << 20}
 		return w
 	}
 	gating := func(name string) WorkloadEntity {
@@ -754,7 +754,7 @@ func TestClaimableIneligibility(t *testing.T) {
 	}
 }
 
-// The claimable caps (here forge's compiled-in copy, 125m / 128 MiB / one
+// The claimable caps (here forge's compiled-in copy, 125m / 256 MiB / one
 // replica) are per workload with no burst, in control-plane's words
 // (planlimits/claimable.go, computegate).
 func TestClaimableIneligibilityChecksTheClaimableCaps(t *testing.T) {
@@ -780,8 +780,9 @@ func TestClaimableIneligibilityChecksTheClaimableCaps(t *testing.T) {
 		{"unset replicas pass", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 128 * mib}, 0), nil},
 		{"250m / 128Mi is refused", svc(v1alpha1.Resources{CPURequestMillicores: 250, MemoryRequestBytes: 128 * mib}, 1),
 			[]string{`workload "api" asks for 250m of CPU (at most 125m, no burst)`}},
-		{"125m / 256Mi is refused", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 256 * mib}, 1),
-			[]string{`workload "api" asks for 256 MiB of memory (at most 128 MiB, no burst)`}},
+		{"125m / 256Mi passes", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 256 * mib}, 1), nil},
+		{"125m / 512Mi is refused", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 512 * mib}, 1),
+			[]string{`workload "api" asks for 512 MiB of memory (at most 256 MiB, no burst)`}},
 		{"a limit above the cap is a burst", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 128 * mib, MemoryLimitBytes: 1024 * mib}, 1),
 			[]string{"1024 MiB of memory"}},
 		// A workload that leaves its size to forge (nothing declared, or the
@@ -792,9 +793,9 @@ func TestClaimableIneligibilityChecksTheClaimableCaps(t *testing.T) {
 		// A size someone chose is judged as written: the refusal names the
 		// field, the value, the cap and the one-line fix.
 		{"a declared size over the caps is refused, with the exact fix", svc(v1alpha1.Resources{CPURequestMillicores: 500, MemoryRequestBytes: 1024 * mib, MemoryLimitBytes: 1024 * mib}, 1),
-			[]string{`workload "api" asks for 500m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 128 MiB, no burst)`,
+			[]string{`workload "api" asks for 500m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 256 MiB, no burst)`,
 				"fix: give it, in its binding (deploy/kcl/<env>/main.k): " +
-					"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"}},
+					"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(256), memoryLimitBytes = forge.mib(256)}"}},
 		// Off the hosted shape band (125m needs exactly 512 MiB there), and
 		// inside the claimable caps: the band is not this plan's rule.
 		{"125m / 64Mi passes: the shape band does not apply", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 64 * mib}, 1), nil},
@@ -822,8 +823,8 @@ func TestClaimableIneligibilityChecksTheClaimableCaps(t *testing.T) {
 	strict := deploy.ClaimableLimitsFallback()
 	strict.SizesUndeclared = false
 	got := strings.Join(claimableIneligibility(svc(v1alpha1.Resources{}, 1), strict), "|")
-	for _, w := range []string{"250m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 128 MiB, no burst)",
-		"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"} {
+	for _, w := range []string{"250m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 256 MiB, no burst)",
+		"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(256), memoryLimitBytes = forge.mib(256)}"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("older control plane: reasons %q lack %q", got, w)
 		}
@@ -1095,7 +1096,7 @@ func TestClaimableUserFacingTextDerivesFromTheFallbackLimits(t *testing.T) {
 	fb := deploy.ClaimableLimitsFallback()
 	shape := fb.WorkloadShape()
 	storage := fb.DatabaseStorage()
-	if want := "125m / 128 MiB"; shape != want {
+	if want := "125m / 256 MiB"; shape != want {
 		t.Fatalf("WorkloadShape() = %q, want %q", shape, want)
 	}
 	if want := "256 MiB of data (1 GiB volume)"; storage != want {

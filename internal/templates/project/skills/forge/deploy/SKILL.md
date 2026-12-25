@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Ship anything with Reliant Forge — static sites, SPAs, services, workers: declare each workload once, bind it to a runtime per env (host, cluster, hosted), build, deploy, verify, roll forward. A frontend-only site: deploy/static-site.
+description: Ship anything with Reliant Forge — static sites, SPAs, services, workers: declare each workload once, bind it to a runtime per env (host, cluster, hosted), build, deploy, verify, roll back or forward. A frontend-only site: deploy/static-site.
 ---
 
 # Ship It
@@ -81,8 +81,10 @@ proven by traffic; `serving.state: not_serving` is exit 1
 (`observability/check`).
 
 Nothing is written until the plan is confirmed: with no terminal and no
-`--yes`, deploy exits **5** having built, pushed and cut. There is no rollback:
-recovery is a new release that rolls forward. The whole procedure: `deploy/release`.
+`--yes`, deploy exits **5** having built, pushed and cut. Rolling back is
+deploying an earlier release (`direction BEHIND`), allowed down to the env's
+rollback floor (`deploy/rollback-floor`); rolling forward is deploying the fix.
+The whole procedure: `deploy/release`.
 
 ## Declare an env without KCL
 
@@ -193,6 +195,10 @@ tool.
   `deploy/kcl-imports`. Code in another repo is a pinned `forge.GitSource`,
   never a `../sibling` path: `deploy/polyrepo`.
 - Image tags are immutable — commit SHA by default, digest-pinned on deploy.
+- An env that builds nothing (published images only) deploys like any other:
+  its release records each declared image, a tag resolved to its digest when
+  the release is cut, so a later re-push of the tag changes nothing until the
+  next release. Each image needs a tag or a digest there, one per repository.
 - Secrets never live in KCL — it is checked in. Reference them
   (`config_secrets`, `forge.SecretRef`, `forge.ManagedSecret`).
 - EVERY image on a CLUSTER or COMPOSE workload names its registry host
@@ -201,5 +207,6 @@ tool.
   may name a bare image — forge composes the address from the env.
 - A hosted env never accepts raw objects (`Bundle.manifests`): the platform
   owns the render.
-- Roll forward, never back: a failed deploy leaves the previous release
-  serving, and the fix ships as a new release.
+- Nothing reverts on its own: a failed deploy leaves the previous release
+  serving. Recover by deploying the fix, or an earlier release above the env's
+  rollback floor; never by a provider's own undo, which the ledger cannot see.

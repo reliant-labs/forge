@@ -37,7 +37,7 @@ live URL and a claim link for a human, who signs up by opening it. The
 control plane says so (`claimable = True` below), so every check judges the
 env under the claimable plan — one service with its migration job, one
 database, one static site — and `_hosted` sizes each service and job to the
-plan's cap (`_claimable_resources`: 125m / 128 MiB, request and limit,
+plan's cap (`_claimable_resources`: 125m / 256 MiB, request and limit,
 no burst) instead of the billed plan's 4 GiB-per-vCPU shape band, and the
 database to 1 GiB. The control plane publishes the caps
 (GetClaimableAvailability) and every check reads them from it.
@@ -93,8 +93,8 @@ _db = forge.ManagedDatabase {
 _claimable_resources = fw.Resources {
     cpuRequestMillicores = 125
     cpuLimitMillicores = 125
-    memoryRequestBytes = forge.mib(128)
-    memoryLimitBytes = forge.mib(128)
+    memoryRequestBytes = forge.mib(256)
+    memoryLimitBytes = forge.mib(256)
 }
 
 # HOSTED, on the forge control plane, reading `_db` (envbase.hosted).
@@ -219,8 +219,13 @@ _bundle = forge.Bundle {
     # nearly every dependency again; dev, tests and lint never use one.
     pgo = forge.PGO {enabled = True}
     # What counts as a failed change in this env's delivery (DORA) figures:
-    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It
-    # blocks nothing (forge skill load deploy/delivery-policy/dora).
+    # a rollback, or a release `forge obs check` judges FAIL, within 24h
+    # (forge skill load deploy/delivery-policy/dora). `dora` blocks nothing,
+    # but this block also turns on the checks every delivery policy has by
+    # default: a release with a known-exploited or a fixable critical
+    # vulnerability, or with an artifact that has no SBOM, is refused here.
+    # To accept one finding until a date: forge vuln exempt prod <advisory-id>
+    # --reason "<why>" --expires YYYY-MM-DD (forge skill load vuln).
     delivery_policy = forge.DeliveryPolicy {
         dora = forge.DoraPolicy {count_as_failure = ["rollback", "obs_check_regressed"]}
     }

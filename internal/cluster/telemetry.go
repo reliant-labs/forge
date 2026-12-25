@@ -35,7 +35,7 @@ import (
 // env's own collector, if any.
 type envTelemetry struct {
 	targets []telemetry.Target
-	own     *collector.CollectorRef
+	own     *collector.Ref
 	env     string
 }
 
@@ -76,15 +76,15 @@ func decodeTelemetry(out map[string]any) (*envTelemetry, error) {
 		if own.Namespace == "" || len(own.PodLabels) == 0 {
 			return nil, errors.New("output.telemetry_collector needs a namespace and pod_labels")
 		}
-		e.own = &collector.CollectorRef{Namespace: own.Namespace, PodLabels: own.PodLabels}
+		e.own = &collector.Ref{Namespace: own.Namespace, PodLabels: own.PodLabels}
 	}
 	return e, nil
 }
 
 // collectors maps each cluster (its forge.dev/cluster value) to the
 // collector that pulls its targets.
-func (e *envTelemetry) collectors(items []any) map[string]collector.CollectorRef {
-	out := map[string]collector.CollectorRef{}
+func (e *envTelemetry) collectors(items []any) map[string]collector.Ref {
+	out := map[string]collector.Ref{}
 	if e == nil {
 		return out
 	}
@@ -115,7 +115,7 @@ func (e *envTelemetry) collectors(items []any) map[string]collector.CollectorRef
 // workloads is the Context.Telemetry of one workload group: its cluster's
 // Workload targets and their collector, nil when there are none or nothing
 // pulls them.
-func (e *envTelemetry) workloads(cluster string, refs map[string]collector.CollectorRef) *deploy.WorkloadTelemetry {
+func (e *envTelemetry) workloads(cluster string, refs map[string]collector.Ref) *deploy.WorkloadTelemetry {
 	if e == nil {
 		return nil
 	}
@@ -141,7 +141,7 @@ func (e *envTelemetry) workloads(cluster string, refs map[string]collector.Colle
 // ManagedDatabase, carrying its owner and delivery unit, or at the end for
 // an Observability target, a ManagedDatabase's CloudNativePG operator target
 // (or an unnamed group, whose objects carry no owner to find them by).
-func insertTelemetryPolicies(items []any, e *envTelemetry, refs map[string]collector.CollectorRef) ([]any, error) {
+func insertTelemetryPolicies(items []any, e *envTelemetry, refs map[string]collector.Ref) ([]any, error) {
 	if e == nil {
 		return items, nil
 	}

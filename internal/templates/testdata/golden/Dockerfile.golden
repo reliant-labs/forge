@@ -127,8 +127,12 @@ CMD ["air", "-c", ".air.toml"]
 # ── Debug stage (use with: docker build --target debug) ──
 FROM alpine:3.24 AS debug
 
+# A published base trails the fixes in its own package repository, and a deploy
+# is refused over a critical one, so take them here. FORGE_DATE, the time of
+# the build, keeps docker from answering with an earlier build's upgrade.
+ARG FORGE_DATE=unknown
 # Named time zones must work without the builder's GOROOT zoneinfo archive.
-RUN apk --no-cache add ca-certificates tzdata
+RUN apk --no-cache upgrade && apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 
@@ -173,7 +177,11 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # them live on the debug listener.
 FROM alpine:3.24 AS cover
 
-RUN apk --no-cache add ca-certificates tzdata
+# A published base trails the fixes in its own package repository, and a deploy
+# is refused over a critical one, so take them here. FORGE_DATE, the time of
+# the build, keeps docker from answering with an earlier build's upgrade.
+ARG FORGE_DATE=unknown
+RUN apk --no-cache upgrade && apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 COPY --from=cover-builder /app/cover/demo ./demo
@@ -193,7 +201,10 @@ CMD ["server"]
 # ── Production stage (default) ──
 FROM alpine:3.24 AS production
 
-# Refresh the published base's packages from the stable Alpine repository.
+# A published base trails the fixes in its own package repository, and a deploy
+# is refused over a critical one, so take them here. FORGE_DATE, the time of
+# the build, keeps docker from answering with an earlier build's upgrade.
+ARG FORGE_DATE=unknown
 # Named time zones must work without the builder's GOROOT zoneinfo archive.
 RUN apk --no-cache upgrade && apk --no-cache add ca-certificates tzdata
 

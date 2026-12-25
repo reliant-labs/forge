@@ -51,6 +51,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/secrets"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -881,7 +882,8 @@ type StoreSourceEntity struct {
 	// data from the declared keys only, or merges into what is there.
 	CreationPolicy string `json:"creation_policy,omitempty"`
 	// SecretType is the Kubernetes Secret type ESO gives the synced Secret
-	// when it is not Opaque ("kubernetes.io/basic-auth").
+	// when it is not Opaque ("kubernetes.io/basic-auth" or
+	// "kubernetes.io/dockerconfigjson").
 	SecretType string `json:"secret_type,omitempty"`
 	// Labels are put on the synced Secret.
 	Labels map[string]string `json:"labels,omitempty"`
@@ -987,6 +989,9 @@ type WorkloadEntity struct {
 	DeliveryUnit        string
 	ReleaseDependencies map[string]string
 	ReleaseInputs       map[string]string
+	// PublishedImages are the images it runs that forge does not build, as
+	// declared (spec.image carries the env's tag on an untagged one).
+	PublishedImages []string
 	// Requires names the workloads this one is only useful beside; it is
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
@@ -1217,7 +1222,17 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
+	// a later deploy of the release (a rollback from a checkout that never
+	// built it) hands the hook those bytes. Default true; false when your
+	// pipeline publishes the file itself (uri_cmd). Read it through
+	// KeepsCopy: unset is true.
+	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// KeepsCopy reports whether the cut keeps a copy of the output's bytes
+// (release.FileCopy): keep_copy, default true.
+func (o BuildOutput) KeepsCopy() bool { return o.KeepCopy == nil || *o.KeepCopy }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
 // package (e.g. "./cmd/trader"); the rest are the cross-compile + flag
@@ -1254,6 +1269,10 @@ type GoBuild struct {
 // when unset, so a single-image project keeps declaring them once at the top
 // level. KCL renders per env, so these are per-service AND per-env.
 type DockerBuild struct {
+	// Stack names the Dockerfile forge maintains for the build's stack
+	// (kcl/schema.k DockerBuild.stack); "" for the repository's own.
+	// resolveStackDockerfile renders it and sets DockerfilePath.
+	Stack      string `json:"stack,omitempty"`
 	OutputName string `json:"output_name,omitempty"`
 	Dockerfile string `json:"dockerfile,omitempty"`
 	// Context is the MAIN `docker build` context directory, relative to the
@@ -1490,10 +1509,15 @@ type ExternalDatabaseEntity struct {
 	TLSServerName  string `json:"tls_server_name,omitempty"`
 	// Reach is how a control plane dials it: "port_forward" (the default,
 	// through the kube API) or "direct" (<service>.<namespace>.svc:<port>
-	// from inside the cluster). forge db query always port-forwards.
+	// from inside the cluster). forge's own transport always port-forwards.
 	Reach string `json:"reach,omitempty"`
 	// Port is the Service port, 0 when undeclared.
 	Port int `json:"port,omitempty"`
+	// QueryVia is who runs `forge db query`: "control_plane" (the env's
+	// control plane) or "" (forge, over a port-forward). The CLI's alone:
+	// the recorded shape does not carry it, so a control plane's route
+	// allowlist matches the route unchanged.
+	QueryVia string `json:"query_via,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }
@@ -1542,7 +1566,7 @@ func variantOutputName(workload string, v BuildVariant) string {
 type FrontendEntity struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	Name                string            `json:"name"`
-	Type                string            `json:"type,omitempty"` // "nextjs" | "vite-spa" | "react-native"
+	Type                string            `json:"type,omitempty"` // "nextjs" | "vite" | "rn" | "static" (forge.yaml spellings vite-spa / react-native too)
 	// Path is the frontend's directory in THIS repository. Empty exactly
 	// when Source is set — a cross-repo frontend has no directory here
 	// until the source resolver materializes one.
@@ -1565,6 +1589,11 @@ type FrontendEntity struct {
 	// frontend renders byte-identically.
 	ReleaseURLs *bool  `json:"release_urls,omitempty"`
 	DevRunner   string `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
+	// BuildCmd and DevCmd are the declared production build and dev server
+	// argvs (kcl/schema.k Frontend.build_cmd / dev_cmd); nil when the
+	// frontend declares none and the `<runner> run build|dev` default holds.
+	BuildCmd []string `json:"build_cmd,omitempty"`
+	DevCmd   []string `json:"dev_cmd,omitempty"`
 	// Port is the dev server's port: the KCL `port`, which defaults to 3000.
 	// Zero (rendered null) only for a native frontend that set
 	// `dev_port_auto` and declared no port, where `forge env up` picks one.
@@ -2026,6 +2055,9 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// Attestation is forge.ClientApp.attestation, rendered only when its mode
+	// is audit or enforce.
+	Attestation *obsbackend.ClientAppAttestation `json:"attestation,omitempty"`
 	// SignIn is forge.ClientApp.sign_in: the app signs its users in through the
 	// login broker. Only such an app has a redirect allowlisted.
 	SignIn bool `json:"sign_in,omitempty"`
@@ -2243,11 +2275,14 @@ type kclWorkloadRaw struct {
 	Image string `json:"image"`
 	// BuildImage is the build identity: Image plus the tag the workload
 	// pins, if any. Emitted for every built workload on every runtime.
-	BuildImage string            `json:"build_image"`
-	Build      json.RawMessage   `json:"build"`
-	FlowChecks []FlowCheckEntity `json:"flow_checks"`
-	Runtime    json.RawMessage   `json:"runtime"`
-	Spec       json.RawMessage   `json:"spec"`
+	BuildImage string `json:"build_image"`
+	// PublishedImages are the images forge does not build, as declared. Forge
+	// derives it from image and sidecars: a written value is ignored.
+	PublishedImages []string          `json:"published_images,omitempty"`
+	Build           json.RawMessage   `json:"build"`
+	FlowChecks      []FlowCheckEntity `json:"flow_checks"`
+	Runtime         json.RawMessage   `json:"runtime"`
+	Spec            json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
 	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
 	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
@@ -2541,7 +2576,7 @@ func renderKCLRaw(ctx context.Context, projectDir, env string, extra ...string) 
 	// An env declared by an env document (deploy/envs/<env>.yaml) renders to
 	// the document itself, validated and lowered: the same bytes, the same
 	// parser, every command unchanged (env_document.go).
-	if out, ok, err := loadEnvDocument(ctx, projectDir, env, append(activeRenderOptionDArgs(), extra...)...); ok || err != nil {
+	if out, ok, err := loadEnvDocument(ctx, projectDir, env, append(append([]string{publishedImagesDArg}, activeRenderOptionDArgs()...), extra...)...); ok || err != nil {
 		return out, err
 	}
 	kclDir := filepath.Join(projectDir, "deploy", "kcl", env)
@@ -2576,7 +2611,7 @@ func renderKCLRaw(ctx context.Context, projectDir, env string, extra ...string) 
 	// The store is the tie-break, and it only works if everyone reads it.
 	kclplugin.UseStackPortStoreReadOnly(projectDir, env)
 
-	dArgs := append([]string{"env=" + env}, activeRenderOptionDArgs()...)
+	dArgs := append([]string{"env=" + env, publishedImagesDArg}, activeRenderOptionDArgs()...)
 	if fo := frontendOutputsDArg(projectDir); fo != "" {
 		dArgs = append(dArgs, fo)
 	}
@@ -2765,7 +2800,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, PublishedImages: w.PublishedImages, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

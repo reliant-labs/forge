@@ -316,7 +316,7 @@ func TestEnvDown_PropagatesTheDelegatesFailure(t *testing.T) {
 				},
 			}
 		}
-		pinDelegateExec = func(path string, args, env []string) error {
+		pinDelegateExec = func(path, _ string, args, env []string) error {
 			// What the Windows relay does; Unix replaces the process, so
 			// the delegate's status is the process's by construction.
 			cmd := exec.Command(path, args...)
@@ -349,7 +349,7 @@ func TestEnvDown_PropagatesTheDelegatesFailure(t *testing.T) {
 	// pin was obtained, and the error is returned as it is.
 	armPin(t, pinBuildable)
 	execFailed := errors.New("exec /cache/forge: exec format error")
-	pinDelegateExec = func(string, []string, []string) error { return execFailed }
+	pinDelegateExec = func(string, string, []string, []string) error { return execFailed }
 	if _, out, err := handOffForTest(t, "env", "down", "dev"); !errors.Is(err, execFailed) || strings.Contains(out, "running this forge instead") {
 		t.Errorf("exec failure: err %v, want it unchanged with no fallback\n%s", err, out)
 	}

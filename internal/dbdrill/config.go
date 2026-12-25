@@ -14,8 +14,6 @@
 // The restored cluster has no archiver and no scheduled backup, so it can only
 // read the store it restores from. Give its identity read access alone: the
 // bucket is then safe even from a drill that is wrong.
-//
-//forge:exclude-contract: a one-shot program's engine; its collaborators are the Kubernetes clients and the Inspect function, which are already the seams
 package dbdrill
 
 import (

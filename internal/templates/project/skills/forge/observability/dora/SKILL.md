@@ -5,10 +5,14 @@ keywords:
   - dora
   - dora metrics
   - deployment frequency
-  - change failure rate
+  - deploy frequency
+  - lead time for changes
   - lead time
+  - change failure rate
   - time to restore
+  - mean time to restore
   - mttr
+  - delivery performance
 ---
 
 # DORA metrics: how often and how safely an env ships

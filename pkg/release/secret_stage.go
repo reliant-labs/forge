@@ -94,7 +94,7 @@ const (
 	// names (comma-joined, sorted), stamped by KCL. On a consumer's pod
 	// template it lists the Secrets it reads that such an ExternalSecret
 	// writes, stamped by Go beside [AnnotationSecretPins]; the secret roller
-	// (pkg/secretroll) rolls exactly the workloads that carry it.
+	// (internal/secretroll) rolls exactly the workloads that carry it.
 	AnnotationSecretFollow = "forge.dev/secret-follow"
 
 	// AnnotationSecretSync on an ExternalSecret says whether a deploy waits for

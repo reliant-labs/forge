@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/reliant-labs/forge/pkg/obsquery"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
@@ -43,6 +44,16 @@ type IssueReader interface {
 	UpdateIssueComment(ctx context.Context, req UpdateIssueCommentRequest) (UpdateIssueCommentResult, error)
 	DeleteIssueComment(ctx context.Context, req DeleteIssueCommentRequest) error
 	AssignIssue(ctx context.Context, req AssignIssueRequest) (AssignIssueResult, error)
+}
+
+// ClientRekeyer is a backend that groups a mobile app's issues by
+// symbolicated frames at query time (the local backend, with debug files
+// filed): ClientCrashIssues groups crashes the way its issue list does. The
+// control plane groups at ingest and is not one.
+//
+//forge:contract
+type ClientRekeyer interface {
+	ClientRekey(ctx context.Context, n Narrow) (obsquery.ClientRekey, []Statement, error)
 }
 
 // IssueCommentIDDeleter deletes an issue comment, as

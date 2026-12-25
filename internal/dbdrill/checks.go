@@ -21,7 +21,15 @@ const connectWindow = 2 * time.Minute
 // which lives in a Secret this program does not read: the exchange proves the
 // far end of THIS TLS connection knows the password minted for this run.
 func (d *Drill) inspect(ctx context.Context, password string, reference time.Time, r *Report) error {
-	c := d.Config
+	cfg, err := inspectionConfig(d.Config, password)
+	if err != nil {
+		return err
+	}
+	return d.inspectDatabase(ctx, cfg, reference, r)
+}
+
+// inspectionConfig is shared by the drill and its connection-level tests.
+func inspectionConfig(c Config, password string) (*pgx.ConnConfig, error) {
 	dsn := url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(c.Owner, password),
@@ -29,18 +37,22 @@ func (d *Drill) inspect(ctx context.Context, password string, reference time.Tim
 		Path:     "/" + c.Database,
 		RawQuery: "sslmode=require&channel_binding=require&default_transaction_read_only=on",
 	}
+	return pgx.ParseConfig(dsn.String())
+}
+
+func (d *Drill) inspectDatabase(ctx context.Context, cfg *pgx.ConnConfig, reference time.Time, r *Report) error {
 	var conn *pgx.Conn
 	wait, cancel := context.WithTimeout(ctx, connectWindow)
 	defer cancel()
 	var last error
 	if err := d.until(wait, func() (bool, error) {
-		conn, last = pgx.Connect(wait, dsn.String())
+		conn, last = pgx.ConnectConfig(wait, cfg)
 		return last == nil, nil
 	}, func() string { return fmt.Sprintf("connect to the restored database: %v", last) }); err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	return verify(ctx, conn, c.Checks, reference, r)
+	return verify(ctx, conn, d.Config.Checks, reference, r)
 }
 
 // verify runs every check, so one failure does not hide the next.

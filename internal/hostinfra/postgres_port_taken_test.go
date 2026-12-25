@@ -2,6 +2,7 @@ package hostinfra
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
 	"os"
@@ -36,7 +37,7 @@ func TestStartPostgres_NamesAPortTakenMidBoot(t *testing.T) {
 	}()
 	port := freeTestPort(t)
 	projectDir := t.TempDir()
-	spec := Spec{Name: "postgres", Engine: EnginePostgres, Port: port, Database: "app", User: "postgres", Password: "postgres"}
+	spec := Spec{Name: "postgres", Engine: EnginePostgres, Port: port, Database: "app", User: "postgres", Password: rand.Text()}
 	t.Cleanup(func() { _ = Stop(projectDir, spec) })
 
 	// Once initdb has written the cluster, take the port with an outbound

@@ -7,6 +7,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.57.0] - 2026-12-25
+
+### Added
+
+- **lint:** forge lint lints several build tags in one golangci-lint pass, when that changes no package's build ([#4005](https://github.com/reliant-labs/forge/pull/4005))
+- **mobile:** wire opt-in telemetry into Expo scaffolds ([#3991](https://github.com/reliant-labs/forge/pull/3991))
+- **vuln:** show where advisory matches were found ([#3934](https://github.com/reliant-labs/forge/pull/3934))
+- **deploy:** forge-query, an in-cluster component that runs db query with credentials only it holds ([#3941](https://github.com/reliant-labs/forge/pull/3941))
+- **openbao:** verify the Postgres server certificate when storage is a host ([#3976](https://github.com/reliant-labs/forge/pull/3976))
+
+### Changed
+
+- **windows:** the smoke test checks the KCL library its own render extracted ([#3999](https://github.com/reliant-labs/forge/pull/3999))
+- **obs:** alerts and heartbeats need an env that forge deploys ([#3974](https://github.com/reliant-labs/forge/pull/3974))
+- Fix dev render false positives and Air log severity ([#3933](https://github.com/reliant-labs/forge/pull/3933))
+- **mobile:** lint the Expo scaffold's own files in seconds ([#4022](https://github.com/reliant-labs/forge/pull/4022))
+
+### Fixed
+
+- **build:** a build plan no longer reads go's download messages as a package name ([#4011](https://github.com/reliant-labs/forge/pull/4011))
+- **migratekit:** an interrupted index migration is finished by the next run instead of leaving the schema dirty ([#3992](https://github.com/reliant-labs/forge/pull/3992))
+- **auth:** under Reliant, forge uses the Reliant sign-in and nothing else ([#4001](https://github.com/reliant-labs/forge/pull/4001))
+- **new:** a Go app deployed without a Dockerfile takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3994](https://github.com/reliant-labs/forge/pull/3994))
+- **deploy:** register hosted projects before the first checkout plan ([#3931](https://github.com/reliant-labs/forge/pull/3931))
+- **frontend:** new Expo apps build on Android again; existing apps run npx expo install for reanimated, worklets and gesture-handler ([#3996](https://github.com/reliant-labs/forge/pull/3996))
+- **build:** a build context outside the project is reported by env render and lint, not first at env build ([#3971](https://github.com/reliant-labs/forge/pull/3971))
+- **deploy:** a first deploy with a ManagedDatabase is no longer refused for the login Secret CloudNativePG writes ([#3966](https://github.com/reliant-labs/forge/pull/3966))
+- **deploy:** an env network_policy no longer cuts a ManagedDatabase off from CloudNativePG ([#3968](https://github.com/reliant-labs/forge/pull/3968))
+- **openbao:** access-admin cannot touch the store's own environment secrets (least privilege) ([#3967](https://github.com/reliant-labs/forge/pull/3967))
+- **dbtrace:** record a failed statement by its SQLSTATE, never the error's text ([#3917](https://github.com/reliant-labs/forge/pull/3917))
+  - Agent: expect issues that come only from a failed database span's exception (no log record reports the failure in that trace) to open once more as new issues on this release: their signature is now the span and the Postgres condition, not the error's text. The old issues stop receiving events, a new-issue alert or `forge obs check` may report the new ones as new for this release, and stored history is not migrated; resolve the old ones. Failures that also have a log record are not affected.
+- **build:** an absolute build context is refused on every system ([#4021](https://github.com/reliant-labs/forge/pull/4021))
+- **mobile:** a new Expo app passes its own lint again ([#4020](https://github.com/reliant-labs/forge/pull/4020))
+- **upgrade:** an existing project's Dockerfile takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3961](https://github.com/reliant-labs/forge/pull/3961))
+  - Agent: Run `forge project upgrade`: it adds `ARG FORGE_DATE` and `RUN apk --no-cache upgrade` to the Alpine runtime stages of the Dockerfile. If UPGRADE_NOTES.md then lists the Dockerfile under "Left to you", add both lines directly below the production stage's `FROM`. Then build and deploy a new release.
+- **scaffold:** a new project's first commit passes its prettier hook again ([#4023](https://github.com/reliant-labs/forge/pull/4023))
+
+## [v1.56.0] - 2026-12-25
+
+### Added
+
+- **pkg:** move CLI-only libraries to internal/ and drop three stutters ([#3775](https://github.com/reliant-labs/forge/pull/3775))
+- **deploy:** a control plane's image-signature verifier reads private images — the platform registry with the org's own credential, Artifact Registry as the org's federated principal, any other registry through signing.registry_credentials ([#3703](https://github.com/reliant-labs/forge/pull/3703))
+- **benefits:** the Reliant adoption ladder in the benefits registry — docs/hosted/capability-tiers.md, forge why --cloud [--at <rung>] and the cloud/what-you-get skill ([#3700](https://github.com/reliant-labs/forge/pull/3700))
+- **deploy:** a projected kubeconfig gives a same-cluster reader its credential with no Secret ([#3945](https://github.com/reliant-labs/forge/pull/3945))
+- **status:** read an unclaimed deploy with its stored claimable token, and raise the claimable fallback to 256 MiB ([#3800](https://github.com/reliant-labs/forge/pull/3800))
+- **obs:** ClientApp.attestation (off/audit/enforce), refused unless the CP verifies it; app-side guidance in instrument skills ([#3702](https://github.com/reliant-labs/forge/pull/3702))
+- **deploy:** a StoreSource can sync a kubernetes.io/dockerconfigjson pull Secret ([#3935](https://github.com/reliant-labs/forge/pull/3935))
+- **skills:** review any app's production readiness and get a scored report card ([#3975](https://github.com/reliant-labs/forge/pull/3975))
+
+### Changed
+
+- forge lints itself with rowserrcheck, sqlclosecheck, spancheck, bodyclose, wastedassign, durationcheck and nilnesserr ([#3729](https://github.com/reliant-labs/forge/pull/3729))
+- **benefits:** restore drill, signed delivery and tenant isolation say exactly what is checked ([#3973](https://github.com/reliant-labs/forge/pull/3973))
+
+### Fixed
+
+- **deploy:** a wiped OpenBao stays refused after its recovery Secret is deleted ([#3937](https://github.com/reliant-labs/forge/pull/3937))
+- **test:** forge test flakes confirm names the failing tests of a run's Windows and macOS jobs ([#3989](https://github.com/reliant-labs/forge/pull/3989))
+- **lint:** split stsresize.Build, over the length limit since it moved to internal/ ([#4000](https://github.com/reliant-labs/forge/pull/4000))
+- **build:** a registry error during an upload starts the upload again instead of failing the build ([#3997](https://github.com/reliant-labs/forge/pull/3997))
+- **deploy:** an env that runs only published images can be deployed ([#3985](https://github.com/reliant-labs/forge/pull/3985))
+- **migrate:** a first migration on Postgres 14 no longer fails on a role that cannot log in ([#3969](https://github.com/reliant-labs/forge/pull/3969))
+- **obs:** show the web runtime's clicks in session timelines ([#3987](https://github.com/reliant-labs/forge/pull/3987))
+- **pgtest:** each embedded test server has a password of its own ([#4006](https://github.com/reliant-labs/forge/pull/4006))
+- **kcl:** forge commands that install libkcl at the same moment on Windows no longer fail with Access is denied ([#3988](https://github.com/reliant-labs/forge/pull/3988))
+- **new:** project new replaces no installed codegen tool, and reads the connect major from the new project ([#3990](https://github.com/reliant-labs/forge/pull/3990))
+- **test:** the pgtest server password test no longer breaks go vet on Windows ([#4007](https://github.com/reliant-labs/forge/pull/4007))
+- **lint:** five findings of the linters main now runs ([#4009](https://github.com/reliant-labs/forge/pull/4009))
+- **test:** two tests no longer trigger the Go runtime crash on Windows ([#4010](https://github.com/reliant-labs/forge/pull/4010))
+
+## [v1.55.0] - 2026-12-25
+
+### Added
+
+- **new,hosting:** one stack detector (forge project detect), and every detected stack deploys to Reliant Cloud with no config, each claim proven by a test that builds it ([#3699](https://github.com/reliant-labs/forge/pull/3699))
+- **deploy:** roll back by deploying an earlier release on every runtime; a release keeps a copy of its file artifacts, store uploads refuse a rollback (OnExternal.irreversible, judged per workload) ([#3698](https://github.com/reliant-labs/forge/pull/3698))
+- **db:** db query can go through the control plane for a self-run env's external database (query_via = "control_plane") ([#3940](https://github.com/reliant-labs/forge/pull/3940))
+
+### Changed
+
+- **kcl:** the negative telemetry test expects the refusal's current words ([#3962](https://github.com/reliant-labs/forge/pull/3962))
+- **cli:** delete flaky TestE2EDebugEnvUpAttachAndStart ([#3984](https://github.com/reliant-labs/forge/pull/3984))
+
+### Fixed
+
+- **gate:** check-compat judges a migration renamed within db/migrations ([#3955](https://github.com/reliant-labs/forge/pull/3955))
+- **gocacheprog:** a reader that cannot restamp a trusted output gets a copy, so a cache trim no longer deletes it under the build ([#3958](https://github.com/reliant-labs/forge/pull/3958))
+- **scaffold:** a new project's image takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3956](https://github.com/reliant-labs/forge/pull/3956))
+- **cluster:** keep Secret values out of kubectl's last-applied annotation ([#3925](https://github.com/reliant-labs/forge/pull/3925))
+- **skill:** skill search sends DORA, experiment-result and uptime-result questions to the skills behind forge obs dora, experiments and uptime ([#3725](https://github.com/reliant-labs/forge/pull/3725))
+- **gitsource:** concurrent forge runs resolving one pinned source share a single fetch ([#3963](https://github.com/reliant-labs/forge/pull/3963))
+- **deploy:** an OpenBao store no longer grants another cluster's names to its own same-named namespace ([#3946](https://github.com/reliant-labs/forge/pull/3946))
+- **deploy:** access-admin cannot rewrite its own login mount (least privilege) ([#3944](https://github.com/reliant-labs/forge/pull/3944))
+
+## [v1.54.0] - 2026-12-24
+
+### Added
+
+- **selfupdate:** an app can make the exec itself, and revert at once ([#3939](https://github.com/reliant-labs/forge/pull/3939))
+
+## [v1.53.2] - 2026-12-24
+
+### Fixed
+
+- **obs:** the --explain note no longer says how the control plane stores telemetry ([#3930](https://github.com/reliant-labs/forge/pull/3930))
+
 ## [v1.53.1] - 2026-12-24
 
 ### Fixed
@@ -11065,7 +11172,12 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.53.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.57.0...HEAD
+[v1.57.0]: https://github.com/reliant-labs/forge/compare/v1.56.0...v1.57.0
+[v1.56.0]: https://github.com/reliant-labs/forge/compare/v1.55.0...v1.56.0
+[v1.55.0]: https://github.com/reliant-labs/forge/compare/v1.54.0...v1.55.0
+[v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0
+[v1.53.2]: https://github.com/reliant-labs/forge/compare/v1.53.1...v1.53.2
 [v1.53.1]: https://github.com/reliant-labs/forge/compare/v1.53.0...v1.53.1
 [v1.53.0]: https://github.com/reliant-labs/forge/compare/v1.52.0...v1.53.0
 [v1.52.0]: https://github.com/reliant-labs/forge/compare/v1.51.0...v1.52.0

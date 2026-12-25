@@ -25,6 +25,14 @@ const (
 	// workload may use "data" and /data for a scratch volume of its own.
 	DataVolumeName = "data"
 	DataMountPath  = "/data"
+	// The files a KubeconfigVolumeSource mounts. The kubeconfig names the
+	// token and the CA by these relative paths (kcl/render.k renders it).
+	DefaultKubeconfigKey = "kubeconfig"
+	KubeconfigTokenFile  = "token"
+	KubeconfigCAFile     = "ca.crt"
+	// KubeRootCAConfigMap is the cluster's CA, which Kubernetes publishes
+	// into every namespace under key "ca.crt".
+	KubeRootCAConfigMap = "kube-root-ca.crt"
 )
 
 // Container is a sidecar: a second container in the workload's pod.
@@ -130,9 +138,9 @@ func (c Container) EffectiveProbes() *Probes {
 //
 // # THE SOURCES ARE CLOSED: NO hostPath, projected OR csi
 //
-// There are exactly four sources: a Secret, a ConfigMap, an emptyDir and an
-// existing PersistentVolumeClaim. The others are unreachable on purpose, even
-// under ProfileFull:
+// There are exactly five sources: a Secret, a ConfigMap, an emptyDir, an
+// existing PersistentVolumeClaim and a projected kubeconfig. The others are
+// unreachable on purpose, even under ProfileFull:
 //
 //   - hostPath mounts the NODE's filesystem into the pod. It defeats every
 //     other isolation forge renders (non-root, read-only rootfs, dropped
@@ -144,7 +152,8 @@ func (c Container) EffectiveProbes() *Probes {
 //     cluster trust bundles into one mount. Token projection with a custom
 //     audience is how a pod mints credentials for OTHER systems, and that
 //     belongs to the ServiceAccount a workload runs as, not to a volume
-//     declaration.
+//     declaration. KubeconfigVolumeSource is the one fixed combination
+//     forge renders as a projected volume, and it has no audience to set.
 //   - csi hands the pod to an arbitrary storage driver, with driver-specific
 //     attributes forge cannot validate (secrets-store CSI, inline
 //     ephemeral volumes). A driver's configuration surface is exactly the
@@ -176,9 +185,9 @@ type Volume struct {
 	Source VolumeSource `json:"source"`
 }
 
-// VolumeSource is exactly one of the four closed volume sources.
+// VolumeSource is exactly one of the five closed volume sources.
 //
-// +kubebuilder:validation:ExactlyOneOf=secret;configMap;emptyDir;pvc
+// +kubebuilder:validation:ExactlyOneOf=secret;configMap;emptyDir;pvc;kubeconfig
 type VolumeSource struct {
 	// Secret projects a Secret in the workload's namespace as files.
 	// +optional
@@ -197,6 +206,31 @@ type VolumeSource struct {
 	// provisions, use WorkloadSpec.StorageGiB.
 	// +optional
 	PVC *PVCVolumeSource `json:"pvc,omitempty"`
+
+	// Kubeconfig mounts a kubeconfig for the cluster the pod runs in, whose
+	// credential is the pod's own ServiceAccount token. It reads no Secret.
+	// +optional
+	Kubeconfig *KubeconfigVolumeSource `json:"kubeconfig,omitempty"`
+}
+
+// KubeconfigVolumeSource mounts one directory holding three files: the
+// kubeconfig (from a ConfigMap), the pod's own ServiceAccount token, which
+// the kubelet rotates, and the cluster's CA. The kubeconfig names the other
+// two by relative path. The token has the API server's audience only.
+//
+// forge.KubeconfigSecret with credential = "projected" renders the ConfigMap
+// and binds its rules to the reading ServiceAccount.
+type KubeconfigVolumeSource struct {
+	// ConfigMap holds the kubeconfig, in the workload's namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ConfigMap string `json:"configMap"`
+	// Key is the ConfigMap key holding the kubeconfig, and the file name it
+	// mounts as. Unset is "kubeconfig".
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+$`
+	Key string `json:"key,omitempty"`
 }
 
 // SecretVolumeSource names a Secret, and optionally which keys to project.
@@ -228,6 +262,10 @@ type ConfigMapVolumeSource struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	Items []KeyToPath `json:"items,omitempty"`
+	// Optional lets the pod start while the ConfigMap does not exist yet; the
+	// kubelet fills the volume in once it appears.
+	// +optional
+	Optional bool `json:"optional,omitempty"`
 }
 
 // KeyToPath projects one key to a file path relative to the mount.

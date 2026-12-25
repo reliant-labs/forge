@@ -8,6 +8,7 @@ import { AuthContextProvider } from "../src/lib/auth/context";
 import { useAuth } from "../src/lib/auth/use-auth";
 {{end}}
 import { setupQueryLifecycle } from "../src/lib/query-lifecycle";
+import { initNativeTelemetry } from "../src/lib/telemetry";
 import { useEffect } from "react";
 
 // Dev only: forward console output and uncaught errors to Metro, which prints
@@ -16,6 +17,8 @@ import { useEffect } from "react";
 // forwarder is not even included there. Delete the next two lines to turn it off.
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the require is what keeps this out of production bundles
 if (__DEV__) require("../src/lib/devlog").installNativeDevLogging();
+// Installs after devlog so both global error handlers run.
+initNativeTelemetry();
 
 {{if not .Public}}// Sign-in is native: the login broker's handoff in the system browser, and an
 // opaque bearer session in secure storage (src/lib/auth). The transport reads

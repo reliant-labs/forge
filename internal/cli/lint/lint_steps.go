@@ -615,6 +615,18 @@ func lintPipeline() []linterStep {
 			collect: collectPDBJSON,
 		},
 
+		// 13d-ter-bis-bis. Build context `forge env build` refuses — a render
+		// does not (see lint_build_context.go).
+		{
+			name:  "docker-build-context lint",
+			gates: true,
+			scope: scopeByFile,
+			shouldRun: func(rc *lintRunCtx) (bool, string) {
+				return rc.cwd != "" && dirExists(filepath.Join(rc.cwd, deployKCLDirFor(rc.cfg))), ""
+			},
+			collect: collectBuildContextJSON,
+		},
+
 		// 13d-ter-ter. Flux-safe — a Job with a TTL or without a spec hash is
 		// wrong only under a reconciler (see lint_flux_safe.go). An error for
 		// an env a reconciler may apply, a warning for one forge applies.

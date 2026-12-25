@@ -26,7 +26,7 @@ type client struct {
 	done chan error
 }
 
-func startServer(t *testing.T, cfg Config) *client {
+func startServer(t *testing.T, cfg Config, set ...func(*server)) *client {
 	t.Helper()
 	cfg, err := Resolve(cfg, func(string) string { return "" })
 	if err != nil {
@@ -35,8 +35,12 @@ func startServer(t *testing.T, cfg Config) *client {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	c := &client{t: t, in: inW, dec: json.NewDecoder(bufio.NewReader(outR)), done: make(chan error, 1)}
+	s := newServer(cfg)
+	for _, f := range set {
+		f(s)
+	}
 	go func() {
-		err := newServer(cfg).serve(inR, outW)
+		err := s.serve(inR, outW)
 		_ = outW.Close()
 		c.done <- err
 	}()
@@ -361,6 +365,114 @@ func TestPutRestampsTheOutputItReuses(t *testing.T) {
 			t.Errorf("%s, just returned by a put, was last used %s ago: a trim at its floor removes it", p, age.Round(time.Minute))
 		}
 	}
+}
+
+// foreignTrusted makes the server a reader that may not change the times of
+// the files in trusted: another user's, or behind a read-only mount.
+func foreignTrusted(trusted string) func(*server) {
+	return func(s *server) {
+		s.chtimes = func(name string, atime, mtime time.Time) error {
+			if strings.HasPrefix(name, trusted+string(filepath.Separator)) {
+				return &os.PathError{Op: "chtimes", Path: name, Err: os.ErrPermission}
+			}
+			return os.Chtimes(name, atime, mtime)
+		}
+	}
+}
+
+// TestForeignReaderReadsOldOutputsFromItsOverlay: a reader that cannot restamp
+// a trusted output cannot tell the trim it is in use. One old enough for the
+// trim to remove under the reader's build is answered with a copy in the
+// overlay, whichever way it was found, and that copy still serves once the
+// original is gone. A recent one is read in place.
+func TestForeignReaderReadsOldOutputsFromItsOverlay(t *testing.T) {
+	body := []byte("main's bytes")
+	oid := sha256.Sum256(body)
+	aid := actionID("reader")
+	asks := map[string]func(t *testing.T, c *client, trusted, overlay string) response{
+		"get of a trusted entry": func(t *testing.T, c *client, trusted, _ string) response {
+			if err := writeAtomic(fileName(trusted, aid, "a"), formatIndex(aid, oid[:], int64(len(body)), time.Now())); err != nil {
+				t.Fatal(err)
+			}
+			return c.get(aid)
+		},
+		"get of an overlay entry over trusted bytes": func(t *testing.T, c *client, _, overlay string) response {
+			if err := writeAtomic(fileName(overlay, aid, "a"), formatIndex(aid, oid[:], int64(len(body)), time.Now())); err != nil {
+				t.Fatal(err)
+			}
+			return c.get(aid)
+		},
+		"put of bytes trusted holds": func(_ *testing.T, c *client, _, _ string) response {
+			return c.put(aid, body)
+		},
+	}
+	for name, ask := range asks {
+		for _, tc := range []struct {
+			age    time.Duration
+			copied bool
+		}{{leasedAge - 5*time.Minute, false}, {leasedAge + time.Minute, true}} {
+			t.Run(fmt.Sprintf("%s used %s ago", name, tc.age), func(t *testing.T) {
+				trusted, overlay := t.TempDir(), t.TempDir()
+				td := seed(t, trusted, actionID("main"), body)
+				used := time.Now().Add(-tc.age)
+				if err := os.Chtimes(td, used, used); err != nil {
+					t.Fatal(err)
+				}
+				own := fileName(overlay, oid[:], "d")
+				want := td
+				if tc.copied {
+					want = own
+				}
+				c := startServer(t, Config{Overlay: overlay, Trusted: trusted}, foreignTrusted(trusted))
+				res := ask(t, c, trusted, overlay)
+				if res.Miss || res.Err != "" || res.DiskPath != want {
+					t.Fatalf("answer = %+v, want a hit at %s", res, want)
+				}
+				if got := readFile(t, res.DiskPath); got != string(body) {
+					t.Fatalf("the answered file holds %q", got)
+				}
+				if !tc.copied {
+					if _, err := os.Stat(own); !os.IsNotExist(err) {
+						t.Fatalf("an output the trim keeps was copied (%v)", err)
+					}
+					c.close()
+					return
+				}
+				if err := os.Remove(td); err != nil { // the trim
+					t.Fatal(err)
+				}
+				if got := c.get(aid); got.Miss || got.DiskPath != own {
+					t.Fatalf("get after the trim = %+v, want the copy %s", got, own)
+				}
+				c.close()
+			})
+		}
+	}
+}
+
+// TestForeignReaderMissesWhatItCannotCopy: a trusted output that may go and
+// cannot be copied intact is a miss, never a path that may vanish.
+func TestForeignReaderMissesWhatItCannotCopy(t *testing.T) {
+	overlay, trusted := t.TempDir(), t.TempDir()
+	td := seed(t, trusted, actionID("t"), []byte("main's bytes"))
+	if err := os.WriteFile(td, []byte("else's bytes"), 0o644); err != nil { // the same size
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-3 * time.Hour)
+	if err := os.Chtimes(td, old, old); err != nil {
+		t.Fatal(err)
+	}
+	c := startServer(t, Config{Overlay: overlay, Trusted: trusted}, foreignTrusted(trusted))
+	if res := c.get(actionID("t")); !res.Miss || res.Err != "" {
+		t.Fatalf("get = %+v, want a miss", res)
+	}
+	c.close()
+	_ = filepath.WalkDir(overlay, func(p string, d os.DirEntry, _ error) error {
+		if d != nil && !d.IsDir() {
+			t.Errorf("a failed copy left %s", p)
+		}
+		return nil
+	})
 }
 
 func TestPutRejectsWrongOutputID(t *testing.T) {

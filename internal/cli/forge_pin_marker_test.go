@@ -117,7 +117,7 @@ func TestDelegateMarkerHelperProcess(t *testing.T) {
 			}
 		}
 		env = append(env, markerStageEnv+"=delegate")
-		err := forgedelegate.Exec(os.Args[0], os.Args[1:], env)
+		err := forgedelegate.Exec(os.Args[0], "", os.Args[1:], env)
 		fmt.Printf("exec: %v\n", err)
 		os.Exit(1)
 	case "delegate":

@@ -1,6 +1,6 @@
 ---
 name: deploy/release
-description: What `forge env deploy <env>` does end to end — the two forms (ship this checkout vs deploy a named release), the confirm gate and exit 5, what the plan diffs against, scoped deploys, where releases are recorded (control plane vs machine ledger, FORGE_LEDGER=machine), the live preflight, pre-rollout migrations, and verify + recover by rolling forward (no rollback).
+description: What `forge env deploy <env>` does end to end — the two forms (ship this checkout vs deploy a named release), the confirm gate and exit 5, what the plan diffs against, scoped deploys, where releases are recorded (control plane vs machine ledger, FORGE_LEDGER=machine), the live preflight, pre-rollout migrations, and verify + recover: roll back to an earlier release (BEHIND, bounded by rollback floors) or roll forward with a fix.
 keywords:
   - rollback
   - roll back a deploy
@@ -85,7 +85,11 @@ platform, keyed `<workload>/<path>`; `deploy/build`). A files-only
 `forge.BuildOnly` workload (no `image`) ships no image, so nothing about it
 is deployed: the release names its bytes, and a cut whose declared output
 matched no file is refused. `forge env releases show <env> <v>` lists a
-release's files; publishing them is your build's or CI's job.
+release's files and where forge kept a copy of each (`COPY`: the platform
+registry for a control-plane env, else this machine's ledger), which is what
+lets a later deploy of the release, a rollback included, hand a hook the same
+bytes from any checkout (`deploy/external/rollback`). Publishing them is your build's
+or CI's job.
 
 It also records the commits it adds over the release it was cut after, and
 the pull requests those commits' subjects name as GitHub writes them (a
@@ -183,18 +187,32 @@ release's workloads running declares `deployPhase = "post-rollout"`.
 A bundle a reconciler (Flux) applies states its order as trees per cluster ×
 unit × phase: `deploy/delivery-units`.
 
-## Verify + recover — roll forward, never back
+## Verify + recover — roll back or roll forward
 
 After every deploy confirm the env runs what it claims: `forge env status
 <env>` — bound release, running digests, rollout, health, gates, ledger.
 Exit 2 + `ledger BEHIND` = pull first.
 
-**There is no rollback command, and that is deliberate.** A rollback claims to
-undo a release and it cannot: by the time you would run it the release has
-applied its migrations and written rows in the new shape. So forge has no
-rollback flag, no `rollback_cmd`, no `kubectl rollout undo` path. Recovery is
-always a **new release that rolls forward** — `forge env deploy prod` with the
-fix in the tree, or `--plan-only` first to read the plan.
+Two recoveries, both ordinary deploys through the same plan, confirmation and
+ledger:
+
+- **Roll back:** `forge env deploy prod <last-good-release>` (`forge env
+  releases list prod` names them). The plan labels it `direction BEHIND` and the
+  ledger lists it as a rollback. The env's **rollback floors** bound how far back
+  it may go: a release below one is refused (`below_rollback_floor`, exit 1)
+  before anything is built or written, on the control plane and the machine
+  ledger alike — `deploy/rollback-floor`.
+- **Roll forward:** `forge env deploy prod` with the fix in the tree, or
+  `--plan-only` first to read the plan.
+
+A rollback does not undo the newer release: there are no down migrations, so
+its migrations stay applied and the rows it wrote stay written, and the older
+code runs on that schema. That is safe when every migration since was
+expand-only; a migration that is not declares `-- forge:breaks-rollback`, which
+raises a floor so the unsafe rollback is refused instead of attempted. Nothing
+rolls back automatically, and there is no provider-level undo (`kubectl rollout
+undo`, a platform's "previous deployment"): it would move the target without the
+ledger knowing.
 
 A release deploy compare-and-sets against the plan's read: exit **3** = the env
 moved meanwhile, nothing written; never retry blind. health_gate_*:
@@ -202,8 +220,8 @@ moved meanwhile, nothing written; never retry blind. health_gate_*:
 
 A failed deploy changes nothing to undo: the pre-rollout gate stops a bad
 migration before any workload changes, and a workload that never becomes ready
-leaves the previous ReplicaSet serving. Binding an env to an OLDER release is
-an ordinary promote labelled `direction BEHIND`; see `db/deploy-migrations`.
+leaves the previous ReplicaSet serving. What a rollback means for the schema:
+`db/deploy-migrations`.
 
 Every cut also records an SBOM per artifact and, when the machine has the vulnerability
 database, scans it and prints the verdict; `--no-sbom` skips it. `vuln` has the rest.

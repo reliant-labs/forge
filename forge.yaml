@@ -108,6 +108,7 @@ contracts:
     - "cmd/forge" # Linker-set version metadata; -X flags require exported package vars.
     - "cmd/contractlint" # Tool entry point; main package, no test seam.
     - "internal/bundle" # Immutable-OCI-bundle value type + builders/parsers; the registry seam is already two consumer-side one-method interfaces (Pusher, Resolver), and the local layout is a concrete on-disk format. A contract.go over Build/Parse would restate them.
+    - "internal/ocirepo" # oras's remote.Repository with a retry in Push; its callers already hold it behind narrow consumer-side interfaces (bundle.Pusher, cutjournal.Target, oras's content.Pusher), so a contract.go would restate oras's API.
     - "internal/forgecompat" # Pure version/skew decisions over go.mod/go.work text plus a read of the checkout's git state; Bridge/BridgeReport are data records whose exported methods are renderers (Line/Undo), not a swappable service.
     - "internal/hostedimage" # Pure and offline by design (the package doc forbids a call): the push-base rule and Finding's wording, so there is no I/O boundary to mock.
     - "internal/ledgerfile" # The machine-scoped file store of pkg/release's records. Its consumers (internal/cli) already hold it behind their own narrow bindingStore/releaseLedger interfaces; a second, package-side contract would be one-implementation indirection.
@@ -115,3 +116,5 @@ contracts:
     - "internal/toolpin" # One resolution (which buf a project pins) as a value type; Buf's exported methods are spellings of its version, not a service, and the go.mod lookup is a package seam the tests already stub.
     - "internal/procguard" # Structural lineage rule over the kernel process table; Lineage is an immutable value and the table read is the package's own OS-specific lookup, not an injected collaborator.
     - "internal/testflakes" # Concrete flake operations (quarantine files, gate, confirm, the local record); every exec is an injectable func seam (Runner, Git, GH, ListPackages) the tests fake, so a one-implementation interface would add indirection and no substitution point.
+    - "internal/imagesign" # The pinned-cosign invocation behind signing (moved from pkg/ on 2026-12-17): Cosign is a value whose runner is an injectable field the tests fake, and Policy/Provenance are value types.
+    - "internal/stsresize" # Pure decisions and the manifests of the StatefulSet resize Job (moved from pkg/ on 2026-12-17): Plan and Objects are value types whose methods render them.

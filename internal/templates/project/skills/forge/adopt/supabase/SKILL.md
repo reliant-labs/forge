@@ -65,15 +65,14 @@ Store the token as a secret where each source runs (`supabase secrets set`
 for functions, the drain's header in the dashboard). Never put it in
 `NEXT_PUBLIC_*`, `VITE_*` or any bundle a browser downloads.
 
-**pg_cron.** forge does not run the schedule, so each job checks in: declare
-a `forge.Heartbeat` per job in the env and send its check-in from the job
-itself (`net.http_post` with `pg_net`, which Supabase has), and
-`HeartbeatMissed` fires when a run does not happen or fails
-(`observability/heartbeats` has the declaration and the SQL). A failing
-job's statement error also lands in the Postgres logs; through a drain,
-check with `forge obs issues prod` that it arrives as an issue (issues come
-from records at ERROR or above). `cron.job_run_details` stays the record of
-every run.
+**pg_cron.** A failing job's statement error lands in the Postgres logs;
+through a drain, check with `forge obs issues prod` that it arrives as an
+issue (issues come from records at ERROR or above). A run that never starts
+logs nothing: `cron.job_run_details` is the record of every run. Once `forge
+env deploy` deploys the env (rung 2), declare a `forge.Heartbeat` per job and
+send its check-in from the job itself (`net.http_post` with `pg_net`, which
+Supabase has), and `HeartbeatMissed` fires when a run does not happen or
+fails (`observability/heartbeats` has the declaration and the SQL).
 
 ## Rung 1: record each push
 
@@ -145,7 +144,8 @@ the managed database from the env if the command detected Postgres:
 `supabase db push` still owns the schema.
 
 Moving the database itself to forge's managed Postgres means leaving
-Supabase Auth, Storage, RLS and Realtime behind: a port, not an adoption.
+Supabase Auth, Storage, RLS and Realtime behind: an import, not an adoption
+(rung 5).
 
 ## Rung 4: forge-native services that trust Supabase Auth
 
@@ -161,8 +161,11 @@ reading Supabase's goes through Supabase's API or a read-only role.
 
 ## Rung 5
 
-A port off Supabase: `migration/port-go`, `greenfield`. Rarely worth it while
-Supabase's Auth and Storage do the job.
+A move off Supabase: `forge project import supabase` imports the schema, the
+data, the Auth users (password hashes and GitHub/Google links kept), the
+Storage objects, and the RLS policies that map onto declared row ownership,
+and lists the rest (`migration/supabase`). Rarely worth it while Supabase's
+Auth and Storage do the job.
 
 ## Where you stand
 

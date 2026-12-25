@@ -170,7 +170,9 @@ type Artifact struct {
 	Platforms []string `json:"platforms,omitempty"`
 	// Source is set exactly for [ModeSource].
 	Source *Source `json:"source,omitempty"`
-	// Version is how a consumer ASKS for a non-OCI artifact.
+	// Version is how a consumer ASKS for a non-OCI artifact. On an image it is
+	// informational: a source map's build id, or, for a published image an env
+	// that builds nothing declares, the tag or digest it declared.
 	Version string `json:"version,omitempty"`
 	// Integrity is how a consumer KNOWS they got the right bytes, in the
 	// ecosystem's native hash format. Stored verbatim.
@@ -211,6 +213,11 @@ type Artifact struct {
 	// plane's env, not an image this project pushed, or a release cut
 	// before forge signed images.
 	Signature *SignatureRef `json:"signature,omitempty"`
+	// Copy is where forge keeps a copy of a file artifact's bytes, so a
+	// later deploy of the release gets them back from a checkout that never
+	// built them ([FileCopy]). Evidence like SBOM, NOT identity. Nil on a
+	// file recorded before forge kept copies, and on every other kind.
+	Copy *FileCopy `json:"copy,omitempty"`
 }
 
 // BuildSource is the checkout an artifact was built in: its repository, HEAD
@@ -326,6 +333,12 @@ func (a Artifact) Validate(name string) error {
 	if err := a.Signature.validate(); err != nil {
 		return bad("%v", err)
 	}
+	if a.Copy != nil && a.Kind != KindFile {
+		return bad("only a file artifact records a copy of its bytes (copy)")
+	}
+	if err := a.Copy.Validate(); err != nil {
+		return bad("%v", err)
+	}
 	return nil
 }
 
@@ -341,12 +354,12 @@ func (a Artifact) SharedDigest() (string, bool) {
 }
 
 // sameIdentity compares the fields that name the bytes. Platforms, Size,
-// BuiltFrom, InputsDigest, CarriedFrom, SBOM and Signature are informational
-// and deliberately excluded: re-stating a release with a different platform
-// list, a file whose size a ledger did not keep, the same digests built in
-// another checkout or carried from an earlier release, an SBOM a newer
-// generator wrote, or a signature a re-cut wrote, has not claimed different
-// bytes.
+// BuiltFrom, InputsDigest, CarriedFrom, SBOM, Signature and Copy are
+// informational and deliberately excluded: re-stating a release with a
+// different platform list, a file whose size a ledger did not keep, the same
+// digests built in another checkout or carried from an earlier release, an
+// SBOM a newer generator wrote, a signature a re-cut wrote, or a copy of the
+// same file kept somewhere else, has not claimed different bytes.
 func (a Artifact) sameIdentity(b Artifact) bool {
 	if a.Kind != b.Kind || a.Mode != b.Mode || a.Version != b.Version ||
 		a.Integrity != b.Integrity || a.URI != b.URI {

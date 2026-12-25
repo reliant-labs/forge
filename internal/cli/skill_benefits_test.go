@@ -7,8 +7,8 @@ import (
 	"github.com/reliant-labs/forge/internal/benefits"
 )
 
-// TestGlanceCommandsParse runs every glance line's command, and every
-// reason's show command, through the real command tree and its flag set: a
+// TestGlanceCommandsParse runs every glance line's command, every reason's
+// show command, and every tier's start command, through the real command tree and its flag set: a
 // glance or a reason tells an agent what to run to see the payoff, so a renamed verb or flag must fail here, not in front of a
 // user.
 func TestGlanceCommandsParse(t *testing.T) {
@@ -28,6 +28,19 @@ func TestGlanceCommandsParse(t *testing.T) {
 		}
 		if err := cmd.ParseFlags(rest); err != nil {
 			t.Errorf("reason %s: `forge %s`: %v", rs.ID, rs.Show, err)
+		}
+	}
+	// A rung's start command is the first thing an agent tells its user to
+	// run on that rung (forge why --cloud, the tier page).
+	for _, tr := range reg.Tiers {
+		root := newTestRootCmd(t)
+		cmd, rest, err := root.Find(strings.Fields(tr.Start))
+		if err != nil || cmd == root {
+			t.Errorf("tier %s: `forge %s`: no such command (%v)", tr.ID, tr.Start, err)
+			continue
+		}
+		if err := cmd.ParseFlags(rest); err != nil {
+			t.Errorf("tier %s: `forge %s`: %v", tr.ID, tr.Start, err)
 		}
 	}
 	for audience, facts := range reg.Glance {

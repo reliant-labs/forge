@@ -20,7 +20,9 @@ import (
 //
 // When the classification cannot prove a file retryable, it is not retried:
 // the first lock timeout fails the run and leaves the schema dirty at the
-// file's version, as any partly applied migration does.
+// file's version, as any partly applied migration does. The one exception is a
+// file that is a single index build or drop written to be run again
+// (indexfile.go).
 
 type tokKind byte
 
@@ -183,6 +185,8 @@ func dollarQuoteEnd(src string, i int) (int, bool) {
 type createIndexTarget struct {
 	index string
 	table string
+	// qualified is whether the file names the table's schema.
+	qualified bool
 }
 
 // filePlan is what a migration file is, from its statements.
@@ -199,6 +203,10 @@ type filePlan struct {
 	// same file changes what its table name means), and a file that is not
 	// proven all-or-nothing is never cleaned up behind.
 	creates []createIndexTarget
+	// index is set for a file that is one CREATE or DROP INDEX CONCURRENTLY
+	// that can simply be run again (indexfile.go). It is a property of its
+	// own: such a drop is not atomic.
+	index *indexFile
 }
 
 // retryable reports whether a failed attempt at the file can be run again.
@@ -250,7 +258,7 @@ func notAtomic(s []sqlTok) bool {
 
 func planFile(body []byte) filePlan {
 	stmts := splitStatements(string(body))
-	p := filePlan{atomic: len(stmts) > 0}
+	p := filePlan{atomic: len(stmts) > 0, index: indexFileOf(stmts)}
 	for _, s := range stmts {
 		first := s[0]
 		concurrently := false
@@ -267,7 +275,8 @@ func planFile(body []byte) filePlan {
 			// A lone CREATE INDEX CONCURRENTLY runs outside a transaction
 			// block; a timed-out build leaves only an INVALID index, which
 			// the cleanup drops. DROP INDEX CONCURRENTLY is not this: it can
-			// commit the index invalid before it times out waiting.
+			// commit the index invalid before it times out waiting. One that
+			// says IF EXISTS is run again all the same (indexfile.go).
 			if t, ok := createIndexOf(s); ok {
 				p.creates = []createIndexTarget{t}
 			} else {
@@ -334,7 +343,7 @@ func createIndexOf(s []sqlTok) (createIndexTarget, bool) {
 	if len(table) == 0 || len(table) > 2 {
 		return createIndexTarget{}, false
 	}
-	return createIndexTarget{index: name, table: strings.Join(table, ".")}, true
+	return createIndexTarget{index: name, table: strings.Join(table, "."), qualified: len(table) == 2}, true
 }
 
 func identTok(t sqlTok) bool { return t.kind == tokWord || t.kind == tokQuoted }

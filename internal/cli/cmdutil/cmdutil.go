@@ -76,8 +76,9 @@ func Name() string {
 	if tokens, ok := CmdRouteTokens(); ok {
 		return strings.Join(append([]string{base}, tokens...), " ")
 	}
-	if base == "forge" {
-		return "forge"
+	// "reliant forge" is the name a hand-off gives the pinned forge.
+	if base == "forge" || strings.HasSuffix(base, " forge") {
+		return base
 	}
 	return base + " " + "forge"
 }

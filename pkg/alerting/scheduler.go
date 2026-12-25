@@ -395,8 +395,8 @@ func nextDue(slot time.Time, interval time.Duration, now time.Time) time.Time {
 	if next.After(now) {
 		return next
 	}
-	missed := now.Sub(slot) / interval
-	return slot.Add((missed + 1) * interval)
+	missed := int64(now.Sub(slot) / interval) // whole intervals, a count
+	return slot.Add(time.Duration(missed+1) * interval)
 }
 
 // jitter is a stable offset in [0, interval) for a rule.

@@ -257,11 +257,11 @@ export PATH="$tools_bin:$PATH"
 # they start as soon as it is done.
 #
 # In two waves guard-tests starts when the generated-code checks are done, on
-# the whole budget. It is the memory giant (deadcodeguard loads the module as
-# SSA, ~7 GB resident), and a Reliant heavy command's cgroup has a 12 GiB
-# memory.high: beside verify-generated's own compile of every package it was
-# reclaimed into a 15-minute timeout (2026-11-30). After verify-generated it
-# also finds the plain compiles it needs (go list -export -test ./...) cached.
+# the whole budget. It is the memory giant (deadcodeguard type-checks the whole
+# program, dependencies included: ~3.8 GiB in its test process), and a Reliant
+# heavy command's cgroup has a 12 GiB memory.high: beside verify-generated's own
+# compile of every package it was reclaimed into a 15-minute timeout
+# (2026-11-30, when it was larger and also needed those compiles itself).
 wave_tests() {
   step test-short test_short &
   step flake-gate flake_gate &

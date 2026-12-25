@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
@@ -77,6 +78,23 @@ func TestObsCheckQuietReleaseIsNotWaitedFor(t *testing.T) {
 				t.Errorf("serving = %v (calls %d)", serving, stub.calls)
 			}
 		})
+	}
+}
+
+func TestObsCheckQuietHeldReleaseExplainsTheHold(t *testing.T) {
+	caller := &seqCaller{replies: map[string][]string{procHealth: {silentReply()}}}
+	env := newObsCheckHarness()
+	env.serving = func(_ context.Context, name string, sub releasehealth.Subject) obsCheckServing {
+		return servingHeld(name, sub.Release, sub.PromotionID, wireRollout{Holds: []deploytarget.HostedHold{billingHold()}})
+	}
+	out, errOut, err := env.run(t, cloudFacts(), caller, nil, "check", "prod", "--wait", "--json")
+	if exitCodeForError(err) != exitUndetermined || env.sleeps != 0 {
+		t.Fatalf("held release: exit %d, %d sleeps, stderr %s", exitCodeForError(err), env.sleeps, errOut)
+	}
+	serving := decode(t, out)["serving"].(map[string]any)
+	queued, _ := serving["queued"].(map[string]any)
+	if serving["state"] != servingUnverified || queued["waiting_on"] != "billing" || queued["promotion_id"] != "promo-7" {
+		t.Fatalf("serving = %v", serving)
 	}
 }
 

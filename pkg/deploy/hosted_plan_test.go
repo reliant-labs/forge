@@ -34,14 +34,15 @@ func TestCheckHostedResources(t *testing.T) {
 		{"standard: a limit under the new request is raised", HostedPlanStandard, r(100, 256*mib, 100, 256*mib),
 			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(512), memoryLimitBytes = forge.mib(512)}"},
 		{"claimable: 125m / 128Mi is admitted (no band)", HostedPlanClaimable, r(125, 128*mib, 0, 0), ""},
+		{"claimable: 125m / 256Mi is admitted (no band)", HostedPlanClaimable, r(125, 256*mib, 0, 0), ""},
 		{"claimable: 100m / 64Mi is admitted (no granularity)", HostedPlanClaimable, r(100, 64*mib, 0, 0), ""},
 		{"claimable: the cap itself, no burst", HostedPlanClaimable, ClaimableLimitsFallback().Resources(), ""},
 		{"claimable: the entry shape is over the cap", HostedPlanClaimable, v1alpha1.Resources{},
-			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"},
-		{"claimable: 125m / 256Mi is over the memory cap", HostedPlanClaimable, r(125, 256*mib, 0, 0),
-			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"},
-		{"claimable: a burst limit is over the cap", HostedPlanClaimable, r(125, 128*mib, 500, 0),
-			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"},
+			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(256), memoryLimitBytes = forge.mib(256)}"},
+		{"claimable: 125m / 512Mi is over the memory cap", HostedPlanClaimable, r(125, 512*mib, 0, 0),
+			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(256), memoryLimitBytes = forge.mib(256)}"},
+		{"claimable: a burst limit is over the cap", HostedPlanClaimable, r(125, 256*mib, 500, 0),
+			"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(256), memoryLimitBytes = forge.mib(256)}"},
 	}
 	for _, c := range cases {
 		err := CheckHostedResourcesWithin(c.plan, ClaimableLimitsFallback(), c.in)
@@ -98,8 +99,8 @@ func TestRunsBeforeRollout(t *testing.T) {
 func TestClaimableLimitsArePublishedNotCompiled(t *testing.T) {
 	t.Parallel()
 	published := ClaimableLimitsFallback()
-	published.WorkloadCPUMillicores, published.WorkloadMemoryBytes = 250, 256*mib
-	in := v1alpha1.Resources{CPURequestMillicores: 250, CPULimitMillicores: 250, MemoryRequestBytes: 256 * mib, MemoryLimitBytes: 256 * mib}
+	published.WorkloadCPUMillicores, published.WorkloadMemoryBytes = 250, 512*mib
+	in := v1alpha1.Resources{CPURequestMillicores: 250, CPULimitMillicores: 250, MemoryRequestBytes: 512 * mib, MemoryLimitBytes: 512 * mib}
 	if err := CheckHostedResourcesWithin(HostedPlanClaimable, published, in); err != nil {
 		t.Errorf("a shape at the published cap is refused: %v", err)
 	}

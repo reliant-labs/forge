@@ -380,7 +380,7 @@ func (c processCollision) detail() string {
 	if c.fileKey {
 		return fmt.Sprintf(
 			"%s is also a top-level field of %s, %s. The %#q process reads both configs from ONE config file (--config, or %s), whose keys are flat across the two, so the file could not say which %s it sets. Rename one of the two fields.",
-			c.what, c.root.Name, scopePhrase(c.root), c.processName(), forgeconfig.ConfigPathEnvFor(c.cmd.Binary), c.rootPath)
+			c.what, c.root.Name, scopePhrase(c.root), c.processName(), forgeconfig.PathEnvFor(c.cmd.Binary), c.rootPath)
 	}
 	fix := fmt.Sprintf("Declare it once: on %s if every %s process reads it, otherwise on the command configs alone.", c.root.Name, c.root.Binary)
 	if len(c.root.Command) > 0 || len(c.root.Subtrees) > 0 {

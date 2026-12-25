@@ -66,6 +66,47 @@ func (f *fakeHooks) hooksRun() []string {
 	return out
 }
 
+func TestExternalUploadEvidenceBeforeLaterFailure(t *testing.T) {
+	for _, stage := range []string{"health", "later service", "deploy"} {
+		t.Run(stage, func(t *testing.T) {
+			fake := &fakeHooks{}
+			app := fullSpec()
+			app.Workload = "app"
+			app.Runtime.Status = nil
+			app.Runtime.Irreversible = "store upload"
+			group := extGroup(app)
+			switch stage {
+			case "health":
+				fake.health.code = 1
+			case "later service":
+				// An invalid following service fails after app's hook.
+				group.Services = append(group.Services, ResolvedService{Name: "broken"})
+			case "deploy":
+				fake.deploy.code = 1
+			}
+			var uploaded []string
+			ctx := WithExternalUploadRecorder(context.Background(), func(_ context.Context, name string) error {
+				if got := fake.hooksRun(); got[len(got)-1] != HookDeploy {
+					t.Fatalf("evidence recorded after %v, not immediately after deploy", got)
+				}
+				uploaded = append(uploaded, name)
+				return nil
+			})
+			err := (ExternalProvider{Hooks: ExternalHooks{Runner: fake, Stderr: io.Discard}, Out: io.Discard}).Deploy(ctx, group)
+			if err == nil {
+				t.Fatal("expected apply failure")
+			}
+			if stage == "deploy" {
+				if len(uploaded) != 0 {
+					t.Fatalf("failed upload recorded: %v", uploaded)
+				}
+			} else if len(uploaded) != 1 || uploaded[0] != "app" {
+				t.Fatalf("successful upload not recorded: %v", uploaded)
+			}
+		})
+	}
+}
+
 const (
 	extDigestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	extDigestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

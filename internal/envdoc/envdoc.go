@@ -133,6 +133,9 @@ type Options struct {
 	// Release is the release being built or deployed ("" when unbound): the
 	// service.version every derived OTEL_RESOURCE_ATTRIBUTES carries.
 	Release string
+	// ReportPublishedImages adds each workload's published_images (KCL's `-D
+	// forge_published_images`).
+	ReportPublishedImages bool
 	// ImageTag is the tag the render binds (KCL's `-D image_tag`), "" when
 	// unbound: the document's own image_tag, else the env's default, applies.
 	ImageTag string

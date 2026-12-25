@@ -114,7 +114,8 @@ An external value (a password you chose) omits `generate` and is provided with
 ### The recovery escrow
 
 The converge Job runs the **escrow hook** after `operator init` and after the
-in-cluster recovery Secret is written, and **before it converges anything**. If
+in-cluster recovery Secret is written, and **before it converges anything**. (You
+may delete that Secret later: see "Removing the recovery Secret" below.) If
 the hook fails the run fails: a store whose recovery output is not escrowed
 outside the cluster is not converged.
 
@@ -141,6 +142,48 @@ The Job's NetworkPolicy gains egress to the GKE metadata server
 (`169.254.169.252:988`, and `169.254.169.254:80` on older nodes) when a bootstrap
 source is declared; without it a default-deny policy leaves the Job unable to
 get a token.
+
+### Removing the recovery Secret
+
+Once the recovery output is kept outside the cluster (the escrow, or your own
+copy under `OutOfBand`), `<name>-recovery` may be deleted. An initialised store
+converges without it: the Job logs in as its own service account, and the
+escrow step logs that the ledger records the copy (or warns that nothing does).
+
+Two things to know before you delete it:
+
+- It holds the initial root token too (in `init.json` as well as `root-token`).
+  The converge Job revokes that token after first use; confirm it is revoked if
+  the Secret may have been copied or exposed.
+- It is one of the two signs that stop a wiped or mispointed store from being
+  initialised afresh. The other is the `<name>-access-applied` ConfigMap, which
+  stays: a store that reports itself uninitialised while either exists is
+  refused. To really start over, delete both.
+
+Recreating access to a store whose own login is broken needs the recovery keys
+from your copy (`OPENBAO_BREAK_GLASS_TOKEN`, see the Job's refusal).
+
+## A Postgres you run: verify its certificate
+
+`OpenBaoPostgres {host = ...}` dials with `sslmode=require`: encrypted, not
+authenticated. Name the CA that signed the server certificate, in a ConfigMap
+or a Secret in the store's namespace (at `ca_key`, default `ca.crt`), and the
+connection is `sslmode=verify-full`:
+
+```python
+storage = forge.OpenBaoPostgres {
+    host = "openbao-pg-rw.db.svc"      # must be a SAN of the server certificate
+    ca_configmap = "openbao-pg-ca"     # or ca_secret; only ca_key is mounted
+    password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+}
+```
+
+forge mounts that one key, sets `PGSSLMODE` / `PGSSLROOTCERT`, and writes both
+into the DSN it composes. A DSN you provide yourself (`OutOfBand`) should say
+`sslmode=verify-full`; one that still says `require` checks the certificate
+chain but not the host name. The pod that rolls out with the CA can read the
+previous DSN if it starts before the operator rewrites it: restart the store
+once after that deploy.
 
 ## `forge.OutOfBand` and the escrow warning
 

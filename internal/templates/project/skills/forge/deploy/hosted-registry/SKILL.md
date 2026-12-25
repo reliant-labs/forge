@@ -15,8 +15,9 @@ forge registry login <env>        # no --username, no --password-*
 
 forge resolves the same `rlat_` it reaches the control plane with — `--token`,
 then the env's declared `token_env` (default `$FORGE_CONTROL_PLANE_TOKEN`), then
-what `forge login` stored, then the credential helper `$FORGE_CREDENTIAL_HELPER`
-(Reliant's session — set for `reliant forge …` and Reliant agents' shells). It
+this machine's sign-in: the credential helper `$FORGE_CREDENTIAL_HELPER` when set
+(Reliant's session — set for `reliant forge …` and Reliant agents' shells), else
+what `forge login` stored. It
 presents that on **stdin** as username `forge`;
 the realm authenticates on the credential alone, so the username is a label in
 a log rather than an identity.

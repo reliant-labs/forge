@@ -31,7 +31,7 @@ are shared by two lanes:
 | Lane | For | How it waits |
 | --- | --- | --- |
 | `bulk` (default) | anything heavy, however long: whole-module tests, full lints, gates, codegen | its own FIFO; locks only the first N−R slots; defers to any express waiter |
-| `express` | a command bounded to minutes: the tests or lint of NAMED packages (`go test -short ./internal/billing/`, `golangci-lint run ./pkg/x/...`) | its own FIFO, served first; tries the R reserved slots, then any free bulk slot |
+| `express` | a command under 5 minutes: the tests or lint of NAMED packages (`go test -short ./internal/billing/`, `golangci-lint run ./pkg/x/...`) | its own FIFO, served first; tries the R reserved slots, then any free bulk slot |
 
 R defaults to max(1, N/4): 2 of 8, 1 of 4, none of 1 (then express keeps only
 its queue priority). `FORGE_HEAVY_EXPRESS_SLOTS=<r>` overrides it (0 or `off`
@@ -45,6 +45,13 @@ measures**: nothing stops long work from running express, and it then takes
 slots from bulk jobs that queued first. Use it only for commands scoped to
 named packages; never for `./...`, `task test`, `task ci` or `forge generate`.
 `forge slot status` flags an express holder older than 15 minutes.
+
+Within the express lane, `FORGE_SLOT_ORDER` decides who goes first when a slot
+frees: `first`, then `early`, then commands that set none, FIFO within each. It
+is for a pipeline that shares the machine with people and agents: its merge gate
+`first`, its checks `early`. It stops no running holder, adds no slot, and is
+ignored in the bulk lane and by a forge that predates it. A waiter lets a higher
+order go first for 5 minutes at most.
 
 ## A holder runs on a CPU share, not the whole machine
 
@@ -103,9 +110,11 @@ wait behind someone's gate.
 | `forge slot run --class heavy -- <cmd>` | run `<cmd>` holding a slot, exit with its status. Ctrl-C while waiting gives up (130). `--lane express` for a command bounded to minutes |
 | `forge slot status [--json]` | the count, where it came from, how many are reserved for express, each holder's and waiter's lane, the queue (express first) |
 | `FORGE_SLOT_LANE=express` | wait in the express lane (any other value, or none, is bulk) |
+| `FORGE_SLOT_ORDER=first` / `early` | go ahead of other express waiters (any other value, or none, goes last) |
 | `FORGE_HEAVY_EXPRESS_SLOTS=<r>` | slots reserved for express. Default max(1, N/4), none when N is 1; at most N−1 |
 | `FORGE_HEAVY_SLOTS=<n>` | override the count. Default min(CPUs / 2, memory GiB / 8), read from the cgroup v2 limit when there is one (inside a VM sandbox or container that is the truth, not nproc / MemTotal), at least 1 |
 | `FORGE_HEAVY_SLOTS=off` | switch the limit off: nothing waits (a CI runner that runs one job per machine may) |
+| `forge machine slot count <n> [--bulk <m>]` / `off` | set the count for the whole machine, with at most m slots for bulk. Written to the class's `slot-count` file, which every waiter reads on each attempt: no restart. `FORGE_HEAVY_SLOTS` wins over it; a lower count lets running holders finish; `off`, or a file that does not parse, is the default count |
 | `FORGE_HEAVY_SHARE=<n>` / `off` | fix every holder's CPU share at n, or export none. Default: the formula above, for the holders busy when the slot is taken |
 | `forge machine slot pressure <percent>` / `off` | hold this machine's **bulk** waiters while its CPU pressure (Linux PSI, `/proc/pressure/cpu` some avg10) is above percent, `--max-wait` (default 5m) at most, released one at a time while busy. Written to the class's `cpu-pressure` file, which every waiter reads at once. Express waiters, and a waiter whose cgroup, or an ancestor up to the daemon's delegated root, has a `cpu.weight` above 100 (work a daemon declared priority, such as a CI pipeline's), never wait on it. Off by default |
 | `FORGE_HEAVY_CPU_PRESSURE=<percent>[,<max wait>]` / `off` | the same for one process, over the machine's file |

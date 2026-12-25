@@ -34,8 +34,10 @@
 // ([Git]) for the commit list behind a recorded range.
 //
 // WHAT IS NOT HERE. Health verdicts arrive through [Timeline.AttachHealth]:
-// the producer (the observability service) is a later phase, and an entry with
-// no verdict says nothing, which is different from a healthy one.
+// the caller reads them ([ReleaseHealth]), with an opt-out because each
+// costs the control plane many telemetry queries. An entry with no verdict says
+// nothing, which is different from a healthy one; [Entry].HealthLookup says why
+// it has none.
 //
 //forge:not-a-component: a library the forge CLI calls; the server composes nothing from it
 package releasetimeline

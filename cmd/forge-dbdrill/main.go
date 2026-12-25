@@ -102,7 +102,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		log.Warn("telemetry is off", "error", err)
 	}
 
-	report := (&dbdrill.Drill{Config: cfg, Dynamic: dyn, Kube: kube, Log: log}).Run(ctx)
+	report := dbdrill.New(dbdrill.Deps{Config: cfg, Dynamic: dyn, Kube: kube, Log: log}).Run(ctx)
 
 	flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()

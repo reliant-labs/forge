@@ -1,12 +1,12 @@
 package obsdash
 
 import (
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -105,17 +105,8 @@ func TestSloBurnRulesRefuse(t *testing.T) {
 // an excluded procedure, another env's faults, and a latency SLO whose 10%
 // slow share burns its 1% budget at 10x (the 6x page fires, the 14.4x one
 // does not).
-//
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// and password "pw", e.g.
-//
-//	docker run -d --name ch -e CLICKHOUSE_PASSWORD=pw clickhouse/clickhouse-server
-//	FORGE_ALERT_CLICKHOUSE=ch go test ./internal/obsdash -run TestSloBurnSQLOnClickHouse
 func TestSloBurnSQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	const db = "forge_slo_burn_test"
 	run := func(sql string) string {
 		t.Helper()

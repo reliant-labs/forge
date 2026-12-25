@@ -277,6 +277,10 @@ type lockGuard struct {
 	// sleep is time.Sleep; a test swaps it.
 	sleep func(time.Duration)
 
+	// appliedAt is appliedTable qualified with its schema, "" until it is
+	// resolved (recordOne).
+	appliedAt string
+
 	// The migration in flight, set by SetVersion(v, true).
 	active  bool
 	version int
@@ -361,17 +365,69 @@ func (g *lockGuard) SetVersion(version int, dirty bool) error {
 		if err != nil {
 			return err
 		}
+		if err := g.locateApplied(ctx); err != nil {
+			return err
+		}
 		g.version, g.prev, g.active = version, prev, true
 		if err := g.set(ctx, version); err != nil {
 			g.reset()
 			return err
 		}
 	}
+	// A Force sets a version with no migration in flight, and keeps the
+	// applied record itself (forceApplied).
+	if g.active && !dirty {
+		g.recordOne(ctx, version)
+	}
 	err := g.Driver.SetVersion(version, dirty)
 	if err != nil || !dirty {
 		g.reset()
 	}
 	return err
+}
+
+// locateApplied resolves appliedTable before the run's first migration, while
+// the session's search_path is still the run's own: a migration may leave
+// another one set, and the name would then mean another schema's table.
+func (g *lockGuard) locateApplied(ctx context.Context) error {
+	if g.appliedAt != "" {
+		return nil
+	}
+	var at sql.NullString
+	err := g.conn.QueryRowContext(ctx, `SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname)
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass('`+appliedTable+`')`).Scan(&at)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("read applied-migration record: %w", err)
+	}
+	g.appliedAt = at.String
+	return nil
+}
+
+// recordOne records the version that just finished in the applied record,
+// before the version itself is set, as Force does: a process that dies between
+// the two leaves a row the schema has not reached yet, which nothing reads,
+// where the reverse order leaves a version with no row.
+//
+// The run records everything it applied when it ends (recordApplied) or fails
+// (recordFailedRun), but a run whose process dies does neither: the versions
+// it had finished were left without a row, and the next run refused them as
+// MISSING. Recording each one as it finishes leaves a killed run's record as
+// true as a failed run's.
+//
+// A row it cannot write does not fail the run, and it never creates the table:
+// a migration may have left the session in another role, for one, and the
+// record at the end of the run is still written as it always was. (A file that
+// also left its own transaction open is the exception: the failed row ends it.)
+func (g *lockGuard) recordOne(ctx context.Context, version int) {
+	f, ok := g.file(version)
+	if !ok || g.appliedAt == "" {
+		return
+	}
+	if _, err := g.conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s (version, name) VALUES (%d, %s) ON CONFLICT (version) DO NOTHING",
+		g.appliedAt, f.Version, quoteLiteral(f.Descriptor))); err != nil {
+		g.log.Warn("could not record the migration as it finished; the end of the run records it",
+			"migration", f.Name, "error", err.Error())
+	}
 }
 
 func (g *lockGuard) Run(migration io.Reader) error {

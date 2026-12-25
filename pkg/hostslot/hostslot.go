@@ -697,7 +697,7 @@ func waitingLine(c Capacity, lane string, holders []Holder, ahead, goFirst int, 
 	fmt.Fprintf(&b, ". %d slots = %s, %d reserved for express; set %s to change, `forge slot status` to list.",
 		c.Slots, c.Source, c.Express, SlotsEnv(c.Class))
 	if lane != LaneExpress {
-		fmt.Fprintf(&b, " A command bounded to minutes (the tests or lint of named packages) can wait in the express lane: %s=%s.", EnvLane, LaneExpress)
+		b.WriteString(" " + expressRule)
 	}
 	return b.String()
 }

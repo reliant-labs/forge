@@ -31,7 +31,7 @@ are shared by two lanes:
 | Lane | For | How it waits |
 | --- | --- | --- |
 | `bulk` (default) | anything heavy, however long: whole-module tests, full lints, gates, codegen | its own FIFO; locks only the first N−R slots; defers to any express waiter |
-| `express` | a command bounded to minutes: the tests or lint of NAMED packages (`go test -short ./internal/billing/`, `golangci-lint run ./pkg/x/...`) | its own FIFO, served first; tries the R reserved slots, then any free bulk slot |
+| `express` | a command under 5 minutes: the tests or lint of NAMED packages (`go test -short ./internal/billing/`, `golangci-lint run ./pkg/x/...`) | its own FIFO, served first; tries the R reserved slots, then any free bulk slot |
 
 R defaults to max(1, N/4): 2 of 8, 1 of 4, none of 1 (then express keeps only
 its queue priority). `FORGE_HEAVY_EXPRESS_SLOTS=<r>` overrides it (0 or `off`

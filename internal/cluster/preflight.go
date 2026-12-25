@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
 // Preflight is the deploy-time "deployability contract": before a single
@@ -288,6 +290,11 @@ func (s refSink) pullSecret(name string) {
 // with "the Secret does not exist" and could ship only with --skip-preflight,
 // which disables every other check too.
 func dropSelfProvided(manifests string, place RefPlacement, refs *ManifestRefs) {
+	// Kubernetes publishes the cluster CA into every namespace, including one
+	// this deploy is about to create, so a reference to it is always met.
+	for _, m := range []map[ResourceRef]map[string]struct{}{refs.ConfigMaps, refs.OptionalConfigMaps} {
+		maps.DeleteFunc(m, func(ref ResourceRef, _ map[string]struct{}) bool { return ref.Name == v1alpha1.KubeRootCAConfigMap })
+	}
 	for _, doc := range splitDocs(manifests) {
 		var node any
 		if err := yaml.Unmarshal([]byte(doc), &node); err != nil {

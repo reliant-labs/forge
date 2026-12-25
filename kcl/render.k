@@ -2688,6 +2688,13 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "kind": w.kind
         "image": _artifact(w)
         "build_image": _build_image(w) or None
+        # The images this workload runs that forge does not build, AS
+        # DECLARED: spec.image has the env's tag appended to an untagged one,
+        # and a release of an env that builds nothing pins declarations.
+        # Emitted only when forge asks, so the contract of any other render
+        # is unchanged.
+        if option("forge_published_images") and ((w.image and not w.build) or w.sidecars):
+            "published_images": ([w.image] if w.image and not w.build else []) + [s.image for s in (w.sidecars or [])]
         "build": _render_build(w.build)
         if w.release_dependencies is not Undefined:
             "release_dependencies": w.release_dependencies
@@ -5110,6 +5117,8 @@ render = lambda bundle: Bundle -> any {
             # follows it unless the author named another.
             "telemetry_namespace": bundle.network_policy.telemetry_namespace or (bundle.observability.agent.namespace if _obs_on(bundle) and bundle.observability.destination and len(_cluster_targets(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability))) > 0 else "")
             "ingress_namespace": bundle.network_policy.ingress_namespace
+            if bundle.network_policy.database_operator_namespace != Undefined:
+                "database_operator_namespace": bundle.network_policy.database_operator_namespace
         } if bundle.network_policy else None
         "workloads": _entities
         "release_manifest_consumers": [{

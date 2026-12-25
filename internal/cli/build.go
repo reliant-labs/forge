@@ -2068,12 +2068,19 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	mergeReleaseArtifacts(artifacts, models)
-	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	// Workloads a platform builds from git pin the commit, which is all a
 	// release of only them carries.
 	if err := addExternalCommitArtifacts(ctx, projectDir, entities, artifacts); err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
+	// An env that builds no image ships only published ones: record them, or
+	// its release would name nothing (release_declared_images.go).
+	if err := timedStep(ctx, "declared-images", func(ctx context.Context) error {
+		return recordDeclaredImages(ctx, entities, artifacts)
+	}); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
+	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+
 			"  A release pins immutable digests, which require a registry push — re-run with --push\n"+
@@ -3886,7 +3893,9 @@ func buildServiceRemote(svcName string) buildResult {
 // `--build-arg BASE_*` injection happens — the Dockerfile's `FROM` lines are
 // the whole story. The only `--build-arg`s are the service's explicit
 // DockerBuild.build_args, and `FORGE_PGO_<BIN>=off` for each binary its
-// DockerBuild.pgo disables or the env does not opt in for.
+// DockerBuild.pgo disables or the env does not opt in for. (buildServiceDocker
+// adds the two that carry a time: SOURCE_DATE_EPOCH, and FORGE_DATE for a stack
+// Dockerfile that declares it.)
 func serviceDockerBuildArgs(cfg *config.ProjectConfig, repository, dockerfile string, d *DockerBuild, opts buildOptions, cfgArchForDocker, resolvedTag string) (dockerArgs, pushTags []string) {
 	dockerArgs = []string{"build"}
 	if platform := serviceDockerPlatform(d, opts, cfgArchForDocker); platform != "" {
@@ -3979,24 +3988,12 @@ func checkServiceDockerContext(projectDir, svcName string, d *DockerBuild) error
 		return nil
 	}
 	ctxPath := strings.TrimSpace(d.Context)
-	if filepath.IsAbs(ctxPath) {
-		return fmt.Errorf(
-			"service %q declares build context %q, which is absolute: "+
-				"DockerBuild.context is a directory RELATIVE to the project root, so it stays "+
-				"valid on another machine and in CI", svcName, ctxPath)
+	if err := buildtarget.DockerContextPathError(projectDir, svcName, ctxPath); err != nil {
+		return err
 	}
-	root, err := filepath.Abs(projectDir)
+	full, err := filepath.Abs(filepath.Join(projectDir, ctxPath))
 	if err != nil {
-		return fmt.Errorf("service %q: resolving the project root %q: %w", svcName, projectDir, err)
-	}
-	full := filepath.Join(root, ctxPath)
-	rel, err := filepath.Rel(root, full)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf(
-			"service %q declares build context %q, which escapes the project root: "+
-				"DockerBuild.context must name a directory inside the project. "+
-				"To pull in a sibling checkout, declare a NAMED build_contexts entry "+
-				"the Dockerfile COPY --from=s instead", svcName, ctxPath)
+		return fmt.Errorf("service %q: resolving build context %q: %w", svcName, ctxPath, err)
 	}
 	info, err := os.Stat(full)
 	if err != nil {
@@ -4106,6 +4103,10 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 		epoch = resolveSourceDateEpoch(ctx, ".", serviceDockerContext(d), dockerfile)
 	}
 	dockerArgs = appendSourceDateEpoch(dockerArgs, epoch)
+	dockerArgs, dateErr := appendStackDate(dockerArgs, d, time.Now())
+	if dateErr != nil {
+		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start), err: fmt.Errorf("service %q: %w", svcName, dateErr)}
+	}
 	fmt.Printf("[build] %s: %s\n", svcName, dockerCommandLine(dockerArgs))
 
 	if err := requireImageDaemon(ctx, "service "+svcName+" ("+dockerfile+")"); err != nil {

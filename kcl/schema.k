@@ -7339,6 +7339,19 @@ schema OpenBaoPostgres:
             password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
         }
 
+    VERIFYING A HOST'S CERTIFICATE. A `host` is dialled with TLS that
+    encrypts and does not authenticate (sslmode=require), unless you name the
+    CA that signed its certificate, in a ConfigMap (`ca_configmap`) or a
+    Secret (`ca_secret`) in the store's namespace, at key `ca_key`. The
+    connection is then sslmode=verify-full, so the certificate must carry
+    `host` as a subject alternative name:
+
+        storage = forge.OpenBaoPostgres {
+            host = "openbao-pg-rw.db.svc"
+            ca_configmap = "openbao-pg-ca"
+            password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+        }
+
     `max_parallel` bounds the connections each replica holds; keep
     replicas x max_parallel under the database's connection limit."""
     type: "postgres" = "postgres"
@@ -7351,8 +7364,18 @@ schema OpenBaoPostgres:
     # The Google service account the pod federates to, for the Cloud SQL proxy.
     gcp_service_account: str = ""
     max_parallel: int = 4
+    # The CA of a `host`'s server certificate. At most one source.
+    ca_configmap: str = ""
+    ca_secret: str = ""
+    ca_key: str = "ca.crt"
 
     check:
+        not (ca_configmap and ca_secret), \
+            "OpenBaoPostgres takes ca_configmap or ca_secret, not both: name the one object that holds the CA"
+        host or not (ca_configmap or ca_secret), \
+            "OpenBaoPostgres.ca_configmap / ca_secret verify the certificate of a host. With cloudsql_instance the proxy authenticates the instance itself: drop the CA"
+        ca_key, \
+            "OpenBaoPostgres.ca_key names the data key holding the CA certificate (PEM); leave it at ca.crt or name yours"
         bool(cloudsql_instance) != bool(host), \
             "OpenBaoPostgres needs exactly one of cloudsql_instance (a Cloud SQL instance, via the proxy) or host (a Postgres you run)"
         not cloudsql_instance or regex.match(cloudsql_instance, _CLOUDSQL_RE), \
@@ -7569,7 +7592,10 @@ schema OpenBaoConsumer:
     policies (and nothing under `secret/`). That is for an app, such as a
     hosted control plane, that converges per-binding grants itself through
     pkg/secretaccess. The policy is denied the config, tune and disable paths
-    of the store's own login mount.
+    of the store's own login mount, and the KV directory of the env that runs
+    the store (`tenants/<project>/<env>/`): a `grants` glob that spans envs
+    does not reach that one. A grant that names it, or a path inside it,
+    still applies.
 
     `delegated` means the consumer is trusted with the whole store."""
     name: str
@@ -11675,6 +11701,15 @@ schema NetworkPolicy:
     # The namespace running the Gateway API / ingress controller that
     # terminates public traffic. "" = no ingress-controller policy.
     ingress_namespace: str = ""
+    # The namespace running the CloudNativePG operator, which reaches the
+    # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
+    # "cnpg-system", its upstream install; "" = no operator policy.
+    #
+    # The database's pods (instances and a declared pooler's) also read the
+    # API server, so allow-database-apiserver lets THEM reach ANY IPv4
+    # address on 443 and 6443, not only the API server: its address is not
+    # known at render time. A workload's pods get nothing from that rule.
+    database_operator_namespace?: str
 
     check:
         all p in egress_ports { p > 0 and p < 65536 }, "NetworkPolicy.egress_ports entries must be 1..65535"

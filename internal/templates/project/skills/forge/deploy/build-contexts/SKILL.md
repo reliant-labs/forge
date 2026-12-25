@@ -80,6 +80,14 @@ prints the resolved context in every docker step
 (`docker build -f frontends/internal-console/Dockerfile frontends/internal-console`),
 so a context mistake is a PR-time failure rather than a release-cut one.
 
+A render only reads the declaration, so it succeeds either way. A context that
+is absolute or leaves the project root is also a `warning:` from
+`forge env render` and a `forge lint` finding
+(`docker-build-context/outside-project`). Two ways to build files that live
+elsewhere: pin them as the context with `forge.GitSource` (the same repository
+is allowed), or keep the main context inside the project and name the other
+directory in `build_contexts`.
+
 ## NAMED contexts (`build_contexts`)
 
 When a Dockerfile needs files from OUTSIDE the project tree — a sibling

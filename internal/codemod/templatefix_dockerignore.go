@@ -36,7 +36,7 @@ context is listed too, never rewritten: its image needs them.`,
 		rewriteIn: func(dir, rel string, src []byte) ([]byte, string, string) {
 			out, note, next := rewriteDockerignoreNested(rel, src)
 			if out == nil {
-				return out, note, next
+				return nil, note, next
 			}
 			if line := dockerfileCopiesIgnored(dir); line != "" {
 				return nil, "", "the Dockerfile's `" + line + "` copies a directory forge now ignores; take the lines you want from " +
@@ -47,25 +47,60 @@ context is listed too, never rewritten: its image needs them.`,
 	})
 }
 
-// dockerignoreCopied matches a COPY or ADD from the build context (no --from)
-// of a directory the new patterns exclude.
-var dockerignoreCopied = regexp.MustCompile(`(?mi)^[ \t]*(?:COPY|ADD)[ \t]+(?:--(?:chown|chmod|link|parents|exclude)\S*[ \t]+)*[^-\n]\S*.*$`)
+// dockerignoreCopy matches a COPY or ADD instruction, dockerignoreFromStage
+// the flag of one that copies from another stage or image, not the build
+// context, and dockerignoreExcluded a directory or env file the new patterns
+// exclude.
+var (
+	dockerignoreCopy      = regexp.MustCompile(`(?i)^(?:COPY|ADD)[ \t]`)
+	dockerignoreFromStage = regexp.MustCompile(`[ \t]--from=`)
+	dockerignoreExcluded  = regexp.MustCompile(`(?:^|[ \t"/])(?:node_modules|\.next|\.turbo|out|\.pnpm-store|secrets|\.env[^/ \t"]*)(?:[/ \t"]|$)`)
+)
 
-// dockerignoreExcluded matches such a directory, or an env file, in that line.
-var dockerignoreExcluded = regexp.MustCompile(`(?:^|[ \t"/])(?:node_modules|\.next|\.turbo|out|\.pnpm-store|secrets|\.env[^/ \t"]*)(?:[/ \t"]|$)`)
-
-// dockerfileCopiesIgnored is the first such line of dir's Dockerfile, "" for none.
+// dockerfileCopiesIgnored is the first instruction of dir's Dockerfile that
+// copies such a path from the build context, "" for none.
 func dockerfileCopiesIgnored(dir string) string {
 	src, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
 	if err != nil {
 		return ""
 	}
-	for _, line := range dockerignoreCopied.FindAllString(string(src), -1) {
-		if dockerignoreExcluded.MatchString(line) {
-			return strings.TrimSpace(line)
+	for _, in := range dockerfileInstructions(string(src)) {
+		if dockerignoreCopy.MatchString(in) && !dockerignoreFromStage.MatchString(in) && dockerignoreExcluded.MatchString(in) {
+			return in
 		}
 	}
 	return ""
+}
+
+// dockerfileBacktickEscape matches the parser directive, in the comments at
+// the top of a Dockerfile, that makes ` the line continuation instead of \.
+var dockerfileBacktickEscape = regexp.MustCompile("(?i)\\A(?:[ \\t]*#.*\n)*?[ \\t]*#[ \\t]*escape[ \\t]*=[ \\t]*`")
+
+// dockerfileInstructions is a Dockerfile's instructions, each on one line as
+// docker reads it: continued lines joined, and comments and empty lines
+// dropped, also between continued lines.
+func dockerfileInstructions(src string) []string {
+	src = strings.ReplaceAll(src, "\r\n", "\n")
+	escape := `\`
+	if dockerfileBacktickEscape.MatchString(src) {
+		escape = "`"
+	}
+	var out []string
+	continued := false
+	for _, line := range strings.Split(src, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		part, more := strings.CutSuffix(line, escape)
+		if continued {
+			out[len(out)-1] = strings.TrimSpace(out[len(out)-1] + " " + strings.TrimSpace(part))
+		} else {
+			out = append(out, strings.TrimSpace(part))
+		}
+		continued = more
+	}
+	return out
 }
 
 const (

@@ -54,7 +54,14 @@ func TestTemplateFix_DockerignoreNestedKeepsWhatTheDockerfileCopies(t *testing.T
 	}{
 		{"FROM alpine\nCOPY frontends/web/out /srv/web\n", false},
 		{"FROM alpine\nCOPY --chown=app secrets/ /secrets/\n", false},
+		{"FROM alpine\nCOPY \\\n  frontends/web/out /srv/web\n", false},
+		{"FROM alpine\nADD --chown=app \\\r\n  # the built site\r\n\r\n  frontends/web/out \\\r\n  /srv/web\r\n", false},
+		{"FROM alpine\ncopy [\"frontends/web/out\", \"/srv/web\"]\n", false},
+		{"# escape=`\nFROM alpine\nCOPY `\n  frontends/web/out /srv/web\n", false},
+		{"# escape=`\nFROM alpine\nWORKDIR C:\\\nCOPY frontends/web/out /srv/web\n", false},
 		{"FROM alpine\nCOPY --from=web /src/out /srv/web\nCOPY . .\n", true},
+		{"FROM alpine\nCOPY --chown=app \\\n  --from=web \\\n  /src/out /srv/web\n", true},
+		{"FROM alpine\nRUN build \\\n  copy out\n", true},
 		{"FROM alpine\nCOPY internal/checkout ./internal/checkout\n", true},
 	} {
 		dir := t.TempDir()

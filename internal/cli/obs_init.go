@@ -3,7 +3,7 @@ package cli
 // `forge obs init [env…]`: monitoring for an app forge never built or deploys.
 //
 // A team with an existing app — any language, its own CI and infrastructure —
-// gets its telemetry, issues and alerts into Reliant with nothing but the
+// gets its telemetry and issues into Reliant with nothing but the
 // standard OpenTelemetry variables. This verb does the forge side of that in
 // one call:
 //
@@ -230,7 +230,8 @@ forge.yaml ` + "`envs:`" + ` declares (the legacy shorthand) stays in forge.yaml
   forge obs status prod        # then: forge obs issues prod, forge obs logs prod
   forge obs init prod --json   # the same, as a document
 
-Rotate or revoke a token with ` + "`forge obs tokens`" + `; route alerts with ` + "`forge obs receivers`" + `.
+Rotate or revoke a token with ` + "`forge obs tokens`" + `. An env set up this way raises no
+alerts: those need an env ` + "`forge env deploy`" + ` deploys.
 Language-by-language setup: ` + Name() + ` skill load observability/monitoring-only.
 
 The variables alone get traces in. For issues and release verdicts the app also
@@ -1126,7 +1127,7 @@ func writeObsInit(d obsInitDeps, doc obsInitDoc, o obsInitOpts, selfHosted strin
 	fmt.Fprintln(w, "`forge obs check` judges each new service.version against the one before it, even with no deploy recorded.")
 	if selfHosted == "" && len(doc.Envs) > 0 {
 		env := doc.Envs[0].Env
-		fmt.Fprintf(w, "\nnext: forge obs status %s · forge obs issues %s · forge obs receivers create … (alerts to Slack, PagerDuty, a webhook)\n", env, env)
+		fmt.Fprintf(w, "\nnext: forge obs status %s · forge obs issues %s\n", env, env)
 	}
 	fmt.Fprintln(w, "per language: "+Name()+" skill load observability/monitoring-only")
 	return nil

@@ -98,9 +98,20 @@ func SetSlotCount(class string, opt Options, slots, bulk int) error {
 	if bulk > 0 {
 		v += "," + strconv.Itoa(bulk)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(v+"\n"), 0o644); err != nil {
+	tmp, err := os.CreateTemp(dir, SlotCountFile+".tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if err := tmp.Chmod(0o644); err != nil {
+		return err
+	}
+	if _, err := tmp.WriteString(v + "\n"); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

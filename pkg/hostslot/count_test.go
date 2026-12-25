@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -98,6 +99,99 @@ func TestSetSlotCount(t *testing.T) {
 		if got := read(); got != tc.want {
 			t.Errorf("after SetSlotCount(%d, %d): %q, want %q", tc.slots, tc.bulk, got, tc.want)
 		}
+	}
+}
+
+func TestSetSlotCount_RenameFailureCleansUp(t *testing.T) {
+	opt := countOpts(t)
+	dir, err := opt.classDir(Heavy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the destination prevents publishing the temporary file.
+	if err := os.Mkdir(filepath.Join(dir, SlotCountFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSlotCount(Heavy, opt, 20, 8); err == nil {
+		t.Fatal("SetSlotCount succeeded with a directory at the destination")
+	}
+	temps, err := filepath.Glob(filepath.Join(dir, SlotCountFile+".tmp*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(temps) != 0 {
+		t.Errorf("temporary files left after failed rename: %v", temps)
+	}
+}
+
+func TestSetSlotCount_ConcurrentWriters(t *testing.T) {
+	opt := countOpts(t)
+	counts := []struct {
+		slots, bulk int
+		want        string
+	}{
+		{12, 0, "12\n"},
+		{234, 56, "234,56\n"},
+		{7890, 1234, "7890,1234\n"},
+	}
+	if err := SetSlotCount(Heavy, opt, counts[0].slots, counts[0].bulk); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(opt.Dir, Heavy)
+	path := filepath.Join(dir, SlotCountFile)
+	start := make(chan struct{})
+	var writers sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		writers.Add(1)
+		go func(offset int) {
+			defer writers.Done()
+			<-start
+			for j := 0; j < 50; j++ {
+				c := counts[(offset+j)%len(counts)]
+				if err := SetSlotCount(Heavy, opt, c.slots, c.bulk); err != nil {
+					t.Errorf("SetSlotCount: %v", err)
+					return
+				}
+			}
+		}(i)
+	}
+	done := make(chan struct{})
+	go func() {
+		writers.Wait()
+		close(done)
+	}()
+	close(start)
+read:
+	for {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Errorf("read slot count: %v", err)
+			break
+		}
+		valid := false
+		for _, c := range counts {
+			if string(data) == c.want {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			t.Errorf("read incomplete or unsubmitted count %q", data)
+			break
+		}
+		select {
+		case <-done:
+			break read
+		default:
+		}
+	}
+	<-done
+	temps, err := filepath.Glob(filepath.Join(dir, SlotCountFile+".tmp*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(temps) != 0 {
+		t.Errorf("temporary files left after concurrent writes: %v", temps)
 	}
 }
 

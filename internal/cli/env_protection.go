@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/buildtarget"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -12,9 +13,28 @@ import (
 // declares for its control plane to act on: image signing, access
 // protection, then hosted identity inputs.
 func writeDeclarationRenderNotices(w io.Writer, env string, e *KCLEntities) {
+	writeBuildContextWarnings(w, e)
 	writeSigningRenderNotices(w, env, e)
 	writeProtectionRenderNotice(w, env, e)
 	writeIdentityInputWarnings(w, e)
+}
+
+// writeBuildContextWarnings says at render time which DockerBuild.context
+// `forge env build` will refuse. The render is a pure evaluation of the KCL and
+// succeeds either way, so without this the refusal first appears at build time.
+func writeBuildContextWarnings(w io.Writer, e *KCLEntities) {
+	if e == nil {
+		return
+	}
+	for _, workload := range e.Workloads {
+		d := workload.Build.Docker
+		if d == nil || d.ContextSource != nil {
+			continue
+		}
+		if err := buildtarget.DockerContextPathError(projectDirForKCL(), workload.Name, d.Context); err != nil {
+			fmt.Fprintf(w, "warning: %v\n", err)
+		}
+	}
 }
 
 // writeProtectionRenderNotice prints, with the render's other notes, the

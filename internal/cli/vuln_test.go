@@ -310,6 +310,34 @@ func TestVulnShowByAliasAndPackage(t *testing.T) {
 	}
 }
 
+func TestVulnShowLocationsIdentifyLockfileEvidence(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	writeVulnFindingLocations(&out, []vulnscan.DocumentFinding{
+		{
+			Finding: vulnscan.Finding{ID: "GHSA-test"},
+			Occurrences: []vulnscan.Occurrence{
+				{Artifact: "web", Location: "/frontends/web/pnpm-lock.yaml"},
+				{Artifact: "api", Location: "/app/package"},
+				{Artifact: "unlocated"},
+			},
+		},
+	})
+	got := out.String()
+	for _, want := range []string{
+		"GHSA-test (web): /frontends/web/pnpm-lock.yaml",
+		"GHSA-test (api): /app/package",
+		"can include build or test dependencies",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "unlocated") {
+		t.Errorf("listed a location the scanner did not provide: %s", got)
+	}
+}
+
 func TestVulnListFilters(t *testing.T) {
 	t.Parallel()
 	h := newVulnHarness(t)

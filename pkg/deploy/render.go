@@ -57,6 +57,11 @@ type Context struct {
 	// egress here, while the hosted control plane passes nil and layers its
 	// own per-customer egress rules on the namespace it owns.
 	Network *EnvNetworkPolicy
+
+	// Databases are the ManagedDatabases rendered into this namespace. Only
+	// the Network bundle reads them: its default-deny selects their instance
+	// pods too, so it admits what they need. Empty adds nothing.
+	Databases []string
 	// ImagePullSecrets are names of EXISTING image-pull Secrets in Namespace
 	// (a private registry's credentials, e.g. ghcr-creds). An environment
 	// fact, not a workload one: the same workload pulls anonymously from a
@@ -231,6 +236,10 @@ type EnvNetworkPolicy struct {
 	// IngressNamespace runs the Gateway / ingress controller. Empty omits
 	// the policy.
 	IngressNamespace string
+	// DatabaseOperatorNamespace runs the CloudNativePG operator, which
+	// reaches the instances of a namespace's ManagedDatabases
+	// (Context.Databases). Empty omits the policy.
+	DatabaseOperatorNamespace string
 }
 
 func (c Context) validate() error {

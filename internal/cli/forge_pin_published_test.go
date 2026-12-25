@@ -278,6 +278,25 @@ func TestPublishedOnly_MatchingDirtyPinIsAnError(t *testing.T) {
 	})
 }
 
+// forge's own repository pins the vintage of its scaffolds, not a forge to
+// run: published-only runs this forge there, like the default.
+func TestPublishedOnly_ForgesOwnRepositoryRunsThisForge(t *testing.T) {
+	skewedProject(t)
+	root, _ := os.Getwd()
+	writeForgeYAML(t, root, "name: forge\nmodule_path: "+forgeModulePathForSkew+"\nforge_version: v0.1.27\n")
+	for name, resolve := range publishedOnly {
+		t.Run(name, func(t *testing.T) {
+			h, used := armPinSources(t, "v0.1.27")
+			if path, err := resolve(t, root, h); err != nil || path != "" {
+				t.Errorf("path %q, err %v; want this forge", path, err)
+			}
+			if len(used.probed)+len(used.installed)+len(used.built) != 0 {
+				t.Errorf("used %+v", *used)
+			}
+		})
+	}
+}
+
 // An explicit off is unset: the person's own forge keeps every source.
 func TestPublishedOnly_AnExplicitOffIsUnset(t *testing.T) {
 	skewedProject(t)

@@ -247,8 +247,11 @@ project's skills or status on its own account can ask for the published build of
 and `FORGE_PINNED_PUBLISHED_ONLY=1` in the environment of the forge processes it
 starts. Steps 1 and 2 above are then skipped, so the answer depends on
 `forge_version` alone and not on the state of a checkout; a `+dirty` pin, which no
-published build matches, is an error. The forge a person runs keeps every source:
-the variable is the host's to set on its own child processes, never on a shell.
+published build matches, is an error, and a host that embeds a local build of
+forge gets the published one even where the versions match. forge's own repository
+still runs the forge in hand: its pin records its scaffolds' vintage. The forge a
+person runs keeps every source: the variable is the host's to set on its own child
+processes, never on a shell.
 
 **No pin.** Outside a project, or in one whose forge.yaml pins no
 `forge_version`, the forge you ran runs. An embedded forge says which on stderr

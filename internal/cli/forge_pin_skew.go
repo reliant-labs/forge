@@ -287,15 +287,14 @@ func pinSkewFrom(projectRoot string, published bool) (pin, binary string, skewed
 		return "", "", false, false
 	}
 	// forge's own repository is built and run from source by the people
-	// changing it; the pin there describes the scaffolds, not the binary.
-	if cfg.ModulePath == forgeModulePathForSkew && !published {
+	// changing it; the pin there describes the scaffolds, not the binary. So
+	// published changes nothing here: this forge runs, never that old release.
+	if cfg.ModulePath == forgeModulePathForSkew {
 		return "", "", false, false
 	}
 	build := buildinfo.Current()
-	if published && strings.TrimSpace(cfg.ForgeVersion) != "" {
-		if publishedPinNeedsResolution(cfg.ForgeVersion, build, forgeIsLocalBuild()) {
-			return cfg.ForgeVersion, buildinfo.Version(), true, false
-		}
+	if published && strings.TrimSpace(cfg.ForgeVersion) != "" && publishedPinNeedsResolution(cfg.ForgeVersion, build, forgeIsLocalBuild()) {
+		return cfg.ForgeVersion, buildinfo.Version(), true, false
 	}
 	// `replace github.com/reliant-labs/forge => ../forge` in the embedding
 	// binary: the running forge is a local checkout, not a version.

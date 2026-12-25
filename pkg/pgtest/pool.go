@@ -551,13 +551,16 @@ func publishBootedPool(st poolState, claim *bootClaim, stop func()) error {
 	return nil
 }
 
+// writePoolState records st for the pool's other processes, readable by this
+// user alone: its URL holds the server's password.
 func writePoolState(st poolState) error {
 	b, err := json.Marshal(st)
 	if err != nil {
 		return err
 	}
 	tmp := poolStatePath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	_ = os.Remove(tmp) // one a killed process left keeps its own mode
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, poolStatePath())

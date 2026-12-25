@@ -91,7 +91,8 @@ func underSpan(t *testing.T) (context.Context, *tracetest.SpanRecorder) {
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
-	ctx, _ := tp.Tracer("test").Start(context.Background(), "handler")
+	ctx, span := tp.Tracer("test").Start(context.Background(), "handler")
+	t.Cleanup(func() { span.End() })
 	return ctx, rec
 }
 

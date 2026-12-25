@@ -202,6 +202,36 @@ type ShapeSigning struct {
 	// the bundle feature [BundleFeatureSigningControlPlaneVerifies]; absent
 	// when false, so such a policy encodes as it did before the field.
 	ControlPlaneVerifies bool `json:"control_plane_verifies,omitempty"`
+	// RegistryCredentials are how a control plane's image signature verifier
+	// logs in to a private registry other than the platform's
+	// (signing.registry_credentials), one per registry host, sorted by it.
+	// Only with a customer or keyless key. Absent when the env declares
+	// none, so such a policy encodes as it did before the field; it is the
+	// bundle feature [BundleFeatureSigningRegistryCredentials], and a
+	// control plane reads them only once it advertises
+	// [CapabilityReadsVerifierRegistryCredentials]
+	// ([BundleReader.CheckVerifierRegistryCredentials]). An env with no
+	// control plane records them and forge ignores them: its own promote
+	// reads the registry with the machine's docker credentials.
+	//
+	// A pointer, so ShapeSigning stays comparable with == as it was before
+	// the field (a slice would make it not): two signings with credentials
+	// compare by this pointer, and one without, nil, compares as before.
+	// Read it with [ShapeSigning.Registries].
+	RegistryCredentials *ShapeRegistryCredentials `json:"registry_credentials,omitempty"`
+}
+
+// ShapeRegistryCredentials is the list ShapeSigning.RegistryCredentials
+// points to.
+type ShapeRegistryCredentials []ShapeRegistryCredential
+
+// Registries is the signing control's registry credentials, nil when it
+// declares none.
+func (s ShapeSigning) Registries() []ShapeRegistryCredential {
+	if s.RegistryCredentials == nil {
+		return nil
+	}
+	return *s.RegistryCredentials
 }
 
 // VerifiedByControlPlane reports whether s is a customer-key or keyless
@@ -210,6 +240,23 @@ type ShapeSigning struct {
 // control-plane env.
 func (s ShapeSigning) VerifiedByControlPlane() bool {
 	return s.ControlPlaneVerifies && s.Mode != DeliveryOff && (s.Key == SigningKeyCustomer || s.Key == SigningKeyKeyless)
+}
+
+// ShapeRegistryCredential is one registry a control plane's verifier logs in
+// to, to read an image's manifest and its .sig and .att tags, and never
+// anything else (forge.RegistryCredential).
+//
+// IT CARRIES NO VALUE. Secret is the NAME of the env's hosted secret holding
+// the password or (read-only) token: `forge env secret set --env <env>
+// <Secret>`. The control plane reads the value from the env's store.
+type ShapeRegistryCredential struct {
+	// Registry is the registry host as an image reference names it, with an
+	// optional port, lower case: "ghcr.io", "registry.example.com:5000".
+	Registry string `json:"registry"`
+	// Username is the account the token belongs to.
+	Username string `json:"username"`
+	// Secret names the env's secret-store value holding the token.
+	Secret string `json:"secret"`
 }
 
 // ShapeVulnGate is the vulnerability gate: a finding blocks when it is
@@ -513,6 +560,14 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 		g := p.LicenseGate.canonical()
 		out.LicenseGate = &g
 	}
+	// Sorted by registry host; nil when empty, so a policy that declares
+	// none encodes and hashes as it did before the field.
+	out.Signing.RegistryCredentials = nil
+	if len(p.Signing.Registries()) > 0 {
+		creds := ShapeRegistryCredentials(slices.Clone(p.Signing.Registries()))
+		sort.SliceStable(creds, func(i, j int) bool { return creds[i].Registry < creds[j].Registry })
+		out.Signing.RegistryCredentials = &creds
+	}
 	return out
 }
 
@@ -562,6 +617,10 @@ var (
 	// deliveryEnvRE is an env name as health_gate.after names it: the
 	// directory under deploy/kcl, an RFC 1123 label.
 	deliveryEnvRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	// deliveryRegistryHostRE is a registry host as a docker config keys it:
+	// lower-case DNS labels and an optional port; no scheme, path or user
+	// (kcl/schema.k _REGISTRY_HOST_RE).
+	deliveryRegistryHostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
 )
 
 func vulnRank(s string) int {
@@ -652,6 +711,23 @@ func (p ShapeDeliveryPolicy) validate() error {
 		}
 	default:
 		return bad("signing key %q (expected %s, %s or %s)", s.Key, SigningKeyOrgKMS, SigningKeyCustomer, SigningKeyKeyless)
+	}
+	if len(s.Registries()) > 0 && s.Key == SigningKeyOrgKMS {
+		return bad("signing key org_kms verifies no image, so it takes no registry_credentials")
+	}
+	registries := map[string]bool{}
+	for _, c := range s.Registries() {
+		switch {
+		case !deliveryRegistryHostRE.MatchString(c.Registry):
+			return bad("signing registry_credentials names %q, which is not a lower-case registry host with an optional port", c.Registry)
+		case registries[c.Registry]:
+			return bad("signing registry_credentials names %q twice", c.Registry)
+		case strings.TrimSpace(c.Username) == "":
+			return bad("signing registry credential %q has no username", c.Registry)
+		case !managedSecretRE.MatchString(c.Secret):
+			return bad("signing registry credential %q: secret %q must name a value in the env's secret store (letters, digits and '_', not starting with a digit)", c.Registry, c.Secret)
+		}
+		registries[c.Registry] = true
 	}
 
 	if p.LicenseGate != nil {

@@ -200,13 +200,13 @@ func validAuthority(hostport string) bool {
 // and port, refusing an unclosed bracket, text after the bracket that is not
 // ":port", and a ":" with no port after it.
 func splitAuthority(hostport string) (host, port string, ok bool) {
-	rest := hostport
 	if strings.HasPrefix(hostport, "[") {
 		end := strings.Index(hostport, "]")
 		if end < 0 {
 			return "", "", false
 		}
-		host, rest = hostport[1:end], hostport[end+1:]
+		host = hostport[1:end]
+		rest := hostport[end+1:]
 		if rest == "" {
 			return host, "", true
 		}

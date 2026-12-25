@@ -312,8 +312,8 @@ retire something:
 
 **The Go API of `pkg/` is not a public surface** (owner, 2026-12-17). Its only
 importers outside forge are reliant and control-plane, so an exported identifier
-under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title)
-or a patch (a `fix`), with no deprecation period, approval label or codemod. Whoever
+under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title,
+never a patch), with no deprecation period, approval label or codemod. Whoever
 bumps the forge pin in reliant or control-plane fixes their importers then. Code that
 generated projects get from forge's templates moves in the same pull request
 (`forge generate` rewrites it), and a library no other module imports belongs in

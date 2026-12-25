@@ -21,9 +21,10 @@ func TestSmoke_DelegatedConsumerCannotTouchTheStoresOwnEnv(t *testing.T) {
 	}
 	s := newSmoke(t)
 
-	// Two delegated consumers, both granted every env. The first holds only
+	// Two delegated consumers are granted every env. The first holds only
 	// what removing a deleted env's secrets takes; the second holds every KV
 	// operation, so that each of the denied prefixes has a grant to outrank.
+	// A third explicitly reads the store env without exempting either of them.
 	every := []Grant{{Path: "secret/metadata/tenants/+/+/", Capabilities: []string{"list"}}}
 	for _, op := range []string{"data", "metadata", "detailed-metadata", "subkeys", "delete", "undelete", "destroy"} {
 		every = append(every, Grant{Path: "secret/" + op + "/tenants/+/+/*", Capabilities: []string{"create", "read", "update", "patch", "delete", "list"}, WildcardReadReason: "test"})
@@ -36,6 +37,10 @@ func TestSmoke_DelegatedConsumerCannotTouchTheStoresOwnEnv(t *testing.T) {
 			{Path: "secret/metadata/tenants/+/+/*", Capabilities: []string{"delete"}},
 		}},
 		{Name: "every-op", Workload: "every-op", Namespace: "cp", Delegated: true, Grants: every},
+		// This exception must not remove either other consumer's data deny.
+		{Name: "explicit", Workload: "explicit", Namespace: "cp", Delegated: true, Grants: []Grant{
+			{Path: "secret/data/tenants/" + testOrg + "/" + testEnv + "/*", Capabilities: []string{"read"}, WildcardReadReason: "reads the store env explicitly"},
+		}},
 	}
 	s.setSpec(spec)
 	s.start()
@@ -46,6 +51,13 @@ func TestSmoke_DelegatedConsumerCannotTouchTheStoresOwnEnv(t *testing.T) {
 	own, other := testOrg+"/"+testEnv, testOrg+"/other-env"
 	for _, path := range []string{own + "/A_NAME", own + "/B_NAME", own + "/sub/NESTED", other + "/A_NAME", other + "/B_NAME"} {
 		s.must(writer, http.MethodPost, "secret/data/tenants/"+path, value)
+	}
+
+	// The explicit consumer can read this directory, but cannot write it.
+	explicit := s.login("jwt-local", "consumer-explicit", s.audience(), "system:serviceaccount:cp:explicit", s.rsaKey)
+	s.must(explicit, http.MethodGet, "secret/data/tenants/"+own+"/B_NAME", nil)
+	if code, _ := s.api(explicit, http.MethodPost, "secret/data/tenants/"+own+"/B_NAME", value); code != 403 {
+		t.Errorf("read-only explicit consumer writes store env: %d, want 403", code)
 	}
 
 	// ---- the delegated grant removes another env's secrets, not the store's own

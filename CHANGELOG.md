@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.55.0] - 2026-12-25
+
+### Added
+
+- **new,hosting:** one stack detector (forge project detect), and every detected stack deploys to Reliant Cloud with no config, each claim proven by a test that builds it ([#3699](https://github.com/reliant-labs/forge/pull/3699))
+- **deploy:** roll back by deploying an earlier release on every runtime; a release keeps a copy of its file artifacts, store uploads refuse a rollback (OnExternal.irreversible, judged per workload) ([#3698](https://github.com/reliant-labs/forge/pull/3698))
+- **db:** db query can go through the control plane for a self-run env's external database (query_via = "control_plane") ([#3940](https://github.com/reliant-labs/forge/pull/3940))
+
+### Changed
+
+- **kcl:** the negative telemetry test expects the refusal's current words ([#3962](https://github.com/reliant-labs/forge/pull/3962))
+- **cli:** delete flaky TestE2EDebugEnvUpAttachAndStart ([#3984](https://github.com/reliant-labs/forge/pull/3984))
+
+### Fixed
+
+- **gate:** check-compat judges a migration renamed within db/migrations ([#3955](https://github.com/reliant-labs/forge/pull/3955))
+- **gocacheprog:** a reader that cannot restamp a trusted output gets a copy, so a cache trim no longer deletes it under the build ([#3958](https://github.com/reliant-labs/forge/pull/3958))
+- **scaffold:** a new project's image takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3956](https://github.com/reliant-labs/forge/pull/3956))
+- **cluster:** keep Secret values out of kubectl's last-applied annotation ([#3925](https://github.com/reliant-labs/forge/pull/3925))
+- **skill:** skill search sends DORA, experiment-result and uptime-result questions to the skills behind forge obs dora, experiments and uptime ([#3725](https://github.com/reliant-labs/forge/pull/3725))
+- **gitsource:** concurrent forge runs resolving one pinned source share a single fetch ([#3963](https://github.com/reliant-labs/forge/pull/3963))
+- **deploy:** an OpenBao store no longer grants another cluster's names to its own same-named namespace ([#3946](https://github.com/reliant-labs/forge/pull/3946))
+- **deploy:** access-admin cannot rewrite its own login mount (least privilege) ([#3944](https://github.com/reliant-labs/forge/pull/3944))
+
 ## [v1.54.0] - 2026-12-24
 
 ### Added
@@ -11077,7 +11101,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.54.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.55.0...HEAD
+[v1.55.0]: https://github.com/reliant-labs/forge/compare/v1.54.0...v1.55.0
 [v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0
 [v1.53.2]: https://github.com/reliant-labs/forge/compare/v1.53.1...v1.53.2
 [v1.53.1]: https://github.com/reliant-labs/forge/compare/v1.53.0...v1.53.1

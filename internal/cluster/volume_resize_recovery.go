@@ -14,7 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	sigsyaml "sigs.k8s.io/yaml"
 
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 // The StatefulSet volume-resize recovery: converging a declared volume size
@@ -27,12 +27,12 @@ import (
 // background or foreground delete takes the pods with it.
 //
 // This recovery runs the production procedure instead, through
-// pkg/stsresize: grow each existing claim (grow-only, and only when its
+// internal/stsresize: grow each existing claim (grow-only, and only when its
 // StorageClass allows expansion), orphan-delete the StatefulSet object so its
 // pods and claims keep running, and re-apply, which recreates the object with
 // the new templates and adopts the pods. Everything other than a larger
 // storage request — a shrink, a changed class, a changed selector — is refused
-// with the reason, and nothing is written. See pkg/stsresize for the rules.
+// with the reason, and nothing is written. See internal/stsresize for the rules.
 //
 // It is keyed off the API server's own rejection, like the strategy and
 // immutable recoveries beside it, so the happy path costs nothing: nothing
@@ -42,7 +42,7 @@ import (
 // StatefulSet update touches an immutable spec field": the single Forbidden
 // on `spec` that API servers before the per-field validation return, and the
 // per-field `field is immutable` on volumeClaimTemplates that newer ones do.
-// Either one only names a candidate; pkg/stsresize decides whether the change
+// Either one only names a candidate; internal/stsresize decides whether the change
 // is a volume growth it may converge.
 var statefulSetSpecMarkers = []string{
 	"updates to statefulset spec for fields other than",

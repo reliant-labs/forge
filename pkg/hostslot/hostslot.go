@@ -797,12 +797,21 @@ type ticket struct {
 // grace keeps a reaper from deleting a ticket inside that window.
 const ticketGrace = 2 * time.Second
 
+// ticketClock is a seam for the tests.
+var ticketClock = time.Now
+
+// enqueue files a ticket named by the time and the process. Two waiters of one
+// process can read the same time (Windows' clock stands still for up to
+// milliseconds), so a name that is taken moves on by a nanosecond: asking the
+// clock again could name the same instant until the attempts ran out.
 func (q queue) enqueue(rec record, ord order) (*ticket, error) {
+	filed := ticketClock().UnixNano()
 	for attempt := 0; ; attempt++ {
-		name := fmt.Sprintf("%019d-%d%s", time.Now().UnixNano(), os.Getpid(), ord.suffix())
+		name := fmt.Sprintf("%019d-%d%s", filed, os.Getpid(), ord.suffix())
 		path := filepath.Join(q.dir, name)
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o644)
-		if errors.Is(err, os.ErrExist) && attempt < 5 {
+		if errors.Is(err, os.ErrExist) && attempt < 1000 {
+			filed++
 			continue
 		}
 		if err != nil {

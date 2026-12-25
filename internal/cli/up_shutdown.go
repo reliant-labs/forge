@@ -524,7 +524,10 @@ func parseAirStopDrain(data []byte) time.Duration {
 	}
 	d := cfg.Build.KillDelay
 	if d > 0 && d < time.Millisecond {
-		d *= time.Millisecond
+		// A bare integer: TOML decoded it as nanoseconds, air reads it as a
+		// count of milliseconds.
+		ms := int64(d)
+		d = time.Duration(ms) * time.Millisecond
 	}
 	return d
 }

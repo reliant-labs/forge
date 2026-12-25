@@ -106,7 +106,7 @@ func TestTelemetryCollectorPluginMatchesBuild(t *testing.T) {
 			reached = append(reached, tg)
 		}
 	}
-	policies, skipped := collector.NetworkPolicies(reached, collector.CollectorRef{
+	policies, skipped := collector.NetworkPolicies(reached, collector.Ref{
 		Namespace: "observability",
 		PodLabels: map[string]string{"app.kubernetes.io/name": "agent"},
 	})

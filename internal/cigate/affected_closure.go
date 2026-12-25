@@ -100,7 +100,7 @@ func readClosure(r io.Reader, absRoot, realRoot string) (files, dirs map[string]
 			continue
 		}
 		dir := filepath.Clean(p.Dir)
-		base := ""
+		var base string
 		switch {
 		case within(absRoot, dir):
 			base = absRoot

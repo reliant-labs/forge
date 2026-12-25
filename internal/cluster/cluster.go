@@ -53,11 +53,11 @@ import (
 
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/stsresize"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/deploy/openbao"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/stsresize"
 	"github.com/reliant-labs/forge/pkg/telemetry/collector"
 )
 
@@ -1834,7 +1834,7 @@ func expandTierDeclarations(items []any, network *deploy.EnvNetworkPolicy, pullS
 // declared telemetry: each group's Workload targets and the collector of its
 // cluster ride its RenderWorkloads call (deploy.Context.Telemetry), so the
 // workloads' own NetworkPolicies admit the collector that pulls them.
-func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, pullSecrets map[workloadGroupKey][]string, tel *envTelemetry, collectors map[string]collector.CollectorRef) ([]any, error) {
+func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, pullSecrets map[workloadGroupKey][]string, tel *envTelemetry, collectors map[string]collector.Ref) ([]any, error) {
 	groups := map[workloadGroupKey]*workloadGroup{}
 	var order []workloadGroupKey
 	leaders := map[int]workloadGroupKey{}

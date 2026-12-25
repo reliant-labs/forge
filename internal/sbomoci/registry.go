@@ -11,9 +11,9 @@ import (
 	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/retry"
 
 	"github.com/reliant-labs/forge/internal/dockercred"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 )
 
 // RegistryOptions says how to reach a registry. The zero value is forge's
@@ -28,14 +28,14 @@ type RegistryOptions struct {
 	Credential auth.CredentialFunc
 }
 
-// registryHTTPClient is the transport under every registry client: oras-go's
-// retrying default. A var so the package's tests can swap in one that fails
+// registryHTTPClient is the transport under every registry client: ocirepo's
+// retrying one. A var so the package's tests can swap in one that fails
 // a refused request at once instead of backing off.
-var registryHTTPClient = retry.DefaultClient
+var registryHTTPClient = ocirepo.HTTPClient()
 
 // openRepository opens repository with SkipReferrersGC set: see the package
 // doc for why every attach must never delete the previous fallback index.
-func openRepository(repository string, opts RegistryOptions) (*remote.Repository, error) {
+func openRepository(repository string, opts RegistryOptions) (*ocirepo.Repository, error) {
 	repo, err := remote.NewRepository(repository)
 	if err != nil {
 		return nil, fmt.Errorf("repository %q: %w", repository, err)
@@ -50,7 +50,7 @@ func openRepository(repository string, opts RegistryOptions) (*remote.Repository
 		}
 	}
 	repo.Client = &auth.Client{Client: registryHTTPClient, Cache: auth.NewCache(), Credential: credential}
-	return repo, nil
+	return &ocirepo.Repository{Repository: repo}, nil
 }
 
 // loopbackRegistry is a registry a local cluster publishes on this machine,
@@ -86,7 +86,7 @@ func parseSubject(subject string) (registry.Reference, digest.Digest, error) {
 // resolveSubject is the subject's full manifest descriptor (media type and
 // size are part of the `subject` field), and proof it exists in the registry:
 // a referrer to a manifest the registry does not hold would dangle.
-func resolveSubject(ctx context.Context, repo *remote.Repository, d digest.Digest) (ocispec.Descriptor, error) {
+func resolveSubject(ctx context.Context, repo *ocirepo.Repository, d digest.Digest) (ocispec.Descriptor, error) {
 	desc, err := repo.Resolve(ctx, d.String())
 	if err != nil {
 		return ocispec.Descriptor{}, fmt.Errorf("resolve subject %s@%s: %w", repo.Reference.Registry+"/"+repo.Reference.Repository, d, err)

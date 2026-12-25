@@ -111,7 +111,7 @@ func telemetryCollector(rawTargets, rawOpts any) (any, error) {
 		Warnings:              nonNil(f.Warnings),
 	}
 	if o.Collector != nil && opts.Runtime == telemetry.RuntimeCluster {
-		policies, skipped := collector.NetworkPolicies(clusterTargets(targets, opts.Cluster), collector.CollectorRef{
+		policies, skipped := collector.NetworkPolicies(clusterTargets(targets, opts.Cluster), collector.Ref{
 			Namespace: o.Collector.Namespace,
 			PodLabels: o.Collector.PodLabels,
 		})

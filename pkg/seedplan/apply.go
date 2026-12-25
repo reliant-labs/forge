@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 	"github.com/reliant-labs/forge/pkg/schemadef"
 )
 
@@ -515,7 +516,7 @@ func IntrospectEnumPools(ctx context.Context, db schemadef.Queryer) (EnumPools, 
 	}
 
 	// Native enum columns, ordered by enum sort order (deterministic).
-	enumRows, err := db.QueryContext(ctx, `
+	err := sqlrows.Each(ctx, db, `
 		SELECT c.relname, a.attname, e.enumlabel
 		FROM pg_attribute a
 		JOIN pg_class c ON c.oid = a.attrelid
@@ -525,55 +526,23 @@ func IntrospectEnumPools(ctx context.Context, db schemadef.Queryer) (EnumPools, 
 		WHERE c.relkind = 'r'
 		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 		  AND a.attnum > 0 AND NOT a.attisdropped
-		ORDER BY c.relname, a.attname, e.enumsortorder`)
-	if err != nil {
-		return nil, err
-	}
-	for enumRows.Next() {
+		ORDER BY c.relname, a.attname, e.enumsortorder`, nil, func(rows *sql.Rows) error {
 		var table, column, label string
-		if err := enumRows.Scan(&table, &column, &label); err != nil {
-			_ = enumRows.Close()
-			return nil, err
+		if err := rows.Scan(&table, &column, &label); err != nil {
+			return err
 		}
 		add(table, column, label)
-	}
-	if err := enumRows.Err(); err != nil {
-		_ = enumRows.Close()
-		return nil, err
-	}
-	_ = enumRows.Close()
-
-	// Single-column CHECK constraints (col IN / = ANY (...)).
-	checkRows, err := db.QueryContext(ctx, `
-		SELECT c.relname, con.conkey, pg_get_constraintdef(con.oid)
-		FROM pg_constraint con
-		JOIN pg_class c ON c.oid = con.conrelid
-		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE con.contype = 'c'
-		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-		ORDER BY c.relname, con.conname`)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	type checkRow struct {
-		table  string
-		conkey []byte
-		def    string
-	}
-	var checks []checkRow
-	for checkRows.Next() {
-		var cr checkRow
-		if err := checkRows.Scan(&cr.table, &cr.conkey, &cr.def); err != nil {
-			_ = checkRows.Close()
-			return nil, err
-		}
-		checks = append(checks, cr)
-	}
-	if err := checkRows.Err(); err != nil {
-		_ = checkRows.Close()
+
+	// Single-column CHECK constraints (col IN / = ANY (...)).
+	checks, err := readCheckConstraints(ctx, db)
+	if err != nil {
 		return nil, err
 	}
-	_ = checkRows.Close()
 
 	// Map (table, attnum) -> column name for single-column checks.
 	for _, cr := range checks {
@@ -625,36 +594,10 @@ func IntrospectCheckBounds(ctx context.Context, db schemadef.Queryer) (CheckBoun
 		}
 		bounds[table][col] = b
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT c.relname, con.conkey, pg_get_constraintdef(con.oid)
-		FROM pg_constraint con
-		JOIN pg_class c ON c.oid = con.conrelid
-		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE con.contype = 'c'
-		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-		ORDER BY c.relname, con.conname`)
+	crs, err := readCheckConstraints(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	type crow struct {
-		table  string
-		conkey []byte
-		def    string
-	}
-	var crs []crow
-	for rows.Next() {
-		var r crow
-		if err := rows.Scan(&r.table, &r.conkey, &r.def); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		crs = append(crs, r)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	_ = rows.Close()
 	for _, r := range crs {
 		if checkAnyRE.MatchString(r.def) {
 			continue // enum pool, not a range
@@ -675,6 +618,37 @@ func IntrospectCheckBounds(ctx context.Context, db schemadef.Queryer) (CheckBoun
 		}
 	}
 	return bounds, nil
+}
+
+// checkConstraint is one CHECK constraint of a user table: its table, its
+// conkey (a text-encoded int2vector like "{3}") and its definition.
+type checkConstraint struct {
+	table  string
+	conkey []byte
+	def    string
+}
+
+// readCheckConstraints reads every user table's CHECK constraints. The rows
+// are closed before it returns: each constraint's column is resolved next,
+// on what may be a single connection.
+func readCheckConstraints(ctx context.Context, db schemadef.Queryer) ([]checkConstraint, error) {
+	var checks []checkConstraint
+	err := sqlrows.Each(ctx, db, `
+		SELECT c.relname, con.conkey, pg_get_constraintdef(con.oid)
+		FROM pg_constraint con
+		JOIN pg_class c ON c.oid = con.conrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE con.contype = 'c'
+		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+		ORDER BY c.relname, con.conname`, nil, func(rows *sql.Rows) error {
+		var cr checkConstraint
+		if err := rows.Scan(&cr.table, &cr.conkey, &cr.def); err != nil {
+			return err
+		}
+		checks = append(checks, cr)
+		return nil
+	})
+	return checks, err
 }
 
 // singleCheckColumn resolves the column name of a single-column CHECK from its
@@ -701,6 +675,9 @@ func singleCheckColumn(ctx context.Context, db schemadef.Queryer, table string, 
 		if err := rows.Scan(&name); err != nil {
 			return ""
 		}
+	}
+	if rows.Err() != nil {
+		return ""
 	}
 	return name
 }

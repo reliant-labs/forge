@@ -68,7 +68,7 @@ func (c *auditCP) Call(_ context.Context, procedure string, req, out any) error 
 		c.calls = append(c.calls, auditQuery{Proc: procedure})
 		return err
 	}
-	reply := ""
+	var reply string
 	switch procedure {
 	case cpResolveProject:
 		id := c.serverProject

@@ -104,6 +104,9 @@ func telemetryExportsOf(ctx context.Context, client cloudCaller, env, envID stri
 	}
 	st, err := deploytarget.GetTelemetryExportStatus(ctx, client, envID)
 	if err != nil {
+		if why := signInToRead(err, "telemetry export status"); why != "" {
+			return &envStatusTelemetryExports{env: env, Supported: true, Detail: why}
+		}
 		return &envStatusTelemetryExports{env: env, Supported: true, Detail: "could not read telemetry export status: " + err.Error()}
 	}
 	detail := st.Detail

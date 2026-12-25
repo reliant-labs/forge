@@ -365,6 +365,7 @@ func TestManifestToleratesUnknownKinds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenBuild refused a manifest with an unknown kind: %v", err)
 	}
+	closeBuild(t, b)
 	if res := b.Symbolicate(readStack(t, "testdata/ndk/trap.txt", "", ""), "SIGTRAP"); !res.Symbolicated {
 		t.Error("the known files of the build no longer resolve")
 	}

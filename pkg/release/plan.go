@@ -292,7 +292,7 @@ var statefulKinds = map[string]bool{
 // everything inside it (Namespace, CustomResourceDefinition) is deliberately
 // absent — an immutable conflict there fails the deploy loudly. The one
 // immutable StatefulSet change that converges, a larger volume, does not
-// recreate through this list: pkg/stsresize grows the claims and
+// recreate through this list: internal/stsresize grows the claims and
 // orphan-deletes the object, so its pods keep running.
 //
 // ONE list, read by both the recovery (internal/cluster) and the plan, so the

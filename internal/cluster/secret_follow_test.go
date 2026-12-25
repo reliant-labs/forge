@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/secretroll"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/secretroll"
 )
 
 // followStream is an ExternalSecret that follows CP_READ (as KCL marks it),

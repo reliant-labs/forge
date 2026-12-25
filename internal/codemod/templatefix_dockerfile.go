@@ -2,9 +2,12 @@ package codemod
 
 import (
 	"bytes"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/reliant-labs/forge/internal/releasekey"
 	"github.com/reliant-labs/forge/internal/templates"
@@ -53,12 +56,74 @@ FORGE_VERSION), are left alone.`,
 // digest or a build argument in it is the project's own choice of base.
 var scaffoldedAlpine = regexp.MustCompile(`^alpine:[0-9][0-9.]*$`)
 
-// apkUpgrade matches apk's upgrade command, and not apk add --upgrade, which
-// upgrades only the packages it names.
-var apkUpgrade = regexp.MustCompile(`\bapk\s(?:[^\n;&|]*\s)?upgrade\b`)
+// dockerRunUpgrades recognizes commands, not command-looking argument strings.
+// Unsupported shell constructs are deliberately not evidence of an upgrade.
+func dockerRunUpgrades(text string) bool {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "[") {
+		var args []string
+		return json.Unmarshal([]byte(text), &args) == nil && apkUpgradeArgs(args)
+	}
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangPOSIX)).Parse(strings.NewReader(text), "")
+	if err != nil {
+		return false
+	}
+	var upgrades func(*syntax.Stmt) bool
+	upgrades = func(st *syntax.Stmt) bool {
+		if st.Negated || st.Background {
+			return false
+		}
+		switch cmd := st.Cmd.(type) {
+		case *syntax.CallExpr:
+			args := make([]string, len(cmd.Args))
+			for i, arg := range cmd.Args {
+				args[i] = arg.Lit()
+			}
+			return apkUpgradeArgs(args)
+		case *syntax.BinaryCmd:
+			// The right side of || may never run. Neither pipelines nor
+			// conditional/compound commands establish a stage-wide upgrade.
+			return cmd.Op == syntax.AndStmt && (upgrades(cmd.X) || upgrades(cmd.Y))
+		default:
+			return false
+		}
+	}
+	for _, st := range file.Stmts {
+		if upgrades(st) {
+			return true
+		}
+	}
+	return false
+}
+
+func apkUpgradeArgs(args []string) bool {
+	if len(args) < 2 || args[0] != "apk" {
+		return false
+	}
+	upgrade := false
+	for _, arg := range args[1:] {
+		switch arg {
+		case "--no-cache", "-U", "--update-cache", "--available":
+			continue
+		case "upgrade":
+			if upgrade {
+				return false
+			}
+			upgrade = true
+		default:
+			// Unknown options may consume a value, print help, simulate the
+			// operation, or restrict it to particular packages.
+			return false
+		}
+	}
+	return upgrade
+}
 
 func rewriteDockerfileAPKUpgrade(_ string, src []byte) (out []byte, note, next string) {
-	stages, scaffolded := dockerStages(src)
+	stages, scaffolded, safe := dockerStages(src)
+	if !safe {
+		return nil, "", "review Dockerfile here-documents manually, then add `" + apkUpgradeArg + "` and `" + apkUpgradeRun + "` below Alpine runtime FROM instructions"
+	}
 	if !scaffolded {
 		return nil, "", ""
 	}
@@ -125,17 +190,15 @@ func dockerStageBase(stages []dockerStage, i int) (alpine, upgrades bool) {
 	}
 }
 
-// dockerHeredoc matches the opening of a here-document.
-var dockerHeredoc = regexp.MustCompile(`<<-?["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
-
-// dockerExecForm turns the exec form (RUN ["apk", "upgrade"]) into words.
-var dockerExecForm = strings.NewReplacer(`"`, " ", ",", " ", "[", " ", "]", " ")
+// dockerHeredoc accepts only complete, simple delimiter words. Other forms
+// decline the rewrite rather than risk interpreting copied content as stages.
+var dockerHeredoc = regexp.MustCompile(`<<(-?)([A-Za-z0-9_-]+|'[A-Za-z0-9_-]+'|"[A-Za-z0-9_-]+")($|[\t ;&|])`)
 
 // dockerStages reads the stages of a Dockerfile, and whether forge scaffolded
 // it: every version of forge's Dockerfile declares ARG FORGE_VERSION.
 // Continuation lines and here-documents belong to their instruction, so no text
 // inside one is taken for a FROM.
-func dockerStages(src []byte) (stages []dockerStage, scaffolded bool) {
+func dockerStages(src []byte) (stages []dockerStage, scaffolded, safe bool) {
 	lines := strings.SplitAfter(string(src), "\n")
 	end := 0
 	for i := 0; i < len(lines); i++ {
@@ -172,23 +235,40 @@ func dockerStages(src []byte) (stages []dockerStage, scaffolded bool) {
 			}
 			stages = append(stages, st)
 		case "RUN", "COPY", "ADD":
-			for _, m := range dockerHeredoc.FindAllStringSubmatch(text, -1) {
-				stop := slices.IndexFunc(lines[i+1:], func(l string) bool { return strings.TrimSpace(l) == m[1] })
+			command := strings.TrimSpace(text[len(fields[0]):])
+			matches := dockerHeredoc.FindAllStringSubmatch(command, -1)
+			if len(matches) != strings.Count(command, "<<") {
+				return nil, scaffolded, false
+			}
+			for _, m := range matches {
+				delimiter := strings.Trim(m[2], `"'`)
+				stop := slices.IndexFunc(lines[i+1:], func(l string) bool {
+					l = strings.TrimSuffix(strings.TrimSuffix(l, "\n"), "\r")
+					if m[1] == "-" {
+						l = strings.TrimLeft(l, "\t")
+					}
+					return l == delimiter
+				})
 				if stop < 0 {
-					continue // not a here-document
+					return nil, scaffolded, false
 				}
+				body := strings.Join(lines[i+1:i+1+stop], "")
 				for _, l := range lines[i+1 : i+1+stop+1] {
 					i++
 					end += len(l)
-					if l = strings.TrimSpace(l); !strings.HasPrefix(l, "#") {
-						text += "\n" + l
-					}
+				}
+				// Only a bare RUN heredoc executes its body as a script.
+				// A heredoc supplied to a command is input data, not commands.
+				if len(matches) == 1 && command == strings.TrimSpace(m[0]) {
+					command = body
+				} else {
+					command = "" // ambiguous RUN: insert the known upgrade
 				}
 			}
 			if n := len(stages); n > 0 && strings.EqualFold(fields[0], "RUN") {
-				stages[n-1].upgrades = stages[n-1].upgrades || apkUpgrade.MatchString(dockerExecForm.Replace(text))
+				stages[n-1].upgrades = stages[n-1].upgrades || dockerRunUpgrades(command)
 			}
 		}
 	}
-	return stages, scaffolded
+	return stages, scaffolded, true
 }

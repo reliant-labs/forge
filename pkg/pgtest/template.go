@@ -255,6 +255,36 @@ func ensureTemplate(s *server, key string, build func(*sql.DB, string) error) (s
 	return final, nil
 }
 
+// templateCandidate is a template database and its comment (its last-used
+// stamp).
+type templateCandidate struct{ name, comment string }
+
+// templateCandidates lists the template databases on conn's server other
+// than keep. A failed read lists none: the sweep is best-effort, and a later
+// one retries. The rows are closed before it returns, so the caller can go on
+// using conn.
+func templateCandidates(ctx context.Context, conn *sql.Conn, keep string) []templateCandidate {
+	rows, err := conn.QueryContext(ctx, `
+		SELECT datname, COALESCE(shobj_description(oid, 'pg_database'), '')
+		FROM pg_database
+		WHERE starts_with(datname, $1) AND datname <> $2`, templatePrefix, keep)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	var candidates []templateCandidate
+	for rows.Next() {
+		var c templateCandidate
+		if rows.Scan(&c.name, &c.comment) == nil {
+			candidates = append(candidates, c)
+		}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return candidates
+}
+
 // reapStaleTemplates drops, on conn's server, every published template whose
 // last-used stamp is older than ttl, and every *_build database whose builder
 // is gone. keep — the template the caller holds the lock for and is about to
@@ -271,24 +301,7 @@ func reapStaleTemplates(ctx context.Context, conn *sql.Conn, keep string, ttl ti
 	if ttl <= 0 {
 		return
 	}
-	rows, err := conn.QueryContext(ctx, `
-		SELECT datname, COALESCE(shobj_description(oid, 'pg_database'), '')
-		FROM pg_database
-		WHERE starts_with(datname, $1) AND datname <> $2`, templatePrefix, keep)
-	if err != nil {
-		return
-	}
-	type candidate struct{ name, comment string }
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if rows.Scan(&c.name, &c.comment) == nil {
-			candidates = append(candidates, c)
-		}
-	}
-	_ = rows.Close()
-
-	for _, c := range candidates {
+	for _, c := range templateCandidates(ctx, conn, keep) {
 		lockName, isBuild := strings.CutSuffix(c.name, templateBuildSuffix)
 		if !isBuild {
 			used, stamped := parseUsedComment(c.comment)

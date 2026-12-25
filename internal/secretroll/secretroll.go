@@ -31,7 +31,7 @@
 // field manager ([FieldManager]), so a forge apply (which takes back the fields
 // of kubectl's managers) and Flux both leave the annotation alone.
 //
-//forge:exclude-contract: pkg/ library: a manifest builder over the Kubernetes API types, one implementation
+//forge:exclude-contract: a manifest builder over the Kubernetes API types, one implementation
 package secretroll
 
 import (
@@ -48,7 +48,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 // Script is one pass of the roller as a POSIX shell script that needs only

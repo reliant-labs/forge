@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 func TestStatefulSetResizeExplicitReleaseOwner(t *testing.T) {

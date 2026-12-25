@@ -39,9 +39,9 @@ func After(err error, d time.Duration) error {
 	return &afterError{err: err, delay: d}
 }
 
-// RetryAfterOf returns the wait an [After] wrapper anywhere in err's chain
+// AfterOf returns the wait an [After] wrapper anywhere in err's chain
 // carries.
-func RetryAfterOf(err error) (time.Duration, bool) {
+func AfterOf(err error) (time.Duration, bool) {
 	var a *afterError
 	if errors.As(err, &a) {
 		return a.delay, true

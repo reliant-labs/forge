@@ -137,6 +137,66 @@ func TestTemplateFix_DockerfileAPKUpgradeLeavesAlone(t *testing.T) {
 	}
 }
 
+func TestTemplateFix_DockerfileAPKUpgradePreservesHeredocs(t *testing.T) {
+	t.Parallel()
+	for _, instruction := range []string{"COPY", "ADD", "RUN cat"} {
+		for _, marker := range []string{"EOF-1", "'EOF-1'", `"EOF-1"`, "-EOF-1"} {
+			t.Run(instruction+marker, func(t *testing.T) {
+				t.Parallel()
+				body := apkProdFrom + "ARG FORGE_DATE\napk upgrade\n"
+				doc := instruction + " <<" + marker + " /app/example\n" + body + "EOF-1\n"
+				before := apkForgeArgs + doc + apkProdFrom + apkInstall
+				want := apkForgeArgs + doc + apkProdFrom + apkTwoLines + apkInstall
+				assertConverges(t, apkFix, "Dockerfile", before, want)
+			})
+		}
+	}
+}
+
+func TestTemplateFix_DockerfileAPKUpgradeUnrecognizedHeredocs(t *testing.T) {
+	t.Parallel()
+	for _, doc := range []string{
+		"COPY <<EOF.1 /app/example\n" + apkProdFrom + "EOF.1\n",
+		"COPY <<'EOF 1' /app/example\n" + apkProdFrom + "EOF 1\n",
+		"COPY <<EOF-1 /app/example\n" + apkProdFrom, // unterminated
+	} {
+		t.Run(doc, func(t *testing.T) {
+			t.Parallel()
+			src := apkForgeArgs + apkProdFrom + doc
+			out, _, next := rewriteDockerfileAPKUpgrade("Dockerfile", []byte(src))
+			if out != nil || !strings.Contains(next, apkUpgradeRun) {
+				t.Fatalf("out = %q, guidance = %q", out, next)
+			}
+		})
+	}
+}
+
+func TestTemplateFix_DockerfileAPKUpgradeCommandLookingData(t *testing.T) {
+	t.Parallel()
+	for _, run := range []string{
+		`printf '%s' 'apk upgrade'`,
+		`echo "please run apk upgrade"`,
+		`["printf", "%s", "apk upgrade"]`,
+		`["echo", "apk", "upgrade"]`,
+		`apk add --upgrade curl`,
+		`apk --root upgrade add curl`,
+		`apk upgrade --help`,
+		`apk upgrade --simulate`,
+		`apk upgrade curl`,
+		`test -f /skip || apk upgrade`,
+		`if false; then apk upgrade; fi`,
+		`upgrade() { apk upgrade; }`,
+		"cat <<EOF\napk upgrade\nEOF",
+	} {
+		t.Run(run, func(t *testing.T) {
+			t.Parallel()
+			src := apkForgeArgs + apkProdFrom + "RUN " + run + "\n"
+			want := apkForgeArgs + apkProdFrom + apkTwoLines + "RUN " + run + "\n"
+			assertConverges(t, apkFix, "Dockerfile", src, want)
+		})
+	}
+}
+
 // An image forge cannot place the lines in is named with the lines and where
 // they go, and its stage stays as it is.
 func TestTemplateFix_DockerfileAPKUpgradeNamesWhatItCannotPlace(t *testing.T) {

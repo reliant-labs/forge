@@ -62,6 +62,7 @@ var obsCheckSchema = obsout.Schema{
 		"version_share", "window_not_live", "rollout_incomplete", "unjudgeable",
 		"serving", "serving.state", "serving.release", "serving.detail", "serving.targets", "serving.targets.name", "serving.targets.check",
 		"serving.targets.state", "serving.targets.url", "serving.targets.served", "serving.targets.detail",
+		"serving.queued", "serving.queued.waiting_on", "serving.queued.holds", "serving.queued.holds.action_url",
 		"runs", "runs.workloads", "runs.succeeded", "runs.failed", "runs.running",
 		"runs.runs", "runs.runs.name", "runs.runs.workload", "runs.runs.result", "runs.runs.reason", "runs.runs.release", "runs.runs.started_at", "runs.runs.finished_at",
 		"new_issues", "regressed_issues", "firing_alerts", "standing_critical_alerts", "issue_alerts", "baseline_alerts", "pre_existing_alerts", "workload_findings",
@@ -198,8 +199,75 @@ type obsCheckOpts struct {
 	client, build string
 }
 
-// obsCheckPollEvery is how often --wait asks again.
-const obsCheckPollEvery = 15 * time.Second
+// --wait reads the release's health again only when the answer can have
+// changed. A read costs the control plane about 17 ClickHouse queries from
+// the org's hourly quota, which its alert rules share (control-plane#6225),
+// and reading sooner reports nothing sooner: the wait ends when the after
+// window completes, on --early-pass, or when traffic can never judge the
+// release, never on a finding in an open window.
+const (
+	// obsCheckPollEvery is the sleep when no instant below is nearer: a
+	// release that finally shipped is noticed within it.
+	obsCheckPollEvery = time.Minute
+	// obsCheckEarlyPassPollEvery is the sleep once --early-pass could
+	// apply: a pass a finding held back is noticed within it.
+	obsCheckEarlyPassPollEvery = 30 * time.Second
+	// obsCheckLateTelemetry is how long after the after window ends it is
+	// read, so the telemetry of its last seconds can land.
+	obsCheckLateTelemetry = 5 * time.Second
+	// obsCheckPollFloor is the shortest sleep between two reads.
+	obsCheckPollFloor = 5 * time.Second
+)
+
+// checkWait is what the sleep after a read of an open window depends on.
+type checkWait struct {
+	// unshipped: no attempt has shipped the release, so its window has no
+	// end of its own yet, and only the ordinary interval applies.
+	unshipped bool
+	// earlyPass is --early-pass (0: off); earlyFrom is the start of the
+	// after window earlyPassWhy judges, the live-attributed report's.
+	earlyPass time.Duration
+	earlyFrom time.Time
+	// ends is when the after window finishes (Report.AfterEnds); zero when
+	// the report places the window nowhere.
+	ends     time.Time
+	deadline time.Time
+}
+
+// next is how long to sleep after a read at now, or false when no read fits
+// before the deadline any more. It wakes at the earliest of: the ordinary
+// interval (30s once --early-pass could apply), the moment --early-pass
+// first can apply, and the window's end plus obsCheckLateTelemetry; never
+// sooner than obsCheckPollFloor, and never later than the final read,
+// obsCheckFinalReadMargin before the deadline, so a window that ends in the
+// last interval of --timeout is still judged. An instant already past (a
+// window the control plane has not closed yet: late data, a skewed clock)
+// is no reason to read again soon, so the ordinary interval stands.
+func (w checkWait) next(now time.Time) (time.Duration, bool) {
+	last := w.deadline.Add(-obsCheckFinalReadMargin)
+	if !now.Before(last) {
+		return 0, false
+	}
+	at := now.Add(obsCheckPollEvery)
+	sooner := func(t time.Time) {
+		if t.After(now) && t.Before(at) {
+			at = t
+		}
+	}
+	if !w.unshipped {
+		if w.earlyPass > 0 {
+			if opens := w.earlyFrom.Add(w.earlyPass); opens.After(now) {
+				sooner(opens)
+			} else {
+				sooner(now.Add(obsCheckEarlyPassPollEvery))
+			}
+		}
+		if !w.ends.IsZero() {
+			sooner(w.ends.Add(obsCheckLateTelemetry))
+		}
+	}
+	return min(max(at.Sub(now), obsCheckPollFloor), last.Sub(now)), true
+}
 
 // obsCheckSleep waits between polls. A seam: the test advances its own clock.
 var obsCheckSleep = func(ctx context.Context, d time.Duration) error {
@@ -506,7 +574,16 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 			earlyPassWhy(liveWin.attribute(judges.apply(ctx, res.Report, opts.Overrides)), o.earlyPass) != "" {
 			break
 		}
-		if !d.Now().Add(obsCheckPollEvery).Before(deadline) {
+		wait := checkWait{unshipped: unshipped, earlyPass: o.earlyPass, deadline: deadline}
+		if o.earlyPass > 0 {
+			wait.earlyFrom = liveWin.attribute(res.Report).After.From
+		}
+		if r := res.Report; !r.After.From.IsZero() || !r.Subject.PromotedAt.IsZero() {
+			// Without a start, AfterEnds is After.To, the moment of the read.
+			wait.ends = r.AfterEnds()
+		}
+		sleep, ok := wait.next(d.Now())
+		if !ok {
 			res.Report = attributeCheck(ctx, d, b, res.Report, liveWin)
 			fillCheckDoc(&doc, b.Info(), env, res, o, "")
 			doc.Waited = o.timeout.String()
@@ -522,7 +599,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		} else {
 			fmt.Fprintf(d.Stderr, "waiting for the after window of %s (ends %s)\n", subjectName(res.Report), res.Report.AfterEnds().UTC().Format(time.RFC3339))
 		}
-		if err := obsCheckSleep(ctx, obsCheckPollEvery); err != nil {
+		if err := obsCheckSleep(ctx, sleep); err != nil {
 			return bad(obsbackend.Undetermined("interrupted while waiting").Cause(err))
 		}
 	}
@@ -736,8 +813,9 @@ const earlyPassVersionShare = 0.99
 
 // earlyPassWhy says why an open after window is good enough to PASS now, or ""
 // when it is not: at least min of it observed, every service the window can
-// judge with a measured version share served by the judged version and at
-// least min_requests for its request figures, the evidence
+// judge, or that served requests in it, with a measured version share served by
+// the judged version, every one it can judge with at least min_requests for its
+// request figures, the evidence
 // a finished window would pass on, no finding of any policy (a warn too), no
 // new or regressed issue, firing alert or workload restart, and no critical
 // alert standing or unread.
@@ -779,19 +857,15 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 	// Waiting on it held every early pass of an env with one quiet
 	// workload (control-plane prod: identity-reconciler, admin-api, three
 	// frontends with a handful of page views) to the end of the window, to
-	// reach the verdict it already had. Request-bearing services still
-	// need proof, and every judgeable service needs a completed rollout.
+	// reach the verdict it already had. One that serves requests in the after
+	// window must still have finished its rollout, as every judgeable service
+	// must: a measured share of the judged version, or the wait goes on.
 	var proven, browserProven, requestsSeen bool
 	var unjudged []string
 	for _, s := range r.Services {
 		requestsSeen = requestsSeen || s.After.Requests > 0
 		requests, browser := r.Judgeable(s)
-		// A thin baseline does not exempt observed request traffic from
-		// the open-window evidence requirement.
-		if s.After.Requests > 0 && !requests {
-			return ""
-		}
-		if (requests || browser) && (s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare) {
+		if (requests || browser || s.After.Requests > 0) && (s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare) {
 			return ""
 		}
 		if requests {
@@ -806,8 +880,11 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 			}
 			browserProven = true
 		}
-		if !requests && !browser {
+		switch {
+		case !requests && !browser:
 			unjudged = append(unjudged, s.Service)
+		case !requests && s.After.Requests > 0:
+			unjudged = append(unjudged, s.Service+" (its requests)")
 		}
 	}
 	// What proves the finished window good proves the open one: a compared

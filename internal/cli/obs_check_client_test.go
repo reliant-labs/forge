@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"path/filepath"
 	"slices"
@@ -232,11 +233,13 @@ func runClientWait(t *testing.T, c *clockCaller, args ...string) (string, []time
 
 // A --timeout shorter than the poll interval still waits it out: the poll
 // sleeps until the deadline and reads once more there, so adoption that
-// arrives before the deadline is judged.
+// arrives before the deadline is judged. Each poll reads five statements: the
+// window's builds and exits, and, for new crash issues, the history's builds
+// and exits and its crash issues.
 func TestObsCheckClientWaitShorterThanThePoll(t *testing.T) {
 	c := &clockCaller{arrives: obsNow.Add(3*time.Minute + 30*time.Second), before: buildsReply(4), after: buildsReplyOf(2500, 4)}
 	out, slept, err := runClientWait(t, c, "--timeout", "4m")
-	if exitCodeForError(err) != 0 || !slices.Equal(slept, []time.Duration{4 * time.Minute}) || c.reads != 4 {
+	if exitCodeForError(err) != 0 || !slices.Equal(slept, []time.Duration{4 * time.Minute}) || c.reads != 2*5 {
 		t.Fatalf("exit %d (%v), slept %v, statements %d\n%s", exitCodeForError(err), err, slept, c.reads, out)
 	}
 	if doc := decode(t, out); doc["verdict"] != "PASS" || doc["waited"] != "4m0s" {
@@ -249,7 +252,7 @@ func TestObsCheckClientWaitShorterThanThePoll(t *testing.T) {
 func TestObsCheckClientWaitTimesOut(t *testing.T) {
 	c := &clockCaller{arrives: obsNow.Add(time.Hour), before: buildsReply(4), after: buildsReplyOf(2500, 4)}
 	out, slept, err := runClientWait(t, c, "--timeout", "12m")
-	if exitCodeForError(err) != 8 || !slices.Equal(slept, []time.Duration{5 * time.Minute, 5 * time.Minute, 2 * time.Minute}) || c.reads != 8 {
+	if exitCodeForError(err) != 8 || !slices.Equal(slept, []time.Duration{5 * time.Minute, 5 * time.Minute, 2 * time.Minute}) || c.reads != 4*5 {
 		t.Fatalf("exit %d (%v), slept %v, statements %d\n%s", exitCodeForError(err), err, slept, c.reads, out)
 	}
 	if doc := decode(t, out); doc["verdict"] != "INCONCLUSIVE" || doc["waited"] != "12m0s" {
@@ -282,5 +285,69 @@ func TestObsCheckClientRefusesPromotionFlags(t *testing.T) {
 	}
 	if _, _, err := runClientCheck(t, buildsReply(4), declaredApps, "prod", "--build", "412"); exitCodeForError(err) != 1 {
 		t.Errorf("--build without --client: exit %d", exitCodeForError(err))
+	}
+}
+
+// crashIssuesReply is the app's crash issues per build: one 411 and 412 share
+// (old), one only 412 has (new).
+const crashIssuesReply = `{"sqlColumns":[{"name":"fingerprint","type":"String"},{"name":"build","type":"String"},{"name":"events","numeric":true},
+{"name":"first_seen","type":"DateTime64(9)"},{"name":"title","type":"String"}],
+"rows":[{"group":{"fingerprint":"aaaaaaaaaaaaaaaa","build":"411","first_seen":"2026-10-20 10:00:00.000000000","title":"EXC_BAD_ACCESS: "},"values":[10]},
+{"group":{"fingerprint":"aaaaaaaaaaaaaaaa","build":"412","first_seen":"2026-10-22 10:00:00.000000000","title":"EXC_BAD_ACCESS: "},"values":[3]},
+{"group":{"fingerprint":"bbbbbbbbbbbbbbbb","build":"412","first_seen":"2026-10-22 10:30:00.000000000","title":"EXC_BREAKPOINT: "},"values":[7]}]}`
+
+// A crash issue no earlier build had is a new_crash_issue finding: a warning
+// by default, a failure once it reaches new_crash_issue_min_events.
+func TestObsCheckClientNewCrashIssue(t *testing.T) {
+	run := func(args ...string) (obsCheckDoc, error) {
+		t.Helper()
+		tc := &trafficCaller{answers: map[string]string{"crashed_sessions": buildsReply(4), "AS crash_exits": `{"sqlColumns":[],"rows":[]}`, "GROUP BY fingerprint, build": crashIssuesReply}}
+		old := obsDepsOverride
+		t.Cleanup(func() { obsDepsOverride = old })
+		facts := issuesCloudFacts()
+		facts.ClientApps = declaredApps
+		obsDepsOverride = &obsDeps{
+			Facts: func(context.Context, io.Writer, string) (obsbackend.Facts, error) { return facts, nil },
+			Cloud: func(_ context.Context, env string) (obsbackend.Cloud, error) {
+				return obsbackend.Cloud{Env: env, EnvID: "env-prod", OrgID: "org-1", Caller: tc}, nil
+			},
+			Now: func() time.Time { return obsNow },
+		}
+		var out, errb bytes.Buffer
+		cmd := newTestRootCmd(t)
+		cmd.SetOut(&out)
+		cmd.SetErr(&errb)
+		cmd.SetArgs(append([]string{"obs", "check", "prod", "--client", "corewake-ios", "--json"}, args...))
+		err := cmd.Execute()
+		var doc obsCheckDoc
+		if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil {
+			t.Fatalf("%v\n%s\n%s", jerr, out.String(), errb.String())
+		}
+		return doc, err
+	}
+	doc, err := run("--threshold", "min_sessions=100")
+	if err != nil || doc.Verdict != string(releasehealth.Pass) {
+		t.Fatalf("verdict %s, %v: a new crash issue warns by default", doc.Verdict, err)
+	}
+	if len(doc.Client.NewCrashIssues) != 1 || doc.Client.NewCrashIssues[0].Fingerprint != "bbbbbbbbbbbbbbbb" || doc.Client.NewCrashIssues[0].Events != 7 {
+		t.Fatalf("new crash issues = %+v", doc.Client.NewCrashIssues)
+	}
+	var f *releasehealth.Finding
+	for i := range doc.Findings {
+		if doc.Findings[i].Code == releasehealth.ClientNewCrashIssue {
+			f = &doc.Findings[i]
+		}
+	}
+	if f == nil || f.Policy != releasehealth.PolicyWarn || f.Ref != "bbbbbbbbbbbbbbbb" {
+		t.Fatalf("findings = %+v", doc.Findings)
+	}
+	doc, err = run("--threshold", "min_sessions=100", "--threshold", "new_crash_issue_min_events=5")
+	if exitCodeForError(err) != 1 || doc.Verdict != string(releasehealth.Fail) {
+		t.Fatalf("verdict %s, exit %d: 7 events reach new_crash_issue_min_events 5", doc.Verdict, exitCodeForError(err))
+	}
+	// Even with too few sessions to judge the rates, a new crash fails it.
+	doc, err = run("--threshold", "min_sessions=5000", "--threshold", "new_crash_issue_min_events=5")
+	if exitCodeForError(err) != 1 || doc.Verdict != string(releasehealth.Fail) {
+		t.Fatalf("low adoption: verdict %s, exit %d", doc.Verdict, exitCodeForError(err))
 	}
 }

@@ -87,7 +87,7 @@ func handOffToUpgradeTarget(ctx context.Context, w io.Writer, inv invocation, pr
 		ctx = context.Background()
 	}
 	args = withUpgradeTarget(args, t.pin)
-	res, err := resolveTarget(ctx, w, projectRoot, t)
+	res, err := resolveTarget(ctx, w, projectRoot, t, false)
 	if err != nil {
 		return false, upgradeTargetFailure(t, args, err)
 	}

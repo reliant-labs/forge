@@ -66,6 +66,9 @@ import (
 // survives on every OS — or a plain string naming a single executable, for a
 // human who points it at a script. A plain string is never split on spaces:
 // shell-style splitting is exactly the thing that differs between platforms.
+//
+// When it is set, the host's session is forge's only sign-in: a stored `forge
+// login` is not used, and a helper that yields no token is the command's error.
 const HelperEnv = "FORGE_CREDENTIAL_HELPER"
 
 // ProtocolVersion is the version of the Request/Response shapes. A Response

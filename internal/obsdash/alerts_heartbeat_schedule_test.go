@@ -2,7 +2,6 @@ package obsdash
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 )
 
@@ -97,13 +97,9 @@ func TestHeartbeatSQLFollowsASchedule(t *testing.T) {
 
 // TestHeartbeatScheduleSQLOnClickHouse holds the SQL's idea of the last due
 // run to robfig/cron's, the scheduler forge's own crons and most others agree
-// with, on a real ClickHouse. Set FORGE_ALERT_CLICKHOUSE to a running
-// container with clickhouse-client (password "pw").
+// with, on a real ClickHouse.
 func TestHeartbeatScheduleSQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	for _, tc := range []struct{ spec, tz string }{
 		{"*/15 * * * *", "UTC"},
 		{"0 6 * * 1-5", "Europe/Berlin"},

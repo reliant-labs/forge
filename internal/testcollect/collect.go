@@ -428,7 +428,7 @@ func gatherPods(ctx context.Context, opts Options, c *ClusterTarget, add func(So
 		req, err := coverageRequest(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)))
 		var resp *http.Response
 		if err == nil {
-			resp, err = opts.Kube.Do(ctx, c.Context, c.Namespace, p.Name, c.Port, req)
+			resp, err = opts.Kube.Do(ctx, c.Context, c.Namespace, p.Name, c.Port, req) //nolint:bodyclose // readResponse closes it
 		}
 		fs := readResponse(resp, err, &s)
 		for i := range fs {
@@ -451,7 +451,7 @@ func pullHTTP(ctx context.Context, c *http.Client, addr string) ([]covFile, Sour
 		s.Status, s.Error = SourceFailed, err.Error()
 		return nil, s
 	}
-	resp, err := c.Do(req)
+	resp, err := c.Do(req) //nolint:bodyclose // readResponse closes it
 	fs := readResponse(resp, err, &s)
 	now := time.Now()
 	for i := range fs {

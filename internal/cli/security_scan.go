@@ -216,7 +216,7 @@ SBOMs yet) and 2 when it failed; a scan that exits 1 or 2 keeps its code.`,
 	cmd.Flags().StringVar(&opts.upload.project, "project", "", "with --upload: the project to record it under (default: forge.yaml's name, else the env documents' project)")
 	cmd.Flags().StringVar(&opts.upload.ref, "ref", "", "with --upload: the branch scanned (default: the CI job's or the checkout's branch)")
 	cmd.Flags().BoolVar(&opts.upload.defaultBranch, "default-branch", false, "with --upload: record the ref as the repository's default branch (default: detected from the GitHub Actions event, else origin/HEAD)")
-	cmd.Flags().StringVar(&opts.upload.token, "token", "", "with --upload: a control-plane token with sbom:write or deploy:write (default: FORGE_CONTROL_PLANE_TOKEN, forge login, or the GitHub Actions job's identity)")
+	cmd.Flags().StringVar(&opts.upload.token, "token", "", "with --upload: a control-plane token with sbom:write or deploy:write (default: FORGE_CONTROL_PLANE_TOKEN, the GitHub Actions job's identity, or this machine's sign-in)")
 	cmd.Flags().StringVar(&opts.upload.org, "org", "", "with --upload: the organization to record it in when the project is not a hosted project (needed for a person's forge login; a token's org is its own)")
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		opts.upload.defaultBranchSet = cmd.Flags().Changed("default-branch")

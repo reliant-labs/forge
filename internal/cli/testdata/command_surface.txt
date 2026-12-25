@@ -96,7 +96,7 @@ forge db analyze queries	cmd	all:bool allow-version-skew:bool base:string captur
 forge db backups	cmd	allow-version-skew:bool database:string db:string json:bool project-dir/C:string
 forge db introspect	cmd	allow-version-skew:bool dsn:string format:string project-dir/C:string table:string
 forge db migrate	group	allow-version-skew:bool project-dir/C:string
-forge db migrate force	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
+forge db migrate force	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string stopped-at:uint
 forge db migrate status	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
 forge db migrate up	cmd	allow-version-skew:bool dir:string dsn:string lock-attempts:int lock-timeout:string project-dir/C:string statement-timeout:string
 forge db migrate version	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
@@ -524,3 +524,4 @@ forge ui component search	cmd	allow-version-skew:bool project-dir/C:string
 forge ui sourcemaps	group	allow-version-skew:bool project-dir/C:string
 forge ui sourcemaps push	cmd	allow-version-skew:bool base-path:string build-id:string dry-run:bool env:string frontend:string org:string project-dir/C:string project:string
 forge version	cmd	project-dir/C:string
+forge why	cmd	allow-version-skew:bool at:string cloud:bool json:bool project-dir/C:string verbose:bool

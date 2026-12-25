@@ -229,7 +229,11 @@ Examples:
   forge tools install syft grype
   forge tools install kcl`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			goErr := runToolsInstall(cmd.Context(), version, force, args...)
+			projectDir, err := projectRoot()
+			if err != nil {
+				projectDir = "."
+			}
+			goErr := runToolsInstall(cmd.Context(), projectDir, version, force, args...)
 			if len(args) > 0 {
 				return goErr
 			}
@@ -376,7 +380,7 @@ func installFetchedTool(ctx context.Context, t toolfetch.Tool) error {
 // runToolsInstall installs the named tools — the required codegen tools when
 // none are named. Returns the first install error (if any) but always tries
 // every tool so users see the full picture.
-func runToolsInstall(ctx context.Context, version string, force bool, names ...string) error {
+func runToolsInstall(ctx context.Context, projectDir, version string, force bool, names ...string) error {
 	fetched := fetchedTools()
 	needsGo := len(names) == 0
 	for _, n := range names {
@@ -391,27 +395,25 @@ func runToolsInstall(ctx context.Context, version string, force bool, names ...s
 		"buf": func() error {
 			// The buf this project pins (go.mod's, else forge's): the one
 			// `forge generate` and `forge ci gate` run.
-			root, _ := projectRoot()
-			return goInstallTool(ctx, "buf", bufModulePath+"@"+toolpin.BufFor(root).Version, force)
+			return goInstallTool(ctx, "buf", bufModulePath+"@"+toolpin.BufFor(projectDir).Version, force)
 		},
 		"golangci-lint": func() error { return installPinnedGolangciLint(ctx, force) },
 	}
 	var order []string
-	// The project's own set: a connect-go v2 project installs the v2
-	// protoc-gen-connect-go. Outside a project (no forge.yaml above), the
-	// module in the working directory decides, else the v1 default.
-	majorDir := "."
-	if root, err := projectRoot(); err == nil {
-		majorDir = root
-	}
-	for _, t := range projectProtoTools(majorDir) {
+	// A newly scaffolded project may be outside the current directory.
+	// Pick both the Connect major and the versions from the target module.
+	for _, t := range projectProtoTools(projectDir) {
 		known[t.Binary] = func() error {
 			reinstall := force
-			if other, ok := otherConnectMajorOnPath(ctx, t); ok && !force {
+			// Only a go.mod that requires connect says which major is wanted:
+			// elsewhere the v1 default is a guess, no reason to replace a v2
+			// plugin with it.
+			other, ok := otherConnectMajorOnPath(ctx, t)
+			if ok && !force && goModRequireVersion(projectDir, t.VersionModule) != "" {
 				fmt.Printf("🔁 %-26s on PATH is connect-go %s's; this project uses %s — reinstalling\n", t.Binary, other, t.VersionModule)
 				reinstall = true
 			}
-			return goInstallTool(ctx, t.Binary, t.Module+"@"+resolveToolVersion(ctx, ".", t, version), reinstall)
+			return goInstallTool(ctx, t.Binary, t.Module+"@"+resolveToolVersion(ctx, projectDir, t, version), reinstall)
 		}
 		order = append(order, t.Binary)
 	}
@@ -442,6 +444,39 @@ func runToolsInstall(ctx context.Context, version string, force bool, names ...s
 	fmt.Println()
 	fmt.Println("✅ All requested tools installed.")
 	return nil
+}
+
+// installMissingProtoTools is `project new`'s plugin step. It installs the
+// codegen tools this machine has none of, for the NEW project's connect-go
+// major, and replaces nothing. `forge generate` runs what a project's go.mod
+// pins from forge's own tool cache when the installed tool differs, and the
+// scaffold has already judged what is installed by the time this runs:
+// replacing a binary then changes what that verdict was about.
+func installMissingProtoTools(ctx context.Context, projectDir string) error {
+	gobin, err := goBinDir(ctx)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, t := range projectProtoTools(projectDir) {
+		if other, ok := otherConnectMajorOnPath(ctx, t); ok {
+			fmt.Printf("✅ %-26s on PATH is connect-go %s's; kept (%s generate runs this project's from forge's tool cache)\n", t.Binary, other, Name())
+			continue
+		}
+		// goInstallTool looks on PATH only, and a Go bin directory that is
+		// not on PATH still holds the user's tool.
+		installed := filepath.Join(gobin, t.Binary+exeSuffix())
+		if _, err := exec.LookPath(t.Binary); err != nil {
+			if _, err := os.Stat(installed); err == nil {
+				fmt.Printf("✅ %-26s already at %s; kept. %s\n", t.Binary, installed, goBinHint)
+				continue
+			}
+		}
+		if err := goInstallTool(ctx, t.Binary, t.Module+"@latest", false); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // otherConnectMajorOnPath reports whether the binary PATH resolves for t is a

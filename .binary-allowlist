@@ -29,3 +29,18 @@ internal/cli/testdata/siteaudit/*.png
 # The site starters' placeholder social card (1200x630), carrying the
 # forge:placeholder-image marker the site audit flags (pkg/siteaudit).
 internal/templates/frontend/site/*/public/og.png
+
+# dSYM DWARF files (Mach-O): real Xcode output for main.swift and util.c,
+# what pkg/symbolicate's tests resolve crash frames through and check against
+# atos. pkg/symbolicate/testdata/gen/README.md says how they were built; the
+# DWARF's paths are prefix-mapped to /src.
+pkg/symbolicate/testdata/apple/Shop
+pkg/symbolicate/testdata/apple/Avg
+
+# Android NDK libraries (ELF, arm64-v8a): real NDK r27c clang output for
+# gen/ndk/shop.cpp (DWARF 4, DWARF 5, and the first one llvm-strip'ed), what
+# pkg/symbolicate's tests resolve native frames through and check against
+# ndk-stack. The root .gitignore ignores *.so: they are added with -f.
+pkg/symbolicate/testdata/ndk/libshop.so
+pkg/symbolicate/testdata/ndk/dwarf5/libshop.so
+pkg/symbolicate/testdata/ndk/stripped/libshop.so

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 )
 
 // TestDefaultAlertSQLOnClickHouse runs every generated default against a real
@@ -17,14 +19,10 @@ import (
 // counters, an unsampled error ratio, low traffic, a stopped service and a
 // young one. The goldens pin the text; this pins what it MEANS.
 //
-// Set FORGE_ALERT_CLICKHOUSE to the name of a running container with
-// clickhouse-client and the exporter's tables (password "pw"), e.g. the one
-// internal/templates' ClickStack gate starts.
+// It runs in the integration lane, on a container of its own
+// (obstest.Container), as every ClickHouse test of this package does.
 func TestDefaultAlertSQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw",
@@ -136,10 +134,7 @@ func TestDefaultAlertSQLOnClickHouse(t *testing.T) {
 // ratio, events inside and outside the window, other envs, and a workload-less
 // event. Same container and conventions as TestDefaultAlertSQLOnClickHouse.
 func TestMetadataAlertSQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw",
@@ -230,10 +225,7 @@ func TestMetadataAlertSQLOnClickHouse(t *testing.T) {
 // about a Job-named object and another project's job are not counted, and a job
 // with no completed run has NULL durations. Same gate as the alert defaults.
 func TestJobsSummarySQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "TSV")

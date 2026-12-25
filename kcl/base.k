@@ -126,6 +126,15 @@ OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-rele
 # RemediationExecutor.image names one, never a reference that cannot pull.
 ML_REMEDIATOR_IMAGE: str = ""
 
+# The forge query component (cmd/forge-query): forge's own image, built,
+# signed and attested by forge's release
+# (.github/workflows/release-query-image.yml) and pinned here by digest,
+# `ghcr.io/reliant-labs/forge-query:<v>@sha256:<d>`. The release's bump PR
+# writes it (docs/releasing.md, "The forge-query image"). EMPTY until the
+# first release publishes the image: an env that declares the component then
+# has to name an image itself, never a reference that cannot pull.
+FORGE_QUERY_IMAGE: str = ""
+
 # The node-local Service the agent DaemonSet is reached through
 # (internalTrafficPolicy: Local), in `Observability.agent.namespace`.
 OTEL_AGENT_SERVICE: str = "otel-agent"

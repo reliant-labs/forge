@@ -6,7 +6,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/reliant-labs/forge/pkg/querycapture"
@@ -50,13 +49,13 @@ func (*PgxTracer) start(ctx context.Context, name string, attrs ...attribute.Key
 	if !parent.SpanContext().IsValid() {
 		return ctx
 	}
-	ctx, span := parent.TracerProvider().Tracer(pgxTracerName).Start(ctx, name,
+	ctx, span := parent.TracerProvider().Tracer(pgxTracerName).Start(ctx, name, //nolint:spancheck // ended by endSpan, from the matching Trace*End
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(append([]attribute.KeyValue{
 			attribute.String("db.system.name", System),
 			attribute.String("db.system", System),
 		}, attrs...)...))
-	return context.WithValue(ctx, pgxSpanKey{}, span)
+	return context.WithValue(ctx, pgxSpanKey{}, span) //nolint:spancheck // carried to the Trace*End, which ends it
 }
 
 func ownSpan(ctx context.Context) trace.Span {
@@ -70,8 +69,7 @@ func endSpan(ctx context.Context, err error) {
 		return
 	}
 	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
+		recordError(span, err)
 	}
 	span.End()
 }
@@ -139,8 +137,7 @@ func (t *PgxTracer) TraceBatchQuery(ctx context.Context, _ *pgx.Conn, data pgx.T
 	}
 	span.AddEvent(statementName(data.SQL), trace.WithAttributes(statementAttributes(data.SQL)...))
 	if data.Err != nil {
-		span.RecordError(data.Err)
-		span.SetStatus(codes.Error, data.Err.Error())
+		recordError(span, data.Err)
 	}
 }
 

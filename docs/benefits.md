@@ -96,7 +96,6 @@ prints this list for the directory you run it in.
 | [Static sites are full projects](#static-site-first-class)           | any language                  | In a Vite or Next.js app, `forge project new --in-place --kind site --name <name>` writes forge.yaml and deploy/kcl and leaves your code alone.                                                                                                                                  | ~10 min    |
 | [Telemetry for any Node process](#node-telemetry)                    | a Node package (package.json) | `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start.                                                                                                                                 | ~15 min    |
 | [OpenTelemetry bootstrap per language](#otel-bootstrap-any-language) | any language                  | `forge obs init --lang python > observability.py` (or go, node, ruby, dotnet, java, deno, swift, android; `--write` writes it), then call it once at startup as its header says                                                                                                  | ~10 min    |
-| [Heartbeats for unseen scheduled jobs](#heartbeats-external-jobs)    | any language                  | Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`                                                                                                        | ~15 min    |
 | [Monitoring for any app](#monitoring-any-language)                   | any language                  | `forge login`, then `forge obs init prod`, and set the `OTEL_*` variables it prints in the app's environment                                                                                                                                                                     | ~15 min    |
 | [Skills that match your forge](#skills-in-the-binary)                | any language                  | `forge skill load adopt`: what forge can do for this repo, with estimates to quote.                                                                                                                                                                                              | ~2 min     |
 | [Built-in MCP server](#mcp-server)                                   | any language                  | `claude mcp add forge -- npx -y @reliantlabs/forge mcp` (or any MCP client); then call `skill_load` with `adopt` (`forge` in a forge project). The other tools are a `forge_tools` call away.                                                                                    | ~2 min     |
@@ -252,6 +251,22 @@ _Enforced · Forge, on any infrastructure_
 - source [`internal/cli/new_any.go`](../internal/cli/new_any.go)
 - source [`internal/cli/new_observe.go`](../internal/cli/new_observe.go)
 - skill `adopt/any-stack` (`forge skill load adopt/any-stack`)
+
+<a id="grow-beside-legacy"></a>
+
+### New services beside a legacy app
+
+`forge project new --kind service --beside <dir>` scaffolds a forge Go project around an app it does not replace yet: the legacy app's Dockerfile or compose workloads are declared beside the new API in every env, hosted on Reliant Cloud with the env's managed database, so new features are written forge-native while the old app keeps running.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** Move the legacy app into a directory inside the project (e.g. `legacy/`), then `forge project new --in-place --kind service --beside legacy --dry-run`; drop `--dry-run` to write it.
+
+**Evidence:**
+
+- command `forge project new --beside`
+- source [`internal/cli/new_beside.go`](../internal/cli/new_beside.go)
+- skill `adopt/strangler` (`forge skill load adopt/strangler`)
 
 <a id="adopt-existing-project"></a>
 
@@ -459,7 +474,7 @@ _Enforced · Forge, on any infrastructure_
 - command `forge scaffold operator`
 - library [`pkg/controller`](../pkg/controller)
 - library [`pkg/appkit/operatorkit`](../pkg/appkit/operatorkit)
-- library [`pkg/stsresize`](../pkg/stsresize)
+- source [`internal/stsresize`](../internal/stsresize)
 - library [`pkg/cmdkit`](../pkg/cmdkit)
 - command `forge scaffold crd`
 - skill `binaries` (`forge skill load binaries`)
@@ -894,9 +909,9 @@ _Enforced · Reliant Cloud_
 
 <a id="managed-postgres-restore-drill"></a>
 
-### Restores are drilled, not assumed
+### Database restores tested end to end
 
-An automated drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not.
+A restore drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not; it is run by hand, not on a schedule.
 
 _Enforced · Reliant Cloud_
 
@@ -2161,6 +2176,7 @@ _Enforced · Forge, on any infrastructure_
 | `kubernetes-inventory-dead-declaration` | A Kubernetes inventory field or list path that overlaps a declared list, so the declaration ships nothing instead of inventory rows                                              | bare `forge lint` |
 | `pdb-blocks-drain`                      | A PodDisruptionBudget that can never allow a disruption blocks every node drain forever (checked over each env's real render, hand-written manifests included)                   | bare `forge lint` |
 | `hosted-image-base/host-bearing-image`  | An image naming a registry host on a hosted workload, where the platform admits only its own subtree                                                                             | bare `forge lint` |
+| `docker-build-context/outside-project`  | A `DockerBuild.context` that `forge env build` refuses, in an env that renders cleanly, so it is found only when a release is cut                                                | bare `forge lint` |
 | `flux-job-ttl`                          | A Job with a TTL, which Flux re-creates every interval after the TTL deletes it, so it runs again and again                                                                      | bare `forge lint` |
 | `flux-job-unhashed`                     | A Job whose name carries no spec hash, so every reconcile after its first change fails on the immutable Job                                                                      | bare `forge lint` |
 | `flux-force-on-data`                    | A force-recreate annotation on a kind that holds data, so a reconcile can delete and re-create it                                                                                | bare `forge lint` |
@@ -2811,7 +2827,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Signed release delivery
 
-Delivery bundles are signed with the org's key and the cluster applies a digest only if the signature verifies.
+Delivery bundles are signed with the org's key and each signature is verified and recorded; an env can opt in to applying a digest only if its signature verifies.
 
 _Enforced · Reliant Cloud_
 
@@ -2824,7 +2840,7 @@ _Enforced · Reliant Cloud_
 
 ### Tenant workloads sandboxed
 
-Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite proves no query, secret or network path crosses tenants.
+Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite checks that secrets, hostnames and image registry paths stay with their own org.
 
 _Enforced · Reliant Cloud_
 
@@ -3964,7 +3980,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env of a forge app gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
@@ -4528,13 +4544,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Heartbeats for unseen scheduled jobs
 
-A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on the env raises HeartbeatMissed when a run is late or reports an error.
+A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on an env forge deploys raises HeartbeatMissed when a run is late or reports an error.
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`. **Agent time:** ~15 min.
-
-**Use:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in the env (or `schedule:` with the job's cron line), then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`.
+**Use:** Add `forge.Heartbeat {name = "nightly", every = "24h", grace = "30m"}` to the env's `forge.Alerts.heartbeats` (or `schedule` with the job's cron line), run `forge env deploy prod`, then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`. A monitoring-only env (`forge obs init`) cannot use one.
 
 **Why:** A job forge does not run leaves nothing forge can see, so it reports in. The check-in needs no forge sign-in, only the ingest token the app already sends telemetry with; from SQL it is one `net.http_post`.
 
@@ -4542,6 +4556,21 @@ _Enforced · Forge, on any infrastructure_
 
 - command `forge obs checkin`
 - skill `observability/heartbeats` (`forge skill load observability/heartbeats`)
+
+<a id="obs-health-digest"></a>
+
+### A daily health digest
+
+`forge obs digest <env>` reports an env's health over a range (a day by default) as one markdown or JSON report: healthy, regressed or not_enough_signal, with the new and regressed issues, firing alerts, workloads needing a look and the release in force, and exits like `forge obs check`, so an agent reads it before it works and a scheduled job files it.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** `forge obs digest prod > HEALTH.md`, or `--json` (forge.obs.digest/v1); `--since 7d` for the week.
+
+**Evidence:**
+
+- command `forge obs digest`
+- skill `observability/digest` (`forge skill load observability/digest`)
 
 <a id="monitoring-any-language"></a>
 

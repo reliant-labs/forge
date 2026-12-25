@@ -860,6 +860,10 @@ const (
 // control plane writes into the env's secret store, for ESO to deliver.
 const ControlPlaneSecretDeliveryStore = "store"
 
+// ControlPlaneSecretObjectConfigMap is the Object of a control-plane secret
+// delivered as a ConfigMap (forge.AdminActions.keys_object = "config_map").
+const ControlPlaneSecretObjectConfigMap = "config_map"
+
 // ControlPlaneSecretStoreName is the store name the control plane writes a
 // store-delivered telemetry_token under: one value, `authorization=Bearer
 // <jwt>`. The Secret's keys are derived from it by the ExternalSecret
@@ -904,6 +908,13 @@ type ShapeControlPlaneSecret struct {
 	// The control plane reports such an env as waiting on the delivery.
 	// Omitted when false, so a shape recorded before the field is unchanged.
 	Required bool `json:"required,omitempty"`
+	// Object is ControlPlaneSecretObjectConfigMap when the control plane
+	// writes a ConfigMap of this name in place of a Secret (the admin_jwks
+	// kind alone: its document is public). Empty means a Secret. A control
+	// plane that does not advertise
+	// [CapabilityDeliversAdminKeysConfigMap] is never sent it
+	// ([BundleReader.CheckAdminActions]).
+	Object string `json:"object,omitempty"`
 }
 
 // Alert rule sources.
@@ -1625,6 +1636,12 @@ func (s Shape) Validate() error {
 			return fmt.Errorf("%w: shape control-plane secret %s: delivery %q (expected %q or empty)", ErrInvalid, c.Key(), c.Delivery, ControlPlaneSecretDeliveryStore)
 		case c.Delivery == ControlPlaneSecretDeliveryStore && c.Kind != ControlPlaneSecretTelemetryToken:
 			return fmt.Errorf("%w: shape control-plane secret %s: store delivery is defined for the %s kind only", ErrInvalid, c.Key(), ControlPlaneSecretTelemetryToken)
+		}
+		switch {
+		case c.Object != "" && c.Object != ControlPlaneSecretObjectConfigMap:
+			return fmt.Errorf("%w: shape control-plane secret %s: object %q (expected %q or empty)", ErrInvalid, c.Key(), c.Object, ControlPlaneSecretObjectConfigMap)
+		case c.Object == ControlPlaneSecretObjectConfigMap && c.Kind != ControlPlaneSecretAdminJWKS:
+			return fmt.Errorf("%w: shape control-plane secret %s: a ConfigMap is delivered for the %s kind only", ErrInvalid, c.Key(), ControlPlaneSecretAdminJWKS)
 		}
 		if c.Kind == ControlPlaneSecretIdentity && len(c.Keys) == 0 {
 			return fmt.Errorf("%w: shape control-plane secret %s: an %s secret names its keys, because they depend on the applications", ErrInvalid, c.Key(), ControlPlaneSecretIdentity)

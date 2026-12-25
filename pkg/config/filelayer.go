@@ -16,7 +16,7 @@ package config
 //
 //   - the `--config <path>` flag, when explicitly set on this invocation, OR
 //   - the binary's own path variable, <BINARY>_CONFIG (RELIANT_CONFIG for the
-//     reliant binary; see ConfigPathEnvFor and configPathEnv).
+//     reliant binary; see PathEnvFor and configPathEnv).
 //
 // The flag wins over the variable. If neither is given, NO file is loaded and
 // the loader proceeds with defaults → env → flags. That is normal precedence,
@@ -93,7 +93,7 @@ const ConfigFlag = "config"
 // message it is loading.
 const configPathEnvAnnotation = "forge.config/path-env"
 
-// ConfigPathEnvFor returns the environment variable that names binary's config
+// PathEnvFor returns the environment variable that names binary's config
 // file when --config is not given: the binary name upper-cased with every
 // character that cannot appear in a variable name replaced by "_", plus
 // "_CONFIG". "reliant" → RELIANT_CONFIG, "idp-provision-oneshot" →
@@ -103,7 +103,7 @@ const configPathEnvAnnotation = "forge.config/path-env"
 // carrying (forge.v1.binary_config).binary, and forge's generator, for the
 // generated help and docs and for a project-global config (named after the
 // project).
-func ConfigPathEnvFor(binary string) string {
+func PathEnvFor(binary string) string {
 	if binary == "" {
 		return ""
 	}
@@ -250,7 +250,7 @@ func configPathEnv(cmd *cobra.Command, msg proto.Message) string {
 			}
 		}
 	}
-	return ConfigPathEnvFor(binaryOf(msg))
+	return PathEnvFor(binaryOf(msg))
 }
 
 // resolveConfigPath returns the explicit config-file path for this invocation,

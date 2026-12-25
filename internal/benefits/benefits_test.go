@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "rewrite docs/benefits.md, docs/why-forge.md and the README.md benefits and reasons blocks from benefits.yaml")
+var update = flag.Bool("update", false, "rewrite docs/benefits.md, docs/why-forge.md, docs/hosted/capability-tiers.md and the README.md benefits and reasons blocks from benefits.yaml")
 
 // repoRoot is the forge checkout, relative to this package's directory (the
 // working directory of `go test`).
@@ -515,6 +515,28 @@ func TestRenderedFilesAreCurrent(t *testing.T) {
 		}
 		t.Errorf("%s is stale against internal/benefits/benefits.yaml; run `task docs:benefits`", DocsPath)
 	})
+
+	t.Run(TiersPath, func(t *testing.T) {
+		path := filepath.Join(repoRoot, TiersPath)
+		want := RenderTiers(r)
+		got, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if bytes.Equal(got, want) {
+			return
+		}
+		if *update {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, want, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		t.Errorf("%s is stale against internal/benefits/benefits.yaml; run `task docs:benefits`", TiersPath)
+	})
 }
 
 // The renders are marked generated in the repo's .gitattributes, so a pull
@@ -536,7 +558,7 @@ func TestGitattributesMarksBenefitRenders(t *testing.T) {
 		}
 		attrs[fields[0]] = append(attrs[fields[0]], fields[1:]...)
 	}
-	for _, path := range []string{DocsPath, WhyPath} {
+	for _, path := range []string{DocsPath, WhyPath, TiersPath} {
 		if !slices.Contains(attrs[path], "linguist-generated=true") {
 			t.Errorf(".gitattributes does not mark %s linguist-generated=true; it is rendered from internal/benefits/benefits.yaml", path)
 		}

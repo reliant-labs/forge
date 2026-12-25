@@ -2,9 +2,12 @@ package dbanalyze
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 )
 
 // WHAT A STATEMENT DID, OBSERVED RATHER THAN INFERRED.
@@ -72,68 +75,41 @@ const scansQuery = `SELECT relid, COALESCE(seq_scan, 0), COALESCE(seq_tup_read, 
 // takeSnapshot reads the three catalogs a measurement diffs.
 func (s *Session) takeSnapshot(ctx context.Context) (snapshot, error) {
 	snap := snapshot{rels: map[uint32]relation{}, locks: map[lockKey]bool{}, scans: map[uint32][2]int64{}}
-	rows, err := s.q().QueryContext(ctx, relationsQuery)
-	if err != nil {
-		return snap, fmt.Errorf("read pg_class: %w", err)
-	}
-	for rows.Next() {
+	err := sqlrows.Each(ctx, s.q(), relationsQuery, nil, func(rows *sql.Rows) error {
 		var r relation
 		if err := rows.Scan(&r.oid, &r.name, &r.kind, &r.relfilenode, &r.reltuples, &r.table); err != nil {
-			_ = rows.Close()
-			return snap, fmt.Errorf("read pg_class: %w", err)
+			return err
 		}
 		snap.rels[r.oid] = r
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	})
+	if err != nil {
 		return snap, fmt.Errorf("read pg_class: %w", err)
 	}
-
-	rows, err = s.q().QueryContext(ctx, locksQuery)
-	if err != nil {
-		return snap, fmt.Errorf("read pg_locks: %w", err)
-	}
-	for rows.Next() {
+	err = sqlrows.Each(ctx, s.q(), locksQuery, nil, func(rows *sql.Rows) error {
 		var k lockKey
 		if err := rows.Scan(&k.oid, &k.mode); err != nil {
-			_ = rows.Close()
-			return snap, fmt.Errorf("read pg_locks: %w", err)
+			return err
 		}
 		snap.locks[k] = true
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	})
+	if err != nil {
 		return snap, fmt.Errorf("read pg_locks: %w", err)
 	}
-
-	rows, err = s.q().QueryContext(ctx, scansQuery)
-	if err != nil {
-		return snap, fmt.Errorf("read pg_stat_xact_user_tables: %w", err)
-	}
-	for rows.Next() {
+	err = sqlrows.Each(ctx, s.q(), scansQuery, nil, func(rows *sql.Rows) error {
 		var oid uint32
 		var v [2]int64
 		if err := rows.Scan(&oid, &v[0], &v[1]); err != nil {
-			_ = rows.Close()
-			return snap, fmt.Errorf("read pg_stat_xact_user_tables: %w", err)
+			return err
 		}
 		snap.scans[oid] = v
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	})
+	if err != nil {
 		return snap, fmt.Errorf("read pg_stat_xact_user_tables: %w", err)
 	}
 	return snap, nil
-}
-
-type rowsCloser interface {
-	Err() error
-	Close() error
-}
-
-func closeRows(rows rowsCloser) error {
-	err := rows.Err()
-	if cerr := rows.Close(); err == nil {
-		err = cerr
-	}
-	return err
 }
 
 // measurement is the raw difference across one statement, by OID.

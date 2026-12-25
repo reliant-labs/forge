@@ -156,7 +156,7 @@ func start(ctx context.Context, query string) (context.Context, *statement) {
 	summary, attrs := Describe(query)
 	id := newQueryID()
 	attrs = append(attrs, attribute.String(AttrQueryID, id))
-	ctx, span := parent.TracerProvider().Tracer(tracerName).Start(ctx, summary,
+	ctx, span := parent.TracerProvider().Tracer(tracerName).Start(ctx, summary, //nolint:spancheck // ended by statement.end
 		trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
 	st := &statement{span: span}
 	st.returned.Store(-1)
@@ -172,7 +172,7 @@ func start(ctx context.Context, query string) (context.Context, *statement) {
 		}),
 	)
 	st.ctx = ctx
-	return ctx, st
+	return ctx, st //nolint:spancheck // the caller ends the span through st.end
 }
 
 // Describe is what a statement's span says about it: its summary (the span

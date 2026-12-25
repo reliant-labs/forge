@@ -4930,9 +4930,9 @@ benefits:
     category: run
     title: Production alerts out of the box
     claim: >-
-      Every env gets default alert rules for error rate, latency, silent
-      services, frontend errors and LCP, AI call errors, tool errors, model
-      latency and token spend, new, regressed and spiking issues,
+      Every env of a forge app gets default alert rules for error rate,
+      latency, silent services, frontend errors and LCP, AI call errors, tool
+      errors, model latency and token spend, new, regressed and spiking issues,
       regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM
       kills, memory, image pulls, evictions, failed and missed cron runs,
       failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
@@ -6088,22 +6088,25 @@ limits:
     evidence:
       - skill: deploy/hosting
       - path: pkg/deploy/v1alpha1/profile.go
-  - id: heartbeats-need-deployed-env
-    title: Heartbeats need a deployed env
+  - id: alerts-need-deployed-env
+    title: Alerts need a deployed env
     claim: >-
-      The control plane reads an env's heartbeats from the declaration `forge
-      env deploy` records. `forge obs init` and `forge release record` do not
-      send them, so a monitoring-only env gets no alert when a scheduled job
-      never starts.
+      The control plane reads an env's alert rules and heartbeats from the
+      declaration `forge env deploy` records. `forge obs init` and `forge
+      release record` do not send one, so a monitoring-only env raises no
+      alerts: not for a new issue, and not for a scheduled job that never
+      starts.
     instead: >-
-      log an ERROR with `exception.*` when a run fails, which becomes an issue,
-      and watch for runs that never start in the scheduler itself; or let
+      keep alerting in the tool you have; log an ERROR with `exception.*` when
+      a run fails, so `forge obs issues` lists it, and watch for runs that
+      never start in the scheduler itself; or let
       `forge env deploy` drive the env, through your own deploy tool if you
       like (`forge.OnExternal`).
     evidence:
       - skill: observability/heartbeats
       - skill: observability/monitoring-only
       - path: internal/cli/obs_init.go
+      - external: control-plane:internal/alerting/store.go
       - external: control-plane:internal/handlers/deploy/document_observability.go
   - id: codegen-is-go
     title: Codegen is Go and TypeScript
@@ -6113,7 +6116,8 @@ limits:
       backend in any other language keeps its own code and still gets
       environments, build-once releases, hosting, managed Postgres, secrets,
       migration safety checks over its own SQL, OpenTelemetry monitoring,
-      issues, default alerts and a pass or fail verdict per deploy.
+      issues, a pass or fail verdict per deploy and, on Reliant Cloud, alerts
+      for new issues and failed deploys.
     instead: >-
       adopt the existing code as it is (monitoring, recorded deploys,
       forge-driven deploys of its Dockerfile: each step works in any language
@@ -6234,10 +6238,11 @@ reasons:
       errors or latency worse is a dashboard someone has to remember to open.
       Forge records every promotion, compares the window after it with the equal
       window before it, per service, against a policy declared in the env, and
-      ties error issues to the release that introduced them. Every env gets
-      default alerts for error rate, latency, regressed releases and more. On
-      Reliant Cloud the control plane judges every promotion on its own, and
-      a declared health gate refuses a prod promote until staging holds a PASS.
+      ties error issues to the release that introduced them. Every env
+      of a forge app gets default alerts for error rate, latency, regressed
+      releases and more. On Reliant Cloud the control plane judges every
+      promotion on its own, and a declared health gate refuses a prod promote
+      until staging holds a PASS.
     mechanism: >-
       Because forge both cuts the release and owns its telemetry, it can mark
       releases on dashboards, judge each promotion with the env's declared

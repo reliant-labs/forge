@@ -16,6 +16,8 @@ func TestDockerContextPathError(t *testing.T) {
 		"../shared":     "escapes the project root",
 		"api/../../web": "escapes the project root",
 		"/work/shared":  "is absolute",
+		`C:\work`:       "is absolute",
+		"C:/work":       "is absolute",
 	} {
 		err := DockerContextPathError("/work/shop", "api", context)
 		if err == nil || !strings.Contains(err.Error(), want) {

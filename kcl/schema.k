@@ -12772,6 +12772,17 @@ schema Bundle:
     # delivered by its hub: `hub_converges`). Tuned by `flux_delivery`;
     # bootstrapped by `forge env deploy <env> --target flux-delivery`.
     applier?: "forge" | "flux"
+    # HOW THE DEPLOY CHECKS SECRETS. UNSET or "live": the preflight and the
+    # plan read each referenced Secret, so the deploying identity needs `get
+    # secrets`. "declared": they ask the objects around a Secret instead and
+    # never get, list or patch one. An ExternalSecret (Ready for its current
+    # spec; the keys its spec lists), a cert-manager Certificate or a
+    # CloudNativePG Cluster (Ready) vouches for what it writes, else a ready
+    # pod that already uses the same key does. What nothing proves is a
+    # warning when the live namespace already references it, and a refusal
+    # when this release is the first to. A value_group is compared by store
+    # name and pinned version. See the `deploy/external-secrets` skill.
+    secret_checks?: "live" | "declared"
     # How an `applier = "flux"` env is delivered (forge.FluxDelivery). Unset:
     # every default. Declaring it without `applier = "flux"` is refused.
     flux_delivery?: FluxDelivery

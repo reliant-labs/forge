@@ -1400,6 +1400,10 @@ schema ManagedDatabase(Database):
     `forge.OnHosted {}` the control plane must advertise the feature, and a
     cluster deploy refuses what forge does not yet render there.
 
+    ON A CLUSTER YOU RUN, `server` says how the instances run: image,
+    resources, storage class, placement, locale, failover quorum and Postgres
+    settings (DatabaseServer).
+
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).
     """
@@ -1413,6 +1417,10 @@ schema ManagedDatabase(Database):
     # Live dashboard panels over this database's data (DatabaseDashboards).
     # Absent means disabled.
     dashboards?: DatabaseDashboards
+    # How the instances run on a cluster you run (DatabaseServer): image,
+    # resources, storage class, placement, locale, failover quorum and
+    # Postgres settings. Refused when hosted.
+    server?: DatabaseServer
     # How the database itself is watched. Unset, it gets
     # forge.managed_database_telemetry(name) (kcl/database_telemetry.k): its
     # instances' metrics with a bounded allow list, its Postgres logs, a
@@ -1434,6 +1442,10 @@ schema ManagedDatabase(Database):
             "ManagedDatabase '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a database has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
+        not (server and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `server` describes a cluster you run, and the platform runs a hosted database: drop `server`, or bind it with forge.OnCluster"
+        not server or not server.failover_quorum or spec.synchronous not in [Undefined, None], \
+            "ManagedDatabase '${name}': server.failover_quorum is a check on synchronous replication: declare `spec.synchronous`, or drop failover_quorum"
         not (dashboards and spec.dashboards), \
             "ManagedDatabase '${name}' declares dashboards twice: set `dashboards = forge.DatabaseDashboards {...}` on the ManagedDatabase, not on `spec`"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \

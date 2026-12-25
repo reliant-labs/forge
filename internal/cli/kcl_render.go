@@ -1464,6 +1464,10 @@ type DatabaseEntity struct {
 	Cluster   string                             `json:"cluster,omitempty"`
 	Namespace string                             `json:"namespace,omitempty"`
 	Spec      deployv1alpha1.ManagedDatabaseSpec `json:"spec"`
+	// ServerCASecret is set for a database that takes its server certificate
+	// from a cert-manager issuer (server.certificate): the Secret whose ca.crt
+	// verifies it. Empty means CloudNativePG's own <name>-ca.
+	ServerCASecret string `json:"server_ca_secret,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }

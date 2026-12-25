@@ -991,3 +991,28 @@ func TestReadyPodsByPortName(t *testing.T) {
 		t.Error("a target with no service must be refused")
 	}
 }
+
+// A Cluster that serves a certificate from its own issuer is verified against
+// the Secret it names, never against <db>-ca, and the Role grants that Secret.
+func TestCredentialsReadADeclaredServerCA(t *testing.T) {
+	ca := newCA(t)
+	db := Database{Namespace: "env-1", Name: "ledger", Instances: 2, ServerCASecret: "ledger-server-tls"}
+	objs := append(secrets("env-1", "ledger", []byte("client CA")),
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "env-1", Name: "ledger-server-tls"},
+			Data: map[string][]byte{"ca.crt": ca.caPEM}})
+
+	creds, err := NewWithClientset(fake.NewClientset(objs...), nil).Credentials(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(creds.CAPEM) != string(ca.caPEM) {
+		t.Errorf("CA = %q, want the declared Secret's", creds.CAPEM)
+	}
+
+	rules := PolicyRulesForDatabases(RoleReadOnly, db)
+	want := []string{dbgrants.SecretName("ledger"), "ledger-server-tls"}
+	sort.Strings(want)
+	if got := rules[len(rules)-1].ResourceNames; !reflect.DeepEqual(got, want) {
+		t.Errorf("secrets rule names %v, want %v", got, want)
+	}
+}

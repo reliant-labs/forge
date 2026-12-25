@@ -84,7 +84,7 @@ func resolveDBQueryCluster(ctx context.Context, o dbQueryOptions, e *KCLEntities
 		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("database %q in %s: %v", db.Name, o.env, err)}
 	}
 	database, _ := deploy.ManagedDatabaseIdentifiers(db.Name, db.Spec)
-	kdb := kubedial.Database{Namespace: db.Namespace, Name: db.Name, Instances: db.Spec.WithDefaults().Instances, PostgresDatabase: database}
+	kdb := kubedial.Database{Namespace: db.Namespace, Name: db.Name, Instances: db.Spec.WithDefaults().Instances, PostgresDatabase: database, ServerCASecret: db.ServerCASecret}
 	creds, err := client.Credentials(ctx, kdb)
 	var cfg *pgx.ConnConfig
 	if err == nil {

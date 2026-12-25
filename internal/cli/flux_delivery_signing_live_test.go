@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/bundle"
+	"github.com/reliant-labs/forge/internal/imagesign"
 	"github.com/reliant-labs/forge/pkg/fluxdelivery"
-	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )

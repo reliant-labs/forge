@@ -10,9 +10,9 @@ import (
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
 
-// CollectorRef names the collector a NetworkPolicy admits: the namespace it
+// Ref names the collector a NetworkPolicy admits: the namespace it
 // runs in and the labels of its pods.
-type CollectorRef struct {
+type Ref struct {
 	Namespace string
 	PodLabels map[string]string
 }
@@ -45,7 +45,7 @@ func PulledPorts(t telemetry.Target) []int {
 
 // IngressRule is one NetworkPolicy ingress rule admitting the collector c,
 // and nothing else, on t's pulled ports. Nil when t pulls nothing.
-func IngressRule(t telemetry.Target, c CollectorRef) map[string]any {
+func IngressRule(t telemetry.Target, c Ref) map[string]any {
 	ports := PulledPorts(t)
 	if len(ports) == 0 {
 		return nil
@@ -68,7 +68,7 @@ func IngressRule(t telemetry.Target, c CollectorRef) map[string]any {
 // policy that isolates the workload's pods still lets the collector pull
 // them. It never asks for a policy of its own: ok is false for any other
 // attachment or runtime, for NetworkPolicy false, and when t pulls nothing.
-func WorkloadIngressRule(t telemetry.Target, c CollectorRef) (rule map[string]any, ok bool) {
+func WorkloadIngressRule(t telemetry.Target, c Ref) (rule map[string]any, ok bool) {
 	if t.Attachment != telemetry.AttachWorkload || t.Runtime != telemetry.RuntimeCluster || !t.AdmitCollector() {
 		return nil, false
 	}
@@ -90,7 +90,7 @@ func WorkloadIngressRule(t telemetry.Target, c CollectorRef) (rule map[string]an
 //
 // skipped names the targets that asked for a policy and cannot have one: no
 // selector (an address), or no namespace to put it in.
-func NetworkPolicies(targets []telemetry.Target, c CollectorRef) (policies []map[string]any, skipped []string) {
+func NetworkPolicies(targets []telemetry.Target, c Ref) (policies []map[string]any, skipped []string) {
 	for _, t := range telemetry.Normalize(targets) {
 		if t.NetworkPolicy == nil || !*t.NetworkPolicy || t.Runtime != telemetry.RuntimeCluster {
 			continue

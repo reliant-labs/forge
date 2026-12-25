@@ -3514,14 +3514,14 @@ schema KubeconfigServiceAccount:
                        Default [] (cluster-wide). Prefer listing
                        namespaces when the consumer's reach is known.
     """
-    name: str
-    namespace: str
+    # Required for a minted credential (checked on KubeconfigSecret, which
+    # knows whether it is one); credential = "projected" uses neither.
+    name: str = ""
+    namespace: str = ""
     rules: [KubeconfigPolicyRule]
     namespaces: [str] = []
 
     check:
-        name, "KubeconfigServiceAccount.name is required"
-        namespace, "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
         len(rules) > 0, \
             "KubeconfigServiceAccount.rules is required — a minted credential with no rules can do nothing"
 
@@ -3537,6 +3537,22 @@ schema KubeconfigSecret:
     and committed to git goes stale the moment the cluster is recreated.
     Instead forge resolves the endpoint at mint time (never persisting
     the IP) and writes the kubeconfig into a Secret the workload mounts.
+
+    Projected: no Secret at all
+    ===========================
+
+    `credential = "projected"` is for a reader in the SAME cluster it
+    reaches. forge renders, with the release, a ConfigMap `name` holding a
+    kubeconfig in each reading workload's namespace, and binds
+    `service_account.rules` to that workload's own ServiceAccount. The
+    workload mounts it with a volume whose source is
+    `fw.KubeconfigVolumeSource {configMap = <name>}`, which puts the
+    pod's rotating token and the cluster CA beside the kubeconfig. Nothing is
+    minted, and neither the deploy nor the reader reads a Secret.
+    `service_account` carries only `rules` (and `namespaces`): the identity is
+    the reader's, so leave `name` and `namespace` unset. Any other reader (another cluster, a process on a machine) is
+    refused: give it a credential from a secret store instead
+    (forge.ExternalSecret with a source).
 
     Two credential models, and the reason there are two
     ====================================================
@@ -3609,6 +3625,11 @@ schema KubeconfigSecret:
                            KubeconfigServiceAccount. Unset (default) keeps
                            the copy-the-kubeconfig behaviour, which is
                            correct for k3d.
+      * `credential`     — "projected" renders the Secret-free kubeconfig
+                           above; it needs reachability = "in-cluster", a
+                           target that is `in_cluster`, and at least one
+                           workload mounting it. Unset (default) is one of
+                           the two models above.
       * `target_context` — kubectl context for the TARGET cluster. Unset
                            (default) derives `k3d-<target_cluster>` and
                            resolves it with `k3d kubeconfig get`, which is
@@ -3628,6 +3649,8 @@ schema KubeconfigSecret:
     # Mint a credential on the target rather than copying the operator's.
     # This is what makes a non-k3d target (GKE) work at all.
     service_account?: KubeconfigServiceAccount
+    # "projected": a ConfigMap kubeconfig for the reader's own token, no Secret.
+    credential?: str
     # The target's kubectl context. Unset => the k3d derivation.
     target_context?: str
 
@@ -3642,6 +3665,14 @@ schema KubeconfigSecret:
             "KubeconfigSecret.reachability = 'in-cluster' requires service_account: the reader is a pod, and a pod cannot present the operator's credential (an exec plugin or a client cert it has no access to)"
         reachability != "in-network" or not service_account, \
             "KubeconfigSecret.service_account is not supported with reachability = 'in-network': the in-network rewrite is a k3d docker-network seam that mints no credential. Use 'endpoint' or 'in-cluster'"
+        not service_account or credential == "projected" or service_account.name, \
+            "KubeconfigServiceAccount.name is required"
+        not service_account or credential == "projected" or service_account.namespace, \
+            "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
+        not credential or credential == "projected", \
+            "KubeconfigSecret.credential must be 'projected' or unset"
+        credential != "projected" or (reachability == "in-cluster" and (target_context or "k3d-" + target_cluster) == in_cluster), \
+            "KubeconfigSecret '${name}': credential = 'projected' is the reading pod's own token, so it only reaches the cluster that pod runs in: set reachability = 'in-cluster' and a target that is in_cluster ('${in_cluster}'). For any other reader, keep the credential in a secret store and declare a forge.ExternalSecret with a source"
 
 schema ClusterClient:
     """A workload's cross-cluster client wiring, stated ONCE.
@@ -6985,9 +7016,14 @@ schema StoreSource:
                       Bundle's primary cluster. Placement is declared, never
                       inferred, so an env with several clusters names it.
       * `secret_type` — the Kubernetes Secret type ESO gives the synced Secret:
-                      "Opaque" (default) or "kubernetes.io/basic-auth", which
+                      "Opaque" (default); "kubernetes.io/basic-auth", which
                       is what a CloudNativePG managed role's passwordSecret
-                      must be (keys `username` and `password`).
+                      must be (keys `username` and `password`); or
+                      "kubernetes.io/dockerconfigjson", which is what an
+                      imagePullSecret must be (key `.dockerconfigjson`, a
+                      docker config document). A Secret's type cannot be
+                      changed in place: adopting a live Secret needs the type
+                      it already has.
       * `labels`    — labels ESO puts on the synced Secret (CloudNativePG
                       applies a changed password at once only when the Secret
                       carries `cnpg.io/reload: "true"`).
@@ -7006,7 +7042,7 @@ schema StoreSource:
     creation_policy: "Orphan" | "Merge" = "Orphan"
     shadow: bool = False
     cluster?: str
-    secret_type: "Opaque" | "kubernetes.io/basic-auth" = "Opaque"
+    secret_type: "Opaque" | "kubernetes.io/basic-auth" | "kubernetes.io/dockerconfigjson" = "Opaque"
     labels: {str: str} = {}
 
     check:
@@ -7014,6 +7050,8 @@ schema StoreSource:
             "StoreSource.labels ${labels} must be Kubernetes label keys and values (a key may carry a DNS prefix and a '/'; a value is at most 63 letters, digits, '-', '_' or '.')"
         secret_type != "kubernetes.io/basic-auth" or ("username" in _ss_keys(StoreSource {store = store, data = data, templates = templates}) and "password" in _ss_keys(StoreSource {store = store, data = data, templates = templates})), \
             "StoreSource.secret_type 'kubernetes.io/basic-auth' needs the Secret keys `username` and `password` (Kubernetes refuses a basic-auth Secret without them); declare them in `data` and/or `templates`"
+        secret_type != "kubernetes.io/dockerconfigjson" or ".dockerconfigjson" in _ss_keys(StoreSource {store = store, data = data, templates = templates}), \
+            "StoreSource.secret_type 'kubernetes.io/dockerconfigjson' needs the Secret key `.dockerconfigjson` (Kubernetes refuses a dockerconfigjson Secret without it); declare it in `data` or `templates`"
         len(data) + len(templates) > 0, \
             "StoreSource produces no Secret key: declare `data` (key -> store name) and/or `templates`"
         all k, _v in data { regex.match(k, _SECRET_KEY_RE) } and all k, _v in templates { regex.match(k, _SECRET_KEY_RE) }, \
@@ -8076,6 +8114,38 @@ schema TrustedBuilder:
         len(builders) == len({b: 1 for b in builders}), \
             "TrustedBuilder.builders names an identity twice: ${[b for b in builders if len([x for x in builders if x == b]) > 1]}"
 
+# A registry host as a docker config names it: lowercase DNS labels, an
+# optional port, and nothing else (no scheme, path or userinfo).
+_REGISTRY_HOST_RE = r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$"
+
+schema RegistryCredential:
+    """How a control plane's image signature verifier logs in to one registry
+    to read an image's signatures (forge.Signing.registry_credentials).
+
+        forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+
+    `registry` is the registry host as the image reference names it, with an
+    optional `:port`: `ghcr.io`, `registry.example.com:5000`. No scheme, path
+    or user. `username` is the account the token belongs to. `secret` NAMES
+    the env's hosted secret holding the password or token, never the value:
+    `forge env secret set --env <env> GHCR_VERIFY_TOKEN`.
+
+    It is only ever used to READ the image's manifest and its `.sig` and
+    `.att` tags. Give it a read-only token (on GitHub, a PAT with
+    `read:packages` only): a token that can push is more than it needs.
+    """
+    registry: str
+    username: str
+    secret: str
+
+    check:
+        regex.match(registry, _REGISTRY_HOST_RE), \
+            "RegistryCredential.registry '${registry}' must be a registry host with an optional port, in lower case, e.g. 'ghcr.io' or 'registry.example.com:5000': no scheme (https://), path or user@"
+        username.strip() != "", \
+            "RegistryCredential '${registry}' needs a username: the account its token belongs to"
+        regex.match(secret, _STORE_NAME_RE), \
+            "RegistryCredential '${registry}': secret '${secret}' must NAME a value in the env's secret store (letters, digits and '_', not starting with a digit), set with `forge env secret set --env <env> <NAME>`; never the token itself"
+
 schema Signing:
     """Images and the bundle are signed, and the signature recorded.
 
@@ -8121,6 +8191,27 @@ schema Signing:
     An env with no control plane: `signing` unset is `off` there. Its bundles
     are not signed, and `org_kms` (a key only a control plane holds) cannot
     be enforced there.
+
+    `registry_credentials` (with `customer` or `keyless`) is how a control
+    plane's verifier reads images in a private registry other than the
+    platform's, one `forge.RegistryCredential` per registry host:
+
+        signing = forge.Signing {
+            mode = "enforce", key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com"
+            oidc_subject = "https://github.com/acme/api/.*"
+            registry_credentials = [
+                forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+            ]
+        }
+
+    Each names the env's hosted secret holding a READ-ONLY token, never the
+    token. forge declares them only to a control plane that advertises
+    `reads-verifier-registry-credentials`. An env with no control plane
+    accepts and ignores them: forge's own promote reads the registry with
+    this machine's docker credentials. The platform registry needs none (the
+    org's own verifier credential reads it), and a Google Artifact Registry
+    repository is read by granting the control plane's verifier service
+    account `roles/artifactregistry.reader` on it.
     """
     mode: ControlMode = "audit"
     key: "org_kms" | "customer" | "keyless" = "org_kms"
@@ -8129,12 +8220,17 @@ schema Signing:
     oidc_issuer?: str
     oidc_subject?: str
     control_plane_verifies: bool = False
+    registry_credentials: [RegistryCredential] = []
 
     check:
         not control_plane_verifies or key in ["customer", "keyless"], \
             "Signing.control_plane_verifies is set, but key = \"${key}\": the control plane verifies a key you control (key = \"customer\" or \"keyless\"); its own org_kms key needs no opt-in"
         not control_plane_verifies or key != "customer" or public_key, \
             "Signing.control_plane_verifies with key = \"customer\" needs public_key: the control plane verifies with the key's public half and holds no credentials for ${key_ref or 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
+        not registry_credentials or key in ["customer", "keyless"], \
+            "Signing.registry_credentials is set, but key = \"${key}\" verifies no image (the org_kms key signs bundles): set key = \"customer\" or \"keyless\", or drop registry_credentials"
+        len({c.registry: None for c in registry_credentials}) == len(registry_credentials), \
+            "Signing.registry_credentials names ${', '.join([c.registry for i, c in registry_credentials if c.registry in [x.registry for x in registry_credentials[:i]]])} more than once: one credential per registry host"
         key != "customer" or key_ref, \
             "Signing.key = \"customer\" needs key_ref: the public reference of the key you hold, e.g. 'gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k'"
         key == "customer" or not key_ref, \
@@ -10983,11 +11079,14 @@ schema ClientApp:
         letters, digits, `_`, `.`, `-`; unique within the env.
       * `platform` — "ios", "android" or "react-native".
       * `app_id`   — the bundle identifier (iOS) or application id / package
-        name (Android) the store ships it under. It is a label stamped on the
-        telemetry, not a check: a native client cannot prove what it is. With
-        `sign_in = True` it is also the sign-in redirect scheme.
+        name (Android) the store ships it under. On its own it is a label
+        stamped on the telemetry, not a check; `attestation` is the check.
+        With `sign_in = True` it is also the sign-in redirect scheme.
       * `release_health` — how `forge obs check <env> --client <name>` judges
         a build (forge.ClientAppReleaseHealth).
+      * `attestation` — optional proof that a batch came from this app's real
+        build on a real device (forge.ClientAppAttestation: App Attest on iOS,
+        Play Integrity on Android). Unset is mode off: the key works as above.
       * `sign_in`  — the app signs its users in through the login broker
         (default False). The Expo scaffold writes `sign_in = True`.
     """
@@ -10995,6 +11094,7 @@ schema ClientApp:
     platform: str
     app_id: str
     release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
+    attestation?: ClientAppAttestation
     # Native sign-in is OPT-IN: nothing below signs an app in unless
     # `sign_in = True`. With it, and with no other field set, the app signs in
     # through the private-use scheme `<app_id>:/auth/handoff/callback`.
@@ -11038,6 +11138,13 @@ schema ClientApp:
             "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
         regex.match(app_id, _CLIENT_APP_ID_RE), \
             "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
+        not attestation or attestation.mode == "off" or platform != "ios" or (attestation.ios and not attestation.android), \
+            "ClientApp '${name}': an ios app attests with App Attest: set attestation.ios (team_id) and no attestation.android"
+        not attestation or attestation.mode == "off" or platform != "android" or (attestation.android and not attestation.ios), \
+            "ClientApp '${name}': an android app attests with Play Integrity: set attestation.android (cloud_project_number, credential_secret) and no attestation.ios"
+        not attestation or attestation.mode == "off" or platform != "react-native" or attestation.ios or attestation.android, \
+            "ClientApp '${name}': a react-native app names the platforms it attests on: attestation.ios, attestation.android, or both"
+
         not redirect_path or sign_in, \
             "ClientApp '${name}': redirect_path '${redirect_path}' is the sign-in redirect, but the app does not sign in. Set sign_in = True on the ClientApp to sign it in, or remove redirect_path"
         not redirect_path or regex.match(redirect_path, _CLIENT_APP_REDIRECT_PATH_RE), \
@@ -11060,6 +11167,108 @@ schema ClientApp:
             "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
         not associated_site or not android_cert_fingerprints or platform in ["android", "react-native"], \
             "ClientApp '${name}': android_cert_fingerprints name Android signing certificates, but platform is '${platform}'"
+
+schema ClientAppAttestation:
+    """Optional per-app attestation for a forge.ClientApp's ingest key: proof
+    that telemetry came from the app's real build on a real device, not from a
+    script holding the key it ships with.
+
+        forge.ClientApp {
+            name = "shop-ios", platform = "ios", app_id = "com.example.shop"
+            attestation = forge.ClientAppAttestation {
+                mode = "audit"
+                ios = forge.ClientAppAttestationIOS {team_id = "ABCDE12345"}
+            }
+        }
+
+    Once per install the app fetches a one-time challenge from its ingest
+    endpoint, attests over it (iOS: DCAppAttestService; Android: Play
+    Integrity's StandardIntegrityManager with the challenge as requestHash),
+    and exchanges the proof for a 12-hour ingest session it sends with every
+    batch (the X-Reliant-Attestation header). The control plane verifies the
+    proof: App Attest against Apple's root certificate, Play Integrity through
+    Google's decodeIntegrityToken with the service account the app names.
+
+      * `mode` — "off" (the default: nothing verified, nothing labelled),
+        "audit" (every batch admitted; the platform stamps
+        forge.client_app.attested true or false on it, so you can see how much
+        traffic is attested before enforcing) or "enforce" (a batch without a
+        valid session is refused).
+      * `ios` — App Attest facts (forge.ClientAppAttestationIOS): an ios app's,
+        or a react-native app's that attests on iOS.
+      * `android` — Play Integrity facts (forge.ClientAppAttestationAndroid):
+        an android app's, or a react-native app's that attests on Android.
+
+    `forge obs client-key` sends it to the control plane with the key, and
+    refuses an audit or enforce declaration to a control plane that does not
+    verify attestation (it does not advertise verifies-client-attestation).
+    """
+    mode: str = "off"
+    ios?: ClientAppAttestationIOS
+    android?: ClientAppAttestationAndroid
+
+    check:
+        mode in ["off", "audit", "enforce"], \
+            "ClientAppAttestation.mode '${mode}' must be off, audit or enforce"
+
+schema ClientAppAttestationIOS:
+    """What an App Attest attestation must prove (forge.ClientAppAttestation).
+
+      * `team_id`     — the 10-character Apple Developer Team ID: the App ID an
+        attestation is for is team_id + "." + bundle_id.
+      * `bundle_id`   — defaults to the app's app_id (set it for a
+        react-native app whose bundle id and package name differ).
+      * `environment` — "production" (App Store and TestFlight builds; the
+        default) or "development" (a build signed with a development
+        profile, whose com.apple.developer.devicecheck.appattest-environment
+        entitlement is development).
+    """
+    team_id: str
+    bundle_id: str = ""
+    environment: str = "production"
+
+    check:
+        regex.match(team_id, r"^[A-Z0-9]{10}$"), \
+            "ClientAppAttestationIOS.team_id '${team_id}' must be the 10-character Apple Developer Team ID"
+        bundle_id == "" or regex.match(bundle_id, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationIOS.bundle_id '${bundle_id}' must be a bundle identifier"
+        environment in ["production", "development"], \
+            "ClientAppAttestationIOS.environment '${environment}' must be production or development"
+
+schema ClientAppAttestationAndroid:
+    """What a Play Integrity verdict must say (forge.ClientAppAttestation).
+
+      * `cloud_project_number` — the Google Cloud project number linked to the
+        app in Play Console (App integrity), which the app passes to
+        StandardIntegrityManager.
+      * `credential_secret` — the name of a secret of this env holding the
+        JSON key of a service account in that project (`forge secret set`).
+        The control plane decodes integrity tokens with it: Play Integrity's
+        standard tokens can only be decrypted by Google.
+      * `package_name` — defaults to the app's app_id.
+      * `certificate_sha256` — the app signing certificates' SHA-256 digests,
+        base64url as the verdict reports them; empty accepts any certificate
+        Play recognizes for the package.
+      * `device_integrity` — the weakest device verdict admitted: "none",
+        "basic", "device" (the default; MEETS_DEVICE_INTEGRITY) or "strong".
+    """
+    cloud_project_number: str
+    credential_secret: str
+    package_name: str = ""
+    certificate_sha256: [str] = []
+    device_integrity: str = "device"
+
+    check:
+        regex.match(cloud_project_number, r"^[0-9]{1,20}$"), \
+            "ClientAppAttestationAndroid.cloud_project_number '${cloud_project_number}' must be the numeric Google Cloud project number"
+        regex.match(credential_secret, r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"), \
+            "ClientAppAttestationAndroid.credential_secret '${credential_secret}' must name a secret of this env"
+        package_name == "" or regex.match(package_name, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationAndroid.package_name '${package_name}' must be a package name"
+        all d in certificate_sha256 {regex.match(d, r"^[A-Za-z0-9_-]{43}=?$")}, \
+            "ClientAppAttestationAndroid.certificate_sha256 entries must be SHA-256 digests in base64url (43 characters), as Play Console shows them"
+        device_integrity in ["none", "basic", "device", "strong"], \
+            "ClientAppAttestationAndroid.device_integrity '${device_integrity}' must be none, basic, device or strong"
 
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.

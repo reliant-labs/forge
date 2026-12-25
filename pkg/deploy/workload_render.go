@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -1283,6 +1284,8 @@ func volumeSource(src v1alpha1.VolumeSource) corev1.VolumeSource {
 		}}
 	case src.PVC != nil:
 		return corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: src.PVC.ClaimName}}
+	case src.Kubeconfig != nil:
+		return kubeconfigVolumeSource(*src.Kubeconfig)
 	default:
 		ed := &corev1.EmptyDirVolumeSource{}
 		if src.EmptyDir != nil && src.EmptyDir.SizeLimitBytes > 0 {
@@ -1290,6 +1293,25 @@ func volumeSource(src v1alpha1.VolumeSource) corev1.VolumeSource {
 		}
 		return corev1.VolumeSource{EmptyDir: ed}
 	}
+}
+
+// kubeconfigVolumeSource is the one projected volume forge renders: the
+// kubeconfig beside the two files it names by relative path. The token keeps
+// the API server's own audience and lifetime defaults, and the CA is the
+// ConfigMap Kubernetes publishes into every namespace.
+func kubeconfigVolumeSource(src v1alpha1.KubeconfigVolumeSource) corev1.VolumeSource {
+	key := cmp.Or(src.Key, v1alpha1.DefaultKubeconfigKey)
+	file := func(configMap, key string) corev1.VolumeProjection {
+		return corev1.VolumeProjection{ConfigMap: &corev1.ConfigMapProjection{
+			LocalObjectReference: corev1.LocalObjectReference{Name: configMap},
+			Items:                []corev1.KeyToPath{{Key: key, Path: key}},
+		}}
+	}
+	return corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{
+		{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: v1alpha1.KubeconfigTokenFile}},
+		file(v1alpha1.KubeRootCAConfigMap, v1alpha1.KubeconfigCAFile),
+		file(src.ConfigMap, key),
+	}}}
 }
 
 func tolerations(in []v1alpha1.Toleration) []corev1.Toleration {

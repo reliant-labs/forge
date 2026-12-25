@@ -70,6 +70,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureLicenseGate:                 {"shape.delivery_policy.license_gate"},
 	BundleFeatureSigningPublicKey:            {"shape.delivery_policy.signing.public_key"},
 	BundleFeatureSigningControlPlaneVerifies: {"shape.delivery_policy.signing.control_plane_verifies"},
+	BundleFeatureSigningRegistryCredentials:  {"shape.delivery_policy.signing.registry_credentials"},
 	BundleFeatureAnalyticsPrivacy:            {"shape.observability_policy.analytics"},
 	BundleFeaturePreview:                     {"shape.preview"},
 	BundleFeatureGenAIContent:                {"shape.observability_policy.genai_content"},

@@ -40,7 +40,7 @@ against those limits without creating anything:
 npx -y @reliantlabs/forge@latest env deploy prod --claimable --plan-only
 ```
 
-Readers who are signed in (`reliant forge login`, or inside Reliant) deploy to
+Readers who are signed in (`reliant auth login`, or inside Reliant; `forge login` standalone) deploy to
 their own organization with `forge env deploy prod`; `--claimable` is refused
 for a signed-in user.
 

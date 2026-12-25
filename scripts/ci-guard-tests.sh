@@ -21,9 +21,9 @@
 # WHAT IT COSTS. Every test below once, in full mode, without -race (main
 # runs them under -race or -p 1 in their own jobs). The -short tier just
 # compiled every package with the same flags, so this is run time: the
-# deadcodeguard whole-program load is the long pole (48-71s in main's guards
-# job, 2026-11-24), and the others run beside it (go test runs packages in
-# parallel). The rest of the guards stay on main: internal/tierguard renders
+# deadcodeguard whole-program load is the long pole (about 50s on four cores,
+# whatever is in the build cache), and the others run beside it (go test runs
+# packages in parallel). The rest of the guards stay on main: internal/tierguard renders
 # four whole projects (61-98s on a runner, 5.5 min on a loaded 48-core dev
 # machine), and modguard and mockheaderguard found nothing this week
 # (fmtguard's check is now scripts/ci-gofmt.sh, a Lint step).
@@ -53,6 +53,9 @@ tests=(
   internal/deadcodeguard.TestQuarantineIsTight
   internal/deadcodeguard.TestRulesFireOnPlantedDefects
   internal/deadcodeguard.TestExemptionsAreLoadBearing
+  # Its loader: a package it cannot type-check refuses the scan.
+  internal/deadcodeguard.TestScanRefusesWhatDoesNotTypeCheck
+  internal/deadcodeguard.TestScanThroughASymlinkFindsTheSame
   # Tests that assert nothing, across the repository.
   internal/vacuousguard.TestNoVacuousTests
   internal/vacuousguard.TestQuarantineIsTight

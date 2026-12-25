@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/forgedelegate"
 	"github.com/reliant-labs/forge/pkg/forgepin"
 	"github.com/reliant-labs/forge/pkg/testkit"
@@ -320,5 +321,30 @@ func TestForgepinResolveIsResolvePinnedForge(t *testing.T) {
 	}
 	if _, ok, _ := forgepin.Resolve(context.Background(), root, "version", io.Discard); ok {
 		t.Error("an exempt command resolved a pinned forge through forgepin.Resolve")
+	}
+}
+
+// The pinned forge is named as the user typed the command: `reliant forge`
+// when this forge is compiled into reliant, its own path otherwise.
+func TestHandOff_ThePinnedForgeKeepsTheTypedName(t *testing.T) {
+	for _, tc := range []struct{ host, argv0, want string }{
+		{"reliant", "/opt/reliant/bin/reliant", "reliant forge"},
+		{"", "/usr/local/bin/forge", ""},
+	} {
+		skewedProject(t)
+		t.Setenv(forgedelegate.MarkerEnv, "")
+		h, _ := armDelegation(t)
+		embeddedIn(t, tc.host, "v1.0.0")
+		prev := os.Args
+		os.Args = []string{tc.argv0, "forge", "generate"}
+		cmdutil.ResetCmdRoute()
+		handed, _, err := handOffForTest(t, "generate")
+		os.Args = prev
+		if err != nil || !handed {
+			t.Fatalf("%s: handed %v, err %v", tc.argv0, handed, err)
+		}
+		if h.name != tc.want {
+			t.Errorf("%s: the pinned forge is named %q, want %q", tc.argv0, h.name, tc.want)
+		}
 	}
 }

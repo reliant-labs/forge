@@ -157,7 +157,7 @@ type sbomUploader struct {
 //
 // The resolution is ResolveCredentialFor's: an explicit --token or the token
 // env var wins, then, in a GitHub Actions job granted `id-token: write`, the
-// job's OIDC token, then the credentials file and the helper. So outside such
+// job's OIDC token, then this machine's sign-in. So outside such
 // a job, and in one that sets FORGE_CONTROL_PLANE_TOKEN, nothing changes: the
 // upload is called with base's credential as it is (a session is not
 // elevated: the control plane's vulnerability handler admits a person by role
@@ -172,7 +172,7 @@ func sbomUploadCredential(base cloudCaller) (cred cloud.Credential, ok bool, ref
 	}
 	switch c.Credential.Source {
 	case cloud.SourceLogin, cloud.SourceHelper:
-		// A stored credential: the one ResolveCredentialFor puts the job's
+		// This machine's sign-in: what ResolveCredentialFor puts the job's
 		// identity before.
 	default:
 		// Explicit (--token, the token env var), already the job's

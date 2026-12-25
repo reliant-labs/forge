@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -197,6 +198,47 @@ func TestPlanGoTarget_RejectsNonMainPackage(t *testing.T) {
 	if p := planGoTarget(context.Background(), goBuildTarget{cmd: "./cmd/pt", outputName: "pt"}, goListPackageName); p != "" {
 		t.Errorf("real main package: want no problem, got %q", p)
 	}
+}
+
+// TestGoListPackageName_ReadsStdoutOnly: with an empty module cache `go list`
+// reports every download on stderr and exits 0. Those lines are no part of the
+// package name: a main package was refused as "not a main package" over them.
+// When go fails, stderr is what says why.
+func TestGoListPackageName_ReadsStdoutOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stand-in toolchain is a POSIX shell script")
+	}
+	standInGo := func(t *testing.T, script string) {
+		t.Helper()
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n[ \"$1\" = list ] || exit 1\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	target := goBuildTarget{cmd: "./cmd/pt", outputName: "pt"}
+
+	t.Run("downloads", func(t *testing.T) {
+		standInGo(t, "echo 'go: downloading example.com/dep v1.2.3' >&2\necho main\n")
+		if p := planGoTarget(context.Background(), target, goListPackageName); p != "" {
+			t.Errorf("a main package whose modules had to be downloaded: want no problem, got %q", p)
+		}
+	})
+	t.Run("failure", func(t *testing.T) {
+		standInGo(t, "echo 'package ./cmd/pt: no Go files' >&2\nexit 1\n")
+		p := planGoTarget(context.Background(), target, goListPackageName)
+		for _, want := range []string{"does not load", "package ./cmd/pt: no Go files"} {
+			if !strings.Contains(p, want) {
+				t.Errorf("a failing go list: want %q in the problem, got %q", want, p)
+			}
+		}
+	})
+	t.Run("silent failure", func(t *testing.T) {
+		standInGo(t, "exit 3\n")
+		if p := planGoTarget(context.Background(), target, goListPackageName); !strings.Contains(p, "exit status 3") {
+			t.Errorf("go list failing without a word: want its exit status in the problem, got %q", p)
+		}
+	})
 }
 
 // TestBuildPlan_ExternalBuildMissingCwdFails: a ShellBuild whose declared

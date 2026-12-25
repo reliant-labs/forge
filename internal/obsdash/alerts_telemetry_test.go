@@ -2,12 +2,12 @@ package obsdash
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
@@ -147,15 +147,8 @@ func TestGoldenTelemetryAlertSQL(t *testing.T) {
 
 // TestTelemetryAlertsOnClickHouse runs the telemetry defaults against a real
 // ClickHouse holding the exporter's gauge and sum tables.
-//
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// (password "pw") whose default database has otel_metrics_gauge and
-// otel_metrics_sum.
 func TestTelemetryAlertsOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "TSV")

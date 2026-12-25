@@ -278,6 +278,10 @@ func digestFromStatus(st obsStatusDoc) obsDigestDoc {
 	return doc
 }
 
+// obsDigestCheckTimeout is the --timeout of the digest's check. It does not
+// wait, so the value bounds only what the check would wait on.
+const obsDigestCheckTimeout = 15 * time.Second
+
 // readDigestCheck judges the release in force as `forge obs check <env>`
 // would without --wait. A check that cannot judge (no promotion, a backend
 // that cannot) is not evaluated, and says why in warnings: the digest
@@ -287,7 +291,7 @@ func readDigestCheck(ctx context.Context, d obsDeps, env, backend string, st obs
 		doc.NotEvaluated = append(doc.NotEvaluated, digestCheck)
 		return
 	}
-	o := obsCheckOpts{backend: backend, timeout: obsCheckPollEvery}
+	o := obsCheckOpts{backend: backend, timeout: obsDigestCheckTimeout}
 	// The digest reports the release in force's health; whether the env
 	// serves it is `forge env status`'s, and the deploy's check's.
 	d.Serving = nil

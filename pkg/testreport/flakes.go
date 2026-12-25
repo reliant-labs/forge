@@ -75,7 +75,8 @@ var defaultHostRules = []HostRule{
 	{Name: "port", Regexp: regexp.MustCompile(`(?i)address already in use|eaddrinuse`)},
 	{Name: "docker", Regexp: regexp.MustCompile(`(?i)cannot connect to the docker daemon|error response from daemon|docker[^\n]{0,200}(?:timeout|timed out|deadline exceeded)`)},
 	{Name: "file_descriptors", Regexp: regexp.MustCompile(`(?i)too many open files|emfile|inotify`)},
-	{Name: "memory", Regexp: regexp.MustCompile(`(?i)cannot allocate memory|fatal error: runtime: out of memory|signal: killed`)},
+	// Not `signal: killed`: a test's own time limit kills its commands with the same words.
+	{Name: "memory", Regexp: regexp.MustCompile(`(?i)cannot allocate memory|fatal error: runtime: out of memory`)},
 	{Name: "timeout", Regexp: regexp.MustCompile(`panic: test timed out after`)},
 }
 

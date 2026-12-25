@@ -61,6 +61,7 @@ var bundleFeatureKeys = map[string][]string{
 	},
 	BundleFeatureIdentityCodeLifetime:        {"shape.identity.code_lifetime"},
 	BundleFeatureIdentityUserIDFormat:        {"shape.identity.user_id_format"},
+	BundleFeatureControlPlaneSecretObject:    {"shape.control_plane_secrets[].object"},
 	BundleFeatureIdentityEmailSender:         {"shape.identity.email.sender"},
 	BundleFeatureIdentities:                  {"shape.identities"},
 	BundleFeatureIdentityClientApps:          {"shape.identity.client_apps", "shape.identity.applications[].login_origin_workload", "shape.identities[].client_apps", "shape.identities[].applications[].login_origin_workload"},

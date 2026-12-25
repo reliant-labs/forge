@@ -153,7 +153,7 @@ func TestDistinctControlPlanesGroupsByNormalisedEndpoint(t *testing.T) {
 
 func TestForgeLoginWithAPastedToken(t *testing.T) {
 	t.Setenv("FORGE_HOME", t.TempDir())
-	t.Setenv(cloudcred.HelperEnv, "/some/helper")
+	t.Setenv(cloudcred.HelperEnv, "")
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
@@ -166,13 +166,13 @@ func TestForgeLoginWithAPastedToken(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	t.Run("a good token is verified, stored and the helper is mentioned", func(t *testing.T) {
+	t.Run("a good token is verified and stored", func(t *testing.T) {
 		covAPlanes(t, nil, nil, nil)
 		out, err := runLoginCmd(t, "login", "--endpoint", srv.URL, "--token", "rlat_pasted")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		for _, want := range []string{"Logged in to " + srv.URL, "note: $" + cloudcred.HelperEnv + " is set", "In CI, set"} {
+		for _, want := range []string{"Logged in to " + srv.URL, "In CI, set"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output lacks %q:\n%s", want, out)
 			}

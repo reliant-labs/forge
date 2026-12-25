@@ -164,12 +164,13 @@ func readAppliedRecord(ctx context.Context, q queryer) (exists bool, records map
 // recordApplied records the descriptor of every embedded version in
 // (before, after] — what the Up that moved the schema from before to after ran.
 //
-// It runs AFTER golang-migrate's Up, because until then nothing was applied;
-// a crash in between leaves those versions unrecorded, which only means they
-// go unchecked. Existing rows are never overwritten: a row states what was
-// applied, and a later binary disagreeing with it is the mismatch
-// verifyApplied reports, not a correction. A replica that lost the
-// advisory-lock race sees the same (before, after] and inserts nothing new.
+// It runs AFTER golang-migrate's Up. Each version was already recorded as it
+// finished (lockGuard.recordOne), so that a run whose process dies leaves its
+// record behind; this writes the ones that could not be. Existing rows are
+// never overwritten: a row states what was applied, and a later binary
+// disagreeing with it is the mismatch verifyApplied reports, not a correction.
+// A replica that lost the advisory-lock race sees the same (before, after] and
+// inserts nothing new.
 //
 // DO NOTHING also protects the empty descriptors bootstrapApplied writes.
 // Those rows mean "applied, by a migrator that did not record which file",

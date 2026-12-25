@@ -42,11 +42,14 @@ const (
 	nodeImage     = "node:22-alpine"
 	pythonImage   = "python:3.12-slim"
 	rubyDefault   = "3.3"
-	goRuntime     = "alpine:3.21"
+	goRuntime     = "alpine:3.24"
 	rustDefault   = "1.95"
 	rustRuntime   = "debian:bookworm-slim"
 	defaultPort   = 8080
 	goLatestMinor = "1.27" // the newest golang:<minor>-alpine tag on Docker Hub
+	// goOldestMinor is the oldest line the Go project still fixes: it supports
+	// the two newest (go.dev/doc/devel/release). Raise both with a new release.
+	goOldestMinor = "1.26"
 )
 
 // Rendered is the build input forge maintains for one unit.

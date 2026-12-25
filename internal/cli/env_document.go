@@ -34,6 +34,9 @@ func loadEnvDocument(ctx context.Context, projectDir, env string, dArgs ...strin
 	opts := envdoc.Options{Release: kclrender.Release(ctx)}
 	opts.WorkloadPins, opts.Immutable = kclrender.SnapshotPins(ctx)
 	for _, a := range dArgs {
+		if a == publishedImagesDArg {
+			opts.ReportPublishedImages = true
+		}
 		if v, ok := strings.CutPrefix(a, "image_tag="); ok {
 			if u, err := strconv.Unquote(v); err == nil {
 				v = u

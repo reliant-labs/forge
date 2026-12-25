@@ -17,6 +17,9 @@ type NetworkPolicyOutput struct {
 	TelemetryNamespace string `json:"telemetry_namespace"`
 	// IngressNamespace is where the ingress controller runs ("" for none).
 	IngressNamespace string `json:"ingress_namespace"`
+	// DatabaseOperatorNamespace is where the CloudNativePG operator runs
+	// ("" for none). Absent is its upstream install, cnpg-system.
+	DatabaseOperatorNamespace *string `json:"database_operator_namespace,omitempty"`
 }
 
 // StatefulSetResizeOutput is `output.statefulset_resize`: the tuning of the

@@ -155,7 +155,12 @@ func ApplyWith(ctx context.Context, db *sql.DB, fsys fs.FS, dir string, run RunO
 		_ = src.Close()
 		return Result{}, err
 	}
-	mg, err := openSession(ctx, db, src, embedded, run, &postgres.Config{})
+	index, err := scanIndexFiles(fsys, dir, embedded)
+	if err != nil {
+		_ = src.Close()
+		return Result{}, err
+	}
+	mg, err := openSession(ctx, db, src, embedded, index, run, &postgres.Config{})
 	if err != nil {
 		return Result{}, err
 	}
@@ -238,6 +243,10 @@ func logRun(logger *slog.Logger, res Result, err error) {
 			logf(logger, "dashboard role created (NOLOGIN), so migrations can grant to it; the deploy decides whether it can log in", "role", dbgrants.DashboardRoleName)
 		case d.Missing:
 			logf(logger, "dashboard role not provisioned in this database and the migrating role may not create it; no migration grants to it yet", "role", dbgrants.DashboardRoleName)
+		}
+		for _, v := range d.Warnings {
+			warnf(logger, "database role can do more than read: harmless while it cannot log in, but migrations will fail once it can",
+				"role", dbgrants.DashboardRoleName, "can", v.What, "fix", v.Fix)
 		}
 	}
 	if fns := securityDefiner(res); len(fns) > 0 && err == nil {

@@ -41,8 +41,9 @@
 # runner has received a shutdown signal", exit 143): roughly one run in three
 # for tierguard and removalguard until #304 moved them here, and most runs for
 # deadcodeguard once its scan grew to three OS loads (#469; ~23 GB RSS under
-# -race). In their own job their peak never meets the rest of the suite's —
-# bounded by the job boundary, not by the luck of go test's package scheduling.
+# -race then, ~8 GiB today). In their own job their peak never meets the rest of
+# the suite's — bounded by the job boundary, not by the luck of go test's package
+# scheduling.
 #
 # WHY internal/cli HAS ITS OWN JOB. It is the largest test binary in the
 # module, and the most-changed package. Under -race it alone took 665-692s of

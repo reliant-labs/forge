@@ -225,8 +225,22 @@ func cnpgGeneratedKeys(cluster map[string]any, name string) ([]string, bool) {
 		}
 		return login, true
 	case "ca":
+		// The default CA Secret serves both roles; either unset CA
+		// still needs the operator to generate it.
+		certificates, _ := mapAt(spec, "certificates")
+		if stringAt(certificates, "serverCASecret") != "" && stringAt(certificates, "clientCASecret") != "" {
+			return nil, false
+		}
 		return []string{"ca.crt", "ca.key"}, true
 	case "server", "replication":
+		certificates, _ := mapAt(spec, "certificates")
+		field := "serverTLSSecret"
+		if suffix == "replication" {
+			field = "replicationTLSSecret"
+		}
+		if stringAt(certificates, field) != "" {
+			return nil, false
+		}
 		return []string{"tls.crt", "tls.key"}, true
 	}
 	return nil, false

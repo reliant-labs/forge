@@ -100,7 +100,8 @@ func ResolvePinnedForgePath(ctx context.Context, dir string, log io.Writer) (Pin
 	cfgPath := filepath.Join(projectRoot, defaultProjectConfigFile)
 	cfg, readable := readPinFields(projectRoot)
 	pin := strings.TrimSpace(cfg.ForgeVersion)
-	bridge := forgecompat.InspectBridge(projectRoot)
+	published := forgecompat.PublishedOnly()
+	bridge := pinBridge(projectRoot, published)
 	checkout := ""
 	if bridge.Bridged && bridge.CheckoutOK {
 		checkout = bridge.Bridge.Dir
@@ -114,8 +115,8 @@ func ResolvePinnedForgePath(ctx context.Context, dir string, log io.Writer) (Pin
 		}
 	}
 
-	r := pinDelegateResolver(log)
-	t, other := delegateTargetFor(projectRoot)
+	r := pinnedForgeResolver(log, published)
+	t, other := delegateTargetFor(projectRoot, published)
 	var notSelf error
 	if !other {
 		pf, err := selfPinnedForge(ctx, r, pin, checkout)
@@ -132,7 +133,7 @@ func ResolvePinnedForgePath(ctx context.Context, dir string, log io.Writer) (Pin
 		// this one: tools, cache or build, each checked below.
 		t, notSelf = delegateTarget{pin: pin, binary: buildinfo.Version()}, err
 	}
-	res, err := resolveTarget(ctx, log, projectRoot, t)
+	res, err := resolveTarget(ctx, log, projectRoot, t, published)
 	if err != nil {
 		return PinnedForge{}, pinnedUnobtainable(cfgPath, t, alsoNotSelf(err, notSelf))
 	}

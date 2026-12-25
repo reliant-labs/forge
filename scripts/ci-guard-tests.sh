@@ -53,6 +53,9 @@ tests=(
   internal/deadcodeguard.TestQuarantineIsTight
   internal/deadcodeguard.TestRulesFireOnPlantedDefects
   internal/deadcodeguard.TestExemptionsAreLoadBearing
+  # Its loader: a package it cannot type-check refuses the scan.
+  internal/deadcodeguard.TestScanRefusesWhatDoesNotTypeCheck
+  internal/deadcodeguard.TestScanThroughASymlinkFindsTheSame
   # Tests that assert nothing, across the repository.
   internal/vacuousguard.TestNoVacuousTests
   internal/vacuousguard.TestQuarantineIsTight

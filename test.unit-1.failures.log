@@ -1,0 +1,196 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/20976ed2a4dc-447616/lanes/forge-gate.gEMAY3/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy TestForwarderExportsValidateInThePinnedCollector (unit-1.json)
+=== RUN   TestForwarderExportsValidateInThePinnedCollector
+    observability_exports_test.go:254: otelcol validate: signal: killed
+        
+        config:
+        exporters:
+          datadog/export_dd:
+            api:
+              key: ${file:/tmp/TestForwarderExportsValidateInThePinnedCollector1208766621/001/exports/dd}
+              site: datadoghq.eu
+            retry_on_failure:
+              enabled: true
+              initial_interval: 5s
+              max_elapsed_time: 120s
+              max_interval: 30s
+            sending_queue:
+              batch:
+                enabled: false
+              enabled: true
+              queue_size: 200
+          otlphttp/destination:
+            endpoint: https://otlp.example.com
+            headers: ${env:FORGE_OTLP_HEADERS}
+            retry_on_failure:
+              enabled: true
+              initial_interval: 5s
+              max_elapsed_time: 300s
+              max_interval: 30s
+            sending_queue:
+              enabled: true
+              num_consumers: 4
+              queue_size: 2000
+          otlphttp/export_honeycomb:
+            endpoint: https://api.honeycomb.io
+            headers: ${file:/tmp/TestForwarderExportsValidateInThePinnedCollector1208766621/001/exports/honeycomb}
+            retry_on_failure:
+              enabled: true
+              initial_interval: 5s
+              max_elapsed_time: 120s
+              max_interval: 30s
+            sending_queue:
+              batch:
+                enabled: false
+              enabled: true
+              queue_size: 200
+          sentry/export_errors:
+            auth_token: [redacted]            org_slug: acme
+            sending_queue:
+              batch:
+                enabled: false
+              enabled: true
+              queue_size: 200
+            url: https://sentry.io
+        extensions:
+          health_check:
+            endpoint: 0.0.0.0:13133
+        processors:
+          batch:
+            send_batch_size: 8192
+            timeout: 5s
+          memory_limiter:
+            check_interval: 1s
+            limit_mib: 200
+            spike_limit_mib: 50
+        receivers:
+          filelog:
+            exclude:
+            - /var/log/forge/*/*.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*.log
+            - /var/log/forge/*/frontend_*.log
+            include:
+            - /var/log/forge/*/*.log
+            include_file_name: false
+            include_file_path: true
+            operators:
+            - parse_from: attributes["log.file.path"]
+              regex: ^/var/log/forge/(?P<env>[^/]+)/(?P<service>[^/]+)\.log$
+              type: regex_parser
+            - from: attributes.service
+              to: resource["service.name"]
+              type: move
+            - from: attributes.env
+              to: resource["deployment.environment.name"]
+              type: move
+            - field: attributes["log.file.path"]
+              type: remove
+            - if: body matches "^\\s*\\{"
+              on_error: send_quiet
+              parse_from: body
+              severity:
+                parse_from: attributes.level
+              timestamp:
+                layout: 2006-01-02T15:04:05.999999999Z07:00
+                layout_type: gotime
+                parse_from: attributes.time
+              type: json_parser
+            - if: attributes.trace_id != nil
+              span_id:
+                parse_from: attributes.span_id
+              trace_id:
+                parse_from: attributes.trace_id
+              type: trace_parser
+            - field: attributes.trace_id
+              if: attributes.trace_id != nil
+              type: remove
+            - field: attributes.span_id
+              if: attributes.span_id != nil
+              type: remove
+            - field: attributes.time
+              if: attributes.time != nil
+              type: remove
+            - field: attributes.level
+              if: attributes.level != nil
+              type: remove
+            - from: attributes.msg
+              if: attributes.msg != nil
+              to: body
+              type: move
+            - from: attributes.resource["service.name"]
+              if: type(attributes.resource) == "map" && attributes.resource["service.name"]
+                != nil && resource["service.name"] == nil
+              to: resource["service.name"]
+              type: move
+            - from: attributes.resource["service.version"]
+              if: type(attributes.resource) == "map" && attributes.resource["service.version"]
+                != nil && resource["service.version"] == nil
+              to: resource["service.version"]
+              type: move
+            - from: attributes.resource["service.namespace"]
+              if: type(attributes.resource) == "map" && attributes.resource["service.namespace"]
+                != nil && resource["service.namespace"] == nil
+              to: resource["service.namespace"]
+              type: move
+            - from: attributes.resource["deployment.environment.name"]
+              if: type(attributes.resource) == "map" && attributes.resource["deployment.environment.name"]
+                != nil && resource["deployment.environment.name"] == nil
+              to: resource["deployment.environment.name"]
+              type: move
+            - from: attributes.resource["service.instance.id"]
+              if: type(attributes.resource) == "map" && attributes.resource["service.instance.id"]
+                != nil && resource["service.instance.id"] == nil
+              to: resource["service.instance.id"]
+              type: move
+            - field: attributes.resource
+              if: type(attributes.resource) == "map"
+              type: remove
+            start_at: end
+          otlp:
+            protocols:
+              grpc:
+                endpoint: 0.0.0.0:4317
+              http:
+                endpoint: 0.0.0.0:4318
+                keepalive:
+                  idle_timeout: 5m
+        service:
+          extensions:
+          - health_check
+          pipelines:
+            logs:
+              exporters:
+              - otlphttp/destination
+              - otlphttp/export_honeycomb
+              - sentry/export_errors
+              - datadog/export_dd
+              processors:
+              - memory_limiter
+              - batch
+              receivers:
+              - filelog
+            metrics:
+              exporters:
+              - otlphttp/destination
+              - otlphttp/export_honeycomb
+              - datadog/export_dd
+              processors:
+              - memory_limiter
+              - batch
+              receivers:
+              - otlp
+            traces:
+              exporters:
+              - otlphttp/destination
+              - otlphttp/export_honeycomb
+              - sentry/export_errors
+              - datadog/export_dd
+              processors:
+              - memory_limiter
+              - batch
+              receivers:
+              - otlp
+--- FAIL: TestForwarderExportsValidateInThePinnedCollector (180.15s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy (unit-1.json)
+FAIL
+coverage: 92.6% of statements
+FAIL	github.com/reliant-labs/forge/pkg/deploy	230.265s

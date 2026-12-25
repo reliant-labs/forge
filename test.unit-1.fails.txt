@@ -1,0 +1,2 @@
+--- FAIL: TestForwarderExportsValidateInThePinnedCollector
+FAIL github.com/reliant-labs/forge/pkg/deploy

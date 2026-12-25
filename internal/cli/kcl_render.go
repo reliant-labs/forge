@@ -51,6 +51,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/secrets"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -881,7 +882,8 @@ type StoreSourceEntity struct {
 	// data from the declared keys only, or merges into what is there.
 	CreationPolicy string `json:"creation_policy,omitempty"`
 	// SecretType is the Kubernetes Secret type ESO gives the synced Secret
-	// when it is not Opaque ("kubernetes.io/basic-auth").
+	// when it is not Opaque ("kubernetes.io/basic-auth" or
+	// "kubernetes.io/dockerconfigjson").
 	SecretType string `json:"secret_type,omitempty"`
 	// Labels are put on the synced Secret.
 	Labels map[string]string `json:"labels,omitempty"`
@@ -2050,6 +2052,9 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// Attestation is forge.ClientApp.attestation, rendered only when its mode
+	// is audit or enforce.
+	Attestation *obsbackend.ClientAppAttestation `json:"attestation,omitempty"`
 	// SignIn is forge.ClientApp.sign_in: the app signs its users in through the
 	// login broker. Only such an app has a redirect allowlisted.
 	SignIn bool `json:"sign_in,omitempty"`

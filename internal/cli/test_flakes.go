@@ -412,10 +412,11 @@ commit), then classifies every failure:
   unattributed  no test owns the failure (a build failure, TestMain)
 
 The source is a GitHub Actions run (--run, read with ` + "`gh run view --log-failed`" + `
-and its gate-logs / test-short-* artifacts; Windows and macOS jobs are
-ignored), a local gate's log directory (--logs: its *.log files and go test
--json *.json streams), or a results file (--from: go test -json, JUnit or
-Vitest; a lane of .forge/tests/runs/ keeps its run's commit and tree).
+and its gate-logs / test-short-* artifacts; the failing tests of Windows and
+macOS jobs are named, never rerun), a local gate's log directory (--logs: its
+*.log files and go test -json *.json streams), or a results file (--from: go
+test -json, JUnit or Vitest; a lane of .forge/tests/runs/ keeps its run's
+commit and tree).
 
 At most --max (15) distinct tests are rerun. The reruns are recorded as lane
 confirm of a new run, with every verdict in confirm/confirm.json, so

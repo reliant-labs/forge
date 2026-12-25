@@ -5,7 +5,7 @@ package cli
 //
 // AT THE CUT (signReleaseImages). After every check that can refuse the cut
 // and before its SBOMs, the cut signs each image the project pushed, by
-// digest, with the pinned cosign (pkg/imagesign), attests a SLSA
+// digest, with the pinned cosign (internal/imagesign), attests a SLSA
 // provenance predicate beside it, and verifies the signature under the env's
 // own policy. What it did is recorded on the artifact (release.SignatureRef):
 // evidence, never identity, exactly like the artifact's SBOM.
@@ -36,7 +36,7 @@ package cli
 // only the machine (or CI job) that cut the release can sign with it. The
 // promote's check runs here only for an env with no control plane. An
 // opted-in control-plane env is judged by the control plane, at its own
-// promote, with the same verification (pkg/imagesign) run against the
+// promote, with the same verification (internal/imagesign) run against the
 // registry, so no client can skip it; forge declares an enforcing opt-in only
 // to a control plane that advertises release.CapabilityEnforcesImageSigning
 // (release.BundleReader.CheckImageSigning). A control-plane env that does not
@@ -60,8 +60,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/imagesign"
 	"github.com/reliant-labs/forge/internal/toolfetch"
-	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 

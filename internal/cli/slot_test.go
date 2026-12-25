@@ -284,3 +284,45 @@ func TestSlotPressure_LoadFlag(t *testing.T) {
 		}
 	}
 }
+
+// TestSlotCountCmd: `count` writes the machine's slot-count file, writes
+// nothing on a bad value, and prints the count other processes now see.
+func TestSlotCountCmd(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(hostslot.EnvDir, dir)
+	t.Setenv(hostslot.SlotsEnv(hostslot.Heavy), "3") // this process's own override does not hide the machine's count
+	t.Setenv(hostslot.ExpressSlotsEnv(hostslot.Heavy), "")
+	for _, tc := range []struct {
+		args       []string
+		wantErr    bool
+		file, text string
+	}{
+		{[]string{"20", "--bulk", "8"}, false, "20,8\n", "heavy slots: 20 ("},
+		{[]string{"12"}, false, "12\n", "3 reserved for express"},
+		{[]string{"0"}, true, "12\n", ""},
+		{[]string{"lots"}, true, "12\n", ""},
+		{[]string{"8", "--bulk", "9"}, true, "12\n", ""},
+		{[]string{"8", "--bulk", "0"}, true, "12\n", ""},
+		{[]string{"off", "--bulk", "2"}, true, "12\n", ""},
+		{[]string{"off"}, false, "<none>", "heavy slots: "},
+	} {
+		cmd := newSlotCountCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(tc.args)
+		if err := cmd.Execute(); (err != nil) != tc.wantErr {
+			t.Errorf("count %q: err %v, want error %v", tc.args, err, tc.wantErr)
+		}
+		got := "<none>"
+		if b, err := os.ReadFile(filepath.Join(dir, hostslot.Heavy, hostslot.SlotCountFile)); err == nil {
+			got = string(b)
+		}
+		if got != tc.file {
+			t.Errorf("count %q: slot-count = %q, want %q", tc.args, got, tc.file)
+		}
+		if !strings.Contains(out.String(), tc.text) {
+			t.Errorf("count %q: output %q lacks %q", tc.args, out.String(), tc.text)
+		}
+	}
+}

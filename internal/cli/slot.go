@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -57,7 +58,7 @@ func newSlotCmd() *cobra.Command {
 			"also holds them while the 1-minute load average is above 1.5 × the online CPUs (it counts IO and memory\n" +
 			"stalls, which CPU pressure does not); FORGE_HEAVY_LOAD_CEILING=<factor> or =off overrides it per process.",
 	}
-	cmd.AddCommand(newSlotRunCmd(), newSlotStatusCmd(), newSlotPressureCmd())
+	cmd.AddCommand(newSlotRunCmd(), newSlotStatusCmd(), newSlotPressureCmd(), newSlotCountCmd())
 	return cmdutil.StrictGroup(cmd)
 }
 
@@ -213,7 +214,7 @@ func writeSlotStatus(w io.Writer, rep hostslot.Report) {
 	if c.Unlimited {
 		fmt.Fprintf(w, "%s slots: %s — %s overrides\n", c.Class, c, hostslot.SlotsEnv(c.Class))
 	} else {
-		fmt.Fprintf(w, "%s slots: %s, %d reserved for express (%s) — %s and %s override\n",
+		fmt.Fprintf(w, "%s slots: %s, %d reserved for express (%s) — `forge machine slot count` sets it, %s and %s override\n",
 			c.Class, c, c.Express, c.ExpressSource, hostslot.SlotsEnv(c.Class), hostslot.ExpressSlotsEnv(c.Class))
 		writeSlotShare(w, rep)
 	}
@@ -434,6 +435,55 @@ func newSlotPressureCmd() *cobra.Command {
 	cmd.Flags().StringVar(&class, "class", hostslot.Heavy, "Slot class")
 	cmd.Flags().DurationVar(&maxWait, "max-wait", hostslot.DefaultPressureMaxWait, "The longest one waiter waits on pressure")
 	cmd.Flags().StringVar(&load, "load", "", "Also hold bulk waiters while the 1-minute load average is above <factor> × online CPUs (1.5), or off")
+	return cmd
+}
+
+// newSlotCountCmd builds `forge machine slot count`: the machine's slot count
+// for a class, written once to the class's slot directory and read by every
+// waiter on the machine (hostslot.SlotCountFile).
+func newSlotCountCmd() *cobra.Command {
+	var (
+		class string
+		bulk  int
+	)
+	cmd := &cobra.Command{
+		Use:   "count <slots|off> [--bulk <slots>]",
+		Short: "Set how many heavy slots this machine has, for every waiter, with no restart",
+		Long: "Writes the class's slot-count file in the slot directory. Every waiter on this machine reads it on\n" +
+			"each attempt, so commands that already wait take up a new count too. --bulk is the most slots\n" +
+			"bulk holders may use; the rest are for the express lane. `off` removes the file: the machine's\n" +
+			"default. A lower count never stops a running holder: it finishes, and no one takes its slot after it.\n\n" +
+			"FORGE_HEAVY_SLOTS overrides the file per process. A process whose forge predates the file keeps the\n" +
+			"machine's default.",
+		Example: "  forge machine slot count 20 --bulk 8\n" +
+			"  forge machine slot count off",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			slots, setBulk := 0, cmd.Flags().Changed("bulk")
+			if v := strings.TrimSpace(args[0]); !strings.EqualFold(v, "off") {
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 1 {
+					return fmt.Errorf("slot count %q: want a positive number of slots, or off", v)
+				}
+				slots = n
+			}
+			if setBulk && (bulk < 1 || bulk > slots) {
+				return fmt.Errorf("--bulk %d: want 1 to %d, the slots bulk holders may use", bulk, slots)
+			}
+			if err := hostslot.SetSlotCount(class, hostslot.Options{Env: os.Environ()}, slots, bulk); err != nil {
+				return err
+			}
+			c, err := hostslot.CapacityFor(class, withoutEnv(os.Environ(), hostslot.SlotsEnv(class)))
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s slots: %s, %d reserved for express (%s)\n", class, c, c.Express, c.ExpressSource)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&class, "class", hostslot.Heavy, "Slot class")
+	cmd.Flags().IntVar(&bulk, "bulk", 0, "The most slots bulk holders may use (default: all but the express reservation)")
 	return cmd
 }
 

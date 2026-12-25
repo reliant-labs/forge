@@ -8,9 +8,13 @@ package cli
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/cloud"
 )
 
 // windowClockCaller answers some procedures from the harness clock, each reply
@@ -257,5 +261,45 @@ func TestObsCheckWaitStillJudgesAWindowEndingInTheLastMinuteOfTimeout(t *testing
 				})
 			}
 		}
+	}
+}
+
+// releaseReserveCaller refuses GetReleaseHealth while its clock is in
+// [from, until) as control-plane#6264's release reserve does: rate_limited,
+// Retry-After 60, "too many telemetry requests".
+type releaseReserveCaller struct {
+	*windowClockCaller
+	from, until time.Time
+}
+
+func (c releaseReserveCaller) Call(ctx context.Context, procedure string, req, out any) error {
+	if now := c.now(); procedure == procHealth && !now.Before(c.from) && now.Before(c.until) {
+		return &cloud.Error{Code: cloud.CodeResourceExhausted, Reason: "rate_limited", Message: "too many telemetry requests",
+			Header: http.Header{"Retry-After": {"60"}}}
+	}
+	return c.windowClockCaller.Call(ctx, procedure, req, out)
+}
+
+// A check refused mid-wait by the release reserve waits out its Retry-After
+// and goes on to judge the window.
+func TestObsCheckWaitOutlastsTheReleaseReserve(t *testing.T) {
+	p := obsNow
+	h := newObsCheckHarness()
+	c := releaseReserveCaller{
+		windowClockCaller: newWindowClockCaller(h, map[string]func(time.Time) string{procHealth: func(now time.Time) string { return windowReply(p, now, "") }}),
+		from:              obsNow.Add(5 * time.Minute), until: obsNow.Add(6*time.Minute + 30*time.Second),
+	}
+	out, errOut, err := h.run(t, cloudFacts(), c, nil, "check", "prod", "--wait", "--json")
+	if err != nil {
+		t.Fatalf("exit = %d (%v)\n%s", exitCodeForError(err), err, errOut)
+	}
+	if doc := decode(t, out); doc["verdict"] != "PASS" {
+		t.Fatalf("verdict = %v", doc["verdict"])
+	}
+	if n := strings.Count(errOut, "throttling this caller (rate_limited); asking again in 1m0s"); n != 2 {
+		t.Errorf("%d waits of the Retry-After, want 2:\n%s", n, errOut)
+	}
+	if reads := c.healthReads(); len(reads) > 17 {
+		t.Errorf("%d successful reads, want at most 17: %v", len(reads), reads)
 	}
 }

@@ -96,7 +96,6 @@ prints this list for the directory you run it in.
 | [Static sites are full projects](#static-site-first-class)           | any language                  | In a Vite or Next.js app, `forge project new --in-place --kind site --name <name>` writes forge.yaml and deploy/kcl and leaves your code alone.                                                                                                                                  | ~10 min    |
 | [Telemetry for any Node process](#node-telemetry)                    | a Node package (package.json) | `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start.                                                                                                                                 | ~15 min    |
 | [OpenTelemetry bootstrap per language](#otel-bootstrap-any-language) | any language                  | `forge obs init --lang python > observability.py` (or go, node, ruby, dotnet, java, deno, swift, android; `--write` writes it), then call it once at startup as its header says                                                                                                  | ~10 min    |
-| [Heartbeats for unseen scheduled jobs](#heartbeats-external-jobs)    | any language                  | Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`                                                                                                        | ~15 min    |
 | [Monitoring for any app](#monitoring-any-language)                   | any language                  | `forge login`, then `forge obs init prod`, and set the `OTEL_*` variables it prints in the app's environment                                                                                                                                                                     | ~15 min    |
 | [Skills that match your forge](#skills-in-the-binary)                | any language                  | `forge skill load adopt`: what forge can do for this repo, with estimates to quote.                                                                                                                                                                                              | ~2 min     |
 | [Built-in MCP server](#mcp-server)                                   | any language                  | `claude mcp add forge -- npx -y @reliantlabs/forge mcp` (or any MCP client); then call `skill_load` with `adopt` (`forge` in a forge project). The other tools are a `forge_tools` call away.                                                                                    | ~2 min     |
@@ -3980,7 +3979,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env of a forge app gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
@@ -4544,13 +4543,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Heartbeats for unseen scheduled jobs
 
-A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on the env raises HeartbeatMissed when a run is late or reports an error.
+A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on an env forge deploys raises HeartbeatMissed when a run is late or reports an error.
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`. **Agent time:** ~15 min.
-
-**Use:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in the env (or `schedule:` with the job's cron line), then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`.
+**Use:** Add `forge.Heartbeat {name = "nightly", every = "24h", grace = "30m"}` to the env's `forge.Alerts.heartbeats` (or `schedule` with the job's cron line), run `forge env deploy prod`, then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`. A monitoring-only env (`forge obs init`) cannot use one.
 
 **Why:** A job forge does not run leaves nothing forge can see, so it reports in. The check-in needs no forge sign-in, only the ingest token the app already sends telemetry with; from SQL it is one `net.http_post`.
 

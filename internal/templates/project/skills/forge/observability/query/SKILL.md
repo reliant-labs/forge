@@ -131,7 +131,7 @@ forge env releases at prod 0af7651916cd43dd8448eb211c80319c   # …at that trace
 forge env releases at prod 2h                # …two hours ago (or `now`)
 ```
 
-`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. The health verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
+`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. `list` reads health for the newest 5 promotions by default: each verdict costs many telemetry queries on the hourly limit your alert rules share, so use `--health=false` for inexpensive polling. Each promotion's `health_lookup` is `read`, `not_read` or `failed`; no verdict is not a healthy one. The verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
 
 `forge obs issue`, `forge obs trace` and `forge db query` documents carry the live `release` (`version`, `promotion_id`, `promoted_at`, `unsettled`), so an agent can go from an error to the change that shipped it. An unreadable ledger leaves `release` out with a warning on stderr; it never fails the verb.
 

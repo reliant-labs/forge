@@ -1,0 +1,1122 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/ad7843aab48c-2207157/lanes/forge-gate.pdskT8/e2e.log
+=== FAIL go TestE2EScaffoldFirstCommitPassesItsHooks (e2e.log)
+--- FAIL: TestE2EScaffoldFirstCommitPassesItsHooks (143.83s)
+    scaffold_first_commit_e2e_test.go:96: the first commit of a pristine scaffold failed its own hooks: exit status 1
+        trim trailing whitespace.................................................Passed
+        fix end of files.........................................................Passed
+        check for merge conflicts................................................Passed
+        check for added large files..............................................Passed
+        check yaml...............................................................Passed
+        check json...............................................................Passed
+        Detect hardcoded secrets.................................................Passed
+        go fmt...................................................................Passed
+        go imports...............................................................Passed
+        prettier.................................................................Failed
+        - hook id: prettier
+        - files were modified by this hook
+        
+        (node:3078156) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/app/auth/reset/page.tsx 390ms (unchanged)
+        frontends/web/src/lib/auth/return-to.ts 67ms (unchanged)
+        frontends/web/src/lib/auth/session-provider.ts 75ms (unchanged)
+        frontends/web/src/components/ui/badge.tsx 197ms (unchanged)
+        (node:3078158) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/session_nav.tsx 659ms (unchanged)
+        frontends/web/src/lib/auth/context.test.tsx 403ms (unchanged)
+        frontends/web/src/components/ui/form.tsx 132ms (unchanged)
+        frontends/web/src/components/entity-name.tsx 51ms (unchanged)
+        .github/workflows/release.yml 180ms (unchanged)
+        (node:3078160) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/sign-in-methods.tsx 615ms (unchanged)
+        frontends/web/src/lib/theme/theme-provider.tsx 20ms (unchanged)
+        frontends/web/src/lib/query-client.ts 93ms (unchanged)
+        (node:3078163) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/verify-email-form.tsx 1104ms (unchanged)
+        frontends/web/src/components/ui/dropdown_menu.tsx 607ms (unchanged)
+        frontends/web/src/lib/theme/use-theme.ts 200ms (unchanged)
+        frontends/web/src/app/error.tsx 43ms (unchanged)
+        (node:3078164) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+    … 707 lines elided …
+        A  frontends/web/src/components/ui/filter_bar.tsx
+        A  frontends/web/src/components/ui/form.tsx
+        A  frontends/web/src/components/ui/form_field_context.tsx
+        A  frontends/web/src/components/ui/input.tsx
+        A  frontends/web/src/components/ui/key_value_list.tsx
+        A  frontends/web/src/components/ui/label.tsx
+        A  frontends/web/src/components/ui/link.tsx
+        A  frontends/web/src/components/ui/login_form.tsx
+        A  frontends/web/src/components/ui/metric_card.tsx
+        A  frontends/web/src/components/ui/modal.tsx
+        A  frontends/web/src/components/ui/modal_dialog.tsx
+        A  frontends/web/src/components/ui/mono.tsx
+        A  frontends/web/src/components/ui/page_header.tsx
+        A  frontends/web/src/components/ui/pagination.tsx
+        A  frontends/web/src/components/ui/popover.tsx
+        A  frontends/web/src/components/ui/progress_bar.tsx
+        A  frontends/web/src/components/ui/row_actions_menu.tsx
+        A  frontends/web/src/components/ui/search_input.tsx
+        A  frontends/web/src/components/ui/select.tsx
+        A  frontends/web/src/components/ui/sidebar_layout.tsx
+        A  frontends/web/src/components/ui/skeleton_loader.tsx
+        A  frontends/web/src/components/ui/stat_grid.tsx
+        A  frontends/web/src/components/ui/status.tsx
+        A  frontends/web/src/components/ui/table.tsx
+        A  frontends/web/src/components/ui/tabs.tsx
+        A  frontends/web/src/components/ui/tag.tsx
+        A  frontends/web/src/components/ui/textarea.tsx
+        A  frontends/web/src/components/ui/toast_notification.tsx
+        A  frontends/web/src/components/ui/tooltip.tsx
+        A  frontends/web/src/components/verify-email-form.tsx
+        A  frontends/web/src/gen/forge/v1/forge_pb.ts
+        A  frontends/web/src/gen/hookapp/config/v1/config_pb.ts
+        A  frontends/web/src/gen/hookapp/config/v1/web_config_pb.ts
+        A  frontends/web/src/gen/services/notes/v1/notes_pb.ts
+        A  frontends/web/src/hooks/use-api-mutation.ts
+        A  frontends/web/src/hooks/use-api-query.ts
+        A  frontends/web/src/hooks/use-join.ts
+        A  frontends/web/src/hooks/use-optimistic-mutation.ts
+        A  frontends/web/src/hooks/use-query-resource.ts
+        A  frontends/web/src/lib/admin-url.ts
+        A  frontends/web/src/lib/api-base.test.ts
+        A  frontends/web/src/lib/api-base.ts
+        A  frontends/web/src/lib/apiurl_gen.ts
+        A  frontends/web/src/lib/auth/context.test.tsx
+        A  frontends/web/src/lib/auth/context.tsx
+        A  frontends/web/src/lib/auth/native-login.ts
+        A  frontends/web/src/lib/auth/password.test.tsx
+        A  frontends/web/src/lib/auth/provider.ts
+        A  frontends/web/src/lib/auth/return-to.test.ts
+        A  frontends/web/src/lib/auth/return-to.ts
+        A  frontends/web/src/lib/auth/route-access_gen.ts
+        A  frontends/web/src/lib/auth/route-guard.test.tsx
+        A  frontends/web/src/lib/auth/route-guard.tsx
+        A  frontends/web/src/lib/auth/session-provider.ts
+        A  frontends/web/src/lib/auth/sign-in-methods.test.tsx
+        A  frontends/web/src/lib/auth/use-auth-options.ts
+        A  frontends/web/src/lib/auth/use-auth.ts
+        A  frontends/web/src/lib/auth/use-password-policy.ts
+        A  frontends/web/src/lib/basepath_gen.ts
+        A  frontends/web/src/lib/config_gen.ts
+        A  frontends/web/src/lib/config_schema_gen.json
+        A  frontends/web/src/lib/connect.ts
+        A  frontends/web/src/lib/entity-routes.test.ts
+        A  frontends/web/src/lib/entity-routes.ts
+        A  frontends/web/src/lib/event-context.tsx
+        A  frontends/web/src/lib/events.ts
+        A  frontends/web/src/lib/fixtures.test.ts
+        A  frontends/web/src/lib/fixtures.ts
+        A  frontends/web/src/lib/format-utils.test.ts
+        A  frontends/web/src/lib/format-utils.ts
+        A  frontends/web/src/lib/mock-transport_gen.ts
+        A  frontends/web/src/lib/nav-routes_gen.ts
+        A  frontends/web/src/lib/otel_gen.ts
+        A  frontends/web/src/lib/query-client.test.ts
+        A  frontends/web/src/lib/query-client.ts
+        A  frontends/web/src/lib/search-schemas.ts
+        A  frontends/web/src/lib/test-utils.tsx
+        A  frontends/web/src/lib/theme/brand-theme.ts
+        A  frontends/web/src/lib/theme/theme-provider.tsx
+        A  frontends/web/src/lib/theme/use-theme.ts
+        A  frontends/web/src/lib/use-event.ts
+        A  frontends/web/src/mocks/scenario-rpcs_gen.ts
+        A  frontends/web/src/mocks/scenario-types_gen.ts
+        A  frontends/web/src/mocks/scenarios/default.ts
+        A  frontends/web/src/mocks/scenarios/index_gen.ts
+        A  frontends/web/src/mocks/services/notes-service_gen.ts
+        A  frontends/web/src/stores/ui-store.ts
+        A  frontends/web/src/test-setup-fixed-location.test.ts
+        A  frontends/web/src/test-setup.test.ts
+        A  frontends/web/src/test-setup.ts
+        A  frontends/web/stylelint.config.mjs
+        A  frontends/web/tsconfig.json
+        A  frontends/web/vitest.config.ts
+        A  gen/forge_service_catalog.json
+        A  gen/go.mod
+        A  gen/go.sum
+        A  gen/hookapp/config/v1/config.pb.go
+        A  gen/hookapp/config/v1/web_config.pb.go
+        A  gen/services/notes/v1/notes.pb.go
+        A  gen/services/notes/v1/notesv1connect/notes.connect.go
+        A  go.mod
+        A  go.sum
+        A  idp-steps.yaml
+        A  internal/app/auth.go
+        A  internal/app/compose.go
+        A  internal/app/graph_gen.go
+        A  internal/app/login_broker.go
+        A  internal/app/providers.go
+        A  internal/app/routes_gen.go
+        A  internal/config/config_gen.go
+        A  internal/config/roots_gen.go
+        A  internal/handlers/notes/helpers_gen_test.go
+        A  internal/handlers/notes/service.go
+        A  internal/metrics/metrics.go
+        A  internal/middleware/mcp_tools.go
+        A  internal/middleware/middleware.go
+        A  internal/middleware/middleware_test.go
+        A  internal/middleware/procedures_gen.go
+        A  pkg/app/CONVENTIONS.md
+        A  proto/api/README.md
+        A  proto/forge/v1/forge.proto
+        A  proto/hookapp/config/v1/config.proto
+        A  proto/hookapp/config/v1/web_config.proto
+        A  proto/services/notes/v1/notes.proto
+        A  scripts/bootstrap.sh
+        A  scripts/forge.sh
+        A  tools/tools.go
+        
+        diff --git a/deploy/observability/otel-collector.yaml b/deploy/observability/otel-collector.yaml
+        index 0981823..2a58c8f 100644
+        --- a/deploy/observability/otel-collector.yaml
+        +++ b/deploy/observability/otel-collector.yaml
+        @@ -73,7 +73,7 @@ receivers:
+               - type: regex_parser
+                 id: forge_air_watch
+                 if: 'body matches "^watching .+$"'
+        -        regex: '^(?P<air_watch>watching) .+$'
+        +        regex: "^(?P<air_watch>watching) .+$"
+                 on_error: send_quiet
+                 severity:
+                   parse_from: attributes.air_watch
+        @@ -81,7 +81,7 @@ receivers:
+                     info: [watching]
+               - type: remove
+                 id: forge_air_watch_cleanup
+        -        if: 'attributes.air_watch != nil'
+        +        if: "attributes.air_watch != nil"
+                 field: attributes.air_watch
+               - type: json_parser
+                 if: 'body matches "^\\s*\\{"'
+### /home/workspace/.cache/main-gate/forge/logs/ad7843aab48c-2207157/lanes/forge-gate.pdskT8/e2e.log: its last bytes
+--- FAIL: TestE2EScaffoldFirstCommitPassesItsHooks (143.83s)
+    scaffold_first_commit_e2e_test.go:96: the first commit of a pristine scaffold failed its own hooks: exit status 1
+        trim trailing whitespace.................................................Passed
+        fix end of files.........................................................Passed
+        check for merge conflicts................................................Passed
+        check for added large files..............................................Passed
+        check yaml...............................................................Passed
+        check json...............................................................Passed
+        Detect hardcoded secrets.................................................Passed
+        go fmt...................................................................Passed
+        go imports...............................................................Passed
+        prettier.................................................................Failed
+        - hook id: prettier
+        - files were modified by this hook
+        
+        (node:3078156) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/app/auth/reset/page.tsx 390ms (unchanged)
+        frontends/web/src/lib/auth/return-to.ts 67ms (unchanged)
+        frontends/web/src/lib/auth/session-provider.ts 75ms (unchanged)
+        frontends/web/src/components/ui/badge.tsx 197ms (unchanged)
+        (node:3078158) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/session_nav.tsx 659ms (unchanged)
+        frontends/web/src/lib/auth/context.test.tsx 403ms (unchanged)
+        frontends/web/src/components/ui/form.tsx 132ms (unchanged)
+        frontends/web/src/components/entity-name.tsx 51ms (unchanged)
+        .github/workflows/release.yml 180ms (unchanged)
+        (node:3078160) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/sign-in-methods.tsx 615ms (unchanged)
+        frontends/web/src/lib/theme/theme-provider.tsx 20ms (unchanged)
+        frontends/web/src/lib/query-client.ts 93ms (unchanged)
+        (node:3078163) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/verify-email-form.tsx 1104ms (unchanged)
+        frontends/web/src/components/ui/dropdown_menu.tsx 607ms (unchanged)
+        frontends/web/src/lib/theme/use-theme.ts 200ms (unchanged)
+        frontends/web/src/app/error.tsx 43ms (unchanged)
+        (node:3078164) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/app/global-error.tsx 234ms (unchanged)
+        frontends/web/public/README.md 59ms (unchanged)
+        buf.gen.yaml 165ms (unchanged)
+        benchmarks/README.md 16ms (unchanged)
+        (node:3078166) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/next.config.ts 649ms (unchanged)
+        frontends/web/src/components/magic-link-form.tsx 321ms (unchanged)
+        frontends/web/src/components/ui/link.tsx 52ms (unchanged)
+        frontends/web/src/components/ui/login_form.tsx 228ms (unchanged)
+        (node:3078180) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/pnpm-workspace.yaml 62ms (unchanged)
+        frontends/web/src/hooks/use-api-query.ts 214ms (unchanged)
+        frontends/web/src/components/ui/select.tsx 115ms (unchanged)
+        docs/runbooks/README.md 203ms (unchanged)
+        (node:3078181) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/app/auth/sign-in/page.tsx 771ms (unchanged)
+        frontends/web/src/app/auth/invite/page.tsx 126ms (unchanged)
+        frontends/web/src/components/enum-select.tsx 118ms (unchanged)
+        frontends/web/src/lib/auth/context.tsx 239ms (unchanged)
+        .github/workflows/ci.yml 316ms (unchanged)
+        (node:3078178) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/page_header.tsx 264ms (unchanged)
+        frontends/web/src/components/ui/card.tsx 105ms (unchanged)
+        .github/workflows/pgo-refresh.yml 29ms (unchanged)
+        (node:3078186) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/sidebar_layout.tsx 1202ms (unchanged)
+        frontends/web/src/hooks/use-query-resource.ts 41ms (unchanged)
+        frontends/web/src/lib/search-schemas.ts 19ms (unchanged)
+        frontends/web/src/components/ui/pagination.tsx 64ms (unchanged)
+        (node:3078197) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/admin-url.ts 221ms (unchanged)
+        frontends/web/src/lib/use-event.ts 68ms (unchanged)
+        frontends/web/src/components/ui/label.tsx 148ms (unchanged)
+        frontends/web/src/components/theme-toggle.tsx 143ms (unchanged)
+        .devcontainer/devcontainer.json 172ms (unchanged)
+        (node:3078203) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/format-utils.ts 843ms (unchanged)
+        frontends/web/src/app/loading.tsx 9ms (unchanged)
+        db/seeds/README.md 50ms (unchanged)
+        Taskfile.yml 1004ms (unchanged)
+        (node:3078233) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/app_header.tsx 198ms (unchanged)
+        frontends/web/src/components/mobile_nav.tsx 50ms (unchanged)
+        idp-steps.yaml 21ms (unchanged)
+        proto/api/README.md 88ms (unchanged)
+        (node:3078247) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/search_input.tsx 201ms (unchanged)
+        examples/README.md 29ms (unchanged)
+        frontends/web/src/components/password-requirements.tsx 96ms (unchanged)
+        (node:3078253) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/auth/use-password-policy.ts 214ms (unchanged)
+        frontends/web/src/app/account/page.tsx 17ms (unchanged)
+        db/seeds/custom/README.md 55ms (unchanged)
+        frontends/web/src/lib/format-utils.test.ts 574ms (unchanged)
+        (node:3078260) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/auth-ui.tsx 453ms (unchanged)
+        frontends/web/src/stores/ui-store.ts 82ms (unchanged)
+        frontends/web/src/components/ui/modal_dialog.tsx 618ms (unchanged)
+        benchmarks/k6/smoke.js 68ms (unchanged)
+        (node:3078271) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/metric_card.tsx 328ms (unchanged)
+        frontends/web/src/lib/auth/use-auth-options.ts 32ms (unchanged)
+        deploy/observability/otel-profiles.yaml 165ms (unchanged)
+        db/seeds/vocab.yaml 54ms (unchanged)
+        (node:3078286) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/query-client.test.ts 268ms (unchanged)
+        frontends/web/src/components/ui/popover.tsx 263ms (unchanged)
+        .vscode/settings.json 48ms (unchanged)
+        frontends/web/src/lib/api-base.test.ts 140ms (unchanged)
+        (node:3078293) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/chip.tsx 340ms (unchanged)
+        frontends/web/src/lib/event-context.tsx 12ms (unchanged)
+        .golangci.yml 121ms (unchanged)
+        frontends/web/tsconfig.json 155ms (unchanged)
+        .github/actions/forge-deploy/action.yml 320ms (unchanged)
+        (node:3078296) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/status-badge.tsx 134ms (unchanged)
+        frontends/web/src/app/layout.tsx 46ms (unchanged)
+        deploy/k3d-ports.yaml 50ms (unchanged)
+        (node:3078298) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/forgot-password-form.tsx 522ms (unchanged)
+        frontends/web/src/lib/auth/provider.ts 124ms (unchanged)
+        deploy/observability/otel-collector.yaml 682ms
+        frontends/web/src/hooks/use-join.ts 448ms (unchanged)
+        .github/dependabot.yml 252ms (unchanged)
+        (node:3078338) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/fixtures.test.ts 247ms (unchanged)
+        frontends/web/src/app/page.tsx 34ms (unchanged)
+        frontends/web/src/components/entity-picker.test.tsx 265ms (unchanged)
+        (node:3078339) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/connect.ts 407ms (unchanged)
+        frontends/web/src/components/ui/confirmation_dialog.tsx 232ms (unchanged)
+        frontends/web/src/app/page.test.tsx 23ms (unchanged)
+        frontends/web/src/components/ui/tabs.tsx 49ms (unchanged)
+        (node:3078342) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/row_actions_menu.tsx 1029ms (unchanged)
+        db/README.md 142ms (unchanged)
+        frontends/web/src/hooks/use-api-mutation.ts 19ms (unchanged)
+        frontends/web/buf.gen.yaml 69ms (unchanged)
+        (node:3078346) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/stat_grid.tsx 863ms (unchanged)
+        frontends/web/src/components/passkeys-panel.tsx 242ms (unchanged)
+        frontends/web/src/lib/events.ts 116ms (unchanged)
+        frontends/web/src/hooks/use-optimistic-mutation.ts 106ms (unchanged)
+        pkg/app/CONVENTIONS.md 363ms (unchanged)
+        .github/workflows/pre-commit.yml 125ms (unchanged)
+        .pre-commit-config.yaml 266ms (unchanged)
+        (node:3078348) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/test-setup-fixed-location.test.ts 166ms (unchanged)
+        (node:3078358) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/entity-picker.tsx 824ms (unchanged)
+        frontends/web/src/components/ui/toast_notification.tsx 198ms (unchanged)
+        frontends/web/src/lib/auth/route-guard.tsx 277ms (unchanged)
+        frontends/web/src/components/ui/textarea.tsx 139ms (unchanged)
+        e2e/notes/docker-compose.e2e.yml 48ms (unchanged)
+        (node:3078363) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/entity-routes.test.ts 250ms (unchanged)
+        frontends/web/src/lib/auth/sign-in-methods.test.tsx 1560ms (unchanged)
+        frontends/web/src/app/auth/verify/page.tsx 13ms (unchanged)
+        (node:3078366) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/auth/return-to.test.ts 299ms (unchanged)
+        frontends/web/src/app/%5F_forge/log/route.ts 295ms (unchanged)
+        frontends/web/src/lib/test-utils.tsx 236ms (unchanged)
+        frontends/web/src/components/ui/progress_bar.tsx 52ms (unchanged)
+        (node:3078367) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/mock_mode_banner.tsx 524ms (unchanged)
+        buf.yaml 88ms (unchanged)
+        SECURITY.md 99ms (unchanged)
+        frontends/web/src/app/auth/forgot/page.tsx 11ms (unchanged)
+        .github/pull_request_template.md 159ms (unchanged)
+        docker-compose.yml 547ms (unchanged)
+        (node:3078380) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/auth/native-login.ts 1015ms (unchanged)
+        frontends/web/src/components/status-badge.test.tsx 37ms (unchanged)
+        (node:3078371) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/mono.tsx 1258ms (unchanged)
+        frontends/web/src/components/account-settings.tsx 21ms (unchanged)
+        frontends/web/src/components/ui/key_value_list.tsx 117ms (unchanged)
+        frontends/web/src/components/ui/input.tsx 70ms (unchanged)
+        (node:3078378) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/button_classes.tsx 609ms (unchanged)
+        frontends/web/prettier.config.js 85ms (unchanged)
+        .github/workflows/e2e.yml 181ms (unchanged)
+        frontends/web/src/test-setup.ts 55ms (unchanged)
+        (node:3078394) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/accept-invite-form.tsx 1013ms (unchanged)
+        frontends/web/src/mocks/scenarios/default.ts 67ms (unchanged)
+        .reliant/project.json 52ms (unchanged)
+        frontends/web/src/components/ui/avatar.tsx 99ms (unchanged)
+        (node:3078400) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/data_table.tsx 529ms (unchanged)
+        .vscode/launch.json 38ms (unchanged)
+        frontends/web/src/app/dashboard.tsx 72ms (unchanged)
+        .commitlintrc.js 18ms (unchanged)
+        (node:3078427) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/package.json 268ms (unchanged)
+        frontends/web/src/components/ui/tag.tsx 178ms (unchanged)
+        frontends/web/src/app/auth/layout.tsx 17ms (unchanged)
+        frontends/web/src/components/ui/tooltip.tsx 501ms (unchanged)
+        (node:3078418) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/app/auth/social/callback/page.tsx 507ms (unchanged)
+        .reliant/README.md 102ms (unchanged)
+        .github/workflows/build-images.yml 159ms (unchanged)
+        frontends/web/src/lib/auth/password.test.tsx 266ms (unchanged)
+        (node:3078438) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/app_shell.tsx 193ms (unchanged)
+        .mcp.json 52ms (unchanged)
+        frontends/web/src/lib/auth/use-auth.ts 26ms (unchanged)
+        .github/workflows/proto-breaking.yml 277ms (unchanged)
+        (node:3078461) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/alert_banner.tsx 1048ms (unchanged)
+        frontends/web/src/app/not-found.tsx 8ms (unchanged)
+        frontends/web/src/components/ui/table.tsx 127ms (unchanged)
+        frontends/web/src/components/ui/empty_state.tsx 19ms (unchanged)
+        (node:3078464) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/reset-password-form.tsx 555ms (unchanged)
+        frontends/web/src/test-setup.test.ts 65ms (unchanged)
+        frontends/web/src/components/ui/button.tsx 222ms (unchanged)
+        .vscode/extensions.json 118ms (unchanged)
+        (node:3078470) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/social-callback.tsx 247ms (unchanged)
+        frontends/web/src/components/ui/filter_bar.tsx 287ms (unchanged)
+        frontends/web/src/app/providers.tsx 76ms (unchanged)
+        CONTRIBUTING.md 91ms (unchanged)
+        (node:3078476) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/vitest.config.ts 386ms (unchanged)
+        frontends/web/src/components/ui/modal.tsx 556ms (unchanged)
+        CHANGELOG.md 134ms (unchanged)
+        README.md 309ms (unchanged)
+        (node:3078480) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/ui/form_field_context.tsx 280ms (unchanged)
+        frontends/web/src/lib/fixtures.ts 174ms (unchanged)
+        deploy/k3d.yaml 287ms (unchanged)
+        frontends/web/src/lib/api-base.ts 366ms (unchanged)
+        (node:3078493) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/app/globals.css 590ms (unchanged)
+        frontends/web/src/components/ui/status.tsx 326ms (unchanged)
+        frontends/web/src/lib/theme/brand-theme.ts 172ms (unchanged)
+        frontends/web/src/components/session_nav.test.tsx 238ms (unchanged)
+        (node:3078500) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/components/nav.tsx 1027ms (unchanged)
+        frontends/web/src/app/auth/magic/page.tsx 135ms (unchanged)
+        frontends/web/src/lib/entity-routes.ts 76ms (unchanged)
+        frontends/web/src/components/ui/skeleton_loader.tsx 114ms (unchanged)
+        (node:3078502) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/prettier.config.js is not specified and it doesn't parse as CommonJS.
+        Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+        To eliminate this warning, add "type": "module" to /tmp/TestE2EScaffoldFirstCommitPassesItsHooks325815042/001/hookapp/frontends/web/package.json.
+        (Use `nodejs --trace-warnings ...` to show where the warning was created)
+        frontends/web/src/lib/auth/route-guard.test.tsx 1204ms (unchanged)
+        
+        go vet (module)..........................................................Passed
+        buf format...............................................................Passed
+        
+        files the hooks changed:
+        A  .air-debug.toml
+        A  .air.toml
+        A  .commitlintrc.js
+        A  .devcontainer/devcontainer.json
+        A  .dockerignore
+        A  .forge/hashes/deploy/observability/alert-defaults_gen.json.sha256
+        A  .forge/hashes/deploy/observability/dashboards/hookapp-frontend_gen.json.sha256
+        A  .forge/hashes/deploy/observability/dashboards/hookapp-hookapp-postgres_gen.json.sha256
+        A  .forge/hashes/deploy/observability/dashboards/hookapp-telemetry-hookapp-postgres_gen.json.sha256
+        A  .forge/hashes/deploy/observability/spec/project_gen.json.sha256
+        A  .forge/hashes/deploy/observability/spec/telemetry-hookapp-postgres_gen.json.sha256
+        A  .forge/hashes/frontends/web/src/lib/config_schema_gen.json.sha256
+        A  .forge/scaffolded/.github/actions/forge-deploy/action.yml.json
+        A  .forge/scaffolded/.github/dependabot.yml.json
+        A  .forge/scaffolded/.github/pull_request_template.md.json
+        A  .forge/scaffolded/.github/workflows/build-images.yml.json
+        A  .forge/scaffolded/.github/workflows/ci.yml.json
+        A  .forge/scaffolded/.github/workflows/e2e.yml.json
+        A  .forge/scaffolded/.github/workflows/pgo-refresh.yml.json
+        A  .forge/scaffolded/.github/workflows/proto-breaking.yml.json
+        A  .forge/scaffolded/.github/workflows/release.yml.json
+        A  .forge/scaffolded/AGENTS.md.json
+        A  .forge/scaffolded/cmd/hookapp/cmd/commands.go.json
+        A  .forge/scaffolded/cmd/hookapp/cmd/db.go.json
+        A  .forge/scaffolded/cmd/hookapp/cmd/metrics.go.json
+        A  .forge/scaffolded/cmd/hookapp/cmd/serve.go.json
+        A  .forge/scaffolded/cmd/hookapp/cmd/version.go.json
+        A  .forge/scaffolded/cmd/hookapp/main.go.json
+        A  .forge/scaffolded/db/seeds/custom/README.md.json
+        A  .forge/scaffolded/db/seeds/custom/example.sql.json
+        A  .forge/scaffolded/db/seeds/vocab.yaml.json
+        A  .forge/scaffolded/deploy/kcl/dev/config.k.json
+        A  .forge/scaffolded/deploy/kcl/prod/config.k.json
+        A  .forge/scaffolded/deploy/kcl/staging/config.k.json
+        A  .forge/scaffolded/deploy/observability/dashboards/hookapp-overview.json.json
+        A  .forge/scaffolded/docs/runbooks/README.md.json
+        A  .forge/scaffolded/frontends/web/.dockerignore.json
+        A  .forge/scaffolded/frontends/web/.gitignore.json
+        A  .forge/scaffolded/frontends/web/Dockerfile.json
+        A  .forge/scaffolded/frontends/web/buf.gen.yaml.json
+        A  .forge/scaffolded/frontends/web/eslint.a11y.mjs.json
+        A  .forge/scaffolded/frontends/web/eslint.config.mjs.json
+        A  .forge/scaffolded/frontends/web/next.config.ts.json
+        A  .forge/scaffolded/frontends/web/package.json.json
+        A  .forge/scaffolded/frontends/web/pnpm-workspace.yaml.json
+        A  .forge/scaffolded/frontends/web/postcss.config.mjs.json
+        A  .forge/scaffolded/frontends/web/prettier.config.js.json
+        A  .forge/scaffolded/frontends/web/public/README.md.json
+        A  .forge/scaffolded/frontends/web/public/_headers.json
+        A  .forge/scaffolded/frontends/web/public/favicon.ico.json
+        A  .forge/scaffolded/frontends/web/public/robots.txt.json
+        A  .forge/scaffolded/frontends/web/src/app/%5F_forge/log/route.ts.json
+        A  .forge/scaffolded/frontends/web/src/app/account/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/forgot/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/invite/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/layout.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/magic/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/reset/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/sign-in/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/social/callback/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/auth/verify/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/dashboard.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/error.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/global-error.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/globals.css.json
+        A  .forge/scaffolded/frontends/web/src/app/icon.svg.json
+        A  .forge/scaffolded/frontends/web/src/app/layout.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/loading.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/not-found.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/page.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/page.tsx.json
+        A  .forge/scaffolded/frontends/web/src/app/providers.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/accept-invite-form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/account-settings.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/app_header.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/app_shell.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/auth-ui.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/entity-name.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/entity-picker.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/entity-picker.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/enum-select.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/forgot-password-form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/magic-link-form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/mobile_nav.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/mock_mode_banner.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/nav.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/passkeys-panel.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/password-requirements.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/reset-password-form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/session_nav.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/session_nav.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/sign-in-methods.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/social-callback.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/status-badge.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/status-badge.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/theme-toggle.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/alert_banner.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/avatar.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/badge.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/button.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/button_classes.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/card.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/chip.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/confirmation_dialog.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/data_table.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/dropdown_menu.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/empty_state.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/filter_bar.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/form_field_context.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/input.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/key_value_list.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/label.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/link.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/login_form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/metric_card.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/modal.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/modal_dialog.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/mono.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/page_header.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/pagination.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/popover.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/progress_bar.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/row_actions_menu.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/search_input.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/select.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/sidebar_layout.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/skeleton_loader.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/stat_grid.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/status.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/table.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/tabs.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/tag.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/textarea.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/toast_notification.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/ui/tooltip.tsx.json
+        A  .forge/scaffolded/frontends/web/src/components/verify-email-form.tsx.json
+        A  .forge/scaffolded/frontends/web/src/hooks/use-api-mutation.ts.json
+        A  .forge/scaffolded/frontends/web/src/hooks/use-api-query.ts.json
+        A  .forge/scaffolded/frontends/web/src/hooks/use-join.ts.json
+        A  .forge/scaffolded/frontends/web/src/hooks/use-optimistic-mutation.ts.json
+        A  .forge/scaffolded/frontends/web/src/hooks/use-query-resource.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/admin-url.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/api-base.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/api-base.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/context.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/context.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/native-login.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/password.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/provider.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/return-to.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/return-to.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/route-guard.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/route-guard.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/session-provider.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/sign-in-methods.test.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/use-auth-options.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/use-auth.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/auth/use-password-policy.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/connect.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/entity-routes.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/entity-routes.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/event-context.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/events.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/fixtures.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/fixtures.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/format-utils.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/format-utils.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/query-client.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/query-client.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/search-schemas.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/test-utils.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/theme/brand-theme.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/theme/theme-provider.tsx.json
+        A  .forge/scaffolded/frontends/web/src/lib/theme/use-theme.ts.json
+        A  .forge/scaffolded/frontends/web/src/lib/use-event.ts.json
+        A  .forge/scaffolded/frontends/web/src/mocks/scenarios/default.ts.json
+        A  .forge/scaffolded/frontends/web/src/stores/ui-store.ts.json
+        A  .forge/scaffolded/frontends/web/src/test-setup-fixed-location.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/test-setup.test.ts.json
+        A  .forge/scaffolded/frontends/web/src/test-setup.ts.json
+        A  .forge/scaffolded/frontends/web/stylelint.config.mjs.json
+        A  .forge/scaffolded/frontends/web/tsconfig.json.json
+        A  .forge/scaffolded/frontends/web/vitest.config.ts.json
+        A  .forge/scaffolded/internal/app/auth.go.json
+        A  .forge/scaffolded/internal/app/login_broker.go.json
+        A  .forge/scaffolded/internal/app/providers.go.json
+        A  .forge/scaffolded/internal/metrics/metrics.go.json
+        A  .forge/scaffolded/internal/middleware/mcp_tools.go.json
+        A  .gitattributes
+        A  .githooks/commit-msg
+        A  .githooks/pre-commit
+        A  .githooks/pre-push
+        A  .github/actions/forge-deploy/action.yml
+        A  .github/dependabot.yml
+        A  .github/pull_request_template.md
+        A  .github/workflows/build-images.yml
+        A  .github/workflows/ci.yml
+        A  .github/workflows/e2e.yml
+        A  .github/workflows/pgo-refresh.yml
+        A  .github/workflows/pre-commit.yml
+        A  .github/workflows/proto-breaking.yml
+        A  .github/workflows/release.yml
+        A  .gitignore
+        A  .golangci.yml
+        A  .mcp.json
+        A  .mcp.json.example
+        A  .pre-commit-config.yaml
+        A  .reliant/README.md
+        A  .reliant/project.json
+        A  .vscode/extensions.json
+        A  .vscode/launch.json
+        A  .vscode/settings.json
+        A  AGENTS.md
+        A  CHANGELOG.md
+        A  CONTRIBUTING.md
+        A  Dockerfile
+        A  README.md
+        A  SECURITY.md
+        A  Taskfile.yml
+        A  benchmarks/README.md
+        A  benchmarks/healthz_bench_test.go
+        A  benchmarks/k6/smoke.js
+        A  buf.gen.yaml
+        A  buf.yaml
+        A  cmd/hookapp/cmd/commands.go
+        A  cmd/hookapp/cmd/db.go
+        A  cmd/hookapp/cmd/metrics.go
+        A  cmd/hookapp/cmd/root.go
+        A  cmd/hookapp/cmd/roots_gen.go
+        A  cmd/hookapp/cmd/serve.go
+        A  cmd/hookapp/cmd/version.go
+        A  cmd/hookapp/main.go
+        A  cmd/hookapp/usercmd/commands.go
+        A  db/README.md
+        A  db/embed_gen.go
+        A  db/grants/readonly/public.auth_handoffs_gen.sql
+        A  db/grants/readonly/public.auth_sessions_gen.sql
+        A  db/grants/readonly_gen.sql
+        A  db/migrations/.gitkeep
+        A  db/migrations/20261225135152_create_auth_sessions.up.sql
+        A  db/seeds/README.md
+        A  db/seeds/custom/README.md
+        A  db/seeds/custom/example.sql
+        A  db/seeds/vocab.yaml
+        A  db/source_gen.go
+        A  deploy/k3d-ports.yaml
+        A  deploy/k3d.yaml
+        A  deploy/kcl/base/env.k
+        A  deploy/kcl/config_gen.k
+        A  deploy/kcl/dev/config.k
+        A  deploy/kcl/dev/ingress.k
+        A  deploy/kcl/dev/main.k
+        A  deploy/kcl/frontend_config_gen.k
+        A  deploy/kcl/identity.k
+        A  deploy/kcl/ingress.k
+        A  deploy/kcl/kcl.mod
+        A  deploy/kcl/prod/config.k
+        A  deploy/kcl/prod/ingress.k
+        A  deploy/kcl/prod/main.k
+        A  deploy/kcl/staging/config.k
+        A  deploy/kcl/staging/ingress.k
+        A  deploy/kcl/staging/main.k
+        A  deploy/kcl/workloads.k
+        A  deploy/observability/alert-defaults_gen.json
+        A  deploy/observability/dashboards/README.md
+        A  deploy/observability/dashboards/hookapp-frontend_gen.json
+        A  deploy/observability/dashboards/hookapp-hookapp-postgres_gen.json
+        A  deploy/observability/dashboards/hookapp-overview.json
+        A  deploy/observability/dashboards/hookapp-telemetry-hookapp-postgres_gen.json
+        AM deploy/observability/otel-collector.yaml
+        A  deploy/observability/otel-profiles.yaml
+        A  deploy/observability/profiles-schema.sql
+        A  deploy/observability/spec/project_gen.json
+        A  deploy/observability/spec/telemetry-hookapp-postgres_gen.json
+        A  docker-compose.yml
+        A  docs/runbooks/README.md
+        A  docs/runbooks/alerts/certificate-expiring_gen.md
+        A  docs/runbooks/alerts/deploy-failed_gen.md
+        A  docs/runbooks/alerts/frontend-js-errors_gen.md
+        A  docs/runbooks/alerts/frontend-lcp-poor_gen.md
+        A  docs/runbooks/alerts/issue-regressed_gen.md
+        A  docs/runbooks/alerts/issue-spike_gen.md
+        A  docs/runbooks/alerts/new-issue_gen.md
+        A  docs/runbooks/alerts/observability-quota_gen.md
+        A  docs/runbooks/alerts/telemetry-check-failing_gen.md
+        A  docs/runbooks/alerts/telemetry-target-down_gen.md
+        A  docs/runbooks/alerts/uptime-check-failing_gen.md
+        A  docs/runbooks/dependencies/hookapp-postgres_gen.md
+        A  docs/runbooks/dependencies/postgres_gen.md
+        A  docs/runbooks/services/notes_gen.md
+        A  docs/runbooks/services/web_gen.md
+        A  e2e/notes/docker-compose.e2e.yml
+        A  e2e/notes/helpers_test.go
+        A  e2e/notes/main_test.go
+        A  e2e/notes/service_test.go
+        A  examples/README.md
+        A  forge.yaml
+        A  frontends/web/.dockerignore
+        A  frontends/web/.gitignore
+        A  frontends/web/Dockerfile
+        A  frontends/web/buf.gen.yaml
+        A  frontends/web/eslint.a11y.mjs
+        A  frontends/web/eslint.config.mjs
+        A  frontends/web/go.mod
+        A  frontends/web/next.config.ts
+        A  frontends/web/package.json
+        A  frontends/web/pnpm-lock.yaml
+        A  frontends/web/pnpm-workspace.yaml
+        A  frontends/web/postcss.config.mjs
+        A  frontends/web/prettier.config.js
+        A  frontends/web/public/README.md
+        A  frontends/web/public/_headers
+        A  frontends/web/public/favicon.ico
+        A  frontends/web/public/robots.txt
+        A  frontends/web/src/app/%5F_forge/log/route.ts
+        A  frontends/web/src/app/account/page.tsx
+        A  frontends/web/src/app/auth/forgot/page.tsx
+        A  frontends/web/src/app/auth/invite/page.tsx
+        A  frontends/web/src/app/auth/layout.tsx
+        A  frontends/web/src/app/auth/magic/page.tsx
+        A  frontends/web/src/app/auth/reset/page.tsx
+        A  frontends/web/src/app/auth/sign-in/page.tsx
+        A  frontends/web/src/app/auth/social/callback/page.tsx
+        A  frontends/web/src/app/auth/verify/page.tsx
+        A  frontends/web/src/app/dashboard.tsx
+        A  frontends/web/src/app/error.tsx
+        A  frontends/web/src/app/global-error.tsx
+        A  frontends/web/src/app/globals.css
+        A  frontends/web/src/app/icon.svg
+        A  frontends/web/src/app/layout.tsx
+        A  frontends/web/src/app/loading.tsx
+        A  frontends/web/src/app/not-found.tsx
+        A  frontends/web/src/app/page.test.tsx
+        A  frontends/web/src/app/page.tsx
+        A  frontends/web/src/app/providers.tsx
+        A  frontends/web/src/components/accept-invite-form.tsx
+        A  frontends/web/src/components/account-settings.tsx
+        A  frontends/web/src/components/app_header.tsx
+        A  frontends/web/src/components/app_shell.tsx
+        A  frontends/web/src/components/auth-ui.tsx
+        A  frontends/web/src/components/dashboard-tiles_gen.ts
+        A  frontends/web/src/components/entity-name.tsx
+        A  frontends/web/src/components/entity-picker.test.tsx
+        A  frontends/web/src/components/entity-picker.tsx
+        A  frontends/web/src/components/enum-select.tsx
+        A  frontends/web/src/components/forgot-password-form.tsx
+        A  frontends/web/src/components/magic-link-form.tsx
+        A  frontends/web/src/components/mobile_nav.tsx
+        A  frontends/web/src/components/mock_mode_banner.tsx
+        A  frontends/web/src/components/nav.tsx
+        A  frontends/web/src/components/passkeys-panel.tsx
+        A  frontends/web/src/components/password-requirements.tsx
+        A  frontends/web/src/components/reset-password-form.tsx
+        A  frontends/web/src/components/session_nav.test.tsx
+        A  frontends/web/src/components/session_nav.tsx
+        A  frontends/web/src/components/sign-in-methods.tsx
+        A  frontends/web/src/components/social-callback.tsx
+        A  frontends/web/src/components/status-badge.test.tsx
+        A  frontends/web/src/components/status-badge.tsx
+        A  frontends/web/src/components/theme-toggle.tsx
+        A  frontends/web/src/components/ui/alert_banner.tsx
+        A  frontends/web/src/components/ui/avatar.tsx
+        A  frontends/web/src/components/ui/badge.tsx
+        A  frontends/web/src/components/ui/button.tsx
+        A  frontends/web/src/components/ui/button_classes.tsx
+        A  frontends/web/src/components/ui/card.tsx
+        A  frontends/web/src/components/ui/chip.tsx
+        A  frontends/web/src/components/ui/confirmation_dialog.tsx
+        A  frontends/web/src/components/ui/data_table.tsx
+        A  frontends/web/src/components/ui/dropdown_menu.tsx
+        A  frontends/web/src/components/ui/empty_state.tsx
+        A  frontends/web/src/components/ui/filter_bar.tsx
+        A  frontends/web/src/components/ui/form.tsx
+        A  frontends/web/src/components/ui/form_field_context.tsx
+        A  frontends/web/src/components/ui/input.tsx
+        A  frontends/web/src/components/ui/key_value_list.tsx
+        A  frontends/web/src/components/ui/label.tsx
+        A  frontends/web/src/components/ui/link.tsx
+        A  frontends/web/src/components/ui/login_form.tsx
+        A  frontends/web/src/components/ui/metric_card.tsx
+        A  frontends/web/src/components/ui/modal.tsx
+        A  frontends/web/src/components/ui/modal_dialog.tsx
+        A  frontends/web/src/components/ui/mono.tsx
+        A  frontends/web/src/components/ui/page_header.tsx
+        A  frontends/web/src/components/ui/pagination.tsx
+        A  frontends/web/src/components/ui/popover.tsx
+        A  frontends/web/src/components/ui/progress_bar.tsx
+        A  frontends/web/src/components/ui/row_actions_menu.tsx
+        A  frontends/web/src/components/ui/search_input.tsx
+        A  frontends/web/src/components/ui/select.tsx
+        A  frontends/web/src/components/ui/sidebar_layout.tsx
+        A  frontends/web/src/components/ui/skeleton_loader.tsx
+        A  frontends/web/src/components/ui/stat_grid.tsx
+        A  frontends/web/src/components/ui/status.tsx
+        A  frontends/web/src/components/ui/table.tsx
+        A  frontends/web/src/components/ui/tabs.tsx
+        A  frontends/web/src/components/ui/tag.tsx
+        A  frontends/web/src/components/ui/textarea.tsx
+        A  frontends/web/src/components/ui/toast_notification.tsx
+        A  frontends/web/src/components/ui/tooltip.tsx
+        A  frontends/web/src/components/verify-email-form.tsx
+        A  frontends/web/src/gen/forge/v1/forge_pb.ts
+        A  frontends/web/src/gen/hookapp/config/v1/config_pb.ts
+        A  frontends/web/src/gen/hookapp/config/v1/web_config_pb.ts
+        A  frontends/web/src/gen/services/notes/v1/notes_pb.ts
+        A  frontends/web/src/hooks/use-api-mutation.ts
+        A  frontends/web/src/hooks/use-api-query.ts
+        A  frontends/web/src/hooks/use-join.ts
+        A  frontends/web/src/hooks/use-optimistic-mutation.ts
+        A  frontends/web/src/hooks/use-query-resource.ts
+        A  frontends/web/src/lib/admin-url.ts
+        A  frontends/web/src/lib/api-base.test.ts
+        A  frontends/web/src/lib/api-base.ts
+        A  frontends/web/src/lib/apiurl_gen.ts
+        A  frontends/web/src/lib/auth/context.test.tsx
+        A  frontends/web/src/lib/auth/context.tsx
+        A  frontends/web/src/lib/auth/native-login.ts
+        A  frontends/web/src/lib/auth/password.test.tsx
+        A  frontends/web/src/lib/auth/provider.ts
+        A  frontends/web/src/lib/auth/return-to.test.ts
+        A  frontends/web/src/lib/auth/return-to.ts
+        A  frontends/web/src/lib/auth/route-access_gen.ts
+        A  frontends/web/src/lib/auth/route-guard.test.tsx
+        A  frontends/web/src/lib/auth/route-guard.tsx
+        A  frontends/web/src/lib/auth/session-provider.ts
+        A  frontends/web/src/lib/auth/sign-in-methods.test.tsx
+        A  frontends/web/src/lib/auth/use-auth-options.ts
+        A  frontends/web/src/lib/auth/use-auth.ts
+        A  frontends/web/src/lib/auth/use-password-policy.ts
+        A  frontends/web/src/lib/basepath_gen.ts
+        A  frontends/web/src/lib/config_gen.ts
+        A  frontends/web/src/lib/config_schema_gen.json
+        A  frontends/web/src/lib/connect.ts
+        A  frontends/web/src/lib/entity-routes.test.ts
+        A  frontends/web/src/lib/entity-routes.ts
+        A  frontends/web/src/lib/event-context.tsx
+        A  frontends/web/src/lib/events.ts
+        A  frontends/web/src/lib/fixtures.test.ts
+        A  frontends/web/src/lib/fixtures.ts
+        A  frontends/web/src/lib/format-utils.test.ts
+        A  frontends/web/src/lib/format-utils.ts
+        A  frontends/web/src/lib/mock-transport_gen.ts
+        A  frontends/web/src/lib/nav-routes_gen.ts
+        A  frontends/web/src/lib/otel_gen.ts
+        A  frontends/web/src/lib/query-client.test.ts
+        A  frontends/web/src/lib/query-client.ts
+        A  frontends/web/src/lib/search-schemas.ts
+        A  frontends/web/src/lib/test-utils.tsx
+        A  frontends/web/src/lib/theme/brand-theme.ts
+        A  frontends/web/src/lib/theme/theme-provider.tsx
+        A  frontends/web/src/lib/theme/use-theme.ts
+        A  frontends/web/src/lib/use-event.ts
+        A  frontends/web/src/mocks/scenario-rpcs_gen.ts
+        A  frontends/web/src/mocks/scenario-types_gen.ts
+        A  frontends/web/src/mocks/scenarios/default.ts
+        A  frontends/web/src/mocks/scenarios/index_gen.ts
+        A  frontends/web/src/mocks/services/notes-service_gen.ts
+        A  frontends/web/src/stores/ui-store.ts
+        A  frontends/web/src/test-setup-fixed-location.test.ts
+        A  frontends/web/src/test-setup.test.ts
+        A  frontends/web/src/test-setup.ts
+        A  frontends/web/stylelint.config.mjs
+        A  frontends/web/tsconfig.json
+        A  frontends/web/vitest.config.ts
+        A  gen/forge_service_catalog.json
+        A  gen/go.mod
+        A  gen/go.sum
+        A  gen/hookapp/config/v1/config.pb.go
+        A  gen/hookapp/config/v1/web_config.pb.go
+        A  gen/services/notes/v1/notes.pb.go
+        A  gen/services/notes/v1/notesv1connect/notes.connect.go
+        A  go.mod
+        A  go.sum
+        A  idp-steps.yaml
+        A  internal/app/auth.go
+        A  internal/app/compose.go
+        A  internal/app/graph_gen.go
+        A  internal/app/login_broker.go
+        A  internal/app/providers.go
+        A  internal/app/routes_gen.go
+        A  internal/config/config_gen.go
+        A  internal/config/roots_gen.go
+        A  internal/handlers/notes/helpers_gen_test.go
+        A  internal/handlers/notes/service.go
+        A  internal/metrics/metrics.go
+        A  internal/middleware/mcp_tools.go
+        A  internal/middleware/middleware.go
+        A  internal/middleware/middleware_test.go
+        A  internal/middleware/procedures_gen.go
+        A  pkg/app/CONVENTIONS.md
+        A  proto/api/README.md
+        A  proto/forge/v1/forge.proto
+        A  proto/hookapp/config/v1/config.proto
+        A  proto/hookapp/config/v1/web_config.proto
+        A  proto/services/notes/v1/notes.proto
+        A  scripts/bootstrap.sh
+        A  scripts/forge.sh
+        A  tools/tools.go
+        
+        diff --git a/deploy/observability/otel-collector.yaml b/deploy/observability/otel-collector.yaml
+        index 0981823..2a58c8f 100644
+        --- a/deploy/observability/otel-collector.yaml
+        +++ b/deploy/observability/otel-collector.yaml
+        @@ -73,7 +73,7 @@ receivers:
+               - type: regex_parser
+                 id: forge_air_watch
+                 if: 'body matches "^watching .+$"'
+        -        regex: '^(?P<air_watch>watching) .+$'
+        +        regex: "^(?P<air_watch>watching) .+$"
+                 on_error: send_quiet
+                 severity:
+                   parse_from: attributes.air_watch
+        @@ -81,7 +81,7 @@ receivers:
+                     info: [watching]
+               - type: remove
+                 id: forge_air_watch_cleanup
+        -        if: 'attributes.air_watch != nil'
+        +        if: "attributes.air_watch != nil"
+                 field: attributes.air_watch
+               - type: json_parser
+                 if: 'body matches "^\\s*\\{"'
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-2997633028
+cli: kept fixture tree /tmp/npmoverlay-2350771288
+cli: kept fixture tree /tmp/forge-runtime-fixture-1047946553
+cli: kept fixture tree /tmp/forge-e2e-shared-project-220208476
+cli: kept fixture tree /tmp/forge-e2e-shared-project-580910628
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1631071907
+cli: kept fixture tree /tmp/forge-e2e-shared-project-3498678747
+FAIL	github.com/reliant-labs/forge/internal/cli	1475.181s
+forge test capture: lane e2e: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/ad7843aab48c-2207157/lanes/forge-gate.pdskT8/runs/e2e/e2e)
+

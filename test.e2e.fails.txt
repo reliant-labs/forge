@@ -1,0 +1,2 @@
+--- FAIL: TestE2EScaffoldFirstCommitPassesItsHooks
+FAIL github.com/reliant-labs/forge/internal/cli

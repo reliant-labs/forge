@@ -1,5 +1,6 @@
 // DEV server only. This is not authentication: anyone who can reach Metro can
 // submit logs. Do not expose Metro to untrusted networks. Clients must opt in.
+const { Buffer } = require("node:buffer");
 const http = require("node:http");
 
 const ROUTE = "/__forge/otel/v1/logs";

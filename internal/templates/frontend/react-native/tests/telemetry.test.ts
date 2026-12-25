@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, expect, jest, test } from "@jest/globals";
 
+import { initNativeTelemetry } from "../src/lib/telemetry";
+
 const flush = jest.fn(() => Promise.resolve());
 const reportError = jest.fn();
 const reportFatal = jest.fn();
@@ -23,8 +25,6 @@ jest.mock("react-native", () => ({
     },
   },
 }));
-
-import { initNativeTelemetry } from "../src/lib/telemetry";
 
 type TestGlobal = typeof globalThis & {
   __forgeNativeTelemetryInitialized?: boolean;

@@ -72,7 +72,15 @@ func checkSecretRefsByOwner(ctx context.Context, lookup evidenceLookup, c keyedR
 			defer c.wg.Done()
 			evidence, err := lookup(ctx, ref.Context, ref.Namespace)
 			if err != nil {
-				c.sink.recordErr(fmt.Errorf("preflight: check Secret %s/%s by its owner in %s: %w", ref.Namespace, ref.Name, ref.Context, err))
+				if len(required) > 0 {
+					c.sink.recordErr(fmt.Errorf("preflight: check Secret %s/%s by its owner in %s: %w", ref.Namespace, ref.Name, ref.Context, err))
+				} else {
+					c.sink.mu.Lock()
+					c.sink.result.OptionalKeyWarnings = append(c.sink.result.OptionalKeyWarnings, fmt.Sprintf(
+						"Secret %s: could not be read (%v), so the optional keys %s were not checked",
+						ref.subject(c.sink.multiCluster), err, strings.Join(optional, ", ")))
+					c.sink.mu.Unlock()
+				}
 				return
 			}
 			subject := ref.subject(c.sink.multiCluster)

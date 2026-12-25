@@ -276,16 +276,26 @@ func isHexCommit(s string) bool {
 // forge's own repository, a project bridged to the checkout this binary was
 // built from, a replaced (local) forge, or a side that names no forge.
 func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag bool) {
+	return pinSkewFrom(projectRoot, forgecompat.PublishedOnly())
+}
+
+// pinSkewFrom is pinSkewFor; published ignores local-build exemptions and
+// links to forge checkouts, and sends dirty pins to the resolver for refusal.
+func pinSkewFrom(projectRoot string, published bool) (pin, binary string, skewed, devAgainstTag bool) {
 	cfg, ok := readPinFields(projectRoot)
 	if !ok {
 		return "", "", false, false
 	}
 	// forge's own repository is built and run from source by the people
-	// changing it; the pin there describes the scaffolds, not the binary.
+	// changing it; the pin there describes the scaffolds, not the binary. So
+	// published changes nothing here: this forge runs, never that old release.
 	if cfg.ModulePath == forgeModulePathForSkew {
 		return "", "", false, false
 	}
 	build := buildinfo.Current()
+	if published && strings.TrimSpace(cfg.ForgeVersion) != "" && publishedPinNeedsResolution(cfg.ForgeVersion, build, forgeIsLocalBuild()) {
+		return cfg.ForgeVersion, buildinfo.Version(), true, false
+	}
 	// `replace github.com/reliant-labs/forge => ../forge` in the embedding
 	// binary: the running forge is a local checkout, not a version.
 	if build.ReplacedBy != "" {
@@ -298,7 +308,7 @@ func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag b
 	// that matters is the bridge's own. A bridged
 	// project run by a binary that is NOT its checkout's — a stale
 	// ~/go/bin/forge, the 2026-10-07 case — is checked like any other.
-	if rep := forgecompat.InspectBridge(projectRoot); rep.Bridged && rep.CheckoutOK && !rep.Skewed {
+	if rep := pinBridge(projectRoot, published); rep.Bridged && rep.CheckoutOK && !rep.Skewed {
 		return "", "", false, false
 	}
 	// build.Commit, not buildinfo.GitCommit(): the latter falls back to the
@@ -321,8 +331,15 @@ func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag b
 	// predates the pin is a stale binary, and it regenerated a v1.32.0
 	// project with v1.31.18 templates under a warning (forge report
 	// a54f6ab9). It is handed to the pin like any other skew.
-	devAgainstTag = !buildinfo.IsDevVersion(pin) && buildinfo.IsDevVersion(binary) && forgeIsLocalBuild() && !olderThanPin(binary, pin)
+	devAgainstTag = !published && !buildinfo.IsDevVersion(pin) && buildinfo.IsDevVersion(binary) && forgeIsLocalBuild() && !olderThanPin(binary, pin)
 	return pin, binary, true, devAgainstTag
+}
+
+// A local build is not a published pin, even if its reported version or
+// commit matches. Dirty pins must reach the resolver before any equality
+// comparison can discard their metadata and take the no-skew path.
+func publishedPinNeedsResolution(pin string, build buildinfo.Build, local bool) bool {
+	return forgecompat.DirtyVersion(pin) || build.ReplacedBy != "" || local
 }
 
 // olderThanPin reports whether binary is, by semver, an earlier forge than
@@ -579,7 +596,7 @@ func writePinSkewRemedy(b *strings.Builder, indent, projectRoot, pin string, cur
 	if forgecompat.DirtyVersion(pin) {
 		// `go run`/`go install …@<pin>` would build the clean commit, not
 		// the working tree the pin names (forgedelegate.dirtyPinError).
-		if local, ok := pinDelegateResolver(io.Discard).LocalPinned(context.Background(), projectRoot, pin); ok {
+		if local, ok := pinnedForgeResolver(io.Discard, false).LocalPinned(context.Background(), projectRoot, pin); ok {
 			fmt.Fprintf(b, "%sRun it with the project's forge, which reports that version:\n", indent)
 			fmt.Fprintf(b, "%s    %s\n", indent, forgecompat.RunBinaryCommand(local, forgeInvocationArgs()))
 			return

@@ -94,7 +94,7 @@ type cloudIdentityFlags struct {
 }
 
 func (f *cloudIdentityFlags) register(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.token, "token", "", "Credential to use, ahead of the env var, stored login and session helper")
+	cmd.Flags().StringVar(&f.token, "token", "", "Credential to use, ahead of the env var and this machine's sign-in")
 	cmd.Flags().BoolVar(&f.json, "json", false, "Emit machine-readable JSON (never credentials)")
 	cmd.Flags().StringVar(&f.identity, "identity", "", "The managed identity to act on, by ManagedIdentity.name (default: the env's only identity; required when it declares several)")
 }

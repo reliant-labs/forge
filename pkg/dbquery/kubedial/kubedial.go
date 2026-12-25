@@ -124,6 +124,18 @@ type Database struct {
 	// it from Name, which is wrong for a restored database: that one keeps
 	// its source's database.
 	PostgresDatabase string
+	// ServerCASecret is the Secret whose ca.crt verifies the server, for a
+	// Cluster that serves a certificate of its own issuer. Empty is
+	// [CASecretName].
+	ServerCASecret string
+}
+
+// caSecret is the Secret the server's CA is read from.
+func (d Database) caSecret() string {
+	if d.ServerCASecret != "" {
+		return d.ServerCASecret
+	}
+	return CASecretName(d.Name)
 }
 
 // Target is the Service a read of this database goes to.

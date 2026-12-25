@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/cluster"
@@ -45,6 +46,88 @@ func TestOwnerKeyGetterPresence(t *testing.T) {
 	}
 	if _, ok := got["unknown"]; ok {
 		t.Errorf("unknown must be unverifiable: %v", got)
+	}
+}
+
+type locatedPlanOwners map[secretLocation]planOwners
+
+func (p locatedPlanOwners) NamespaceObjects(ctx context.Context, kctx, namespace string) ([]map[string]any, error) {
+	return p[secretLocation{Context: kctx, Namespace: namespace}].NamespaceObjects(ctx, kctx, namespace)
+}
+
+func TestOwnerKeyGetterLocationRequirements(t *testing.T) {
+	for _, crossCluster := range []bool{false, true} {
+		a := secretLocation{Context: "prod", Namespace: "a"}
+		b := secretLocation{Context: "prod", Namespace: "b"}
+		if crossCluster {
+			b = secretLocation{Context: "other", Namespace: "a"}
+		}
+		checks := []secretCheck{
+			{Name: "shared", AnyOf: []secretLocation{a}, Keys: []string{"token"}},
+			{Name: "shared", AnyOf: []secretLocation{b}, Keys: []string{"password"}},
+		}
+		pod := func(key string) planOwners {
+			return planOwners{`{"kind":"Pod","spec":{"containers":[{"env":[{"valueFrom":{"secretKeyRef":{"name":"shared","key":"` + key + `"}}}]}]},"status":{"conditions":[{"type":"Ready","status":"True"}]}}`}
+		}
+		owners := locatedPlanOwners{a: pod("token"), b: pod("password")}
+		getter := newOwnerKeyGetter(owners, checks)
+		got := clusterSecretPresence(context.Background(), checks, getter)
+		if present, ok := got["shared"]; !ok || !present {
+			t.Errorf("crossCluster=%v: satisfied locations = %v", crossCluster, got)
+		}
+
+		// A Ready owner proves token missing in A. B's unverified
+		// password requirement must not mask A's definite miss.
+		owners[a] = planOwners{`{"apiVersion":"external-secrets.io/v1","kind":"ExternalSecret","metadata":{"name":"shared","generation":1},
+			"spec":{"data":[{"secretKey":"other"}]},"status":{"syncedResourceVersion":"1-a","conditions":[{"type":"Ready","status":"True"}]}}`}
+		// B is unverified, independently of A's definite missing key.
+		delete(owners, b)
+		getter = newOwnerKeyGetter(owners, checks)
+		got = clusterSecretPresence(context.Background(), checks, getter)
+		if present, ok := got["shared"]; !ok || present {
+			t.Errorf("crossCluster=%v: missing location must prevail = %v", crossCluster, got)
+		}
+
+		// Expand every alternative of an AnyOf requirement too.
+		checks = []secretCheck{{Name: "shared", AnyOf: []secretLocation{a, b}, Keys: []string{"password"}}}
+		owners[b] = pod("password")
+		got = clusterSecretPresence(context.Background(), checks, newOwnerKeyGetter(owners, checks))
+		if present, ok := got["shared"]; !ok || !present {
+			t.Errorf("crossCluster=%v: AnyOf satisfied in B = %v", crossCluster, got)
+		}
+	}
+}
+
+func TestPinnedStoreReadsTemplateOverride(t *testing.T) {
+	entities := &KCLEntities{}
+	for i, template := range []string{"first-{{ .token }}", "second-{{ .token }}"} {
+		name := []string{"first", "second"}[i]
+		entities.RequiredSecrets = append(entities.RequiredSecrets, ExternalSecretEntity{
+			Name: name, Namespace: "app", Keys: []string{"token"}, ValueGroup: "credentials",
+			Source: &StoreSourceEntity{
+				RenderedStoreSource: release.RenderedStoreSource{
+					Store: release.RenderedStore{Type: "openbao"},
+					Data:  map[string]string{"token": "A", "unchanged": "A"}, Pin: map[string]int{"A": 2},
+				},
+				CreationPolicy: "Merge", Templates: map[string]string{"token": template},
+			},
+		})
+	}
+	required := requiredSecretsForPreflight(entities)
+	for _, rs := range required {
+		if _, ok := rs.StoreReads["token"]; ok || rs.StoreReads["unchanged"] != "openbao//A@2" {
+			t.Errorf("only unchanged keys can prove equality: %v", rs.StoreReads)
+		}
+	}
+	result, err := cluster.PreflightReport(context.Background(), cluster.PreflightOpts{
+		Context: "prod", Owners: planOwners{}, RequiredSecrets: required,
+		RequiredSecretContexts: []string{"prod"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(result.SecretWarnings, "\n"), `value-group "credentials": not verified for key(s) token`) {
+		t.Errorf("template override must leave equality unverified: %v", result.SecretWarnings)
 	}
 }
 

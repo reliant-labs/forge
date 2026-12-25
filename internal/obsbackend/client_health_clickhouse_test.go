@@ -256,3 +256,54 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, 
 	}
 	return stmts
 }
+
+// TestAndroidExitsAgainstClickHouse counts Android's ApplicationExitInfo
+// records as the build's exits, beside MetricKit's: crash, native crash and
+// ANR exits are crashes, the system's and the user's are not; an exit is the
+// build of the process that exited (app.exit.build), and it is no error of
+// the build that reported it.
+func TestAndroidExitsAgainstClickHouse(t *testing.T) {
+	testkit.Slow(t, "boots a ClickHouse container and runs the client build statements against it")
+	runner, write := obstest.Start(t)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	exit := func(i int, build, reason, exitBuild string, sev int) string {
+		attrs := fmt.Sprintf("'app.exit.reason','%s','session.id','s%d'", reason, i)
+		if exitBuild != "" {
+			attrs += ",'app.exit.build','" + exitBuild + "'"
+		}
+		return fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, SeverityNumber, ServiceName, Body, ResourceAttributes, LogAttributes, EventName)
+SELECT toDateTime64('%s', 9), %d, 'droid', 'process exited', map('service.name','droid','deployment.environment.name','dev','service.version','1.4.0+%s','app.build','%s'), map(%s), 'app.exit'`,
+			now.Add(-time.Duration(60-i)*time.Minute).Format("2006-01-02 15:04:05.000000000"), sev, build, build, attrs)
+	}
+	write(t, strings.Join([]string{
+		exit(1, "412", "crash", "", 17),
+		exit(2, "412", "crash_native", "", 17),
+		exit(3, "412", "anr", "", 17),
+		exit(4, "412", "user_requested", "", 9),
+		exit(5, "412", "low_memory", "", 9),
+		exit(6, "412", "10", "", 9), // REASON_USER_REQUESTED by number
+		exit(7, "412", "5", "", 17), // REASON_CRASH_NATIVE by number
+		// Reported by 412, exited while it ran 411.
+		exit(8, "412", "anr", "411", 17),
+		exit(9, "412", "exit_self", "411", 9),
+	}, ";\n")+";")
+	l := obsbackend.Local{Env: "dev", Runner: runner}
+	n := obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-2 * time.Hour), To: now}}
+	got, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "droid"})
+	if err != nil {
+		t.Fatalf("%v\n%+v", err, got.Statements)
+	}
+	by := map[string]obsquery.ClientBuild{}
+	for _, b := range got.Builds {
+		by[b.Build] = b
+	}
+	if b := by["412"]; b.Exits != 7 || b.CrashExits != 4 || b.Payloads != 0 || b.Errors != 0 || b.Sessions != 9 {
+		t.Errorf("build 412 = %+v, want 7 exits, 4 crash exits, no errors, 9 sessions", b)
+	}
+	if b := by["411"]; b.Exits != 2 || b.CrashExits != 1 {
+		t.Errorf("build 411 = %+v, want 2 exits, 1 crash exit", b)
+	}
+	if r, ok := by["412"].CrashFreeExits(); !ok || r < 0.428 || r > 0.429 {
+		t.Errorf("crash-free exits of 412 = %v %v", r, ok)
+	}
+}

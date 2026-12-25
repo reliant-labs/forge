@@ -52,6 +52,9 @@ type PullSite struct {
 	PullSecrets    []string       `json:"pullSecrets,omitempty"`
 	NodeSelector   map[string]any `json:"nodeSelector,omitempty"`
 	Tolerations    []any          `json:"tolerations,omitempty"`
+	// Prerequisites are bundle-provided Namespace and ServiceAccount objects.
+	// A real probe creates them if absent; preview never wires a prober.
+	Prerequisites []map[string]any `json:"prerequisites,omitempty"`
 }
 
 // ImagePullProber asks the cluster to pull images as a pod at site would.
@@ -92,6 +95,7 @@ func pullSites(manifests string, place RefPlacement, images map[string]error) ma
 					}
 					for _, kctx := range contexts {
 						site.Context = kctx
+						site.Prerequisites = pullPrerequisites(manifests, place, site)
 						key, err := json.Marshal(site)
 						if err != nil || seen[image+"\x00"+string(key)] {
 							continue
@@ -104,6 +108,38 @@ func pullSites(manifests string, place RefPlacement, images map[string]error) ma
 		})
 	}
 	return out
+}
+
+// pullPrerequisites keeps the bundle's exact admission and pull configuration.
+// Namespace first: the ServiceAccount cannot be created before it.
+func pullPrerequisites(manifests string, place RefPlacement, site PullSite) []map[string]any {
+	var namespaces, accounts []map[string]any
+	for _, doc := range splitDocs(manifests) {
+		var obj map[string]any
+		if yaml.Unmarshal([]byte(doc), &obj) != nil {
+			continue
+		}
+		ns, contexts := place.place(doc, obj)
+		found := false
+		for _, c := range contexts {
+			found = found || c == site.Context
+		}
+		if !found {
+			continue
+		}
+		meta, _ := mapAt(obj, "metadata")
+		switch stringAt(obj, "kind") {
+		case "Namespace":
+			if stringAt(meta, "name") == site.Namespace {
+				namespaces = append(namespaces, obj)
+			}
+		case "ServiceAccount":
+			if ns == site.Namespace && stringAt(meta, "name") == site.ServiceAccount {
+				accounts = append(accounts, obj)
+			}
+		}
+	}
+	return append(namespaces, accounts...)
 }
 
 func walkPodSpecs(node any, visit func(spec map[string]any)) {
@@ -186,6 +222,35 @@ func settleDeniedImages(ctx context.Context, opts PreflightOpts, denied map[stri
 		}
 	}
 
+	// A successful pull at every referencing site can settle a pull-only
+	// Secret prerequisite, but never an env/volume or named-key dependency.
+	refs := CollectManifestRefs(opts.Manifests, opts.refPlacement())
+	for ref := range refs.ImagePullSecrets {
+		if len(refs.DataSecrets[ref]) != 0 {
+			continue
+		}
+		proven, failed := false, false
+		for _, key := range order {
+			p := probes[key]
+			if p.site.Context != ref.Context || p.site.Namespace != ref.Namespace {
+				continue
+			}
+			for _, name := range p.site.PullSecrets {
+				if name != ref.Name {
+					continue
+				}
+				for _, image := range p.images {
+					proven = true
+					failed = failed || verdicts[image].State != PullSucceeded
+				}
+			}
+		}
+		if proven && !failed {
+			delete(result.UnverifiedNewSecretKeys, ref.subject(false))
+			delete(result.UnverifiedNewSecretKeys, ref.subject(true))
+		}
+	}
+
 	for _, image := range images {
 		o, asked := verdicts[image]
 		switch {
@@ -217,9 +282,8 @@ var (
 
 const (
 	pullProbeName = "forge-pull-probe"
-	// pullProbeCommand exists in no image, so no probe container runs
-	// anything.
-	pullProbeCommand = "/.forge-pull-probe"
+	// The command's directory is masked by a fresh, read-only emptyDir.
+	pullProbeCommand = "/forge-pull-probe/absent"
 )
 
 // KubectlPullProber is the live ImagePullProber. Its pod is the one cluster
@@ -236,6 +300,9 @@ func pullProbePod(site PullSite, images []string) map[string]any {
 			"image":           image,
 			"imagePullPolicy": "Always",
 			"command":         []any{pullProbeCommand},
+			"volumeMounts": []any{map[string]any{
+				"name": "command", "mountPath": "/forge-pull-probe", "readOnly": true,
+			}},
 			"resources": map[string]any{
 				"requests": map[string]any{"cpu": "1m", "memory": "8Mi"},
 				"limits":   map[string]any{"cpu": "50m", "memory": "64Mi"},
@@ -258,6 +325,7 @@ func pullProbePod(site PullSite, images []string) map[string]any {
 			"seccompProfile": map[string]any{"type": "RuntimeDefault"},
 		},
 		"containers": containers,
+		"volumes":    []any{map[string]any{"name": "command", "emptyDir": map[string]any{}}},
 	}
 	if site.ServiceAccount != "" {
 		spec["serviceAccountName"] = site.ServiceAccount
@@ -331,6 +399,19 @@ func judgePull(c pullContainerStatus) PullOutcome {
 // ProbePulls implements ImagePullProber.
 func (KubectlPullProber) ProbePulls(ctx context.Context, site PullSite, images []string) (map[string]PullOutcome, error) {
 	ctx = withoutWriteFence(ctx)
+	// Create only missing bundle prerequisites. Never replace an existing
+	// account or namespace. Keep these release objects for the subsequent
+	// apply (deleting a namespace could delete unrelated concurrent writes).
+	for _, obj := range site.Prerequisites {
+		body, err := json.Marshal(obj)
+		if err != nil {
+			return nil, err
+		}
+		args := []string{"create", "-f", "-", "-n", site.Namespace}
+		if _, err := runChartJSON(ctx, site.Context, args, json.RawMessage(body)); err != nil && !strings.Contains(err.Error(), "AlreadyExists") {
+			return nil, fmt.Errorf("create pull probe prerequisite: %w", err)
+		}
+	}
 	body, err := json.Marshal(pullProbePod(site, images))
 	if err != nil {
 		return nil, err

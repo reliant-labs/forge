@@ -57,6 +57,11 @@ type Context struct {
 	// egress here, while the hosted control plane passes nil and layers its
 	// own per-customer egress rules on the namespace it owns.
 	Network *EnvNetworkPolicy
+
+	// Databases are the ManagedDatabases rendered into this namespace. Only
+	// the Network bundle reads them: its default-deny selects their instance
+	// pods too, so it admits what they need. Empty adds nothing.
+	Databases []string
 	// ImagePullSecrets are names of EXISTING image-pull Secrets in Namespace
 	// (a private registry's credentials, e.g. ghcr-creds). An environment
 	// fact, not a workload one: the same workload pulls anonymously from a
@@ -86,8 +91,13 @@ type Context struct {
 	// DatabasePlacement pins a ManagedDatabase's instances onto the nodes
 	// that may hold data, spreads them across zones, and picks their
 	// StorageClass. Empty renders no placement, which is what a single-pool
-	// cluster wants, and what forge's own cluster path passes.
+	// cluster wants.
 	DatabasePlacement *DatabasePlacement
+
+	// DatabaseServer is how a ManagedDatabase's instances run: image,
+	// resources, locale, failover quorum and Postgres settings. Nil leaves
+	// each at CloudNativePG's default.
+	DatabaseServer *DatabaseServer
 
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
 	// the workloads being rendered and the collector that pulls it: each
@@ -129,25 +139,25 @@ type DatabaseBackup struct {
 	// "gs://...". RenderManagedDatabase appends the database's own segment,
 	// so two databases can never share a prefix.
 	// +required
-	Bucket string
+	Bucket string `json:"bucket"`
 
 	// EndpointURL overrides the object store endpoint (an in-cluster
 	// S3-compatible store in dev and e2e). Empty uses the provider's real
 	// endpoint, which is what prod wants.
-	EndpointURL string
+	EndpointURL string `json:"endpointURL,omitempty"`
 
 	// CredentialSecret names a Secret in the database's namespace holding
 	// ACCESS_KEY_ID and ACCESS_SECRET_KEY. Empty means NO static
 	// credential: on GCS the instance authenticates with Workload Identity
 	// (googleCredentials.gkeEnvironment), which is the prod mode and the
 	// reason this is not required.
-	CredentialSecret string
+	CredentialSecret string `json:"credentialSecret,omitempty"`
 
 	// RetentionPolicy is a barman retention window ("30d"). Empty keeps
 	// backups forever, which is a cost decision rather than a safe default,
 	// so environments set it. It is the environment's default: a database
 	// that declares spec.backup.retentionDays gets its own window instead.
-	RetentionPolicy string
+	RetentionPolicy string `json:"retentionPolicy,omitempty"`
 
 	// ServerName overrides the WAL stream this database archives under,
 	// inside the bucket prefix. Empty derives one from the database name
@@ -166,7 +176,7 @@ type DatabaseBackup struct {
 	// a fresh stream per restore (a counter, the deployment generation, a
 	// timestamp) and pass it here. forge cannot derive it: the number of
 	// times this database has been restored is not in the spec.
-	ServerName string
+	ServerName string `json:"serverName,omitempty"`
 }
 
 // DatabasePlacement is where a database's instances may run. A data tier's
@@ -175,15 +185,14 @@ type DatabaseBackup struct {
 // physically lives and whether it survives a pool being recycled.
 //
 // Every field is a platform decision, never a spec one, and each renders only
-// when set: a nil or zero placement renders a Cluster with none of these keys,
-// which is what forge's own cluster path passes.
+// when set: a nil or zero placement renders a Cluster with none of these keys.
 type DatabasePlacement struct {
 	// NodeSelector restricts instances to matching nodes. It renders at
 	// spec.affinity.nodeSelector, where CNPG's v1 Cluster reads it.
-	NodeSelector map[string]string
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 	// Tolerations let instances onto tainted nodes. They render at
 	// spec.affinity.tolerations.
-	Tolerations []v1alpha1.Toleration
+	Tolerations []v1alpha1.Toleration `json:"tolerations,omitempty"`
 
 	// ZoneSpread spreads instances across zones and requires them on
 	// separate hosts: CNPG's pod anti-affinity becomes required on
@@ -195,20 +204,20 @@ type DatabasePlacement struct {
 	// Pending, while two instances on one host share every failure. A
 	// single-instance database is unaffected. Changing it on an existing
 	// Cluster moves no running instance; new or rescheduled ones follow it.
-	ZoneSpread bool
+	ZoneSpread bool `json:"zoneSpread,omitempty"`
 
 	// StorageClass names the StorageClass of the instances' PVCs
 	// (spec.storage.storageClass). Empty uses the cluster's default class,
 	// as before. Pinning the class an existing Cluster's PVCs already have
 	// changes nothing for them; a different class applies to new PVCs only.
-	StorageClass string
+	StorageClass string `json:"storageClass,omitempty"`
 
 	// ResizeInUseVolumes writes spec.storage.resizeInUseVolumes: true, so a
 	// raised storage size grows the bound PVCs online. CNPG defaults it to
 	// true today; it is written explicitly, like enableSuperuserAccess, for
 	// a platform that grows volumes and must not depend on that default.
 	// False writes nothing (CNPG's default), never false.
-	ResizeInUseVolumes bool
+	ResizeInUseVolumes bool `json:"resizeInUseVolumes,omitempty"`
 }
 
 // Label keys CNPG puts on a Cluster's instance pods, which a placement's
@@ -231,6 +240,10 @@ type EnvNetworkPolicy struct {
 	// IngressNamespace runs the Gateway / ingress controller. Empty omits
 	// the policy.
 	IngressNamespace string
+	// DatabaseOperatorNamespace runs the CloudNativePG operator, which
+	// reaches the instances of a namespace's ManagedDatabases
+	// (Context.Databases). Empty omits the policy.
+	DatabaseOperatorNamespace string
 }
 
 func (c Context) validate() error {
@@ -617,6 +630,13 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if y := spec.Synchronous; y != nil {
 		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
 	}
+	// Before spec.restore, which replaces the initdb bootstrap the locale
+	// is written into: a restored database keeps its source's locale.
+	if s := ctx.DatabaseServer; s != nil {
+		if err := applyDatabaseServer(clusterSpec, spec, *s); err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+	}
 
 	objs := []*unstructured.Unstructured{}
 	if b := ctx.DatabaseBackup; b != nil {
@@ -702,6 +722,15 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	// database that declares none renders exactly as before.
 	if p := spec.Pooler; p != nil {
 		objs = append(objs, renderDatabasePooler(name, *p, ctx))
+	}
+	// Sets spec.certificates on the Cluster above and adds the Certificate
+	// it names.
+	if s := ctx.DatabaseServer; s != nil && s.Certificate != nil {
+		certificate, err := databaseCertificate(name, clusterSpec, *s.Certificate, ctx)
+		if err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+		objs = append(objs, certificate)
 	}
 	stampEnv(objs, ctx.Env)
 	return objs, nil

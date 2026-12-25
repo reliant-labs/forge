@@ -88,13 +88,15 @@ redeploy, a move to an older one, or a spec-change deploy (the KCL moved and the
 release did not: name the version the env already runs). A version nobody cut is
 an error whose fix is ` + "`forge env deploy <env>`" + `, the form that builds it.
 
-NOTHING IS WRITTEN UNTIL YOU CONFIRM. A promotion IS the deploy — the converger
+NO PROMOTION IS WRITTEN UNTIL YOU CONFIRM. A promotion IS the deploy — the converger
 picks it up within minutes — so the plan is printed and approved BEFORE the
 write, not after it. On a terminal you are prompted (default no). In CI pass
 --yes, which means "I read the plan". With no terminal and no --yes the command
 refuses (exit 5) having built, pushed and cut but written NO promotion, so
 approving it afterwards needs no rebuild. --plan-only stops after the plan and
-is the first stage of a two-stage pipeline.
+is the first stage of a two-stage pipeline. On the first signed-in checkout
+deploy, it can register the hosted project in the selected organization so
+the build and release have a destination. It never writes a promotion.
 
 --yes AND --approve ARE NOT THE SAME APPROVAL. --yes means "I read the plan"
 and approves whatever forge computes at the moment that command runs.
@@ -2310,7 +2312,7 @@ func resolveDeployTags(ctx context.Context, projectDir, envName string, opts dep
 		if eerr != nil {
 			return deployTagResolution{}, fmt.Errorf("read env %q's declaration to verify release %s pins every image: %w", envName, boundRel, eerr)
 		}
-		if perr := checkReleasePinned(entities, digests, boundRel, envName); perr != nil {
+		if perr := checkReleaseHonoured(ctx, ledger.Releases, entities, digests, boundRel, envName); perr != nil {
 			return deployTagResolution{}, perr
 		}
 		res.releaseSeqs = releaseSeqs(ctx, ledger.Releases, boundRel, skewFloorsOf(entities), os.Stderr)
@@ -4115,9 +4117,14 @@ func resolveDeployDigests(ctx context.Context, projectDir, envName string, noDig
 	// recorded, however long ago. A release cut after it already carries
 	// (or deliberately replaced) that build, so a differing digest is news
 	// only when the build is newer than the release.
-	var releaseCut time.Time
+	var (
+		releaseCut time.Time
+		// What a release of published images declared, by repository.
+		declared map[string]string
+	)
 	if rel, rerr := releases.Get(ctx, binding.Release); rerr == nil && rel != nil {
 		releaseCut = rel.CreatedAt
+		declared = declaredPins(rel.Artifacts)
 	}
 	buildAt := latestBuildStateTime(projectDir, envName)
 	buildIsNews := releaseCut.IsZero() || buildAt.IsZero() || buildAt.After(releaseCut)
@@ -4143,6 +4150,11 @@ func resolveDeployDigests(ctx context.Context, projectDir, envName string, noDig
 		}
 		base[image] = digest
 		overrideTaggedKeys(base, image, digest)
+		// A tag the release resolved at its cut: the render keys a
+		// tag-pinned image by the whole reference.
+		if pin := declared[image]; pin != "" && !strings.Contains(pin, ":") {
+			base[image+":"+pin] = digest
+		}
 		// Only for a NAMED release: its render binds image_tag to the
 		// release version (releaseTagFor), so that is the key a
 		// hand-composed ref looks up. See releaseVersionTag.
@@ -4870,6 +4882,9 @@ func pinnedStoreReads(src *StoreSourceEntity) map[string]string {
 	}
 	out := map[string]string{}
 	for key, name := range src.Data {
+		if _, overridden := src.Templates[key]; overridden {
+			continue
+		}
 		if v := src.Pin[name]; v > 0 {
 			out[key] = fmt.Sprintf("%s/%s/%s@%d", src.Store.Type, src.Store.Project, name, v)
 		}
@@ -4946,6 +4961,9 @@ func provisionedByDeployForPreflight(entities *KCLEntities) []cluster.Provisione
 	// dependency: that would refuse every first deploy, on a Secret whose
 	// deliverer is waiting for this deploy to record it.
 	for _, c := range delivered {
+		if c.objectKind() != "Secret" {
+			continue // a delivered ConfigMap supplies no Secret
+		}
 		out = append(out, cluster.ProvisionedSecret{
 			Name:      c.Name,
 			Namespace: c.Namespace,
@@ -4966,6 +4984,9 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 	// is deliberately NOT a RequiredSecret, so the live check never demands it
 	// before the control plane has had a chance to write it.
 	for _, c := range entities.ControlPlaneSecrets {
+		if c.objectKind() != "Secret" {
+			continue
+		}
 		out = append(out, cluster.SecretSupply{
 			Name:      c.Name,
 			Namespace: c.Namespace,

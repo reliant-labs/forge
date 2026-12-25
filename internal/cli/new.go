@@ -1275,8 +1275,8 @@ type newFinalizeInput struct {
 // untracked file they have). The work tree's top level is returned so the
 // caller can say so; "" means forge initialised (or tried to) itself.
 func finalizeNewProject(ctx context.Context, in newFinalizeInput) (existingRepo string, genErr error) {
-	// Auto-install required proto plugins for the default local-plugin
-	// workflow. Skipped for --skip-tools, remote plugins (no local binaries),
+	// Install the proto plugins this machine has none of, for the default
+	// local-plugin workflow. Skipped for --skip-tools, remote plugins (no local binaries),
 	// and non-service kinds.
 	steps := in.steps
 	if steps == nil {
@@ -1286,11 +1286,12 @@ func finalizeNewProject(ctx context.Context, in newFinalizeInput) (existingRepo 
 		err := steps.Run(cliutil.Step{
 			Title:  "proto codegen plugins",
 			Header: "\n🔧 Ensuring proto codegen plugins are installed (use --skip-tools to skip)...",
-			Run:    func() error { return runToolsInstall(ctx, "latest", false) },
+			Run:    func() error { return installMissingProtoTools(ctx, in.targetPath) },
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "⚠️  Plugin install incomplete: %v\n", err)
-			fmt.Fprintf(os.Stderr, "    Run '%s tools install' manually before '%s generate'.\n", Name(), Name())
+			fmt.Fprintf(os.Stderr, "⚠️  Plugin install incomplete: %s\n", firstLine(err.Error()))
+			project := shellQuote(in.targetPath)
+			fmt.Fprintf(os.Stderr, "    To resume after fixing the install: %s -C %s tools install && %s -C %s generate\n", Name(), project, Name(), project)
 		}
 	}
 
@@ -1318,9 +1319,18 @@ func finalizeNewProject(ctx context.Context, in newFinalizeInput) (existingRepo 
 			},
 		})
 		if err != nil {
-			fmt.Printf("Warning: frontend install failed: %v\n", err)
-			fmt.Println("    @bufbuild/protoc-gen-es will be missing — run 'pnpm install' in each frontends/<name>/ before 'forge generate'.")
-			fmt.Println("    CI also requires each frontend's pnpm-lock.yaml to exist.")
+			fmt.Printf("Warning: frontend install failed: %s\n", firstLine(err.Error()))
+			fmt.Println("    To resume after fixing the install, run:")
+			for _, name := range in.frontendNames {
+				dir := filepath.Join(in.targetPath, "frontends", name)
+				runner := frontenddeps.PackageManager(dir, "")
+				install := "install"
+				if runner == "pnpm" {
+					install += " --no-frozen-lockfile"
+				}
+				fmt.Printf("      (cd %s && %s %s)\n", shellQuote(dir), runner, install)
+			}
+			fmt.Printf("      %s -C %s generate\n", Name(), shellQuote(in.targetPath))
 		}
 	}
 

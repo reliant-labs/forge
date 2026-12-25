@@ -16,6 +16,7 @@ import (
 	"kcl-lang.io/lib/go/install"
 	lib "kcl-lang.io/lib/go/lib"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -105,8 +106,10 @@ func fakeProvider(t *testing.T, root string) *provider {
 			t.Error("fetched, but the library was available without a download")
 			return "", errors.New("no fetch")
 		},
-		url:    func(toolfetch.Tool) string { return "https://example.test/kcl-lib-v9.9.9-linux-amd64.tar.gz" },
-		rename: os.Rename,
+		url:       func(toolfetch.Tool) string { return "https://example.test/kcl-lib-v9.9.9-linux-amd64.tar.gz" },
+		readFile:  os.ReadFile,
+		rename:    os.Rename,
+		transient: atomicfile.Transient,
 	}
 }
 
@@ -317,6 +320,54 @@ func TestProvide(t *testing.T) {
 		assertEntry(t, dirs[0], "v9.9.9", fakeLib)
 		if leftovers, _ := filepath.Glob(filepath.Join(dirs[0], ".*.tmp")); len(leftovers) != 0 {
 			t.Errorf("temp files left behind: %v", leftovers)
+		}
+	})
+
+	// What Windows does while another forge has the entry's files open, on
+	// every platform: each rename, and each read of a file in place, is
+	// refused once before it goes through.
+	t.Run("waits out another process holding the entry's files", func(t *testing.T) {
+		t.Parallel()
+		busy := errors.New("the file is being used by another process")
+		root := t.TempDir()
+		p := fakeProvider(t, root)
+		fetchesFrom(t, p, fakeLib)
+		p.transient = func(err error) bool { return errors.Is(err, busy) }
+		renames, reads := map[string]int{}, map[string]int{}
+		p.rename = func(oldpath, newpath string) error {
+			if renames[newpath]++; renames[newpath] == 1 {
+				return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: busy}
+			}
+			return os.Rename(oldpath, newpath)
+		}
+		p.readFile = func(path string) ([]byte, error) {
+			data, err := os.ReadFile(path)
+			if err != nil || !strings.HasPrefix(path, root) {
+				return data, err
+			}
+			if reads[path]++; reads[path] == 1 {
+				return nil, &os.PathError{Op: "open", Path: path, Err: busy}
+			}
+			return data, nil
+		}
+		_, src, dir, err := p.provide(context.Background())
+		if err != nil || src != SourceCache {
+			t.Fatalf("provide = %s, %v, want the install to outlast the refusals", src, err)
+		}
+		assertEntry(t, dir, "v9.9.9", fakeLib)
+		if lib, version := renames[filepath.Join(dir, "libkcl.so")], renames[filepath.Join(dir, "kcl.version")]; lib != 2 || version != 2 {
+			t.Errorf("renamed the library %d times and kcl.version %d times, want 2 each", lib, version)
+		}
+		if leftovers, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(leftovers) != 0 {
+			t.Errorf("temp files left behind: %v", leftovers)
+		}
+
+		// The next forge finds the entry installed: a refused read of it is
+		// no reason to fetch the library again.
+		clear(reads)
+		p.fetch = fakeProvider(t, root).fetch
+		if _, src, _, err := p.provide(context.Background()); err != nil || src != SourceInstalled {
+			t.Fatalf("second provide = %s, %v, want the installed entry", src, err)
 		}
 	})
 

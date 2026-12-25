@@ -52,5 +52,7 @@ assert_declared_delete = _records["analytics"].spec.deletionPolicy == "delete"
 assert_declared_instances = _records["analytics"].spec.instances == 2
 
 assert_entities = len(_entities) == 2 and _entities[0].name == "orders"
+# A database that declares nothing about a cluster you run carries no settings.
+assert_no_cluster_settings = "clusterSettings" not in _records["orders"]
 # No KCL builder expands a database. The Cluster is Go's.
 assert_no_kcl_cluster = len([m for m in _manifests if m.kind == "Cluster"]) == 0

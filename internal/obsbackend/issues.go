@@ -117,6 +117,25 @@ type IssueFrame struct {
 	File     string
 	Line     int
 	InApp    bool
+	// Module is the binary or bundle a mobile app's frame is in.
+	Module string
+	// Symbolicated is set on a mobile app's frame a debug file of its build
+	// resolved; Inlined on one the compiler inlined into the next.
+	Symbolicated bool
+	Inlined      bool
+}
+
+// IssueSymbolication says how a mobile app's issue was read through its
+// build's debug files (forge obs client-symbols).
+type IssueSymbolication struct {
+	// Build is the build whose debug files were applied.
+	Build string
+	// Symbolicated is true when at least one frame resolved, and the issue is
+	// grouped by its frames (a csfp1 issue).
+	Symbolicated bool
+	// Missing names the debug files the stack needed that the build does
+	// not hold: what to upload.
+	Missing []string
 }
 
 // IssueVersion is the events of an issue in one service version.
@@ -189,7 +208,10 @@ type GetIssueResult struct {
 	Issue       Issue
 	LatestEvent *IssueEvent
 	Frames      []IssueFrame
-	ByVersion   []IssueVersion
+	// Symbolication is set for a mobile app's issue whose build has debug
+	// files filed: how its frames were read.
+	Symbolication *IssueSymbolication
+	ByVersion     []IssueVersion
 	// CoOccurring are the ids of issues that fired in the same traces.
 	CoOccurring []string
 	// Incident are the ids of the other issues of this issue's incident (the

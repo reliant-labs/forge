@@ -101,7 +101,8 @@ func TestApplySecretWithoutReading(t *testing.T) {
 			}
 			return nil, nil, nil
 		}
-		return calls, applySecretWithoutReading(context.Background(), run, "prod", doc)
+		err := applySecretWithoutReading(context.Background(), run, "prod", doc)
+		return calls, err
 	}
 	for _, tc := range []struct {
 		name, doc string

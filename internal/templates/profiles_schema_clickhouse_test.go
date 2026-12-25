@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/pprof/profile"
 
@@ -69,9 +70,18 @@ type pgoFrame struct {
 	start int64
 }
 
+// pgoHour is the hour the rows fall in: the one before now, because the tables
+// drop what is older than their TTL.
+var pgoHour = time.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
+
+// pgoAt is a time of minutes past pgoHour, as a ClickHouse literal.
+func pgoAt(minutes int) string {
+	return pgoHour.Add(time.Duration(minutes) * time.Minute).Format(time.DateTime)
+}
+
 // pgoRow renders one exporter row of a CPU sample whose first leaf frames
 // belong to its two leaf-most locations.
-func pgoRow(ts, service, res string, frames []pgoFrame, leaf int, value int64) string {
+func pgoRow(minute int, service, res string, frames []pgoFrame, leaf int, value int64) string {
 	var addrs, names, lines, starts []string
 	for _, f := range frames {
 		addrs = append(addrs, strconv.FormatUint(f.addr, 10))
@@ -80,8 +90,8 @@ func pgoRow(ts, service, res string, frames []pgoFrame, leaf int, value int64) s
 		starts = append(starts, strconv.FormatInt(f.start, 10))
 	}
 	attrs := fmt.Sprintf("{'forge.profile.start_lines':'%s','forge.profile.leaf_frames':'%d'}", strings.Join(starts, ","), leaf)
-	return fmt.Sprintf("('2026-11-18 %s', 'cpu', 'nanoseconds', '%s', %s, %s, [%s], [%s], [%s], [%d])",
-		ts, service, res, attrs, strings.Join(addrs, ","), strings.Join(names, ","), strings.Join(lines, ","), value)
+	return fmt.Sprintf("('%s', 'cpu', 'nanoseconds', '%s', %s, %s, [%s], [%s], [%s], [%d])",
+		pgoAt(minute), service, res, attrs, strings.Join(addrs, ","), strings.Join(names, ","), strings.Join(lines, ","), value)
 }
 
 func TestProfilePGOEdgesFromExporterRows(t *testing.T) {
@@ -90,7 +100,7 @@ func TestProfilePGOEdgesFromExporterRows(t *testing.T) {
 	other := `{'service.namespace':'other','deployment.environment.name':'prod','service.version':'v1'}`
 	f := func(addr uint64, name string, line, start int64) pgoFrame { return pgoFrame{addr, name, line, start} }
 
-	deep := pgoRow("10:05:00", "api", shop, []pgoFrame{
+	deep := pgoRow(5, "api", shop, []pgoFrame{
 		f(0x10, "main.hash", 12, 10), f(0x20, "main.work", 25, 20), f(0x30, "main.main", 5, 3),
 		f(0x40, "runtime.main", 283, 150), f(0x50, "runtime.goexit", 1700, 1690)}, 2, 30_000_000)
 	rows := []string{
@@ -98,37 +108,37 @@ func TestProfilePGOEdgesFromExporterRows(t *testing.T) {
 		deep,
 		// An inlined leaf: main.inner inlined into main.work (one location,
 		// one address), then main.main.
-		pgoRow("10:06:00", "api", shop, []pgoFrame{
+		pgoRow(6, "api", shop, []pgoFrame{
 			f(0x60, "main.inner", 42, 40), f(0x60, "main.work", 10, 8), f(0x70, "main.main", 4, 2), f(0x40, "runtime.main", 283, 150)}, 3, 10_000_000),
 		// Recursion: one name, two lines (two nodes) is an edge.
-		pgoRow("10:07:00", "api", shop, []pgoFrame{f(0x80, "main.fib", 12, 10), f(0x90, "main.fib", 15, 10)}, 2, 300),
+		pgoRow(7, "api", shop, []pgoFrame{f(0x80, "main.fib", 12, 10), f(0x90, "main.fib", 15, 10)}, 2, 300),
 		// Recursion through one node (the leaf PC is the return address): a
 		// node paired with itself is no edge.
-		pgoRow("10:07:00", "api", shop, []pgoFrame{f(0xa0, "main.loop", 7, 5), f(0xa0, "main.loop", 7, 5)}, 2, 400),
+		pgoRow(7, "api", shop, []pgoFrame{f(0xa0, "main.loop", 7, 5), f(0xa0, "main.loop", 7, 5)}, 2, 400),
 		// One call reached through two different node pairs in one sample
 		// counts twice (main.f -> main.g at offset 10, from 0xb0 and 0xc0);
 		// main.g -> main.f once.
-		pgoRow("10:08:00", "api", shop, []pgoFrame{
+		pgoRow(8, "api", shop, []pgoFrame{
 			f(0xb0, "main.g", 3, 1), f(0xb0, "main.f", 20, 10), f(0xc0, "main.g", 5, 1), f(0xc0, "main.f", 20, 10)}, 4, 11),
 		// The same node pair twice in one sample counts once.
-		pgoRow("10:08:00", "api", shop, []pgoFrame{
+		pgoRow(8, "api", shop, []pgoFrame{
 			f(0xd0, "main.x", 7, 5), f(0xd8, "main.y", 15, 12), f(0xd0, "main.x", 7, 5), f(0xd8, "main.y", 15, 12)}, 4, 7),
 		// A caller with no start line (assembly) is kept at its absolute
 		// line, as Go keeps it.
-		pgoRow("10:09:00", "api", shop, []pgoFrame{f(0xe0, "main.a", 6, 5), f(0xe8, "main.asm", 9, 0)}, 2, 77),
+		pgoRow(9, "api", shop, []pgoFrame{f(0xe0, "main.a", 6, 5), f(0xe8, "main.asm", 9, 0)}, 2, 77),
 		// An unsymbolized frame is no edge.
-		pgoRow("10:10:00", "api", shop, []pgoFrame{f(0xf0, "", 0, 0), f(0x20, "main.work", 22, 20)}, 2, 66),
+		pgoRow(10, "api", shop, []pgoFrame{f(0xf0, "", 0, 0), f(0x20, "main.work", 22, 20)}, 2, 66),
 		// Another project's service of the same name stays apart.
-		pgoRow("10:11:00", "api", other, []pgoFrame{f(0x10, "main.hash", 12, 10), f(0x20, "main.work", 25, 20)}, 2, 5),
+		pgoRow(11, "api", other, []pgoFrame{f(0x10, "main.hash", 12, 10), f(0x20, "main.work", 25, 20)}, 2, 5),
 		// Contribute nothing: no attributes (older producer), a heap row,
 		// a CPU row in another unit, start lines / addresses / line numbers
 		// that do not align with the names.
-		fmt.Sprintf("('2026-11-18 10:12:00', 'cpu', 'nanoseconds', 'api', %s, {}, [1,2], ['main.old','main.caller'], [1,2], [99])", shop),
-		fmt.Sprintf("('2026-11-18 10:12:00', 'inuse_space', 'bytes', 'api', %s, {'forge.profile.start_lines':'1,1','forge.profile.leaf_frames':'2'}, [1,2], ['main.alloc','main.caller'], [3,9], [4096])", shop),
-		fmt.Sprintf("('2026-11-18 10:12:00', 'cpu', 'count', 'api', %s, {'forge.profile.start_lines':'1,1','forge.profile.leaf_frames':'2'}, [1,2], ['main.count','main.caller'], [3,9], [1])", shop),
-		fmt.Sprintf("('2026-11-18 10:12:00', 'cpu', 'nanoseconds', 'api', %s, {'forge.profile.start_lines':'1,2,3','forge.profile.leaf_frames':'2'}, [1,2], ['main.short','main.starts'], [3,9], [55])", shop),
-		fmt.Sprintf("('2026-11-18 10:12:00', 'cpu', 'nanoseconds', 'api', %s, {'forge.profile.start_lines':'1,2','forge.profile.leaf_frames':'2'}, [1], ['main.short','main.addrs'], [3,9], [56])", shop),
-		fmt.Sprintf("('2026-11-18 10:12:00', 'cpu', 'nanoseconds', 'api', %s, {'forge.profile.start_lines':'1,2','forge.profile.leaf_frames':'2'}, [1,2], ['main.short','main.lines'], [3], [57])", shop),
+		fmt.Sprintf("('%s', 'cpu', 'nanoseconds', 'api', %s, {}, [1,2], ['main.old','main.caller'], [1,2], [99])", pgoAt(12), shop),
+		fmt.Sprintf("('%s', 'inuse_space', 'bytes', 'api', %s, {'forge.profile.start_lines':'1,1','forge.profile.leaf_frames':'2'}, [1,2], ['main.alloc','main.caller'], [3,9], [4096])", pgoAt(12), shop),
+		fmt.Sprintf("('%s', 'cpu', 'count', 'api', %s, {'forge.profile.start_lines':'1,1','forge.profile.leaf_frames':'2'}, [1,2], ['main.count','main.caller'], [3,9], [1])", pgoAt(12), shop),
+		fmt.Sprintf("('%s', 'cpu', 'nanoseconds', 'api', %s, {'forge.profile.start_lines':'1,2,3','forge.profile.leaf_frames':'2'}, [1,2], ['main.short','main.starts'], [3,9], [55])", pgoAt(12), shop),
+		fmt.Sprintf("('%s', 'cpu', 'nanoseconds', 'api', %s, {'forge.profile.start_lines':'1,2','forge.profile.leaf_frames':'2'}, [1], ['main.short','main.addrs'], [3,9], [56])", pgoAt(12), shop),
+		fmt.Sprintf("('%s', 'cpu', 'nanoseconds', 'api', %s, {'forge.profile.start_lines':'1,2','forge.profile.leaf_frames':'2'}, [1,2], ['main.short','main.lines'], [3], [57])", pgoAt(12), shop),
 	}
 	ch("", "INSERT INTO "+db+".otel_profiles "+pgoCols+" VALUES "+strings.Join(rows, ", "))
 	// A second insert in the same hour sums into the same edge.
@@ -136,17 +146,18 @@ func TestProfilePGOEdgesFromExporterRows(t *testing.T) {
 
 	got := ch("", "SELECT ServiceNamespace, Env, ServiceVersion, Hour, Caller, Callee, CallSiteOffset, sum(Weight) FROM "+db+
 		".profile_pgo_edges GROUP BY ALL ORDER BY ALL FORMAT TSV")
+	hour := pgoAt(0)
 	want := strings.Join([]string{
-		"other\tprod\tv1\t2026-11-18 10:00:00\tmain.work\tmain.hash\t5\t5",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.asm\tmain.a\t9\t77",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.f\tmain.g\t10\t22",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.fib\tmain.fib\t5\t300",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.g\tmain.f\t4\t11",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.main\tmain.work\t2\t10000000",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.work\tmain.hash\t5\t60000000",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.work\tmain.inner\t2\t10000000",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.x\tmain.y\t2\t7",
-		"shop\tprod\tv1\t2026-11-18 10:00:00\tmain.y\tmain.x\t3\t7",
+		"other\tprod\tv1\t" + hour + "\tmain.work\tmain.hash\t5\t5",
+		"shop\tprod\tv1\t" + hour + "\tmain.asm\tmain.a\t9\t77",
+		"shop\tprod\tv1\t" + hour + "\tmain.f\tmain.g\t10\t22",
+		"shop\tprod\tv1\t" + hour + "\tmain.fib\tmain.fib\t5\t300",
+		"shop\tprod\tv1\t" + hour + "\tmain.g\tmain.f\t4\t11",
+		"shop\tprod\tv1\t" + hour + "\tmain.main\tmain.work\t2\t10000000",
+		"shop\tprod\tv1\t" + hour + "\tmain.work\tmain.hash\t5\t60000000",
+		"shop\tprod\tv1\t" + hour + "\tmain.work\tmain.inner\t2\t10000000",
+		"shop\tprod\tv1\t" + hour + "\tmain.x\tmain.y\t2\t7",
+		"shop\tprod\tv1\t" + hour + "\tmain.y\tmain.x\t3\t7",
 	}, "\n") + "\n"
 	if got != want {
 		t.Errorf("profile_pgo_edges:\n%s\nwant:\n%s", got, want)
@@ -244,7 +255,7 @@ func TestProfilePGOEdgesMatchGoPreprofile(t *testing.T) {
 				leaf = len(frames)
 			}
 		}
-		rows = append(rows, pgoRow("10:05:00", "diff", `{'service.namespace':'shop'}`, frames, leaf, s.Value[0]))
+		rows = append(rows, pgoRow(5, "diff", `{'service.namespace':'shop'}`, frames, leaf, s.Value[0]))
 	}
 	ch("", "INSERT INTO "+db+".otel_profiles "+pgoCols+" VALUES "+strings.Join(rows, ", "))
 	var view []string

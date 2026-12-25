@@ -211,7 +211,7 @@ func TestAICostUsageAndPrecedenceOnClickHouse(t *testing.T) {
 	}
 	spans := make([]fixtureSpan, 0, len(cases))
 	for _, tc := range cases {
-		spans = append(spans, fixtureSpan{at: "2026-03-15 10:00:00.000", trace: tc.name,
+		spans = append(spans, fixtureSpan{at: "2026-03-16 10:00:00.000", trace: tc.name,
 			attrs: attrs(map[string]string{genai.AttrOperationName: genai.OpChat, genai.AttrProviderName: "openai", genai.AttrRequestModel: "gpt-5", genai.AttrRunID: tc.name}, tc.usage)})
 	}
 	db := "forge_obsbuiltin_ai_cost_usage"

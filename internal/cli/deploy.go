@@ -88,13 +88,15 @@ redeploy, a move to an older one, or a spec-change deploy (the KCL moved and the
 release did not: name the version the env already runs). A version nobody cut is
 an error whose fix is ` + "`forge env deploy <env>`" + `, the form that builds it.
 
-NOTHING IS WRITTEN UNTIL YOU CONFIRM. A promotion IS the deploy — the converger
+NO PROMOTION IS WRITTEN UNTIL YOU CONFIRM. A promotion IS the deploy — the converger
 picks it up within minutes — so the plan is printed and approved BEFORE the
 write, not after it. On a terminal you are prompted (default no). In CI pass
 --yes, which means "I read the plan". With no terminal and no --yes the command
 refuses (exit 5) having built, pushed and cut but written NO promotion, so
 approving it afterwards needs no rebuild. --plan-only stops after the plan and
-is the first stage of a two-stage pipeline.
+is the first stage of a two-stage pipeline. On the first signed-in checkout
+deploy, it can register the hosted project in the selected organization so
+the build and release have a destination. It never writes a promotion.
 
 --yes AND --approve ARE NOT THE SAME APPROVAL. --yes means "I read the plan"
 and approves whatever forge computes at the moment that command runs.

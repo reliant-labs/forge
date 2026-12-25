@@ -61,6 +61,7 @@ type obsCheckServing struct {
 	// Detail says why, in one line.
 	Detail  string                  `json:"detail,omitempty"`
 	Targets []obsCheckServingTarget `json:"targets"`
+	Queued  *deployQueuedJSON       `json:"queued,omitempty"`
 }
 
 // obsCheckServingTarget is one thing that was looked at.
@@ -179,6 +180,9 @@ func checkServing(ctx context.Context, env string, sub releasehealth.Subject) ob
 		readCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 		rollout, rerr := readDeclaredRollout(readCtx, env, binding.ID)
 		cancel()
+		if rerr == nil && rollout.Phase == wireRolloutPhaseHeld {
+			return servingHeld(env, binding.Release, binding.ID, rollout)
+		}
 		if rerr != nil {
 			out.Targets = append(out.Targets, obsCheckServingTarget{Name: env, Check: "rollout", State: servingUnverified, Detail: "read the rollout: " + rerr.Error()})
 		}
@@ -189,6 +193,14 @@ func checkServing(ctx context.Context, env string, sub releasehealth.Subject) ob
 		}
 	}
 	out.settle()
+	return out
+}
+
+// servingHeld explains why a promotion with a hold has no serving targets yet.
+func servingHeld(env, release, promotionID string, rollout wireRollout) obsCheckServing {
+	queued := (&deployQueuedError{Env: env, Release: release, PromotionID: promotionID, Holds: rollout.Holds}).document()
+	out := servingUnverifiedOf(release, fmt.Sprintf("rollout is waiting on %s; see forge env status %s", queued.WaitingOn, env))
+	out.Queued = queued
 	return out
 }
 
@@ -277,7 +289,7 @@ func settleServing(ctx context.Context, d obsDeps, check servingCheckFunc, env s
 	if deadline.Before(until) {
 		until = deadline
 	}
-	for s.State != servingOK && d.Now().Add(obsCheckServingEvery).Before(until) {
+	for s.State != servingOK && s.Queued == nil && d.Now().Add(obsCheckServingEvery).Before(until) {
 		fmt.Fprintf(d.Stderr, "checking again that %s serves %s: %s\n", env, sub.Release, s.Detail)
 		if obsCheckSleep(ctx, obsCheckServingEvery) != nil {
 			break

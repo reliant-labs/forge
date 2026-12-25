@@ -25,7 +25,7 @@ func TestMarker_ProcessTree(t *testing.T) {
 		t.Fatalf("the process tree failed: %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"delegate: delegated=true marker-in-env=false",
+		"delegate: delegated=true marker-in-env=false name=reliant forge",
 		"child(inherited): delegated=false",
 		"child(copied): delegated=false",
 	} {
@@ -47,14 +47,19 @@ func TestMarkerTreeHelperProcess(t *testing.T) {
 				env = append(env, kv)
 			}
 		}
-		fmt.Println("exec:", Exec(os.Args[0], os.Args[1:], append(env, treeStageEnv+"=delegate")))
+		fmt.Println("exec:", Exec(os.Args[0], "reliant forge", os.Args[1:], append(env, treeStageEnv+"=delegate")))
 		os.Exit(1)
 	case stage == "delegate":
 		_, inEnv := os.LookupEnv(MarkerEnv)
-		fmt.Printf("delegate: delegated=%v marker-in-env=%v\n", Delegated(), inEnv)
+		fmt.Printf("delegate: delegated=%v marker-in-env=%v name=%s\n", Delegated(), inEnv, os.Args[0])
+		self, err := os.Executable()
+		if err != nil {
+			fmt.Println("delegate: no executable:", err)
+			os.Exit(1)
+		}
 		copied := MarkerEntry(os.Getpid(), "forge_version v1.0.4")
 		for name, extra := range map[string][]string{"inherited": nil, "copied": {copied}} {
-			cmd := exec.Command(os.Args[0], os.Args[1:]...)
+			cmd := exec.Command(self, os.Args[1:]...)
 			cmd.Env = append(append(os.Environ(), extra...), treeStageEnv+"=child:"+name)
 			out, err := cmd.CombinedOutput()
 			fmt.Printf("%s", out)

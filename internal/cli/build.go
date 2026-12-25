@@ -2039,12 +2039,9 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	files := mergeReleaseArtifacts(artifacts, harvestFileArtifacts(projectDir, outputDir, entities))
 	// The files each build's `outputs` declare. A declared output that
 	// matched nothing refuses the cut: the author said the release ships it.
-	declared, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities, &declaredOutputStamp{Env: env, Release: version})
+	declared, clientSymbols, err := cutDeclaredOutputs(ctx, projectDir, env, version, entities)
 	if err != nil {
-		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
-	}
-	if len(missing) > 0 {
-		return releaseCutOutcome{}, errMissingDeclaredOutputs(version, missing)
+		return releaseCutOutcome{}, err
 	}
 	files += mergeReleaseArtifacts(artifacts, declared)
 	// A hosted env's backends name images the build state may not hold (CI
@@ -2169,6 +2166,14 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// failure refuses the cut here, before the ledger is written.
 	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built}, &rel, ledger); err != nil {
 		return releaseCutOutcome{}, err
+	}
+	// The debug files of the env's mobile apps' builds, filed where their
+	// telemetry is read (release_client_symbols.go). The last step that can
+	// refuse the cut, so a refused cut files nothing.
+	if err := timedStep(ctx, "client-symbols", func(ctx context.Context) error {
+		return fileReleaseClientSymbols(ctx, os.Stdout, projectDir, env, entities, clientSymbols)
+	}); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	vulns := recordCutEvidence(ctx, sbomCut{
 		ProjectDir: projectDir, Env: env, Version: version, OutputDir: outputDir,
@@ -3893,7 +3898,9 @@ func buildServiceRemote(svcName string) buildResult {
 // `--build-arg BASE_*` injection happens — the Dockerfile's `FROM` lines are
 // the whole story. The only `--build-arg`s are the service's explicit
 // DockerBuild.build_args, and `FORGE_PGO_<BIN>=off` for each binary its
-// DockerBuild.pgo disables or the env does not opt in for.
+// DockerBuild.pgo disables or the env does not opt in for. (buildServiceDocker
+// adds the two that carry a time: SOURCE_DATE_EPOCH, and FORGE_DATE for a stack
+// Dockerfile that declares it.)
 func serviceDockerBuildArgs(cfg *config.ProjectConfig, repository, dockerfile string, d *DockerBuild, opts buildOptions, cfgArchForDocker, resolvedTag string) (dockerArgs, pushTags []string) {
 	dockerArgs = []string{"build"}
 	if platform := serviceDockerPlatform(d, opts, cfgArchForDocker); platform != "" {
@@ -3965,59 +3972,50 @@ func serviceDockerContext(d *DockerBuild) string {
 }
 
 // checkServiceDockerContext refuses a DockerBuild.context that does not name a
-// directory inside the project. It runs at plan time AND before the real build,
+// usable directory: inside the project, or elsewhere in the repository holding
+// it and sending no secret. It runs at plan time AND before the real build,
 // because the docker failure it replaces is inscrutable: a context pointing at
 // the wrong place surfaces as `failed to compute cache key: "/package.json":
 // not found`, which reads as a Dockerfile bug rather than a context bug.
 //
 // The DOCKERFILE is deliberately not checked against the context — docker
 // allows `-f` outside the context, and forge does not narrow that.
-func checkServiceDockerContext(projectDir, svcName string, d *DockerBuild) error {
+//
+// The string is a warning to print about what the context sends, "" for none.
+func checkServiceDockerContext(ctx context.Context, projectDir, svcName string, d *DockerBuild) (string, error) {
 	if d != nil && d.ContextSource != nil {
 		// A pinned context is another repository's tree, so the
 		// inside-the-project rule does not apply; resolution already proved
 		// it is a directory. Unresolved means a caller skipped the pass.
 		if d.ContextDir == "" {
-			return fmt.Errorf("service %q declares build context %s, which was not resolved", svcName, toGitSource(d.ContextSource))
+			return "", fmt.Errorf("service %q declares build context %s, which was not resolved", svcName, toGitSource(d.ContextSource))
 		}
-		return nil
+		return "", nil
 	}
 	if d == nil || strings.TrimSpace(d.Context) == "" {
-		return nil
+		return "", nil
 	}
 	ctxPath := strings.TrimSpace(d.Context)
-	if filepath.IsAbs(ctxPath) {
-		return fmt.Errorf(
-			"service %q declares build context %q, which is absolute: "+
-				"DockerBuild.context is a directory RELATIVE to the project root, so it stays "+
-				"valid on another machine and in CI", svcName, ctxPath)
+	if err := buildtarget.DockerContextPathError(projectDir, svcName, ctxPath); err != nil {
+		return "", err
 	}
-	root, err := filepath.Abs(projectDir)
+	full, err := filepath.Abs(filepath.Join(projectDir, ctxPath))
 	if err != nil {
-		return fmt.Errorf("service %q: resolving the project root %q: %w", svcName, projectDir, err)
-	}
-	full := filepath.Join(root, ctxPath)
-	rel, err := filepath.Rel(root, full)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf(
-			"service %q declares build context %q, which escapes the project root: "+
-				"DockerBuild.context must name a directory inside the project. "+
-				"To pull in a sibling checkout, declare a NAMED build_contexts entry "+
-				"the Dockerfile COPY --from=s instead", svcName, ctxPath)
+		return "", fmt.Errorf("service %q: resolving build context %q: %w", svcName, ctxPath, err)
 	}
 	info, err := os.Stat(full)
 	if err != nil {
-		return fmt.Errorf(
+		return "", fmt.Errorf(
 			"service %q declares build context %q, which does not exist (looked in %s): "+
 				"DockerBuild.context is a directory relative to the project root", svcName, ctxPath, full)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf(
+		return "", fmt.Errorf(
 			"service %q declares build context %q, which is a file, not a directory (%s): "+
 				"DockerBuild.context is the directory docker sends as the build context",
 			svcName, ctxPath, full)
 	}
-	return nil
+	return judgeRepositoryContext(ctx, projectDir, svcName, d)
 }
 
 // serviceDockerImage is the repository and tag a DockerBuild workload's image
@@ -4086,8 +4084,12 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start)}
 	}
 
-	if err := checkServiceDockerContext(".", svcName, d); err != nil {
+	warning, err := checkServiceDockerContext(ctx, ".", svcName, d)
+	if err != nil {
 		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start), err: err}
+	}
+	if warning != "" {
+		fmt.Printf("[build] %s\n", warning)
 	}
 	// A binary its pgo disables must not share its FORGE_PGO_<BIN> arg
 	// with another binary this image builds.
@@ -4113,6 +4115,10 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 		epoch = resolveSourceDateEpoch(ctx, ".", serviceDockerContext(d), dockerfile)
 	}
 	dockerArgs = appendSourceDateEpoch(dockerArgs, epoch)
+	dockerArgs, dateErr := appendStackDate(dockerArgs, d, time.Now())
+	if dateErr != nil {
+		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start), err: fmt.Errorf("service %q: %w", svcName, dateErr)}
+	}
 	fmt.Printf("[build] %s: %s\n", svcName, dockerCommandLine(dockerArgs))
 
 	if err := requireImageDaemon(ctx, "service "+svcName+" ("+dockerfile+")"); err != nil {
@@ -4124,7 +4130,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 	cmd := exec.CommandContext(ctx, "docker", dockerArgs...)
 	var endStep func(error)
 	cmd.Stdout, cmd.Stderr, endStep = buildStep(ctx, "docker build "+svcName)
-	err := cmd.Run()
+	err = cmd.Run()
 	endStep(err)
 	if err != nil {
 		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start), err: err}

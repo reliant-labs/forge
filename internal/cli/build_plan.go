@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,9 +262,16 @@ func goListPackageName(ctx context.Context, t goBuildTarget) (string, error) {
 	for k, v := range t.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	out, err := cmd.CombinedOutput()
+	// stdout alone is the name: with modules missing from the module cache, go
+	// reports each download on stderr and still exits 0.
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -328,17 +336,22 @@ func planKCLDockerRemote(in planInputs) []buildPlanStep {
 			dockerfile := serviceDockerfile(b.Docker)
 			imageName, imageTag := serviceDockerImage(svc, in.resolvedTag, in.opts)
 			args, pushes := serviceDockerBuildArgs(in.cfg, imageName, dockerfile, b.Docker, in.opts, in.targets.cfgArchForDocker, imageTag)
-			// The command the build will run, as the build prints it. The
-			// SOURCE_DATE_EPOCH build arg is the one argument missing: it
-			// comes from git history, which a plan does not read.
+			// The command the build will run, as the build prints it. Two
+			// build args are missing: SOURCE_DATE_EPOCH, which comes from git
+			// history, which a plan does not read, and the FORGE_DATE of a
+			// stack Dockerfile, which is the time of the build.
 			step := buildPlanStep{
 				kind:   "docker",
 				name:   svc.Name,
 				what:   dockerCommandLine(appendSourceDateEpoch(args, "")),
 				pushes: pushes,
 			}
-			if err := checkServiceDockerContext(in.projectDir, svc.Name, b.Docker); err != nil {
+			warning, err := checkServiceDockerContext(context.Background(), in.projectDir, svc.Name, b.Docker)
+			if err != nil {
 				step.problem = err.Error()
+			}
+			if warning != "" {
+				step.what += "\n                " + warning
 			}
 			if !fileExists(resolveProjectPath(in.projectDir, dockerfile)) {
 				// A skip in the real build (buildServiceDocker), not a

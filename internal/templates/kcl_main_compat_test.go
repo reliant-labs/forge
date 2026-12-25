@@ -2,11 +2,13 @@ package templates
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -26,6 +28,56 @@ import (
 //
 // The key is the fixture's file name.
 var mainCompatAllowlist = map[string]string{}
+
+// mainCompatIgnored are the deliberate changes that reach many fixtures: each
+// drops its one difference from a decoded render, on both sides, so the rest of
+// every fixture is still held to main (an allowlist entry would let go of all of
+// it). Once main renders the change too, the entry does nothing and can go.
+var mainCompatIgnored = []func(render any){
+	ignoreDerivedTargetStatuses,
+}
+
+// ignoreDerivedTargetStatuses: the check derived for a hosted workload records
+// that any answer below 500 is up, because an API that serves nothing at `/`
+// answers 404 there and was reported down. A frontend's check that did so would
+// be hidden here too; positive_uptime_defaults.k holds it to the default.
+func ignoreDerivedTargetStatuses(render any) {
+	switch v := render.(type) {
+	case []any:
+		for _, e := range v {
+			ignoreDerivedTargetStatuses(e)
+		}
+	case map[string]any:
+		_, target := v["target"].(string)
+		if target && v["source"] == "default" && reflect.DeepEqual(v["expect_status"], []any{"2xx", "3xx", "4xx"}) {
+			delete(v, "expect_status")
+		}
+		for _, e := range v {
+			ignoreDerivedTargetStatuses(e)
+		}
+	}
+}
+
+// withoutIgnored is outcome with every mainCompatIgnored difference dropped. A
+// refusal, or anything that is not JSON, is returned as it is.
+func withoutIgnored(outcome string) string {
+	body, ok := strings.CutPrefix(outcome, "ok\n")
+	if !ok {
+		return outcome
+	}
+	var render any
+	if err := json.Unmarshal([]byte(body), &render); err != nil {
+		return outcome
+	}
+	for _, ignore := range mainCompatIgnored {
+		ignore(render)
+	}
+	b, err := json.MarshalIndent(render, "", "  ")
+	if err != nil {
+		return outcome
+	}
+	return "ok\n" + string(b)
+}
 
 // mainCompatBase is the commit the branch is compared with: the merge-base of
 // HEAD and origin/main. It skips (never fails) when the checkout cannot say:
@@ -125,7 +177,8 @@ func renderOutcome(out []byte, err error) string {
 
 // TestKCLMainCompat_PositiveFixturesRenderLikeMain: every
 // kcl/tests/positive_*.k that exists at the merge-base with origin/main renders
-// byte-identically on this branch, unless it is on mainCompatAllowlist.
+// byte-identically on this branch, but for what mainCompatIgnored drops, unless
+// it is on mainCompatAllowlist.
 //
 // Each fixture, as it is on main, is rendered twice under each of its
 // `# kcl-args` sets: against main's forge KCL module and against this branch's.
@@ -157,6 +210,9 @@ func TestKCLMainCompat_PositiveFixturesRenderLikeMain(t *testing.T) {
 				stackOut, stackErr := runKCLInWorkerWithModule(t, "", tests, entry, args)
 				want := renderOutcome(mainOut, mainErr)
 				got := renderOutcome(stackOut, stackErr)
+				if want != got {
+					want, got = withoutIgnored(want), withoutIgnored(got)
+				}
 				if want != got {
 					diffs = append(diffs, fmt.Sprintf("%v: renders differently than on main (%s):\n--- main\n%s\n--- this branch\n%s", args, base[:12], firstDifference(want, got), firstDifference(got, want)))
 				}

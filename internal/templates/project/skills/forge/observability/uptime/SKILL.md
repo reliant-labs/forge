@@ -73,15 +73,27 @@ A **hosted** env (one with a `control_plane`, and not `lifecycle = "local"` or
 | thing | check | request |
 |---|---|---|
 | `forge.OnHosted` frontend | `<frontend>` | `GET /` at its platform hostname |
-| `forge.OnHosted` workload with an `expose = True` port | `<workload>` | `GET /` at its platform hostname |
+| `forge.OnHosted` workload with an `expose = True` port | `<workload>` | `GET /` at its platform hostname; any answer below 500 is up (an API may serve nothing at `/`) |
 | HTTPRoute whose route, listener or gateway names a host | `route-<route>` | `GET` its public URL; any answer below 500 is up (a route's own path may 404 or ask for a login) |
 
-Every default is 60s interval, 10s timeout, and "up" is a 2xx or 3xx. They are
-recorded in the release shape (`shape.uptime_checks`, `source: default`); the
-control plane reads them from there. A route check (derived, or declared with
-`route`) also records the backend its HTTPRoute sends to,
-`backend: "<namespace>/<service>:<port>"`: routes to one Service share it, and
-the alerts group by it (see [One outage, one alert](#one-outage-one-alert)).
+Every default is 60s interval, 10s timeout, and, where the table names nothing
+else, "up" is a 2xx or 3xx.
+
+So the derived check of a workload does not notice an API that runs but answers
+404 on every route. To notice that, check a path that must answer. A check with
+the workload's name replaces the derived one, and "up" is a 2xx or 3xx again:
+
+```python
+uptime = forge.Uptime {
+    checks = [forge.UptimeCheck {name = "api", target = "api", path = "/readyz"}]
+}
+```
+
+Checks are recorded in the release shape (`shape.uptime_checks`; a derived one
+has `source: default`); the control plane reads them from there. A route check
+(derived, or declared with `route`) also records the backend its HTTPRoute sends
+to, `backend: "<namespace>/<service>:<port>"`: routes to one Service share it,
+and the alerts group by it (see [One outage, one alert](#one-outage-one-alert)).
 
 A route no hostname names (only `localhost`) gets no check: `localhost` is not
 a public address. A local env, and an env with no control plane, derives nothing.

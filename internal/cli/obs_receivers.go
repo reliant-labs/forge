@@ -2,9 +2,9 @@ package cli
 
 // `forge obs receivers list|create|test|delete`: where the org's alerts go —
 // Slack, a webhook, email, PagerDuty — over control-plane AlertingService.
-// Receivers are the org's, not an env's, so they need no deploy tree: a
-// monitoring-only project routes its alerts from the CLI. Creating, testing
-// and deleting need a person holding obs:write; listing needs membership.
+// Receivers are the org's, not an env's, so they need no deploy tree. The
+// alerts do: a monitoring-only env raises none. Creating, testing and
+// deleting need a person holding obs:write; listing needs membership.
 
 import (
 	"errors"
@@ -51,8 +51,9 @@ func newObsReceiversCmd() *cobra.Command {
 		Use:   "receivers",
 		Short: "Route the org's alerts to Slack, a webhook, email or PagerDuty",
 		Long: `Receivers are where the organization's alerts are delivered. Every org also
-has the Reliant console's in-app inbox. They need no deploy tree, so a
-monitoring-only project routes its alerts from here.
+has the Reliant console's in-app inbox. They need no deploy tree, but
+only an env ` + "`forge env deploy`" + ` deploys raises alerts: a monitoring-only env
+(` + "`forge obs init`" + `) has no alert rules.
 
   forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL" --setting channel=#oncall
   forge obs receivers create hooks --type webhook --setting url=https://example.com/alerts --secret "$BEARER"

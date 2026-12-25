@@ -317,6 +317,10 @@ func (p *Pending) revert(reason string) error {
 			return errors.New("swap is " + rec.Phase)
 		}
 		st.markFailed(rec.ToVersion, reason, now)
+		if err := checkPrevious(p.dir, rec); err != nil {
+			rec.Phase, rec.Reason, rec.UpdatedAt = "revert_failed", reason+"; "+err.Error(), now
+			return errors.Join(err, saveState(p.dir, st))
+		}
 		// On Windows rec.Path is this process's running image: it is moved
 		// aside, as at the swap.
 		if err := p.env.fs.replaceWithCopy(rec.Previous, rec.Path, now, journalPath(p.dir)); err != nil {
@@ -337,4 +341,27 @@ func (p *Pending) revert(reason string) error {
 		p.log.Error("selfupdate: exec the previous binary", "err", err)
 	}
 	return err
+}
+
+// checkPrevious reports whether the saved binary is the one the swap saved:
+// a file of the state directory's previous/ with the recorded hash. The hash
+// is recorded in the same state directory as the file.
+func checkPrevious(dir string, rec *swapRecord) error {
+	if filepath.Dir(rec.Previous) != filepath.Join(dir, "previous") {
+		return fmt.Errorf("the previous binary %s is not one this state directory saved", rec.Previous)
+	}
+	if fi, err := os.Lstat(rec.Previous); err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("the previous binary %s is not a file", rec.Previous)
+	}
+	if rec.PreviousSHA256 == "" {
+		return nil // saved by a release that recorded no hash
+	}
+	sum, err := sha256File(rec.Previous)
+	if err != nil {
+		return err
+	}
+	if sum != rec.PreviousSHA256 {
+		return fmt.Errorf("the previous binary %s changed since it was saved", rec.Previous)
+	}
+	return nil
 }

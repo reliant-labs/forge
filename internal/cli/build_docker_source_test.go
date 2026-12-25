@@ -77,7 +77,7 @@ func TestDockerBuildGitSourceContextBuildsTheResolvedTree(t *testing.T) {
 		if err := resolveDockerBuildSources(ctx, project, "billing", d); err != nil {
 			t.Fatal(err)
 		}
-		if err := checkServiceDockerContext(project, "billing", d); err != nil {
+		if _, err := checkServiceDockerContext(context.Background(), project, "billing", d); err != nil {
 			t.Fatalf("a resolved pinned context must pass the context check: %v", err)
 		}
 		args, _ := serviceDockerBuildArgs(cfg, "billing", serviceDockerfile(d), d, buildOptions{}, "", "")
@@ -133,7 +133,7 @@ func TestDockerBuildGitSourceContextBuildsTheResolvedTree(t *testing.T) {
 	})
 	t.Run("unresolved is refused, never the project root", func(t *testing.T) {
 		d := &DockerBuild{ContextSource: &config.GitSource{Repo: "github.com/acme/billing", Ref: "v2.3.1"}}
-		if err := checkServiceDockerContext(project, "billing", d); err == nil || !strings.Contains(err.Error(), "github.com/acme/billing@v2.3.1") {
+		if _, err := checkServiceDockerContext(context.Background(), project, "billing", d); err == nil || !strings.Contains(err.Error(), "github.com/acme/billing@v2.3.1") {
 			t.Fatalf("an unresolved pin must be refused naming it: %v", err)
 		}
 		missing := &DockerBuild{ContextSource: &config.GitSource{Repo: "github.com/acme/gone", Ref: "v1"}}

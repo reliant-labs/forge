@@ -211,9 +211,9 @@ environment while an env file renders to many. A hosted spec that carries a
 forge.ControlPlane declaration — a domain itself has no environment. Your
 organization comes from the credential and is never sent, so there is
 nothing to widen. The credential is --token, then the declared env var, then
-the credentials file entry for that endpoint (` + "`forge login`" + `), then the
-credential helper $` + cloudcred.HelperEnv + ` (a host application's session —
-Reliant sets it, so a user signed in to Reliant needs no ` + "`forge login`" + `).`,
+this machine's sign-in: the credential helper $` + cloudcred.HelperEnv + ` when set (a
+host application's session — Reliant sets it, so a user signed in to Reliant
+needs no ` + "`forge login`" + `), else the credentials file entry for that endpoint.`,
 	}
 	cmd.AddCommand(
 		newDomainAddCmd(),

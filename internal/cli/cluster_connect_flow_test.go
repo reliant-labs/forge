@@ -298,7 +298,7 @@ func TestConnect_DryRunOnlyFlagsAreRefusedOnARealRun(t *testing.T) {
 
 func TestConnectCmd_FlagsAreRegisteredAndValidated(t *testing.T) {
 	cmd := newClusterConnectCmd()
-	for _, f := range []string{"apply-scope", "dry-run", "live-from", "delivery-secret", "delivery-subject", "env", "context", "address", "ca-file"} {
+	for _, f := range []string{"apply-scope", "dry-run", "live-from", "delivery-secret", "delivery-config-map", "delivery-subject", "env", "context", "address", "ca-file"} {
 		if cmd.Flags().Lookup(f) == nil {
 			t.Errorf("--%s is not registered", f)
 		}
@@ -306,6 +306,7 @@ func TestConnectCmd_FlagsAreRegisteredAndValidated(t *testing.T) {
 	for _, args := range [][]string{
 		{"c", "--context", "x", "--env", "e", "--apply-scope", "everything"},
 		{"c", "--context", "x", "--env", "e", "--delivery-secret", "bad name"},
+		{"c", "--context", "x", "--env", "e", "--delivery-config-map", "bad name"},
 	} {
 		cmd := newClusterConnectCmd()
 		cmd.SetArgs(args)
@@ -337,6 +338,25 @@ func TestConnect_DeliveryAppliesPolicyBeforeRolesAndStopsOnFailure(t *testing.T)
 	}
 	if strings.Contains(s.applied[1], "kind: Role\n") {
 		t.Error("the create grant was applied although its policy failed")
+	}
+}
+
+func TestConnect_ConfigMapDeliveryReachesBootstrap(t *testing.T) {
+	s := stubConnect(t, "vke-prod", strings.ReplaceAll(scopeStream(), testCtx, "vke-prod"))
+	maps, err := parseDeliveryConfigMaps([]string{"ns/forge-admin-jwks"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runClusterConnect(context.Background(), clusterConnectOptions{
+		Name: "vke", KubeContext: "vke-prod", Env: "prod", DeliveryConfigMaps: maps, Out: io.Discard,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.applied) != 3 || !strings.Contains(s.applied[1], "kind: ValidatingAdmissionPolicy\n") ||
+		!strings.Contains(s.applied[2], "resources: [\"configmaps\"]") ||
+		!strings.Contains(s.applied[2], "resourceNames: [\"forge-admin-jwks\"]") ||
+		strings.Contains(s.applied[2], "resources: [\"secrets\"]") {
+		t.Fatalf("unexpected delivery stages: %v", s.applied)
 	}
 }
 

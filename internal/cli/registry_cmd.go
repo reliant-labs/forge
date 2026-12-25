@@ -144,10 +144,10 @@ two registries logs in to both, in one command.
 THE PLATFORM REGISTRY NEEDS NO CREDENTIAL FROM YOU. For the host named by an
 env's forge.ControlPlane registry_host (Reliant's registry by default),
 forge presents the SAME control-plane credential it reaches the control plane
-with — ` + "`--token`" + `, then the env's declared token_env, then what ` + "`forge login`" + `
-stored, then the credential helper $` + cloudcred.HelperEnv + ` (a host application's
-session — Reliant sets it). One token, so there is nothing to mint and nothing
-to rotate:
+with — ` + "`--token`" + `, then the env's declared token_env, then this machine's
+sign-in: the credential helper $` + cloudcred.HelperEnv + ` when set (a host
+application's session — Reliant sets it), else what ` + "`forge login`" + ` stored. One
+token, so there is nothing to mint and nothing to rotate:
 
   forge registry login prod
 
@@ -259,7 +259,7 @@ skipped.`,
 	cmd.Flags().StringVarP(&username, "username", "u", "", "Registry user the credential belongs to, for a registry that is NOT the platform's (e.g. $GITHUB_ACTOR, _json_key, oauth2accesstoken, AWS)")
 	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "Read a foreign registry's credential from stdin (a credential never belongs on the command line)")
 	cmd.Flags().StringVar(&passwordEnv, "password-env", "", "Name of the environment variable holding a foreign registry's credential (the forge.ControlPlane token_env convention: the NAME is in git, the VALUE never is)")
-	cmd.Flags().StringVar(&token, "token", "", "Control-plane credential to present to the PLATFORM registry, overriding the env's token_env and the stored 'forge login' (one-off / debugging)")
+	cmd.Flags().StringVar(&token, "token", "", "Control-plane credential to present to the PLATFORM registry, overriding the env's token_env and this machine's sign-in (one-off / debugging)")
 	return cmd
 }
 

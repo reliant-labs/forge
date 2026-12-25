@@ -228,7 +228,9 @@ func (s *hostedStore) fillWindow(ctx context.Context, env string, p release.Prom
 // control plane successfully, and reports whether anything was replayed.
 // Replay failures are reported, never returned: the read succeeded.
 func (s *hostedStore) replayOnContact(ctx context.Context, env string) bool {
-	if s.mirror == nil {
+	// A read made with a claimable deploy's token replays nothing: replay is a
+	// write, and that token authorizes status reads only (status_credential.go).
+	if s.mirror == nil || s.claimableRead != nil {
 		return false
 	}
 	s.mu.Lock()

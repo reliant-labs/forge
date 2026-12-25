@@ -783,6 +783,29 @@ func TestPodEscapeHatches(t *testing.T) {
 	}
 }
 
+// TestKubeconfigVolume: a kubeconfig volume is one projected volume holding
+// the kubeconfig, the pod's own token (API server audience, rotated by the
+// kubelet) and the cluster CA. No Secret is named.
+func TestKubeconfigVolume(t *testing.T) {
+	w := svc("api", httpPort(true))
+	w.Spec.Volumes = []v1alpha1.Volume{{Name: "hub", MountPath: "/etc/hub", ReadOnly: true, Source: v1alpha1.VolumeSource{Kubeconfig: &v1alpha1.KubeconfigVolumeSource{ConfigMap: "hub-kubeconfig"}}}}
+	pod := podOf(objects(t, render(t, v1alpha1.ProfileFull, w))["Deployment/api"])
+	file := func(configMap, key string) any {
+		return map[string]any{"configMap": map[string]any{"name": configMap, "items": []any{map[string]any{"key": key, "path": key}}}}
+	}
+	want := map[string]any{"name": "hub", "projected": map[string]any{"sources": []any{
+		map[string]any{"serviceAccountToken": map[string]any{"path": "token"}},
+		file("kube-root-ca.crt", "ca.crt"),
+		file("hub-kubeconfig", "kubeconfig"),
+	}}}
+	if got := get(pod, "volumes", 1); !reflect.DeepEqual(got, want) {
+		t.Errorf("volume = %v, want %v", got, want)
+	}
+	if err := w.Spec.Validate(v1alpha1.ProfileRestricted); err == nil || !strings.Contains(err.Error(), "volumes[hub].source.kubeconfig: not allowed") {
+		t.Errorf("hosted must refuse a kubeconfig volume, got %v", err)
+	}
+}
+
 // TestRestrictedKindSet renders the widest set ProfileRestricted accepts and
 // asserts the EXACT object kinds: only what reaches the hosted user's own pods.
 // No RBAC, ever.

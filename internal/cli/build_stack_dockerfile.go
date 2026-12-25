@@ -8,9 +8,11 @@ package cli
 // repository; `forge project detect --write-dockerfile` is the way to own it.
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/stackdetect"
@@ -58,6 +60,29 @@ func resolveStackDockerfile(projectDir, workload string, d *DockerBuild) error {
 	}
 	d.DockerfilePath = path
 	return nil
+}
+
+// forgeDateArg is the build arg a maintained Dockerfile declares before the step
+// that upgrades its base image's packages.
+const forgeDateArg = "FORGE_DATE"
+
+// appendStackDate passes the time of the build to a stack Dockerfile that
+// declares FORGE_DATE, so docker runs the upgrade step again instead of
+// answering with an earlier build's layer. Such an image has a new digest on
+// every build. A build_args entry of the same name wins, and a Dockerfile of
+// the repository's own is left alone: forge passes it only what it declares.
+func appendStackDate(dockerArgs []string, d *DockerBuild, now time.Time) ([]string, error) {
+	if d == nil || d.Stack == "" || hasBuildArg(dockerArgs, forgeDateArg) {
+		return dockerArgs, nil
+	}
+	body, err := os.ReadFile(d.DockerfilePath)
+	if err != nil {
+		return nil, fmt.Errorf("read the stack Dockerfile: %w", err)
+	}
+	if !bytes.Contains(body, []byte("\nARG "+forgeDateArg+"=")) {
+		return dockerArgs, nil
+	}
+	return append([]string{dockerArgs[0], "--build-arg", forgeDateArg + "=" + now.UTC().Format(time.RFC3339)}, dockerArgs[1:]...), nil
 }
 
 // renderStackDockerfile renders the maintained Dockerfile for the unit at

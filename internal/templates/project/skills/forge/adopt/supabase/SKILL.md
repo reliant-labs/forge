@@ -65,15 +65,14 @@ Store the token as a secret where each source runs (`supabase secrets set`
 for functions, the drain's header in the dashboard). Never put it in
 `NEXT_PUBLIC_*`, `VITE_*` or any bundle a browser downloads.
 
-**pg_cron.** forge does not run the schedule, so each job checks in: declare
-a `forge.Heartbeat` per job in the env and send its check-in from the job
-itself (`net.http_post` with `pg_net`, which Supabase has), and
-`HeartbeatMissed` fires when a run does not happen or fails
-(`observability/heartbeats` has the declaration and the SQL). A failing
-job's statement error also lands in the Postgres logs; through a drain,
-check with `forge obs issues prod` that it arrives as an issue (issues come
-from records at ERROR or above). `cron.job_run_details` stays the record of
-every run.
+**pg_cron.** A failing job's statement error lands in the Postgres logs;
+through a drain, check with `forge obs issues prod` that it arrives as an
+issue (issues come from records at ERROR or above). A run that never starts
+logs nothing: `cron.job_run_details` is the record of every run. Once `forge
+env deploy` deploys the env (rung 2), declare a `forge.Heartbeat` per job and
+send its check-in from the job itself (`net.http_post` with `pg_net`, which
+Supabase has), and `HeartbeatMissed` fires when a run does not happen or
+fails (`observability/heartbeats` has the declaration and the SQL).
 
 ## Rung 1: record each push
 

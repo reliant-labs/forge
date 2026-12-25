@@ -42,7 +42,7 @@ const (
 	nodeImage     = "node:22-alpine"
 	pythonImage   = "python:3.12-slim"
 	rubyDefault   = "3.3"
-	goRuntime     = "alpine:3.21"
+	goRuntime     = "alpine:3.24"
 	rustDefault   = "1.95"
 	rustRuntime   = "debian:bookworm-slim"
 	defaultPort   = 8080

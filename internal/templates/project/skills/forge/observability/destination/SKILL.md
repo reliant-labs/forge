@@ -167,7 +167,7 @@ In hosted mode:
 
 Retention is declared on the same `retention` block: `traces_days`, `metrics_days`, `logs_days`, `browser_days`, and per-service `overrides = [forge.RetentionOverride {service = "worker", signal = "logs", days = 1}]` (`signal` is traces, metrics, logs or browser; `days` ≥ 1). The control plane clamps each to [1, the plan cap], and 0 means its dev default (3 days).
 
-Database spans never record bind values: the driver tracer (`pkg/observe/dbtrace`) replaces every literal with `?`, and the ORM's own spans record the statement with `?` placeholders. A literal you write into SQL text by hand reaches an ORM span on a pool that is not driver-traced. Anything your code logs is sent as is, scrubbed for credential shapes at the gateway.
+What database spans and failed statements carry, and never carry (bind values, error text): `observability/destination/span-contents`. Anything your code logs is sent as is, scrubbed for credential shapes at the gateway.
 
 ## Rotating a credential without a restart
 

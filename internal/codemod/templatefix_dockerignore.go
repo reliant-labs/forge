@@ -88,15 +88,20 @@ func dockerfileInstructions(src string) []string {
 	var out []string
 	continued := false
 	for _, line := range strings.Split(src, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		if trimmed := strings.TrimSpace(line); trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
+		}
+		line = strings.TrimRight(line, " \t")
+		if !continued {
+			line = strings.TrimLeft(line, " \t")
 		}
 		part, more := strings.CutSuffix(line, escape)
 		if continued {
-			out[len(out)-1] = strings.TrimSpace(out[len(out)-1] + " " + strings.TrimSpace(part))
+			// Docker removes the escape and newline, not the surrounding
+			// whitespace. A continuation can be inside a source path.
+			out[len(out)-1] += part
 		} else {
-			out = append(out, strings.TrimSpace(part))
+			out = append(out, part)
 		}
 		continued = more
 	}

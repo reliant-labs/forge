@@ -16,6 +16,11 @@
 //     they multiply the span count without saying where the time went.
 //   - db.query.text is the statement with every literal replaced by ? (see
 //     SanitizeSQL). Bind arguments are never recorded: they are user data.
+//   - A failed statement is recorded by its SQLSTATE (or, for an error that
+//     is not from Postgres, its kind), never by the error's text, which can
+//     quote the values the statement carried, nor by the identifiers the
+//     error names (see errors.go). Identifiers in the statement's own text
+//     are kept, as SanitizeSQL keeps them.
 //   - A span is only opened under an existing span. A query run with no span
 //     in its context — a startup migration, a poller with no root span — would
 //     otherwise become a one-span trace of its own, which is noise, not depth.
@@ -41,6 +46,7 @@ import (
 	"reflect"
 
 	"github.com/XSAM/otelsql"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
@@ -105,6 +111,9 @@ func options() []otelsql.Option {
 			OmitRows:             true,
 			SpanFilter:           underASpan,
 		}),
+		// Failed statements are described by their SQLSTATE or kind,
+		// never their text (errors.go).
+		otelsql.WithTracerProvider(safeTracerProvider{otel.GetTracerProvider()}),
 		otelsql.WithSpanNameFormatter(spanName),
 		otelsql.WithAttributesGetter(attributes),
 		otelsql.WithAttributes(attribute.String("db.system.name", System), attribute.String("db.system", System)),

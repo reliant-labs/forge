@@ -79,7 +79,8 @@ A scheduled job forge does not run (pg_cron, a GitHub Actions schedule, a
 script on a build machine) is declared as a `forge.Heartbeat` on
 `Alerts.heartbeats` and checks in when it finishes (`forge obs checkin <env>
 <name> -- <command>`). The generated `heartbeat` default raises
-`HeartbeatMissed` per heartbeat while it is late or its newest check-in failed:
+`HeartbeatMissed` per heartbeat while it is late or its newest check-in failed.
+Like every rule here it needs a deployed env, not a monitoring-only one:
 `observability/heartbeats`.
 
 ## SLO burn-rate alerts

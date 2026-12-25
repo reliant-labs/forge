@@ -23,6 +23,7 @@ import (
 // lane ignores it.
 const EnvOrder = "FORGE_SLOT_ORDER"
 
+// The orders an express waiter may declare in EnvOrder, highest first.
 const (
 	OrderFirst = "first"
 	OrderEarly = "early"

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.57.0] - 2026-12-25
+
+### Added
+
+- **lint:** forge lint lints several build tags in one golangci-lint pass, when that changes no package's build ([#4005](https://github.com/reliant-labs/forge/pull/4005))
+- **mobile:** wire opt-in telemetry into Expo scaffolds ([#3991](https://github.com/reliant-labs/forge/pull/3991))
+- **vuln:** show where advisory matches were found ([#3934](https://github.com/reliant-labs/forge/pull/3934))
+- **deploy:** forge-query, an in-cluster component that runs db query with credentials only it holds ([#3941](https://github.com/reliant-labs/forge/pull/3941))
+- **openbao:** verify the Postgres server certificate when storage is a host ([#3976](https://github.com/reliant-labs/forge/pull/3976))
+
+### Changed
+
+- **windows:** the smoke test checks the KCL library its own render extracted ([#3999](https://github.com/reliant-labs/forge/pull/3999))
+- **obs:** alerts and heartbeats need an env that forge deploys ([#3974](https://github.com/reliant-labs/forge/pull/3974))
+- Fix dev render false positives and Air log severity ([#3933](https://github.com/reliant-labs/forge/pull/3933))
+- **mobile:** lint the Expo scaffold's own files in seconds ([#4022](https://github.com/reliant-labs/forge/pull/4022))
+
+### Fixed
+
+- **build:** a build plan no longer reads go's download messages as a package name ([#4011](https://github.com/reliant-labs/forge/pull/4011))
+- **migratekit:** an interrupted index migration is finished by the next run instead of leaving the schema dirty ([#3992](https://github.com/reliant-labs/forge/pull/3992))
+- **auth:** under Reliant, forge uses the Reliant sign-in and nothing else ([#4001](https://github.com/reliant-labs/forge/pull/4001))
+- **new:** a Go app deployed without a Dockerfile takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3994](https://github.com/reliant-labs/forge/pull/3994))
+- **deploy:** register hosted projects before the first checkout plan ([#3931](https://github.com/reliant-labs/forge/pull/3931))
+- **frontend:** new Expo apps build on Android again; existing apps run npx expo install for reanimated, worklets and gesture-handler ([#3996](https://github.com/reliant-labs/forge/pull/3996))
+- **build:** a build context outside the project is reported by env render and lint, not first at env build ([#3971](https://github.com/reliant-labs/forge/pull/3971))
+- **deploy:** a first deploy with a ManagedDatabase is no longer refused for the login Secret CloudNativePG writes ([#3966](https://github.com/reliant-labs/forge/pull/3966))
+- **deploy:** an env network_policy no longer cuts a ManagedDatabase off from CloudNativePG ([#3968](https://github.com/reliant-labs/forge/pull/3968))
+- **openbao:** access-admin cannot touch the store's own environment secrets (least privilege) ([#3967](https://github.com/reliant-labs/forge/pull/3967))
+- **dbtrace:** record a failed statement by its SQLSTATE, never the error's text ([#3917](https://github.com/reliant-labs/forge/pull/3917))
+  - Agent: expect issues that come only from a failed database span's exception (no log record reports the failure in that trace) to open once more as new issues on this release: their signature is now the span and the Postgres condition, not the error's text. The old issues stop receiving events, a new-issue alert or `forge obs check` may report the new ones as new for this release, and stored history is not migrated; resolve the old ones. Failures that also have a log record are not affected.
+- **build:** an absolute build context is refused on every system ([#4021](https://github.com/reliant-labs/forge/pull/4021))
+- **mobile:** a new Expo app passes its own lint again ([#4020](https://github.com/reliant-labs/forge/pull/4020))
+- **upgrade:** an existing project's Dockerfile takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3961](https://github.com/reliant-labs/forge/pull/3961))
+  - Agent: Run `forge project upgrade`: it adds `ARG FORGE_DATE` and `RUN apk --no-cache upgrade` to the Alpine runtime stages of the Dockerfile. If UPGRADE_NOTES.md then lists the Dockerfile under "Left to you", add both lines directly below the production stage's `FROM`. Then build and deploy a new release.
+- **scaffold:** a new project's first commit passes its prettier hook again ([#4023](https://github.com/reliant-labs/forge/pull/4023))
+
 ## [v1.56.0] - 2026-12-25
 
 ### Added
@@ -11135,7 +11172,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.56.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.57.0...HEAD
+[v1.57.0]: https://github.com/reliant-labs/forge/compare/v1.56.0...v1.57.0
 [v1.56.0]: https://github.com/reliant-labs/forge/compare/v1.55.0...v1.56.0
 [v1.55.0]: https://github.com/reliant-labs/forge/compare/v1.54.0...v1.55.0
 [v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0

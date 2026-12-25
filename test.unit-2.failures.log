@@ -1,0 +1,23 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/602d6403d1b0-213500/lanes/forge-gate.jI1OmB/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host
+    postgres_ca_smoke_test.go:125: docker port bao-server-738194306-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-738194306-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host (1.47s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca
+    postgres_ca_smoke_test.go:125: docker port bao-server-738194306-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-738194306-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca (1.61s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env
+    postgres_ca_smoke_test.go:125: docker port bao-server-738194306-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-738194306-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env (4.54s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication (48.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao (unit-2.json)
+FAIL
+coverage: 94.1% of statements
+FAIL	github.com/reliant-labs/forge/pkg/deploy/openbao	253.232s

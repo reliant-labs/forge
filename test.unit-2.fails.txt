@@ -1,0 +1,5 @@
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication
+FAIL github.com/reliant-labs/forge/pkg/deploy/openbao

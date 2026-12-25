@@ -23,7 +23,9 @@ import (
 // the ledger holds to (release_artifacts.go): the release is a projection of
 // what the build produced, never a parallel capture. Each declared output is
 // matched against the build's working directory and every file it selects
-// becomes one release.KindFile artifact.
+// becomes one release.KindFile artifact — except a debug file of a
+// forge.ClientApp's build (BuildOutput.kind), which the cut files where the
+// env's telemetry reads it instead (release_client_symbols.go).
 //
 // Unlike the best-effort harvesters beside it, a declared output that matches
 // nothing is NOT silently absent: the author said the release ships it, so a
@@ -58,6 +60,10 @@ func harvestDeclaredOutputs(ctx context.Context, projectDir string, entities *KC
 	}
 	out = make(map[string]release.Artifact, len(files))
 	for _, f := range files {
+		if f.Output.IsDebugFile() {
+			// A debug file is filed, not shipped (release_client_symbols.go).
+			continue
+		}
 		sum, size, err := sha256FileSize(f.abs())
 		if err != nil {
 			return nil, nil, fmt.Errorf("workload %s: output %s: %w", f.Workload, f.Rel, err)

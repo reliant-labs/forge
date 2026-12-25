@@ -13,7 +13,8 @@ import (
 // none, so every issue they return is "unresolved" and its counts are those of
 // the queried range.
 //
-// The grouping key is ServerFingerprintSQL and the event filter is
+// The grouping key is ServerFingerprintSQL (IssueFingerprintSQL with a client
+// app's symbolicated records re-keyed, client_stacks.go) and the event filter is
 // ServerFailureOrCrashFilterSQL (for errors: ERROR records, WARN server
 // failures and crashes reported with no severity)
 // or the record's issue source (for the issues of a source), so a local issue
@@ -73,7 +74,7 @@ func (b *builder) issueConds(s Scope, service, fingerprint, source string) ([]st
 		conds = append(conds, "ServiceName = "+b.str(service))
 	}
 	if fingerprint != "" {
-		conds = append(conds, ServerFingerprintSQL+" = "+b.str(fingerprint))
+		conds = append(conds, b.fingerprint()+" = "+b.str(fingerprint))
 	}
 	return conds, nil
 }
@@ -107,6 +108,9 @@ type ServerIssues struct {
 	Source string
 	Limit  int // issues to return; the statement fetches one more
 	Sort   string
+	// Rekey groups a client app's symbolicated records by csfp1
+	// (client_stacks.go); nil groups every record by the server fingerprint.
+	Rekey ClientRekey
 }
 
 // Who an issue touched is counted over the first of these that at least half of
@@ -189,11 +193,12 @@ func (q ServerIssues) Compile() (Stmt, error) {
 		return Stmt{}, invalid("unknown sort %q (use %s, %s or %s)", q.Sort, IssueSortLast, IssueSortFirst, IssueSortEvents)
 	}
 	b := newBuilder(q.Scope)
+	b.rekey = q.Rekey
 	conds, err := b.issueConds(q.Scope, q.Service, q.Fingerprint, q.Source)
 	if err != nil {
 		return Stmt{}, err
 	}
-	sql := "SELECT " + ServerFingerprintSQL + " AS fingerprint, ServiceName AS service,\n" +
+	sql := "SELECT " + b.fingerprint() + " AS fingerprint, ServiceName AS service,\n" +
 		"       argMax(" + ServerTitleSQL + ", Timestamp) AS title,\n" +
 		"       argMax(" + ServerIssueCulpritSQL + ", Timestamp) AS culprit,\n" +
 		"       argMax(LogAttributes['exception.type'], Timestamp) AS exception_type,\n" +
@@ -216,6 +221,7 @@ type ServerIssueEvents struct {
 	Scope       Scope
 	Fingerprint string
 	Limit       int
+	Rekey       ClientRekey
 }
 
 // ServerIssueEventColumns names the select list of ServerIssueEvents, in order.
@@ -234,6 +240,7 @@ func (q ServerIssueEvents) Compile() (Stmt, error) {
 		return Stmt{}, err
 	}
 	b := newBuilder(q.Scope)
+	b.rekey = q.Rekey
 	conds, err := b.issueConds(q.Scope, "", q.Fingerprint, "")
 	if err != nil {
 		return Stmt{}, err
@@ -247,6 +254,7 @@ func (q ServerIssueEvents) Compile() (Stmt, error) {
 type ServerIssueVersions struct {
 	Scope       Scope
 	Fingerprint string
+	Rekey       ClientRekey
 }
 
 // Compile builds the per-version statement, newest version first. Columns:
@@ -259,6 +267,7 @@ func (q ServerIssueVersions) Compile() (Stmt, error) {
 		return Stmt{}, err
 	}
 	b := newBuilder(q.Scope)
+	b.rekey = q.Rekey
 	conds, err := b.issueConds(q.Scope, "", q.Fingerprint, "")
 	if err != nil {
 		return Stmt{}, err
@@ -274,6 +283,7 @@ func (q ServerIssueVersions) Compile() (Stmt, error) {
 type ServerIssueCoOccurring struct {
 	Scope       Scope
 	Fingerprint string
+	Rekey       ClientRekey
 }
 
 // Compile builds the co-occurrence statement. Columns: fingerprint, shared
@@ -286,6 +296,7 @@ func (q ServerIssueCoOccurring) Compile() (Stmt, error) {
 		return Stmt{}, err
 	}
 	b := newBuilder(q.Scope)
+	b.rekey = q.Rekey
 	outer, err := b.issueConds(q.Scope, "", "", "")
 	if err != nil {
 		return Stmt{}, err
@@ -294,9 +305,9 @@ func (q ServerIssueCoOccurring) Compile() (Stmt, error) {
 	if err != nil {
 		return Stmt{}, err
 	}
-	outer = append(outer, "TraceId != ''", ServerFingerprintSQL+" != "+b.str(q.Fingerprint),
+	outer = append(outer, "TraceId != ''", b.fingerprint()+" != "+b.str(q.Fingerprint),
 		"TraceId IN (SELECT TraceId FROM "+b.issueRecords(q.Scope)+" "+where(append(inner, "TraceId != ''"))+")")
-	return b.stmt("SELECT " + ServerFingerprintSQL + " AS fingerprint, uniqExact(TraceId) AS shared\n" +
+	return b.stmt("SELECT " + b.fingerprint() + " AS fingerprint, uniqExact(TraceId) AS shared\n" +
 		"FROM " + b.issueRecords(q.Scope) + "\n" + where(outer) + "\n" +
 		"GROUP BY fingerprint\nORDER BY shared DESC, fingerprint\nLIMIT " + strconv.Itoa(maxCoOccurring)), nil
 }
@@ -308,6 +319,7 @@ type ServerIssueIncidents struct {
 	Scope Scope
 	// Service narrows to one service, as the list it marks does.
 	Service string
+	Rekey   ClientRekey
 }
 
 // ServerIssueIncidentColumns names the select list of ServerIssueIncidents, in order.
@@ -322,11 +334,12 @@ func (q ServerIssueIncidents) Compile() (Stmt, error) {
 		return Stmt{}, err
 	}
 	b := newBuilder(q.Scope)
+	b.rekey = q.Rekey
 	conds, err := b.issueConds(q.Scope, q.Service, "", "")
 	if err != nil {
 		return Stmt{}, err
 	}
-	return b.stmt("SELECT " + ServerFingerprintSQL + " AS fingerprint, ServiceName AS service,\n" +
+	return b.stmt("SELECT " + b.fingerprint() + " AS fingerprint, ServiceName AS service,\n" +
 		"       argMax(" + ServerCauseSQL + ", Timestamp) AS cause, min(Timestamp) AS first_seen\n" +
 		"FROM " + b.issueRecords(q.Scope) + "\n" + where(conds) + "\n" +
 		"GROUP BY service, fingerprint\nHAVING cause != ''\n" +
@@ -339,9 +352,13 @@ const LocalIssuePrefix = "sfp1-"
 // LocalIssueID is the id a query-time issue carries.
 func LocalIssueID(fingerprint string) string { return LocalIssuePrefix + fingerprint }
 
-// ParseLocalIssueID extracts the fingerprint of a query-time issue id.
+// ParseLocalIssueID extracts the fingerprint of a query-time issue id, of
+// either grouping (LocalIssuePrefix, LocalSymbolicatedIssuePrefix).
 func ParseLocalIssueID(id string) (string, error) {
 	fp, ok := strings.CutPrefix(id, LocalIssuePrefix)
+	if !ok {
+		fp, ok = strings.CutPrefix(id, LocalSymbolicatedIssuePrefix)
+	}
 	if !ok || !ValidFingerprint(fp) {
 		return "", invalid("%q is not a local issue id (they look like %s0123456789abcdef)", id, LocalIssuePrefix)
 	}

@@ -1236,6 +1236,13 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// Kind is "" for a file the release ships, else the debug file kind
+	// (pkg/symbolicate's: dsym, mapping, sourcemap, elf) of ClientApp's
+	// build, which the cut files instead (release_client_symbols.go).
+	Kind string `json:"kind,omitempty"`
+	// ClientApp is the forge.ClientApp the output is a build (Kind "") or a
+	// debug file (Kind set) of.
+	ClientApp string `json:"client_app,omitempty"`
 	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
 	// a later deploy of the release (a rollback from a checkout that never
 	// built it) hands the hook those bytes. Default true; false when your
@@ -1243,6 +1250,10 @@ type BuildOutput struct {
 	// KeepsCopy: unset is true.
 	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// IsDebugFile reports whether the output is a debug file the cut files
+// rather than a file the release ships.
+func (o BuildOutput) IsDebugFile() bool { return o.Kind != "" }
 
 // KeepsCopy reports whether the cut keeps a copy of the output's bytes
 // (release.FileCopy): keep_copy, default true.

@@ -3770,6 +3770,7 @@ _render_client_app = lambda a: ClientApp -> any {
             "crash_free_users_min": a.release_health.crash_free_users_min
             "min_sessions": a.release_health.min_sessions
             "max_drop": a.release_health.max_drop
+            "new_crash_issue_min_events": a.release_health.new_crash_issue_min_events
         }
         if a.sign_in:
             "sign_in": True
@@ -6068,6 +6069,8 @@ _render_build_outputs = lambda outputs: [BuildOutput] -> any {
         | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
         | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
         | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) \
+        | ({"kind": o.kind} if o.kind else {}) \
+        | ({"client_app": o.client_app} if o.client_app else {}) \
         | ({"keep_copy": False} if not o.keep_copy else {}) for o in outputs]
 }
 

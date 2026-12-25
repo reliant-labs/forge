@@ -246,7 +246,7 @@ func TestForwarderExportsValidateInThePinnedCollector(t *testing.T) {
 	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), otelcoltest.ValidateTimeout)
 	defer cancel()
 	env := []string{agentHeadersEnv + `={"authorization":"Bearer x"}`, `FORGE_OTLP_HEADERS={"authorization":"Bearer x"}`}
 	out, err := otelcoltest.Command(ctx, col, dir, fmt.Sprintf("forge-forwarder-validate-%d", time.Now().UnixNano()), env, "validate", "--config="+path).CombinedOutput()

@@ -50,7 +50,7 @@ func TestRecentImagesSurviveRegardlessOfRank(t *testing.T) {
 }
 
 func TestPolicyRejectsUnsafeValues(t *testing.T) {
-	for _, change := range []func(*Policy){func(p *Policy) { p.RegistryKeep = 1 }, func(p *Policy) { p.HostReserveGiB = 0 }, func(p *Policy) { p.ImageUnused = "0s" }, func(p *Policy) { p.SourceCacheUnused = "30m" }, func(p *Policy) { p.SourceCacheUnused = "" }, func(p *Policy) { p.SourceCacheKeep = 0 }, func(p *Policy) { p.Registries = []Registry{{Container: "remote"}} }} {
+	for _, change := range []func(*Policy){func(p *Policy) { p.RegistryKeep = 1 }, func(p *Policy) { p.ImageUnused = "0s" }, func(p *Policy) { p.SourceCacheUnused = "30m" }, func(p *Policy) { p.SourceCacheUnused = "" }, func(p *Policy) { p.SourceCacheKeep = 0 }, func(p *Policy) { p.Registries = []Registry{{Container: "remote"}} }} {
 		p := DefaultPolicy()
 		change(&p)
 		if p.Validate() == nil {

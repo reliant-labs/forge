@@ -32,6 +32,7 @@ ignore:
   - "**/*.pb.go"
   - "**/mock_gen.go"
   - "**/contract_gen.go"
+  - "internal/clientsymbols/middleware_gen.go"
   - "**/zz_generated.*.go"
   - "pkg/fluxdelivery/template_gen.go"
   - "**/gen/**"

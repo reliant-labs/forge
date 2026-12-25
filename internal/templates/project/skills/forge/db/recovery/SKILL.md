@@ -15,6 +15,11 @@ Never hand-edit `schema_migrations` or `DROP DATABASE` — measured, two runs di
 
 `forge db migrate force` **asserts** a version is applied without verifying it — forge cannot know how much of the failed migration landed. Inspect with `forge db introspect` and finish or undo the partial migration **first**; forcing past SQL that never ran leaves the schema permanently behind what forge thinks is applied. Use it only for a migration that genuinely failed mid-flight, never to skip one.
 
+Two ways out of a migration N that stopped part-way:
+
+- **Finished it by hand:** `forge db migrate force N` asserts N, then `up` carries on after it.
+- **Undid it by hand, so it runs again:** step back to the migration before it, guarded: `forge db migrate force <previous> --stopped-at N`. Under the migration run lock every `up` holds, forge reads the state again and refuses, writing nothing, unless the schema is still dirty at exactly N and `<previous>` is a migration below it. A repair that went stale (someone else already repaired it, and an `up` may have run since) changes nothing, and neither does one whose database session is lost before it writes. Then `forge db migrate up` reruns N. In Go this is `Migrator.ForceStopped(N, previous)`, whose refusal is a `*migratekit.ForceRefusedError`.
+
 `seed reset` fixes *data*, not migration state: on a dirty database it refuses just like `seed apply`. Clear the migration state first.
 
 **Correcting a born schema** (an enum gained a value, a constraint was wrong) is a *migration*, not a recovery: write one and `forge generate`.

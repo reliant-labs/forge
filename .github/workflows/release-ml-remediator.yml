@@ -27,9 +27,9 @@
 # provenance from a run on the tag at the tag's commit (else the push step
 # fails). It is never signed or attested again by a run that did not build it.
 #
-# Every step's logic is scripts/release-ml-remediator.sh, taken from this
+# Every step's logic is scripts/release-component-image.sh, taken from this
 # workflow's own commit (so a dispatch for an older tag runs today's steps)
-# and tested by scripts/test-release-ml-remediator.sh: tag rejection, digest
+# and tested by scripts/test-release-component-image.sh: tag rejection, digest
 # reuse, verification before any attachment or pin, stable-only pins, and a
 # push whose token is in no command's arguments.
 name: Release ML remediator image
@@ -56,6 +56,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  COMPONENT: forge-ml-remediator
   IMAGE: ghcr.io/reliant-labs/forge-ml-remediator
   SIGNER_IDENTITY: '^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$'
 
@@ -69,17 +70,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: scripts/release-ml-remediator.sh
+          sparse-checkout: scripts/release-component-image.sh
           sparse-checkout-cone-mode: false
 
       - name: Install the release steps
-        run: install -m 0755 scripts/release-ml-remediator.sh "$RUNNER_TEMP/release-ml-remediator.sh"
+        run: install -m 0755 scripts/release-component-image.sh "$RUNNER_TEMP/release-component-image.sh"
 
       - name: Resolve tag
         id: tag
         env:
           RAW: ${{ github.event.release.tag_name || inputs.version }}
-        run: '"$RUNNER_TEMP/release-ml-remediator.sh" tag "$RAW"'
+        run: '"$RUNNER_TEMP/release-component-image.sh" tag "$RAW"'
 
       - uses: actions/checkout@v7
         with:
@@ -108,13 +109,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
-        run: '"$RUNNER_TEMP/release-ml-remediator.sh" push "$TAG"'
+        run: '"$RUNNER_TEMP/release-component-image.sh" push "$TAG"'
 
       - name: Sign
         if: steps.push.outputs.built == 'true'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
-        run: '"$RUNNER_TEMP/release-ml-remediator.sh" sign "$DIGEST"'
+        run: '"$RUNNER_TEMP/release-component-image.sh" sign "$DIGEST"'
 
       - name: Attest build provenance
         if: steps.push.outputs.built == 'true'
@@ -134,4 +135,4 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           REF: ${{ steps.push.outputs.ref }}
           PRERELEASE: ${{ steps.tag.outputs.prerelease }}
-        run: '"$RUNNER_TEMP/release-ml-remediator.sh" finish "$TAG" "$REF" "$PRERELEASE"'
+        run: '"$RUNNER_TEMP/release-component-image.sh" finish "$TAG" "$REF" "$PRERELEASE"'

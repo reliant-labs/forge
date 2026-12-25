@@ -424,3 +424,21 @@ func TestCheckDisk_PassesWithARecentSuccessfulFullGC(t *testing.T) {
 		t.Fatalf("status = %q: %s", res.Status, res.Message)
 	}
 }
+
+// A tmpfs /tmp smaller than the reserve is admitted while it holds its scratch
+// floor, so it is not reported as the disk that refuses builds.
+func TestTightestPassesOverARoomyMemoryFilesystem(t *testing.T) {
+	policy := storage.DefaultPolicy()
+	f := diskFacts{policy: policy, reserve: policy.HostReserveGiB, spaces: []hostSpace{
+		{Path: "/tmp", Free: 8 * storage.GiB, FSType: "tmpfs"},
+		{Path: "/p", Free: 300 * storage.GiB, FSType: "ext4"},
+	}}
+	if got := summariseDisk(f); got.Status != StatusPass {
+		t.Errorf("an 8 GiB tmpfs = %s %q, want pass", got.Status, got.Message)
+	}
+	f.spaces[0].Free = storage.GiB
+	got := summariseDisk(f)
+	if got.Status != StatusFail || !strings.Contains(got.Message, "/tmp") || !strings.Contains(got.Message, "below the 2 GiB host reserve") {
+		t.Errorf("a full tmpfs = %s %q, want a fail against its 2 GiB floor", got.Status, got.Message)
+	}
+}

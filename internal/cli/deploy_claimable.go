@@ -662,7 +662,8 @@ func refuseClaimableWhenSignedIn(ep cloud.Endpoint, env string) error {
 		next := fmt.Sprintf("%s env deploy %s", Name(), env)
 		msg := fmt.Sprintf("you are signed in to %s (%s: %s); drop --claimable to deploy to your organization: %s",
 			ep.URL, cred.Source, cred.From, next)
-		if escape := claimableEscape(cred.Source, ep.TokenEnv, env); escape != "" {
+		_, storedLogin, _, _ := cloud.StoredLogin(ep)
+		if escape := claimableEscape(cred.Source, ep.TokenEnv, env, storedLogin); escape != "" {
 			msg += "\n" + escape
 		}
 		return &claimableRefusal{
@@ -686,7 +687,9 @@ func refuseClaimableWhenSignedIn(ep cloud.Endpoint, env string) error {
 // refused, so it does not just move the refusal to the next source. "" for
 // a --token flag (drop it). tokenEnv is the endpoint's declared token
 // variable ("" means cloud.DefaultTokenEnv), the one ResolveCredential reads.
-func claimableEscape(src cloud.CredentialSource, tokenEnv, env string) string {
+// storedLogin is whether the credentials file holds an entry for the endpoint:
+// under a host it is unused until the helper is unset.
+func claimableEscape(src cloud.CredentialSource, tokenEnv, env string, storedLogin bool) string {
 	if src == cloud.SourceFlag {
 		return ""
 	}
@@ -701,7 +704,7 @@ func claimableEscape(src cloud.CredentialSource, tokenEnv, env string) string {
 		args = append(args, "-u", tokenEnv)
 	}
 	tail := ""
-	if src == cloud.SourceLogin {
+	if src == cloud.SourceLogin || storedLogin {
 		args = append(args, "FORGE_HOME=<empty dir>")
 		tail = " (keep that FORGE_HOME: the deploy's claim link and the token that stops or deletes it are stored there)"
 	}

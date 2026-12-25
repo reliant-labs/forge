@@ -24,8 +24,9 @@ import (
 // When embedded in another binary (e.g. "reliant"), it returns "reliant forge".
 func cliName() string {
 	base := filepath.Base(os.Args[0])
-	if base == "forge" {
-		return "forge"
+	// "reliant forge" is the name a hand-off gives the pinned forge.
+	if base == "forge" || strings.HasSuffix(base, " forge") {
+		return base
 	}
 	return base + " forge"
 }

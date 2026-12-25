@@ -211,8 +211,14 @@ func TestAICostUsageAndPrecedenceOnClickHouse(t *testing.T) {
 	}
 	spans := make([]fixtureSpan, 0, len(cases))
 	for _, tc := range cases {
-		spans = append(spans, fixtureSpan{at: "2026-03-15 10:00:00.000", trace: tc.name,
+		spans = append(spans, fixtureSpan{at: "2026-03-16 10:00:00.000", trace: tc.name,
 			attrs: attrs(map[string]string{genai.AttrOperationName: genai.OpChat, genai.AttrProviderName: "openai", genai.AttrRequestModel: "gpt-5", genai.AttrRunID: tc.name}, tc.usage)})
+	}
+	// Two unpriced calls outside the range, one of them exactly at its end:
+	// neither may be counted.
+	for _, at := range []string{"2026-03-15 11:59:59.999", "2026-03-16 12:00:00.000"} {
+		spans = append(spans, fixtureSpan{at: at, trace: "outside",
+			attrs: map[string]string{genai.AttrOperationName: genai.OpChat, genai.AttrProviderName: "openai", genai.AttrRequestModel: "gpt-5", genai.AttrRunID: "outside"}})
 	}
 	db := "forge_obsbuiltin_ai_cost_usage"
 	ch := newClickHouse(t, db, aiSeedSQL(db, spans)+pricesSeedSQL(db, []llmprice.Price{{
@@ -250,26 +256,28 @@ func TestAICostUnverifiedSubtitleOnClickHouse(t *testing.T) {
 		{"one_unverified", []llmprice.Price{gpt, sonnet}, llmprice.UnverifiedEstimate},
 		{"verified_and_override", []llmprice.Price{gpt, override}, ""},
 	} {
-		db := "forge_obsbuiltin_ai_cost_verified_" + c.name
-		ch := newClickHouse(t, db, aiSeedSQL(db, aiFixture())+pricesSeedSQLVerified(db, c.prices))
-		for _, p := range d.Panels {
-			for _, sql := range []string{p.SQL, p.TrendSQL, p.SubtitleSQL} {
-				if sql == "" {
-					continue
-				}
-				if _, err := ch.try(sql, start, end, "e1"); err != nil {
-					t.Errorf("%s: %s: %v", c.name, p.ID, err)
+		t.Run(c.name, func(t *testing.T) {
+			db := "forge_obsbuiltin_ai_cost_verified_" + c.name
+			ch := newClickHouse(t, db, aiSeedSQL(db, aiFixture())+pricesSeedSQLVerified(db, c.prices))
+			for _, p := range d.Panels {
+				for _, sql := range []string{p.SQL, p.TrendSQL, p.SubtitleSQL} {
+					if sql == "" {
+						continue
+					}
+					if _, err := ch.try(sql, start, end, "e1"); err != nil {
+						t.Errorf("%s: %s: %v", c.name, p.ID, err)
+					}
 				}
 			}
-		}
-		for _, id := range []string{"cost", "estimated"} {
-			if got := ch.run(panel(t, d, id).SubtitleSQL, start, end, "e1"); got != c.want {
-				t.Errorf("%s: %s subtitle = %q, want %q", c.name, id, got, c.want)
+			for _, id := range []string{"cost", "estimated"} {
+				if got := ch.run(panel(t, d, id).SubtitleSQL, start, end, "e1"); got != c.want {
+					t.Errorf("%s: %s subtitle = %q, want %q", c.name, id, got, c.want)
+				}
 			}
-		}
-		if got := ch.run(panel(t, d, "estimated").SQL, start, end, "e1"); got != "0.0033" {
-			t.Errorf("%s: the Verified column changed the estimate: %s", c.name, got)
-		}
+			if got := ch.run(panel(t, d, "estimated").SQL, start, end, "e1"); got != "0.0033" {
+				t.Errorf("%s: the Verified column changed the estimate: %s", c.name, got)
+			}
+		})
 	}
 }
 

@@ -124,6 +124,7 @@ forge db migration rebase <file>   # re-version one the schema already passed
 forge db migrate up                # apply pending migrations
 forge db migrate status            # show what's applied
 forge db migrate force <version>   # clear a dirty migration state (runs no SQL)
+forge db migrate force <previous> --stopped-at <dirty>   # step back so it reruns, only if still dirty there
 forge db introspect                # show live schema
 task dev-psql                      # interactive shell (no --dsn)
 ```

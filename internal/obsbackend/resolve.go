@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/devtelemetry"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -303,15 +304,21 @@ func noLocalStore(f Facts) *Error {
 	if r := f.DevTelemetry; r != nil && r.Reason != "" {
 		why = " (" + r.Reason + ")"
 	}
-	hosted := "sign in to Reliant (`forge login`) and re-run `forge env up " + f.Env + "` to ship it to your org's hosted store"
+	// Under a host application `forge login` is refused: its sign-in is made
+	// there, so no command is suggested for it.
+	signIn, next := "sign in to Reliant (`forge login`)", []string{Cmd("forge", "login")}
+	if cloud.HostSignsIn() {
+		signIn, next = cloud.SignInHint(), nil
+	}
+	hosted := signIn + " and re-run `forge env up " + f.Env + "` to ship it to your org's hosted store"
 	if f.ControlPlane == "" {
-		hosted = "declare a `control_plane = forge.ControlPlane {}` on the env, sign in to Reliant (`forge login`) and re-run `forge env up " + f.Env + "` to ship it to your org's hosted store"
+		hosted = "declare a `control_plane = forge.ControlPlane {}` on the env, " + hosted
 	}
 	return Undetermined("telemetry for %s is local%s, and this env has no local store: it runs no container, so no ClickStack holds it and nothing was collected. "+
 		"To read it, %s. Or opt into a local store where Docker runs: declare the scaffold's `clickstack` compose workload and set observability.local_port "+
 		"(`forge skill load observability`), then `forge env up %s` (with --telemetry=local to keep it local while signed in)",
 		f.Env, why, hosted, f.Env).
-		With(Cmd("forge", "login"), Cmd("forge", "env", "up", f.Env))
+		With(append(next, Cmd("forge", "env", "up", f.Env))...)
 }
 
 // LocalScope is the scope of every local query: the project's own ClickStack
@@ -368,4 +375,6 @@ type ClientApp struct {
 	// ReleaseHealth is how `forge obs check --client` judges a build; nil
 	// means releasehealth.DefaultClientPolicy.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// Attestation is forge.ClientApp.attestation, nil when off.
+	Attestation *ClientAppAttestation `json:"attestation,omitempty"`
 }

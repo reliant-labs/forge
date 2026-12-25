@@ -253,3 +253,48 @@ func TestRevertDefersToAnotherInstancesConfirmation(t *testing.T) {
 		t.Fatal("the confirmed binary was replaced")
 	}
 }
+
+// The saved binary is put back only as the swap saved it.
+func TestBootLoopGuardLeavesAChangedPreviousBinary(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(t *testing.T, u *Updater){
+		"rewritten": func(t *testing.T, u *Updater) {
+			st := readJSONState(t, u.cfg.StateDir)
+			if err := os.WriteFile(st.Swap.Previous, []byte("something else"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"elsewhere": func(t *testing.T, u *Updater) {
+			other := filepath.Join(t.TempDir(), "other")
+			if err := os.WriteFile(other, []byte("something else"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			st := readJSONState(t, u.cfg.StateDir)
+			st.Swap.Previous, st.Swap.PreviousSHA256 = other, ""
+			if err := saveState(u.cfg.StateDir, st); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, exe, _, newBin := swapped(t, time.Hour)
+			change(t, u)
+			rec := newExecRecorder()
+			dead := map[int]bool{100: true, 200: true}
+			alive := func(pid int) bool { return !dead[pid] }
+			bootAs(u, exe, 100, rec, alive).timer.Stop()
+			bootAs(u, exe, 200, rec, alive).timer.Stop()
+			bootAs(u, exe, 300, rec, alive)
+
+			if got, _ := os.ReadFile(exe); !bytes.Equal(got, newBin) {
+				t.Fatalf("a changed previous binary was put in place: %q", got)
+			}
+			if rec.count() != 0 {
+				t.Fatal("and run")
+			}
+			if st := readJSONState(t, u.cfg.StateDir); st.Swap.Phase != "revert_failed" {
+				t.Fatalf("phase = %q", st.Swap.Phase)
+			}
+		})
+	}
+}

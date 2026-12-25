@@ -134,6 +134,9 @@ func checkDockerReleaseInputs(ctx context.Context, cfg *config.ProjectConfig, w 
 	case !opts.pushPlan.push:
 		v.reason = "this build does not push, so there is no registry tag to point at an earlier release's image"
 		return v
+	case !releaseInputsReachContext(projectDir, w.Build.Docker):
+		v.reason = "its context reaches outside the project and its inputs name nothing there, so an edit there would go unnoticed (add the ../ paths it COPYs to inputs)"
+		return v
 	}
 	candidates, err := base.get()
 	if err != nil {

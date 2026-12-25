@@ -150,6 +150,7 @@ func dispatchFluxDeliveryBootstrap(ctx context.Context, envName string, f deploy
 	if entities.Applier != applierFlux || entities.FluxDelivery == nil {
 		return false, nil
 	}
+	ctx = fenceSecretReads(ctx, entities)
 	charts, rest := splitPlatformChartTargets(entities, f.targets)
 	if len(rest) > 0 {
 		return true, fmt.Errorf("env %q declares applier = \"flux\": --target %s names what its in-cluster Flux applies, "+

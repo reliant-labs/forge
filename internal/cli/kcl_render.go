@@ -142,6 +142,9 @@ type KCLEntities struct {
 	// otherwise. Read it through unitSplitOf and DirectApplyAllowed rather
 	// than comparing strings.
 	Applier string `json:"applier,omitempty"`
+	// SecretChecks is Bundle.secret_checks: "declared" keeps the deploy's
+	// checks off Secret objects; empty reads them ("live").
+	SecretChecks string `json:"secret_checks,omitempty"`
 
 	// FluxDelivery is the resolved self-hosted delivery of an
 	// `applier = "flux"` env; nil for every other env.
@@ -2166,6 +2169,7 @@ type kclRenderRaw struct {
 	Tests                    *TestsEntity                              `json:"tests,omitempty"`
 	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
+	SecretChecks             string                                    `json:"secret_checks,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
 	HubConverges             *[]string                                 `json:"hub_converges,omitempty"`
@@ -2671,6 +2675,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Tests:                    raw.Tests,
 		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
+		SecretChecks:             raw.SecretChecks,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),
 		ReleaseManifestConsumers: raw.ReleaseManifestConsumers,

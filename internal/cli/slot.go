@@ -79,7 +79,9 @@ func newSlotRunCmd() *cobra.Command {
 			"--lane express is for a command bounded to minutes (the tests or lint of named\n" +
 			"packages): it waits apart from bulk work, ahead of it, and may use the slots reserved\n" +
 			"for express. Nothing enforces the bound; long work in the express lane takes slots\n" +
-			"from bulk jobs that queued first. The default lane is FORGE_SLOT_LANE, else bulk.",
+			"from bulk jobs that queued first. The default lane is FORGE_SLOT_LANE, else bulk.\n\n" +
+			"FORGE_SLOT_ORDER=first or early puts an express waiter ahead of the other express\n" +
+			"waiters: first, then early, then those that set none.",
 		Example: "  forge slot run -- go test -race ./...\n" +
 			"  forge slot run --class heavy -- npm run build\n" +
 			"  forge slot run --class heavy --lane express -- go test -short ./internal/billing/\n" +
@@ -242,7 +244,7 @@ func writeSlotStatus(w io.Writer, rep hostslot.Report) {
 	}
 	fmt.Fprintf(tw, "waiting (%d):\n", len(rep.Waiting)) // in the order they are served: express first
 	for _, h := range rep.Waiting {
-		fmt.Fprintf(tw, "  \t%s\tpid %d\t%s\t%s\n", h.Lane, h.PID, age(h.Since), h.Command)
+		fmt.Fprintf(tw, "  \t%s\tpid %d\t%s\t%s\n", strings.TrimSpace(h.Lane+" "+h.Order), h.PID, age(h.Since), h.Command)
 	}
 	if len(rep.Held) > 0 {
 		fmt.Fprintf(tw, "held for CPU pressure or load (%d):\n", len(rep.Held))
@@ -288,6 +290,7 @@ func writeSlotStatusJSON(w io.Writer, rep hostslot.Report) error {
 	type holder struct {
 		Slot    int       `json:"slot,omitempty"`
 		Lane    string    `json:"lane"`
+		Order   string    `json:"order,omitempty"`
 		PID     int       `json:"pid"`
 		Command string    `json:"command"`
 		Since   time.Time `json:"since"`
@@ -355,7 +358,7 @@ func writeSlotStatusJSON(w io.Writer, rep hostslot.Report) error {
 		out.Holders = append(out.Holders, holder{Slot: h.Slot + 1, Lane: h.Lane, PID: h.PID, Command: h.Command, Since: h.Since, Overdue: h.Overdue()})
 	}
 	for _, h := range rep.Waiting {
-		out.Waiting = append(out.Waiting, holder{Lane: h.Lane, PID: h.PID, Command: h.Command, Since: h.Since})
+		out.Waiting = append(out.Waiting, holder{Lane: h.Lane, Order: h.Order, PID: h.PID, Command: h.Command, Since: h.Since})
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

@@ -17,6 +17,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     applier                   "forge" for a real env forge applies by
                               declaration, until its units move (transitional),
                               else null
+    secret_checks             "declared" when the deploy checks Secrets by
+                              owner and reads none, present only then
     hub_converges             the delivery units the hub converges, present only
                               when declared (a list, possibly empty)
     clusters, cluster_target, kubeconfig_secrets, connected_clusters
@@ -3538,6 +3540,10 @@ _uptime_default = lambda name: str -> any {
     }
 }
 
+# Up at any answer below 500: what a derived check expects of an address whose
+# own path may legitimately 404 or ask for a login.
+_uptime_below_500 = ["2xx", "3xx", "4xx"]
+
 # A hosted workload that exposes a port: the only workload with a public
 # hostname.
 _uptime_exposes = lambda w: any -> bool {
@@ -3569,15 +3575,18 @@ _uptime_backend = lambda r: any, b: Bundle -> str {
 # Every check forge derives, as {name: check}. A hosted frontend or a hosted
 # workload with an exposed port is checked at its platform hostname; a route
 # is checked at its public URL when some hostname names it, unless that
-# hostname is a wildcard.
+# hostname is a wildcard. A workload may serve nothing at `/` (an API answers
+# 404 there) or ask for a login, so like a route it is up at any answer below
+# 500. A frontend's `/` is its site: a 404 there is an outage.
 _uptime_derived = lambda b: Bundle -> {str: any} {
-    _targets = [f.name for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
-        + [w.name for w in b.workloads if _uptime_exposes(w)]
+    _frontends = [f.name for f in b.frontends if f.runtime and f.runtime.type == "hosted"]
+    _workloads = [w.name for w in b.workloads if _uptime_exposes(w)]
     _routes = [r for r in b.http_routes if wurl_lib.route_public_url(r, b) and not _uptime_wildcard(wurl_lib.route_public_url(r, b))]
-    ({n: _uptime_default(n) | {"target": n} for n in _targets} \
+    ({n: _uptime_default(n) | {"target": n} for n in _frontends} \
+        | {n: _uptime_default(n) | {"target": n, "expect_status": _uptime_below_500} for n in _workloads} \
         | {_uptime_route_name(r): _uptime_default(_uptime_route_name(r)) | {
             "url": wurl_lib.route_public_url(r, b)
-            "expect_status": ["2xx", "3xx", "4xx"]
+            "expect_status": _uptime_below_500
             "backend": _uptime_backend(r, b)
         } for r in _routes}) if _uptime_derives(b) else {}
 }
@@ -5095,6 +5104,11 @@ render = lambda bundle: Bundle -> any {
         # platform's own env), "flux" for one an in-cluster Flux forge installs
         # reconciles, else null. See Bundle.applier.
         "applier": bundle.applier if bundle.applier else None
+        # "declared" keeps the deploy's checks off Secret objects
+        # (Bundle.secret_checks). Absent otherwise, so an env that never set
+        # it renders as before.
+        if bundle.secret_checks == "declared":
+            "secret_checks": bundle.secret_checks
         # The self-hosted delivery of an `applier = "flux"` env, resolved
         # (_render_flux_delivery). Absent for every other env.
         if bundle.applier == "flux":

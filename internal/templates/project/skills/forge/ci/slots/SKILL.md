@@ -46,6 +46,13 @@ slots from bulk jobs that queued first. Use it only for commands scoped to
 named packages; never for `./...`, `task test`, `task ci` or `forge generate`.
 `forge slot status` flags an express holder older than 15 minutes.
 
+Within the express lane, `FORGE_SLOT_ORDER` decides who goes first when a slot
+frees: `first`, then `early`, then commands that set none, FIFO within each. It
+is for a pipeline that shares the machine with people and agents: its merge gate
+`first`, its checks `early`. It stops no running holder, adds no slot, and is
+ignored in the bulk lane and by a forge that predates it. A waiter lets a higher
+order go first for 5 minutes at most.
+
 ## A holder runs on a CPU share, not the whole machine
 
 A slot bounds how many heavy jobs run, not how wide each one runs. Without a
@@ -103,6 +110,7 @@ wait behind someone's gate.
 | `forge slot run --class heavy -- <cmd>` | run `<cmd>` holding a slot, exit with its status. Ctrl-C while waiting gives up (130). `--lane express` for a command bounded to minutes |
 | `forge slot status [--json]` | the count, where it came from, how many are reserved for express, each holder's and waiter's lane, the queue (express first) |
 | `FORGE_SLOT_LANE=express` | wait in the express lane (any other value, or none, is bulk) |
+| `FORGE_SLOT_ORDER=first` / `early` | go ahead of other express waiters (any other value, or none, goes last) |
 | `FORGE_HEAVY_EXPRESS_SLOTS=<r>` | slots reserved for express. Default max(1, N/4), none when N is 1; at most N−1 |
 | `FORGE_HEAVY_SLOTS=<n>` | override the count. Default min(CPUs / 2, memory GiB / 8), read from the cgroup v2 limit when there is one (inside a VM sandbox or container that is the truth, not nproc / MemTotal), at least 1 |
 | `FORGE_HEAVY_SLOTS=off` | switch the limit off: nothing waits (a CI runner that runs one job per machine may) |

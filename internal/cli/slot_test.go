@@ -25,6 +25,7 @@ func slotEnv(t *testing.T, n string) string {
 	t.Setenv(hostslot.EnvHeld, "")
 	// The harness running these tests may itself wait in the express lane.
 	t.Setenv(hostslot.EnvLane, "")
+	t.Setenv(hostslot.EnvOrder, "")
 	t.Setenv(hostslot.ExpressSlotsEnv(hostslot.Heavy), "")
 	t.Setenv(hostslot.ShareEnv(hostslot.Heavy), "")
 	t.Setenv(hostslot.CPUPressureEnv(hostslot.Heavy), "")

@@ -321,7 +321,7 @@ func waitForPressure(ctx context.Context, dir, class string, opt Options, lane s
 		if t == nil {
 			pq := queue{dir: filepath.Join(dir, pressureQueueDir)}
 			if err := os.MkdirAll(pq.dir, 0o755); err == nil {
-				t, _ = pq.enqueue(opt.record("", lane))
+				t, _ = pq.enqueue(opt.record("", lane), orderNone)
 			}
 		}
 		if opt.Out != nil && time.Since(lastNotice) >= every {

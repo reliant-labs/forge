@@ -4370,7 +4370,11 @@ schema DockerBuild(Build):
     dockerfile: str | GitSource = "Dockerfile"
     # The MAIN build context — the directory `docker build` sends as its
     # context, relative to the project root. Empty is the project root, so
-    # an unset context builds exactly as before. Set it when the Dockerfile
+    # an unset context builds exactly as before. A project in a subdirectory
+    # of a git repository may reach up to the repository root
+    # (`context = ".."`); forge then refuses a context that would send .env*,
+    # .forge/ or .git, because the project's .dockerignore no longer applies.
+    # Set it when the Dockerfile
     # was written to be run from its own directory (`COPY package.json ./`
     # with no path prefix); a Dockerfile that COPYs repo-root paths wants
     # the default. This is DISTINCT from `build_contexts`, which are NAMED
@@ -9463,7 +9467,8 @@ schema Uptime:
 
       * every `forge.OnHosted` frontend            -> check `<frontend>`, GET /
       * every `forge.OnHosted` workload exposing a port
-                                                   -> check `<workload>`, GET /
+                                                   -> check `<workload>`, GET /;
+        any answer below 500 is up (an API may serve nothing at `/`)
       * every HTTPRoute whose gateway has a hostname
                                                    -> check `route-<route>`, GET
         its public URL; any answer below 500 is up (the route's own path may
@@ -12771,6 +12776,17 @@ schema Bundle:
     # delivered by its hub: `hub_converges`). Tuned by `flux_delivery`;
     # bootstrapped by `forge env deploy <env> --target flux-delivery`.
     applier?: "forge" | "flux"
+    # HOW THE DEPLOY CHECKS SECRETS. UNSET or "live": the preflight and the
+    # plan read each referenced Secret, so the deploying identity needs `get
+    # secrets`. "declared": they ask the objects around a Secret instead and
+    # never get, list or patch one. An ExternalSecret (Ready for its current
+    # spec; the keys its spec lists), a cert-manager Certificate or a
+    # CloudNativePG Cluster (Ready) vouches for what it writes, else a ready
+    # pod that already uses the same key does. What nothing proves is a
+    # warning when the live namespace already references it, and a refusal
+    # when this release is the first to. A value_group is compared by store
+    # name and pinned version. See the `deploy/external-secrets` skill.
+    secret_checks?: "live" | "declared"
     # How an `applier = "flux"` env is delivered (forge.FluxDelivery). Unset:
     # every default. Declaring it without `applier = "flux"` is refused.
     flux_delivery?: FluxDelivery

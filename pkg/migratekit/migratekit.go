@@ -139,6 +139,9 @@ type Migrator struct {
 	// dashRefs are the embedded migrations that name the dashboard role
 	// (dashboard.go).
 	dashRefs []dashboardRef
+	// afterStoppedCheck, when a test sets it, runs inside ForceStopped
+	// between its check and its first write, still holding the locks.
+	afterStoppedCheck func()
 	// indexFiles are the embedded migrations that build or drop one index and
 	// can simply be run again (indexfile.go), by version.
 	indexFiles map[uint]*indexFile
@@ -486,7 +489,10 @@ func (mg *Migrator) up(ctx context.Context) (res Result, err error) {
 // passed and never recorded, and reported it MISSING.
 //
 // It runs under the run lock, so it never interleaves with a replica's Up or a
-// server's AutoMigrate. The record and the version are both written while the
+// server's AutoMigrate. It does not check the state it forces from: a caller
+// that read State first and decided from it can be acting on a state that has
+// changed by the time Force holds the lock. ForceStopped is the step back with
+// that check made under the lock. The record and the version are both written while the
 // session holds appliedLockKey, as adopt does, so no reader sees the two
 // disagree.
 //
@@ -514,19 +520,26 @@ func (mg *Migrator) force(ctx context.Context, version int) error {
 		if err != nil {
 			return err
 		}
-		tx, err := mg.conn.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if err := forceApplied(ctx, tx, mg.source, before, version); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		return mg.m.Force(version)
+		return mg.forceFrom(ctx, before, version)
 	})
+}
+
+// forceFrom writes a force from before, the state read under the same locks:
+// the applied record first, then the version (see Force for the order). It
+// runs on mg.conn while it holds the run lock and appliedLockKey.
+func (mg *Migrator) forceFrom(ctx context.Context, before State, version int) error {
+	tx, err := mg.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := forceApplied(ctx, tx, mg.source, before, version); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return mg.m.Force(version)
 }
 
 // apply is the ceremony behind Up: read state, run, fold

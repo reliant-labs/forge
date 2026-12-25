@@ -244,6 +244,37 @@ Before **55/180**, after **180/180**.
 | license compliance | `ci/license` | ✅ | ✅ |
 | github actions | `ci` | `service-layer/transactions` | ✅ |
 
+## The obs read verbs: dora, experiments, uptime, vitals
+
+`forge obs dora`, `forge obs experiments` and `forge obs uptime` gave DORA
+metrics, experiment results and uptime results a CLI path, and each skill that
+documents one carries its readers' phrases as keywords. Before: the three verbs
+merged, without those keywords (the DORA phrases were then keywords of
+`observability/dashboards`). After: this change. Before **13/19**, after
+**19/19**.
+
+| Phrase | Expected first | Before | After |
+|---|---|---|---|
+| dora | `observability/dora` | ✅ | ✅ |
+| lead time for changes | `observability/dora` | `observability/dashboards` | ✅ |
+| change failure rate | `observability/dora` | `observability/dashboards` | ✅ |
+| time to restore | `observability/dora` | `db/backups` | ✅ |
+| mttr | `observability/dora` | ✅ | ✅ |
+| obs dora | `observability/dora` | ✅ | ✅ |
+| experiment results | `observability/changes` | ✅ | ✅ |
+| a/b test results | `observability/changes` | ✅ | ✅ |
+| is my experiment significant | `observability/changes` | ✅ | ✅ |
+| experiment readout | `observability/changes` | ✅ | ✅ |
+| obs experiments | `observability/changes` | ✅ | ✅ |
+| uptime results | `observability/uptime` | ✅ | ✅ |
+| availability | `observability/uptime` | `ci/gate/affected` | ✅ |
+| downtime | `observability/uptime` | `db/analyze` | ✅ |
+| outages | `observability/uptime` | `auth/sessions` | ✅ |
+| is my site up | `observability/uptime` | ✅ | ✅ |
+| obs uptime | `observability/uptime` | ✅ | ✅ |
+| web vitals | `observability/site-speed` | ✅ | ✅ |
+| obs vitals | `observability/site-speed` | ✅ | ✅ |
+
 ## Phrases held out of the tuning
 
 These paraphrases were written after the keywords and measured once, without
@@ -302,12 +333,10 @@ have no forge feature; a skill would only send the reader somewhere else:
 ## Features with no CLI path to their data
 
 forge records the data for these, but an agent has no structured verb to read
-it (the gap `forge obs vitals` closed for site speed):
+it (the gap `forge obs vitals`, `obs dora`, `obs experiments` and `obs uptime`
+closed for site speed, DORA metrics, experiment results and uptime results):
 
 | Feature | Where the data is | What an agent can do today |
 |---|---|---|
-| Experiment results (A/B test outcomes, `pkg/experimentstats`) | the console's Experiments screen | nothing structured; `forge obs query` over `product_events` flag exposures, by hand |
-| DORA metrics (deploy frequency, lead time, change failure rate, time to restore) | control plane `GetDoraMetrics`, the Releases dashboard's Delivery panel | nothing: the panel carries no query, so `forge obs query --panel` cannot run it |
-| Uptime check results | `uptime.check.up` metrics, uptime incidents | `forge obs query` with the skill's SQL, or `forge obs metrics query`; no `forge obs uptime` |
 | Hosting spend and usage | the billing pages | `forge env shape` prints requests, not spend or usage |
 | Email sending domains and delivery (`forge.Email` on Reliant Cloud) | control plane | none; hosted app mail is refused at deploy until the control plane delivers it |

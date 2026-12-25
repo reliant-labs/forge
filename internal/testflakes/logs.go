@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -64,26 +65,36 @@ type logEvent struct {
 type runLogs struct {
 	records []logRecord
 	events  []logEvent
+	// foreign are the jobs on Windows or macOS, which are not rerun.
+	foreign []foreignJob
+}
+
+// foreignJob is a failed job of another platform and its lines.
+type foreignJob struct {
+	name    string
+	records []logRecord
 }
 
 // readRunLogs reads failedLog (`gh run view --log-failed` output, lines
 // "<job>\t<step>\t<timestamp> <line>"; nil for none) and every *.log file
 // and `go test -json` stream (*.json or *.jsonl) under dir ("" for none).
-// Jobs on Windows or macOS are dropped: a failure there, rerun here, would
-// "pass" and be misreported as a flake.
+// Jobs on Windows or macOS are kept apart (foreign): a failure there, rerun
+// here, would "pass" and be misreported as a flake.
 func readRunLogs(failedLog []byte, dir string) runLogs {
 	var rl runLogs
 	for _, raw := range splitLines(failedLog) {
-		f := strings.SplitN(raw, "\t", 3)
+		f := strings.SplitN(strings.TrimPrefix(raw, "\ufeff"), "\t", 3)
 		if len(f) < 3 {
-			continue
-		}
-		if foreignJobRe.MatchString(f[0]) {
 			continue
 		}
 		line := strings.TrimPrefix(f[2], "\ufeff")
 		line = logTimeRe.ReplaceAllString(line, "")
-		rl.records = append(rl.records, logRecord{src: f[0] + "\t" + f[1], line: ansiRe.ReplaceAllString(line, "")})
+		rec := logRecord{src: f[0] + "\t" + f[1], line: ansiRe.ReplaceAllString(line, "")}
+		if foreignJobRe.MatchString(f[0]) {
+			rl.addForeign(f[0], rec)
+			continue
+		}
+		rl.records = append(rl.records, rec)
 	}
 	if dir == "" {
 		return rl
@@ -125,6 +136,15 @@ func readRunLogs(failedLog []byte, dir string) runLogs {
 		}
 	}
 	return rl
+}
+
+func (rl *runLogs) addForeign(job string, rec logRecord) {
+	i := slices.IndexFunc(rl.foreign, func(j foreignJob) bool { return j.name == job })
+	if i < 0 {
+		i = len(rl.foreign)
+		rl.foreign = append(rl.foreign, foreignJob{name: job})
+	}
+	rl.foreign[i].records = append(rl.foreign[i].records, rec)
 }
 
 func splitLines(data []byte) []string {

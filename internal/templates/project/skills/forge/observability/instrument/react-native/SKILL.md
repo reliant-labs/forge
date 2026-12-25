@@ -103,6 +103,20 @@ resolve. The map's name says which bundle it is for (`index.android.bundle`,
 `main.jsbundle`); upload both platforms' maps under the build. On Reliant Cloud
 the grouping needs a control plane that reads them.
 
+## Attestation and renewal
+
+If the app declares attestation, `{}` in the `flush` calls above is **not**
+sufficient under enforce. Expose the native Swift/Android attestation manager
+through a native module. At every flush, await its expiry-aware session getter
+and pass `{ "X-Reliant-Attestation": session }`; do not cache the first token
+in JavaScript. If no valid session is available, keep a bounded persisted
+queue under enforce rather than draining it into 401 responses. The native
+manager must renew while the app remains active (and on foreground after
+suspension), following the renewal loops in those guides. Native trace, log
+and metric exporters must likewise replace headers when the session changes;
+renewing only the JavaScript sender leaves native telemetry broken. Verify
+both layers across expiry without a process restart.
+
 ## Native crashes
 
 A crash in native code (or the JS engine itself) never reaches `ErrorUtils`.
@@ -171,7 +185,9 @@ typed.
 
 ## What forge does not do for React Native
 
-No SDK (the sender above is the honest minimum), no native symbolication
-for the React Native layer beyond the native guides', and no proof that telemetry sent with the app's publishable
-key came from your app (a public credential: rate limits, the stamped
-identity and revocation bound it).
+No SDK (the sender above is the honest minimum), no native symbolication for
+the React Native layer beyond the native guides', and, unless the app declares
+`attestation` (made from native code: the Swift and Android guides'
+"Attestation" sections), no proof that telemetry sent with its publishable key
+came from your app (a public credential: rate limits, the stamped identity and
+revocation bound it).

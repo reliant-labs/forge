@@ -21,7 +21,7 @@ func compositionConsumers(e *KCLEntities) ([]release.Consumer, error) {
 			// build with declared outputs, has no image slot to bind.
 			continue
 		}
-		cluster := ""
+		var cluster string
 		switch w.Runtime.Type {
 		case RuntimeCluster:
 			cluster = w.Runtime.Cluster.Cluster

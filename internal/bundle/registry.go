@@ -31,9 +31,9 @@ import (
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/retry"
 
 	"github.com/reliant-labs/forge/internal/dockercred"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -87,7 +87,7 @@ type Resolver interface {
 // A hosted env's bundle does NOT come through here: its credential is the
 // control-plane identity, not whatever a store happens to hold for the host
 // (see NewRepositoryWithCredential).
-func NewRepository(ref string) (*remote.Repository, error) {
+func NewRepository(ref string) (*ocirepo.Repository, error) {
 	credential, err := dockercred.Credential()
 	if err != nil {
 		return nil, fmt.Errorf("bundle: read docker credentials: %w", err)
@@ -109,7 +109,7 @@ func NewRepository(ref string) (*remote.Repository, error) {
 // The credential is exchanged at the registry's token realm for a short-lived
 // access token on the first challenge; that token is what travels with the
 // blob and manifest requests.
-func NewRepositoryWithCredential(ref string, credential auth.CredentialFunc) (*remote.Repository, error) {
+func NewRepositoryWithCredential(ref string, credential auth.CredentialFunc) (*ocirepo.Repository, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, errors.New("bundle: empty registry reference")
 	}
@@ -118,8 +118,7 @@ func NewRepositoryWithCredential(ref string, credential auth.CredentialFunc) (*r
 		return nil, fmt.Errorf("bundle: parse registry reference %q: %w", ref, err)
 	}
 	repo.PlainHTTP = plainHTTPRegistry(repo.Reference.Registry)
-	repo.Client = &auth.Client{Client: retry.DefaultClient, Cache: auth.NewCache(), Credential: credential}
-	return repo, nil
+	return ocirepo.New(repo, credential), nil
 }
 
 // plainHTTPRegistry reports the registries reached over plain HTTP: the

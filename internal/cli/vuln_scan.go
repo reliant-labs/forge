@@ -133,7 +133,7 @@ func runVulnScan(ctx context.Context, out, errOut io.Writer, deps vulnDeps, dir 
 		}
 		in = vulnscan.DocumentInput{Env: opts.deployed, Release: rel.Version, Gate: env.Gate, GradedAs: env.GradedAs, Artifacts: rs.Artifacts, NotApplicable: rs.NotApplicable, Now: now, Notes: notes}
 	default:
-		source, name := "", ""
+		var source, name string
 		if opts.image != "" {
 			source, name = "registry:"+opts.image, opts.image
 		} else {

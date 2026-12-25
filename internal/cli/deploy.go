@@ -172,12 +172,22 @@ project. ` + "`forge ledger where <env>`" + ` says which, and why.
 EVERY DEPLOY IS A NEW ENTRY, NOT AN EDIT. Re-deploying the release an env
 already runs appends nothing and still applies and waits; a CI retry is safe.
 
-THERE IS NO ROLLBACK. Recovery is ROLL FORWARD: cut a release with the fix and
-deploy it. Binding an env to an OLDER release is still possible — it is an
-ordinary deploy — but it cannot undo the newer release: that release's
-migrations stay applied and the data it wrote stays written, so the older code
-runs against a schema it was never tested on. The plan labels such a move
-` + "`direction: BEHIND`" + ` and says so; read it before you write it.
+ROLLING BACK IS DEPLOYING AN EARLIER RELEASE: ` + "`forge env deploy <env> <older-version>`" + `.
+It is an ordinary deploy — planned, confirmed, compare-and-set, recorded — and
+the plan labels it ` + "`direction: BEHIND`" + `. How far back an env may go is its
+ROLLBACK FLOOR: a release below an active floor is refused
+(below_rollback_floor) before anything is built or written, by the control
+plane and by the machine ledger alike. Floors are raised automatically when
+the env is promoted to a release that declares it breaks rollback (a
+` + "`-- forge:breaks-rollback`" + ` migration, or deploy/rollback-floors/<id>.yaml), or
+set by hand (` + "`forge env floor set`" + `, deploy --floor); lifting one is its own
+recorded act (` + "`forge env floor lift|lower`" + `), never a deploy flag.
+
+Going back does not undo the newer release: there are no down migrations, so
+its migrations stay applied and the data it wrote stays written, and the older
+code runs against that schema. Nothing is rolled back automatically either: a
+failed deploy is not reverted. Cutting a release with the fix and deploying it
+(rolling forward) is the other recovery; read the BEHIND plan before you pick.
 
 SEE THE CHANGE BEFORE IT IS WRITTEN. --plan computes the ENTIRE change set and
 writes nothing: the release the env runs now versus the one it would move to,
@@ -1614,6 +1624,10 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	if len(targets) > 0 && !opts.frontendsOnly {
 		hasK8sServices = kclEntitiesHaveK8sCluster(fullEntities)
 	}
+	// secret_checks = "declared": from here on nothing this deploy runs may
+	// read or patch a Secret (cluster/secret_fence.go), and a step that has to
+	// is refused now, before anything is written.
+	ctx = fenceSecretReads(ctx, fullEntities)
 	// WHICH DELIVERY UNITS THE HUB CONVERGES, from the same declaration. This
 	// apply leaves those units' objects to the hub: applying them as well
 	// would put a second applier over them, which is the one thing an env
@@ -1642,6 +1656,12 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	// kubectl context, banner, preflight or apply.
 	if opts.frontendsOnly {
 		hasK8sServices = false
+	}
+
+	if hasK8sServices {
+		if err := refuseSecretReadingSteps(ctx, envName, entities); err != nil {
+			return err
+		}
 	}
 
 	// WHO APPLIES this env, read from its own declaration. Resolved from
@@ -2395,7 +2415,7 @@ func applyDeployGroups(ctx context.Context, in deployApplyInput) error {
 		})
 		registry := deploytarget.NewRegistry()
 		registry.Register(deploytarget.K8sClusterProvider{ApplyOptsBuilder: builder})
-		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), os.Stderr)
+		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), !in.dryRun, os.Stderr)
 		return dispatchDeployGroupsBeforeClusters(ctx, registry, in.groups,
 			ensureDevDatabaseHook(in.cfg, in.topologyOrEntities(), in.envName, in.dryRun))
 	}
@@ -3200,6 +3220,8 @@ func frontendToFirebase(f FrontendEntity) deploytarget.FirebaseFrontend {
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
+		BuildCmd:      f.BuildCmd,
+		Static:        f.Type == frontendTypeStatic,
 		BuildEnv:      buildEnv,
 		Project:       f.Project,
 		VersionEnvVar: frontendVersionEnvVar(f.Type),
@@ -3271,6 +3293,8 @@ func frontendToStaticSite(f FrontendEntity) deploytarget.StaticSiteFrontend {
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
+		BuildCmd:      f.BuildCmd,
+		Static:        f.Type == frontendTypeStatic,
 		BuildEnv:      frontendBuildEnv(f),
 		Project:       f.Project,
 		VersionEnvVar: frontendVersionEnvVar(f.Type),
@@ -3291,6 +3315,8 @@ func frontendToBuildOnly(f FrontendEntity) deploytarget.BuildOnlyFrontend {
 		Name:      f.Name,
 		Path:      f.Path,
 		DevRunner: f.DevRunner,
+		BuildCmd:  f.BuildCmd,
+		Static:    f.Type == frontendTypeStatic,
 		BuildEnv:  frontendBuildEnv(f),
 		PublicDir: f.PublicDir,
 	}
@@ -3323,7 +3349,9 @@ func frontendBuildEnv(f FrontendEntity) map[string]string {
 	// Force LAST so it wins over any explicit env_vars entry AND (downstream,
 	// via MergeExtraWins) any exported shell value. Present-but-empty for the
 	// default "off".
-	buildEnv[frontendMockEnvVar(f.Type)] = frontendConfigMockValue(f.Config)
+	if frontendEnvPrefix(f.Type) != "" {
+		buildEnv[frontendMockEnvVar(f.Type)] = frontendConfigMockValue(f.Config)
+	}
 	return buildEnv
 }
 
@@ -5513,6 +5541,9 @@ func applySecretsWithKubectl(ctx context.Context, p secretPlacement) error {
 		return fmt.Errorf("ensure namespace %q in %q before secrets: %w", p.namespace, p.cluster, err)
 	}
 	if p.createOnly {
+		if _, fenced := cluster.SecretReadsFenced(ctx); fenced {
+			return createKeyValueStoreSecretsBlind(ctx, p)
+		}
 		return createKeyValueStoreSecrets(ctx, p, cluster.KubectlSecretValueGetter{}, createSecretWithKubectl)
 	}
 	fmt.Printf("Applying %d %s into %s/%s...\n", len(p.mans), what, p.cluster, p.namespace)

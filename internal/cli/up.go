@@ -1284,7 +1284,7 @@ func runUp(ctx context.Context, opts upOptions) (err error) { //nolint:funlen,go
 			}
 			timeout := opts.readyTimeout()
 			return launchStartupPlan(ctx, startupPlan, func(n startupNode) error {
-				failures := 0
+				var failures int
 				if n.frontend {
 					failures = upFrontends(ctx, frontendLaunch{entities: entities, env: opts.env, background: detach,
 						noInstall: opts.noInstall, targets: []string{n.name}, frontendArgs: opts.frontendArgs,
@@ -1854,7 +1854,7 @@ func upBuildDeployPhases(ctx context.Context, in upClusterInput) error {
 			}
 		}
 		_, kubeconfigSpan := startUpSpan(ctx, "kubeconfigs")
-		err = mintKubeconfigSecrets(ctx, entities.KubeconfigSecrets, ownerNetwork, deployNS)
+		err = mintUpKubeconfigSecrets(ctx, opts.env, entities, ownerNetwork, deployNS)
 		if len(entities.KubeconfigSecrets) == 0 {
 			kubeconfigSpan.discard()
 		}
@@ -3922,6 +3922,11 @@ func buildFrontendCmd(ctx context.Context, fe FrontendEntity, env string, parent
 		runArgs = append(runArgs, frontendArgs...)
 	}
 	argv := frontenddeps.ExecArgv(fe.Path, runner, runArgs...)
+	if len(fe.DevCmd) > 0 {
+		// The declared dev server (forge.Frontend.dev_cmd), verbatim, with
+		// the passthrough tokens after it.
+		argv = append(slices.Clone(fe.DevCmd), frontendArgs...)
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = fe.Path
 

@@ -173,12 +173,45 @@ give the Secret an owner). A `value_group` is compared by store name and pinned 
 deploying identity needs `get` and `list` on pods, deployments, statefulsets, daemonsets, cronjobs, jobs,
 externalsecrets, certificates and clusters.postgresql.cnpg.io.
 
+The apply reads none either. It `create`s each Secret it renders; one that exists is replaced whole (`update`; a key or
+annotation another writer added is dropped), and one the manifest declares with no data is left as it is. Grant
+`create` and `update` on secrets, not `get`, `list` or `patch`; forge's kubectl and client-go refuse those itself.
+Refused, naming the fix: a minted `KubeconfigSecret`, a chart secret copy (`flux_delivery.pull_secret_from`), and a
+Secret annotated `forge.dev/field-ownership: shared` that carries values. Kubernetes lets an identity create a Role
+only with permissions it holds (or `escalate`/`bind`), so deploying a chart or component whose Role reads Secrets
+(the External Secrets Operator, OpenBao) needs that, or a separate deploy by an identity that has it.
+
 Images are checked with the deploying machine's own registry login. One the registry refuses, and nothing live is
 running, is pulled by the cluster: the deploy creates a short `forge-pull-probe-*` pod with the workload's
 `imagePullSecrets`, reads whether the kubelet pulled each image, and deletes it. Nothing from the image runs (the
 command does not exist). It needs `create`, `get` and `delete` on pods. `--plan` and `--dry-run` create nothing and
 warn instead. The arch gate cannot read a refused image and warns, so log the deploying machine into the registry to
 keep it.
+
+## Secret types
+
+`source.secret_type` sets the Kubernetes type of the synced Secret. The default
+is `Opaque`; two others are accepted, and the render refuses a source that does
+not produce the keys Kubernetes demands of them:
+
+| `secret_type` | Needs keys | For |
+|---|---|---|
+| `kubernetes.io/basic-auth` | `username`, `password` | a CloudNativePG managed role's `passwordSecret` |
+| `kubernetes.io/dockerconfigjson` | `.dockerconfigjson` | a workload's `image_pull_secrets` |
+
+```kcl
+forge.ExternalSecret {
+    name = "ghcr-pull", namespace = "app", keys = [".dockerconfigjson"]
+    source = forge.StoreSource {
+        store = forge.OpenBaoStore {}
+        data = {".dockerconfigjson" = "GHCR_DOCKERCONFIGJSON"}
+        secret_type = "kubernetes.io/dockerconfigjson"
+    }
+}
+```
+
+Kubernetes does not allow a Secret's type to change. To adopt a live Secret,
+declare the type it already has.
 
 ## Rotation without a PR: followed names
 

@@ -1,3 +1,8 @@
+//go:build !windows
+
+// envtest's process package does not compile for windows (see
+// eso_vap_envtest_test.go); the same tag applies here.
+
 package cluster
 
 // The pull probe's pod against a real kube-apiserver: it must be admitted even

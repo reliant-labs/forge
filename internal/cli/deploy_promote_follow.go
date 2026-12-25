@@ -189,6 +189,11 @@ func validatePromoteFollow(o promoteFollowOptions) error {
 // nothing.
 func followPromote(ctx context.Context, env string, plan promotePlan, ledger envLedger, o promoteFollowOptions) error {
 	noteDeployPhase(ctx, "rollout")
+	if plan.Recorded != nil {
+		ctx = deploytarget.WithExternalUploadRecorder(ctx, func(ctx context.Context, workload string) error {
+			return fileMigrationGate(ctx, env, plan.Recorded.ID, ledger, irreversibleUploadGate(workload))
+		})
+	}
 	// A FLUX env: forge points its in-cluster Flux and waits on it; nothing
 	// is applied from here (flux_delivery_deploy.go).
 	if ledger.flux() {

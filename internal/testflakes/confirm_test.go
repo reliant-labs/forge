@@ -286,6 +286,10 @@ func TestConfirmReadsAGitHubRunThroughGH(t *testing.T) {
 	if doc.Counts.Failing != 3 || len(r.calls) != 0 || doc.Run != "" {
 		t.Errorf("--list: failing %d, reruns %v, run %q", doc.Counts.Failing, r.calls, doc.Run)
 	}
+	if said := strings.Join(doc.Messages, "\n"); !strings.Contains(said, "1 failing test(s) in job Test (windows), not rerun") ||
+		!strings.Contains(said, "github.com/reliant-labs/reliant/internal/winonly TestWindowsOnly") {
+		t.Errorf("the Windows job's failing test is not named:\n%s", said)
+	}
 	downloads := 0
 	for _, c := range calls {
 		if strings.HasPrefix(c, "run download") {
@@ -297,6 +301,45 @@ func TestConfirmReadsAGitHubRunThroughGH(t *testing.T) {
 	}
 	if downloads != 1 {
 		t.Errorf("downloads = %d (%v)", downloads, calls)
+	}
+}
+
+// A run only its Windows job turned red has failing tests: they are named,
+// not rerun, and never reported as a build or lint failure. A Windows job
+// that failed before any test did is one.
+func TestConfirmNamesTheTestsOfAForeignJob(t *testing.T) {
+	for _, tc := range []struct{ name, log, want, not string }{
+		{
+			"a failing test",
+			"\ufeffWindows\tUNKNOWN STEP\t2026-12-24T23:22:19.3848935Z --- FAIL: TestPaths (0.28s)\r\n" +
+				"Windows\tUNKNOWN STEP\t2026-12-24T23:22:19.6169825Z FAIL\t" + testModule + "/internal/a\t1.0s\r\n",
+			"1 failing test(s) in job Windows, not rerun", "a build, lint or non-Go failure",
+		},
+		{
+			"a build failure",
+			"Windows\tUNKNOWN STEP\t2026-12-24T23:22:19.3848935Z ##[error]Process completed with exit code 1.\r\n",
+			"a build, lint or non-Go failure", "in job Windows",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &fakeRunner{script: func([]string) (string, int) { return "", 0 }}
+			f := newConfirmFixture(t, r)
+			f.opts.RunID, f.opts.Repo = "1", "a/b"
+			f.opts.GH = func(_ context.Context, args ...string) ([]byte, error) {
+				if hasArg(args, "--log-failed") {
+					return []byte(tc.log), nil
+				}
+				return nil, nil
+			}
+			doc := RunConfirm(context.Background(), f.opts)
+			said := strings.Join(doc.Messages, "\n")
+			if !strings.Contains(said, tc.want) || strings.Contains(said, tc.not) {
+				t.Errorf("said:\n%s\nwant %q and not %q", said, tc.want, tc.not)
+			}
+			if doc.ExitCode != 0 || doc.Counts.Failing != 0 || len(r.calls) != 0 {
+				t.Errorf("exit %d, failing %d, reruns %v; want none", doc.ExitCode, doc.Counts.Failing, r.calls)
+			}
+		})
 	}
 }
 

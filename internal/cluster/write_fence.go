@@ -69,6 +69,11 @@ func KubectlCommand(ctx context.Context, args ...string) *exec.Cmd {
 		ctx = context.Background()
 	}
 	cmd := exec.CommandContext(ctx, "kubectl", args...)
+	if reason, fenced := SecretReadsFenced(ctx); fenced {
+		if verb, reads := kubectlReadsSecret(args); reads {
+			cmd.Err = fmt.Errorf("%w (%s): kubectl %s was not run", ErrSecretReadFenced, reason, verb)
+		}
+	}
 	if reason, fenced := WritesFenced(ctx); fenced {
 		if verb, writes := kubectlWrites(args); writes {
 			cmd.Err = fmt.Errorf("%w (%s): kubectl %s was not run", ErrWritesFenced, reason, verb)

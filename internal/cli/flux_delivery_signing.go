@@ -9,7 +9,7 @@ package cli
 // Flux can read, and reaches a registry only when the deploy pushes it to the
 // env's delivery repository (beforeRecordFluxDelivery). So the deploy signs
 // it there, by digest, right after the push and before the record, with the
-// key or identity the env's images are signed with (pkg/imagesign: the same
+// key or identity the env's images are signed with (internal/imagesign: the same
 // key flags, the same privacy rule for a customer key), and then verifies it
 // exactly as the env's Flux will. A bundle that already verifies (a redeploy,
 // a rollback) is not signed again. Keyless, the signer is the identity the
@@ -57,9 +57,9 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cluster"
+	"github.com/reliant-labs/forge/internal/imagesign"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 	"github.com/reliant-labs/forge/pkg/fluxdelivery"
-	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -179,6 +179,13 @@ var fluxDeliveryVerifySecretsIO = struct {
 			// Its annotation still does, each time a deploy re-asserts it.
 			"immutable":  true,
 			"stringData": map[string]any{fluxdelivery.SelfHostedVerifyKey: publicKey},
+		}
+		if _, fenced := cluster.SecretReadsFenced(ctx); fenced {
+			body, err := json.Marshal(secret)
+			if err != nil {
+				return err
+			}
+			return cluster.ApplySecretWithoutReading(ctx, fd.Cluster, fd.Namespace, string(body))
 		}
 		return kubectlApplyJSON(ctx, fd.Cluster, secret)
 	},
@@ -369,6 +376,10 @@ func settleFluxDeliveryVerify(ctx context.Context, rel *fluxDeliveryRelease, wri
 	}
 	keep := map[string]bool{written.Source.Verify.SecretRef: true}
 	live, err := fluxDeliveryPointerIO.read(ctx, fd)
+	if reason, fenced := cluster.SecretReadsFenced(ctx); fenced {
+		notice("  Note: kept env %s's verify keys: finding the stale ones lists Secrets (%s)\n", fd.Env, reason)
+		return
+	}
 	if err == nil && live != nil {
 		var in fluxdelivery.BindingInput
 		if in, err = fluxdelivery.LiveInput(live); err == nil {

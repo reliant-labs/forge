@@ -844,6 +844,8 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //     promotion it refuses;
 //   - a backend that does not verify image signatures would admit every
 //     promotion an enforcing customer-key or keyless signing control refuses;
+//   - a backend whose verifier does not read signing.registry_credentials
+//     would read those registries anonymously and verify no private image;
 //   - a backend that does not judge a freeze, a promotion soak, an
 //     approvals rule or an error budget would admit every promotion it
 //     refuses;
@@ -857,6 +859,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckImageSigning(shape); err != nil {
+		return err
+	}
+	if err := r.CheckVerifierRegistryCredentials(shape); err != nil {
 		return err
 	}
 	if err := r.CheckDeliveryControls(shape); err != nil {

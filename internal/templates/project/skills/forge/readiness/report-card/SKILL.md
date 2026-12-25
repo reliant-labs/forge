@@ -188,7 +188,8 @@ so it gets a score:
 - The points add up, and the overall score says how many checks it's based on.
 - Every In place says when it was last seen working, and every Gap says what was
   searched or what the owner told us.
-- Release checks name the path they score, if there's more than one.
+- Each check names the app or release path it scores, if there's more than one,
+  and says if a private part wasn't seen.
 - Every Not visible was asked about first. The key ones are listed beside the
   overall score, with how to find each answer.
 - No secret values, customer data or passwords appear anywhere.

@@ -69,7 +69,7 @@ library.
 
 **More than one way to release:** a product may ship a website on every merge and
 a command-line tool by hand. Score each check on the weakest path users depend
-on, and name the path.
+on, and name the path. `readiness/checks` says what counts as a separate app.
 
 ## Compatibility
 
@@ -77,9 +77,9 @@ on, and name the path.
 |---|---|---|---|
 | **Old saved data and clients keep working (key)** | An upgrade shouldn't break people who did nothing | Look for tests that load old files, old records or old client requests | Save samples from each release and test against them |
 | **Public API changes are checked for breaks (key)** | A library's users find out when their build fails | For a library, SDK or command-line tool: is the public API compared with the last release? | Add a comparison tool from the table below. For a command-line tool, test its commands and output against the last release |
-| **Web API changes are checked for breaks (key)** | Old mobile apps and integrations keep calling it | For HTTP, GraphQL or RPC: is the schema compared on each change? | Add a comparison tool from the table below |
+| **Web API changes are checked for breaks (key)** | Old mobile apps and integrations keep calling it | For HTTP, GraphQL or RPC: is the schema compared on each change? Ordinary tests count under Testing. Without a saved schema or a comparison with the last release, this is a Gap | Add a comparison tool from the table below |
 | **Database migrations are checked before they run (key)** | One bad migration can lock or lose data | Look for a migration linter in CI, or a trial run on a copy | Add a linter from the table below |
-| **Features are deprecated before they're removed** | Users need time to move | Find something removed in the last year. Was there a warning first, and for how long? | Warn for at least one release, and name the replacement |
+| **Features are deprecated before they're removed** | Users need time to move | Score what was removed in the last year. Was there a warning first, and for how long? Warnings on features that are still there don't count | Warn for at least one release, and name the replacement |
 | **The changelog matches what shipped** | People upgrade on what it says | Compare the last release's notes with the commits in it | Build it from merged changes, then edit by hand |
 
 | What changes | Free tools that compare it |

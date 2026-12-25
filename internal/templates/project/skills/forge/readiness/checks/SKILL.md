@@ -55,12 +55,18 @@ checks to suit a result.
   tool runs only on laptops. "The main branch stays green" and "CI steps are
   pinned to exact versions" have nothing to judge, so they don't apply.
 - **More than one repo, app or way to release?** Score each check on the weakest
-  one users depend on, and name it.
+  one users depend on, and name it. An app counts on its own when users install
+  or call it separately. Commands that ship inside a package are part of that
+  package. A thin wrapper that only installs or starts another app counts for
+  release checks only. If a part is private, score the weakest part you can see,
+  and say so.
 - **Not a hosted service?** Checks on a running service, such as uptime, don't
-  apply to a library. An app people install still needs its errors collected, and
-  its release health can come from crash or issue reports.
-- **Never happened?** If nothing was ever removed, the deprecation check does not
-  apply. If nothing has been released yet, release checks are Partly at most.
+  apply to a library. An app people install, unless it's a thin wrapper, still
+  needs its errors collected, and its release health can come from crash or issue
+  reports.
+- **Never happened?** If nothing was removed in the last year, the deprecation
+  check does not apply. If nothing has been released yet, release checks are
+  Partly at most.
 - **Ask before you leave anything Not visible.** "No" is a Gap. A specific
   answer counts: what, when, and where to see it. Mark it "the owner told us",
   and date it like any other evidence.

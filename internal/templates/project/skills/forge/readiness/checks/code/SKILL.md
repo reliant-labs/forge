@@ -73,7 +73,7 @@ change is built in CI.
 |---|---|---|---|
 | **Tests run on every change (key)** | Broken code is caught before it merges | Find the CI step, and count the tests that ran in a recent log | Run the test command on every change |
 | **The main branch stays green** | On a red branch, nobody notices a new failure | Read the last 100 runs. How many failed, and for how long? | Fix or undo a red change the same day |
-| **Supported versions and platforms are tested** | Users run what you say you support | Compare what the docs and package files promise with what CI runs | Test the oldest and newest supported version |
+| **Supported versions and platforms are tested** | Users run what you say you support | Compare what the docs and package files promise with what CI runs. Only building or importing on a promised platform is Partly | Test the oldest and newest supported version |
 | **End-to-end tests run in CI (key)** | Parts can pass alone and fail together | Find tests that use the product as a user does: sign up, pay, do the main task. Did they run or skip? | Start with one test of the main user path |
 | **Coverage is reported** | It shows which code no test reaches | Is coverage measured in CI, and does anyone see it on a change? | Publish the report the test tool already makes |
 | **Flaky tests are tracked** | People learn to ignore a test that fails at random | Look for automatic retries, re-runs, and a list of known flaky tests with owners | List them, give each an owner, then fix or remove it |

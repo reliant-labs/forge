@@ -75,7 +75,7 @@ forge vuln list prod                # what the release prod runs is known to be 
 | Host binary (`forge.OnHost`) | the file (Go buildinfo lists every linked module) | `binary` |
 | Static site (hosted, bucket, Firebase), npm package | the frontend's or package's lockfile, dev dependencies excluded | `lockfile` |
 | Static site built from a `forge.GitSource` | the lockfile in the **source** checkout at the pinned commit (the frontend's `subdir`, else up to that checkout's root), never this repository's | `lockfile` |
-| Static site that is a folder of files (`type = "static"`, `public_dir = "."`, no `build_cmd`, no `package.json`) with no lockfile | the files it publishes: lists the packages of any lockfile among them, or none | `published-site` |
+| Static site that is a folder of files (`type = "static"`, `public_dir = "."`, no `build_cmd`, no `package.json`) with no lockfile | the files it publishes, where the env's control plane records such an SBOM for your org (`vuln-published-site-sbom`; not yet offered to every org): lists the packages of any lockfile among them, or none. Elsewhere nothing: `unavailable` | `published-site` |
 | Go module | its `go.mod` | `lockfile` |
 | An SBOM your CI produced (`release record --sbom`) | nothing: recorded verbatim | `ci-provided` |
 | A frontend's source maps (`<frontend>.sourcemaps`) | nothing: debugging data, not code that runs | status `not_applicable` |

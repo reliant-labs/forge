@@ -18,7 +18,9 @@ import (
 // in the checkout the site was built from: this one, or a git-sourced
 // frontend's source at the pinned commit. A folder published as it is has no
 // build a lockfile would describe, so without one its published files are
-// read. refusal is the ref of a site no SBOM can be made for, nil otherwise.
+// read, where the env's control plane records such an SBOM
+// (sbomCut.PublishedSites). refusal is the ref of a site no SBOM can be made
+// for, nil otherwise.
 func planHostedSiteSBOM(ctx context.Context, in sbomCut, name string, site hostedSite, art release.Artifact) (plan plannedSBOM, refusal *release.SBOMRef) {
 	unavailable := func(source, reason string) (plannedSBOM, *release.SBOMRef) {
 		return plannedSBOM{}, &release.SBOMRef{Status: release.SBOMStatusUnavailable, Source: source, Reason: reason}
@@ -32,18 +34,32 @@ func planHostedSiteSBOM(ctx context.Context, in sbomCut, name string, site hoste
 	if lock := findLockfile(site.dir, site.root, jsLockfiles); lock != "" {
 		return plannedSBOM{name: name, target: sbom.Target{Name: name, Kind: sbom.KindLockfile, Ref: lock}}, nil
 	}
-	if site.publishedAsIs() {
+	if site.publishedAsIs() && in.PublishedSites != nil {
+		records, err := in.PublishedSites(ctx)
+		if err != nil {
+			return noLockfile(in, site, fmt.Sprintf("; its published files were not read: %v", err))
+		}
+		if !records {
+			return noLockfile(in, site, "")
+		}
 		plan, why := planPublishedSiteSBOM(ctx, in, name, site, art)
 		if why != "" {
 			return unavailable(release.SBOMSourcePublishedSite, why)
 		}
 		return plan, nil
 	}
+	return noLockfile(in, site, "")
+}
+
+// noLockfile refuses the SBOM of a site no lockfile describes; also is what
+// else to say about it.
+func noLockfile(in sbomCut, site hostedSite, also string) (plannedSBOM, *release.SBOMRef) {
 	where := relOrAbs(in.ProjectDir, site.dir)
 	if site.source != "" {
 		where = fmt.Sprintf("its source %s (%s), up to that checkout's root", site.source, site.dir)
 	}
-	return unavailable(release.SBOMSourceLockfile, fmt.Sprintf("frontend %s has no lockfile (%s) in %s or above it", site.name, strings.Join(jsLockfiles, ", "), where))
+	return plannedSBOM{}, &release.SBOMRef{Status: release.SBOMStatusUnavailable, Source: release.SBOMSourceLockfile,
+		Reason: fmt.Sprintf("frontend %s has no lockfile (%s) in %s or above it%s", site.name, strings.Join(jsLockfiles, ", "), where, also)}
 }
 
 // publishedAsIs reports whether the site is a folder of files forge publishes

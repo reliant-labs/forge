@@ -2166,6 +2166,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	vulns := recordCutEvidence(ctx, sbomCut{
 		ProjectDir: projectDir, Env: env, Version: version, OutputDir: outputDir,
 		Entities: entities, Built: built, NoSBOM: opts.noSBOM, CreatedAt: rel.CreatedAt,
+		PublishedSites: publishedSiteSBOMs(ledger),
 	}, &rel, ledger, opts.noVulnDBPull)
 	var created bool
 	err = timedStep(ctx, "ledger", func(ctx context.Context) (err error) {

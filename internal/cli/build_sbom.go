@@ -113,6 +113,10 @@ type sbomCut struct {
 	// the lockfile its site's SBOM is read from. nil builds forge's
 	// resolver (the same cache the build and the release's pin used).
 	Sources pinResolver
+	// PublishedSites reports whether the env's control plane records an SBOM
+	// of a static site's published files (publishedSiteSBOMs), asked only for
+	// a site that would get one. nil is no: such a site has no SBOM.
+	PublishedSites func(context.Context) (bool, error)
 }
 
 // generateReleaseSBOMs sets Artifact.SBOM on every artifact it can describe

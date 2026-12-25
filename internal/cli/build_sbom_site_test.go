@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -45,6 +46,10 @@ type siteCase struct {
 	declare func(*FrontendEntity)
 	carried string // the earlier release that published the site
 	after   func(t *testing.T, project string)
+	// records is sbomCut.PublishedSites; nil says yes, unless the env has
+	// noControlPlane to ask.
+	records        func(context.Context) (bool, error)
+	noControlPlane bool
 }
 
 // cutSite publishes the site as the hosted push does (without a registry) and
@@ -94,8 +99,12 @@ func cutSite(t *testing.T, tc siteCase) (*release.SBOMRef, *treeSyft, string) {
 	site := sbomTestImage(digest)
 	site.CarriedFrom = tc.carried
 	artifacts := map[string]release.Artifact{key: site}
+	records := tc.records
+	if records == nil && !tc.noControlPlane {
+		records = func(context.Context) (bool, error) { return true, nil }
+	}
 	var warn bytes.Buffer
-	generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: project, Env: "prod", Version: "v1.0.0", Entities: e}, artifacts, &warn)
+	generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: project, Env: "prod", Version: "v1.0.0", Entities: e, PublishedSites: records}, artifacts, &warn)
 	for _, dir := range fake.dirs {
 		if _, err := os.Stat(dir); !os.IsNotExist(err) {
 			t.Errorf("the assembled copy %s was left behind (%v)", dir, err)
@@ -180,6 +189,30 @@ func TestSiteSBOM_StillUnavailable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ref, fake, warn := cutSite(t, tc.siteCase)
 			if ref == nil || ref.HasSBOM() || ref.Status != release.SBOMStatusUnavailable || !strings.Contains(ref.Reason, tc.says) {
+				t.Errorf("SBOM %+v, want unavailable saying %q\n%s", ref, tc.says, warn)
+			}
+			if len(fake.dirs) != 0 {
+				t.Errorf("syft scanned %q", fake.dirs)
+			}
+		})
+	}
+}
+
+// Its published files are read only where the control plane says it records
+// such an SBOM. Everywhere else the site has none, as before.
+func TestSiteSBOM_OnlyWhereTheControlPlaneRecordsIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		siteCase
+		says string
+	}{
+		"not for this org":   {siteCase{records: func(context.Context) (bool, error) { return false, nil }}, "has no lockfile"},
+		"could not be asked": {siteCase{records: func(context.Context) (bool, error) { return false, errors.New("control plane is down") }}, "control plane is down"},
+		"no control plane":   {siteCase{noControlPlane: true}, "has no lockfile"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.files = map[string]string{"site/index.html": "<h1>hi</h1>"}
+			ref, fake, warn := cutSite(t, tc.siteCase)
+			if ref == nil || ref.HasSBOM() || ref.Status != release.SBOMStatusUnavailable || ref.Source != release.SBOMSourceLockfile || !strings.Contains(ref.Reason, tc.says) {
 				t.Errorf("SBOM %+v, want unavailable saying %q\n%s", ref, tc.says, warn)
 			}
 			if len(fake.dirs) != 0 {

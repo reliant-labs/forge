@@ -1,0 +1,11 @@
+# Quarantined by the Tests flake sweep. Delete this file in the pull request
+# that deletes the test or rewrites it as a deterministic test.
+lang: go
+package: github.com/reliant-labs/forge/pkg/deploy/openbao
+test: TestSmoke_PostgresCA_ServerAuthentication
+issue: https://github.com/reliant-labs/forge/issues/4033
+reason: failed, then passed on the same tree
+quarantined_at: 2026-12-25T17:56:05Z
+expires_at: 2026-12-27T17:56:05Z
+commit: de83317ec9f1db17b040c96d6f9f1738119c234d
+run: tests-run-23873

@@ -12,14 +12,16 @@ import (
 )
 
 // TestNativeScaffoldLintsClean lints the files a new Expo app is scaffolded
-// from, with the app's own eslint config and versions and no warning allowed.
+// from, with the app's own eslint config and no warning allowed.
 // It installs the linter alone and neither generates nor builds an app, so it
 // takes seconds where TestE2EMobileConsumerConformance, which lints whole
 // generated apps, takes minutes and first runs on main
 // (reliant-labs/control-plane#6326).
 //
 // What it does not see: files `forge generate` adds. The template imports
-// some of them, so import/no-unresolved is off.
+// some of them, so import/no-unresolved is off. Nor the newest linter versions
+// the app's ranges allow: the test takes the lowest, the conformance test the
+// newest.
 func TestNativeScaffoldLintsClean(t *testing.T) {
 	testkit.Slow(t, "installs eslint-config-expo and lints the Expo scaffold")
 	for _, tool := range []string{"node", "pnpm"} {
@@ -58,6 +60,10 @@ func TestNativeScaffoldLintsClean(t *testing.T) {
 			if err := json.Unmarshal(content, &manifest); err != nil {
 				t.Fatal(err)
 			}
+		case "pnpm-workspace.yaml":
+			// The lowest version each range allows, and dependencies as of
+			// that day: a new eslint release must not fail an unrelated PR.
+			write(rel, append(content, "\nresolutionMode: time-based\nregistrySupportsTimeField: true\n"...))
 		case "tsconfig.json": // extends the expo package's, which is not installed
 		default:
 			write(rel, content)
@@ -84,7 +90,7 @@ func TestNativeScaffoldLintsClean(t *testing.T) {
 		return strings.ReplaceAll(string(out), dir+string(filepath.Separator), ""), err
 	}
 	if out, err := run("install", "--no-frozen-lockfile", "--ignore-scripts", "--prefer-offline"); err != nil {
-		t.Fatalf("pnpm install: %v\n%s", err, out)
+		t.Fatalf("installing eslint from the npm registry failed, so nothing was linted; this may be the registry and not the change under test: %v\n%s", err, out)
 	}
 	lint := []string{"exec", "eslint", ".", "--max-warnings", "0", "--rule", `{"import/no-unresolved": "off"}`}
 	if out, err := run(lint...); err != nil {

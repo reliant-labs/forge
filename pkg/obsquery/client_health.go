@@ -244,13 +244,13 @@ func metricKitSum(keys []string) string {
 // ClientExitsColumns names ClientExitsSQL's select list, in order.
 var ClientExitsColumns = []string{"build", "version", "exits", "crash_exits", "payloads", "first_seen"}
 
-// Android's ApplicationExitInfo, as the app logs it (the instrument/android
-// skill): one record per exit of the app's process, read at the next launch,
-// with event name app.exit and the reason in app.exit.reason, by name (the
-// REASON_ constant's suffix, lower case) or by number. The process that
-// exited may have run an older build than the one that reports it, so the
-// record names it in app.exit.build (from setProcessStateSummary), and the
-// reporting build stands in when it does not.
+// Android's ApplicationExitInfo, as the app logs it (the
+// instrument/android/exits skill): one record per exit of the app's process,
+// read at the next launch, with event name app.exit and the reason in
+// app.exit.reason, by name (the REASON_ constant's suffix, lower case) or by
+// number. The process that exited may have run an older build than the one
+// that reports it, so the record names it in app.exit.build (from
+// setProcessStateSummary), and the reporting build stands in when it does not.
 const (
 	// EventAppExit is the event name of an ApplicationExitInfo record.
 	EventAppExit = "app.exit"

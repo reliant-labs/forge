@@ -114,9 +114,15 @@ Two properties of the key are deliberate:
   repository fetches the repository once and takes two views into it.
 
 A materialized entry records what produced it in `.forge-source.json`,
-written last. Its presence is what makes a directory a cache hit, so a
-fetch interrupted halfway leaves nothing a later build mistakes for a
-complete checkout.
+written last. Its presence is what makes a directory a cache hit. The fetch
+writes to a temporary directory beside the entry and renames it into place
+once complete, so one interrupted halfway leaves nothing a later build
+mistakes for a complete checkout.
+
+Processes that resolve the same pin at once share one fetch: the first takes
+the entry's lock (`<entry>.lock`), the others wait for it and say so when the
+wait is long. The lock is the operating system's, so a killed forge releases
+it. `forge storage gc` takes the same lock before it removes an entry.
 
 Fetches are shallow (`--depth 1`) for one ref rather than full clones,
 with an automatic unshallowed retry when the server refuses — fetching a

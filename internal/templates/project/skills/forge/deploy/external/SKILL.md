@@ -117,7 +117,7 @@ names forge sets are substituted; `$HOME` reaches your tool untouched.
 | `FORGE_HOOK` | `status`, `plan`, `deploy` or `health` |
 | `FORGE_ARTIFACT` | the release's file for the workload (`<workload>/<path>`); "" when it records none, or several |
 | `FORGE_ARTIFACT_VERSION`, `_URI`, `_INTEGRITY` | that file's version, URI and `sha256:…` as the release recorded them |
-| `FORGE_ARTIFACT_FILE` | the file in this checkout, only when its bytes hash to `FORGE_ARTIFACT_INTEGRITY` (else "") |
+| `FORGE_ARTIFACT_FILE` | a file holding exactly the release's bytes (they hash to `FORGE_ARTIFACT_INTEGRITY`): this checkout's, else the copy the cut kept; "" when neither exists |
 | `FORGE_PREVIOUS_VERSION` | the `version` `status` reported before this deploy |
 | `FORGE_RELEASE_COMMIT` | the commit the release pins for the workload (`from_commit`), else the one it was cut from; "" for a release cut from a dirty tree |
 
@@ -149,10 +149,15 @@ named in a warning. Declare the shipped file as the workload's only output and
 put the rest on a sibling `BuildOnly` workload. A pinned image always wins: an
 image-bearing workload stays digest-addressed.
 
-There is no `rollback` hook. As everywhere in forge, recovery is a roll
-forward: `forge env deploy prod <previous release>` runs `deploy` again with
-the earlier file. For a store build that cannot be un-shipped, that means
-shipping a new one.
+### Rolling back
+
+Rolling back is deploying an earlier release, as for every runtime:
+`forge env deploy prod <previous release>` (`direction BEHIND` in the plan,
+refused below the env's rollback floor, `deploy/rollback-floor`) runs `deploy`
+again with that release's image or file; a file comes from the copy the cut
+kept, so it runs from any checkout. Store uploads (`irreversible`) refuse it.
+Per-platform table, the file copies, `keep_copy` and `irreversible`:
+`deploy/external/rollback`.
 
 ## Adopting forge on a project something else deploys (~1 hour)
 
@@ -408,8 +413,9 @@ applies `$FORGE_IMAGE`; `health` blocks until it serves.
   it changes nothing, and it runs them on prod.
 - Pin by digest in your tool (`--image $FORGE_IMAGE`, `image.ref=$FORGE_IMAGE`).
   A tool that re-resolves a tag can deploy bytes the release never recorded.
-- There is no rollback hook: recovery is roll forward — ship the fix as a new
-  release through the same `deploy` hook.
+- There is no rollback hook: rolling back deploys an earlier release through
+  the same `deploy` hook (bounded by rollback floors); a platform that cannot
+  take a build back sets `irreversible`.
 - Never "verify" by leaving `plan` out: a missing hook is reported unverified,
   and that is the honest answer.
 

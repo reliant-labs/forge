@@ -14,7 +14,7 @@ var skillSearchInventory = []struct {
 	want    string
 	queries []string
 }{
-	{"Site speed, Core Web Vitals", "observability/site-speed", []string{"speed insights", "page speed", "core web vitals", "lighthouse", "slow page loads"}},
+	{"Site speed, Core Web Vitals", "observability/site-speed", []string{"speed insights", "page speed", "core web vitals", "web vitals", "obs vitals", "lighthouse", "slow page loads"}},
 	{"SEO and accessibility (site audit)", "deploy/static-site/seo", []string{"seo", "google ranking", "search engine optimization", "sitemap", "open graph tags", "site audit", "accessibility", "a11y", "wcag", "screen reader", "alt text"}},
 	{"Product analytics", "observability/product-analytics", []string{"product analytics", "who uses my app", "page views", "funnel", "retention", "google analytics", "active users", "conversion rate"}},
 	{"Custom product events", "observability/product-events", []string{"track custom events", "track a button click"}},
@@ -25,11 +25,11 @@ var skillSearchInventory = []struct {
 	{"Metrics", "observability/metrics", []string{"custom metrics", "prometheus metrics"}},
 	{"Continuous profiling", "observability/profiles", []string{"profiling", "cpu profile", "flame graph", "memory leak", "pprof"}},
 	{"Alerts", "observability/alerts", []string{"alerts", "alerting", "pagerduty", "slack alerts", "notify me when errors spike"}},
-	{"Uptime checks", "observability/uptime", []string{"uptime", "uptime monitoring", "is my site down", "pingdom", "certificate expiry"}},
+	{"Uptime checks", "observability/uptime", []string{"uptime", "uptime monitoring", "is my site down", "pingdom", "certificate expiry", "uptime results", "availability", "downtime", "outages", "is my site up", "obs uptime"}},
 	{"Status page", "observability/status-page", []string{"status page", "statuspage"}},
 	{"Cron heartbeats", "observability/heartbeats", []string{"cron monitoring", "heartbeat", "dead man's switch", "missed scheduled job"}},
 	{"Dashboards", "observability/dashboards", []string{"dashboards", "grafana"}},
-	{"DORA", "observability/dora", []string{"dora metrics", "deployment frequency", "change failure rate", "lead time", "time to restore", "mttr"}},
+	{"DORA metrics", "observability/dora", []string{"dora metrics", "dora", "deployment frequency", "lead time for changes", "lead time", "change failure rate", "time to restore", "mttr", "obs dora"}},
 	{"Deploy verification", "observability/check", []string{"did my deploy work", "verify a deploy", "canary analysis"}},
 	{"Release health", "observability/release-health", []string{"release health"}},
 	{"Audit log", "observability/audit-log", []string{"audit log", "audit trail", "who changed what"}},
@@ -39,6 +39,7 @@ var skillSearchInventory = []struct {
 	{"Telemetry export", "observability/destination", []string{"datadog", "export telemetry"}},
 	{"Digest", "observability/digest", []string{"weekly digest"}},
 	{"Feature flags and experiments", "observability/changes", []string{"feature flags", "feature flag", "a/b test", "ab testing", "experiments", "launchdarkly", "gradual rollout", "remote config"}},
+	{"Experiment results", "observability/changes", []string{"experiment results", "a/b test results", "is my experiment significant", "experiment readout", "obs experiments"}},
 	{"Test results and analytics", "ci/test-report", []string{"test results", "test analytics", "test history", "slowest tests"}},
 	{"Code coverage", "testing/code-coverage", []string{"code coverage", "coverage", "diff coverage", "codecov", "untested code", "coverage report"}},
 	{"Flaky tests", "testing/flakes", []string{"flaky tests", "flaky", "intermittent test failures", "test flakes"}},

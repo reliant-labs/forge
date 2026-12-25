@@ -146,6 +146,11 @@ func resolveDockerBuildSources(ctx context.Context, projectDir, workload string,
 				workload, toGitSource(src), describeShellSource(d.Built))
 		}
 	}
+	// Stack builds use a maintained Dockerfile rendered after the context is
+	// resolved; the pinned repository need not contain a Dockerfile.
+	if d.Stack != "" {
+		return nil
+	}
 	switch {
 	case d.DockerfileSource != nil && d.DockerfilePath == "":
 		src := d.DockerfileSource

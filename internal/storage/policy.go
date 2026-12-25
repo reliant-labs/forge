@@ -482,6 +482,9 @@ type Disk struct {
 	// FSType names the measured filesystem (tmpfs, ext4, apfs, ...) where the
 	// platform reports one.
 	FSType string `json:"fs_type,omitempty"`
+	// FilesystemID identifies the underlying volume, including through bind
+	// mounts and symlinks. It is local to this host, not a diagnostic field.
+	FilesystemID string `json:"-"`
 	// Unreadable is why no reading of Path could be taken. Available and
 	// Capacity are then zero and mean nothing, and CheckSpace does not judge
 	// Path against the reserve.
@@ -681,10 +684,10 @@ type Need struct {
 }
 
 // CheckNeeds refuses a build that would not fit: it returns a *ReserveError
-// for the first path whose filesystem has less free than the build is
-// estimated to write there. No reserve is applied; this is the admission of a
-// build small enough to estimate. Needs naming one path are added up, and an
-// unreadable path is not judged (CheckSpace).
+// for the first filesystem with less free than the build is estimated to
+// write there, naming its first destination. No reserve is applied; this is
+// the admission of a build small enough to estimate. Needs sharing a
+// filesystem are added up, and an unreadable path is not judged (CheckSpace).
 func CheckNeeds(needs []Need) ([]Disk, error) {
 	total := map[string]uint64{}
 	var paths []string
@@ -703,11 +706,34 @@ func CheckNeeds(needs []Need) ([]Disk, error) {
 		total[path] += n.Bytes
 	}
 	var disks []Disk
+	type filesystemNeed struct {
+		disk  Disk
+		bytes uint64
+	}
+	var filesystems []filesystemNeed
+	byID := map[string]int{}
 	for _, path := range paths {
 		d := measureDisk(path)
 		disks = append(disks, d)
-		if d.Unreadable == "" && d.Available < total[path] {
-			return disks, &ReserveError{Path: path, Available: d.Available, NeedBytes: total[path], Capacity: d.Capacity, Measured: d.Measured, FSType: d.FSType}
+		if d.Unreadable != "" {
+			continue
+		}
+		i, ok := byID[d.FilesystemID]
+		if !ok || d.FilesystemID == "" {
+			i = len(filesystems)
+			filesystems = append(filesystems, filesystemNeed{disk: d})
+			byID[d.FilesystemID] = i
+		}
+		f := &filesystems[i]
+		f.bytes += total[path]
+		// Measurements of the same volume can differ as other processes
+		// write. Use the lowest available reading, keeping the first path.
+		f.disk.Available = min(f.disk.Available, d.Available)
+	}
+	for _, f := range filesystems {
+		d := f.disk
+		if d.Available < f.bytes {
+			return disks, &ReserveError{Path: d.Path, Available: d.Available, NeedBytes: f.bytes, Capacity: d.Capacity, Measured: d.Measured, FSType: d.FSType}
 		}
 	}
 	return disks, nil

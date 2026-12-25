@@ -8,11 +8,11 @@ package lint
 //
 // The default pass stays as it was: golangci-lint applies the project's own
 // `run.build-tags` to it. On top of that, every other tag that gates a file in
-// the tree gets one pass of its own, under that tag alone and only over the
-// packages holding such files. One pass per tag, not one pass with every tag
-// at once: tags combine with `!tag` and `&&` in ways a union would
-// misjudge (a file tagged `!integration` is DROPPED by the integration pass),
-// and a combined pass would lint every untagged package a second time.
+// the tree is linted over the packages holding such files, and only those: a
+// pass over ./... would lint every untagged package a second time. Tags share
+// a pass where that changes no package's build (groupBuildTags); one that
+// combines with another through `!tag`, `&&` or a shared package does not (a
+// file tagged `!integration` is DROPPED by a pass with integration set).
 
 import (
 	"bufio"
@@ -26,6 +26,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -82,12 +83,19 @@ func hostTag(tag string) bool {
 	return strings.HasPrefix(tag, "go1.")
 }
 
-// discoverBuildTags walks the module at root for `//go:build` lines and
-// returns, per project-defined tag, the packages whose files only that tag
-// builds. Tags sort, and so do directories.
-func discoverBuildTags(root string) []buildTagPackages {
-	byTag := map[string]map[string]bool{}
-	hasCode := map[string]bool{}
+// constrainedFile is a Go file of the module whose //go:build line names a
+// project-defined tag.
+type constrainedFile struct {
+	dir  string // relative to the module root, "./a/b"
+	expr constraint.Expr
+	test bool // a _test.go file: no other package's build holds it
+	pin  bool // isToolPinFile
+}
+
+// constrainedFiles walks the module at root for the files whose //go:build
+// line names a project-defined tag.
+func constrainedFiles(root string) []constrainedFile {
+	var out []constrainedFile
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -120,23 +128,33 @@ func discoverBuildTags(root string) []buildTagPackages {
 		if rel != "." {
 			dir = "./" + filepath.ToSlash(rel)
 		}
-		pin := isToolPinFile(p)
-		for _, tag := range exprTags(expr) {
-			if isToolchainTag(tag) {
-				continue
-			}
-			if builtOnlyUnder(expr, tag) {
-				if !pin {
-					hasCode[tag] = true
-				}
-				if byTag[tag] == nil {
-					byTag[tag] = map[string]bool{}
-				}
-				byTag[tag][dir] = true
-			}
+		if len(projectTags(expr)) > 0 {
+			out = append(out, constrainedFile{dir: dir, expr: expr, test: strings.HasSuffix(name, "_test.go"), pin: isToolPinFile(p)})
 		}
 		return nil
 	})
+	return out
+}
+
+// discoverBuildTags returns, per project-defined tag, the packages whose files
+// only that tag builds. Tags sort, and so do directories.
+func discoverBuildTags(files []constrainedFile) []buildTagPackages {
+	byTag := map[string]map[string]bool{}
+	hasCode := map[string]bool{}
+	for _, f := range files {
+		for _, tag := range projectTags(f.expr) {
+			if !builtOnlyUnder(f.expr, tag) {
+				continue
+			}
+			if !f.pin {
+				hasCode[tag] = true
+			}
+			if byTag[tag] == nil {
+				byTag[tag] = map[string]bool{}
+			}
+			byTag[tag][f.dir] = true
+		}
+	}
 	var out []buildTagPackages
 	for tag, set := range byTag {
 		if !hasCode[tag] {
@@ -151,6 +169,54 @@ func discoverBuildTags(root string) []buildTagPackages {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].tag < out[j].tag })
 	return out
+}
+
+// groupBuildTags splits sets into the golangci-lint passes that lint them. Each
+// pass loads its packages' dependencies again, so tags share one whenever every
+// package in it is built from exactly the files its own tag alone selects: the
+// pass then finds what a pass per tag finds. A tag that would change another's
+// build starts a pass of its own, and one of configTags needs none: it is set in
+// every pass. Only this module's files are compared; a dependency that reads a
+// tag of the same name is built with it.
+func groupBuildTags(sets []buildTagPackages, files []constrainedFile, configTags []string) [][]buildTagPackages {
+	var groups [][]buildTagPackages
+next:
+	for _, set := range sets {
+		if slices.Contains(configTags, set.tag) {
+			continue
+		}
+		for i, g := range groups {
+			if joined := slices.Concat(g, []buildTagPackages{set}); sameBuildTogether(joined, files, configTags) {
+				groups[i] = joined
+				continue next
+			}
+		}
+		groups = append(groups, []buildTagPackages{set})
+	}
+	return groups
+}
+
+// sameBuildTogether reports whether every file a pass over group can compile is
+// in the build with all of the group's tags set exactly when it is with only
+// the tag its package is there for. A non-test file counts for every tag,
+// wherever it is: any package of the group may import it.
+func sameBuildTogether(group []buildTagPackages, files []constrainedFile, configTags []string) bool {
+	all := append([]string{}, configTags...)
+	for _, set := range group {
+		all = append(all, set.tag)
+	}
+	for _, f := range files {
+		together := builtUnder(f.expr, all)
+		for _, set := range group {
+			if f.test && !slices.Contains(set.dirs, f.dir) {
+				continue
+			}
+			if builtUnder(f.expr, slices.Concat(configTags, []string{set.tag})) != together {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // goBuildExpr returns the //go:build constraint of the Go file at p, or nil.
@@ -223,6 +289,18 @@ func exprTags(e constraint.Expr) []string {
 	}
 	sort.Strings(tags)
 	return tags
+}
+
+// projectTags is exprTags less the toolchain's own.
+func projectTags(e constraint.Expr) []string {
+	return slices.DeleteFunc(exprTags(e), isToolchainTag)
+}
+
+// builtUnder reports whether the file is built on this host with tags set.
+func builtUnder(e constraint.Expr, tags []string) bool {
+	return e.Eval(func(t string) bool {
+		return slices.Contains(tags, t) || hostTag(t) || t == "cgo" && build.Default.CgoEnabled
+	})
 }
 
 // builtOnlyUnder reports whether the file is built with tag set and not

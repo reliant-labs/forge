@@ -46,7 +46,7 @@ func TestDiscoverBuildTagSets(t *testing.T) {
 		".hidden/h_test.go":        "//go:build hiddentag\n\npackage h\n",
 		"f/f_test.go":              "//go:build integration || e2e\n\npackage f\n",
 	})
-	got := discoverBuildTags(dir)
+	got := discoverBuildTags(constrainedFiles(dir))
 
 	// b is `e2e && !windows`: a Windows host never builds it, under any tag,
 	// so golangci-lint there has nothing of b's to lint.
@@ -84,6 +84,67 @@ func TestBuildTagPassesAreScopedToTheRunsPackages(t *testing.T) {
 		if !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("paths %v: dirs = %v, want %v", tc.paths, got, tc.want)
 		}
+	}
+}
+
+// reliant, 2026-12-25: ten tags were ten passes, each loading its packages'
+// dependencies again (9 of its lint's 18 minutes). Tags share a pass unless one
+// would change what the other's packages are built from.
+func TestBuildTagsShareAPassThatBuildsEachPackageAsItsTagAloneDoes(t *testing.T) {
+	const a, b = "//go:build a\n\npackage x\n", "//go:build b\n\npackage x\n"
+	for name, tc := range map[string]struct {
+		files  map[string]string
+		config []string
+		want   string
+	}{
+		"test files in packages of their own": {
+			files: map[string]string{"p/a_test.go": a, "q/b_test.go": b, "r/c_test.go": "//go:build c\n\npackage x\n"},
+			want:  "a+b+c",
+		},
+		"one package holds files of both": {
+			files: map[string]string{"p/a_test.go": a, "p/b_test.go": b, "r/c_test.go": "//go:build c\n\npackage x\n"},
+			want:  "a+c b",
+		},
+		"a file of either tag is in both builds": {
+			files: map[string]string{"p/ab_test.go": "//go:build a || b\n\npackage x\n"},
+			want:  "a+b",
+		},
+		"one's package drops a file under the other": {
+			files: map[string]string{"p/a_test.go": a, "p/n_test.go": "//go:build !b\n\npackage x\n", "q/b_test.go": b},
+			want:  "a b",
+		},
+		"a file needs both": {
+			files: map[string]string{"p/a_test.go": a, "p/ab_test.go": "//go:build a && b\n\npackage x\n", "q/b_test.go": b},
+			want:  "a b",
+		},
+		"a file another package may import": {
+			files: map[string]string{"p/a_test.go": a, "lib/b.go": b},
+			want:  "a b",
+		},
+		"a test file of a package in no pass": {
+			files: map[string]string{"p/a_test.go": a, "q/b_test.go": b, "lib/n_test.go": "//go:build !b\n\npackage x\n"},
+			want:  "a+b",
+		},
+		"the config's own tag is set in every pass": {
+			files:  map[string]string{"p/a_test.go": a, "q/b_test.go": b, "lib/zb.go": "//go:build z || b\n\npackage x\n"},
+			config: []string{"z"},
+			want:   "a+b",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := constrainedFiles(writeTagTree(t, tc.files))
+			var got []string
+			for _, group := range groupBuildTags(discoverBuildTags(files), files, tc.config) {
+				var tags []string
+				for _, set := range group {
+					tags = append(tags, set.tag)
+				}
+				got = append(got, strings.Join(tags, "+"))
+			}
+			if g := strings.Join(got, " "); g != tc.want {
+				t.Errorf("passes = %q, want %q", g, tc.want)
+			}
+		})
 	}
 }
 
@@ -278,7 +339,7 @@ func TestDiscoverBuildTagsSkipsToolPinsAndNonProjectTags(t *testing.T) {
 		"mix/mix.go":        "//go:build linux && !cgo\n\npackage mix\n",
 		"real/real_test.go": "//go:build integration\n\npackage real\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n",
 	})
-	got := discoverBuildTags(dir)
+	got := discoverBuildTags(constrainedFiles(dir))
 	want := []buildTagPackages{{tag: "integration", dirs: []string{"./real"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("discoverBuildTags:\n got: %+v\nwant: %+v", got, want)

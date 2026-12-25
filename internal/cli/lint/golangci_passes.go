@@ -1,6 +1,6 @@
 package lint
 
-// The golangci-lint lane runs one pass per build tag beside its default pass
+// The golangci-lint lane runs passes for the build tags beside its default pass
 // (golangci_build_tags.go), and the passes are independent: each is its own
 // golangci-lint process over its own packages, reporting its own findings.
 // They used to run one after another, so the lane cost the SUM of the passes.
@@ -22,7 +22,7 @@ package lint
 // slot it holds. A share too small to split (a loaded host where every slot
 // is held, a laptop) runs the passes one at a time, exactly as before.
 //
-// The findings are merged in pass order — the default pass, then each tag
+// The findings are merged in pass order — the default pass, then the tags'
 // in sorted order — so a run's output does not depend on which pass
 // finished first.
 

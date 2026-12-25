@@ -48,12 +48,10 @@
 # again. A cached run only relinks: well under a second.
 #
 # WHERE IT LOOKS before it downloads, first ready entry wins: the shared root,
-# then the machine's other tool roots — $RELIANT_TOOLS_CACHE,
-# $WORKSPACE_CACHE_DIR/tools and /var/cache/workspace/tools
-# (TOOL_CACHE_WORKSPACE_DEFAULT moves /var/cache/workspace), where control-plane
-# and pr-fix keep theirs — then $RELIANT_TOOLS_CACHE_PRIVATE and this checkout's
-# .forge/tools/cache. So a kcl or golangci-lint control-plane installed is
-# linked, not fetched, and a control-plane python-tools entry at the same
+# then the root a caller names in $RELIANT_TOOLS_CACHE, then
+# $RELIANT_TOOLS_CACHE_PRIVATE and this checkout's .forge/tools/cache.
+# control-plane installs into the same shared root, so a kcl or golangci-lint it
+# installed is linked, not fetched, and its python-tools entry at the same
 # pre-commit and Python version is reused too. A golangci-lint is linked only
 # when it reports the pinned version.
 #
@@ -230,11 +228,8 @@ if credentialed; then
   cache=$(resolved_dir "$cache") || exit 1
 fi
 roots=("$cache")
-for r in "${RELIANT_TOOLS_CACHE:-}" "${WORKSPACE_CACHE_DIR:+$WORKSPACE_CACHE_DIR/tools}" "${TOOL_CACHE_WORKSPACE_DEFAULT:-/var/cache/workspace}/tools"; do
-  [[ -n $r && -d $r && $r != "$cache" ]] || continue
-  if credentialed && ! in_user_cache "$r"; then continue; fi
-  roots+=("$r")
-done
+r=${RELIANT_TOOLS_CACHE:-}
+if [[ -n $r && -d $r && $r != "$cache" ]] && { ! credentialed || in_user_cache "$r"; }; then roots+=("$r"); fi
 private=""
 if ! credentialed && [[ ${RELIANT_TOOLS_CACHE_PRIVATE:-} == /* ]]; then private=$RELIANT_TOOLS_CACHE_PRIVATE; fi
 if ! credentialed; then

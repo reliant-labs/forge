@@ -1067,15 +1067,16 @@ type renderWriteScan struct {
 	lockErr error
 }
 
-// renderScanSkipDirs are directories excluded from the walk, and both
-// entries are forge or git talking to themselves rather than anything a
-// render could produce:
+// renderScanSkipDirs are directories excluded from the walk because Forge,
+// Git or Next.js writes runtime or build output there independently of a render:
 //
 //   - .git — object churn from any concurrent git command, never a render
 //     target.
+//
 //   - .forge/logs — the per-process log files forge's own dev loop appends
 //     to continuously; on a machine with a stack up they change during ANY
 //     command, and listing them would bury the one line that matters.
+//
 //   - .forge/hostinfra — the runtime and data of forge's own host-run
 //     infrastructure (forge.HostInfra: postgres, the dev IdP). `forge env up`
 //     extracts those binaries and starts those servers CONCURRENTLY with
@@ -1084,13 +1085,21 @@ type renderWriteScan struct {
 //     wrote", and refused the bundle on every fresh project's first
 //     `env up`. No render writes here; forge's own supervisor does.
 //
-// Everything else is scanned, including generated code, vendored trees and
-// node_modules: a `file.write` can name any path, and deciding in advance
-// that some are uninteresting is how a write goes unreported.
+//   - .forge/state/compose-owned — Forge's local container ownership records,
+//     published by the Compose phase while the build renders its shape.
+//
+//   - .next — Next.js build and dev-server output, including the route cache
+//     and manifests written by a simultaneous frontend build.
+//
+// Source and configuration, including generated code, vendored trees and
+// node_modules, are still scanned. The check is evidence about the files
+// it scans, since KCL can write to any path.
 var renderScanSkipDirs = map[string]bool{
-	".git":             true,
-	".forge/logs":      true,
-	".forge/hostinfra": true,
+	".git":                       true,
+	".forge/logs":                true,
+	".forge/hostinfra":           true,
+	".forge/state/compose-owned": true,
+	".next":                      true,
 }
 
 // renderScanSkipFiles are file names the desktop shell writes into any
@@ -1188,10 +1197,12 @@ func (s *renderWriteScan) report(w io.Writer, envName string) {
 			fmt.Fprintf(w, "[render]   %s  removed (was %d bytes)\n", c.path, c.from)
 		}
 	}
-	fmt.Fprintln(w, "[render] KCL evaluates file.write during rendering and forge cannot suppress a project's own writes.")
+	fmt.Fprintln(w, "[render] These changes may come from KCL file.write or from another process writing to the checkout.")
 	fmt.Fprintln(w, "[render] Caveats: size and mtime are compared, not content, so a rewrite may be byte-identical;")
-	fmt.Fprintln(w, "[render] .git/, .forge/logs/, .forge/hostinfra/ and file-browser metadata (.DS_Store, Thumbs.db, desktop.ini, ._*) are not scanned. A concurrent forge generate or scaffold was waited for;")
-	fmt.Fprintln(w, "[render] any other process writing here also appears above.")
+	fmt.Fprintln(w, "[render] .git/, .forge/logs/, .forge/hostinfra/, Compose state, .next/ and file-browser metadata (.DS_Store, Thumbs.db, desktop.ini, ._*) are not scanned.")
+	if s.lockErr == nil {
+		fmt.Fprintln(w, "[render] Concurrent forge generate and scaffold writes are excluded by the generate lock.")
+	}
 	if s.lockErr != nil {
 		fmt.Fprintf(w, "[render] This render could not take the project's generate lock (%v), so a concurrent forge generate or scaffold may also appear above.\n", s.lockErr)
 	}
@@ -1226,6 +1237,11 @@ func scanRenderTree(root string) (map[string]renderFileStamp, int, error) {
 			return nil
 		}
 		if !d.Type().IsRegular() || isOSMetadataFile(d.Name()) {
+			return nil
+		}
+		// Compose also records its rendered config hash as compose-<env>-<service>.json.
+		if filepath.ToSlash(filepath.Dir(rel)) == ".forge/state" &&
+			strings.HasPrefix(d.Name(), "compose-") && strings.HasSuffix(d.Name(), ".json") {
 			return nil
 		}
 		info, ierr := d.Info()

@@ -329,7 +329,7 @@ revokes it.
 | `obs_check` (`project`, `env`, `release`, `promotion`, `window`)                           | `forge obs check <env> --json`               | no                                  |
 | `obs_changes` (`project`, `env`, `since`, `limit`)                                         | `forge obs changes <env> --json`             | no                                  |
 | `obs_digest` (`project`, `env`, `since`, `limit`)                                          | `forge obs digest <env> --json`              | no                                  |
-| `releases_list` (`project`, `env`, `since`, `limit`)                                       | `forge env releases list <env> --json`       | no                                  |
+| `releases_list` (`project`, `env`, `since`, `limit`, `health`)                             | `forge env releases list <env> --json`       | no                                  |
 | `release_show` (`project`, `env`, `ref`)                                                   | `forge env releases show <env> <ref> --json` | no                                  |
 | `envs_list` (`project`)                                                                    | the console's environments                   | no                                  |
 | `obs_init` (`project`, `envs`, `service`, `token_name`, `ttl`)                             | `forge obs init <env…> --no-write --json`    | registers envs, mints ingest tokens |

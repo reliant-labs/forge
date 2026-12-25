@@ -58,21 +58,36 @@ var releasesListSchema = obsout.Schema{
 	Name: schemaReleasesList,
 	Fields: append([]string{
 		"env", "backend", "ledger", "since", "entries", "warnings", "suggested",
+		// list's own: show always reads the verdict, at never does.
+		"entries.health_lookup",
 	}, prefixed("entries.", entryFields)...),
 }
 
+// maxHealthLookups bounds what one list asks for. Each verdict is one
+// GetReleaseHealth, which the control plane answers with many telemetry
+// queries, on the hourly read limit the organization's alert rules share.
+const maxHealthLookups = 5
+
 func newEnvReleasesListCmd(deps releasesDeps) *cobra.Command {
 	var (
-		flags obsout.Flags
-		since string
+		flags  obsout.Flags
+		since  string
+		health bool
 	)
 	cmd := &cobra.Command{
 		Use:   "list <env>",
 		Short: "The release timeline of an environment, newest first",
 		Args:  cobra.ExactArgs(1),
 		Long: `List an environment's timeline: promotions (BEHIND marks a rollback), failed and
-timed-out deploys, with version, time, who/via, commit range, rollout duration,
-gate verdicts and a health verdict when one exists.
+timed-out deploys, with version, time, who/via, commit range, rollout duration
+and gate verdicts.
+
+Health verdicts are not read by default: each costs the control plane many
+telemetry queries, on an hourly limit the organization's alert rules share.
+--health reads them for the newest 5 promotions, and so does naming
+entries.health in --fields with --json; do not poll with either. A promotion's
+health_lookup says whether its verdict was read, not_read or failed, and the
+table says "not read" or "lookup failed": neither means healthy.
 
 --since bounds the window (default 7d): a duration (7d, 36h) or a time
 (RFC 3339 or a date). --limit caps the rows; a truncated list says so.
@@ -86,7 +101,8 @@ Exit 0 the timeline was read (an empty one is a read), 2 it could not be.
 			if err != nil {
 				return usagef("%v", err)
 			}
-			doc, err := runReleasesList(cmd.Context(), deps, args[0], since, flags.Limit)
+			health = health || (flags.JSON && selectsHealth(fields))
+			doc, err := runReleasesList(cmd.Context(), deps, args[0], since, flags.Limit, health)
 			if err != nil {
 				return failJSON(cmd, flags, releasesListSchema, err,
 					releasesCmd("env", "status", args[0]))
@@ -101,10 +117,23 @@ Exit 0 the timeline was read (an empty one is a read), 2 it could not be.
 	}
 	flags.Register(cmd.Flags(), defaultReleasesLimit)
 	cmd.Flags().StringVar(&since, "since", "", "window start: a duration ago (7d, 36h) or a time (default 7d)")
+	cmd.Flags().BoolVar(&health, "health", false, fmt.Sprintf("read the health verdicts of the newest %d promotions from the control plane (costly: do not poll with it)", maxHealthLookups))
 	return cmd
 }
 
-func runReleasesList(ctx context.Context, deps releasesDeps, env, sinceFlag string, limit int) (releasesListDoc, error) {
+// selectsHealth: --fields names the verdict or a part of it. Naming it asks
+// for it, so a caller that always did keeps its answer; "entries", which only
+// contains it, does not.
+func selectsHealth(fields []string) bool {
+	for _, f := range fields {
+		if f == "entries.health" || strings.HasPrefix(f, "entries.health.") {
+			return true
+		}
+	}
+	return false
+}
+
+func runReleasesList(ctx context.Context, deps releasesDeps, env, sinceFlag string, limit int, health bool) (releasesListDoc, error) {
 	if limit < 0 || limit > maxReleasesLimit {
 		return releasesListDoc{}, usagef("--limit must be between 1 and %d, got %d", maxReleasesLimit, limit)
 	}
@@ -125,7 +154,7 @@ func runReleasesList(ctx context.Context, deps releasesDeps, env, sinceFlag stri
 		return releasesListDoc{}, releasesError("read the release timeline of "+env, err)
 	}
 	tl := releasetimeline.Assemble(data, since, limit)
-	attachHealth(ctx, b, env, &tl, &data)
+	attachHealth(ctx, b, env, health, &tl, &data)
 
 	doc := releasesListDoc{
 		Env: env, Backend: b.Name, Ledger: b.Ledger, Since: since,
@@ -140,34 +169,38 @@ func runReleasesList(ctx context.Context, deps releasesDeps, env, sinceFlag stri
 	return doc, nil
 }
 
-// attachHealth asks the control plane for a verdict on the newest promotion
-// rows. Best effort and bounded: a control plane that predates the RPC, or a
-// credential without obs:read, leaves rows without a verdict, which reads as
-// "unknown" and never as healthy. The reason is a warning, said once.
-func attachHealth(ctx context.Context, b releasesBackend, env string, tl *releasetimeline.Timeline, data *releasetimeline.Data) {
-	if b.Cloud == nil {
-		return
+// attachHealth marks every promotion row with whether its verdict was read
+// and, when asked, reads the newest ones from the control plane. Best effort
+// and bounded: a control plane that predates the RPC, or a credential without
+// obs:read, stops at the first refusal and leaves rows without a verdict,
+// which reads as "unknown" and never as healthy. The reason is a warning, said
+// once.
+func attachHealth(ctx context.Context, b releasesBackend, env string, ask bool, tl *releasetimeline.Timeline, data *releasetimeline.Data) {
+	if ask && b.Cloud == nil {
+		data.Warnings = append(data.Warnings, "no health verdicts: this environment's ledger is on this machine, and only a control plane's list has them; judge the current release with "+releasesCmd("obs", "check", env))
+		ask = false
 	}
-	const maxHealthLookups = 5
 	verdicts := map[string]releasetimeline.Health{}
-	var firstErr error
 	n := 0
-	for _, e := range tl.Entries {
-		if e.Kind != releasetimeline.KindPromotion || e.PromotionID == "" {
+	for i := range tl.Entries {
+		e := &tl.Entries[i]
+		if e.Kind != releasetimeline.KindPromotion {
 			continue
 		}
-		if n++; n > maxHealthLookups {
-			break
+		e.HealthLookup = releasetimeline.HealthNotRead
+		if !ask || e.PromotionID == "" || n == maxHealthLookups {
+			continue
 		}
+		n++
 		h, err := releasetimeline.ReleaseHealth(ctx, *b.Cloud, env, e.PromotionID)
 		if err != nil {
-			firstErr = err
-			break
+			e.HealthLookup = releasetimeline.HealthLookupFailed
+			data.Warnings = append(data.Warnings, fmt.Sprintf("no health verdicts: %v", err))
+			ask = false
+			continue
 		}
+		e.HealthLookup = releasetimeline.HealthRead
 		verdicts[e.PromotionID] = h
-	}
-	if firstErr != nil {
-		data.Warnings = append(data.Warnings, fmt.Sprintf("no health verdicts: %v", firstErr))
 	}
 	tl.AttachHealth(verdicts)
 }
@@ -213,6 +246,9 @@ func renderReleasesList(w io.Writer, doc releasesListDoc) {
 	obsout.Table(w, []string{"AT", "RELEASE", "WHAT", "WHO", "COMMITS", "ROLLOUT", "GATES", "HEALTH"}, rows, 40)
 	if doc.Truncated {
 		fmt.Fprintf(w, "\nmore rows exist than shown: raise --limit or widen --since\n")
+	}
+	if note := healthNote(doc); note != "" {
+		fmt.Fprintf(w, "\n%s\n", note)
 	}
 	if len(doc.Suggested) > 0 {
 		fmt.Fprintf(w, "\nnext:\n")
@@ -306,9 +342,33 @@ func gateLabel(e releasetimeline.Entry) string {
 	return fmt.Sprintf("%s (%d)", e.GateVerdict, len(e.Gates))
 }
 
+// healthLabel is the HEALTH column. "-" is a row that has no verdict of its
+// own (a failed deploy); a promotion whose verdict is missing says why.
 func healthLabel(e releasetimeline.Entry) string {
-	if e.Health == nil {
-		return "-"
+	switch {
+	case e.Health != nil:
+		return e.Health.Verdict
+	case e.HealthLookup == releasetimeline.HealthLookupFailed:
+		return "lookup failed"
+	case e.HealthLookup == releasetimeline.HealthNotRead:
+		return "not read"
 	}
-	return e.Health.Verdict
+	return "-"
+}
+
+// healthNote says under the table why rows read "not read" and what reads
+// them. Empty when nothing is missing, when a lookup failed (the warning says
+// why) and for a machine ledger, whose list has no verdicts to read.
+func healthNote(doc releasesListDoc) string {
+	has := map[string]bool{}
+	for _, e := range doc.Entries {
+		has[e.HealthLookup] = true
+	}
+	switch {
+	case doc.Backend != backendCloud || !has[releasetimeline.HealthNotRead] || has[releasetimeline.HealthLookupFailed]:
+		return ""
+	case has[releasetimeline.HealthRead]:
+		return fmt.Sprintf("health was read for the newest %d promotions only; for another: %s <version>", maxHealthLookups, releasesCmd("env", "releases", "show", doc.Env))
+	}
+	return fmt.Sprintf("health was not read: --health reads it for the newest %d promotions", maxHealthLookups)
 }

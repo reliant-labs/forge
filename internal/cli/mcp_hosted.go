@@ -135,7 +135,7 @@ var hostedToolInfos = []AccountToolInfo{
 	{Name: "obs_digest", Title: "Health digest", NeedsTarget: true,
 		Description: "How the env did over a window (default 24h): healthy, regressed or not_enough_signal, the issues first seen and regressed in it, firing alerts, workloads needing a look and the release in force's check (`forge obs digest <env> --json`). exit_code 0 healthy, 1 regressed (see reasons, suggested), 2 not enough signal."},
 	{Name: "releases_list", Title: "Release timeline", NeedsTarget: true,
-		Description: "The environment's release timeline, newest first: promotions (BEHIND marks a rollback), failed and timed-out deploys, who and via what, gates and health verdicts. The `forge env releases list <env> --json` document."},
+		Description: "The environment's release timeline, newest first: promotions (BEHIND marks a rollback), failed and timed-out deploys, who and via what, and gates. Health verdicts are read only with health=true (each promotion's health_lookup says so): costly, so do not poll with it. The `forge env releases list <env> --json` document."},
 	{Name: "release_show", Title: "One release", NeedsTarget: true,
 		Description: "One release of the environment in full, by version or promotion id: what changed against the release it replaced, gates and health. The `forge env releases show <env> <ref> --json` document (its commit list needs the repo: run the CLI there)."},
 	{Name: "envs_list", Title: "Environments", NeedsTarget: true,
@@ -384,6 +384,8 @@ type hostedReleasesListInput struct {
 	hostedTarget
 	Since string `json:"since,omitempty" jsonschema:"window start: a duration ago (7d, 36h) or a time (default 7d)"`
 	Limit int    `json:"limit,omitempty" jsonschema:"most entries to return (default 20)"`
+	// Health is off by default for the reason the CLI's --health is.
+	Health bool `json:"health,omitempty" jsonschema:"also read the health verdicts of the newest 5 promotions (costly: do not poll with it)"`
 }
 
 type hostedReleaseShowInput struct {
@@ -446,6 +448,9 @@ func (h *hostedTools) register(srv *mcp.Server, info AccountToolInfo) {
 			args := flagArg([]string{in.Env}, "--since", in.Since)
 			if in.Limit > 0 {
 				args = append(args, "--limit", fmt.Sprint(in.Limit))
+			}
+			if in.Health {
+				args = append(args, "--health")
 			}
 			return h.runCmd(ctx, newEnvReleasesListCmd(h.releasesDeps(c)), args, c.console.Link("/releases", c.target.Env)), nil, nil
 		})

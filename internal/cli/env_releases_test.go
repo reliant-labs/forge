@@ -501,7 +501,7 @@ func newCloudStub() *cloudStub {
 }
 
 func TestEnvReleasesList_CloudCarriesWhoViaAndHealth(t *testing.T) {
-	out, err := runReleases(t, cloudDeps(newCloudStub()), "list", "prod", "--json")
+	out, err := runReleases(t, cloudDeps(newCloudStub()), "list", "prod", "--json", "--health")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func TestEnvReleasesList_CloudCarriesWhoViaAndHealth(t *testing.T) {
 func TestEnvReleasesList_AControlPlaneWithoutHealthStillListsAndWarns(t *testing.T) {
 	stub := newCloudStub()
 	delete(stub.respond, "controlplane.v1.ObservabilityService/GetReleaseHealth")
-	out, err := runReleases(t, cloudDeps(stub), "list", "prod", "--json")
+	out, err := runReleases(t, cloudDeps(stub), "list", "prod", "--json", "--health")
 	if err != nil {
 		t.Fatal(err)
 	}

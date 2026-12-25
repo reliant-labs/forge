@@ -1,0 +1,17 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/71ea12eadf0d-1047792/lanes/forge-gate.09Lz1G/guards.log
+=== FAIL go TestNoDeadClaims (guards.log)
+--- FAIL: TestNoDeadClaims (446.03s)
+    deadcodeguard_test.go:137: scan forge: package load (GOOS=windows CGO_ENABLED=0) reported 3 error(s); the analysis would be unsound:
+          github.com/reliant-labs/forge/pkg/pgtest: -: # github.com/reliant-labs/forge/pkg/pgtest [github.com/reliant-labs/forge/pkg/pgtest.test]
+        pkg/pgtest/password_internal_test.go:17:2: undefined: privatePool
+        pkg/pgtest/password_internal_test.go:18:18: undefined: sharedPostmaster
+          github.com/reliant-labs/forge/pkg/pgtest: /home/workspace/.cache/main-gate/forge/src/pkg/pgtest/password_internal_test.go:17:2: undefined: privatePool
+          github.com/reliant-labs/forge/pkg/pgtest: /home/workspace/.cache/main-gate/forge/src/pkg/pgtest/password_internal_test.go:18:18: undefined: sharedPostmaster
+=== FAIL go TestQuarantineIsTight (guards.log)
+--- FAIL: TestQuarantineIsTight (0.00s)
+    deadcodeguard_test.go:177: scan forge: package load (GOOS=windows CGO_ENABLED=0) reported 3 error(s); the analysis would be unsound:
+          github.com/reliant-labs/forge/pkg/pgtest: -: # github.com/reliant-labs/forge/pkg/pgtest [github.com/reliant-labs/forge/pkg/pgtest.test]
+        pkg/pgtest/password_internal_test.go:17:2: undefined: privatePool
+        pkg/pgtest/password_internal_test.go:18:18: undefined: sharedPostmaster
+          github.com/reliant-labs/forge/pkg/pgtest: /home/workspace/.cache/main-gate/forge/src/pkg/pgtest/password_internal_test.go:17:2: undefined: privatePool
+          github.com/reliant-labs/forge/pkg/pgtest: /home/workspace/.cache/main-gate/forge/src/pkg/pgtest/password_internal_test.go:18:18: undefined: sharedPostmaster

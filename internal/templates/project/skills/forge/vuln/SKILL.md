@@ -75,6 +75,7 @@ forge vuln list prod                # what the release prod runs is known to be 
 | Host binary (`forge.OnHost`) | the file (Go buildinfo lists every linked module) | `binary` |
 | Static site (hosted, bucket, Firebase), npm package | the frontend's or package's lockfile, dev dependencies excluded | `lockfile` |
 | Static site built from a `forge.GitSource` | the lockfile in the **source** checkout at the pinned commit (the frontend's `subdir`, else up to that checkout's root), never this repository's | `lockfile` |
+| Static site that is a folder of files (`type = "static"`, `public_dir = "."`, no `build_cmd`, no `package.json`) with no lockfile | the files it publishes: lists the packages of any lockfile among them, or none | `published-site` |
 | Go module | its `go.mod` | `lockfile` |
 | An SBOM your CI produced (`release record --sbom`) | nothing: recorded verbatim | `ci-provided` |
 | A frontend's source maps (`<frontend>.sourcemaps`) | nothing: debugging data, not code that runs | status `not_applicable` |
@@ -83,6 +84,9 @@ forge vuln list prod                # what the release prod runs is known to be 
 A static site's SBOM is **"from lockfile"** and **overstates the bundle**: a
 built `dist/` carries no package metadata, so the production dependencies in the
 lockfile (build tools in `dependencies` included) are the best evidence available.
+A `published-site` SBOM cannot name a library copied into a script or loaded
+from another site: the cut warns that those scripts were NOT scanned. A
+`package.json` with no lockfile is still `unavailable`.
 A variant image (one digest per platform variant) records `unavailable`: one SBOM
 per artifact.
 

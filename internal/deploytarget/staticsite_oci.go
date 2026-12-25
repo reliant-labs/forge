@@ -86,17 +86,55 @@ func BuildStaticSiteTree(ctx context.Context, projectDir string, fe StaticSiteFr
 	if err != nil {
 		return "", StageResult{}, err
 	}
-	res, err := runStagePlan(ctx, p.runner(), plan.Stage)
+	res, err := runSiteStage(ctx, p, plan.Stage, fe)
 	if err != nil {
 		return "", StageResult{}, err
 	}
+	return plan.Stage.StagingDir, res, nil
+}
+
+// runSiteStage runs a site's stage plan and writes its release marker.
+func runSiteStage(ctx context.Context, p StaticSiteProvider, stage StagePlan, fe StaticSiteFrontend) (StageResult, error) {
+	res, err := runStagePlan(ctx, p.runner(), stage)
+	if err != nil {
+		return StageResult{}, err
+	}
 	if fe.Release != "" {
 		marker := StaticSiteReleaseMarker{Project: fe.Project, Frontend: fe.Name, Release: fe.Release}
-		if err := WriteStaticSiteReleaseMarker(plan.Stage.StagingDir, marker); err != nil {
-			return "", StageResult{}, fmt.Errorf("static-site %s: %w", fe.Name, err)
+		if err := WriteStaticSiteReleaseMarker(stage.StagingDir, marker); err != nil {
+			return StageResult{}, fmt.Errorf("static-site %s: %w", fe.Name, err)
 		}
 	}
-	return plan.Stage.StagingDir, res, nil
+	return res, nil
+}
+
+// AssembleUnbuiltSite assembles into tree the files BuildStaticSiteTree
+// publishes for a frontend forge neither installs nor builds, and returns the
+// digest PushStaticSiteArtifact gives them. A caller that reads the tree
+// compares it with a release's to know it reads what that release published.
+// It pushes nothing, and refuses a frontend it would have to build.
+func AssembleUnbuiltSite(ctx context.Context, projectDir string, fe StaticSiteFrontend, tree string) (digest string, err error) {
+	p := StaticSiteProvider{ProjectDir: projectDir}
+	plan, err := p.buildPlan(fe)
+	if err != nil {
+		return "", err
+	}
+	if len(plan.Stage.InstallCmd) > 0 || len(plan.Stage.BuildCmd) > 0 {
+		return "", fmt.Errorf("static-site %s: it is built, not published as it is", fe.Name)
+	}
+	plan.Stage.StagingDir = tree
+	if _, err := runSiteStage(ctx, p, plan.Stage, fe); err != nil {
+		return "", err
+	}
+	layer, err := PackStaticSiteTree(tree)
+	if err != nil {
+		return "", err
+	}
+	art, err := hostedbundle.OneLayerArtifact(StaticSiteArtifactType, StaticSiteLayerMediaType, nil, layer)
+	if err != nil {
+		return "", err
+	}
+	return art.Digest, nil
 }
 
 // PackStaticSiteTree packs an assembled tree into a DETERMINISTIC tar.gz:

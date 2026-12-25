@@ -3893,7 +3893,9 @@ func buildServiceRemote(svcName string) buildResult {
 // `--build-arg BASE_*` injection happens — the Dockerfile's `FROM` lines are
 // the whole story. The only `--build-arg`s are the service's explicit
 // DockerBuild.build_args, and `FORGE_PGO_<BIN>=off` for each binary its
-// DockerBuild.pgo disables or the env does not opt in for.
+// DockerBuild.pgo disables or the env does not opt in for. (buildServiceDocker
+// adds the two that carry a time: SOURCE_DATE_EPOCH, and FORGE_DATE for a stack
+// Dockerfile that declares it.)
 func serviceDockerBuildArgs(cfg *config.ProjectConfig, repository, dockerfile string, d *DockerBuild, opts buildOptions, cfgArchForDocker, resolvedTag string) (dockerArgs, pushTags []string) {
 	dockerArgs = []string{"build"}
 	if platform := serviceDockerPlatform(d, opts, cfgArchForDocker); platform != "" {
@@ -4113,6 +4115,10 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 		epoch = resolveSourceDateEpoch(ctx, ".", serviceDockerContext(d), dockerfile)
 	}
 	dockerArgs = appendSourceDateEpoch(dockerArgs, epoch)
+	dockerArgs, dateErr := appendStackDate(dockerArgs, d, time.Now())
+	if dateErr != nil {
+		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start), err: fmt.Errorf("service %q: %w", svcName, dateErr)}
+	}
 	fmt.Printf("[build] %s: %s\n", svcName, dockerCommandLine(dockerArgs))
 
 	if err := requireImageDaemon(ctx, "service "+svcName+" ("+dockerfile+")"); err != nil {

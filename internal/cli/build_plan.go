@@ -336,9 +336,10 @@ func planKCLDockerRemote(in planInputs) []buildPlanStep {
 			dockerfile := serviceDockerfile(b.Docker)
 			imageName, imageTag := serviceDockerImage(svc, in.resolvedTag, in.opts)
 			args, pushes := serviceDockerBuildArgs(in.cfg, imageName, dockerfile, b.Docker, in.opts, in.targets.cfgArchForDocker, imageTag)
-			// The command the build will run, as the build prints it. The
-			// SOURCE_DATE_EPOCH build arg is the one argument missing: it
-			// comes from git history, which a plan does not read.
+			// The command the build will run, as the build prints it. Two
+			// build args are missing: SOURCE_DATE_EPOCH, which comes from git
+			// history, which a plan does not read, and the FORGE_DATE of a
+			// stack Dockerfile, which is the time of the build.
 			step := buildPlanStep{
 				kind:   "docker",
 				name:   svc.Name,

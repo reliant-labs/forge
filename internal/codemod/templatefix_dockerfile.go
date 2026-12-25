@@ -68,6 +68,17 @@ func dockerRunUpgrades(text string) bool {
 	if err != nil {
 		return false
 	}
+	// A script that can end early may end before the upgrade.
+	ends := false
+	syntax.Walk(file, func(n syntax.Node) bool {
+		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 0 {
+			ends = ends || slices.Contains([]string{"exec", "exit"}, call.Args[0].Lit())
+		}
+		return !ends
+	})
+	if ends || len(file.Stmts) == 0 {
+		return false
+	}
 	var upgrades func(*syntax.Stmt) bool
 	upgrades = func(st *syntax.Stmt) bool {
 		if st.Negated || st.Background {
@@ -88,12 +99,9 @@ func dockerRunUpgrades(text string) bool {
 			return false
 		}
 	}
-	for _, st := range file.Stmts {
-		if upgrades(st) {
-			return true
-		}
-	}
-	return false
+	// Only the last statement's failure is the script's: an upgrade that fails,
+	// or is skipped by &&, in an earlier one leaves the build green.
+	return upgrades(file.Stmts[len(file.Stmts)-1])
 }
 
 func apkUpgradeArgs(args []string) bool {
@@ -218,6 +226,13 @@ func dockerStages(src []byte) (stages []dockerStage, scaffolded, safe bool) {
 			}
 		}
 		fields := strings.Fields(text)
+		// ONBUILD's instruction can hold a here-document too, but runs in the
+		// images built from this one.
+		onbuild := strings.EqualFold(fields[0], "ONBUILD") && len(fields) > 1
+		if onbuild {
+			text = strings.TrimSpace(text[len(fields[0]):])
+			fields = fields[1:]
+		}
 		switch strings.ToUpper(fields[0]) {
 		case "ARG":
 			for _, f := range fields[1:] {
@@ -265,7 +280,7 @@ func dockerStages(src []byte) (stages []dockerStage, scaffolded, safe bool) {
 					command = "" // ambiguous RUN: insert the known upgrade
 				}
 			}
-			if n := len(stages); n > 0 && strings.EqualFold(fields[0], "RUN") {
+			if n := len(stages); n > 0 && !onbuild && strings.EqualFold(fields[0], "RUN") {
 				stages[n-1].upgrades = stages[n-1].upgrades || dockerRunUpgrades(command)
 			}
 		}

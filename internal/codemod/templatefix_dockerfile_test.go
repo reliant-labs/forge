@@ -116,6 +116,7 @@ func TestTemplateFix_DockerfileAPKUpgradeLeavesAlone(t *testing.T) {
 		"workaround, one line":         apkForgeArgs + apkProdFrom + apkUpgradeRun + "\n" + apkInstall,
 		"upgrade in one RUN":           apkForgeArgs + apkProdFrom + apkCombined,
 		"upgrade on a continued line":  apkForgeArgs + apkProdFrom + "RUN set -e; \\\n    # fixes\n    apk update && \\\n\n    apk upgrade --available\n",
+		"upgrade whose skip fails":     apkForgeArgs + apkProdFrom + "RUN test -n \"$UPGRADE_PACKAGES\" && apk upgrade\n",
 		"upgrade in exec form":         apkForgeArgs + apkProdFrom + "RUN [\"apk\", \"--no-cache\", \"upgrade\"]\n",
 		"upgrade in a here-document":   apkForgeArgs + apkProdFrom + "RUN <<EOF\napk -U upgrade\nEOF\n",
 		"upgrade in the parent stage":  apkForgeArgs + "FROM alpine:3.24 AS base\n" + apkUpgradeRun + "\nFROM base AS production\n",
@@ -139,7 +140,7 @@ func TestTemplateFix_DockerfileAPKUpgradeLeavesAlone(t *testing.T) {
 
 func TestTemplateFix_DockerfileAPKUpgradePreservesHeredocs(t *testing.T) {
 	t.Parallel()
-	for _, instruction := range []string{"COPY", "ADD", "RUN cat"} {
+	for _, instruction := range []string{"COPY", "ADD", "RUN cat", "ONBUILD COPY", "ONBUILD RUN cat"} {
 		for _, marker := range []string{"EOF-1", "'EOF-1'", `"EOF-1"`, "-EOF-1"} {
 			t.Run(instruction+marker, func(t *testing.T) {
 				t.Parallel()
@@ -184,6 +185,14 @@ func TestTemplateFix_DockerfileAPKUpgradeCommandLookingData(t *testing.T) {
 		`apk upgrade --simulate`,
 		`apk upgrade curl`,
 		`test -f /skip || apk upgrade`,
+		`test -n "$UPGRADE_PACKAGES" && apk upgrade; true`,
+		`test -f /a && test -f /b && apk upgrade; true`,
+		`test -f /skip && exit 0; apk upgrade`,
+		`apk upgrade; true`,
+		`apk upgrade || true`,
+		`apk upgrade | tee /upgrade.log`,
+		`apk update && apk upgrade | tee /upgrade.log`,
+		`if test -n "$UPGRADE_PACKAGES"; then apk upgrade; fi`,
 		`if false; then apk upgrade; fi`,
 		`upgrade() { apk upgrade; }`,
 		"cat <<EOF\napk upgrade\nEOF",
@@ -195,6 +204,13 @@ func TestTemplateFix_DockerfileAPKUpgradeCommandLookingData(t *testing.T) {
 			assertConverges(t, apkFix, "Dockerfile", src, want)
 		})
 	}
+}
+
+// ONBUILD RUN upgrades the images built from this one, not this one.
+func TestTemplateFix_DockerfileAPKUpgradeOnbuild(t *testing.T) {
+	t.Parallel()
+	const onbuild = "ONBUILD RUN apk upgrade\n"
+	assertConverges(t, apkFix, "Dockerfile", apkForgeArgs+apkProdFrom+onbuild, apkForgeArgs+apkProdFrom+apkTwoLines+onbuild)
 }
 
 // An image forge cannot place the lines in is named with the lines and where

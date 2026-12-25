@@ -265,7 +265,7 @@ func TestNativeRelayDevLaunch(t *testing.T) {
 				parent = append(parent, "FORGE_NATIVE_OTEL_RELAY=1")
 			}
 			fl := frontendLaunch{entities: tc.e, env: "dev"}
-			fe := FrontendEntity{Name: "mobile", Type: "react-native", EnvFile: "/does/not/exist"}
+			fe := FrontendEntity{Name: "mobile", Type: "rn", EnvFile: "/does/not/exist"}
 			got := nativeOriginEnvMap(buildFrontendDevCmd(context.Background(), fl, fe, parent).Env)
 			if got["FORGE_NATIVE_OTEL_UPSTREAM"] != tc.want {
 				t.Errorf("upstream = %q, want %q", got["FORGE_NATIVE_OTEL_UPSTREAM"], tc.want)

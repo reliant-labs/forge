@@ -54,7 +54,7 @@ func withFrontendTelemetryEnv(env []string, e *KCLEntities, fe FrontendEntity, e
 	// Only the endpoint is injected, so only the endpoint can be a decision to
 	// respect: a protocol exported for some other process is not one.
 	env = withDefaultEnv(env, frontendOTLPEnv(e))
-	if fe.Type == "react-native" {
+	if isNativeFrontend(fe.Type) {
 		// This is server-only configuration, not a client opt-in. Override even
 		// inherited values so hosted/off runs cannot retain an old local relay.
 		upstream := ""

@@ -4375,7 +4375,6 @@ _render_database_schema = lambda db: any -> {str:} {
     } if db.migrations else {}
 }
 
-# A database's placement: its runtime, else the primary cluster target.
 # The Secret whose ca.crt verifies a database that takes its server certificate
 # from an issuer (pkg/deploy.DatabaseServerCertificateSecret): what a reader of
 # the database trusts instead of CloudNativePG's own <name>-ca.
@@ -4383,6 +4382,7 @@ _database_server_ca = lambda db: any -> {str:str} {
     {"server_ca_secret": db.name + "-server-tls"} if db.server and db.server.certificate else {}
 }
 
+# A database's placement: its runtime, else the primary cluster target.
 _render_database = lambda db: any, bundle: Bundle -> any {
     _rt = _db_runtime(db)
     _target = (_rt.target if _rt.type == "cluster" else Undefined) if _rt else _primary_target(bundle)

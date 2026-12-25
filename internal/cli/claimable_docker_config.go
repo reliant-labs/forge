@@ -214,7 +214,7 @@ func copyDockerConfigDir(src, dst string, depth int) error {
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(to, raw, 0o600); err != nil {
+			if err := atomicfile.WriteFile(to, raw, 0o600); err != nil {
 				return err
 			}
 		}

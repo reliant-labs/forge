@@ -77,9 +77,10 @@ func RenderLimits(r *Registry) (string, error) {
 //	glance <app|site>     RenderGlance
 //	claims <id> [<id>…]   RenderClaims
 //	limits                RenderLimits
+//	tiers                 RenderTiersTable, the adoption ladder
 func RenderDirective(r *Registry, args []string) (string, error) {
 	if len(args) == 0 {
-		return "", fmt.Errorf("empty @benefits directive; want glance <audience>, claims <id>… or limits")
+		return "", fmt.Errorf("empty @benefits directive; want glance <audience>, claims <id>…, limits or tiers")
 	}
 	switch kind, rest := args[0], args[1:]; kind {
 	case "glance":
@@ -94,8 +95,16 @@ func RenderDirective(r *Registry, args []string) (string, error) {
 			return "", fmt.Errorf("@benefits limits takes no arguments")
 		}
 		return RenderLimits(r)
+	case "tiers":
+		if len(rest) != 0 {
+			return "", fmt.Errorf("@benefits tiers takes no arguments")
+		}
+		if len(r.Tiers) == 0 {
+			return "", fmt.Errorf("benefits.yaml declares no tiers")
+		}
+		return RenderTiersTable(r, false), nil
 	default:
-		return "", fmt.Errorf("unknown @benefits directive %q; want glance, claims or limits", kind)
+		return "", fmt.Errorf("unknown @benefits directive %q; want glance, claims, limits or tiers", kind)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
 // Preflight is the deploy-time "deployability contract": before a single
@@ -289,6 +291,11 @@ func (s refSink) pullSecret(name string) {
 // with "the Secret does not exist" and could ship only with --skip-preflight,
 // which disables every other check too.
 func dropSelfProvided(manifests string, place RefPlacement, refs *ManifestRefs) {
+	// Kubernetes publishes the cluster CA into every namespace, including one
+	// this deploy is about to create, so a reference to it is always met.
+	for _, m := range []map[ResourceRef]map[string]struct{}{refs.ConfigMaps, refs.OptionalConfigMaps} {
+		maps.DeleteFunc(m, func(ref ResourceRef, _ map[string]struct{}) bool { return ref.Name == v1alpha1.KubeRootCAConfigMap })
+	}
 	for _, doc := range splitDocs(manifests) {
 		var node any
 		if err := yaml.Unmarshal([]byte(doc), &node); err != nil {
@@ -466,6 +473,23 @@ func collectRefs(node any, sink refSink) {
 // key it lacks is still worth saying. imagePullSecrets carry no `optional`
 // field and are unaffected.
 func collectSecretRefs(v map[string]any, sink refSink) {
+	// CNPG's supplied credentials and certificates are dependencies, not
+	// operator-generated supply. Match the API group so lookalike resources
+	// with these fields do not acquire CNPG's semantics.
+	group, _, _ := strings.Cut(strings.TrimSpace(stringAt(v, "apiVersion")), "/")
+	if stringAt(v, "kind") == "Cluster" && strings.EqualFold(group, "postgresql.cnpg.io") {
+		spec, _ := mapAt(v, "spec")
+		superuser, _ := mapAt(spec, "superuserSecret")
+		if name := stringAt(superuser, "name"); name != "" {
+			sink.secret(name, "", false)
+		}
+		certificates, _ := mapAt(spec, "certificates")
+		for _, key := range []string{"serverCASecret", "serverTLSSecret", "clientCASecret", "replicationTLSSecret"} {
+			if name := stringAt(certificates, key); name != "" {
+				sink.secret(name, "", false)
+			}
+		}
+	}
 	// secretKeyRef: {name, key} — a single (Secret, key) projection.
 	if skr, ok := mapAt(v, "secretKeyRef"); ok {
 		if name := stringAt(skr, "name"); name != "" {
@@ -1394,7 +1418,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	}
 
 	// StatefulSet volume check — one read of each live StatefulSet that has
-	// volumeClaimTemplates, judged by the same pkg/stsresize.Decide the resize
+	// volumeClaimTemplates, judged by the same internal/stsresize.Decide the resize
 	// Job and the direct-apply recovery use.
 	if opts.VolumeResize != nil && hasContext {
 		checkVolumeResize(ctx, opts, &wg, sink)

@@ -85,7 +85,7 @@ func newProjectRunSteps(ctx context.Context, in scaffoldFilesInput, steps newPro
 		out = append(out, "link go.work to this forge's checkout (--link-forge)")
 	}
 	if service && !steps.skipTools && in.bufPlugins == "local" {
-		out = append(out, fmt.Sprintf("install the proto codegen plugins (%s tools install)", Name()))
+		out = append(out, "install the proto codegen plugins this machine lacks (none already installed is replaced)")
 	}
 	if len(cfg.frontendNames) > 0 {
 		out = append(out, "install frontend dependencies (writes lockfiles and node_modules/)")

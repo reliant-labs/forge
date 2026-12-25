@@ -10,7 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 // clickhouseManifest is the StatefulSet as a render declares it after the

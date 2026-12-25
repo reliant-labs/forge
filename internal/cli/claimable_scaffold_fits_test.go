@@ -97,8 +97,8 @@ func TestScaffold_ProdFitsTheClaimablePlanWithoutEdits(t *testing.T) {
 	defer useClaimableLimits(claimableLimitsSource{limits: strict})()
 	got := strings.Join(claimableAdmission("prod", e, strict), "\n")
 	for _, want := range []string{
-		`workload "api" asks for 250m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 128 MiB, no burst)`,
-		"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}",
+		`workload "api" asks for 250m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 256 MiB, no burst)`,
+		"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(256), memoryLimitBytes = forge.mib(256)}",
 		`database "acme" asks for 10 GiB of storage (at most 1 GiB)`,
 		"spec = {storageGiB = 1}",
 	} {

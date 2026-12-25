@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -31,8 +32,19 @@ func TestSupabaseCronSQLIsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	// POSIX mode bits only: Windows reports 0666 for any writable file and
+	// gives it the access rights of its folder, which PrivateNote says.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("private artifact mode = %o", info.Mode().Perm())
+	}
+	var summary strings.Builder
+	rep.Files = []supabaseimport.OutputFile{{Path: supabaseimport.CronCommandsPath, Private: true}}
+	printImportSummary(&summary, rep)
+	if want := "(private: " + supabaseimport.PrivateNote() + ")"; !strings.Contains(summary.String(), want) {
+		t.Fatalf("summary lacks %q:\n%s", want, summary.String())
+	}
+	if help := newProjectImportSupabaseCmd().Long; !strings.Contains(help, "("+supabaseimport.PrivateNote()+")") {
+		t.Fatalf("help does not say how the private files are protected:\n%s", help)
 	}
 	rep.CompileLeft()
 	if strings.Contains(rep.Markdown(), "sentinel-secret") {

@@ -2,6 +2,7 @@ package supabaseimport
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -88,9 +89,23 @@ type TableRows struct {
 type OutputFile struct {
 	Path string `json:"path"`
 	What string `json:"what"`
-	// Private files hold credentials or customer data: gitignored, mode 0600.
+	// Private files hold credentials or customer data: gitignored, mode 0600
+	// (see PrivateNote for Windows).
 	Private bool `json:"private"`
 	Written bool `json:"written"`
+}
+
+// hostOS is a seam for the tests.
+var hostOS = runtime.GOOS
+
+// PrivateNote is what keeps a private file private on this host: the one
+// wording of the command's help, its summary and the report. Windows has no mode bits: 0600 restricts
+// nothing there, and the file gets the access rights of its folder.
+func PrivateNote() string {
+	if hostOS == "windows" {
+		return "gitignored; on Windows, readable by everyone who can read its folder"
+	}
+	return "gitignored, 0600"
 }
 
 // StorageResult is what happened to the objects.
@@ -179,7 +194,7 @@ func (r *Report) CompileLeft() {
 		add("auth", "MFA", fmt.Sprintf("%d enrolled factors are not carried", r.MFAFactors), "users enrol again on the new identity")
 	}
 	for _, j := range r.CronJobs {
-		add("jobs", "pg_cron "+j.Name, fmt.Sprintf("schedule %#q; SQL omitted because it may contain credentials", j.Schedule), "manually port to a cron worker (`forge scaffold worker`); write mode saves SQL privately at "+CronCommandsPath+" (gitignored, 0600; never commit it)")
+		add("jobs", "pg_cron "+j.Name, fmt.Sprintf("schedule %#q; SQL omitted because it may contain credentials", j.Schedule), "manually port to a cron worker (`forge scaffold worker`); write mode saves SQL privately at "+CronCommandsPath+" ("+PrivateNote()+"; never commit it)")
 	}
 	if len(r.RealtimeTables) > 0 {
 		add("realtime", strings.Join(r.RealtimeTables, ", "), "in Supabase's realtime publication", "forge has no realtime subscriptions yet: poll, or stream from a server-streaming rpc")
@@ -237,7 +252,7 @@ func (r *Report) Markdown() string {
 			state = "written"
 		}
 		if f.Private {
-			state += "; private (gitignored, 0600): never commit it"
+			state += "; private (" + PrivateNote() + "): never commit it"
 		}
 		p("| `%s` | %s | %s |\n", f.Path, f.What, state)
 	}

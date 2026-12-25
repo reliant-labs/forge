@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,9 +262,16 @@ func goListPackageName(ctx context.Context, t goBuildTarget) (string, error) {
 	for k, v := range t.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	out, err := cmd.CombinedOutput()
+	// stdout alone is the name: with modules missing from the module cache, go
+	// reports each download on stderr and still exits 0.
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
 }

@@ -1,0 +1,25 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/9ef8eac5e597-211717/lanes/forge-gate.loV7YT/golangci.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/9ef8eac5e597-211717/lanes/forge-gate.loV7YT/golangci.log: its last bytes
+internal/testdocker/k3d_test.go:21:61: Multiplication of durations: `-d * time.Hour` (durationcheck)
+	h := func(d time.Duration) time.Time { return labelNow.Add(-d * time.Hour) }
+	                                                           ^
+internal/cli/admin_call.go:152:8: assigned to msg, but reassigned without using the value (wastedassign)
+	code, msg := exitWrong, ""
+	      ^
+2 issues:
+* durationcheck: 1
+* wastedassign: 1
+dbmask/plan.go:654:30: rows.Err must be checked (rowserrcheck)
+		rows, err := q.QueryContext(ctx, fmt.Sprintf("EXPLAIN SELECT 1 FROM %s AS t0 WHERE %s", t.ident(), t.Keep))
+		                           ^
+dbmask/plan.go:659:17: Close should use defer (sqlclosecheck)
+		_ = rows.Close()
+		              ^
+dbmask/types.go:94:19: Close should use defer (sqlclosecheck)
+			_ = parts.Close()
+			               ^
+3 issues:
+* rowserrcheck: 1
+* sqlclosecheck: 2
+forge test capture: lane golangci: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/9ef8eac5e597-211717/lanes/forge-gate.loV7YT/runs/lint/golangci)
+

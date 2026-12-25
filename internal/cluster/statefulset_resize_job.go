@@ -8,9 +8,9 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 
+	"github.com/reliant-labs/forge/internal/stsresize"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/stsresize"
 )
 
 // The StatefulSet volume-resize pre-phase Job: how a declared volume size that
@@ -31,7 +31,7 @@ import (
 // appliers, which is why it is a Job and not a controller or a hub-side call:
 // every write it makes stays inside the identity the bundle itself declares.
 //
-// The Job (pkg/stsresize, Script) grows the claims of a StatefulSet whose
+// The Job (internal/stsresize, Script) grows the claims of a StatefulSet whose
 // template grew, then orphan-deletes the StatefulSet so the rollout creates it
 // again with the new templates and adopts the running pods. It refuses a
 // shrink, or any other change to the templates, and fails the pre tree on it.

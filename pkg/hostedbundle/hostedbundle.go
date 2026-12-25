@@ -163,19 +163,7 @@ func OneLayerArtifact(artifactType, layerMediaType string, annotations map[strin
 		return Artifact{}, fmt.Errorf("%w: an artifact needs a layer", release.ErrInvalid)
 	}
 	layerDesc := descriptorOf(layerMediaType, layer)
-	all := map[string]string{ocispec.AnnotationCreated: fixedCreated}
-	for k, v := range annotations {
-		all[k] = v
-	}
-	manifest := ocispec.Manifest{
-		Versioned:    specs.Versioned{SchemaVersion: 2},
-		MediaType:    ocispec.MediaTypeImageManifest,
-		ArtifactType: artifactType,
-		Config:       ocispec.DescriptorEmptyJSON,
-		Layers:       []ocispec.Descriptor{layerDesc},
-		Annotations:  all,
-	}
-	raw, err := json.Marshal(manifest)
+	raw, err := OneLayerManifest(artifactType, layerDesc, annotations)
 	if err != nil {
 		return Artifact{}, err
 	}
@@ -187,6 +175,30 @@ func OneLayerArtifact(artifactType, layerMediaType string, annotations map[strin
 			{Descriptor: ocispec.DescriptorEmptyJSON, Data: ocispec.DescriptorEmptyJSON.Data},
 		},
 	}, nil
+}
+
+// OneLayerManifest is the manifest [OneLayerArtifact] composes, from the
+// layer's descriptor alone, for a caller that streams a layer too large to
+// hold in memory (a release's file copy): the same bytes OneLayerArtifact
+// writes for the same layer, so the two paths cannot drift. The layer and the
+// OCI empty config are the caller's to push before it.
+func OneLayerManifest(artifactType string, layer ocispec.Descriptor, annotations map[string]string) ([]byte, error) {
+	if layer.Size <= 0 || layer.Digest == "" || layer.MediaType == "" {
+		return nil, fmt.Errorf("%w: an artifact needs a layer with a media type, digest and size", release.ErrInvalid)
+	}
+	all := map[string]string{ocispec.AnnotationCreated: fixedCreated}
+	for k, v := range annotations {
+		all[k] = v
+	}
+	manifest := ocispec.Manifest{
+		Versioned:    specs.Versioned{SchemaVersion: 2},
+		MediaType:    ocispec.MediaTypeImageManifest,
+		ArtifactType: artifactType,
+		Config:       ocispec.DescriptorEmptyJSON,
+		Layers:       []ocispec.Descriptor{layer},
+		Annotations:  all,
+	}
+	return json.Marshal(manifest)
 }
 
 func descriptorOf(mediaType string, data []byte) ocispec.Descriptor {

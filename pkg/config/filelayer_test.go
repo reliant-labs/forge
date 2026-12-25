@@ -483,8 +483,8 @@ func TestConfigPathEnvFor(t *testing.T) {
 		"svc_2":                 "SVC_2_CONFIG",
 		"":                      "",
 	} {
-		if got := ConfigPathEnvFor(binary); got != want {
-			t.Errorf("ConfigPathEnvFor(%q) = %q, want %q", binary, got, want)
+		if got := PathEnvFor(binary); got != want {
+			t.Errorf("PathEnvFor(%q) = %q, want %q", binary, got, want)
 		}
 	}
 }

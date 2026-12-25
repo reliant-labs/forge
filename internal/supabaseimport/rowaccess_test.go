@@ -86,6 +86,49 @@ func TestTranslateRowAccess(t *testing.T) {
 	}
 }
 
+func TestPublicReadRequiresEveryClientRole(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		roles  [][]string
+		public bool
+	}{
+		{"public", [][]string{{"public"}}, true},
+		{"authenticated only", [][]string{{"authenticated"}}, false},
+		{"anon only", [][]string{{"anon"}}, false},
+		{"both clients", [][]string{{"anon", "authenticated"}}, true},
+		{"separate policies", [][]string{{"anon"}, {"authenticated"}}, true},
+		{"duplicate role", [][]string{{"anon", "anon"}}, false},
+		{"no roles", [][]string{{}}, false},
+		{"custom role", [][]string{{"service_role"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cat := &Catalog{Tables: []Table{{Schema: "public", Name: "items", RLS: true}}}
+			for _, roles := range tc.roles {
+				cat.Policies = append(cat.Policies, Policy{Schema: "public", Table: "items", Command: "SELECT", Using: "true", Permissive: true, Roles: roles})
+			}
+			ta := TranslateRowAccess(cat)[0]
+			if tc.public {
+				if ta.Access != AccessPublicRead || !strings.HasPrefix(ta.Marker, "forge:public") {
+					t.Fatalf("public read not translated: %+v", ta)
+				}
+			} else {
+				if ta.Access != AccessHandPort || ta.Marker != "" || RowAccessMigration([]TableAccess{ta}, cat) != "" {
+					t.Fatalf("role restriction lost: %+v", ta)
+				}
+				notes := strings.Join(ta.Notes, " ")
+				if strings.Contains(notes, "auth_required: false") {
+					t.Fatalf("signed-out access recommended: %s", notes)
+				}
+				if tc.name == "authenticated only" || tc.name == "anon only" {
+					if !strings.Contains(notes, "TO "+tc.roles[0][0]) || !strings.Contains(notes, "role restriction") {
+						t.Fatalf("role restriction not described: %s", notes)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestOwnerPathNeedsTheForeignKey(t *testing.T) {
 	cat := fixtureCatalog()
 	cat.ForeignKeys = nil // the same EXISTS, but no FK for forge:owner's `>` to follow

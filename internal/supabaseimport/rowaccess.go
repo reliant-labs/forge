@@ -287,6 +287,7 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 	owner := ""
 	uniform := true
 	publicRead := true
+	readRoles := map[string]bool{}
 	allowed := map[string]bool{}
 	for _, p := range ps {
 		allowed[p.Command] = true
@@ -305,6 +306,10 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 		predicates := effectivePredicates(p)
 		if !(p.Command == "SELECT" && len(predicates) == 1 && normalizeExpr(predicates[0]) == "true") {
 			publicRead = false
+		} else if p.Permissive && onlyClients {
+			for _, r := range p.Roles {
+				readRoles[r] = true
+			}
 		}
 		for _, e := range predicates {
 			o := ownerPredicate(e, t.Name, cat, t.Schema)
@@ -317,6 +322,22 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 				uniform = false
 			}
 		}
+	}
+	// Recognized client roles are not necessarily all client roles. Combine
+	// permissive SELECT policies, but require visibility for both signed-out
+	// and signed-in callers before declaring the table public.
+	if publicRead && !readRoles["public"] && !(readRoles["anon"] && readRoles["authenticated"]) {
+		publicRead = false
+		var admitted []string
+		for _, role := range []string{"anon", "authenticated"} {
+			if readRoles[role] {
+				admitted = append(admitted, role)
+			}
+		}
+		if len(admitted) == 0 {
+			admitted = append(admitted, "no proven client role")
+		}
+		ta.Notes = append(ta.Notes, fmt.Sprintf("SELECT is role-restricted (TO %s), not public. Preserve this role restriction in the read handlers before serving this table.", strings.Join(admitted, ", ")))
 	}
 	denied := deniedCommands(allowed)
 	switch {

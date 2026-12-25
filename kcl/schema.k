@@ -3514,14 +3514,14 @@ schema KubeconfigServiceAccount:
                        Default [] (cluster-wide). Prefer listing
                        namespaces when the consumer's reach is known.
     """
-    name: str
-    namespace: str
+    # Required for a minted credential (checked on KubeconfigSecret, which
+    # knows whether it is one); credential = "projected" uses neither.
+    name: str = ""
+    namespace: str = ""
     rules: [KubeconfigPolicyRule]
     namespaces: [str] = []
 
     check:
-        name, "KubeconfigServiceAccount.name is required"
-        namespace, "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
         len(rules) > 0, \
             "KubeconfigServiceAccount.rules is required — a minted credential with no rules can do nothing"
 
@@ -3537,6 +3537,22 @@ schema KubeconfigSecret:
     and committed to git goes stale the moment the cluster is recreated.
     Instead forge resolves the endpoint at mint time (never persisting
     the IP) and writes the kubeconfig into a Secret the workload mounts.
+
+    Projected: no Secret at all
+    ===========================
+
+    `credential = "projected"` is for a reader in the SAME cluster it
+    reaches. forge renders, with the release, a ConfigMap `name` holding a
+    kubeconfig in each reading workload's namespace, and binds
+    `service_account.rules` to that workload's own ServiceAccount. The
+    workload mounts it with a volume whose source is
+    `fw.KubeconfigVolumeSource {configMap = <name>}`, which puts the
+    pod's rotating token and the cluster CA beside the kubeconfig. Nothing is
+    minted, and neither the deploy nor the reader reads a Secret.
+    `service_account` carries only `rules` (and `namespaces`): the identity is
+    the reader's, so leave `name` and `namespace` unset. Any other reader (another cluster, a process on a machine) is
+    refused: give it a credential from a secret store instead
+    (forge.ExternalSecret with a source).
 
     Two credential models, and the reason there are two
     ====================================================
@@ -3609,6 +3625,11 @@ schema KubeconfigSecret:
                            KubeconfigServiceAccount. Unset (default) keeps
                            the copy-the-kubeconfig behaviour, which is
                            correct for k3d.
+      * `credential`     — "projected" renders the Secret-free kubeconfig
+                           above; it needs reachability = "in-cluster", a
+                           target that is `in_cluster`, and at least one
+                           workload mounting it. Unset (default) is one of
+                           the two models above.
       * `target_context` — kubectl context for the TARGET cluster. Unset
                            (default) derives `k3d-<target_cluster>` and
                            resolves it with `k3d kubeconfig get`, which is
@@ -3628,6 +3649,8 @@ schema KubeconfigSecret:
     # Mint a credential on the target rather than copying the operator's.
     # This is what makes a non-k3d target (GKE) work at all.
     service_account?: KubeconfigServiceAccount
+    # "projected": a ConfigMap kubeconfig for the reader's own token, no Secret.
+    credential?: str
     # The target's kubectl context. Unset => the k3d derivation.
     target_context?: str
 
@@ -3642,6 +3665,14 @@ schema KubeconfigSecret:
             "KubeconfigSecret.reachability = 'in-cluster' requires service_account: the reader is a pod, and a pod cannot present the operator's credential (an exec plugin or a client cert it has no access to)"
         reachability != "in-network" or not service_account, \
             "KubeconfigSecret.service_account is not supported with reachability = 'in-network': the in-network rewrite is a k3d docker-network seam that mints no credential. Use 'endpoint' or 'in-cluster'"
+        not service_account or credential == "projected" or service_account.name, \
+            "KubeconfigServiceAccount.name is required"
+        not service_account or credential == "projected" or service_account.namespace, \
+            "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
+        not credential or credential == "projected", \
+            "KubeconfigSecret.credential must be 'projected' or unset"
+        credential != "projected" or (reachability == "in-cluster" and (target_context or "k3d-" + target_cluster) == in_cluster), \
+            "KubeconfigSecret '${name}': credential = 'projected' is the reading pod's own token, so it only reaches the cluster that pod runs in: set reachability = 'in-cluster' and a target that is in_cluster ('${in_cluster}'). For any other reader, keep the credential in a secret store and declare a forge.ExternalSecret with a source"
 
 schema ClusterClient:
     """A workload's cross-cluster client wiring, stated ONCE.
@@ -8070,6 +8101,38 @@ schema TrustedBuilder:
         len(builders) == len({b: 1 for b in builders}), \
             "TrustedBuilder.builders names an identity twice: ${[b for b in builders if len([x for x in builders if x == b]) > 1]}"
 
+# A registry host as a docker config names it: lowercase DNS labels, an
+# optional port, and nothing else (no scheme, path or userinfo).
+_REGISTRY_HOST_RE = r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$"
+
+schema RegistryCredential:
+    """How a control plane's image signature verifier logs in to one registry
+    to read an image's signatures (forge.Signing.registry_credentials).
+
+        forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+
+    `registry` is the registry host as the image reference names it, with an
+    optional `:port`: `ghcr.io`, `registry.example.com:5000`. No scheme, path
+    or user. `username` is the account the token belongs to. `secret` NAMES
+    the env's hosted secret holding the password or token, never the value:
+    `forge env secret set --env <env> GHCR_VERIFY_TOKEN`.
+
+    It is only ever used to READ the image's manifest and its `.sig` and
+    `.att` tags. Give it a read-only token (on GitHub, a PAT with
+    `read:packages` only): a token that can push is more than it needs.
+    """
+    registry: str
+    username: str
+    secret: str
+
+    check:
+        regex.match(registry, _REGISTRY_HOST_RE), \
+            "RegistryCredential.registry '${registry}' must be a registry host with an optional port, in lower case, e.g. 'ghcr.io' or 'registry.example.com:5000': no scheme (https://), path or user@"
+        username.strip() != "", \
+            "RegistryCredential '${registry}' needs a username: the account its token belongs to"
+        regex.match(secret, _STORE_NAME_RE), \
+            "RegistryCredential '${registry}': secret '${secret}' must NAME a value in the env's secret store (letters, digits and '_', not starting with a digit), set with `forge env secret set --env <env> <NAME>`; never the token itself"
+
 schema Signing:
     """Images and the bundle are signed, and the signature recorded.
 
@@ -8115,6 +8178,27 @@ schema Signing:
     An env with no control plane: `signing` unset is `off` there. Its bundles
     are not signed, and `org_kms` (a key only a control plane holds) cannot
     be enforced there.
+
+    `registry_credentials` (with `customer` or `keyless`) is how a control
+    plane's verifier reads images in a private registry other than the
+    platform's, one `forge.RegistryCredential` per registry host:
+
+        signing = forge.Signing {
+            mode = "enforce", key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com"
+            oidc_subject = "https://github.com/acme/api/.*"
+            registry_credentials = [
+                forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+            ]
+        }
+
+    Each names the env's hosted secret holding a READ-ONLY token, never the
+    token. forge declares them only to a control plane that advertises
+    `reads-verifier-registry-credentials`. An env with no control plane
+    accepts and ignores them: forge's own promote reads the registry with
+    this machine's docker credentials. The platform registry needs none (the
+    org's own verifier credential reads it), and a Google Artifact Registry
+    repository is read by granting the control plane's verifier service
+    account `roles/artifactregistry.reader` on it.
     """
     mode: ControlMode = "audit"
     key: "org_kms" | "customer" | "keyless" = "org_kms"
@@ -8123,12 +8207,17 @@ schema Signing:
     oidc_issuer?: str
     oidc_subject?: str
     control_plane_verifies: bool = False
+    registry_credentials: [RegistryCredential] = []
 
     check:
         not control_plane_verifies or key in ["customer", "keyless"], \
             "Signing.control_plane_verifies is set, but key = \"${key}\": the control plane verifies a key you control (key = \"customer\" or \"keyless\"); its own org_kms key needs no opt-in"
         not control_plane_verifies or key != "customer" or public_key, \
             "Signing.control_plane_verifies with key = \"customer\" needs public_key: the control plane verifies with the key's public half and holds no credentials for ${key_ref or 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
+        not registry_credentials or key in ["customer", "keyless"], \
+            "Signing.registry_credentials is set, but key = \"${key}\" verifies no image (the org_kms key signs bundles): set key = \"customer\" or \"keyless\", or drop registry_credentials"
+        len({c.registry: None for c in registry_credentials}) == len(registry_credentials), \
+            "Signing.registry_credentials names ${', '.join([c.registry for i, c in registry_credentials if c.registry in [x.registry for x in registry_credentials[:i]]])} more than once: one credential per registry host"
         key != "customer" or key_ref, \
             "Signing.key = \"customer\" needs key_ref: the public reference of the key you hold, e.g. 'gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k'"
         key == "customer" or not key_ref, \

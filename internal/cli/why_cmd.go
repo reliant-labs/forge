@@ -68,6 +68,8 @@ func newWhyCmd() *cobra.Command {
 	var (
 		jsonOut bool
 		verbose bool
+		cloud   bool
+		at      string
 	)
 	cmd := &cobra.Command{
 		Use:   "why [reason]",
@@ -87,6 +89,12 @@ on any infrastructure. Works anywhere: it reads nothing from the directory.
   forge why --verbose        also each thesis and the claim of every benefit it cites
   forge why <reason>         one reason in full (ids: forge why --json | jq '.reasons[].id')
   forge why --json           for machines (the MCP why tool); always the full text
+  forge why --cloud          the adoption ladder: what each rung you climb on Reliant
+                             unlocks, from monitoring an app forge never built to
+                             forge-native (docs/hosted/capability-tiers.md, rendered)
+  forge why --cloud --at 4   where a user on rung 4 (or its id, host) is, and what
+                             the next rung adds: tell your user after a deploy
+  forge why --cloud --json   forge.why.cloud/v1, for anything that renders the ladder
 
 Next, 'forge project benefits --all': every benefit, one layer at a time.`,
 		Args: cobra.MaximumNArgs(1),
@@ -94,6 +102,23 @@ Next, 'forge project benefits --all': every benefit, one layer at a time.`,
 			reg, err := benefits.Load()
 			if err != nil {
 				return err
+			}
+			if at != "" && !cloud {
+				return cliutil.UserErr(cmdutil.Name()+" why --at "+at,
+					"--at names a rung of the adoption ladder, which only --cloud prints", "",
+					"run "+cmdutil.Name()+" why --cloud --at "+at)
+			}
+			if cloud {
+				if len(args) == 1 {
+					return cliutil.UserErr(cmdutil.Name()+" why --cloud "+args[0],
+						"--cloud prints the adoption ladder, not a reason", "",
+						"name a rung with --at (e.g. --at 4), or drop --cloud for the reason "+args[0])
+				}
+				rep, err := buildWhyCloudReport(reg, at)
+				if err != nil {
+					return err
+				}
+				return writeWhyCloudOutput(cmd.OutOrStdout(), rep, jsonOut, verbose)
 			}
 			id := ""
 			if len(args) == 1 {
@@ -108,6 +133,8 @@ Next, 'forge project benefits --all': every benefit, one layer at a time.`,
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Print the reasons as JSON (forge.why/v1)")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "Print each thesis and the claim of every benefit a reason cites")
+	cmd.Flags().BoolVar(&cloud, "cloud", false, "Print the adoption ladder: what each rung on Reliant unlocks, and its status (forge.why.cloud/v1 with --json)")
+	cmd.Flags().StringVar(&at, "at", "", "With --cloud: the rung the user is on (a number or an id, e.g. 4 or host): what they have, and what the next rung adds")
 	return cmd
 }
 

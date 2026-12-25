@@ -109,11 +109,12 @@ against the Deployments at all.
   `<binary> db migrate force <version>` (same `DATABASE_URL`, run as a one-off
   — the only route to a hosted database), or
   `forge db migrate force <version> --dsn ...` from a checkout of that
-  release. Both are `Migrator.Force`. Forcing runs no SQL; it records the
-  version and keeps `schema_migrations_applied` in step, so the next `up`
-  proceeds. The versions a failed run applied before the one that failed are
-  recorded as each finishes, also when the process is killed. A binary scaffolded before `force` existed lacks the
-  subcommand; copy it from a fresh scaffold's `cmd/<binary>/cmd/db.go`.
+  release. Both call `Migrator.Force`: no SQL runs; the version and
+  `schema_migrations_applied` are updated so `up` can proceed. To rerun, use
+  `forge db migrate force <previous> --stopped-at <stopped>`: requires the
+  schema still dirty there (`db/recovery`). Each completed version is recorded,
+  even if the process is killed. If an older binary lacks `force`, copy it from
+  a fresh scaffold's `cmd/<binary>/cmd/db.go`.
 - **A migration's lock is busy.** It fails fast, is retried, and if the blocker
   outlasts the attempts the run fails with the schema unchanged. See
   `db/migration-timeouts`, also for how to write an index migration that the

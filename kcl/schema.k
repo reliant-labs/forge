@@ -9437,7 +9437,8 @@ schema Uptime:
 
       * every `forge.OnHosted` frontend            -> check `<frontend>`, GET /
       * every `forge.OnHosted` workload exposing a port
-                                                   -> check `<workload>`, GET /
+                                                   -> check `<workload>`, GET /;
+        any answer below 500 is up (an API may serve nothing at `/`)
       * every HTTPRoute whose gateway has a hostname
                                                    -> check `route-<route>`, GET
         its public URL; any answer below 500 is up (the route's own path may

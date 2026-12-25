@@ -74,14 +74,34 @@ Two details that trip people up:
   the context to the daemon, so a root context on a large monorepo ships the
   whole tree for a build that reads one directory.
 
-forge refuses a `context` that is absolute, escapes the project root, does
-not exist, or is a file. `forge build <env> --plan` runs the same check and
-prints the resolved context in every docker step
+A project in a subdirectory of a git repository may name a context above its
+own root (`context = ".."`, with `dockerfile = "../deploy/Dockerfile"`), up to
+the repository root. The project's `.dockerignore` does not apply out there, so
+forge reads the one docker will (`<Dockerfile>.dockerignore`, else the context
+root's) and **refuses the build when it would send `.env*`, `.forge/` or `.git`**.
+Docker's patterns are anchored at the context root, so write them for every
+depth:
+
+```
+**/.env*
+**/.forge
+**/.git
+```
+
+It warns, without refusing, about gitignored files the context sends: the image
+then depends on content no commit records. With `inputs` declared, name the
+`../` paths the Dockerfile COPYs too, or an earlier release's image is never
+reused.
+
+forge refuses a `context` that is absolute, leaves both the project and its
+repository (symlinks followed), does not exist, or is a file. `forge env build
+<env> --plan` runs the same checks and prints the resolved context in every
+docker step
 (`docker build -f frontends/internal-console/Dockerfile frontends/internal-console`),
 so a context mistake is a PR-time failure rather than a release-cut one.
 
 A render only reads the declaration, so it succeeds either way. A context that
-is absolute or leaves the project root is also a `warning:` from
+is absolute or leads out of the repository is also a `warning:` from
 `forge env render` and a `forge lint` finding
 (`docker-build-context/outside-project`). Two ways to build files that live
 elsewhere: pin them as the context with `forge.GitSource` (the same repository

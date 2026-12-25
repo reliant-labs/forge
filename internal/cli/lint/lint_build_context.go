@@ -1,10 +1,11 @@
 // File: internal/cli/lint/lint_build_context.go
 //
-// docker-build-context — a DockerBuild.context written as a path that leaves
-// the project. `forge env build` refuses it, but a render succeeds, so without
-// this it is found at build time. The check is over each env's real render; a
-// render that fails here is skipped, since `forge env render` owns render
-// errors.
+// docker-build-context — a DockerBuild.context written as a path that
+// `forge env build` refuses: absolute, or out of both the project and the git
+// repository holding it. A render succeeds, so without this it is found at
+// build time. (The rule ID predates contexts elsewhere in the repository being
+// allowed, and is kept.) The check is over each env's real render; a render
+// that fails here is skipped, since `forge env render` owns render errors.
 package lint
 
 import (

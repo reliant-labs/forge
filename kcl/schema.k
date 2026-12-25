@@ -4370,7 +4370,11 @@ schema DockerBuild(Build):
     dockerfile: str | GitSource = "Dockerfile"
     # The MAIN build context — the directory `docker build` sends as its
     # context, relative to the project root. Empty is the project root, so
-    # an unset context builds exactly as before. Set it when the Dockerfile
+    # an unset context builds exactly as before. A project in a subdirectory
+    # of a git repository may reach up to the repository root
+    # (`context = ".."`); forge then refuses a context that would send .env*,
+    # .forge/ or .git, because the project's .dockerignore no longer applies.
+    # Set it when the Dockerfile
     # was written to be run from its own directory (`COPY package.json ./`
     # with no path prefix); a Dockerfile that COPYs repo-root paths wants
     # the default. This is DISTINCT from `build_contexts`, which are NAMED

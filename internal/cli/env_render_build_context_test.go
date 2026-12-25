@@ -9,9 +9,9 @@ import (
 	"github.com/reliant-labs/forge/internal/kclplugin"
 )
 
-// `forge env build` refuses a context path that leaves the project; a render
-// still succeeds, so it has to say so. The warning goes to stderr: stdout is
-// the manifest stream.
+// `forge env build` refuses a context path that leaves the project and its git
+// repository (this fixture is in none); a render still succeeds, so it has to
+// say so. The warning goes to stderr: stdout is the manifest stream.
 func TestEnvRender_WarnsOfABuildContextOutsideTheProject(t *testing.T) {
 	if testing.Short() {
 		t.Skip("evaluates KCL; runs in task test")

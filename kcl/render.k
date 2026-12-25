@@ -4380,6 +4380,8 @@ _render_managed_database_record = lambda db: any, part_of: str -> any {
             labels = labels_lib.managed_labels(db.name, part_of) | {"forge.dev/cluster" = db.cluster}
         }
         spec = (tiers.managed_database_json(db.spec) | {"dashboards": _dashboards_spec(db.dashboards)}) if db.dashboards else db.spec
+        if db.cluster_settings:
+            clusterSettings = db.cluster_settings
     }
 }
 
@@ -5030,7 +5032,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
     _pt = _primary_target(b)
     _ns = _pt.namespace if _pt else ""
     _project = b.project
-    _dbs = [_render_database(db, b) for db in b.databases]
+    _dbs = [_render_database(db, b) | {"cluster_settings": _database_cluster_settings(db, b)} for db in b.databases]
     labels_lib.stamp_env_all(
         [_render_runtime_class_manifest(rc, _ns, _project) for rc in b.runtime_classes] \
         + _namespaces(b, entities) \

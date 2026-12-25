@@ -91,7 +91,7 @@ type Context struct {
 	// DatabasePlacement pins a ManagedDatabase's instances onto the nodes
 	// that may hold data, spreads them across zones, and picks their
 	// StorageClass. Empty renders no placement, which is what a single-pool
-	// cluster wants, and what forge's own cluster path passes.
+	// cluster wants.
 	DatabasePlacement *DatabasePlacement
 
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
@@ -134,25 +134,25 @@ type DatabaseBackup struct {
 	// "gs://...". RenderManagedDatabase appends the database's own segment,
 	// so two databases can never share a prefix.
 	// +required
-	Bucket string
+	Bucket string `json:"bucket"`
 
 	// EndpointURL overrides the object store endpoint (an in-cluster
 	// S3-compatible store in dev and e2e). Empty uses the provider's real
 	// endpoint, which is what prod wants.
-	EndpointURL string
+	EndpointURL string `json:"endpointURL,omitempty"`
 
 	// CredentialSecret names a Secret in the database's namespace holding
 	// ACCESS_KEY_ID and ACCESS_SECRET_KEY. Empty means NO static
 	// credential: on GCS the instance authenticates with Workload Identity
 	// (googleCredentials.gkeEnvironment), which is the prod mode and the
 	// reason this is not required.
-	CredentialSecret string
+	CredentialSecret string `json:"credentialSecret,omitempty"`
 
 	// RetentionPolicy is a barman retention window ("30d"). Empty keeps
 	// backups forever, which is a cost decision rather than a safe default,
 	// so environments set it. It is the environment's default: a database
 	// that declares spec.backup.retentionDays gets its own window instead.
-	RetentionPolicy string
+	RetentionPolicy string `json:"retentionPolicy,omitempty"`
 
 	// ServerName overrides the WAL stream this database archives under,
 	// inside the bucket prefix. Empty derives one from the database name
@@ -171,7 +171,7 @@ type DatabaseBackup struct {
 	// a fresh stream per restore (a counter, the deployment generation, a
 	// timestamp) and pass it here. forge cannot derive it: the number of
 	// times this database has been restored is not in the spec.
-	ServerName string
+	ServerName string `json:"serverName,omitempty"`
 }
 
 // DatabasePlacement is where a database's instances may run. A data tier's
@@ -180,15 +180,14 @@ type DatabaseBackup struct {
 // physically lives and whether it survives a pool being recycled.
 //
 // Every field is a platform decision, never a spec one, and each renders only
-// when set: a nil or zero placement renders a Cluster with none of these keys,
-// which is what forge's own cluster path passes.
+// when set: a nil or zero placement renders a Cluster with none of these keys.
 type DatabasePlacement struct {
 	// NodeSelector restricts instances to matching nodes. It renders at
 	// spec.affinity.nodeSelector, where CNPG's v1 Cluster reads it.
-	NodeSelector map[string]string
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 	// Tolerations let instances onto tainted nodes. They render at
 	// spec.affinity.tolerations.
-	Tolerations []v1alpha1.Toleration
+	Tolerations []v1alpha1.Toleration `json:"tolerations,omitempty"`
 
 	// ZoneSpread spreads instances across zones and requires them on
 	// separate hosts: CNPG's pod anti-affinity becomes required on
@@ -200,20 +199,20 @@ type DatabasePlacement struct {
 	// Pending, while two instances on one host share every failure. A
 	// single-instance database is unaffected. Changing it on an existing
 	// Cluster moves no running instance; new or rescheduled ones follow it.
-	ZoneSpread bool
+	ZoneSpread bool `json:"zoneSpread,omitempty"`
 
 	// StorageClass names the StorageClass of the instances' PVCs
 	// (spec.storage.storageClass). Empty uses the cluster's default class,
 	// as before. Pinning the class an existing Cluster's PVCs already have
 	// changes nothing for them; a different class applies to new PVCs only.
-	StorageClass string
+	StorageClass string `json:"storageClass,omitempty"`
 
 	// ResizeInUseVolumes writes spec.storage.resizeInUseVolumes: true, so a
 	// raised storage size grows the bound PVCs online. CNPG defaults it to
 	// true today; it is written explicitly, like enableSuperuserAccess, for
 	// a platform that grows volumes and must not depend on that default.
 	// False writes nothing (CNPG's default), never false.
-	ResizeInUseVolumes bool
+	ResizeInUseVolumes bool `json:"resizeInUseVolumes,omitempty"`
 }
 
 // Label keys CNPG puts on a Cluster's instance pods, which a placement's

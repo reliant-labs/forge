@@ -52,8 +52,9 @@ func TestSkillListDefaultFitsOnOneScreen(t *testing.T) {
 	// 62: so is `ml/discover`, the entry point of the `forge ml` noun.
 	// 63: so is `cloud` (what Reliant Cloud gives an app, rung by rung: the
 	// skill an agent loads after a deploy).
-	if lines > 63 {
-		t.Errorf("default `skill list` is %d lines, want <= 63 — it must be readable in one call:\n%s", lines, got)
+	// 64: so is `readiness` (reviewing any app, in a repo with or without forge).
+	if lines > 64 {
+		t.Errorf("default `skill list` is %d lines, want <= 64 — it must be readable in one call:\n%s", lines, got)
 	}
 	if lines < 10 {
 		t.Errorf("default `skill list` collapsed to %d lines — it stopped being a catalog:\n%s", lines, got)

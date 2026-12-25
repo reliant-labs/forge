@@ -165,7 +165,7 @@ The migration that takes prod down is rarely wrong SQL; it is a lock queued behi
 - [Out-of-order migrations refused](benefits.md#migration-release-guard)
 - [Rollback floors per environment](benefits.md#rollback-floors)
 - [Backups and point-in-time restore](benefits.md#managed-postgres-backups) _(hosted)_
-- [Restores are drilled, not assumed](benefits.md#managed-postgres-restore-drill) _(hosted)_
+- [Database restores tested end to end](benefits.md#managed-postgres-restore-drill) _(hosted)_
 
 ---
 

@@ -202,13 +202,16 @@ func externalSecretChecks(e *KCLEntities, shape release.Shape) []secretCheck {
 // either way is an error, which leaves the name UNVERIFIABLE.
 type ownerKeyGetter struct {
 	lookup func(ctx context.Context, kctx, namespace string) (cluster.SecretEvidence, error)
-	want   map[string][]string // secret name -> every key any check requires
+	want   map[cluster.ResourceRef][]string // keys required at this exact location
 }
 
 func newOwnerKeyGetter(reader cluster.SecretOwnerReader, checks []secretCheck) ownerKeyGetter {
-	g := ownerKeyGetter{lookup: cluster.NewSecretEvidenceCache(reader), want: map[string][]string{}}
+	g := ownerKeyGetter{lookup: cluster.NewSecretEvidenceCache(reader), want: map[cluster.ResourceRef][]string{}}
 	for _, c := range checks {
-		g.want[c.Name] = append(g.want[c.Name], c.Keys...)
+		for _, loc := range c.AnyOf {
+			ref := cluster.ResourceRef{Context: loc.Context, Namespace: loc.Namespace, Name: c.Name}
+			g.want[ref] = append(g.want[ref], c.Keys...)
+		}
 	}
 	return g
 }
@@ -220,7 +223,7 @@ func (g ownerKeyGetter) GetSecretKeys(ctx context.Context, kctx, namespace, name
 	}
 	keys := map[string]struct{}{}
 	missing := false
-	for _, key := range g.want[name] {
+	for _, key := range g.want[cluster.ResourceRef{Context: kctx, Namespace: namespace, Name: name}] {
 		switch v := evidence.Judge(name, key); v.State {
 		case cluster.SecretProven:
 			keys[key] = struct{}{}

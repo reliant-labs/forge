@@ -29,6 +29,8 @@ This skill has two jobs: to let you tell the user, truthfully and briefly, what
 forge would do for this repo and what it costs; and to send you to the
 sub-skill that does the work. Survey before you quote a number.
 
+It plans adoption. To find problems in the app as it is, load `readiness`.
+
 `forge project benefits` lists what applies to the repo you are in: outside a
 forge project, only what works with no forge.yaml, each with its first step and
 an estimate (`--json` to query it, `--all` for everything). Run it during the
@@ -198,7 +200,7 @@ The playbooks marked `applies: any` are worth reading in any repo: `debug`,
 `testing`, `forge-libraries`, `observability/tracing-lint`,
 `observability/monitoring-only`, `deploy/record`, `deploy/external`,
 `deploy/polyrepo`, `deploy/static-site`, `db/orm-and-safety`,
-`db/own-migration-tool`, `migration/ownership`, `connect` and this one. The rest describe a forge project:
+`db/own-migration-tool`, `migration/ownership`, `connect`, `readiness` and this one. The rest describe a forge project:
 adapt them, do not obey them blindly.
 
 ## Leaving is easy too

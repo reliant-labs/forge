@@ -910,9 +910,9 @@ _Enforced · Reliant Cloud_
 
 <a id="managed-postgres-restore-drill"></a>
 
-### Restores are drilled, not assumed
+### Database restores tested end to end
 
-An automated drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not.
+A restore drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not; it is run by hand, not on a schedule.
 
 _Enforced · Reliant Cloud_
 
@@ -2827,7 +2827,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Signed release delivery
 
-Delivery bundles are signed with the org's key and the cluster applies a digest only if the signature verifies.
+Delivery bundles are signed with the org's key and each signature is verified and recorded; an env can opt in to applying a digest only if its signature verifies.
 
 _Enforced · Reliant Cloud_
 
@@ -2840,7 +2840,7 @@ _Enforced · Reliant Cloud_
 
 ### Tenant workloads sandboxed
 
-Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite proves no query, secret or network path crosses tenants.
+Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite checks that secrets, hostnames and image registry paths stay with their own org.
 
 _Enforced · Reliant Cloud_
 

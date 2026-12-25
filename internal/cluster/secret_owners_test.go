@@ -99,6 +99,63 @@ func TestSecretEvidenceJudgesByOwner(t *testing.T) {
 	}
 }
 
+func TestCNPGCustomCertificates(t *testing.T) {
+	for _, tc := range []struct {
+		name, certificates      string
+		ca, server, replication SecretState
+	}{
+		{"defaults", `{}`, SecretProven, SecretProven, SecretProven},
+		{"custom", `{"serverCASecret":"custom-ca","clientCASecret":"custom-client-ca","serverTLSSecret":"custom-server","replicationTLSSecret":"custom-replication"}`, SecretUnverified, SecretUnverified, SecretUnverified},
+		{"server-ca-only", `{"serverCASecret":"custom-ca"}`, SecretProven, SecretProven, SecretProven},
+		{"client-ca-only", `{"clientCASecret":"custom-ca"}`, SecretProven, SecretProven, SecretProven},
+		{"server-tls-only", `{"serverTLSSecret":"custom-server"}`, SecretProven, SecretUnverified, SecretProven},
+		{"replication-tls-only", `{"replicationTLSSecret":"custom-replication"}`, SecretProven, SecretProven, SecretUnverified},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evidence := NewSecretEvidence(ownerObjects(t, `{"apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster","metadata":{"name":"db"},
+				"spec":{"certificates":`+tc.certificates+`},"status":{"conditions":[{"type":"Ready","status":"True"}]}}`))
+			for _, secret := range []struct {
+				name string
+				keys []string
+				want SecretState
+			}{
+				{"db-ca", []string{"", "ca.crt", "ca.key"}, tc.ca},
+				{"db-server", []string{"", "tls.crt", "tls.key"}, tc.server},
+				{"db-replication", []string{"", "tls.crt", "tls.key"}, tc.replication},
+			} {
+				for _, key := range secret.keys {
+					if got := evidence.Judge(secret.name, key); got.State != secret.want {
+						t.Errorf("Judge(%q, %q) = %v, want %v", secret.name, key, got, secret.want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPreflightDeclaredOptionalOwnerReadFailure(t *testing.T) {
+	result, err := PreflightReport(context.Background(), PreflightOpts{
+		Context: "prod", Namespace: "app",
+		Manifests: `apiVersion: v1
+kind: Pod
+metadata: {name: api}
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/acme/api:v2
+      env:
+        - {name: TOKEN, valueFrom: {secretKeyRef: {name: integration, key: token, optional: true}}}
+`,
+		Owners: fakeSecretOwners{err: errors.New("certificates is forbidden")},
+	})
+	if err != nil || !result.OK() {
+		t.Fatalf("optional-only owner failure must not block: %v, %v", result, err)
+	}
+	if len(result.OptionalKeyWarnings) != 1 || !strings.Contains(result.OptionalKeyWarnings[0], "certificates is forbidden") || !strings.Contains(result.OptionalKeyWarnings[0], "token") {
+		t.Errorf("want optional lookup warning, got %v", result.OptionalKeyWarnings)
+	}
+}
+
 type fakeSecretOwners struct {
 	objects map[string][]map[string]any // by namespace
 	err     error

@@ -52,7 +52,7 @@ func TestToolsInstallKnowsTheLintTools(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go not on PATH")
 	}
-	err := runToolsInstall(context.Background(), "", false, "no-such-tool")
+	err := runToolsInstall(context.Background(), ".", "", false, "no-such-tool")
 	if err == nil {
 		t.Fatal("an unknown tool name installed nothing and passed")
 	}

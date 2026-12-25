@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,9 +58,12 @@ func TestIsolatedLoginIsWhatTheOrasPushesPresent(t *testing.T) {
 	}
 }
 
+// The URL is set because ErrorResponse.Error dereferences it. fmt recovers from
+// a nil one, but on some Windows machines the fault itself ends the test
+// program (golang/go#81238, #4008).
 func refusedPush(repository string) error {
 	return &hostedimage.PushError{Repository: repository, Err: &errcode.ErrorResponse{
-		Method: "POST", StatusCode: 401,
+		Method: "POST", URL: &url.URL{Scheme: "https", Host: "registry.example.com"}, StatusCode: 401,
 		Errors: errcode.Errors{{Code: "UNAUTHORIZED", Message: "the supplied credential is not valid"}},
 	}}
 }

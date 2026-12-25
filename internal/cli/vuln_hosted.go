@@ -176,6 +176,7 @@ func runVulnListHosted(ctx context.Context, out, errOut io.Writer, deps vulnDeps
 	}
 	writeVulnDocument(out, doc, now, "")
 	if filter.Match != "" {
+		writeVulnFindingLocations(out, doc.Findings)
 		writeHostedAdvisory(ctx, out, src, filter.Match)
 	}
 	_, _ = fmt.Fprintf(out, "findings: the control plane at %s, judged by the control plane\n", env.Endpoint)

@@ -50,9 +50,9 @@ or Firebase, a service another team ships to its own host — needs no Dockerfil
 and no forge.yaml. Record each deploy or mobile build its own tooling ships with
 `forge release record` (a version alone is enough: `deploy/record`). Server-side
 monitoring (`forge obs init`, then the standard `OTEL_*` variables:
-`observability/monitoring-only`) works independently and provides issues, alerts
-and an `obs check` verdict when telemetry is available. **Never embed the ingest
-bearer token in a mobile client**: mobile telemetry needs an authenticated
+`observability/monitoring-only`) works independently and provides issues and an
+`obs check` verdict when telemetry is available, not alerts. **Never embed the
+ingest bearer token in a mobile client**: mobile telemetry needs an authenticated
 server-side relay that keeps the ingest token on the server, not the direct
 server-monitoring setup in the app. Each is a step the user can stop after; what
 a later step adds (forge-driven deploys, then forge-native code beside the old)

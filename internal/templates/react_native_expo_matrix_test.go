@@ -13,6 +13,11 @@ import (
 // scaffold is reproducible and Expo publishing a patch cannot make Expo
 // Doctor flag the other pins as trailing.
 //
+// A pin covers only what the manifest declares. pnpm installs a missing peer at
+// its newest release, so a native module Expo's packages ask for with an open
+// range must be declared too (openPeers below). The resolved tree is checked by
+// TestE2EMobileConsumerConformance.
+//
 // To bump the SDK: pick the release (`npm view expo@58 version`), download its
 // tarball, copy `package/bundledNativeModules.json` over
 // testdata/expo-sdk-58/bundledNativeModules.json, set `version` (and the
@@ -22,6 +27,12 @@ import (
 //
 // scripts/expo-versions.sh reads the template's pins daily and opens a
 // deps:expo-outdated issue when Expo recommends newer ones.
+
+// openPeers are the native modules expo-router and expo-modules-core take as
+// peers at any version ("*", ">=0.13.0"). The app imports none of them.
+// react-native-worklets 0.15 arriving this way broke every new app's Android
+// build.
+var openPeers = []string{"react-native-gesture-handler", "react-native-reanimated", "react-native-worklets"}
 
 var expoManaged = regexp.MustCompile(`^(expo($|-)|@expo/|jest-expo$|babel-preset-expo$)`)
 
@@ -61,6 +72,11 @@ func TestReactNativeManifestMatchesVendoredExpoMatrix(t *testing.T) {
 			}
 		}
 
+		for _, name := range openPeers {
+			if _, ok := m.Dependencies[name]; !ok {
+				t.Errorf("workspace=%v: %s is not a dependency; pnpm would install its newest release, not expo@%s's %q", workspace, name, release.Version, matrix[name])
+			}
+		}
 		if got := pins["expo"]; got != release.Version {
 			t.Errorf("workspace=%v: expo = %q, want the exact vendored release %q", workspace, got, release.Version)
 		}
@@ -87,8 +103,10 @@ func TestReactNativeManifestMatchesVendoredExpoMatrix(t *testing.T) {
 		if got, want := pins["react-test-renderer"], matrix["react"]; got != want {
 			t.Errorf("workspace=%v: react-test-renderer = %q, want %q (it must match the matrix's react)", workspace, got, want)
 		}
-		if got, want := pins["@react-native/jest-preset"], "~"+matrix["react-native"]; got != want {
-			t.Errorf("workspace=%v: @react-native/jest-preset = %q, want %q (tracks react-native %s)", workspace, got, want, matrix["react-native"])
+		for _, name := range []string{"@react-native/jest-preset", "@react-native/metro-config"} {
+			if got, want := pins[name], "~"+matrix["react-native"]; got != want {
+				t.Errorf("workspace=%v: %s = %q, want %q (tracks react-native %s)", workspace, name, got, want, matrix["react-native"])
+			}
 		}
 	}
 }

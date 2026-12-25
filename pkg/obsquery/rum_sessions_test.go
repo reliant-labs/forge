@@ -3,6 +3,7 @@ package obsquery
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -167,7 +168,7 @@ func TestSessionTimelineCompile(t *testing.T) {
 	for _, want := range []string{
 		"FROM t_org_a.otel_traces", "FROM t_org_a.error_events", "FROM t_org_a.error_stacks",
 		"ResourceAttributes['rum.sessionId'] = {", "'navigation'", "'click'", "'request_failed'", "'error'", "'event'",
-		"'documentLoad', 'routeChange'", "'mousedown'", "'custom-action'", "substring(path(",
+		"'documentLoad', 'routeChange'", "'mousedown'", "'" + webRuntimeClickScope + "'", "'custom-action'", "substring(path(",
 		"ORDER BY ts, kind, span_id", "LIMIT 51",
 	} {
 		if !strings.Contains(st.SQL, want) {
@@ -194,6 +195,18 @@ func TestSessionTimelineCompile(t *testing.T) {
 	f.Filters = []AttrFilter{{Key: "span.attr.userId", Value: "u"}}
 	if _, err := (SessionTimeline{Scope: f, SessionID: "s"}).Compile(); err != nil {
 		t.Errorf("filters must not break a timeline: %v", err)
+	}
+}
+
+// The runtime and this query must agree on the scope's name, or every click of
+// every site on the runtime silently leaves the timeline.
+func TestWebRuntimeClickScopeMatchesTheRuntime(t *testing.T) {
+	src, err := os.ReadFile("../../web-runtime/src/click-capture.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `export const CLICK_SCOPE = "` + webRuntimeClickScope + `";`; !strings.Contains(string(src), want) {
+		t.Errorf("click-capture.ts lacks %q", want)
 	}
 }
 

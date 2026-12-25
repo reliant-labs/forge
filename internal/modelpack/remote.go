@@ -7,17 +7,16 @@ import (
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/registry/remote"
-	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/retry"
 
 	"github.com/reliant-labs/forge/internal/dockercred"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 )
 
 // NewRepository opens repository (`host/path`, no tag or digest) with the
 // credential `docker push` would present (internal/dockercred). Loopback and
 // *.localhost registries are reached over plain HTTP, as a local k3d
 // registry is published.
-func NewRepository(repository string) (*remote.Repository, error) {
+func NewRepository(repository string) (*ocirepo.Repository, error) {
 	if strings.ContainsAny(repository, "@") || strings.Contains(repository[strings.LastIndex(repository, "/")+1:], ":") {
 		return nil, fmt.Errorf("repository %q must name a repository with no tag or digest", repository)
 	}
@@ -30,8 +29,7 @@ func NewRepository(repository string) (*remote.Repository, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read docker credentials: %w", err)
 	}
-	repo.Client = &auth.Client{Client: retry.DefaultClient, Cache: auth.NewCache(), Credential: credential}
-	return repo, nil
+	return ocirepo.New(repo, credential), nil
 }
 
 // ResolveDigest resolves a digest-pinned reference (`repo@sha256:…`) in its
@@ -74,7 +72,7 @@ func VerifyModelcarRef(ctx context.Context, packRef, carRef string) error {
 }
 
 // resolvePinned opens ref's repository and resolves its digest there.
-func resolvePinned(ctx context.Context, what, ref string) (*remote.Repository, ocispec.Descriptor, error) {
+func resolvePinned(ctx context.Context, what, ref string) (*ocirepo.Repository, ocispec.Descriptor, error) {
 	at := strings.LastIndex(ref, "@")
 	if at < 0 {
 		return nil, ocispec.Descriptor{}, fmt.Errorf("%s %s is not digest-pinned", what, ref)

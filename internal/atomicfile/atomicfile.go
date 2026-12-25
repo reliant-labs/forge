@@ -148,6 +148,12 @@ func WriteFile(path string, data []byte, perm fs.FileMode) error {
 // moment, and a refusal that outlasts that leaves newPath's old content.
 func Replace(oldPath, newPath string) error { return replaceFile(oldPath, newPath) }
 
+// Transient reports whether err is Windows refusing a file only while another
+// handle has it open: the refusal Replace retries. A caller that has more to
+// check between two attempts retries on it itself. No other platform refuses
+// that way, so there it is always false.
+func Transient(err error) bool { return transient(err) }
+
 // resolveTarget is the file a write to path lands in, with its current info.
 // A symlink resolves to its target, so the link survives the rename. A nil
 // FileInfo means nothing is there yet (or a dangling link); any other Lstat

@@ -139,6 +139,9 @@ type Migrator struct {
 	// dashRefs are the embedded migrations that name the dashboard role
 	// (dashboard.go).
 	dashRefs []dashboardRef
+	// indexFiles are the embedded migrations that build or drop one index and
+	// can simply be run again (indexfile.go), by version.
+	indexFiles map[uint]*indexFile
 }
 
 // Open builds a Migrator over the embedded migration set in opts.FS, on one
@@ -186,6 +189,11 @@ func Open(opts Options) (*Migrator, error) {
 		_ = src.Close()
 		return nil, fmt.Errorf("open migrator: %w", err)
 	}
+	index, err := scanIndexFiles(opts.FS, dir, embedded)
+	if err != nil {
+		_ = src.Close()
+		return nil, fmt.Errorf("open migrator: %w", err)
+	}
 	db, err := dbtrace.Open("pgx/v5", sqlDSN(opts.DSN))
 	if err != nil {
 		_ = src.Close()
@@ -194,7 +202,7 @@ func Open(opts Options) (*Migrator, error) {
 	// The cap states the invariant, so a second session is a deadlock in
 	// every test rather than a surprise behind a production pooler.
 	db.SetMaxOpenConns(1)
-	mg, err := openSession(context.Background(), db, src, embedded, opts.Run, cfg)
+	mg, err := openSession(context.Background(), db, src, embedded, index, opts.Run, cfg)
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open migrator: %w", err)
@@ -210,15 +218,18 @@ func Open(opts Options) (*Migrator, error) {
 // concurrent run building its own would otherwise race. See runlock.go. On
 // error it closes the connection and src (whose handle golang-migrate never
 // took ownership of); db stays the caller's.
-func openSession(ctx context.Context, db *sql.DB, src source.Driver, embedded sourceSet, run RunOptions, cfg *postgres.Config) (*Migrator, error) {
+func openSession(ctx context.Context, db *sql.DB, src source.Driver, embedded sourceSet, index map[uint]*indexFile, run RunOptions, cfg *postgres.Config) (*Migrator, error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		_ = src.Close()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
+	if cfg.MultiStatementEnabled {
+		index = nil // golang-migrate runs the files statement by statement.
+	}
 	var m *migrate.Migrate
 	err = withRunLock(ctx, conn, func() (err error) {
-		m, err = bindMigrate(ctx, conn, src, embedded, cfg, run)
+		m, err = bindMigrate(ctx, conn, src, embedded, index, cfg, run)
 		return err
 	})
 	if err != nil {
@@ -226,7 +237,7 @@ func openSession(ctx context.Context, db *sql.DB, src source.Driver, embedded so
 		_ = conn.Close()
 		return nil, err
 	}
-	return &Migrator{m: m, conn: conn, source: embedded, run: run}, nil
+	return &Migrator{m: m, conn: conn, source: embedded, run: run, indexFiles: index}, nil
 }
 
 // sqlDSN turns the DSN a caller handed Open into one database/sql's pgx
@@ -440,6 +451,7 @@ func (mg *Migrator) up(ctx context.Context) (res Result, err error) {
 	if err := recordCompat(ctx, mg.conn, mg.source); err != nil {
 		return res, err
 	}
+	mg.warnInvalidIndexes(ctx, res.Before)
 	applied, err := mg.apply(mg.m.Up)
 	if err != nil {
 		if recErr := recordFailedRun(ctx, mg.conn, mg.m, mg.source, res.Before); recErr != nil {

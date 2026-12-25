@@ -49,7 +49,7 @@ func TestBuildBenefitsReport(t *testing.T) {
 // Dogfood e3d99762: in a repo with no Go module (a Swift app, Deno edge
 // functions) the front door listed Go-only rows (pgtest, slow tests, test
 // budgets, tracing, svcerr, ...) as working "in this repo as it is", and none
-// of the any-stack entry points (security scan, gate run, heartbeats, obs init
+// of the any-stack entry points (security scan, gate run, obs init
 // --lang, presets, --kind any/observe). Rows needing a stack the repo lacks
 // are now listed apart, and those entry points are offered.
 func TestBenefitsCmd_ARepoWithNoGoModuleIsNotOfferedGoRows(t *testing.T) {
@@ -99,7 +99,7 @@ func TestBenefitsCmd_ARepoWithNoGoModuleIsNotOfferedGoRows(t *testing.T) {
 			t.Errorf("%q: offered=%v, listed apart=%v; want it listed apart", id, offered[id], other[id])
 		}
 	}
-	for _, id := range []string{"security-scan-any-repo", "gate-run-any-check", "heartbeats-external-jobs", "otel-bootstrap-any-language", "deploy-presets", "adopt-any-stack", "migration-safety", "record-deploys"} {
+	for _, id := range []string{"security-scan-any-repo", "gate-run-any-check", "otel-bootstrap-any-language", "deploy-presets", "adopt-any-stack", "migration-safety", "record-deploys"} {
 		if !offered[id] {
 			t.Errorf("%q is not offered to a repo with no Go module", id)
 		}

@@ -78,6 +78,10 @@ What each step changes for the forge starter:
   `query-string` if it was only there for Router's SDK 52 hoisting failure.
   Keep `@babel/runtime`: Expo declares it only as a dependency of its own packages,
   and under isolated pnpm it is not importable from the app.
+- `package.json`, native peers: declare `react-native-gesture-handler`,
+  `react-native-reanimated` and `react-native-worklets` with
+  `npx expo install <all three>`. Expo takes them as peers at any version, so an
+  app that does not declare them gets their newest releases, which may not build.
 - `app.json`: delete `newArchEnabled`; run `npx expo-doctor` to catch other removed
   fields. Router's `web.output` stays `"static"` if you export a static site.
 - `tsconfig.json`: delete `baseUrl` (TypeScript 6) and, once `expo/tsconfig.base` is

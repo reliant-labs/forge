@@ -1,21 +1,17 @@
 ---
 name: observability/instrument/react-native
-description: Instrument a React Native or Expo app for `forge obs` — what exists today (no forge SDK for React Native; forge-web-runtime's browser telemetry does not run there), JavaScript errors via ErrorUtils.setGlobalHandler sent as ERROR (FATAL when fatal) log records with exception.* through the fetch-only OTLP/JSON sender to the publishable app key `forge obs client-key` prints for a forge.ClientApp (platform react-native) on Reliant Cloud (a relay elsewhere), release identity and app.build from expo-application or react-native-device-info, a session.id per launch, crash-free sessions per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), native crashes through the Swift and Android guides, product events, and the limits.
+description: Enable opt-in Expo and React Native telemetry for forge obs — the DOM-free native runtime, publishable ClientApp logs URL, JS errors and sessions, app build identity, adoption for existing apps, and what still needs native crash instrumentation.
 emit: both
 applies: any
 ---
 
 # React Native and Expo
 
-The contract and the tiers are in `observability/instrument`. Be plain with the
-user about where this stands:
-
-- forge has **no React Native SDK**. `@reliantlabs/forge-web-runtime`'s
-  telemetry needs a DOM and does not run in React Native; a forge-scaffolded
-  Expo frontend gets no telemetry either (`frontend-runtime/telemetry`).
-- OpenTelemetry has no official React Native SDK. What follows uses only
-  `fetch` and the OTLP/JSON wire format, so it depends on nothing that might
-  not run on Hermes.
+The contract and tiers are in `observability/instrument`. Expo scaffolds wire
+`@reliantlabs/forge-web-runtime/native-telemetry` for launch sessions and
+JavaScript errors. This entry does not load the browser SDK and does not record
+native crashes, traces, replay, or console output. Collection is off until you
+configure a logs endpoint.
 - The app is a client: **the ingest token never goes in the bundle**
   (`EXPO_PUBLIC_*` values are public). On Reliant Cloud, declare it as a
   `forge.ClientApp` with `platform = "react-native"` and send to its
@@ -26,7 +22,48 @@ user about where this stands:
 Estimate: about an hour for JavaScript errors and events, plus the native
 guides if you want native crashes.
 
-## Tier 1: JavaScript errors as issues
+## Expo scaffold: enable and verify
+
+1. In the app's Expo build environment, set `EXPO_PUBLIC_FORGE_OTEL_LOGS_URL`
+   to the **full logs URL** (`/v1/logs` included) from
+   `forge obs client-key <env> <app>`, or to your relay's equivalent. Empty or
+   `off` disables collection. Rebuild to change a published app's endpoint.
+2. Set `EXPO_PUBLIC_FORGE_CLIENT_APP_NAME` when the declared app's name differs
+   from the frontend's scaffolded name, and `EXPO_PUBLIC_ENVIRONMENT` to your
+   environment name if the build does not already set it.
+3. Launch the app and trigger a known JavaScript error on a test device. Check
+   `forge obs issues <env> --platform react-native` and
+   `forge obs builds <env> --client <app>` for the error and the installed
+   build's session. A small test cohort can still be `low_adoption`.
+
+**Existing Expo apps:** `forge fix native-telemetry-opt-in` lists the adoption
+steps without changing owned files. Use runtime 0.14.10 or later and install
+`expo-application` with `npx expo install expo-application`. Copy the small
+`src/lib/telemetry.ts` adapter from a fresh scaffold, set its fallback service
+name to your app name, and import and call `initNativeTelemetry()` in your root
+layout after any dev-log setup. If you already own a global error handler,
+report into the runtime from that handler rather than installing a second one.
+The runtime README shows the lifecycle calls, default privacy behavior and
+how to report rejections explicitly.
+
+### Try it with local ClickStack
+
+Use a disposable dev environment with the local collector running. Set
+`EXPO_PUBLIC_FORGE_OTEL_LOGS_URL` to the Metro URL the device can reach, plus
+`/__forge/otel/v1/logs`. Start `FORGE_NATIVE_OTEL_RELAY=1 forge env up dev --telemetry=local` with the
+appropriate `--device-host` (iOS simulator: `127.0.0.1`; Android emulator:
+`10.0.2.2`). Use the actual Metro port, not a guessed `8081`. This route
+forwards only native JSON logs to the local collector, never to hosted dev
+telemetry. It does not authenticate a device: use loopback or a trusted
+network, not a public Metro tunnel. Existing apps adopting the local route
+also need `forge-native-otel-relay.cjs` and its middleware hook from the
+scaffold's `metro.config.js`; keep any middleware you already use.
+
+Verify events in `forge obs`, not only in Metro's console. For a smoke test,
+use a synthetic exception and an explicit, non-sensitive group when calling
+the runtime; the default record does not include the exception message.
+
+## Tier 1: manual sender for apps not using the runtime
 
 Copy the fetch-only sender from `observability/instrument` ("A fetch-only
 OTLP/JSON log sender") into the app as `telemetry.ts`, set its `resource`
@@ -89,6 +126,20 @@ launch; the sender's queue is in memory only.
 
 JavaScript stacks from a release bundle are minified; forge does not apply
 source maps for React Native. Keep the bundle's source map per build.
+
+## Attestation and renewal
+
+If the app declares attestation, `{}` in the `flush` calls above is **not**
+sufficient under enforce. Expose the native Swift/Android attestation manager
+through a native module. At every flush, await its expiry-aware session getter
+and pass `{ "X-Reliant-Attestation": session }`; do not cache the first token
+in JavaScript. If no valid session is available, keep a bounded persisted
+queue under enforce rather than draining it into 401 responses. The native
+manager must renew while the app remains active (and on foreground after
+suspension), following the renewal loops in those guides. Native trace, log
+and metric exporters must likewise replace headers when the session changes;
+renewing only the JavaScript sender leaves native telemetry broken. Verify
+both layers across expiry without a process restart.
 
 ## Native crashes
 
@@ -159,6 +210,7 @@ typed.
 ## What forge does not do for React Native
 
 No SDK (the sender above is the honest minimum), no source-map or native
-symbolication, and no proof that telemetry sent with the app's publishable
-key came from your app (a public credential: rate limits, the stamped
-identity and revocation bound it).
+symbolication, and, unless the app declares `attestation` (made from native
+code: the Swift and Android guides' "Attestation" sections), no proof that
+telemetry sent with its publishable key came from your app (a public
+credential: rate limits, the stamped identity and revocation bound it).

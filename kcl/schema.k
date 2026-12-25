@@ -7016,9 +7016,14 @@ schema StoreSource:
                       Bundle's primary cluster. Placement is declared, never
                       inferred, so an env with several clusters names it.
       * `secret_type` — the Kubernetes Secret type ESO gives the synced Secret:
-                      "Opaque" (default) or "kubernetes.io/basic-auth", which
+                      "Opaque" (default); "kubernetes.io/basic-auth", which
                       is what a CloudNativePG managed role's passwordSecret
-                      must be (keys `username` and `password`).
+                      must be (keys `username` and `password`); or
+                      "kubernetes.io/dockerconfigjson", which is what an
+                      imagePullSecret must be (key `.dockerconfigjson`, a
+                      docker config document). A Secret's type cannot be
+                      changed in place: adopting a live Secret needs the type
+                      it already has.
       * `labels`    — labels ESO puts on the synced Secret (CloudNativePG
                       applies a changed password at once only when the Secret
                       carries `cnpg.io/reload: "true"`).
@@ -7037,7 +7042,7 @@ schema StoreSource:
     creation_policy: "Orphan" | "Merge" = "Orphan"
     shadow: bool = False
     cluster?: str
-    secret_type: "Opaque" | "kubernetes.io/basic-auth" = "Opaque"
+    secret_type: "Opaque" | "kubernetes.io/basic-auth" | "kubernetes.io/dockerconfigjson" = "Opaque"
     labels: {str: str} = {}
 
     check:
@@ -7045,6 +7050,8 @@ schema StoreSource:
             "StoreSource.labels ${labels} must be Kubernetes label keys and values (a key may carry a DNS prefix and a '/'; a value is at most 63 letters, digits, '-', '_' or '.')"
         secret_type != "kubernetes.io/basic-auth" or ("username" in _ss_keys(StoreSource {store = store, data = data, templates = templates}) and "password" in _ss_keys(StoreSource {store = store, data = data, templates = templates})), \
             "StoreSource.secret_type 'kubernetes.io/basic-auth' needs the Secret keys `username` and `password` (Kubernetes refuses a basic-auth Secret without them); declare them in `data` and/or `templates`"
+        secret_type != "kubernetes.io/dockerconfigjson" or ".dockerconfigjson" in _ss_keys(StoreSource {store = store, data = data, templates = templates}), \
+            "StoreSource.secret_type 'kubernetes.io/dockerconfigjson' needs the Secret key `.dockerconfigjson` (Kubernetes refuses a dockerconfigjson Secret without it); declare it in `data` or `templates`"
         len(data) + len(templates) > 0, \
             "StoreSource produces no Secret key: declare `data` (key -> store name) and/or `templates`"
         all k, _v in data { regex.match(k, _SECRET_KEY_RE) } and all k, _v in templates { regex.match(k, _SECRET_KEY_RE) }, \

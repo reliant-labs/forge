@@ -92,8 +92,8 @@ const goCacheFloor = gocache.Floor
 // in a PID namespace of its own (a sandboxed command) cannot see the builds
 // outside it, so it assumes one goCacheLongLived old (pidNamespaceIsPartial)
 // rather than none. What it does not cover is a build hidden from a trim in
-// the initial namespace (none can be) or a hard-pressure trim, which takes
-// that risk only to stop a disk filling, never at rest.
+// the initial namespace (none can be), or a tool that is not in
+// goToolchainProcs or forgeLoaders.
 const goCacheMinFloor = gocache.MinFloor
 
 // goCacheWorkers bounds how many shards are read and trimmed at once. The
@@ -666,6 +666,13 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 	if pc, why, hard, ok := r.goCachePressureCutoff(root, sample, len(shards), now, budget, estTotal, lease); ok && pc.After(cutoff) {
 		cutoff, pressure, hardPressure = pc, why, hard
 	}
+	// What the lease alone keeps, so a disk that stays full is explained.
+	leased := ""
+	if !lease.IsZero() && cutoff.Equal(lease) {
+		if kept := goCacheProtectedByBuild(sample, len(shards), cutoff); kept > 0 {
+			leased = fmt.Sprintf("; leaving ~%.1f GiB that running Go builds may hold", float64(kept)/float64(GiB))
+		}
+	}
 	overBudget := ""
 	if estTotal > budget {
 		// Over its size budget: the per-pass cap must not stop the trim short
@@ -683,7 +690,7 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 	}
 
 	r.print("%s %s: ~%.1f GiB estimated (budget %.1f GiB, trimmed to %.1f GiB when over); deleting entries last used before %s (age rule %s, floor %s, down to %s only to meet the budget, and the start of any running Go build)%s\n",
-		label, root, float64(estTotal)/float64(GiB), float64(budget)/float64(GiB), float64(budget)*goCacheLowWater/float64(GiB), cutoff.Format(time.RFC3339), unused, goCacheFloor, goCacheMinFloor, heldBack+pressure+overBudget)
+		label, root, float64(estTotal)/float64(GiB), float64(budget)/float64(GiB), float64(budget)*goCacheLowWater/float64(GiB), cutoff.Format(time.RFC3339), unused, goCacheFloor, goCacheMinFloor, heldBack+pressure+leased+overBudget)
 	for _, p := range pass.samples {
 		r.print("  %s %s\n", verb(apply), p)
 	}
@@ -804,13 +811,10 @@ type GoCacheTrim struct {
 	OldestLiveBuild time.Duration `json:"oldest_live_build_ns,omitempty"`
 	// Pressure is true when the volume's free space was under a pressure
 	// line and the trim reached inside the safety floor
-	// (goCachePressureCutoff): under the soft line down to the minimum floor,
-	// never past a live-build lease; under the hard line (HardPressure) past
-	// any lease too, down to the pressure floor.
+	// (goCachePressureCutoff), never past a live-build lease.
 	Pressure bool `json:"pressure,omitempty"`
 	// HardPressure is true when the free space was under the hard line
-	// (go_cache_pressure_free_gib, or host_reserve_gib) and the trim reached
-	// past any live-build lease.
+	// (go_cache_pressure_free_gib, or host_reserve_gib).
 	HardPressure bool `json:"hard_pressure,omitempty"`
 }
 
@@ -860,24 +864,21 @@ func (r Runner) goCachePressureLines(capacity uint64) (soft, hard uint64) {
 //   - Under the soft line the trim reaches inside the 2h floor down to the
 //     minimum floor (the size rule's own limit), and NEVER past lease: the
 //     disk is filling but not full, so no running build may lose an entry.
-//   - Under the hard line it reaches past lease too, down to
-//     gocache.PressureFloor, the minimum floor (hard is true): never an entry
-//     used in the last few minutes, which every running build may be reading.
+//   - Under the hard line it does the same down to gocache.PressureFloor, for
+//     enough to clear that line (hard is true), and NEVER past lease either.
 //
 // ok is false when there is no pressure: the volume cannot be read, is above
 // both lines, or the cache is under its low-water mark (then something else
 // fills the disk, and taking this cache's young entries would only fail
 // builds).
 //
-// Why the hard line reaches where the size rule never does (the floor
-// history above, #1191): the size rule's remedy for a fill it cannot reach is
-// a slower fill or a larger budget, and a disk that fills first stops every
-// build, the daemon and the databases on it. A build that loses an entry it
-// resolved fails with "could not import ... no such file or directory" and
-// succeeds on a rerun; that is the price, paid only while the disk is nearly
-// full. Why that is only the hard line's: a line at 40% of an 878 GiB build
-// box (2026-12-01) held the disk under it for hours, so every pass took
-// entries running builds were reading and failed them.
+// Why the hard line keeps to lease as well. Until 2026-12-22 it did not, so
+// that a nearly full disk always got space back: an 878 GiB build box with
+// 44.5 GiB free cut 65 minutes back while a 39-minute-old build ran, whose
+// entries can be 104 minutes old. A build that loses one fails, and its rerun
+// writes the entry again. A running build now holds the trim back for at most
+// goCacheLongLived; meanwhile the machine's other reclaim classes free space,
+// and the admission reserve refuses new heavy work.
 func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64, lease time.Time) (cutoff time.Time, why string, hard, ok bool) {
 	if sample.shards == 0 {
 		return time.Time{}, "", false, false
@@ -925,14 +926,14 @@ func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards
 	if cutoff.After(floorCut) {
 		cutoff = floorCut
 	}
-	if hard {
-		why = fmt.Sprintf("; DISK PRESSURE (hard line): %.1f GiB free under the %.1f GiB hard line (go_cache_pressure_free_gib, or host_reserve_gib), so entries used since %s are taken too, past any running Go build (pressure floor %s, ~%.1f GiB)",
-			float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), floor, float64(need)/float64(GiB))
-		return cutoff, why, true, true
-	}
 	held := ""
 	if !lease.IsZero() && lease.Before(cutoff) {
 		cutoff, held = lease, ", held back by a running Go build"
+	}
+	if hard {
+		why = fmt.Sprintf("; DISK PRESSURE (hard line): %.1f GiB free under the %.1f GiB hard line (go_cache_pressure_free_gib, or host_reserve_gib), so entries used since %s are taken too, down to %s and never a running Go build's%s (~%.1f GiB)",
+			float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), floor, held, float64(need)/float64(GiB))
+		return cutoff, why, true, true
 	}
 	why = fmt.Sprintf("; DISK PRESSURE (soft line): %.1f GiB free under the %.1f GiB soft line (go_cache_soft_pressure_free_percent of the volume), so entries used since %s are taken too, down to %s and never a running Go build's%s (~%.1f GiB)",
 		float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), floor, held, float64(need)/float64(GiB))

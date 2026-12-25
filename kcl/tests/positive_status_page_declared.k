@@ -39,6 +39,7 @@ output = forge.render(forge.Bundle {
         title = "Acme status"
         logo_url = "https://acme.example.com/logo.svg"
         accent_color = "#5B21B6"
+        theme = "dark"
         links = [forge.StatusLink {label = "Support", url = "https://acme.example.com/help"}]
         components = [
             forge.StatusComponent {name = "Website", checks = ["site"]}
@@ -50,7 +51,7 @@ output = forge.render(forge.Bundle {
 _p = output.status_page
 
 assert_title = _p.title == "Acme status"
-assert_presentation = _p.logo_url == "https://acme.example.com/logo.svg" and _p.accent_color == "#5B21B6"
+assert_presentation = _p.logo_url == "https://acme.example.com/logo.svg" and _p.accent_color == "#5B21B6" and _p.theme == "dark"
 assert_links = _p.links == [{label = "Support", url = "https://acme.example.com/help"}]
 assert_component_order = [c.name for c in _p.components] == ["Website", "API"]
 assert_checks_sorted = _p.components[1].checks == ["api", "api-ready", "route-billing"]

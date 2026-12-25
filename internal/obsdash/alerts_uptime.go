@@ -2,7 +2,7 @@ package obsdash
 
 import (
 	"fmt"
-	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/reliant-labs/forge/pkg/alerting"
@@ -24,73 +24,133 @@ import (
 // which is a new notification, as it should be.
 //
 // ONE OUTAGE, ONE ALERT. forge derives a check per public route, so a backend
-// behind 30 routes has 30 checks that fail together when it is down. A route
-// check records the backend its route sends to (AlertInput.UptimeBackends),
-// and both defaults can opt in via min_grouped_checks (0 disables grouping).
-// Per-check labels are unchanged by default. When enabled, grouping is in
-// the rule, so every sink (the inbox,
-// email, Autopilot, a customer's PagerDuty, the alert history) sees one alert:
+// behind 30 routes has 30 checks that fail together when it is down. What an
+// instance is about is therefore what failed, not which probe noticed:
 //
-//   - UptimeCheckFailing/Down: once min_grouped_checks checks of a backend are
-//     failing together they are one instance, labelled backend, grouped_by =
-//     "backend" and check = the backend's representative (its first armed
-//     check by name, fixed at render so the instance's identity never moves),
-//     with each failing check a finding. A check failing alone keeps its own
-//     instance (check = itself, plus backend), so a single broken route still
-//     alerts by name.
-//   - Staggered failures: a backend's checks do not fail on the same probe.
-//     A check is counted with its backend's group when it has failed ANY probe
-//     since the earliest current run of failures among them began, not only
-//     when it is failing now. The first check to fail therefore never alerts
-//     alone while its siblings are a probe or two behind (it needs `failures`
-//     probes to alert; they need one to join), and one passing probe of a
-//     sibling does not split the group again while the run lasts.
-//   - Membership is history, judgement is now: a member whose newest probe is
-//     older than uptimeStaleMinutes (a prober that stopped writing it) keeps
-//     the group together but never sets its severity, its value or its
-//     findings; only the fresh failing members are judged, as a lone check is.
-//   - CertificateExpiring/Soon: route checks on one host see one certificate,
-//     so when min_grouped_checks of them share a host they are one instance
-//     per host (labels host, grouped_by = "host", check = the representative).
-//   - A check with no backend (a url or target check) alerts as it always has,
-//     and an env with no route check renders the per-check SQL unchanged.
+//   - a route check is judged with the other route checks of its backend, the
+//     Service its HTTPRoute sends to (AlertInput.UptimeBackends): one instance
+//     per backend, labelled `backend`. It has no `check` label, because no one
+//     check is what it is about, and a label naming the failing checks would
+//     change the alert's identity, and page again, whenever that set moved.
+//     Its summary and its why findings name them instead (alerting.Why.Summary),
+//     so one broken route still reads by its own name;
+//   - a url or target check has no backend forge knows: one instance per
+//     check, labelled `check`.
+//
+// The backend is the identity from the first failure on, so checks that start
+// failing a probe or more apart, or recover apart, are one instance per level.
+//
+// A STANDING FAILURE MUST NOT HIDE AN OUTAGE. A route left broken keeps its
+// backend's UptimeCheckDown firing, and an alert that already fires does not
+// page again. So UptimeCheckDown also carries `scope`: "backend" when most of
+// the backend's judged checks are down, "route" when fewer are. A backend going
+// down behind a standing broken route is then a new alert, and a silence of the
+// broken route (scope = "route") leaves the backend watched. Most, not all: one
+// route the gateway answers itself would otherwise hold the scope at "route"
+// through every outage.
+//
+// The scope is part of the identity, so it must move only when the outage does.
+// It is judged over the whole outage (`began` on), not on the newest probes: a
+// check is down once it has failed since then, until it has passed more probes
+// than it failed, having failed fewer than `failures`. So the scope holds still
+// while checks start failing apart, recover apart, or pass one probe in the
+// middle. The outage begins at the earliest run of failures connected to one
+// still going: when the first checks to fail recover first, a slowly probed one
+// still failing must not make the outage look as if it began with it.
+//
+// A check with no probe since the outage began keeps its last answer, a pass (a
+// failing one's run would be part of the outage). Counting it down instead would
+// page the whole backend for one broken route whose siblings are probed every 10
+// minutes, and again as "route" when they next pass. The other side of that: in
+// a real outage, a route probed every 30 seconds can be down before most of its
+// siblings have been probed, which fires "route" and then "backend" when they
+// fail. Until they are probed the two cases have the same samples, so only
+// delaying the first page could tell them apart.
+//
+// The scope goes back to "route" once the outage's failures have left the
+// window, if a route is still broken: half an hour on, that is news, and the
+// next outage must be able to page. UptimeCheckFailing needs no scope: its band
+// is too short for a failure to be standing.
+//
+// AN OUTAGE KEEPS ITS WORST LEVEL. The level is read from the longest run of
+// failures in the outage, not only from the runs still going: when the first
+// check to fail is the first to recover, the others' shorter runs would
+// otherwise turn UptimeCheckDown back into a new UptimeCheckFailing, a page for
+// an outage that is ending.
+//
+// PROBES UNDER MAINTENANCE ARE SKIPPED (release.UptimeAttrMaintenance): a check
+// is judged on the probes since its last marked one, so a covered check neither
+// alerts nor counts, its siblings on the same backend are still judged, and its
+// run starts afresh when the window ends.
+//
+// CertificateExpiring/Soon follow the same rule with the host of a route
+// check's URL for the backend: one host serves one certificate (label `host`).
+//
+// `grouped_by` ("backend", "host") is DEPRECATED (removal: v2): v1.50.0 set it on
+// the alerts it grouped. It says nothing `backend` and `host` do not, and is
+// still written so that a route or silence matching it keeps matching.
 
 // uptimeStaleMinutes is how old the newest probe may be before UptimeCheckFailing
 // stops judging: a prober that died is the heartbeat's alert, not every check's.
 // It is above the longest interval a check may declare (release.MaxUptimeInterval).
 const uptimeStaleMinutes = 15
 
-func uptimeCheckList(in AlertInput) string {
-	q := make([]string, len(in.UptimeChecks))
+// uptimeSeries is the scan both defaults share: every sample of the three
+// gauges for the env's checks over the window, one row per check (`name`), the
+// samples in time order, split per metric. A sample is (metric, time, value,
+// http status, error type, maintenance mark). `subject` is what key says the
+// check is judged with (its backend, or its host), ” for a check judged alone.
+// `ups` holds only the probes since the last one made under maintenance.
+//
+// The check names are written once and the subjects by index, because the
+// whole rule must stay under alerting.MaxExprBytes for an env with hundreds of
+// routes.
+func uptimeSeries(env string, in AlertInput, window float64, key func(AlertUptimeBackend) string) string {
+	subjects, index := []string{""}, map[string]int{"": 1}
+	of := make([]string, len(in.UptimeChecks))
 	for i, c := range in.UptimeChecks {
-		q[i] = sqlQuote(c)
+		k := key(in.UptimeBackends[c])
+		if index[k] == 0 {
+			subjects = append(subjects, k)
+			index[k] = len(subjects)
+		}
+		of[i] = strconv.Itoa(index[k])
 	}
-	return strings.Join(q, ", ")
+	return fmt.Sprintf(`WITH probes AS (
+    SELECT Attributes['%[1]s'] AS name,
+           indexOf(%[2]s, name) AS k,
+           (MetricName, TimeUnix, Value, Attributes['%[3]s'], Attributes['%[4]s'], Attributes['%[5]s']) AS sample
+    FROM otel_metrics_gauge
+    WHERE MetricName IN ('%[6]s', '%[7]s', '%[8]s')
+      AND TimeUnix >= now() - INTERVAL %[9]s MINUTE
+      AND ResourceAttributes['deployment.environment.name'] = %[10]s
+      AND k > 0
+), series AS (
+    SELECT name,
+           any(%[11]s[[%[12]s][k]]) AS subject,
+           arraySort(x -> x.2, groupArray(sample)) AS pts
+    FROM probes
+    GROUP BY name
+), judged AS (
+    SELECT name, subject,
+           arrayFilter(p -> p.1 = '%[6]s', pts) AS probed,
+           arraySlice(probed, arrayLastIndex(p -> p.6 = 'true', probed) + 1) AS ups,
+           arrayFilter(p -> p.1 = '%[7]s', pts) AS durs,
+           arrayFilter(p -> p.1 = '%[8]s', pts) AS certs,
+           length(ups) AS n
+    FROM series
+)`, release.UptimeAttrCheck, sqlArray(in.UptimeChecks),
+		release.UptimeAttrStatus, release.UptimeAttrError, release.UptimeAttrMaintenance,
+		release.UptimeMetricUp, release.UptimeMetricDuration, release.UptimeMetricCertExpiry,
+		num(window), sqlQuote(env), sqlArray(subjects), strings.Join(of, ", "))
 }
 
-// uptimeSeries is the scan both defaults share: every sample of the three
-// gauges for the env's checks over the window, one row per check, the samples
-// in time order, split per metric. A sample is (metric, time, value, http
-// status, error type).
-func uptimeSeries(env string, in AlertInput, window float64) string {
-	return fmt.Sprintf(`WITH series AS (
-    SELECT Attributes['%[1]s'] AS check,
-           arraySort(x -> x.2, groupArray((MetricName, TimeUnix, Value, Attributes['%[2]s'], Attributes['%[3]s']))) AS pts
-    FROM otel_metrics_gauge
-    WHERE MetricName IN ('%[4]s', '%[5]s', '%[6]s')
-      AND TimeUnix >= now() - INTERVAL %[7]s MINUTE
-      AND ResourceAttributes['deployment.environment.name'] = %[8]s
-      AND Attributes['%[1]s'] IN (%[9]s)
-    GROUP BY check
-), judged AS (
-    SELECT check,
-           arrayFilter(p -> p.1 = '%[4]s', pts) AS ups,
-           arrayFilter(p -> p.1 = '%[5]s', pts) AS durs,
-           arrayFilter(p -> p.1 = '%[6]s', pts) AS certs
-    FROM series
-)`, release.UptimeAttrCheck, release.UptimeAttrStatus, release.UptimeAttrError,
-		release.UptimeMetricUp, release.UptimeMetricDuration, release.UptimeMetricCertExpiry,
-		num(window), sqlQuote(env), uptimeCheckList(in))
+func sqlArray(vs []string) string {
+	q := make([]string, len(vs))
+	for i, v := range vs {
+		q[i] = sqlQuote(v)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
 }
 
 // uptimeFindings is the SQL of the why payload's context.findings: the last
@@ -99,7 +159,7 @@ func uptimeSeries(env string, in AlertInput, window float64) string {
 // and `certs` in scope, and `n`, the number of probes in `ups`. A finding is
 // (code, ref, value, limit, message).
 func uptimeFindings(warnDays float64) string {
-	const tuple = `tuple(%s, check, %s, %s, %s)`
+	const tuple = `tuple(%s, name, %s, %s, %s)`
 	status := fmt.Sprintf(tuple, `'last_status'`, `toFloat64OrZero(ups[n].4)`, `toFloat64(0)`,
 		`if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4))`)
 	latency := fmt.Sprintf(tuple, `'latency_seconds'`, `durs[length(durs)].3`, `toFloat64(0)`,
@@ -119,291 +179,139 @@ func uptimeNext(env string) string {
 		env, release.UptimeMetricUp, release.UptimeMetricDuration, release.UptimeAttrCheck)
 }
 
-// uptimeFailingSQL fires per check on the run of failed probes at the end of
-// its series: N in a row (warning, UptimeCheckFailing) up to M (critical,
-// UptimeCheckDown, from M in a row). `value` is the length of the run.
+// uptimeGroupFindings bounds the failing checks one instance lists, so its why
+// payload stays far below alerting.MaxWhyBytes (an oversized one is refused,
+// and the alert with it). The summary names at most uptimeSummaryChecks.
+const (
+	uptimeGroupFindings = 25
+	uptimeSummaryChecks = 3
+)
+
+// uptimeFailingSQL fires per backend, and per check that has none, on the
+// longest run of failed probes in the outage its checks are having: N in a row
+// (warning, UptimeCheckFailing) up to M (critical, UptimeCheckDown, from M in a
+// row). `value` is the length of that run; for a check alerting alone it is the
+// run at the end of its series. Only a check probed within uptimeStaleMinutes is
+// judged. See the file comment for what is one instance.
 func uptimeFailingSQL(env string, in AlertInput, p map[string]float64) string {
-	if g := uptimeGroupsOf(in, func(b AlertUptimeBackend) string { return b.Backend }); p[PMinGroupedChecks] > 0 && len(g.checks) > 0 {
-		return uptimeFailingGroupedSQL(env, in, p, g)
-	}
-	band := uptimeFailingBand(p, "failures")
-	whyType := fmt.Sprintf("Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, since String, context Tuple(findings %s), next Array(String))",
-		pFailures, pCriticalFailures, uptimeFindingType)
-	return fmt.Sprintf(`%s, counted AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
-           arrayLastIndex(p -> p.3 > 0, ups) AS last_up,
-           n - last_up AS failures
-    FROM judged
-)
-SELECT check,
-       failures AS value,
-       toJSONString(CAST(tuple(
-           '%s', 'consecutive_failures', concat('%s/', check, '/-'),
-           toFloat64(failures), 'probes',
-           'probes since the last passing one, read from the up gauge',
-           tuple(toFloat64(%s), toFloat64(%s)),
-           '%sm',
-           formatDateTime(ups[last_up + 1].2, '%%Y-%%m-%%dT%%H:%%i:%%SZ', 'UTC'),
-           tuple(%s),
-           %s
-       ), '%s')) AS why
-FROM counted
-WHERE n > 0 AND %s
-  AND ups[n].2 >= now() - INTERVAL %d MINUTE
-ORDER BY check`,
-		uptimeSeries(env, in, p[pWindow]),
-		alerting.DetectorUptimeCheck, alerting.DetectorUptimeCheck,
-		num(p[pFailures]), num(p[pCriticalFailures]), num(p[pWindow]),
-		uptimeFindings(0), uptimeNext(env), whyType, band, uptimeStaleMinutes)
-}
-
-// certificateExpiringSQL fires per check whose certificate has CriticalDays or
-// fewer left (critical, CertificateExpiringSoon, an expired one included), or
-// WarnDays or fewer (warning, CertificateExpiring). `value` is the days left.
-func certificateExpiringSQL(env string, in AlertInput, p map[string]float64) string {
-	if g := uptimeGroupsOf(in, func(b AlertUptimeBackend) string { return b.Host }); p[PMinGroupedChecks] > 0 && len(g.checks) > 0 {
-		if g = g.atLeast(int(p[PMinGroupedChecks])); len(g.checks) > 0 {
-			return certificateExpiringGroupedSQL(env, in, p, g)
-		}
-	}
-	band := certificateBand(p, "days")
-	whyType := fmt.Sprintf("Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, context Tuple(findings %s), next Array(String))",
-		pWarnDays, pCriticalDays, uptimeFindingType)
-	return fmt.Sprintf(`%s, expiring AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
-           round(certs[length(certs)].3 / 86400, 1) AS days
-    FROM judged
-    WHERE length(certs) > 0
-)
-SELECT check,
-       days AS value,
-       toJSONString(CAST(tuple(
-           '%s', 'tls_expiry', concat('%s/', check, '/-'),
-           days, 'days',
-           'days until the certificate the last probe saw expires',
-           tuple(toFloat64(%s), toFloat64(%s)),
-           '%sm',
-           tuple(%s),
-           %s
-       ), '%s')) AS why
-FROM expiring
-WHERE %s
-ORDER BY check`,
-		uptimeSeries(env, in, p[pWindow]),
-		alerting.DetectorCertificateExpiring, alerting.DetectorCertificateExpiring,
-		num(p[pWarnDays]), num(p[pCriticalDays]), num(p[pWindow]),
-		uptimeFindings(p[pWarnDays]), uptimeNext(env), whyType, band)
-}
-
-func uptimeFailingBand(p map[string]float64, col string) string {
+	band, scope := fmt.Sprintf("value >= %s AND value < %s", num(p[pFailures]), num(p[pCriticalFailures])), ""
 	if p[pCritical] == 1 {
-		return fmt.Sprintf("%s >= %s", col, num(p[pCriticalFailures]))
+		band = fmt.Sprintf("value >= %s", num(p[pCriticalFailures]))
+		scope = fmt.Sprintf(`
+       multiIf(backend = '', '', countIf(fresh AND failed_since > 0 AND (failed_since >= passed_since OR failed_since >= %s)) * 2 > countIf(fresh), 'backend', 'route') AS scope,`, num(p[pFailures]))
 	}
-	return fmt.Sprintf("%[1]s >= %[2]s AND %[1]s < %[3]s", col, num(p[pFailures]), num(p[pCriticalFailures]))
-}
-
-func certificateBand(p map[string]float64, col string) string {
-	if p[pCritical] == 1 {
-		return fmt.Sprintf("%s <= %s", col, num(p[pCriticalDays]))
-	}
-	return fmt.Sprintf("%[1]s <= %[2]s AND %[1]s > %[3]s", col, num(p[pWarnDays]), num(p[pCriticalDays]))
-}
-
-// uptimeGroups is how an env's armed checks group: each grouped check's key
-// (a backend or a host), and each key's representative, its first check by
-// name. Checks absent from it alert alone.
-type uptimeGroups struct {
-	checks, keys []string // parallel: checks[i] groups under keys[i]
-	reps         map[string]string
-	size         map[string]int
-}
-
-func uptimeGroupsOf(in AlertInput, key func(AlertUptimeBackend) string) uptimeGroups {
-	g := uptimeGroups{reps: map[string]string{}, size: map[string]int{}}
-	for _, c := range in.UptimeChecks { // sorted by name, as the render resolves them
-		k := key(in.UptimeBackends[c])
-		if k == "" {
-			continue
-		}
-		g.checks, g.keys = append(g.checks, c), append(g.keys, k)
-		if r, ok := g.reps[k]; !ok || c < r {
-			g.reps[k] = c
-		}
-		g.size[k]++
-	}
-	return g
-}
-
-// atLeast keeps the keys with at least n checks.
-func (g uptimeGroups) atLeast(n int) uptimeGroups {
-	out := uptimeGroups{reps: map[string]string{}, size: map[string]int{}}
-	for i, c := range g.checks {
-		if k := g.keys[i]; g.size[k] >= n {
-			out.checks, out.keys = append(out.checks, c), append(out.keys, k)
-			out.reps[k], out.size[k] = g.reps[k], g.size[k]
-		}
-	}
-	return out
-}
-
-func sqlArray(vs []string) string {
-	q := make([]string, len(vs))
-	for i, v := range vs {
-		q[i] = sqlQuote(v)
-	}
-	return "[" + strings.Join(q, ", ") + "]"
-}
-
-// keyOf is the SQL mapping a check column to its group key (” alone).
-func (g uptimeGroups) keyOf(col string) string {
-	return fmt.Sprintf("transform(%s, %s, %s, '')", col, sqlArray(g.checks), sqlArray(g.keys))
-}
-
-// repOf is the SQL mapping a key column to its representative check.
-func (g uptimeGroups) repOf(col string) string {
-	keys := make([]string, 0, len(g.reps))
-	for k := range g.reps {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	reps := make([]string, len(keys))
-	for i, k := range keys {
-		reps[i] = g.reps[k]
-	}
-	return fmt.Sprintf("transform(%s, %s, %s, '')", col, sqlArray(keys), sqlArray(reps))
-}
-
-// uptimeGroupFindings bounds the failing checks one grouped instance lists,
-// so the why payload stays far below alerting.MaxWhyBytes.
-const uptimeGroupFindings = 25
-
-// uptimeFailingGroupedSQL is uptimeFailingSQL for an env with route checks:
-// a check alone fires as before (now also labelled backend); the checks of a
-// backend failing together fire once for it. See the file comment for the
-// grouping rule.
-func uptimeFailingGroupedSQL(env string, in AlertInput, p map[string]float64, g uptimeGroups) string {
-	whyType := fmt.Sprintf("Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, since String, context Tuple(findings %s), next Array(String))",
+	whyType := fmt.Sprintf("Tuple(detector String, signal String, summary String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, since String, context Tuple(findings %s), next Array(String))",
 		pFailures, pCriticalFailures, uptimeFindingType)
-	thresholds := fmt.Sprintf("tuple(toFloat64(%s), toFloat64(%s))", num(p[pFailures]), num(p[pCriticalFailures]))
-	const ts = "'%Y-%m-%dT%H:%i:%SZ'"
 	return fmt.Sprintf(`%[1]s, counted AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
+    SELECT *,
+           if(subject = '', name, '') AS alone,
            arrayLastIndex(p -> p.3 > 0, ups) AS last_up,
            n - last_up AS failures,
-           %[2]s AS backend,
-           n > 0 AND failures > 0 AND ups[n].2 >= now() - INTERVAL %[3]d MINUTE AS failing,
-           ups[last_up + 1].2 AS run_start
+           n > 0 AND ups[n].2 >= now() - INTERVAL %[2]d MINUTE AS fresh,
+           fresh AND failures > 0 AS failing,
+           arrayMap(i -> (ups[i].2,
+                          arrayFirstIndex((p, k) -> k > i AND p.3 > 0, ups, arrayEnumerate(ups)) AS up_again,
+                          if(up_again = 0, now(), ups[up_again].2),
+                          toInt64(if(up_again = 0, n + 1, up_again)) - i),
+                    arrayFilter(i -> ups[i].3 = 0 AND (i = 1 OR ups[i - 1].3 > 0), arrayEnumerate(ups))) AS runs
     FROM judged
-), spanned AS (
+), outage AS (
     SELECT *,
-           minIf(run_start, failing) OVER (PARTITION BY backend) AS b_start,
-           countIf(failing) OVER (PARTITION BY backend) AS b_failing
+           arrayFold((b, r) -> if(r.3 >= b, least(b, r.1), b),
+                     arrayReverseSort(r -> r.3, groupArrayArrayIf(runs, fresh) OVER (PARTITION BY subject, alone)),
+                     minIf(ups[last_up + 1].2, failing) OVER (PARTITION BY subject, alone)) AS began
     FROM counted
-), joined AS (
+), found AS (
     SELECT *,
-           backend != '' AND b_failing > 0 AND arrayExists(p -> p.3 = 0 AND p.2 >= b_start, ups) AS member
-    FROM spanned
-), keyed AS (
-    SELECT *,
-           check AS member_check,
-           member AND countIf(member) OVER (PARTITION BY backend) >= %[4]s AS grouped
-    FROM joined
+           arrayCount(p -> p.3 = 0 AND p.2 >= began, ups) AS failed_since,
+           arrayCount(p -> p.3 > 0 AND p.2 >= began, ups) AS passed_since,
+           arrayMax(arrayPushBack(arrayMap(r -> if(r.3 >= began, r.4, 0), runs), 0)) AS longest,
+           %[3]s AS findings
+    FROM outage
 )
-SELECT check, backend, '' AS grouped_by,
-       failures AS value,
+SELECT alone AS check,
+       subject AS backend,
+       if(backend = '', '', 'backend') AS grouped_by,%[4]s
+       maxIf(longest, fresh) AS value,
        toJSONString(CAST(tuple(
-           '%[5]s', 'consecutive_failures', concat('%[5]s/', check, '/-'),
-           toFloat64(failures), 'probes',
-           'probes since the last passing one, read from the up gauge',
-           %[6]s,
-           '%[7]sm',
-           formatDateTime(ups[last_up + 1].2, %[8]s, 'UTC'),
-           tuple(%[9]s),
-           %[10]s
-       ), '%[11]s')) AS why
-FROM keyed
-WHERE NOT grouped AND n > 0 AND %[12]s
-  AND ups[n].2 >= now() - INTERVAL %[3]d MINUTE
-UNION ALL
-SELECT %[13]s AS check, backend, 'backend' AS grouped_by,
-       maxIf(failures, failing) AS value,
-       toJSONString(CAST(tuple(
-           '%[5]s', 'consecutive_failures', concat('%[5]s/backend:', backend, '/-'),
-           toFloat64(maxIf(failures, failing)), 'probes',
-           'the longest run of failed probes among the failing checks of the backend, read from the up gauge',
-           %[6]s,
-           '%[7]sm',
-           formatDateTime(min(b_start), %[8]s, 'UTC'),
-           tuple(arrayConcat(
-               [tuple('failing_checks', backend, toFloat64(countIf(failing)), toFloat64(%[4]s),
-                      concat(toString(countIf(failing)), ' checks of ', backend, ' are failing'))],
-               arraySlice(arraySort(f -> f.2, groupArrayIf(tuple('last_status', member_check, toFloat64OrZero(ups[n].4), toFloat64(0),
-                   concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
-                          ', ', toString(failures), ' failed probes in a row')), failing)), 1, %[14]d))),
-           %[10]s
-       ), '%[11]s')) AS why
-FROM keyed
-WHERE grouped
-GROUP BY backend
-HAVING countIf(failing) > 0 AND %[15]s`,
-		uptimeSeries(env, in, p[pWindow]),
-		g.keyOf("check"), uptimeStaleMinutes, num(p[PMinGroupedChecks]),
-		alerting.DetectorUptimeCheck, thresholds, num(p[pWindow]), ts,
-		uptimeFindings(0), uptimeNext(env), whyType, uptimeFailingBand(p, "failures"),
-		g.repOf("backend"), uptimeGroupFindings, uptimeFailingBand(p, "maxIf(failures, failing)"))
+           '%[5]s', 'consecutive_failures',
+           if(backend = '', '', concat(
+               if(length(worst) = 1,
+                  concat(worst[1].2, ' has failed ', toString(worst[1].1), ' probes in a row (1 of ', toString(countIf(fresh)), ' route checks of ', backend, ')'),
+                  concat(toString(length(worst)), ' of ', toString(countIf(fresh)), ' route checks of ', backend, ' are failing, the longest for ', toString(worst[1].1), ' probes in a row: ',
+                         arrayStringConcat(arrayMap(w -> w.2, arraySlice(worst, 1, %[6]d)), ', '),
+                         if(length(worst) > %[6]d, concat(' and ', toString(length(worst) - %[6]d), ' more'), ''))))),
+           concat('%[5]s/', if(backend = '', check, concat('backend:', backend)), '/-'),
+           toFloat64(value), 'probes',
+           'the longest run of failed probes in the outage, read from the up gauge',
+           tuple(toFloat64(%[7]s), toFloat64(%[8]s)),
+           '%[9]sm',
+           formatDateTime(min(began), '%%Y-%%m-%%dT%%H:%%i:%%SZ', 'UTC'),
+           tuple(arrayFlatten(arrayMap(w -> w.3, arraySlice(worst, 1, %[10]d)))),
+           %[11]s
+       ), '%[12]s')) AS why
+FROM (
+    SELECT *,
+           arraySort(w -> (-w.1, w.2), groupArrayIf((failures, name, findings), failing) OVER (PARTITION BY subject, alone)) AS worst
+    FROM found
+)
+GROUP BY subject, alone, worst
+HAVING countIf(failing) > 0 AND %[13]s
+ORDER BY backend, check`,
+		uptimeSeries(env, in, p[pWindow], func(b AlertUptimeBackend) string { return b.Backend }),
+		uptimeStaleMinutes, uptimeCheckFindings(), scope,
+		alerting.DetectorUptimeCheck, uptimeSummaryChecks,
+		num(p[pFailures]), num(p[pCriticalFailures]), num(p[pWindow]),
+		uptimeGroupFindings, uptimeNext(env), whyType, band)
 }
 
-// certificateExpiringGroupedSQL is certificateExpiringSQL for an env whose
-// route checks share a host: one certificate, one instance per host. The
-// other checks fire as before.
-func certificateExpiringGroupedSQL(env string, in AlertInput, p map[string]float64, g uptimeGroups) string {
+// uptimeCheckFindings is a failing check's findings: all of them for a check
+// that alerts alone; for one of a backend's, its last status and its own run.
+func uptimeCheckFindings() string {
+	return fmt.Sprintf(`if(subject = '', %s, [tuple('last_status', name, toFloat64OrZero(ups[n].4), toFloat64(0),
+                   concat(if(ups[n].5 != '', concat('the last probe failed: ', ups[n].5), concat('the last response was HTTP ', ups[n].4)),
+                          ', ', toString(failures), ' failed probes in a row'))])`, uptimeFindings(0))
+}
+
+// certificateExpiringSQL fires per host its route checks share, and per check
+// that has none, on the certificate with CriticalDays or fewer left (critical,
+// CertificateExpiringSoon, an expired one included), or WarnDays or fewer
+// (warning, CertificateExpiring). `value` is the days left, the fewest any of
+// the host's checks saw.
+func certificateExpiringSQL(env string, in AlertInput, p map[string]float64) string {
+	band := fmt.Sprintf("value <= %s AND value > %s", num(p[pWarnDays]), num(p[pCriticalDays]))
+	if p[pCritical] == 1 {
+		band = fmt.Sprintf("value <= %s", num(p[pCriticalDays]))
+	}
 	whyType := fmt.Sprintf("Tuple(detector String, signal String, dedupe_key String, observed Float64, unit String, method String, thresholds Tuple(%s Float64, %s Float64), window String, context Tuple(findings %s), next Array(String))",
 		pWarnDays, pCriticalDays, uptimeFindingType)
-	thresholds := fmt.Sprintf("tuple(toFloat64(%s), toFloat64(%s))", num(p[pWarnDays]), num(p[pCriticalDays]))
 	return fmt.Sprintf(`%[1]s, expiring AS (
-    SELECT check, ups, durs, certs,
-           length(ups) AS n,
+    SELECT *,
+           if(subject = '', name, '') AS alone,
            round(certs[length(certs)].3 / 86400, 1) AS days,
-           %[2]s AS cert_host
+           %[2]s AS findings
     FROM judged
     WHERE length(certs) > 0
 )
-SELECT check, '' AS host, '' AS grouped_by,
-       days AS value,
-       toJSONString(CAST(tuple(
-           '%[3]s', 'tls_expiry', concat('%[3]s/', check, '/-'),
-           days, 'days',
-           'days until the certificate the last probe saw expires',
-           %[4]s,
-           '%[5]sm',
-           tuple(%[6]s),
-           %[7]s
-       ), '%[8]s')) AS why
-FROM expiring
-WHERE cert_host = '' AND %[9]s
-UNION ALL
-SELECT %[10]s AS check, cert_host AS host, 'host' AS grouped_by,
+SELECT alone AS check,
+       subject AS host,
+       if(host = '', '', 'host') AS grouped_by,
        min(days) AS value,
        toJSONString(CAST(tuple(
-           '%[3]s', 'tls_expiry', concat('%[3]s/host:', cert_host, '/-'),
-           min(days), 'days',
-           'days until the certificate the host serves expires, the soonest any of its checks saw',
-           %[4]s,
-           '%[5]sm',
-           tuple([tuple('tls_expiry_days', cert_host, min(days), toFloat64(%[11]s),
-                        concat('the certificate ', cert_host, ' serves expires in ', toString(min(days)), ' days (seen by ', toString(count()), ' checks)'))]),
+           '%[3]s', 'tls_expiry', concat('%[3]s/', if(host = '', check, concat('host:', host)), '/-'),
+           value, 'days',
+           'days until the certificate the last probe saw expires',
+           tuple(toFloat64(%[4]s), toFloat64(%[5]s)),
+           '%[6]sm',
+           tuple(argMin(findings, (days, name))),
            %[7]s
        ), '%[8]s')) AS why
 FROM expiring
-WHERE cert_host != ''
-GROUP BY cert_host
-HAVING %[12]s`,
-		uptimeSeries(env, in, p[pWindow]),
-		g.keyOf("check"),
-		alerting.DetectorCertificateExpiring, thresholds, num(p[pWindow]),
-		uptimeFindings(p[pWarnDays]), uptimeNext(env), whyType, certificateBand(p, "days"),
-		g.repOf("cert_host"), num(p[pWarnDays]), certificateBand(p, "min(days)"))
+GROUP BY subject, alone
+HAVING %[9]s
+ORDER BY host, check`,
+		uptimeSeries(env, in, p[pWindow], func(b AlertUptimeBackend) string { return b.Host }),
+		uptimeFindings(p[pWarnDays]), alerting.DetectorCertificateExpiring,
+		num(p[pWarnDays]), num(p[pCriticalDays]), num(p[pWindow]),
+		uptimeNext(env), whyType, band)
 }

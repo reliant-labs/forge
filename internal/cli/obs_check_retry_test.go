@@ -206,7 +206,7 @@ func TestObsCheckWaitRetriesATransientFault(t *testing.T) {
 			if err != nil {
 				t.Fatalf("exit = %d (%v)\n%s", exitCodeForError(err), err, errOut)
 			}
-			want := []time.Duration{obsCheckPollEvery, 2 * obsCheckPollEvery, 4 * obsCheckPollEvery}
+			want := []time.Duration{obsCheckFaultBackoff, 2 * obsCheckFaultBackoff, 4 * obsCheckFaultBackoff}
 			if fmt.Sprint(env.slept) != fmt.Sprint(want) {
 				t.Errorf("slept %v, want the backoff %v", env.slept, want)
 			}

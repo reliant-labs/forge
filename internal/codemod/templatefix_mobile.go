@@ -16,6 +16,7 @@ import (
 
 	projconfig "github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
+	"github.com/reliant-labs/forge/internal/releasekey"
 	"github.com/reliant-labs/forge/internal/templates"
 	nativecomponents "github.com/reliant-labs/forge/pkg/components/native"
 )
@@ -59,14 +60,14 @@ func init() {
 		name:       "native-public-auth-gate",
 		version:    "v1.50.0",
 		short:      "Review a native sign-in gate when the app is public",
-		long:       "Older native scaffolds gated public apps too. If the project chose --auth-mode none or the ClientApp omits sign_in, remove the gate and use the public no-op auth context. Owned files are never overwritten; follow forge skill load migrations/v1.49.0/native-sign-in (Checks).",
+		long:       "Older native scaffolds gated public apps too. If the project chose --auth-mode none or the ClientApp omits sign_in, remove the gate and use the public no-op auth context. Owned files are never overwritten; follow forge skill load migrations/v1.50.0/native-sign-in (Checks).",
 		candidates: frontendFileCandidates([]string{"react-native"}, "app/_layout.tsx"),
 		ready:      templateContains(templates.FrontendTemplates(), "react-native/app/_layout.tsx.tmpl", ".Public"),
 		rewrite: func(_ string, src []byte) ([]byte, string, string) {
 			if !bytes.Contains(src, []byte("<AuthGate")) {
 				return nil, "", ""
 			}
-			return nil, "", "If this app is public (--auth-mode none or ClientApp without sign_in), remove AuthGate and the sign-in route and adopt the no-op auth context; forge skill load migrations/v1.49.0/native-sign-in (Checks). Keep the gate for apps that sign in."
+			return nil, "", "If this app is public (--auth-mode none or ClientApp without sign_in), remove AuthGate and the sign-in route and adopt the no-op auth context; forge skill load migrations/v1.50.0/native-sign-in (Checks). Keep the gate for apps that sign in."
 		},
 	})
 	registerTemplateFix(templateFix{
@@ -168,6 +169,7 @@ section of the playbook to follow. The SDK upgrade itself is Expo's: ` + playboo
 	})
 
 	registerTemplateFix(expoSDKAdvise())
+	registerTemplateFix(expoPeerPinsAdvise())
 }
 
 // sha256Hex is the digest the old-render tables key on.
@@ -468,6 +470,57 @@ foundation repairs of the v1.40.0 playbook: ` + playbookSDK + `.
 				return nil, "", ""
 			}
 			return nil, "", fmt.Sprintf("declares expo %q, below the SDK 58 the forge scaffold is on: upgrade one SDK at a time with Expo's tools (%s)", expo, playbookSDK)
+		},
+	}
+}
+
+// ---- native peers Expo leaves open (advise only) -----------------------------
+
+// expoOpenPeers are the native modules expo-router and expo-modules-core take as
+// peers at any version, which pnpm therefore installs at their newest release.
+var expoOpenPeers = []string{"react-native-gesture-handler", "react-native-reanimated", "react-native-worklets"}
+
+func expoPeerPinsAdvise() templateFix {
+	return templateFix{
+		name:    "native-expo-peer-pins",
+		version: releasekey.Next,
+		short:   "Name an Expo app that leaves reanimated, worklets or gesture-handler to float to their newest releases",
+		long: `Name each Expo frontend on SDK 58 or later whose package.json does not declare
+react-native-gesture-handler, react-native-reanimated and react-native-worklets.
+
+expo-router and expo-modules-core take all three as peers at any version, so
+pnpm installs the newest release of each, not the one the Expo SDK was built
+with. react-native-worklets 0.15 does so on SDK 58 and the Android build fails
+in expo-modules-worklets ("Define WORKLETS_STABLE_API_TARGET"). A lockfile
+written before that release keeps building until it is updated or recreated.
+
+This rewrites nothing: 'npx expo install' picks the SDK's own versions. Run it in
+the frontend's directory, commit package.json and the lockfile, and rebuild the
+native app. 'forge project disown <path>' silences the note.`,
+		candidates: frontendFileCandidates([]string{"react-native"}, "package.json"),
+		ready:      templateContains(templates.FrontendTemplates(), "react-native/package.json.tmpl", `"react-native-worklets": `),
+		rewrite: func(_ string, src []byte) (out []byte, note, next string) {
+			var pkg struct {
+				Dependencies    map[string]string `json:"dependencies"`
+				DevDependencies map[string]string `json:"devDependencies"`
+			}
+			if json.Unmarshal(src, &pkg) != nil {
+				return nil, "", ""
+			}
+			if major, err := strconv.Atoi(regexp.MustCompile(`\d+`).FindString(pkg.Dependencies["expo"])); err != nil || major < 58 {
+				return nil, "", ""
+			}
+			var missing []string
+			for _, name := range expoOpenPeers {
+				if pkg.Dependencies[name] == "" && pkg.DevDependencies[name] == "" {
+					missing = append(missing, name)
+				}
+			}
+			if len(missing) == 0 {
+				return nil, "", ""
+			}
+			return nil, "", fmt.Sprintf("does not declare %s, so an install without the current lockfile (or a 'pnpm update') takes the newest releases, and react-native-worklets 0.15 fails the Android build: run 'npx expo install %s' in that directory, then rebuild the native app",
+				strings.Join(missing, ", "), strings.Join(missing, " "))
 		},
 	}
 }

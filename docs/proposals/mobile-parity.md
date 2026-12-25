@@ -79,14 +79,15 @@ already exist. Add a new schema only if B2 shows those cannot express a rule abo
 
 ## Shipped
 
-| Item                                                                                                     | Where                                     |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Expo SDK 58 scaffold, device dev loop, app logs beside the backend's                                     | #3871 (relands #3659)                     |
-| Codemods for the owned templates, including the web dev-log fix                                          | #3871                                     |
-| Native sign-in through the login broker, `ClientApp.sign_in`, the sign-in callback and not-found screens | #3676                                     |
-| Hosted environments accept declared apps                                                                 | #3687, control-plane #5277 (merged)       |
-| Universal links; iOS and Android sign-in tests in CI                                                     | #3691, control-plane #5276 (merged)       |
-| Trace headers on every RPC the app sends                                                                 | the `/interceptors` runtime entry **[v]** |
+| Item                                                                                                     | Where                                                                         |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Expo SDK 58 scaffold, device dev loop, app logs beside the backend's                                     | #3871 (relands #3659)                                                         |
+| Codemods for the owned templates, including the web dev-log fix                                          | #3871                                                                         |
+| Native sign-in through the login broker, `ClientApp.sign_in`, the sign-in callback and not-found screens | #3676                                                                         |
+| Hosted environments accept declared apps                                                                 | #3687, control-plane #5277 (merged)                                           |
+| Universal-link support                                                                                   | #3691, control-plane #5276 (merged)                                           |
+| iOS and Android sign-in device automation (warn-only; present in the merged tree)                        | `scripts/mobile-device/run.sh`, `.github/workflows/mobile-device.yml` **[v]** |
+| Trace headers on every RPC the app sends                                                                 | the `/interceptors` runtime entry **[v]**                                     |
 
 The merged code is in forge v1.50.0 or later; the control-plane release board
 records v1.75.0-rc.1 on prod, containing both control-plane changes. That is
@@ -851,9 +852,19 @@ R1 ─> K1 ─> K2
 - **While working:** only the packages, tests or KCL fixtures the slice touches.
 - **Full suites** only for a change that reaches across many packages or a shared
   generator, or as the last check before merging, and say why.
-- **Device checks** are Maestro flows in `scripts/mobile-device/`, run by
-  `mobile-device.yml`: Android on pull requests that touch mobile code, iOS nightly and
-  on demand. Debug them on a local simulator first.
+- **Device checks [v, merged tree]:** Maestro flows live in
+  `scripts/mobile-device/flows/`; `scripts/mobile-device/run.sh ios|android`
+  scaffolds a fresh app, starts its dev stack, builds a Debug client and runs them.
+  `.github/workflows/mobile-device.yml` schedules both platforms nightly at 08:47 UTC
+  and on demand; Android also runs on pull requests matching its explicit path
+  filter (RN templates, dev IdP, login broker template, KCL render and device lane).
+  These files were absent at the reviewed PR head and arrived with the merge from
+  main. The lane is warn-only, not a required regression gate; its presence is not
+  evidence of a passing run. Before relying on it for a slice, record a successful
+  run on both platforms and extend the flows for that slice's device assertions.
+  The existing flows cover sign-in, session persistence after relaunch, sign-out
+  and fresh credentials, plus Android force-stop during sign-in. Debug them on a
+  local simulator first.
 - **Not covered by simulators:** release builds, store uploads, push, camera and
   performance need a physical phone and real accounts. Record who ran each and on what.
 

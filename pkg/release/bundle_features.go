@@ -211,6 +211,23 @@ const (
 	// ([BundleReader.CheckIdentityClientApps]), never sent with them stripped.
 	// An env that declares no app carries neither key and needs nothing.
 	BundleFeatureIdentityClientApps = "shape-identity-client-apps"
+	// BundleFeatureIdentityUserIDFormat is ShapeIdentity.UserIDFormat: the
+	// id format of the accounts a hosted identity's broker, invitations and
+	// owner seeds create. A control plane that predates it refuses the key,
+	// and one that decodes it without carrying it into the login policy and
+	// its own creates ([CapabilityConvergesIdentityUserIDFormat]) would let
+	// accounts get the provider's ids while the declaration read as
+	// satisfied: so a declaration that carries it is REFUSED to a reader that
+	// does not name both ([BundleReader.CheckIdentityUserIDFormat]), never
+	// sent with it stripped. An identity that declares none carries no key.
+	BundleFeatureIdentityUserIDFormat = "shape-identity-user-id-format"
+	// BundleFeatureControlPlaneSecretObject is ShapeControlPlaneSecret.Object:
+	// an admin_jwks delivery written as a ConfigMap. A control plane that
+	// predates it refuses the key, and one that decodes it without writing the
+	// ConfigMap ([CapabilityDeliversAdminKeysConfigMap]) would write a Secret
+	// the app does not mount: so a shape that carries it is REFUSED to a
+	// reader that does not name both ([BundleReader.CheckAdminActions]).
+	BundleFeatureControlPlaneSecretObject = "shape-control-plane-secret-object"
 	// BundleFeatureExternalDatabases is Shape.ExternalDatabases: the
 	// databases the env uses but forge does not run, as routes (Service,
 	// database, role, password Secret name). A control plane that predates it
@@ -338,6 +355,14 @@ const (
 	// refused to a reader that does not also advertise
 	// [CapabilityEnforcesAnalyticsPrivacy] ([BundleReader.CheckAnalyticsPrivacy]).
 	BundleFeatureAnalyticsPrivacy = "shape-analytics-privacy"
+	// BundleFeatureSigningRegistryCredentials is
+	// ShapeSigning.RegistryCredentials: how a control plane's verifier logs
+	// in to a private registry. Decoding them is not reading them, so a shape
+	// that declares any is refused to a reader that does not also advertise
+	// [CapabilityReadsVerifierRegistryCredentials]
+	// ([BundleReader.CheckVerifierRegistryCredentials]), never sent with
+	// them stripped.
+	BundleFeatureSigningRegistryCredentials = "shape-signing-registry-credentials"
 	// BundleFeatureReleaseProbes is Shape.ReleaseProbes, and the release-probe
 	// finding codes (HealthProbeFailed, HealthProbeLatency) in
 	// ShapeReleaseHealth.FailOn. A control plane that predates it probes
@@ -434,6 +459,12 @@ const (
 	// out for a reader that does not decode those. A project that declares
 	// none carries no key, so it needs nothing of the reader.
 	BundleFeatureStatusPage = "shape-status-page"
+	// BundleFeatureStatusPageTheme is ShapeStatusPage.Theme: a status page's
+	// fixed palette, dark or light. A reader that does not decode it is sent
+	// the page without it, which then follows each visitor's light or dark
+	// preference: the page itself, never a refused shape. A page with no
+	// theme (or auto) carries no key, so it needs nothing of the reader.
+	BundleFeatureStatusPageTheme = "shape-status-page-theme"
 
 	// BundleFeatureReleaseURLs is Shape.HostedFrontends: what an env declares
 	// about each hosted static frontend beyond its StaticSite, today
@@ -602,6 +633,17 @@ const CapabilityCollectsTelemetry = "collects-telemetry"
 // /_api/@<name> calls 404.
 const CapabilityServesNamedSiteAPIs = "serves-named-site-apis"
 
+// CapabilityServesClusterSiteAPIs is advertised beside the bundle features by
+// a control plane that serves a hosted static site's named same-origin APIs
+// from workloads of its OWN cluster (StaticSiteSpec.ClusterAPIs, KCL
+// forge.ClusterWorkload), and only to an organization its operator listed an
+// environment of: for everyone else the route does not exist, so neither does
+// the claim. The operator's (environment, workload) list still decides each
+// route. Like [CapabilityServesNamedSiteAPIs] it is added by hand, never in
+// [BundleDocFeatures]. Without it forge refuses to record a site that declares
+// one ([BundleReader.CheckClusterSiteAPIs]).
+const CapabilityServesClusterSiteAPIs = "serves-cluster-site-apis"
+
 // CapabilityServesMarkdownNegotiation is advertised beside the bundle
 // features by a control plane that NEGOTIATES a hosted static site's Markdown
 // twins (StaticSiteSpec.MarkdownNegotiation): its origin serves a page's
@@ -755,7 +797,7 @@ const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 // customer key or keyless Sigstore inside the promotion transaction: every
 // image the release ships that the org pushed must carry a signature, and a
 // SLSA provenance attestation naming the release, that verify under the env's
-// key or identity (pkg/imagesign's verification, run by the control plane
+// key or identity (internal/imagesign's verification, run by the control plane
 // against the registry, never read from the release's record). It refuses
 // signature_unverified, signature_missing, signature_invalid,
 // provenance_missing or provenance_invalid under enforce and records a
@@ -765,6 +807,21 @@ const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 // plane names it, forge refuses to declare an ENFORCING customer or keyless
 // signing control there ([BundleReader.CheckImageSigning]).
 const CapabilityEnforcesImageSigning = "enforces-image-signing"
+
+// CapabilityReadsVerifierRegistryCredentials is advertised beside the bundle
+// features by a control plane whose image signature verifier READS an env's
+// delivery_policy.signing.registry_credentials: for an image on one of the
+// declared registry hosts it logs in with the username and the value of the
+// named env secret (read from the env's secret store, only by the verifier,
+// and only to pull the image's manifest and its .sig and .att tags), and
+// records "could not verify", naming the secret and the `forge env secret
+// set` command, when the secret has no value. Like
+// [CapabilityEnforcesImageSigning] it is deliberately not in
+// [BundleDocFeatures], and a control plane adds it by hand in the change that
+// makes its verifier read them. Until a control plane names it, forge refuses
+// to declare an env with registry credentials there
+// ([BundleReader.CheckVerifierRegistryCredentials]).
+const CapabilityReadsVerifierRegistryCredentials = "reads-verifier-registry-credentials"
 
 // CapabilityEnforcesDeployFreeze is advertised beside the bundle features by
 // a control plane whose promote JUDGES an env's delivery_policy.freeze inside
@@ -838,6 +895,15 @@ const CapabilityServesAdminActions = "serves-admin-actions"
 // a control plane names it, forge refuses to enable admin actions there.
 const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 
+// CapabilityDeliversAdminKeysConfigMap is advertised beside
+// [CapabilityDeliversAdminKeys] by a control plane that decodes
+// ShapeControlPlaneSecret.Object and writes an admin_jwks delivery whose
+// object is [ControlPlaneSecretObjectConfigMap] as a ConfigMap. A control
+// plane that would write a Secret instead leaves the app with no keys, so
+// forge refuses such a shape until it is named
+// ([BundleReader.CheckAdminActions]). Hand-advertised.
+const CapabilityDeliversAdminKeysConfigMap = "delivers-admin-keys-config-map"
+
 // CapabilityConvergesIdentityClientApps is advertised beside the bundle
 // features by a control plane that RECORDS a hosted identity's mobile apps
 // (ShapeIdentity.ClientApps) and REPORTS them through
@@ -851,12 +917,33 @@ const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 // in the change that implements it.
 const CapabilityConvergesIdentityClientApps = "converges-identity-client-apps"
 
+// CapabilityConvergesIdentityUserIDFormat is advertised beside the bundle
+// features by a control plane that HONOURS ShapeIdentity.UserIDFormat: it
+// delivers it in the identity's login policy (devidp LoginPolicy.UserIDFormat,
+// so the broker creates accounts with that id) and creates the accounts it
+// makes itself (invitations, owners) with it. Like
+// [CapabilityConvergesIdentityClientApps] it is not in [BundleDocFeatures]: a
+// control plane adds it by hand, in the change that implements it.
+const CapabilityConvergesIdentityUserIDFormat = "converges-identity-user-id-format"
+
+// ResourceFeatureStaticSiteWellKnown is named in a control plane's
+// DeployService/GetCapabilities `resourceFeatures` (NOT its
+// bundleDocumentFeatures) when it accepts StaticSite.spec.wellKnown AND serves
+// every file in it, after every sync, at the host root's /.well-known/ as
+// `Content-Type: application/json`, byte for byte and with no redirect. It
+// gates the CR payload, not the bundle document, so it is not in
+// [BundleDocFeatures]: a control plane advertises it only once its CRD,
+// operator and origin all serve the files. Until it does, forge refuses to
+// publish, seal or promote a site that carries them, rather than drop the
+// files a verifier would then fail to fetch.
+const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureControlPlaneSecretObject}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -959,6 +1046,7 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			s.ControlPlaneSecrets = cps
 		}
 	}
+	s = r.limitControlPlaneSecretObject(s)
 	if !r.Supports(BundleFeatureReleaseHealth) {
 		s.ReleaseHealth = nil
 	} else if s.ReleaseHealth != nil {
@@ -1144,6 +1232,11 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if !r.Supports(BundleFeatureStatusPage) || !r.Supports(BundleFeatureUptimeChecks) {
 		s.StatusPage = nil
 	}
+	if !r.Supports(BundleFeatureStatusPageTheme) && s.StatusPage != nil && s.StatusPage.Theme != "" {
+		page := *s.StatusPage
+		page.Theme = ""
+		s.StatusPage = &page
+	}
 	if !r.Supports(BundleFeatureReleaseURLs) {
 		s.HostedFrontends = nil
 	}
@@ -1171,6 +1264,11 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if !r.Supports(BundleFeatureSigningControlPlaneVerifies) && s.DeliveryPolicy != nil && s.DeliveryPolicy.Signing.ControlPlaneVerifies {
 		pol := *s.DeliveryPolicy
 		pol.Signing.ControlPlaneVerifies = false
+		s.DeliveryPolicy = &pol
+	}
+	if !r.Supports(BundleFeatureSigningRegistryCredentials) && s.DeliveryPolicy != nil && len(s.DeliveryPolicy.Signing.Registries()) > 0 {
+		pol := *s.DeliveryPolicy
+		pol.Signing.RegistryCredentials = nil
 		s.DeliveryPolicy = &pol
 	}
 	if !r.Supports(BundleFeatureLicenseGate) && s.DeliveryPolicy != nil && s.DeliveryPolicy.LicenseGate != nil {
@@ -1232,6 +1330,11 @@ func (r *BundleReader) limitIdentity(id ShapeIdentity) ShapeIdentity {
 	}
 	if !r.Supports(BundleFeatureIdentityCodeLifetime) && id.CodeLifetime != "" {
 		id.CodeLifetime = ""
+	}
+	if !r.Supports(BundleFeatureIdentityUserIDFormat) {
+		// Reached only by a caller that skipped CheckIdentityUserIDFormat
+		// (or a browse-only reader).
+		id.UserIDFormat = ""
 	}
 	if !r.Supports(BundleFeatureIdentityClientApps) {
 		// Reached only by a caller that skipped CheckIdentityClientApps (or
@@ -1360,6 +1463,38 @@ func (r *BundleReader) CheckImageSigning(s Shape) error {
 		"or set signing's mode to \"audit\" until it is (forge still signs and attests each image at the cut)", sig.Key, CapabilityEnforcesImageSigning)
 }
 
+// CheckVerifierRegistryCredentials refuses a shape whose delivery policy
+// declares signing.registry_credentials to a reader that does not read them:
+// one that does not advertise [BundleFeatureSigningRegistryCredentials] (it
+// would refuse the shape, or be sent it without them) and
+// [CapabilityReadsVerifierRegistryCredentials] (it would record them and read
+// the registry anonymously anyway), so every private image would be "could
+// not verify". No credentials, and the nil reader (this forge's own machine
+// ledger, whose promote reads the registry with the machine's docker
+// credentials and ignores them), always pass. Callers run it before anything
+// is written, and before [BundleReader.LimitShape] could strip them.
+func (r *BundleReader) CheckVerifierRegistryCredentials(s Shape) error {
+	if s.DeliveryPolicy == nil || len(s.DeliveryPolicy.Signing.Registries()) == 0 {
+		return nil
+	}
+	missing := CapabilityReadsVerifierRegistryCredentials
+	switch {
+	case r.Supports(BundleFeatureSigningRegistryCredentials) && r.Supports(CapabilityReadsVerifierRegistryCredentials):
+		return nil
+	case r.Supports(CapabilityReadsVerifierRegistryCredentials):
+		missing = BundleFeatureSigningRegistryCredentials
+	}
+	registries := make([]string, len(s.DeliveryPolicy.Signing.Registries()))
+	for i, c := range s.DeliveryPolicy.Signing.Registries() {
+		registries[i] = c.Registry
+	}
+	return fmt.Errorf("this env's delivery_policy.signing declares registry_credentials for %s, and this control plane's image signature "+
+		"verifier does not read them (it does not advertise %q), so it would read those registries anonymously and could not verify a "+
+		"private image there. Upgrade the control plane, or until it is, remove registry_credentials and make the images' signatures "+
+		"readable without them: grant an anonymous read of each image's .sig and .att tags, or push the images to the platform registry",
+		strings.Join(registries, ", "), missing)
+}
+
 // CheckIdentities refuses a shape with several identities to a reader that
 // does not converge them: one that does not advertise
 // [CapabilityConvergesSeveralIdentities] would record the shape and converge
@@ -1418,6 +1553,37 @@ func (r *BundleReader) CheckIdentityClientApps(s Shape) error {
 		strings.Join(apps, ", "), missing)
 }
 
+// CheckIdentityUserIDFormat refuses a shape whose identity declares a
+// UserIDFormat to a reader that does not both decode it
+// ([BundleFeatureIdentityUserIDFormat]) and honour it
+// ([CapabilityConvergesIdentityUserIDFormat]). Stripped or ignored, accounts
+// would be created with the provider's ids while the declaration read as
+// converged, and ids a second store cannot key would be minted for good: fail
+// closed, naming the fix. A shape with none, and the nil reader (this forge's
+// own machine ledger), always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckIdentityUserIDFormat(s Shape) error {
+	if r.Supports(BundleFeatureIdentityUserIDFormat) && r.Supports(CapabilityConvergesIdentityUserIDFormat) {
+		return nil
+	}
+	var names []string
+	for _, i := range s.AllIdentities() {
+		if i.UserIDFormat != "" {
+			names = append(names, i.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	missing := CapabilityConvergesIdentityUserIDFormat
+	if !r.Supports(BundleFeatureIdentityUserIDFormat) {
+		missing = BundleFeatureIdentityUserIDFormat
+	}
+	return fmt.Errorf("this env's identity %s declares user_id_format, and this control plane cannot honour it "+
+		"(it does not advertise %q), so accounts would be created with the identity provider's own ids. "+
+		"Nothing was sent. Upgrade the control plane, or drop user_id_format until it is",
+		strings.Join(names, ", "), missing)
+}
+
 // CheckNamedSiteAPIs refuses static sites that declare named same-origin
 // APIs (sites names them) to a reader that does not serve them: one that
 // does not advertise [CapabilityServesNamedSiteAPIs] would publish the site
@@ -1432,6 +1598,22 @@ func (r *BundleReader) CheckNamedSiteAPIs(sites []string) error {
 		"does not serve them (it does not advertise %q), so every call to one would 404. Upgrade the control plane, or call those "+
 		"backends by URL (a literal in runtime_config) until it is",
 		strings.Join(sites, ", "), CapabilityServesNamedSiteAPIs)
+}
+
+// CheckClusterSiteAPIs refuses static sites that name a workload on the
+// control plane's own cluster as a same-origin API (sites names them) to a
+// reader that does not serve such routes for the caller's organization: one
+// that does not advertise [CapabilityServesClusterSiteAPIs]. No such site, and
+// the nil reader (this forge's own machine ledger), always pass. Callers run
+// it before anything is written.
+func (r *BundleReader) CheckClusterSiteAPIs(sites []string) error {
+	if len(sites) == 0 || r.Supports(CapabilityServesClusterSiteAPIs) {
+		return nil
+	}
+	return fmt.Errorf("static site %s names a workload on a cluster as a same-origin API (forge.ClusterWorkload in Frontend.apis), and this "+
+		"control plane does not serve that for your organization (it does not advertise %q): it is for the platform's own environments, whose "+
+		"cluster the control plane runs on. Bind the workload to forge.OnHosted {} and name it plainly, or call it by URL (a literal in runtime_config)",
+		strings.Join(sites, ", "), CapabilityServesClusterSiteAPIs)
 }
 
 // CheckMarkdownNegotiation refuses static sites that ask for Markdown

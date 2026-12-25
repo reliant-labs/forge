@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"syscall"
-	"time"
 )
 
 // swapSupported: a running binary's path can be renamed over and the new
@@ -24,18 +23,10 @@ func hostRename(oldpath, newpath string) error { return os.Rename(oldpath, newpa
 // forgedelegate.Exec does: same pid, stdio and signal disposition. It returns
 // only on failure.
 func execBinary(path string, argv, env []string) error {
-	for attempt := 0; ; attempt++ {
-		err := syscall.Exec(path, argv, env)
-		if !isTextBusy(err) || attempt == 20 {
-			return fmt.Errorf("exec %s: %w", path, err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	return fmt.Errorf("exec %s: %w", path, retryTextBusy(func() error { return syscall.Exec(path, argv, env) }))
 }
 
-// isTextBusy is ETXTBSY: a child forked elsewhere in this process still
-// holds a just-written binary open for writing (golang/go#22315); it closes
-// within milliseconds.
+// isTextBusy is ETXTBSY (retryTextBusy).
 func isTextBusy(err error) bool { return errors.Is(err, syscall.ETXTBSY) }
 
 // processAlive reports whether pid names a live process (EPERM: alive, but

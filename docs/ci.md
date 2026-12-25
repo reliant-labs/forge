@@ -224,8 +224,38 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   main's gate runs the e2e lane (no `TestE2ENightly*`) for every push; E2E Scaffold, which no
   main-gate red in 30 days was, runs only nightly.
 - **Nightly** — `nightly.yml` (schedule + dispatch): the full windows/arm64 `go vet`, the
-  whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold. A red nightly
-  on main opens, or comments on, the "Nightly CI is red" issue; the next green one closes it.
+  whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold.
+- **Red schedules** — `scheduled-red.yml` (twice a day): every workflow here with a `schedule:`
+  whose newest scheduled run is red has one open issue, "Scheduled run is red: <workflow>",
+  labelled `ci:scheduled-red`; the schedule's next green run closes it. A new scheduled
+  workflow is covered with nothing to add (`scripts/scheduled-red.sh`).
+- **Expo versions** — `expo-versions.yml` (daily): one `deps:expo-outdated` issue while Expo
+  recommends newer versions than the mobile scaffold pins. The gate asks Expo nothing: a check
+  that compares with what a service publishes today belongs in a scheduled job, not in a test.
+- **Mobile device** — `mobile-device.yml`: native sign-in on a real iOS simulator
+  (`macos-latest`; nightly and dispatch only, never on a pull request, since a cold run takes
+  ~55 minutes) and Android emulator (`ubuntu-latest`, KVM; nightly, dispatch, and a pull request
+  touching the Expo scaffold, `pkg/devidp`, the login broker template, `kcl/render.k`, the
+  mobile e2e or the lane itself). `scripts/mobile-device/run.sh ios|android` scaffolds a fresh
+  mobile-only project from the forge built at the commit, runs `forge env up dev --device-host`
+  (127.0.0.1 for the simulator, 10.0.2.2 for the emulator), builds a Debug dev client and drives
+  `scripts/mobile-device/flows/` with Maestro: sign in through the built-in page and consent,
+  relaunch keeps the session, sign out then credentials are asked again, and on Android a
+  force-stop with the Custom Tab open. Needs no Docker (Zitadel and Postgres run as host
+  processes; the optional ClickStack containers are skipped) and no provisioning beyond the
+  hosted images; the same script runs on a laptop with a booted device. **Warn-first: not a
+  required check and not part of `CI gate`** (a new lane warns before it gates; owner's call
+  to gate it, after a run of green nightlies). Nothing waits on it: the PR check is
+  control-plane's `pr` workflow, so read a red run's artifacts (logs, Maestro report,
+  per-step screenshots, the api's auth events) from the run page.
+
+**When a scheduled reporter misbehaves.** `scheduled-red.yml` and `expo-versions.yml` run only
+on `main`; `gh workflow run <file>` checks one at once. A red schedule (or a newer Expo version)
+gives one open issue with the failing jobs (or the versions), a second dispatch adds neither an
+issue nor a comment, and an API it cannot read fails the run without touching an issue. To take
+one out: `gh workflow disable <file>`, close the open issues with its label, and, for
+`scheduled-red.yml`, revert the change that removed nightly.yml's `report` job or read the
+nightly by hand: nothing else reports it.
 
 So a test gated with `if testing.Short()` runs on main, not in the PR check: mark the
 slow ones, and a red main is bisected from the merge that caused it. A red main blocks

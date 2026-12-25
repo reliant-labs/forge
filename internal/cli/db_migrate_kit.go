@@ -177,6 +177,11 @@ func reportGrants(w io.Writer, res migratekit.Result) {
 	if d := res.Dashboard; d != nil && d.Created {
 		_, _ = fmt.Fprintf(w, "dashboard role created (%s, NOLOGIN): migrations can grant to it; the deploy decides whether it logs in\n", dbgrants.DashboardRoleName)
 	}
+	if d := res.Dashboard; d != nil {
+		for _, v := range d.Warnings {
+			_, _ = fmt.Fprintf(w, "warning: the %s role can do more than read, which is harmless while it cannot log in but fails migrations once it can: %s\n", dbgrants.DashboardRoleName, v)
+		}
+	}
 	var definers []string
 	if res.Grants != nil {
 		definers = append(definers, res.Grants.SecurityDefiner...)
@@ -290,13 +295,31 @@ func runMigrateVersion(w io.Writer, dsn, migDir string) error {
 // what lets the `force` → `up` recovery through: forced by golang-migrate
 // alone, the version had no record row and the next Up refused it as MISSING.
 // -1 is golang-migrate's "no version".
-func runMigrateForce(w io.Writer, dsn, migDir, arg string) error {
+//
+// With stoppedAt (--stopped-at), it is migratekit's ForceStopped instead: the
+// state is read again under the run lock, and the force is refused, writing
+// nothing, unless the schema is still dirty at exactly stoppedAt and version
+// is an embedded migration below it.
+func runMigrateForce(w io.Writer, dsn, migDir, arg string, stoppedAt *uint) error {
 	h, ok, herr := projectMigrationHook(migDir)
 	if herr != nil {
 		return herr
 	}
 	if ok {
 		return refuseUnderMigrationHook("migrate force", h, "repair the state with "+h.Tool+"'s own command (it keeps its own version table)")
+	}
+	if stoppedAt != nil {
+		version, err := strconv.ParseUint(arg, 10, 0)
+		if err != nil {
+			return fmt.Errorf("force: %q is not a migration version to step back to (a non-negative integer below --stopped-at)", arg)
+		}
+		return withProjectMigrator(w, dsn, migDir, func(m *migratekit.Migrator) error {
+			if err := m.ForceStopped(*stoppedAt, uint(version)); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(w, "forced version %d: migration %d had stopped part-way; the dirty flag is cleared, no SQL was run, and the next 'up' runs every migration after %d\n", version, *stoppedAt, version)
+			return nil
+		})
 	}
 	version, err := strconv.Atoi(arg)
 	if err != nil || version < -1 {

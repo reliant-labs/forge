@@ -74,6 +74,7 @@ prints this list for the directory you run it in.
 | -------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | [Adopt any stack in place](#adopt-any-stack)                         | any language                  | `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`                                                                                                                                                   | ~10 min    |
 | [Adopt an existing app](#adopt-existing-project)                     | any language                  | In the app's directory, `forge project new --in-place --kind app --dry-run` prints what it would write from the Dockerfile and compose file; without `--dry-run` it writes forge.yaml and deploy/kcl and touches none of the app's files.                                        | ~1 hour    |
+| [Deploy any repo, zero config](#deploy-any-repo)                     | any language                  | `forge project detect` at the repo root, then `forge project new --in-place --kind app --dry-run` (a server) or `--kind site --dry-run` (a static site)                                                                                                                          | ~10 min    |
 | [Bring your OpenAPI spec](#bring-openapi-spec)                       | any language                  | Add `apis = [forge.API {name = "api", kind = "openapi", spec = "openapi.yaml"}]` to a `forge.Bundle` in `deploy/kcl/<env>/main.k`, then read `.categories.resources` of `forge project audit --json`.                                                                            | ~10 min    |
 | [Migration safety checks](#migration-safety)                         | any language                  | Run `forge lint --migration-safety` at the repo root; it reads `db/migrations/*.up.sql` only and flags each `.down.sql`, so scope it to new files with `--scope`.                                                                                                                | ~5 min     |
 | [Measured migration locks and rewrites](#migration-analysis)         | any language                  | Run `forge db analyze` in a project whose migrations forge's migrator applies; it needs no database of yours.                                                                                                                                                                    | ~5 min     |
@@ -95,7 +96,6 @@ prints this list for the directory you run it in.
 | [Static sites are full projects](#static-site-first-class)           | any language                  | In a Vite or Next.js app, `forge project new --in-place --kind site --name <name>` writes forge.yaml and deploy/kcl and leaves your code alone.                                                                                                                                  | ~10 min    |
 | [Telemetry for any Node process](#node-telemetry)                    | a Node package (package.json) | `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start.                                                                                                                                 | ~15 min    |
 | [OpenTelemetry bootstrap per language](#otel-bootstrap-any-language) | any language                  | `forge obs init --lang python > observability.py` (or go, node, ruby, dotnet, java, deno, swift, android; `--write` writes it), then call it once at startup as its header says                                                                                                  | ~10 min    |
-| [Heartbeats for unseen scheduled jobs](#heartbeats-external-jobs)    | any language                  | Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`                                                                                                        | ~15 min    |
 | [Monitoring for any app](#monitoring-any-language)                   | any language                  | `forge login`, then `forge obs init prod`, and set the `OTEL_*` variables it prints in the app's environment                                                                                                                                                                     | ~15 min    |
 | [Skills that match your forge](#skills-in-the-binary)                | any language                  | `forge skill load adopt`: what forge can do for this repo, with estimates to quote.                                                                                                                                                                                              | ~2 min     |
 | [Built-in MCP server](#mcp-server)                                   | any language                  | `claude mcp add forge -- npx -y @reliantlabs/forge mcp` (or any MCP client); then call `skill_load` with `adopt` (`forge` in a forge project). The other tools are a `forge_tools` call away.                                                                                    | ~2 min     |
@@ -233,28 +233,46 @@ _Enforced · Forge, on any infrastructure_
 
 ### Adopt any stack in place
 
-`forge project new --in-place --kind any` declares each build unit of a polyglot repo (a Dockerfile, package.json, pyproject.toml, Gemfile, deno.json, Package.swift, build.gradle, go.mod or supabase/config.toml) as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
+One detector (`forge project detect`) names each build unit of a repo (a Dockerfile; a Next.js, Astro, Vite, SvelteKit, Remix, Nuxt, Eleventy, Hugo or plain HTML site; a Node, Django, FastAPI, Flask, Rails, Ruby, Go or Rust service; Supabase, Xcode, XcodeGen, Tuist, Swift package, Gradle or Deno) with the build forge suggests and how it runs, saying which ports and start commands are guesses and whether Reliant Cloud runs the unit with no further config today (each claim backed by a test that builds that stack: see deploy-any-repo), with a monorepo's workspace members (npm, pnpm, yarn, Cargo, go.work, Nx, Lerna) as units of their own. `forge project new --in-place --kind any` declares each unit as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
 
 _Enforced · Forge, on any infrastructure_
 
 **Works in any repo** (no forge.yaml). **Start:** `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`. **Agent time:** ~10 min.
 
-**Use:** `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
+**Use:** `forge project detect` (`--json` for the forge.detect/v1 document) reads the repo and changes nothing; `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
 
 **Why:** Every workload starts RECORD-ONLY (forge.OnExternal with no hooks): your pipeline keeps building and deploying, and `forge release record` records what it shipped. Hooks or a preset (`deploy/external`) hand forge the deploy one workload at a time.
 
 **Evidence:**
 
 - command `forge project new --kind`
+- command `forge project detect`
+- source [`internal/stackdetect`](../internal/stackdetect)
 - source [`internal/cli/new_any.go`](../internal/cli/new_any.go)
 - source [`internal/cli/new_observe.go`](../internal/cli/new_observe.go)
 - skill `adopt/any-stack` (`forge skill load adopt/any-stack`)
+
+<a id="grow-beside-legacy"></a>
+
+### New services beside a legacy app
+
+`forge project new --kind service --beside <dir>` scaffolds a forge Go project around an app it does not replace yet: the legacy app's Dockerfile or compose workloads are declared beside the new API in every env, hosted on Reliant Cloud with the env's managed database, so new features are written forge-native while the old app keeps running.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** Move the legacy app into a directory inside the project (e.g. `legacy/`), then `forge project new --in-place --kind service --beside legacy --dry-run`; drop `--dry-run` to write it.
+
+**Evidence:**
+
+- command `forge project new --beside`
+- source [`internal/cli/new_beside.go`](../internal/cli/new_beside.go)
+- skill `adopt/strangler` (`forge skill load adopt/strangler`)
 
 <a id="adopt-existing-project"></a>
 
 ### Adopt an existing app
 
-An app that already exists, in any language, keeps its code: one command, `forge project new --in-place --kind app`, reads its Dockerfile(s) and compose file (ports, Postgres, migration command, credentials) and writes only `forge.yaml` and `deploy/kcl/` (dev, staging and prod envs with a managed Postgres and a pre-rollout migration job), printing what it detected and what it assumed (`--dry-run` prints the files instead). `--claimable` sizes prod for a deploy with no account. Then work in tiers you can stop after (ship it, see it with OpenTelemetry, harden it with gated promotion and CI, and move pieces onto forge's Go stack only when that pays). `forge project new --in-place` and `forge project migrate import` bring an existing Go repository onto forge without a rewrite, with migration skills for service, CLI and library projects.
+An app that already exists, in any language, keeps its code: one command, `forge project new --in-place --kind app`, reads its Dockerfile(s) and compose file (ports, Postgres, migration command, credentials) — or, with no Dockerfile, builds a Next.js, Remix, SvelteKit, Nuxt, Astro, Node, Django, FastAPI, Flask, Python, Rails, Rack, Go or Rust app from the Dockerfile forge maintains for its stack — and writes only `forge.yaml` and `deploy/kcl/` (dev, staging and prod envs with a managed Postgres and a pre-rollout migration job), printing what it detected and what it assumed (`--dry-run` prints the files instead). `--claimable` sizes prod for a deploy with no account. Then work in tiers you can stop after (ship it, see it with OpenTelemetry, harden it with gated promotion and CI, and move pieces onto forge's Go stack only when that pays). `forge project new --in-place` and `forge project migrate import` bring an existing Go repository onto forge without a rewrite, with migration skills for service, CLI and library projects.
 
 _Enforced · Forge, on any infrastructure_
 
@@ -273,6 +291,27 @@ _Enforced · Forge, on any infrastructure_
 - skill `migration-service` (`forge skill load migration-service`)
 - skill `migration-cli` (`forge skill load migration-cli`)
 - skill `migration-upgrade` (`forge skill load migration-upgrade`)
+
+<a id="deploy-any-repo"></a>
+
+### Deploy any repo, zero config
+
+A repo forge did not scaffold deploys to Reliant Cloud as it is. A server with no Dockerfile (Next.js, Remix, SvelteKit, Nuxt, Astro on Node, Express/Fastify/Koa/Hono/Nest, Django, FastAPI, Flask, a Python Procfile app, Rails, Rack, Go, Rust) builds from a Dockerfile forge maintains for its stack: pinned base images, dependency layers cached apart from the source, a non-root user, the port declared. It is rendered at build time (`forge.DockerBuild {stack = ...}`), so nothing is written into the repository unless you ask (`--write-dockerfile`). A static site from any generator (Astro, SvelteKit adapter-static, Nuxt generate, Eleventy, Hugo, Remix or React Router SPA mode, a folder of HTML) is a `forge.Frontend {type = "static"}` with its build command and output directory, published through the same static hosting as a Vite app. Each stack is claimed hosted only once a test builds its fixture: a `docker build` that then answers HTTP, or a static build that publishes an index.html.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** `forge project detect` at the repo root, then `forge project new --in-place --kind app --dry-run` (a server) or `--kind site --dry-run` (a static site). **Agent time:** ~10 min.
+
+**Use:** `forge project detect` names each unit's build (`--dockerfile` prints forge's Dockerfile for it); `forge project new --in-place --kind app` declares a server, `--kind site` a static site.
+
+**Evidence:**
+
+- command `forge project detect`
+- command `forge project new --kind`
+- source [`internal/stackdocker`](../internal/stackdocker)
+- source [`internal/stackdocker/build_test.go`](../internal/stackdocker/build_test.go)
+- source [`internal/deploytarget/static_stacks_test.go`](../internal/deploytarget/static_stacks_test.go)
+- source [`internal/cli/build_stack_dockerfile.go`](../internal/cli/build_stack_dockerfile.go)
 
 <a id="adopt-frontend"></a>
 
@@ -435,7 +474,7 @@ _Enforced · Forge, on any infrastructure_
 - command `forge scaffold operator`
 - library [`pkg/controller`](../pkg/controller)
 - library [`pkg/appkit/operatorkit`](../pkg/appkit/operatorkit)
-- library [`pkg/stsresize`](../pkg/stsresize)
+- source [`internal/stsresize`](../internal/stsresize)
 - library [`pkg/cmdkit`](../pkg/cmdkit)
 - command `forge scaffold crd`
 - skill `binaries` (`forge skill load binaries`)
@@ -870,9 +909,9 @@ _Enforced · Reliant Cloud_
 
 <a id="managed-postgres-restore-drill"></a>
 
-### Restores are drilled, not assumed
+### Database restores tested end to end
 
-An automated drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not.
+A restore drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not; it is run by hand, not on a schedule.
 
 _Enforced · Reliant Cloud_
 
@@ -2137,6 +2176,7 @@ _Enforced · Forge, on any infrastructure_
 | `kubernetes-inventory-dead-declaration` | A Kubernetes inventory field or list path that overlaps a declared list, so the declaration ships nothing instead of inventory rows                                              | bare `forge lint` |
 | `pdb-blocks-drain`                      | A PodDisruptionBudget that can never allow a disruption blocks every node drain forever (checked over each env's real render, hand-written manifests included)                   | bare `forge lint` |
 | `hosted-image-base/host-bearing-image`  | An image naming a registry host on a hosted workload, where the platform admits only its own subtree                                                                             | bare `forge lint` |
+| `docker-build-context/outside-project`  | A `DockerBuild.context` that `forge env build` refuses, in an env that renders cleanly, so it is found only when a release is cut                                                | bare `forge lint` |
 | `flux-job-ttl`                          | A Job with a TTL, which Flux re-creates every interval after the TTL deletes it, so it runs again and again                                                                      | bare `forge lint` |
 | `flux-job-unhashed`                     | A Job whose name carries no spec hash, so every reconcile after its first change fails on the immutable Job                                                                      | bare `forge lint` |
 | `flux-force-on-data`                    | A force-recreate annotation on a kind that holds data, so a reconcile can delete and re-create it                                                                                | bare `forge lint` |
@@ -2787,7 +2827,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Signed release delivery
 
-Delivery bundles are signed with the org's key and the cluster applies a digest only if the signature verifies.
+Delivery bundles are signed with the org's key and each signature is verified and recorded; an env can opt in to applying a digest only if its signature verifies.
 
 _Enforced · Reliant Cloud_
 
@@ -2800,7 +2840,7 @@ _Enforced · Reliant Cloud_
 
 ### Tenant workloads sandboxed
 
-Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite proves no query, secret or network path crosses tenants.
+Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite checks that secrets, hostnames and image registry paths stay with their own org.
 
 _Enforced · Reliant Cloud_
 
@@ -3281,15 +3321,15 @@ _Enforced · Forge, on any infrastructure_
 
 <a id="roll-forward"></a>
 
-### Roll-forward recovery
+### Roll back or forward, recorded
 
-A failed deploy leaves the previous ReplicaSet serving and a bad migration is stopped before any workload changes, so recovery is a new release, and binding an older release is an ordinary promote labelled BEHIND in the plan and the ledger.
+A failed deploy leaves the previous ReplicaSet serving and a bad migration is stopped before any workload changes; rolling back is an ordinary deploy of an earlier release, labelled BEHIND in the plan and the ledger, and rolling forward is a deploy of the fix.
 
 _Enforced · Forge, on any infrastructure_
 
 **Use:** `forge env deploy <env> <older-version> --note "<why>"`
 
-**Why:** There is no rollback command and no down migration, deliberately; the plan and the ledger label an older release `direction BEHIND`. How far back an env may go is a rollback floor (`rollback-floors`): a deploy below one is refused before anything is built.
+**Why:** A rollback goes through the same plan, confirmation and ledger as any deploy, and how far back an env may go is its rollback floor (`rollback-floors`): a deploy below one is refused before anything is built. There are no down migrations, deliberately: going back leaves the newer schema in place, which the plan says on every BEHIND move.
 
 **Evidence:**
 
@@ -3940,7 +3980,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env of a forge app gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
@@ -4183,11 +4223,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Profile-guided builds from production
 
-`forge pgo pull` turns the CPU profiles your env collects into each Go binary's `cmd/<bin>/default.pgo`, which you commit; every build automatically uses the committed profile, so the compiler optimizes (inlining, devirtualization) the call sites production runs hot, and a build never depends on a live profile store.
+`forge pgo pull` turns the CPU profiles your env collects into each Go binary's `cmd/<bin>/default.pgo`, which you commit; the env that opts in builds its releases with it, so the compiler optimizes (inlining, devirtualization) the call sites production runs hot, while dev runs, tests and lint skip the extra compile a profile costs, and a build never depends on a live profile store.
 
 _Enforced · Forge, on any infrastructure_
 
-**Use:** `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge pgo status` shows each binary's file, source and age. A hosted env's profiles are pulled through the control plane (sign-in required). Tune or opt out per build with `forge.PGO` on `GoBuild.pgo` / `DockerBuild.pgo` in KCL. A project whose hosted env builds a Go binary gets `.github/workflows/pgo-refresh.yml` (an existing one on its next `forge generate`), which pulls weekly and opens a pull request when the env's profiles changed a binary's file.
+**Use:** Opt an env in with `pgo = forge.PGO {enabled = True}` on its Bundle (a scaffolded prod has it); it covers a release built for staging and promoted there. Then `forge pgo pull --env prod`, commit `cmd/*/default.pgo`, rebuild; `forge pgo status` shows each binary's file, source and age. A hosted env's profiles are pulled through the control plane (sign-in required). Tune or opt out per build with `forge.PGO` on `GoBuild.pgo` / `DockerBuild.pgo` in KCL. A project whose hosted env builds a Go binary gets `.github/workflows/pgo-refresh.yml` (an existing one on its next `forge generate`), which pulls weekly and opens a pull request when the env's profiles changed a binary's file.
 
 **Why:** Go applies PGO per main package, so a binary that runs as server, worker and cron gets one profile merging all of them, weighted by CPU. A missing source, too little data or an older control plane leaves the committed file untouched and the build unaffected.
 
@@ -4504,13 +4544,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Heartbeats for unseen scheduled jobs
 
-A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on the env raises HeartbeatMissed when a run is late or reports an error.
+A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on an env forge deploys raises HeartbeatMissed when a run is late or reports an error.
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`. **Agent time:** ~15 min.
-
-**Use:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in the env (or `schedule:` with the job's cron line), then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`.
+**Use:** Add `forge.Heartbeat {name = "nightly", every = "24h", grace = "30m"}` to the env's `forge.Alerts.heartbeats` (or `schedule` with the job's cron line), run `forge env deploy prod`, then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`. A monitoring-only env (`forge obs init`) cannot use one.
 
 **Why:** A job forge does not run leaves nothing forge can see, so it reports in. The check-in needs no forge sign-in, only the ingest token the app already sends telemetry with; from SQL it is one `net.http_post`.
 
@@ -4518,6 +4556,21 @@ _Enforced · Forge, on any infrastructure_
 
 - command `forge obs checkin`
 - skill `observability/heartbeats` (`forge skill load observability/heartbeats`)
+
+<a id="obs-health-digest"></a>
+
+### A daily health digest
+
+`forge obs digest <env>` reports an env's health over a range (a day by default) as one markdown or JSON report: healthy, regressed or not_enough_signal, with the new and regressed issues, firing alerts, workloads needing a look and the release in force, and exits like `forge obs check`, so an agent reads it before it works and a scheduled job files it.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** `forge obs digest prod > HEALTH.md`, or `--json` (forge.obs.digest/v1); `--since 7d` for the week.
+
+**Evidence:**
+
+- command `forge obs digest`
+- skill `observability/digest` (`forge skill load observability/digest`)
 
 <a id="monitoring-any-language"></a>
 

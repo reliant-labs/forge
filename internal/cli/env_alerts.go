@@ -105,6 +105,24 @@ func alertDefaultsInput(projectDir string) (obsdash.AlertInput, bool, error) {
 	return obsdash.ReadAlertInput(projectDir)
 }
 
+// alertTuning is how the env tunes the generated defaults, validated. A tuned
+// param that no longer has an effect is reported on warn, which may be nil.
+func alertTuning(warn io.Writer, envName string, decl *AlertsEntity) (map[string]obsdash.AlertTuning, error) {
+	tuning := map[string]obsdash.AlertTuning{}
+	for id, d := range decl.Defaults {
+		tuning[id] = obsdash.AlertTuning{Enabled: d.Enabled, Labels: d.Labels, For: d.For, Params: d.Params}
+	}
+	if err := obsdash.ValidateAlertTuning(tuning); err != nil {
+		return nil, err
+	}
+	if warn != nil {
+		for _, d := range obsdash.AlertTuningDeprecations(tuning) {
+			fmt.Fprintf(warn, "Warning (deprecated): env %s: %s\n", envName, d)
+		}
+	}
+	return tuning, nil
+}
+
 // resolveShapeAlerts is the env's alert rules as the release shape records
 // them: its own enabled rules plus the generated defaults it did not disable,
 // and its routes (the in-app + Slack fan-out when it declares none).
@@ -132,11 +150,8 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	if err != nil {
 		return nil, nil, err
 	}
-	tuning := map[string]obsdash.AlertTuning{}
-	for id, d := range decl.Defaults {
-		tuning[id] = obsdash.AlertTuning{Enabled: d.Enabled, Labels: d.Labels, For: d.For, Params: d.Params}
-	}
-	if err := obsdash.ValidateAlertTuning(tuning); err != nil {
+	tuning, err := alertTuning(warn, envName, decl)
+	if err != nil {
 		return nil, nil, err
 	}
 	var disabled []string

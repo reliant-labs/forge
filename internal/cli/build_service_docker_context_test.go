@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,17 +66,17 @@ func TestCheckServiceDockerContext(t *testing.T) {
 	}
 
 	t.Run("unset is always fine", func(t *testing.T) {
-		if err := checkServiceDockerContext(root, "svc", &DockerBuild{}); err != nil {
+		if _, err := checkServiceDockerContext(context.Background(), root, "svc", &DockerBuild{}); err != nil {
 			t.Errorf("unset context must not be refused: %v", err)
 		}
-		if err := checkServiceDockerContext(root, "svc", nil); err != nil {
+		if _, err := checkServiceDockerContext(context.Background(), root, "svc", nil); err != nil {
 			t.Errorf("nil DockerBuild must not be refused: %v", err)
 		}
 	})
 
 	t.Run("an existing directory passes", func(t *testing.T) {
 		d := &DockerBuild{Context: "frontends/internal-console"}
-		if err := checkServiceDockerContext(root, "internal-console", d); err != nil {
+		if _, err := checkServiceDockerContext(context.Background(), root, "internal-console", d); err != nil {
 			t.Errorf("an existing in-project directory must pass: %v", err)
 		}
 	})
@@ -83,13 +84,13 @@ func TestCheckServiceDockerContext(t *testing.T) {
 	t.Run("a Dockerfile outside the context is allowed", func(t *testing.T) {
 		// docker permits -f outside the context, and forge does not narrow it.
 		d := &DockerBuild{Dockerfile: "docker/ic.Dockerfile", Context: "frontends/internal-console"}
-		if err := checkServiceDockerContext(root, "internal-console", d); err != nil {
+		if _, err := checkServiceDockerContext(context.Background(), root, "internal-console", d); err != nil {
 			t.Errorf("a Dockerfile outside the context must be allowed: %v", err)
 		}
 	})
 
 	t.Run("a missing directory is refused by name", func(t *testing.T) {
-		err := checkServiceDockerContext(root, "internal-console", &DockerBuild{Context: "frontends/nope"})
+		_, err := checkServiceDockerContext(context.Background(), root, "internal-console", &DockerBuild{Context: "frontends/nope"})
 		if err == nil {
 			t.Fatal("a context that does not exist must be refused")
 		}
@@ -101,21 +102,21 @@ func TestCheckServiceDockerContext(t *testing.T) {
 	})
 
 	t.Run("a file is refused", func(t *testing.T) {
-		err := checkServiceDockerContext(root, "svc", &DockerBuild{Context: "notadir"})
+		_, err := checkServiceDockerContext(context.Background(), root, "svc", &DockerBuild{Context: "notadir"})
 		if err == nil || !strings.Contains(err.Error(), "not a directory") {
 			t.Errorf("a file context must be refused as not-a-directory; got: %v", err)
 		}
 	})
 
 	t.Run("escaping the project root is refused", func(t *testing.T) {
-		err := checkServiceDockerContext(root, "svc", &DockerBuild{Context: "../sibling"})
+		_, err := checkServiceDockerContext(context.Background(), root, "svc", &DockerBuild{Context: "../sibling"})
 		if err == nil || !strings.Contains(err.Error(), "escapes the project root") {
 			t.Errorf("a context outside the project must be refused; got: %v", err)
 		}
 	})
 
 	t.Run("an absolute context is refused", func(t *testing.T) {
-		err := checkServiceDockerContext(root, "svc", &DockerBuild{Context: root})
+		_, err := checkServiceDockerContext(context.Background(), root, "svc", &DockerBuild{Context: root})
 		if err == nil || !strings.Contains(err.Error(), "absolute") {
 			t.Errorf("an absolute context must be refused; got: %v", err)
 		}

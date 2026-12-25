@@ -77,6 +77,40 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 			t.Fatalf("app = %v", got)
 		}
 	})
+	t.Run("association inputs with a link", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDoc(t, dir, "prod.yaml", noObservability+"client_apps:\n  - {name: mobile, platform: react-native, app_id: com.example.app, \n"+
+			"    universal_link: 'https://links.example.com/auth/handoff/callback', apple_team_id: ABCDE12345, \n"+
+			"    android_cert_fingerprints: [debug], associated_site: web}\n")
+		got := loadOutput(t, dir, "prod")["client_apps"].([]any)[0].(map[string]any)
+		if got["associated_site"] != "web" {
+			t.Fatalf("app = %v", got)
+		}
+	})
+	// Signing identities were accepted on their own before association files
+	// existed: they stay accepted without opting into managed publication.
+	t.Run("signing identities with no link", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDoc(t, dir, "prod.yaml", noObservability+"client_apps:\n  - {name: mobile, platform: android, app_id: com.example.app, \n"+
+			"    apple_team_id: ABCDE12345, android_cert_fingerprints: ['"+strings.Repeat("AB:", 31)+"AB']}\n")
+		if got := loadOutput(t, dir, "prod")["client_apps"].([]any); len(got) != 1 {
+			t.Fatalf("client_apps = %v", got)
+		}
+	})
+	for name, fields := range map[string]string{
+		"legacy android with Apple metadata": "platform: android, apple_team_id: ABCDE12345, universal_link: 'https://links.example.com/cb'",
+		"legacy ios with Android metadata":   "platform: ios, android_cert_fingerprints: [debug], universal_link: 'https://links.example.com/cb'",
+		"legacy port with signing metadata":  "platform: react-native, apple_team_id: ABCDE12345, android_cert_fingerprints: [debug], universal_link: 'https://links.example.com:8443/cb'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDoc(t, dir, "prod.yaml", noObservability+"client_apps: [{name: mobile, app_id: com.example.app, "+fields+"}]\n")
+			got := loadOutput(t, dir, "prod")["client_apps"].([]any)[0].(map[string]any)
+			if got["universal_link"] == "" || (got["apple_team_id"] == nil && got["android_cert_fingerprints"] == nil) {
+				t.Fatalf("legacy metadata lost: %v", got)
+			}
+		})
+	}
 	valid := "{name: mobile, platform: react-native, app_id: com.example.app}"
 	signing := "{name: mobile, platform: react-native, sign_in: true, app_id: com.example.app}"
 	for name, declaration := range map[string]string{
@@ -88,6 +122,8 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 		"relative path":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
 		"bad team id":              "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
 		"bad fingerprint":          "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",
+		"site without link":        "client_apps: [{name: mobile, platform: ios, app_id: com.a, associated_site: web}]\n",
+		"bad associated site":      "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb', associated_site: Not_A_Site}]\n",
 		"undeclared frontend":      "client_apps: [{name: mobile, platform: react-native, app_id: com.a, frontend: nope}]\n",
 		"shared rn app id":         "client_apps: [" + signing + ", {name: other, platform: react-native, sign_in: true, app_id: com.example.app}]\n",
 		"redirect without sign_in": "client_apps: [{name: mobile, platform: react-native, app_id: com.a, redirect_path: /cb}]\n",

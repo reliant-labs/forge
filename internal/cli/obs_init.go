@@ -3,7 +3,7 @@ package cli
 // `forge obs init [env…]`: monitoring for an app forge never built or deploys.
 //
 // A team with an existing app — any language, its own CI and infrastructure —
-// gets its telemetry, issues and alerts into Reliant with nothing but the
+// gets its telemetry and issues into Reliant with nothing but the
 // standard OpenTelemetry variables. This verb does the forge side of that in
 // one call:
 //
@@ -230,7 +230,8 @@ forge.yaml ` + "`envs:`" + ` declares (the legacy shorthand) stays in forge.yaml
   forge obs status prod        # then: forge obs issues prod, forge obs logs prod
   forge obs init prod --json   # the same, as a document
 
-Rotate or revoke a token with ` + "`forge obs tokens`" + `; route alerts with ` + "`forge obs receivers`" + `.
+Rotate or revoke a token with ` + "`forge obs tokens`" + `. An env set up this way raises no
+alerts: those need an env ` + "`forge env deploy`" + ` deploys.
 Language-by-language setup: ` + Name() + ` skill load observability/monitoring-only.
 
 The variables alone get traces in. For issues and release verdicts the app also
@@ -304,7 +305,7 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 	if err != nil {
 		return err
 	}
-	projectDir := ""
+	var projectDir string
 	if cfgPath != "" {
 		projectDir = filepath.Dir(cfgPath)
 	} else if projectDir, err = d.Getwd(); err != nil {
@@ -1126,7 +1127,7 @@ func writeObsInit(d obsInitDeps, doc obsInitDoc, o obsInitOpts, selfHosted strin
 	fmt.Fprintln(w, "`forge obs check` judges each new service.version against the one before it, even with no deploy recorded.")
 	if selfHosted == "" && len(doc.Envs) > 0 {
 		env := doc.Envs[0].Env
-		fmt.Fprintf(w, "\nnext: forge obs status %s · forge obs issues %s · forge obs receivers create … (alerts to Slack, PagerDuty, a webhook)\n", env, env)
+		fmt.Fprintf(w, "\nnext: forge obs status %s · forge obs issues %s\n", env, env)
 	}
 	fmt.Fprintln(w, "per language: "+Name()+" skill load observability/monitoring-only")
 	return nil
@@ -1232,10 +1233,10 @@ func ingestTokenErr(err error) error {
 		case ce.Code == cloud.CodePermissionDenied && strings.Contains(ce.Message, "machine credential"):
 			// The control plane refuses every machine credential, whatever
 			// it holds: no scope or token fixes it, only a person running it.
-			return obsbackend.Wrong("ingest tokens are minted by a person, never by a machine credential, and this run used one " +
-				"(FORGE_CONTROL_PLANE_TOKEN, a CI token, or an agent's). Run it as yourself: unset FORGE_CONTROL_PLANE_TOKEN, " +
-				"`forge login`, then `forge obs init` again — or ask an owner of the organization to run it").
-				With(obsbackend.Cmd("forge", "login"))
+			return obsbackend.Wrong("ingest tokens are minted by a person, never by a machine credential, and this run used one "+
+				"(FORGE_CONTROL_PLANE_TOKEN, a CI token, or an agent's). Run it as yourself: unset FORGE_CONTROL_PLANE_TOKEN, "+
+				"%s, then `forge obs init` again — or ask an owner of the organization to run it", cloud.SignInHint()).
+				With(signInCommands()...)
 		case ce.Code == cloud.CodePermissionDenied:
 			return obsbackend.Wrong("minting an ingest token needs a person who is a member of the organization holding the obs:write permission "+
 				"(owners and admins hold it); ask an owner to grant it: %v", err)
@@ -1244,8 +1245,18 @@ func ingestTokenErr(err error) error {
 	return obsbackend.MapCloudError(err)
 }
 
+// signInCommands is the command a refusal suggests for signing in: `forge
+// login` with args, or none under a host application, whose sign-in is made
+// there.
+func signInCommands(args ...string) []string {
+	if cloud.HostSignsIn() {
+		return nil
+	}
+	return []string{obsbackend.Cmd(append([]string{"forge", "login"}, args...)...)}
+}
+
 // connectObsControlPlane signs in to controlPlane for project: the
-// credential (flag-free: env var, `forge login`, or the host's helper), the
+// credential (flag-free: env var, else this machine's sign-in), the
 // hosted project (created on a person's first use when bind), and the org.
 // No credential is a refusal naming `forge login`: monitoring has no
 // anonymous path.
@@ -1261,7 +1272,7 @@ func connectObsControlPlane(ctx context.Context, controlPlane, project, org stri
 	cred, err := cloud.ResolveCredential("", ep)
 	if err != nil {
 		return obsSession{}, obsbackend.Wrong("forge obs needs you signed in to %s (monitoring has no anonymous path): %v", ep.URL, err).
-			With(obsbackend.Cmd("forge", "login", "--endpoint", ep.URL))
+			With(signInCommands("--endpoint", ep.URL)...)
 	}
 	if cred.Kind == "human" && bind && ep.ProjectID == "" {
 		req := map[string]any{"name": project, "create": true}

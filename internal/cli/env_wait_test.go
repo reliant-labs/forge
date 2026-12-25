@@ -166,7 +166,9 @@ func (f *fakeRolloutService) lastBody() map[string]any {
 }
 
 // waitOpts is the common option set: the fake as the client, a fast poll, and
-// a budget short enough that the "never finishes" cases are instant.
+// a budget short enough that the "never finishes" cases are instant. A case
+// that must reach a second read sets a longer Timeout: on a busy machine the
+// first read alone can outlast this one.
 func waitOpts(fake *fakeRolloutService) envWaitOptions {
 	return envWaitOptions{
 		Target: func(context.Context, string) (waitTarget, error) {
@@ -234,6 +236,7 @@ func TestEnvWait_UntilServingCompletesAtStabilizing(t *testing.T) {
 	fake := newFakeRollout(wireRolloutPhaseProgressing, wireRolloutPhaseStabilizing, wireRolloutPhaseStabilizing)
 	opts := waitOpts(fake)
 	opts.UntilServing = true
+	opts.Timeout = time.Minute
 	var err error
 	out := captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
 	if err != nil {
@@ -270,12 +273,20 @@ func TestEnvWait_UntilServingStillFailsFastOnDegraded(t *testing.T) {
 // Mutation check: making DEGRADED terminal (the --fail-fast behaviour) turns
 // this case red while the next one still passes, so the two pin opposite
 // halves of the ruling.
+//
+// The budget is a minute because this wait ends on the third scripted answer,
+// never on the clock: waitOpts' 40ms ran out on a loaded host before it.
 func TestEnvWait_TransientDegradedIsTolerated(t *testing.T) {
 	fake := newFakeRollout(wireRolloutPhaseDegraded, wireRolloutPhaseProgressing, wireRolloutPhaseSucceeded)
+	opts := waitOpts(fake)
+	opts.Timeout = time.Minute
 	var err error
-	captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", waitOpts(fake)) })
+	captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
 	if err != nil {
 		t.Fatalf("a degraded observation that then settles must still succeed by default, got %v", err)
+	}
+	if got := fake.callCount(); got != 3 {
+		t.Fatalf("the wait read the rollout %d times, want 3 (degraded, progressing, succeeded)", got)
 	}
 }
 
@@ -501,6 +512,7 @@ func TestEnvWait_JSONShape(t *testing.T) {
 	opts := waitOpts(fake)
 	opts.JSON = true
 	opts.FailFast = true
+	opts.Timeout = time.Minute
 	var err error
 	out := captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
 
@@ -591,15 +603,35 @@ func TestEnvWait_UnknownPromotionIsAConflict(t *testing.T) {
 // restarting mid-rollout must not fail a release — and only becomes exit 2
 // when the budget runs out.
 func TestEnvWait_TransientReadFailureIsRetriedThenExitsTwo(t *testing.T) {
+	reset := errors.New("connection reset by peer")
+
+	// Retried: the first read fails, the second succeeds.
 	fake := newFakeRollout(wireRolloutPhaseSucceeded)
-	fake.err = errors.New("connection reset by peer")
+	failed := false
+	opts := waitOpts(fake)
+	opts.Timeout = time.Minute
+	opts.Target = func(context.Context, string) (waitTarget, error) {
+		client := callerFunc(func(ctx context.Context, proc string, req, out any) error {
+			if proc == procGetRollout && !failed {
+				failed = true
+				return reset
+			}
+			return fake.Call(ctx, proc, req, out)
+		})
+		return waitTarget{Client: client, EnvironmentID: "env-prod-uuid"}, nil
+	}
 	var err error
+	captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
+	if err != nil || !failed {
+		t.Fatalf("a transient failure must be retried, got %v (a read failed: %t)", err, failed)
+	}
+
+	// Out of budget: exit 2.
+	fake = newFakeRollout(wireRolloutPhaseSucceeded)
+	fake.err = reset
 	captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", waitOpts(fake)) })
 	if got := exitCodeForError(err); got != exitUndetermined {
 		t.Fatalf("an unreadable control plane must exit %d (could not look), got %d (%v)", exitUndetermined, got, err)
-	}
-	if n := fake.callCount(); n < 2 {
-		t.Errorf("a transient failure must be retried, polled only %d time(s)", n)
 	}
 }
 

@@ -126,6 +126,15 @@ OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-rele
 # RemediationExecutor.image names one, never a reference that cannot pull.
 ML_REMEDIATOR_IMAGE: str = ""
 
+# The forge query component (cmd/forge-query): forge's own image, built,
+# signed and attested by forge's release
+# (.github/workflows/release-query-image.yml) and pinned here by digest,
+# `ghcr.io/reliant-labs/forge-query:<v>@sha256:<d>`. The release's bump PR
+# writes it (docs/releasing.md, "The forge-query image"). EMPTY until the
+# first release publishes the image: an env that declares the component then
+# has to name an image itself, never a reference that cannot pull.
+FORGE_QUERY_IMAGE: str = ""
+
 # The node-local Service the agent DaemonSet is reached through
 # (internalTrafficPolicy: Local), in `Observability.agent.namespace`.
 OTEL_AGENT_SERVICE: str = "otel-agent"
@@ -210,9 +219,17 @@ ADMIN_DIR: str = "/var/run/secrets/forge/admin"
 # `forge-identity-<name>` (+ `-jwks` for the signing-key snapshot); a HOSTED
 # consumer reads managed secrets named `RELIANT_IDENTITY_<NAME>_<KEY>`. Both
 # prefixes are reserved: only the control plane writes them, so forge never
-# asks a person to set one.
+# asks a person to set one (IDENTITY_INPUT_PREFIX below aside).
 IDENTITY_SECRET_PREFIX: str = "forge-identity-"
 IDENTITY_MANAGED_PREFIX: str = "RELIANT_IDENTITY_"
+# The one part of RELIANT_IDENTITY_* a person sets: a HOSTED identity's
+# INPUTS (a social provider's client secret and secret client id, the smtp
+# password). The control plane's identity reconciler reads them, and on
+# Reliant Cloud it may read only names under IDENTITY_MANAGED_PREFIX, so an
+# input named anything else is refused at render there (_idn_input_errors) and
+# warned about on another control plane. A host-run identity reads the env's
+# own store and takes any name. pkg/release.IdentityInputSecretPrefix.
+IDENTITY_INPUT_PREFIX: str = "RELIANT_IDENTITY_INPUT_"
 IDENTITY_DOMAIN: str = "reliantidentity.com"
 
 # Where a cluster consumer finds the files it re-reads (the broker token and the

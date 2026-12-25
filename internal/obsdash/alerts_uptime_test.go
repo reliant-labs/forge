@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -51,7 +51,7 @@ func TestUptimeDefaultsApplyOnlyToAnEnvWithChecks(t *testing.T) {
 		if err := alerting.ValidateExpr(got.Expr); err != nil {
 			t.Errorf("%s: the alert guard refuses its own expr: %v", alert, err)
 		}
-		if !strings.Contains(got.Expr, "'prod'") || !strings.Contains(got.Expr, "IN ('web')") {
+		if !strings.Contains(got.Expr, "'prod'") || !strings.Contains(got.Expr, "['web']") {
 			t.Errorf("%s is not scoped to the env and its checks:\n%s", alert, got.Expr)
 		}
 	}
@@ -61,7 +61,7 @@ func TestUptimeDefaultsAreTunableAsOneAndOptOutTakesBothLevels(t *testing.T) {
 	r := rulesByAlert(t, uptimeInput("web"), "prod", map[string]AlertTuning{
 		"uptime-check-failing": {Enabled: true, Params: map[string]float64{"failures": 5, "critical_failures": 20}},
 	})
-	if !strings.Contains(r["UptimeCheckFailing"].Expr, "failures >= 5 AND failures < 20") || !strings.Contains(r["UptimeCheckDown"].Expr, "failures >= 20") {
+	if !strings.Contains(r["UptimeCheckFailing"].Expr, "value >= 5 AND value < 20") || !strings.Contains(r["UptimeCheckDown"].Expr, "value >= 20") {
 		t.Errorf("a tuned threshold did not reach both levels:\n%s\n%s", r["UptimeCheckFailing"].Expr, r["UptimeCheckDown"].Expr)
 	}
 	r = rulesByAlert(t, uptimeInput("web"), "prod", map[string]AlertTuning{"certificate-expiring": {Enabled: false}})
@@ -126,14 +126,8 @@ func TestGoldenUptimeAlertSQL(t *testing.T) {
 // TestUptimeAlertsOnClickHouse runs the uptime defaults against a real
 // ClickHouse holding the exporter's gauge table, with one series per case the
 // SQL must get right, and reads the why payload back through pkg/alerting.
-//
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// (password "pw") whose default database has otel_metrics_gauge.
 func TestUptimeAlertsOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "JSONEachRow", "--output_format_json_quote_64bit_integers=0")

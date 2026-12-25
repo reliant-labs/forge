@@ -24,7 +24,7 @@ After a change, four questions decide what to do next:
 
 `forge obs` answers the first three against an env's telemetry. `forge env releases` says which release was live when. `forge db query` answers the fourth (`db/query`).
 
-How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env>` reads it (`observability/site-speed`, including the raw `forge obs query` fallback). Use it rather than Lighthouse.
+How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env> --class human` reads it, bots left out (`observability/site-speed`, including the raw `forge obs query` fallback). Use it rather than Lighthouse.
 
 ## The loop
 
@@ -49,7 +49,7 @@ No deploy to judge, just "something is wrong"? Start with `forge obs status prod
 | Env declares | Backend |
 |---|---|
 | no destination (host processes, the local ClickStack) | **local**: queries the ClickStack `forge env up` started. Down: exit 2 with `forge env up <env>` |
-| hosted workloads, `destination.token_from_control_plane`, or cluster-only workloads with a declared `control_plane` | **cloud**: the env's control plane's ObservabilityService / IssuesService, with your credential (under Reliant, the helper; never `forge login`). A cluster runtime remains self-managed, not hosted |
+| hosted workloads, `destination.token_from_control_plane`, or cluster-only workloads with a declared `control_plane` | **cloud**: the env's control plane's ObservabilityService / IssuesService, with your credential (under Reliant, the Reliant sign-in and no other; a stored `forge login` is not used). A cluster runtime remains self-managed, not hosted |
 | a third-party destination | exit 2: forge queries only the local ClickStack or the control plane |
 | a local env whose `forge env up` sent telemetry to the hosted store (`dev_telemetry`, recorded in `.forge/obs/backend-<env>.json`) | **cloud**, bound to the record's org, env and instance |
 | observability off | exit 2, naming the KCL to add |
@@ -81,7 +81,8 @@ Local and cloud compile through ONE query compiler (`forge/pkg/obsquery`), so a 
 | `forge obs statuspage maintenance schedule\|update\|cancel\|list <env>` | Draft an env's status page maintenance windows (cloud; writes need `status:write`, list `obs:read`); a person publishes them, and only a person changes or cancels a published one, in the console. `cancel` only before the start; `update --end now` ends one. `observability/status-page` |
 | `forge obs sessions [env]` | Real-user browser sessions that started in the range, newest first (`--has-error`, `--has-replay` (any recorded replay, including incomplete snapshots), `--replay-playable` (a replay the console can play), `--exclude-bots`, `--user`, `--path`, `--since` up to 30d, `--limit`, `--page-token`); `--json` gives each recording's own span (`replay_offset_ms`, `replay_duration_ms`) and `replay_playable`. Hosted envs only |
 | `forge obs users [env]` | Users over the range (`--since`, default 7d, up to 90d) and the one before: active, new, returning, per env, with `--series N` daily counts and `--seen-total`. Hosted envs only |
-| `forge obs builds [env] --client <app>` | A mobile app's (`forge.ClientApp`'s) release health per build, newest first (`--since`, default 7d): sessions and crash-free sessions, users (`app.installation.id`, else `user.id`) and crash-free users, crash and error records, and MetricKit's exits and crash-free exits (iOS). A build is `app.build`, else `service.version`; a crash is FATAL, no severity with `exception.type`, or the `app.crash` / `device.crash` event. A rate is `-` when there is nothing to divide. No symbolication |
+| `forge obs builds [env] --client <app>` | A mobile app's (`forge.ClientApp`'s) release health per build, newest first (`--since`, default 7d): sessions and crash-free sessions, users (`app.installation.id`, else `user.id`) and crash-free users, crash and error records, and its process exits and crash-free exits (MetricKit on iOS, ApplicationExitInfo `app.exit` records on Android). A build is `app.build`, else `service.version`; a crash is FATAL, no severity with `exception.type`, or the `app.crash` / `device.crash` event. A rate is `-` when there is nothing to divide |
+| `forge obs client-symbols upload <env> <app> --build <b> <files>` | File a mobile app build's dSYMs (a `.dSYM`, or an archive's `dSYMs` folder), R8 / ProGuard `mapping.txt`, unstripped NDK libraries (`.so`, or Gradle's `merged_native_libs` folder; native frames resolve by build-id) or JavaScript source maps: in the platform registry for a hosted env, in `.forge/client-symbols/<env>/` otherwise. A release cut files the ones a `forge.BuildOutput` declares with a debug `kind` and a `client_app`. The app's issues then group by symbolicated frames (`csfp1-` ids locally) and `obs issue` shows them. `list <env> [app]` shows what is filed. Exit 1 not a debug file, 2 could not file |
 | `forge obs session <id> [env]` | One session as a text timeline: pages, clicks on masked selectors, failed requests, errors with their issue, custom events, trace ids (`--limit`, `--page-token`). No replay bytes. Exit 1 not found, 2 could not look |
 | `forge obs logs [env] [query]` | Search and tail (`--trace`, over the trace's own time range; `--severity`, `--oldest`, `--page-token`; `--follow` polls, every `--interval`, default 2s) |
 | `forge obs traces [env]` | Find traces (`--slow`, `--min-duration`, `--errors`, `--route`, `--page-token`) |
@@ -95,7 +96,7 @@ Local and cloud compile through ONE query compiler (`forge/pkg/obsquery`), so a 
 | `forge obs metrics exemplars [env] <metric>` | Sampled observations with their traces (`--at T`, `--from/--to`, `--min-value`, `--where`, `--group KEY=VALUE` for one series of a grouped panel); `trace_stored` says whether `forge obs trace` will find the trace |
 | `forge obs metrics declared` | The metrics the project's code declares |
 | `forge obs traffic [env]` | A hosted static site's edge traffic from the CDN's request logs: totals and top pages split into humans, agents and crawlers; `--by page\|status\|agent\|referrer\|country`, `--class` (a UA class or `human`, `agent`, `crawler`, `ai`, `bot`), `--site`. Reliant Cloud only (`observability/edge`) |
-| `forge obs vitals [env]` | Real-user Core Web Vitals: the p75 of LCP, INP, CLS, FCP and TTFB per frontend, then per route or `--by release`, each with its samples and a good / needs-improvement / poor grade (default 7d, at most 30d; `observability/site-speed`) |
+| `forge obs vitals [env]` | Real-user Core Web Vitals: the p75 of LCP, INP, CLS, FCP and TTFB per frontend, then per route or `--by release`, each with its samples and a good / needs-improvement / poor grade. It counts bots and says how many; `--class human` is the visitors alone (default 7d, at most 30d; `observability/site-speed`) |
 | `forge obs query [env] --sql "…"` | Anything else: raw SQL behind the read-only guard (`--sql-file`, `--panel FILE`, `--param name=value`, `--step`) |
 | `forge obs profile`, `forge obs alerts check`, `forge obs dashboards check` | Flamegraphs, alerts-as-code and dashboards (`observability/profiles`, `observability/alerts`, `observability/dashboards`) |
 

@@ -37,6 +37,20 @@ type Result struct {
 // ResolveFunc is internal/cli's ResolvePinnedForge, in the hook's types.
 type ResolveFunc func(ctx context.Context, projectRoot, command string, log io.Writer) (Result, bool, error)
 
+// PublishedOnlyEnv is pkg/forgepin.PublishedOnlyEnv, here so internal/cli and
+// that package name one variable.
+const PublishedOnlyEnv = "FORGE_PINNED_PUBLISHED_ONLY"
+
+// resolvePublished is what SetResolvePublished installed.
+var resolvePublished ResolveFunc
+
+// SetResolvePublished is SetResolve for ResolverPublished.
+func SetResolvePublished(fn ResolveFunc) { resolvePublished = fn }
+
+// ResolverPublished is Resolver for a caller that takes a published forge
+// only (pkg/forgepin.ResolvePublished), nil when the forge CLI is not linked.
+func ResolverPublished() ResolveFunc { return resolvePublished }
+
 // resolve is what SetResolve installed: nil when the forge CLI is not linked
 // into the binary.
 var resolve ResolveFunc

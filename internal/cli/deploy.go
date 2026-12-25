@@ -88,13 +88,15 @@ redeploy, a move to an older one, or a spec-change deploy (the KCL moved and the
 release did not: name the version the env already runs). A version nobody cut is
 an error whose fix is ` + "`forge env deploy <env>`" + `, the form that builds it.
 
-NOTHING IS WRITTEN UNTIL YOU CONFIRM. A promotion IS the deploy — the converger
+NO PROMOTION IS WRITTEN UNTIL YOU CONFIRM. A promotion IS the deploy — the converger
 picks it up within minutes — so the plan is printed and approved BEFORE the
 write, not after it. On a terminal you are prompted (default no). In CI pass
 --yes, which means "I read the plan". With no terminal and no --yes the command
 refuses (exit 5) having built, pushed and cut but written NO promotion, so
 approving it afterwards needs no rebuild. --plan-only stops after the plan and
-is the first stage of a two-stage pipeline.
+is the first stage of a two-stage pipeline. On the first signed-in checkout
+deploy, it can register the hosted project in the selected organization so
+the build and release have a destination. It never writes a promotion.
 
 --yes AND --approve ARE NOT THE SAME APPROVAL. --yes means "I read the plan"
 and approves whatever forge computes at the moment that command runs.
@@ -172,12 +174,22 @@ project. ` + "`forge ledger where <env>`" + ` says which, and why.
 EVERY DEPLOY IS A NEW ENTRY, NOT AN EDIT. Re-deploying the release an env
 already runs appends nothing and still applies and waits; a CI retry is safe.
 
-THERE IS NO ROLLBACK. Recovery is ROLL FORWARD: cut a release with the fix and
-deploy it. Binding an env to an OLDER release is still possible — it is an
-ordinary deploy — but it cannot undo the newer release: that release's
-migrations stay applied and the data it wrote stays written, so the older code
-runs against a schema it was never tested on. The plan labels such a move
-` + "`direction: BEHIND`" + ` and says so; read it before you write it.
+ROLLING BACK IS DEPLOYING AN EARLIER RELEASE: ` + "`forge env deploy <env> <older-version>`" + `.
+It is an ordinary deploy — planned, confirmed, compare-and-set, recorded — and
+the plan labels it ` + "`direction: BEHIND`" + `. How far back an env may go is its
+ROLLBACK FLOOR: a release below an active floor is refused
+(below_rollback_floor) before anything is built or written, by the control
+plane and by the machine ledger alike. Floors are raised automatically when
+the env is promoted to a release that declares it breaks rollback (a
+` + "`-- forge:breaks-rollback`" + ` migration, or deploy/rollback-floors/<id>.yaml), or
+set by hand (` + "`forge env floor set`" + `, deploy --floor); lifting one is its own
+recorded act (` + "`forge env floor lift|lower`" + `), never a deploy flag.
+
+Going back does not undo the newer release: there are no down migrations, so
+its migrations stay applied and the data it wrote stays written, and the older
+code runs against that schema. Nothing is rolled back automatically either: a
+failed deploy is not reverted. Cutting a release with the fix and deploying it
+(rolling forward) is the other recovery; read the BEHIND plan before you pick.
 
 SEE THE CHANGE BEFORE IT IS WRITTEN. --plan computes the ENTIRE change set and
 writes nothing: the release the env runs now versus the one it would move to,
@@ -2286,7 +2298,7 @@ func resolveDeployTags(ctx context.Context, projectDir, envName string, opts dep
 		if eerr != nil {
 			return deployTagResolution{}, fmt.Errorf("read env %q's declaration to verify release %s pins every image: %w", envName, boundRel, eerr)
 		}
-		if perr := checkReleasePinned(entities, digests, boundRel, envName); perr != nil {
+		if perr := checkReleaseHonoured(ctx, ledger.Releases, entities, digests, boundRel, envName); perr != nil {
 			return deployTagResolution{}, perr
 		}
 		res.releaseSeqs = releaseSeqs(ctx, ledger.Releases, boundRel, skewFloorsOf(entities), os.Stderr)
@@ -2391,7 +2403,7 @@ func applyDeployGroups(ctx context.Context, in deployApplyInput) error {
 		})
 		registry := deploytarget.NewRegistry()
 		registry.Register(deploytarget.K8sClusterProvider{ApplyOptsBuilder: builder})
-		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), os.Stderr)
+		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), !in.dryRun, os.Stderr)
 		return dispatchDeployGroupsBeforeClusters(ctx, registry, in.groups,
 			ensureDevDatabaseHook(in.cfg, in.topologyOrEntities(), in.envName, in.dryRun))
 	}
@@ -2895,6 +2907,14 @@ func dispatchFrontendDeploys(ctx context.Context, entities *KCLEntities, project
 		return err
 	}
 
+	// A mobile app's https universal-link association files, rendered for THIS
+	// env and attached to the site that serves their host: written into the
+	// assembled tree like the runtime config document. A no-op for an env with
+	// none.
+	if err := attachAppLinkFiles(ctx, defaultAppLinkSource(envName, projectDir, entities, os.Stdout)); err != nil {
+		return err
+	}
+
 	targets, err := frontendDeployTargets(ctx, os.Stdout, projectDir, envName, entities, runtimeConfigs, kclrender.Release(ctx))
 	if err != nil {
 		return err
@@ -3181,9 +3201,12 @@ func frontendToFirebase(f FrontendEntity) deploytarget.FirebaseFrontend {
 	fb := f.Runtime.Firebase
 	buildEnv := frontendBuildEnv(f)
 	return deploytarget.FirebaseFrontend{
+		WellKnown:     maps.Clone(f.WellKnown),
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
+		BuildCmd:      f.BuildCmd,
+		Static:        f.Type == frontendTypeStatic,
 		BuildEnv:      buildEnv,
 		Project:       f.Project,
 		VersionEnvVar: frontendVersionEnvVar(f.Type),
@@ -3251,9 +3274,12 @@ func frontendToStaticSite(f FrontendEntity) deploytarget.StaticSiteFrontend {
 		}
 	}
 	return deploytarget.StaticSiteFrontend{
+		WellKnown:     maps.Clone(f.WellKnown),
 		Name:          f.Name,
 		Path:          f.Path,
 		DevRunner:     f.DevRunner,
+		BuildCmd:      f.BuildCmd,
+		Static:        f.Type == frontendTypeStatic,
 		BuildEnv:      frontendBuildEnv(f),
 		Project:       f.Project,
 		VersionEnvVar: frontendVersionEnvVar(f.Type),
@@ -3274,6 +3300,8 @@ func frontendToBuildOnly(f FrontendEntity) deploytarget.BuildOnlyFrontend {
 		Name:      f.Name,
 		Path:      f.Path,
 		DevRunner: f.DevRunner,
+		BuildCmd:  f.BuildCmd,
+		Static:    f.Type == frontendTypeStatic,
 		BuildEnv:  frontendBuildEnv(f),
 		PublicDir: f.PublicDir,
 	}
@@ -3306,7 +3334,9 @@ func frontendBuildEnv(f FrontendEntity) map[string]string {
 	// Force LAST so it wins over any explicit env_vars entry AND (downstream,
 	// via MergeExtraWins) any exported shell value. Present-but-empty for the
 	// default "off".
-	buildEnv[frontendMockEnvVar(f.Type)] = frontendConfigMockValue(f.Config)
+	if frontendEnvPrefix(f.Type) != "" {
+		buildEnv[frontendMockEnvVar(f.Type)] = frontendConfigMockValue(f.Config)
+	}
 	return buildEnv
 }
 
@@ -4070,9 +4100,14 @@ func resolveDeployDigests(ctx context.Context, projectDir, envName string, noDig
 	// recorded, however long ago. A release cut after it already carries
 	// (or deliberately replaced) that build, so a differing digest is news
 	// only when the build is newer than the release.
-	var releaseCut time.Time
+	var (
+		releaseCut time.Time
+		// What a release of published images declared, by repository.
+		declared map[string]string
+	)
 	if rel, rerr := releases.Get(ctx, binding.Release); rerr == nil && rel != nil {
 		releaseCut = rel.CreatedAt
+		declared = declaredPins(rel.Artifacts)
 	}
 	buildAt := latestBuildStateTime(projectDir, envName)
 	buildIsNews := releaseCut.IsZero() || buildAt.IsZero() || buildAt.After(releaseCut)
@@ -4098,6 +4133,11 @@ func resolveDeployDigests(ctx context.Context, projectDir, envName string, noDig
 		}
 		base[image] = digest
 		overrideTaggedKeys(base, image, digest)
+		// A tag the release resolved at its cut: the render keys a
+		// tag-pinned image by the whole reference.
+		if pin := declared[image]; pin != "" && !strings.Contains(pin, ":") {
+			base[image+":"+pin] = digest
+		}
 		// Only for a NAMED release: its render binds image_tag to the
 		// release version (releaseTagFor), so that is the key a
 		// hand-composed ref looks up. See releaseVersionTag.
@@ -4805,10 +4845,30 @@ func requiredSecretsForPreflight(entities *KCLEntities) []cluster.RequiredSecret
 			Namespace:  s.Namespace,
 			Keys:       s.Keys,
 			ValueGroup: s.ValueGroup,
+			StoreReads: pinnedStoreReads(s.Source),
 			// A declared placement is the author's answer and is never
 			// re-inferred (scopeRequiredSecretsToClusters keeps it).
 			Contexts: append([]string(nil), s.Clusters...),
 		})
+	}
+	return out
+}
+
+// pinnedStoreReads names what each key of a store-backed Secret copies, for the
+// keys read at a pinned version: two Secrets with the same answer hold the same
+// value. A floating read or a template proves nothing.
+func pinnedStoreReads(src *StoreSourceEntity) map[string]string {
+	if src == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for key, name := range src.Data {
+		if _, overridden := src.Templates[key]; overridden {
+			continue
+		}
+		if v := src.Pin[name]; v > 0 {
+			out[key] = fmt.Sprintf("%s/%s/%s@%d", src.Store.Type, src.Store.Project, name, v)
+		}
 	}
 	return out
 }
@@ -4882,6 +4942,9 @@ func provisionedByDeployForPreflight(entities *KCLEntities) []cluster.Provisione
 	// dependency: that would refuse every first deploy, on a Secret whose
 	// deliverer is waiting for this deploy to record it.
 	for _, c := range delivered {
+		if c.objectKind() != "Secret" {
+			continue // a delivered ConfigMap supplies no Secret
+		}
 		out = append(out, cluster.ProvisionedSecret{
 			Name:      c.Name,
 			Namespace: c.Namespace,
@@ -4902,6 +4965,9 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 	// is deliberately NOT a RequiredSecret, so the live check never demands it
 	// before the control plane has had a chance to write it.
 	for _, c := range entities.ControlPlaneSecrets {
+		if c.objectKind() != "Secret" {
+			continue
+		}
 		out = append(out, cluster.SecretSupply{
 			Name:      c.Name,
 			Namespace: c.Namespace,
@@ -4950,6 +5016,12 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 		}
 	}
 	return out
+}
+
+// declaredSecretChecks reports Bundle.secret_checks = "declared": no check may
+// read a Secret object.
+func declaredSecretChecks(e *KCLEntities) bool {
+	return e != nil && e.SecretChecks == cluster.SecretChecksDeclared
 }
 
 // runDeployPreflight renders the env's manifest bundle and runs the
@@ -5135,6 +5207,12 @@ func runDeployPreflight(ctx context.Context, in deployPreflightInput) error {
 		if opts.Secrets == nil {
 			opts.Secrets = cluster.KubectlSecretGetter{}
 		}
+	}
+	// secret_checks = "declared": the same references, judged by who writes
+	// each Secret. No getter is left wired, so nothing here can read one.
+	if declaredSecretChecks(in.entities) {
+		opts.Owners = cluster.KubectlSecretOwners{}
+		opts.Secrets, opts.SecretValues, opts.PullCreds = nil, nil, nil
 	}
 	// PreflightReport returns the SAME error Preflight would (it is the one
 	// implementation; Preflight is a projection of it), plus the structured

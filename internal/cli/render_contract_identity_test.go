@@ -146,7 +146,7 @@ func TestRenderContract_IdentityHostedLowersToReservedManagedSecrets(t *testing.
 	if len(shape.ControlPlaneSecrets) != 1 || shape.ControlPlaneSecrets[0].Kind != release.ControlPlaneSecretIdentityMachineKey {
 		t.Errorf("control-plane secrets = %+v, want only the machine user's key", shape.ControlPlaneSecrets)
 	}
-	if shape.Identity.SMTP == nil || shape.Identity.SMTP.PasswordSecret != "SMTP_PASSWORD" {
+	if shape.Identity.SMTP == nil || shape.Identity.SMTP.PasswordSecret != "RELIANT_IDENTITY_INPUT_SMTP_PASSWORD" {
 		t.Errorf("smtp = %+v: the password is a NAME", shape.Identity.SMTP)
 	}
 }
@@ -169,7 +169,18 @@ func TestRenderContract_IdentityShapeRoundTrips(t *testing.T) {
 // computed at forge origin/main e0b2ac43f, BEFORE the v2 fields existed: an
 // env that declares none of them must hash exactly as it did, or every env
 // reads as changed on the next ensure.
+//
+// identity-hosted's SMTP password was SMTP_PASSWORD when the pin was taken. A
+// hosted identity's input must now be named under
+// release.IdentityInputSecretPrefix (a name outside RELIANT_IDENTITY_ was
+// never readable on Reliant Cloud, so the KCL render refuses it there), so the
+// fixture names RELIANT_IDENTITY_INPUT_SMTP_PASSWORD, and the test puts the
+// old name back before hashing: the pin still proves the PROJECTION is
+// unchanged, and only the author's own name moved.
 func TestRenderContract_IdentityV1ShapesHashAsBefore(t *testing.T) {
+	v1Names := map[string]func(*release.Shape){
+		"identity-hosted": func(s *release.Shape) { s.Identity.SMTP.PasswordSecret = "SMTP_PASSWORD" },
+	}
 	for name, want := range map[string]string{
 		"identity-hosted":     "b62f9caea988787bff96ee80a4e6119baf26ded6b3809351cbc56ac871687676",
 		"identity-cluster":    "3bec2be7a357841f4a3c25bb1ba3d425f54913ec640506f256b120ae84dc89b1",
@@ -178,6 +189,9 @@ func TestRenderContract_IdentityV1ShapesHashAsBefore(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			shape := identityShapeOf(t, name)
+			if restore := v1Names[name]; restore != nil {
+				restore(&shape)
+			}
 			b, err := shape.Encode()
 			if err != nil {
 				t.Fatal(err)
@@ -235,8 +249,8 @@ func TestRenderContract_IdentityV2Hosted(t *testing.T) {
 		t.Errorf("passkey_rp_id = %q, dev_mail = %q", id.PasskeyRPID, id.DevMail)
 	}
 	wantSocial := []release.ShapeIdentitySocial{
-		{Type: release.IdentitySocialGitHub, ClientIDSecret: "GITHUB_CLIENT_ID", ClientSecretSecret: "GITHUB_CLIENT_SECRET", Scopes: []string{"read:user", "user:email"}},
-		{Type: release.IdentitySocialGoogle, ClientID: "1234.apps.googleusercontent.com", ClientSecretSecret: "GOOGLE_CLIENT_SECRET", Scopes: []string{"email", "openid", "profile"}},
+		{Type: release.IdentitySocialGitHub, ClientIDSecret: "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID", ClientSecretSecret: "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET", Scopes: []string{"read:user", "user:email"}},
+		{Type: release.IdentitySocialGoogle, ClientID: "1234.apps.googleusercontent.com", ClientSecretSecret: "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET", Scopes: []string{"email", "openid", "profile"}},
 	}
 	if !reflect.DeepEqual(id.Social, wantSocial) {
 		t.Errorf("social = %+v\nwant %+v", id.Social, wantSocial)

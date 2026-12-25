@@ -88,6 +88,14 @@ func TestUptimeChecksReachTheShape(t *testing.T) {
 		if c.Source != release.UptimeSourceDefault || c.Target != c.Name || c.Method != "GET" || c.IntervalSeconds != 60 || c.TimeoutSeconds != 10 {
 			t.Errorf("derived check = %+v", c)
 		}
+		// An API that serves nothing at `/` answers 404 and is up; a
+		// frontend that does is down. Neither is up on a 5xx.
+		if workload := c.Name == "api"; c.StatusOK(404) != workload || c.StatusOK(401) != workload {
+			t.Errorf("derived check %s: 404 up = %v, 401 up = %v, want both %v", c.Name, c.StatusOK(404), c.StatusOK(401), workload)
+		}
+		if !c.StatusOK(200) || !c.StatusOK(302) || c.StatusOK(502) || c.StatusOK(503) {
+			t.Errorf("derived check %s: want 200 and 302 up, 502 and 503 down: %+v", c.Name, c)
+		}
 	}
 	if err := (release.Shape{Kind: release.EnvPersistent, UptimeChecks: got}).Canonical().Validate(); err != nil {
 		t.Errorf("checks KCL rendered must satisfy the shape's validation: %v", err)
@@ -135,7 +143,7 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 			t.Errorf("%s missing for an env with checks", name)
 			continue
 		}
-		if a.Source != release.AlertSourceDefault || !strings.Contains(a.Expr, "IN ('api', 'site')") {
+		if a.Source != release.AlertSourceDefault || !strings.Contains(a.Expr, "['api', 'site']") {
 			t.Errorf("%s = source %q, expr scoped wrong:\n%s", name, a.Source, a.Expr)
 		}
 	}
@@ -143,7 +151,7 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	if by := rules(renderUptime(t, "forge.Uptime {defaults = False}")); by["UptimeCheckFailing"].Alert != "" || by["CertificateExpiring"].Alert != "" {
 		t.Error("an env with no uptime checks still carries uptime alerts")
 	}
-	if by := rules(renderUptime(t, `forge.Uptime {skip = ["site"]}`)); !strings.Contains(by["UptimeCheckFailing"].Expr, "IN ('api')") || strings.Contains(by["UptimeCheckFailing"].Expr, "'site'") {
+	if by := rules(renderUptime(t, `forge.Uptime {skip = ["site"]}`)); !strings.Contains(by["UptimeCheckFailing"].Expr, "['api']") || strings.Contains(by["UptimeCheckFailing"].Expr, "'site'") {
 		t.Errorf("a skipped check is still read by the alert:\n%s", by["UptimeCheckFailing"].Expr)
 	}
 
@@ -168,7 +176,7 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	}
 	by = rules(e)
 	for _, name := range []string{"UptimeCheckFailing", "UptimeCheckDown", "CertificateExpiring", "CertificateExpiringSoon"} {
-		if expr := by[name].Expr; !strings.Contains(expr, "IN ('api')") || strings.Contains(expr, "'site'") || strings.Contains(expr, "'canary'") {
+		if expr := by[name].Expr; !strings.Contains(expr, "['api']") || strings.Contains(expr, "'site'") || strings.Contains(expr, "'canary'") {
 			t.Errorf("%s reads a check declared with default_alerts = False:\n%s", name, expr)
 		}
 	}
@@ -178,6 +186,42 @@ func TestUptimeChecksArmTheAlertDefaults(t *testing.T) {
 	}
 	if len(shapeUptimeChecksOf(quiet)) != 1 {
 		t.Error("a check with default_alerts = False left the shape")
+	}
+}
+
+// An env tuned with v1.50.0's min_grouped_checks still renders, and is told the
+// param does nothing.
+func TestMinGroupedChecksWarnsAtRender(t *testing.T) {
+	dir := writeAlertDefaults(t, alertProject())
+	resolve := func(params map[string]float64) (string, map[string]string) {
+		t.Helper()
+		e := &KCLEntities{
+			UptimeChecks:  []release.ShapeUptimeCheck{{Name: "route-a", URL: "https://api.example.com/v1", Backend: "app/api:8080"}},
+			Observability: &ObservabilityEntity{Enabled: true, Alerts: &AlertsEntity{Defaults: map[string]AlertDefaultEntity{"uptime-check-failing": {Enabled: true, Params: params}}}},
+		}
+		var warn strings.Builder
+		got, _, err := resolveShapeAlerts(context.Background(), &warn, dir, "prod", e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exprs := map[string]string{}
+		for _, a := range got {
+			exprs[a.Alert] = a.Expr
+		}
+		return warn.String(), exprs
+	}
+	quiet, plain := resolve(nil)
+	if strings.Contains(quiet, "deprecated") {
+		t.Errorf("an env that does not set it is warned: %q", quiet)
+	}
+	for _, v := range []float64{0, 1000} {
+		warn, exprs := resolve(map[string]float64{"min_grouped_checks": v})
+		if !strings.Contains(warn, "Warning (deprecated): env prod: ") || !strings.Contains(warn, "min_grouped_checks") {
+			t.Errorf("min_grouped_checks = %v: warned %q", v, warn)
+		}
+		if exprs["UptimeCheckDown"] == "" || exprs["UptimeCheckDown"] != plain["UptimeCheckDown"] {
+			t.Errorf("min_grouped_checks = %v changed the rule", v)
+		}
 	}
 }
 

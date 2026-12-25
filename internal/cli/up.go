@@ -1284,7 +1284,7 @@ func runUp(ctx context.Context, opts upOptions) (err error) { //nolint:funlen,go
 			}
 			timeout := opts.readyTimeout()
 			return launchStartupPlan(ctx, startupPlan, func(n startupNode) error {
-				failures := 0
+				var failures int
 				if n.frontend {
 					failures = upFrontends(ctx, frontendLaunch{entities: entities, env: opts.env, background: detach,
 						noInstall: opts.noInstall, targets: []string{n.name}, frontendArgs: opts.frontendArgs,
@@ -3445,7 +3445,7 @@ func buildHostServiceCmd(ctx context.Context, cfg *config.ProjectConfig, w Workl
 			w.Name, emptyAs(spec.AirConfig, hostlaunch.DefaultAirConfig), spec.Args)
 	}
 
-	cmd.Env = hostlaunch.WithPGO(spec, hostEnv)
+	cmd.Env = withHostPGO(spec, hostEnv)
 	cmd.Env = hostlaunch.WithCoverage(spec, cmd.Env)
 	var dropped []string
 	cmd.Env, dropped = hostlaunch.WithGoBuildFlags(spec, cmd.Env)
@@ -3512,11 +3512,24 @@ func withDevLinkFlags(spec hostlaunch.RunnerSpec, env []string) hostlaunch.Runne
 	if !spec.CompilesOnLaunch() || hostlaunch.DevDWARF(env) {
 		return spec
 	}
-	goflags, set := hostlaunch.LookupEnv(env, "GOFLAGS") // the last one is what the go tool reads
-	if !set {
-		goflags = goEnvGOFLAGS(env)
+	return hostlaunch.WithDevLinkFlags(spec, env, hostGOFLAGS(env))
+}
+
+// withHostPGO is hostlaunch.WithPGO, given the GOFLAGS the runner's go command
+// reads. go is asked for them only when it compiles without PGO.
+func withHostPGO(spec hostlaunch.RunnerSpec, env []string) []string {
+	if !spec.PGOOff || !spec.CompilesOnLaunch() {
+		return env
 	}
-	return hostlaunch.WithDevLinkFlags(spec, env, goflags)
+	return hostlaunch.WithPGO(spec, env, hostGOFLAGS(env))
+}
+
+// hostGOFLAGS is the GOFLAGS a go command started with env reads.
+func hostGOFLAGS(env []string) string {
+	if goflags, set := hostlaunch.LookupEnv(env, "GOFLAGS"); set { // the last one is what the go tool reads
+		return goflags
+	}
+	return goEnvGOFLAGS(env)
 }
 
 // hostRunnerSpec is the hostlaunch input for a host workload: its runtime
@@ -3540,10 +3553,10 @@ func hostRunnerSpec(w WorkloadEntity) hostlaunch.RunnerSpec {
 		if spec.CompilesOnLaunch() {
 			spec.GoBuildFlags = slices.Clone(g.Flags)
 		}
-		// The env refuses workloads that disagree on a binary's PGO
-		// (ResolvePGOBinaries), so this workload's own declaration is the
-		// binary's.
-		spec.PGOOff = g.PGO != nil && g.PGO.Enabled != nil && !*g.PGO.Enabled
+		// A dev launch uses a committed profile only when its build or env
+		// opts in (applyEnvPGO): a rebuild on every save has no use for one.
+		choice := g.PGO.choice()
+		spec.PGOOff = choice == nil || !*choice
 	}
 	return spec
 }
@@ -3763,6 +3776,11 @@ func upFrontends(ctx context.Context, fl frontendLaunch) int {
 			continue
 		}
 		cmd := buildFrontendDevCmd(ctx, fl, fe, os.Environ())
+		if isNativeFrontend(fe.Type) {
+			if err := writeAppLinkConfig(frontendDirOf(fl.projectDir, fe), nativeAppLinkConfig(fl.entities, fe)); err != nil {
+				fmt.Printf("[up] frontend %s: cannot write its universal-link plugin config: %v\n", fe.Name, err)
+			}
+		}
 		announceNativeAPIOrigin(os.Stdout, fl, fe, cmd.Env)
 		if err := procs.start("frontend:"+fe.Name, cmd, background); err != nil {
 			fmt.Printf("[up] frontend %s: %v\n", fe.Name, err)
@@ -3787,6 +3805,10 @@ func buildFrontendDevCmd(ctx context.Context, fl frontendLaunch, fe FrontendEnti
 	for k, v := range scopeSecretsToEnvVars(fl.secrets, fe.EffectiveEnvVars()) {
 		cmd.Env = withForcedEnv(cmd.Env, k, v)
 	}
+	// https universal link: the app's own variable and the Expo config
+	// plugin's (see app_links_env.go). Only a native frontend whose ClientApp
+	// declares one gets any; every other launch env is unchanged.
+	cmd.Env = withAppLinkEnv(cmd.Env, nativeAppLinkConfig(fl.entities, fe))
 	cmd.Env = withFrontendTelemetryEnv(cmd.Env, fl.entities, fe, fl.env)
 	// A frontend whose code is in another repository has its runtime config
 	// document in THIS project's .forge/ (writeFrontendRuntimeDocs); point
@@ -3900,6 +3922,11 @@ func buildFrontendCmd(ctx context.Context, fe FrontendEntity, env string, parent
 		runArgs = append(runArgs, frontendArgs...)
 	}
 	argv := frontenddeps.ExecArgv(fe.Path, runner, runArgs...)
+	if len(fe.DevCmd) > 0 {
+		// The declared dev server (forge.Frontend.dev_cmd), verbatim, with
+		// the passthrough tokens after it.
+		argv = append(slices.Clone(fe.DevCmd), frontendArgs...)
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = fe.Path
 

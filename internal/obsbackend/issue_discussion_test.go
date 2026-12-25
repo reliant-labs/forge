@@ -389,3 +389,21 @@ func TestCloudUpdateAndDeleteIssueComment(t *testing.T) {
 		t.Errorf("local delete: exit %d", exitOf(err))
 	}
 }
+
+// A mobile app's issue reads its exception type as the build's debug files
+// name it, when the control plane resolved one.
+func TestCloudIssueReadsTheSymbolicatedExceptionType(t *testing.T) {
+	issue := strings.Replace(discussionIssueJSON, `"title":"boom"`, `"title":"a.a: boom","exceptionType":"a.a"`, 1)
+	f := &fakeCaller{replies: map[string]string{
+		procGetIssue: `{"issue":` + issue + `,"symbolicatedExceptionType":"com.example.shop.Cart"}`,
+	}}
+	n := narrowC()
+	n.Filters = nil
+	res, err := cloudWith(f).GetIssue(context.Background(), GetIssueRequest{Narrow: n, ID: "ISS-7f3a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Issue.ExceptionType != "com.example.shop.Cart" || res.Issue.Title != "com.example.shop.Cart: boom" {
+		t.Errorf("type %q title %q", res.Issue.ExceptionType, res.Issue.Title)
+	}
+}

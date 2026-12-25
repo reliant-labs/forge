@@ -116,6 +116,10 @@ func (u *Updater) ExecPending() error {
 		if err != nil {
 			return fmt.Errorf("selfupdate: save the running binary: %w", err)
 		}
+		prevSHA, err := sha256File(prev)
+		if err != nil {
+			return fmt.Errorf("selfupdate: hash the saved binary: %w", err)
+		}
 		if err := fsys.replaceWithCopy(s.Path, in.Path, now, journal); err != nil {
 			return fmt.Errorf("selfupdate: swap: %w", err)
 		}
@@ -129,6 +133,7 @@ func (u *Updater) ExecPending() error {
 			Phase:           phaseSwapped,
 			Path:            in.Path,
 			Previous:        prev,
+			PreviousSHA256:  prevSHA,
 			Retained:        retained,
 			FromVersion:     u.cfg.Current.Version,
 			ToVersion:       s.Release.label(),

@@ -30,6 +30,8 @@ func newProjectCmd() *cobra.Command {
 	cmd.AddCommand(newScaffoldedCmd())
 	cmd.AddCommand(newPruneCmd())
 	cmd.AddCommand(newMigrateCmd())
+	// `import` moves another platform's project in (project_import_supabase.go).
+	cmd.AddCommand(newProjectImportCmd())
 	cmd.AddCommand(newUpgradeCmd())
 	cmd.AddCommand(newMapCmd())
 	cmd.AddCommand(newShapesCmd())
@@ -43,6 +45,9 @@ func newProjectCmd() *cobra.Command {
 	// `benefits` is the front door's list: what forge does for the repo you
 	// are in, including one that is not a forge project (benefits_cmd.go).
 	cmd.AddCommand(newBenefitsCmd())
+	// `detect` names each build unit of a repo (internal/stackdetect), the
+	// read-only twin of `project new --kind any`'s detection.
+	cmd.AddCommand(newProjectDetectCmd())
 	cmd.AddCommand(newProjectFrontendsCmd())
 	// `checkouts` is a project-STRUCTURE read: which copies of this
 	// project exist on this machine, plus the remote main they are

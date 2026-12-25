@@ -100,6 +100,7 @@ func TestGolangciChangedPlan(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-golangci-changed.sh with real git and go list over a throwaway module; runs in task test")
 	}
+	requireBash4(t)
 	for _, tool := range []string{"bash", "git", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s not on PATH", tool)

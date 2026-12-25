@@ -288,9 +288,16 @@ func checkClientAppList(field string, apps []any) (map[string]map[string]any, er
 		}
 		fps, _ := app["android_cert_fingerprints"].([]any)
 		for _, fp := range fps {
-			if s, _ := fp.(string); !clientAppFingerprintRE.MatchString(s) {
-				return nil, fmt.Errorf("%s[%d].android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes", field, i)
+			if s, _ := fp.(string); s != "debug" && !clientAppFingerprintRE.MatchString(s) {
+				return nil, fmt.Errorf("%s[%d].android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\")", field, i)
 			}
+		}
+		site, _ := app["associated_site"].(string)
+		if site != "" && !clientAppNameRE.MatchString(site) {
+			return nil, fmt.Errorf("%s[%d].associated_site must name a frontend", field, i)
+		}
+		if link, _ := app["universal_link"].(string); site != "" && link == "" {
+			return nil, fmt.Errorf("%s[%d]: associated_site serves the association files of the app's universal_link, so set universal_link", field, i)
 		}
 	}
 	return byName, nil
@@ -950,6 +957,7 @@ var localRefused = map[string]string{
 	"storageGiB":                    "a local process has no volume to provision; use a host path in its config",
 	"namespacedRBAC":                "a local process has no Kubernetes identity to grant it to",
 	"clusterRBAC":                   "a local process has no Kubernetes identity to grant it to",
+	"configRead":                    "a local process has no Kubernetes identity to scope",
 	"serviceAccount":                "a local process has no Kubernetes identity",
 	"serviceAccountAnnotations":     "a local process has no Kubernetes identity to annotate",
 	"sidecars":                      "a local process has no pod to add a container to",

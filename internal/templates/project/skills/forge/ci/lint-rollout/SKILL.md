@@ -60,13 +60,12 @@ extends the grace period for as long as you need, and `{rule: off}` drops the
 rule. The golangci-lint passes over files behind your build tags roll out the
 same way, under the key `golangci-build-tags`.
 
-Adding a rule to forge? Add it to `gradableRules` and declare its introduction
-release in the rollout table: `NEXT_VERSION` for a rule no tag carries yet.
-A warning window is opt-in: `Grace` names the minor after the introduction
-release as the first release that gates, and records why the rule needs grace.
-A rule whose commit missed the tag its row names ships in the next release,
-so its row moves to `NEXT_VERSION` and it warns through that release (owner,
-forge#2638). The cohort first declared as v1.9.0 missed that tag, so it ships
+Adding a rule to forge? Add it to `gradableRules` and declare it in the rollout
+table with `IntroducedIn: nextRelease`, never a version: the release that ships
+the rule records which one that is. A warning window is opt-in: `Grace` records
+why the rule needs it, and the rule gates from the minor after the release that
+ships it. A rule whose commit missed a tag ships in the next release and warns
+through that release (owner, forge#2638). The cohort first declared as v1.9.0 missed that tag, so it ships
 in v1.10.0 and gates from v1.11.0; `crud-table-unowned`, declared v1.10.0,
 missed that tag, so it ships in v1.11.0 and gates from v1.12.0. Rules whose
 windows were closed in #2410 stay closed. `TestRolloutRowsAreWellFormed`

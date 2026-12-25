@@ -412,7 +412,11 @@ func TestClickstackCollectorOperatorsAreTheForwarders(t *testing.T) {
 		return cfg
 	}
 	tmpl := parse(out)
-	tmplOps := tmpl.Receivers["filelog/forge"].Operators
+	tmplOps := slices.DeleteFunc(tmpl.Receivers["filelog/forge"].Operators, func(op any) bool {
+		// The local Air watcher has no counterpart in the cluster forwarder.
+		m, ok := op.(map[string]any)
+		return ok && (m["id"] == "forge_air_watch" || m["id"] == "forge_air_watch_cleanup")
+	})
 	hook := "${file:" + clickstack.TelemetryIncludeMount + "/" + clickstack.TelemetryPreserveFile + "}"
 	at := slices.IndexFunc(tmplOps, func(op any) bool { return op == hook })
 	if at < 0 {

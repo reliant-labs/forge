@@ -29,6 +29,7 @@ schema Workload:
     clusterRBAC?: [PolicyRule]
     command?: [str]
     concurrencyPolicy?: str
+    configRead?: ConfigRead
     crds?: [str]
     deployPhase?: str
     enableServiceLinks?: bool
@@ -123,6 +124,7 @@ workload_json = lambda v: Workload -> {str:} {
         "clusterRBAC": [policy_rule_json(_i) for _i in v.clusterRBAC] if v.clusterRBAC else Undefined
         "command": v.command
         "concurrencyPolicy": v.concurrencyPolicy
+        "configRead": config_read_json(v.configRead) if v.configRead else Undefined
         "crds": v.crds
         "deployPhase": v.deployPhase
         "enableServiceLinks": v.enableServiceLinks
@@ -168,6 +170,7 @@ schema StaticSite:
     basePath?: str
     bucket?: str
     cdn?: StaticSiteCDN
+    clusterAPIs?: {str:WorkloadURLRef}
     domains?: [str]
     edgeLogs?: bool
     entrypoints?: [str]
@@ -179,12 +182,14 @@ schema StaticSite:
     releaseRepository?: str
     retainedDigests?: [str]
     runtimeConfig?: {str:RuntimeConfigValue}
+    wellKnown?: {str:str}
 
     check:
         apis == Undefined or len(apis) <= 16, "StaticSite.apis allows at most 16 entries"
         assetDir == Undefined or len(assetDir) <= 255, "StaticSite.assetDir must be at most 255 characters"
         basePath == Undefined or regex.match(basePath, "^/.*$"), "StaticSite.basePath must match ^/.*$"
         bucket == Undefined or len(bucket) <= 222, "StaticSite.bucket must be at most 222 characters"
+        clusterAPIs == Undefined or len(clusterAPIs) <= 16, "StaticSite.clusterAPIs allows at most 16 entries"
         domains == Undefined or len(domains) <= 8, "StaticSite.domains allows at most 8 entries"
         keepAssetReleases == Undefined or keepAssetReleases >= 2, "StaticSite.keepAssetReleases must be at least 2"
         keepAssetReleases == Undefined or keepAssetReleases <= 16, "StaticSite.keepAssetReleases must be at most 16"
@@ -193,6 +198,7 @@ schema StaticSite:
         previousDigest == Undefined or regex.match(previousDigest, "^sha256:[a-f0-9]{64}$"), "StaticSite.previousDigest must match ^sha256:[a-f0-9]{64}$"
         releaseRepository == Undefined or len(releaseRepository) <= 512, "StaticSite.releaseRepository must be at most 512 characters"
         runtimeConfig == Undefined or len(runtimeConfig) <= 128, "StaticSite.runtimeConfig allows at most 128 entries"
+        wellKnown == Undefined or len(wellKnown) <= 8, "StaticSite.wellKnown allows at most 8 entries"
 
 static_site_json = lambda v: StaticSite -> {str:} {
     _d = {
@@ -201,6 +207,7 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "basePath": v.basePath
         "bucket": v.bucket
         "cdn": static_site_cdn_json(v.cdn) if v.cdn else Undefined
+        "clusterAPIs": {_k: workload_url_ref_json(_i) for _k, _i in v.clusterAPIs} if v.clusterAPIs else Undefined
         "domains": v.domains
         "edgeLogs": v.edgeLogs
         "entrypoints": v.entrypoints
@@ -212,6 +219,7 @@ static_site_json = lambda v: StaticSite -> {str:} {
         "releaseRepository": v.releaseRepository
         "retainedDigests": v.retainedDigests
         "runtimeConfig": {_k: runtime_config_value_json(_i) for _k, _i in v.runtimeConfig} if v.runtimeConfig else Undefined
+        "wellKnown": v.wellKnown
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -370,6 +378,7 @@ schema ConfigMapVolumeSource:
     """ConfigMapVolumeSource names a ConfigMap, and optionally which keys to project."""
     items?: [KeyToPath]
     name: str
+    optional?: bool
 
     check:
         items == Undefined or len(items) <= 64, "ConfigMapVolumeSource.items allows at most 64 entries"
@@ -380,6 +389,26 @@ config_map_volume_source_json = lambda v: ConfigMapVolumeSource -> {str:} {
     _d = {
         "items": [key_to_path_json(_i) for _i in v.items] if v.items else Undefined
         "name": v.name
+        "optional": v.optional
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema ConfigRead:
+    """ConfigRead scopes a workload's default read of its namespace's ConfigMaps and Secrets (WorkloadSpec.ConfigRead)."""
+    configMaps?: [str]
+    scope: str
+    secrets?: [str]
+
+    check:
+        configMaps == Undefined or len(configMaps) <= 64, "ConfigRead.configMaps allows at most 64 entries"
+        secrets == Undefined or len(secrets) <= 64, "ConfigRead.secrets allows at most 64 entries"
+
+config_read_json = lambda v: ConfigRead -> {str:} {
+    _d = {
+        "configMaps": v.configMaps
+        "scope": v.scope
+        "secrets": v.secrets
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -759,6 +788,25 @@ key_value_store_ref_json = lambda v: KeyValueStoreRef -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema KubeconfigVolumeSource:
+    """KubeconfigVolumeSource mounts one directory holding three files: the kubeconfig (from a ConfigMap), the pod's own ServiceAccount token, which the kubelet rotates, and the cluster's CA. The kubeconfig names the other two by relative path. The token has the API server's audience only."""
+    configMap: str
+    key?: str
+
+    check:
+        configMap == Undefined or len(configMap) >= 1, "KubeconfigVolumeSource.configMap must be at least 1 characters"
+        configMap == Undefined or len(configMap) <= 253, "KubeconfigVolumeSource.configMap must be at most 253 characters"
+        key == Undefined or regex.match(key, "^[-._a-zA-Z0-9]+$"), "KubeconfigVolumeSource.key must match ^[-._a-zA-Z0-9]+$"
+        key == Undefined or len(key) <= 253, "KubeconfigVolumeSource.key must be at most 253 characters"
+
+kubeconfig_volume_source_json = lambda v: KubeconfigVolumeSource -> {str:} {
+    _d = {
+        "configMap": v.configMap
+        "key": v.key
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema ManagedSecretRef:
     """ManagedSecretRef names one value in the environment's secret store."""
     name: str
@@ -1104,19 +1152,21 @@ volume_json = lambda v: Volume -> {str:} {
 }
 
 schema VolumeSource:
-    """VolumeSource is exactly one of the four closed volume sources."""
+    """VolumeSource is exactly one of the five closed volume sources."""
     configMap?: ConfigMapVolumeSource
     emptyDir?: EmptyDirVolumeSource
+    kubeconfig?: KubeconfigVolumeSource
     pvc?: PVCVolumeSource
     secret?: SecretVolumeSource
 
     check:
-        (1 if secret != Undefined and secret != None else 0) + (1 if configMap != Undefined and configMap != None else 0) + (1 if emptyDir != Undefined and emptyDir != None else 0) + (1 if pvc != Undefined and pvc != None else 0) == 1, "VolumeSource: exactly one of the fields in [secret configMap emptyDir pvc] must be set"
+        (1 if secret != Undefined and secret != None else 0) + (1 if configMap != Undefined and configMap != None else 0) + (1 if emptyDir != Undefined and emptyDir != None else 0) + (1 if pvc != Undefined and pvc != None else 0) + (1 if kubeconfig != Undefined and kubeconfig != None else 0) == 1, "VolumeSource: exactly one of the fields in [secret configMap emptyDir pvc kubeconfig] must be set"
 
 volume_source_json = lambda v: VolumeSource -> {str:} {
     _d = {
         "configMap": config_map_volume_source_json(v.configMap) if v.configMap else Undefined
         "emptyDir": empty_dir_volume_source_json(v.emptyDir) if v.emptyDir else Undefined
+        "kubeconfig": kubeconfig_volume_source_json(v.kubeconfig) if v.kubeconfig else Undefined
         "pvc": pvc_volume_source_json(v.pvc) if v.pvc else Undefined
         "secret": secret_volume_source_json(v.secret) if v.secret else Undefined
     }
@@ -1147,6 +1197,7 @@ workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
 # reason means admitted, not refused. Test the reason, not key membership.
 RESTRICTED_FIELD_REASONS: {str:str} = {
     "clusterRBAC" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
+    "configRead" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster), so there is no Role to scope"
     "crds" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "enableServiceLinks" = "service links inject an env var per Service in the namespace; a hosted namespace is platform-owned, and its Services are not the author's to read. Address your own workloads by DNS name"
     "env.configMapRef" = "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential"
@@ -1171,6 +1222,7 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "version" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "volumes" = ""
     "volumes.source.configMap" = "a ConfigMap volume reads a namespace object you did not write; use env for configuration"
+    "volumes.source.kubeconfig" = "a kubeconfig volume carries the pod's Kubernetes API token; hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
     "volumes.source.pvc" = "a PVC volume reads a namespace object you did not write; use storageGiB for a persistent disk, or an emptyDir for scratch space"
     "volumes.source.secret" = "a Secret volume reads a namespace object you did not write; use managedSecret in env for a credential"
 }

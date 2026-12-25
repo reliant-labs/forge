@@ -79,7 +79,8 @@ A scheduled job forge does not run (pg_cron, a GitHub Actions schedule, a
 script on a build machine) is declared as a `forge.Heartbeat` on
 `Alerts.heartbeats` and checks in when it finishes (`forge obs checkin <env>
 <name> -- <command>`). The generated `heartbeat` default raises
-`HeartbeatMissed` per heartbeat while it is late or its newest check-in failed:
+`HeartbeatMissed` per heartbeat while it is late or its newest check-in failed.
+Like every rule here it needs a deployed env, not a monitoring-only one:
 `observability/heartbeats`.
 
 ## SLO burn-rate alerts
@@ -107,7 +108,7 @@ labels and tuning: `observability/slo`.
 | `p95-latency` | `ServiceLatencyP95High` (warning, 10m) | rpc metrics | p95 of `rpc.server.duration` > 1s over 5m, per service, at least 20 requests | same |
 | `service-silent` | `ServiceSilent` (warning) | rpc metrics | Checked every 5m: no request for 10m by a service that served requests in at least 18 of the previous 24 hours. A service is judged when it served one of the project's rpcs in that day, and every call it serves counts as a request, whatever package the procedure is in | same |
 | `frontend-js-errors` | `FrontendJSErrorSpike` (warning, 10m) | browser spans | JS error spans in the last 10m > 3x the rate of the 60m before, at least 10; fetch/XHR failures and string-only `console.error("text")` (no exception event) are not counted | same |
-| `frontend-lcp-poor` | `FrontendLCPPoor` (info, 10m) | browser spans | p75 of `webvitals` LCP over 30m > 4000 ms, at least 100 measurements | same |
+| `frontend-lcp-poor` | `FrontendLCPPoor` (info, 10m) | browser spans | p75 of `webvitals` LCP over 30m > 4000 ms, at least 100 measurements, bots' left out. `forge obs vitals` counts them unless you pass `--class human`: compare the alert with that (`observability/site-speed`) | same |
 | `ai-error-rate`, `ai-tool-errors`, `ai-latency`, `ai-cost-spike` | `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`, `AICostSpike` (warning) | GenAI spans | `observability/ai` | same |
 | `new-issue` | `NewIssue` (warning) | **platform** | the control plane's issue registry opened an issue in the last hour (an error first seen within the last day, not ignored or resolved). It fires once per issue and resolves when the hour passes. A **client-side timeout** issue (the browser gave up on a request, `RpcTimeout`, or several of one tab's requests hung together, `RpcStall`) opens at once but pages only when its `client_timeout_min_sessions`-th distinct browser session (default 2) hits it, and the hour then runs from that moment: one dead connection in one tab is not a page. Release health judges it as its issue, not as an `alert_firing` finding, unless it is critical (`observability/release-health`) | same |
 | `issue-regressed` | `IssueRegressed` (warning) | **platform** | in the last hour, a resolved issue got an event from a release shipped after it was resolved. Judged by release health as its issue, like `NewIssue` | same |
@@ -138,7 +139,7 @@ defaults = {
 }
 ```
 
-`params` per default: `uptime-check-failing` `failures`, `critical_failures`, `window_minutes`, `min_grouped_checks`; `certificate-expiring` `warn_days`, `critical_days`, `window_minutes`, `min_grouped_checks`; `error-rate` `threshold`, `window_minutes`, `min_requests`; `p95-latency` `threshold_seconds`, `window_minutes`, `min_requests`; `service-silent` `silent_minutes`, `min_active_hours`, `max_prior_silences`; `frontend-js-errors` `spike_factor`, `window_minutes`, `baseline_minutes`, `min_errors`; `crash-loop` `min_restarts`, `window_minutes`; `oom-killed` `window_minutes`; `memory-near-limit` `threshold`, `window_minutes`; `image-pull-failed` and `evicted` `min_events`, `window_minutes`; the cron ids `window_minutes`; `new-issue` `client_timeout_min_sessions` (a whole number; 1 pages a client-side timeout on first sight like any other issue). The other platform ids take `enabled`, `labels` and `for` and no params. A tuned platform param travels after the rule's marker as `/* reliant:params name=value */`; an untuned one is not recorded, and the control plane applies the same default. To write a variant, copy a default's SQL from `forge env shape <env> --json` into your own rule (under another name).
+`params` per default: `uptime-check-failing` `failures`, `critical_failures`, `window_minutes`; `certificate-expiring` `warn_days`, `critical_days`, `window_minutes`; `error-rate` `threshold`, `window_minutes`, `min_requests`; `p95-latency` `threshold_seconds`, `window_minutes`, `min_requests`; `service-silent` `silent_minutes`, `min_active_hours`, `max_prior_silences`; `frontend-js-errors` `spike_factor`, `window_minutes`, `baseline_minutes`, `min_errors`; `crash-loop` `min_restarts`, `window_minutes`; `oom-killed` `window_minutes`; `memory-near-limit` `threshold`, `window_minutes`; `image-pull-failed` and `evicted` `min_events`, `window_minutes`; the cron ids `window_minutes`; `new-issue` `client_timeout_min_sessions` (a whole number; 1 pages a client-side timeout on first sight like any other issue). The other platform ids take `enabled`, `labels` and `for` and no params. A tuned platform param travels after the rule's marker as `/* reliant:params name=value */`; an untuned one is not recorded, and the control plane applies the same default. To write a variant, copy a default's SQL from `forge env shape <env> --json` into your own rule (under another name).
 
 ### Static sites: the uptime defaults
 
@@ -158,11 +159,11 @@ Quota and deploy alerts go through the same routes, receivers, silences and aler
 
 The hosted gateway tail-samples traces: **every error trace is kept, healthy traces are sampled**, and it writes no sample-rate attribute. So a count of non-error spans reports a fraction of the traffic, and an errors-over-spans ratio over-states the error rate. The defaults therefore read the **rpc server metrics** (`rpc.server.*`, not sampled) for rate, errors and latency. The one span-based default counts only error spans and compares them with themselves, so sampling cancels. In your own rules, count metrics, or error spans; do not divide by a count of healthy spans.
 
-Uptime and certificate alerts remain per check by default. To opt in to backend
-or host grouping, set `min_grouped_checks = 2` on `uptime-check-failing` or
-`certificate-expiring`, respectively (`0` disables grouping). Before enabling,
-update check-based receiver routes and silences: a group's `check` label names
-only its representative, not every member. See `observability/uptime`.
+Uptime alerts are one per backend, not one per route check (label `backend`;
+certificates one per `host`), and name the failing routes in their summary. A
+url or target check keeps its own alert, labelled `check`. The v1.50.0 param
+`min_grouped_checks` is deprecated and does nothing: `observability/uptime`,
+"One outage, one alert".
 
 Counters are cumulative, so a rule that sums `Value` over a window is wrong; difference per series (grouped by `ResourceAttributes, Attributes`), treating a drop as a restart. `error-rate`'s SQL is the worked example.
 

@@ -25,7 +25,7 @@ The refusal lifts when the control plane does.
 ```kcl
 social = [forge.IdentityGitHub {
     client_id = "Iv1.abc"
-    client_secret = forge.ManagedSecret {name = "GITHUB_CLIENT_SECRET"}
+    client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET"}
     scopes = ["read:user", "user:email", "repo"]   # what the token may do
     pass_tokens = True                              # default False
 }]

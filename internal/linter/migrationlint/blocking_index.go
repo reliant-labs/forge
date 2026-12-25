@@ -76,6 +76,29 @@ var (
 	// is a constant (AS accepts only smallint, integer or bigint), so neither
 	// can run user SQL.
 	sequenceDDLRe = regexp.MustCompile(`(?is)^\s*(?:create\s+(?:(?:temporary|temp|unlogged)\s+)?sequence|alter\s+sequence)\s`)
+	// A plain (not MATERIALIZED) view: postgres stores the query and runs
+	// none of it, so no row of any table is read or written. pg_dump writes
+	// views between the CREATE TABLEs and the constraints that follow them.
+	createViewRe = regexp.MustCompile(`(?is)^\s*create\s+(?:or\s+replace\s+)?(?:(?:temporary|temp)\s+)?(?:recursive\s+)?view\s`)
+	// The serial default pg_dump writes after a table (`ALTER TABLE ONLY t
+	// ALTER COLUMN id SET DEFAULT nextval('t_id_seq'::regclass)`). A default
+	// is evaluated only for rows inserted later, never over existing ones,
+	// and nextval of a regclass literal is the only expression accepted.
+	// Group 1 is the table.
+	setSerialDefaultRe = regexp.MustCompile(`(?is)^\s*alter\s+table\s+(?:only\s+)?(` + indexRelationPattern + `)\s+alter\s+column\s+` + indexIdentifierPattern +
+		`\s+set\s+default\s+nextval\s*\(\s*'[^']*'(?:\s*::\s*regclass)?\s*\)\s*$`)
+	// An identity added to a column (`ALTER TABLE t ALTER COLUMN id ADD
+	// GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME s START WITH 1 …)`, what
+	// pg_dump writes for an identity column): it creates the sequence and
+	// rewrites no row; its options are constants. Group 1 is the table.
+	addIdentityRe = regexp.MustCompile(`(?is)^\s*alter\s+table\s+(?:only\s+)?(` + indexRelationPattern + `)\s+alter\s+column\s+` + indexIdentifierPattern +
+		`\s+add\s+generated\s+(?:always|by\s+default)\s+as\s+identity\s*(?:\([^()]*\))?\s*$`)
+	// A primary key or unique constraint over plain columns (pg_dump writes
+	// every one as its own ALTER TABLE after the tables). On an empty table
+	// the index it builds holds no entry, so no row is read and no operator
+	// runs. Group 1 is the table.
+	addKeyConstraintRe = regexp.MustCompile(`(?is)^\s*alter\s+table\s+(?:only\s+)?(` + indexRelationPattern + `)\s+add\s+constraint\s+` + indexIdentifierPattern +
+		`\s+(?:primary\s+key|unique)\s*\([^()]*\)\s*$`)
 )
 
 // A differently qualified name is not proof of the same relation: without
@@ -162,9 +185,21 @@ func preservesEmptyTables(stmt string, emptyTables map[indexRelation]tableProof)
 		if m := addForeignKeyRe.FindStringSubmatch(stmt); len(m) >= 2 {
 			return emptyTables[relationKey(m[1])] == createdEmpty
 		}
+		if m := setSerialDefaultRe.FindStringSubmatch(stmt); len(m) >= 2 {
+			return emptyTables[relationKey(m[1])] == createdEmpty
+		}
+		if m := addIdentityRe.FindStringSubmatch(stmt); len(m) >= 2 {
+			return emptyTables[relationKey(m[1])] == createdEmpty
+		}
+		if m := addKeyConstraintRe.FindStringSubmatch(stmt); len(m) >= 2 {
+			return emptyTables[relationKey(m[1])] == createdEmpty
+		}
 		m := addOneColumnRe.FindStringSubmatch(stmt)
 		return len(m) >= 2 && emptyTables[relationKey(m[1])] != 0
 	case "create":
+		if createViewRe.MatchString(stmt) {
+			return true
+		}
 		m := createIndexRe.FindStringSubmatch(stmt)
 		return len(m) >= 4 && indexIsSafe(emptyTables[relationKey(m[3])], m[2] != "")
 	default:

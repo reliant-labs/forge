@@ -1443,6 +1443,7 @@ schema ManagedDatabase(Database):
 
 _EXTERNAL_DATABASE_SSLMODES = ["require", "disable", "verify-full"]
 _EXTERNAL_DATABASE_REACHES = ["port_forward", "direct"]
+_EXTERNAL_DATABASE_QUERY_VIAS = ["port_forward", "control_plane"]
 
 schema ExternalDatabase(Database):
     """A Postgres the env's workloads use but forge does not run (Cloud SQL,
@@ -1507,6 +1508,20 @@ schema ExternalDatabase(Database):
         plane runs IN that cluster (a pooler in the control plane's own
         namespace, say); anywhere else the name does not resolve.
 
+    WHO RUNS `forge db query` is its `query_via`:
+
+      * `port_forward` (the default): forge itself, from your machine, with
+        your kube context, as above. The env's data_access policy and the
+        audit record are checked and written by this checkout, so they are
+        advisory: whoever can read the Secret can read the database.
+      * `control_plane`: the env's control plane
+        (AppDatabaseService.QueryDatabase), for a control plane that serves
+        this database. It checks the db:query grant, --confirm-env and
+        --reason, and writes the audit log; the caller needs no kube access
+        and reads no Secret. forge never falls back to the port-forward.
+        Needs `control_plane` on the Bundle, and a database that control
+        plane can dial (`reach`) and is configured to serve.
+
     `port` is the Service port. Unset, a port-forward picks the Service's
     Postgres port (5432) or its only port, and `direct` dials 5432, so set it
     for a pooler (`port = 6432`).
@@ -1538,8 +1553,14 @@ schema ExternalDatabase(Database):
     reach: str = "port_forward"
     # The Service port; unset picks 5432 or the Service's only port.
     port?: int
+    # Who runs `forge db query`: "port_forward" (forge, with your kube
+    # context; default) or "control_plane" (the env's control plane, which
+    # enforces the grant and keeps the audit log).
+    query_via: str = "port_forward"
 
     check:
+        query_via in _EXTERNAL_DATABASE_QUERY_VIAS, \
+            "ExternalDatabase '${name}'.query_via '${query_via}' is not one of ${_EXTERNAL_DATABASE_QUERY_VIAS}: port_forward (forge reads the database with your kube context) or control_plane (the env's control plane runs the query)"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 63, \
             "ExternalDatabase.name '${name}' must be an RFC-1123 label of at most 63 characters: `forge db query --database` names it"
         reach in _EXTERNAL_DATABASE_REACHES, \
@@ -2853,6 +2874,12 @@ schema HostedSecrets:
 # (TestControlPlaneDefault_KCLMatchesGo).
 RELIANT_CLOUD_ENDPOINT: str = "https://admin.reliantapi.com"
 
+# Whether cp (a Bundle's control_plane) is Reliant Cloud rather than a control
+# plane the author runs. No control plane is not Reliant Cloud.
+_on_reliant_cloud = lambda cp: any -> bool {
+    True if cp and cp.endpoint.rstrip("/") == RELIANT_CLOUD_ENDPOINT else False
+}
+
 # RELIANT_REGISTRY_HOST is Reliant's hosted container registry — the host
 # `forge.ControlPlane {}` means when it names none. It is a SEPARATE origin
 # from RELIANT_CLOUD_ENDPOINT: the control plane serves RPCs, the registry
@@ -3487,14 +3514,14 @@ schema KubeconfigServiceAccount:
                        Default [] (cluster-wide). Prefer listing
                        namespaces when the consumer's reach is known.
     """
-    name: str
-    namespace: str
+    # Required for a minted credential (checked on KubeconfigSecret, which
+    # knows whether it is one); credential = "projected" uses neither.
+    name: str = ""
+    namespace: str = ""
     rules: [KubeconfigPolicyRule]
     namespaces: [str] = []
 
     check:
-        name, "KubeconfigServiceAccount.name is required"
-        namespace, "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
         len(rules) > 0, \
             "KubeconfigServiceAccount.rules is required — a minted credential with no rules can do nothing"
 
@@ -3510,6 +3537,22 @@ schema KubeconfigSecret:
     and committed to git goes stale the moment the cluster is recreated.
     Instead forge resolves the endpoint at mint time (never persisting
     the IP) and writes the kubeconfig into a Secret the workload mounts.
+
+    Projected: no Secret at all
+    ===========================
+
+    `credential = "projected"` is for a reader in the SAME cluster it
+    reaches. forge renders, with the release, a ConfigMap `name` holding a
+    kubeconfig in each reading workload's namespace, and binds
+    `service_account.rules` to that workload's own ServiceAccount. The
+    workload mounts it with a volume whose source is
+    `fw.KubeconfigVolumeSource {configMap = <name>}`, which puts the
+    pod's rotating token and the cluster CA beside the kubeconfig. Nothing is
+    minted, and neither the deploy nor the reader reads a Secret.
+    `service_account` carries only `rules` (and `namespaces`): the identity is
+    the reader's, so leave `name` and `namespace` unset. Any other reader (another cluster, a process on a machine) is
+    refused: give it a credential from a secret store instead
+    (forge.ExternalSecret with a source).
 
     Two credential models, and the reason there are two
     ====================================================
@@ -3582,6 +3625,11 @@ schema KubeconfigSecret:
                            KubeconfigServiceAccount. Unset (default) keeps
                            the copy-the-kubeconfig behaviour, which is
                            correct for k3d.
+      * `credential`     — "projected" renders the Secret-free kubeconfig
+                           above; it needs reachability = "in-cluster", a
+                           target that is `in_cluster`, and at least one
+                           workload mounting it. Unset (default) is one of
+                           the two models above.
       * `target_context` — kubectl context for the TARGET cluster. Unset
                            (default) derives `k3d-<target_cluster>` and
                            resolves it with `k3d kubeconfig get`, which is
@@ -3601,6 +3649,8 @@ schema KubeconfigSecret:
     # Mint a credential on the target rather than copying the operator's.
     # This is what makes a non-k3d target (GKE) work at all.
     service_account?: KubeconfigServiceAccount
+    # "projected": a ConfigMap kubeconfig for the reader's own token, no Secret.
+    credential?: str
     # The target's kubectl context. Unset => the k3d derivation.
     target_context?: str
 
@@ -3615,6 +3665,14 @@ schema KubeconfigSecret:
             "KubeconfigSecret.reachability = 'in-cluster' requires service_account: the reader is a pod, and a pod cannot present the operator's credential (an exec plugin or a client cert it has no access to)"
         reachability != "in-network" or not service_account, \
             "KubeconfigSecret.service_account is not supported with reachability = 'in-network': the in-network rewrite is a k3d docker-network seam that mints no credential. Use 'endpoint' or 'in-cluster'"
+        not service_account or credential == "projected" or service_account.name, \
+            "KubeconfigServiceAccount.name is required"
+        not service_account or credential == "projected" or service_account.namespace, \
+            "KubeconfigServiceAccount.namespace is required (where the SA and its token Secret live on the target)"
+        not credential or credential == "projected", \
+            "KubeconfigSecret.credential must be 'projected' or unset"
+        credential != "projected" or (reachability == "in-cluster" and (target_context or "k3d-" + target_cluster) == in_cluster), \
+            "KubeconfigSecret '${name}': credential = 'projected' is the reading pod's own token, so it only reaches the cluster that pod runs in: set reachability = 'in-cluster' and a target that is in_cluster ('${in_cluster}'). For any other reader, keep the credential in a secret store and declare a forge.ExternalSecret with a source"
 
 schema ClusterClient:
     """A workload's cross-cluster client wiring, stated ONCE.
@@ -3946,8 +4004,9 @@ schema BuildOutput:
 
     A `--release` build refuses a declared output that matches no file (a
     release records only bytes that exist); a plain build warns. Forge
-    hashes the files and never uploads them: publishing stays the build's
-    (or CI's) job.
+    does not publish the files — that stays the build's (or CI's) job —
+    but keeps a copy of each for later deploys of the release
+    (`keep_copy`, below).
 
     An artifact that is not an image — a mobile app, an edge-function
     bundle — has its own identity, and a release can carry it:
@@ -3977,7 +4036,49 @@ schema BuildOutput:
     `sbom_from` names an SBOM (CycloneDX or SPDX JSON) the build wrote for
     the output, relative to the same directory; forge records it as the
     file's SBOM (source ci-provided) instead of describing the file
-    itself, which an archive or app bundle rarely lets it do well."""
+    itself, which an archive or app bundle rarely lets it do well.
+
+    A mobile app's build also writes DEBUG files, which turn its crash
+    stacks back into source frames: `kind` names one, `client_app` the
+    forge.ClientApp (on `observability.client_apps`) whose build it is:
+
+        outputs = [
+            forge.BuildOutput {
+                path = "app/build/outputs/bundle/release/app-release.aab"
+                client_app = "corewake-android"
+                version_cmd = ["./scripts/version-code.sh"]
+            }
+            forge.BuildOutput {path = "app/build/outputs/mapping/release/mapping.txt", kind = "mapping", client_app = "corewake-android"}
+            forge.BuildOutput {path = "app/build/intermediates/merged_native_libs/release", kind = "elf", client_app = "corewake-android"}
+        ]
+
+    `kind` is "dsym" (a .dSYM bundle, or a folder of them), "mapping" (R8 /
+    ProGuard mapping.txt), "sourcemap" (a JavaScript bundle's source map) or
+    "elf" (unstripped native libraries, .so). A release cut files every
+    debug output of an app under the build the app reports as app.build,
+    exactly as `forge obs client-symbols upload` does (where the env's
+    telemetry is read: the platform registry for hosted observability,
+    .forge/client-symbols/<env>/ otherwise). That build is the debug
+    output's own `version_cmd`, else the version of the app's shipped output
+    (the output that names the same `client_app` and no `kind`, in the same
+    build). A debug file is not something the release ships: it is filed,
+    not recorded as a release artifact, so it takes no `platform`, `uri_cmd`
+    or `sbom_from`. A cut refuses a debug output it cannot file (it matched
+    no file, it is not the kind declared, no build number, the registry
+    refused it). A plain build files nothing. `""` (the default) is a
+    shipped file, as above.
+
+    `keep_copy` (default True): at the cut forge keeps a copy of every
+    matched file, by its hash, so any later deploy of the release — a
+    rollback from a checkout that never built it included — hands the
+    workload's hook exactly those bytes as FORGE_ARTIFACT_FILE. An env
+    whose ledger is a control plane keeps it in the platform registry
+    (`<org>/<project>/<workload>-files`); any other env in this machine's
+    ledger. Set it False when your pipeline already publishes the file
+    (uri_cmd records where) and a hook fetches it from FORGE_ARTIFACT_URI.
+    A workload whose platform never takes a build back
+    (`forge.OnExternal.irreversible`) gets no copy: nothing could deploy
+    it again."""
     # A file, directory or glob, relative to the build's working directory.
     path: str
     # The OS/arch the file is for ("darwin/arm64", "windows/amd64"), recorded
@@ -3992,6 +4093,15 @@ schema BuildOutput:
     # An SBOM the build wrote describing this output, relative to the
     # build's working directory; recorded as the file's SBOM.
     sbom_from: str = ""
+    # "" a shipped file; "dsym", "mapping", "sourcemap" or "elf" a debug
+    # file of client_app's build, filed at the cut (see the docstring).
+    kind: str = ""
+    # The forge.ClientApp (observability.client_apps) this output is a build
+    # of (a shipped output) or a debug file of (kind set).
+    client_app: str = ""
+    # Keep a copy of the bytes at the cut, so a later deploy of the release
+    # (a rollback) gets them back; see the docstring.
+    keep_copy: bool = True
 
     check:
         path.strip() != "", "BuildOutput.path is required: the file, directory or glob the build writes"
@@ -4011,6 +4121,21 @@ schema BuildOutput:
             "BuildOutput.sbom_from '${sbom_from}' is absolute; it is relative to the build's working directory, like path"
         ".." not in sbom_from.replace("\\", "/").split("/"), \
             "BuildOutput.sbom_from '${sbom_from}' leaves the build's working directory (`..`)"
+        kind in ["", "dsym", "mapping", "sourcemap", "elf"], \
+            "BuildOutput.kind '${kind}' is not a debug file kind: \"dsym\", \"mapping\", \"sourcemap\" or \"elf\" (\"\" for a file the release ships)"
+        not kind or client_app, \
+            "BuildOutput '${path}' is a ${kind} debug file of no app: name the forge.ClientApp whose build it is (client_app = \"<observability.client_apps name>\")"
+        not client_app or regex.match(client_app, _CLIENT_APP_NAME_RE), \
+            "BuildOutput.client_app '${client_app}' is not a forge.ClientApp name (lowercase letters, digits, '_', '.' and '-')"
+        not kind or (not uri_cmd and not sbom_from and not platform), \
+            "BuildOutput '${path}' is a ${kind} debug file, which a release files and does not ship: it takes no platform, uri_cmd or sbom_from"
+
+# The build outputs that name a forge.ClientApp the env does not declare, as
+# "<workload>: <path> (client_app <name>)".
+_undeclared_output_apps = lambda workloads: [any], obs: any, apps: [ClientApp] -> [str] {
+    _apps = [a.name for a in apps] + ([a.name for a in obs.client_apps] if obs else [])
+    ["${w.name}: ${o.path} (client_app ${o.client_app})" for w in workloads if w.build for o in w.build.outputs if o.client_app and o.client_app not in _apps]
+}
 
 schema Build:
     """Base build concept. Concrete build types (GoBuild / DockerBuild /
@@ -4056,21 +4181,39 @@ schema PGO:
     it writes there.
 
     Go applies PGO per main package. `go build ./cmd/<bin>` reads
-    `cmd/<bin>/default.pgo` when that file exists (Go's default `-pgo=auto`),
-    in every build — the Dockerfile, a host build and air alike — so a
-    committed profile needs no flag. Builds never fetch a profile: they stay
-    reproducible and never depend on observability. `forge pgo pull` writes
-    the file from the CPU profiles of the workloads that run the binary, and
-    you commit it.
+    `cmd/<bin>/default.pgo` when that file exists. Builds never fetch a
+    profile: they stay reproducible and never depend on observability.
+    `forge pgo pull` writes the file from the CPU profiles of the workloads
+    that run the binary, and you commit it.
 
-    Unset, every binary is enabled with the defaults below. Declare it on the
-    build to change them:
+    PGO IS OPT-IN PER ENV, because a profile makes Go compile a binary's
+    whole dependency graph for that binary alone. The env that wants it says
+    so on its Bundle:
+
+        pgo = forge.PGO {enabled = True}
+
+    Its builds then pass `-pgo=auto`, whatever GOFLAGS says. An env that does
+    not say:
+
+      * runs on this machine, or is a preview (`lifecycle`, `preview`, host
+        workloads, a local cluster): built without a profile;
+      * is deployed: built with the profile when another DEPLOYED env opts
+        in, because its release can be promoted there (a release is built
+        once). Opting in on prod is enough for a release built for staging
+        and promoted. `enabled = False` on staging wins, and the deploy of
+        that release to prod then warns;
+      * is deployed, and no deployed env of the project declares it either:
+        built with the profile, as before the setting existed, and the build
+        says which line to add.
+
+    The other fields of a Bundle's `pgo` are the defaults of the env's
+    builds. A build declares its own to differ, and wins:
 
         build = forge.GoBuild {cmd = "./cmd/app", pgo = forge.PGO {from_env = "prod"}}
         build = forge.GoBuild {cmd = "./cmd/app", pgo = forge.PGO {enabled = False}}
 
     A DockerBuild image can hold several binaries, so its `pgo` is keyed by
-    the binary's package path; a binary it does not name gets `PGO {}`:
+    the binary's package path; a binary it does not name follows the env:
 
         build = forge.DockerBuild {pgo = {"./cmd/proxy" = forge.PGO {enabled = False}}}
 
@@ -4083,9 +4226,11 @@ schema PGO:
     So two workloads of one env that run the same binary must declare the
     same PGO, or the env does not render.
     """
-    # False: this env's builds pass `-pgo=off` for the binary (a `-pgo` in
-    # GoBuild.flags always wins), and `forge pgo pull` skips it.
-    enabled: bool = True
+    # True: the env's builds use the committed profile. False: they pass
+    # `-pgo=off`, and `forge pgo pull` skips the binary. Unset: a build
+    # follows its env's Bundle.pgo, and an env follows the rule above. A
+    # `-pgo` in GoBuild.flags always wins.
+    enabled?: bool
     # The env whose profiles `forge pgo pull` merges. "" is the env that
     # declares this build.
     from_env: str = ""
@@ -4131,8 +4276,9 @@ schema ShellPGO(PGO):
     fingerprint, so committing a refreshed one rebuilds the image.
 
     forge does not edit the command, so `enabled = False` only makes
-    `forge pgo pull` skip the binary: whether the build uses a profile is the
-    command's own `-pgo`.
+    `forge pgo pull` skip the binary, and an env's opt-in does not reach it:
+    whether the build uses a profile is the command's own `-pgo`. Name
+    `-pgo=auto` there, so a machine's GOFLAGS cannot turn it off.
     """
     # Where `forge pgo pull` writes the profile, relative to the project root
     # (a leading `../` reaches a sibling checkout, as `cwd` does). "" is
@@ -4252,6 +4398,21 @@ schema DockerBuild(Build):
     pin them with `FROM …@sha256:…` in the Dockerfile if reproducibility is
     wanted."""
     type: str = "docker"
+    # Build from the Dockerfile forge MAINTAINS for this stack instead of
+    # one in the repository: "nextjs", "remix", "sveltekit", "nuxt", "astro",
+    # "node", "django", "fastapi", "flask", "python", "rails", "ruby", "go"
+    # or "rust" (`forge project detect` names a unit's). forge renders it
+    # from the code in `context` at build time, into .forge/dockerfiles/
+    # (with its .dockerignore), so a repo with no Dockerfile deploys as it
+    # is:
+    #
+    #     build = forge.DockerBuild {stack = "django", context = "api"}
+    #
+    # `forge project detect <dir> --dockerfile` prints it, and
+    # --write-dockerfile writes it into the repository to own and edit
+    # (then declare `dockerfile` instead). Mutually exclusive with a
+    # `dockerfile` of your own.
+    stack?: str
     # The Dockerfile: a path relative to the project root — or, when
     # `context` is a GitSource, relative to that resolved context, so a
     # deploy repo builds another repo's own Dockerfile by default. A
@@ -4260,7 +4421,11 @@ schema DockerBuild(Build):
     dockerfile: str | GitSource = "Dockerfile"
     # The MAIN build context — the directory `docker build` sends as its
     # context, relative to the project root. Empty is the project root, so
-    # an unset context builds exactly as before. Set it when the Dockerfile
+    # an unset context builds exactly as before. A project in a subdirectory
+    # of a git repository may reach up to the repository root
+    # (`context = ".."`); forge then refuses a context that would send .env*,
+    # .forge/ or .git, because the project's .dockerignore no longer applies.
+    # Set it when the Dockerfile
     # was written to be run from its own directory (`COPY package.json ./`
     # with no path prefix); a Dockerfile that COPYs repo-root paths wants
     # the default. This is DISTINCT from `build_contexts`, which are NAMED
@@ -4291,7 +4456,7 @@ schema DockerBuild(Build):
     build_contexts: {str: str | GitSource} = {}
     # Profile-guided optimization per Go binary the image builds, keyed by
     # the binary's package path ("./cmd/app"); a binary not named gets
-    # `PGO {}` (see PGO). forge passes `--build-arg FORGE_PGO_<BIN>=off` for
+    # the env's (see PGO). forge passes `--build-arg FORGE_PGO_<BIN>=off` for
     # a disabled one, which the scaffolded Dockerfile's `go build -pgo=`
     # reads (and a Dockerfile without that ARG ignores).
     pgo: {str: PGO} = {}
@@ -4332,6 +4497,10 @@ schema DockerBuild(Build):
     check:
         type == "docker", "DockerBuild.type must be 'docker'"
         dockerfile, "DockerBuild.dockerfile is required"
+        not stack or stack in ["nextjs", "remix", "sveltekit", "nuxt", "astro", "node", "django", "fastapi", "flask", "python", "rails", "ruby", "go", "rust"], \
+            "DockerBuild.stack names a Dockerfile forge maintains: nextjs, remix, sveltekit, nuxt, astro, node, django, fastapi, flask, python, rails, ruby, go or rust (`forge project detect` names a unit's)"
+        not stack or (typeof(dockerfile) == "str" and str(dockerfile) == "Dockerfile"), \
+            "DockerBuild declares both stack = \"${stack}\" and its own dockerfile: keep one (the stack's Dockerfile is forge's; `forge project detect --write-dockerfile` writes it into the repository to own)"
         all p in inputs { p.strip() != "" and p.strip() != "!" }, \
             "DockerBuild.inputs entries are globs relative to the project root (or the GitSource context); an empty entry selects nothing"
         all p in inputs { not p.lstrip("!").startswith("/") }, \
@@ -5168,6 +5337,38 @@ schema WorkloadURL(tiers.WorkloadURLRef):
     check:
         name == workload, "WorkloadURL: set `workload` only; `name` is derived from it"
 
+schema ClusterWorkload:
+    """A workload of this environment that runs on a CLUSTER the control
+    plane operates, named as a same-origin API of a hosted frontend
+    (Frontend.apis), and nowhere else:
+
+        apis = {core = forge.ClusterWorkload {workload = "core-api"}}
+
+    WHO NEEDS IT. An environment that hosts its frontend on the control plane
+    (forge.OnHosted) while its APIs run on the control plane's OWN cluster
+    (forge.OnCluster): the platform deploying itself. A plain name in `apis`
+    is refused there, because a control plane cannot reach a cluster it does
+    not operate; this says the author knows the cluster is one it does.
+
+    IT ASKS, IT GRANTS NOTHING. The reference carries a name, never an
+    address. The control plane serves it only for an (environment, workload)
+    pair its operator listed, at the address the operator gave, and
+    advertises "serves-cluster-site-apis" only to an organization with such a
+    pair, so on every other control plane, Reliant Cloud's tenants included,
+    the deploy is refused before anything is recorded.
+
+    Where the frontend or the workload is bound elsewhere the reference is
+    the plain name, so one declaration holds across envs: with the workload
+    on forge.OnHosted it is an ordinary named API; under `forge env up` the
+    dev server proxies it; on your own bucket or Firebase config.js carries
+    the workload's own URL.
+    """
+    workload: str
+
+    check:
+        regex.match(workload, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), \
+            "ClusterWorkload.workload names a workload of this environment, never a URL (got '${workload}')"
+
 schema FrontendURL:
     """The public URL of a frontend of this environment, by NAME, as a
     BUILD-time value: the origin a static build writes into the HTML it
@@ -5954,6 +6155,12 @@ schema Frontend:
     other workload.
     """
     name: str
+    # "nextjs" (a static export), "vite", "rn" (Expo), or "static": any other
+    # site generator or a folder of HTML (Astro, SvelteKit adapter-static,
+    # Nuxt generate, Eleventy, Hugo, ...). forge generates no TypeScript into a
+    # static frontend and sets no framework variables: it runs `build_cmd`
+    # and publishes `public_dir`. `forge project detect` names the type,
+    # build_cmd and public_dir for a repo's site.
     type: str = "nextjs"
     # Release compatibility cohorts: absent unknown, explicit {} independent.
     release_dependencies?: {str: str}
@@ -5979,6 +6186,20 @@ schema Frontend:
     # Meaningful only with `source`.
     changes_from_source?: bool
     dev_runner: str = "npm"
+    # The production build command, an argv run in the frontend's directory
+    # with NODE_ENV=production (no shell: forge substitutes nothing). Unset:
+    # `npm run build` (`<dev_runner> run build` for `forge build`) — and for a
+    # `static` frontend with no package.json, no build at all (the directory
+    # IS the site). Set it for a site generator forge has no type for:
+    #
+    #     forge.Frontend {name = "docs", type = "static", path = "docs",
+    #                     build_cmd = ["hugo", "--minify"], public_dir = "public"}
+    build_cmd?: [str]
+    # The dev server, an argv run in the frontend's directory by `forge env
+    # up` with PORT set. Unset: `<dev_runner> run dev`. A server that takes
+    # its port as a flag names it here, the way the scaffold writes it:
+    # `dev_cmd = ["hugo", "server", "--port", str(_port)]`.
+    dev_cmd?: [str]
     # Opt a native ('rn') frontend into automatic Metro port selection: with no
     # `port` declared it renders NO port, and `forge env up` prefers Expo's 8081
     # (where a native Debug build looks for Metro), falling back to a free one.
@@ -6139,7 +6360,9 @@ schema Frontend:
     #   OnHosted   the platform routes /_api/@<name>/* on every host of the
     #              site (custom domains too); the control plane must
     #              advertise "serves-named-site-apis", or the deploy is
-    #              refused naming it. The target must be hosted too.
+    #              refused naming it. The target must be hosted too, or
+    #              opted in as a forge.ClusterWorkload (see it) on a control
+    #              plane whose operator admits this env.
     #   OnHost     `forge env up`'s dev server proxies the same paths to each
     #              workload's dev URL, so dev URLs equal hosted ones.
     #   elsewhere  (your bucket, Firebase) nothing serves the route, so
@@ -6149,7 +6372,7 @@ schema Frontend:
     # must be in the site's trust domain: render admits only a workload this
     # env's Bundle declares. A backend elsewhere is a literal URL in
     # runtime_config, which the browser calls cross-origin.
-    apis: {str:str | WorkloadURL} = {}
+    apis: {str:str | WorkloadURL | ClusterWorkload} = {}
 
     # Per-release URLs, on forge.OnHosted: the platform serves every release
     # this env still retains at a URL of its own, on the preview domain
@@ -6211,15 +6434,25 @@ schema Frontend:
             "Frontend needs a source of code: `path` for a directory in this repo, or `source = forge.GitSource { ... }` for a pinned checkout of another repo"
         not (path and source), \
             "Frontend declares both `path` and `source` — keep one. To build a local working copy of a `source` frontend, add an override in .forge/source-overrides.yaml instead of re-adding `path`."
-        type in ["nextjs", "vite", "rn"], \
-            "Frontend.type must be 'nextjs' | 'vite' | 'rn'"
+        type in ["nextjs", "vite", "rn", "static"], \
+            "Frontend.type must be 'nextjs' | 'vite' | 'rn' | 'static'"
+        type != "static" or public_dir, \
+            "Frontend '${name}' is a static site (type \"static\"): set public_dir to the directory its build writes (\"dist\", \"public\", \"_site\"; \".\" for a folder that is already the site)"
+        type != "static" or not config, \
+            "Frontend '${name}'.config maps typed knobs onto a framework's public env vars (NEXT_PUBLIC_*, VITE_*), and a static site has none: pass build-time values with env_vars instead"
+        type != "rn" or not (build_cmd or dev_cmd), \
+            "Frontend '${name}'.build_cmd and dev_cmd are for a web frontend: a 'rn' frontend ships through its store presets"
+        not build_cmd or all a in build_cmd { a.strip() != "" }, \
+            "Frontend '${name}'.build_cmd is an argv: no empty entries"
+        not dev_cmd or all a in dev_cmd { a.strip() != "" }, \
+            "Frontend '${name}'.dev_cmd is an argv: no empty entries"
         dev_runner in ["npm", "pnpm", "yarn"], \
             "Frontend.dev_runner must be 'npm' | 'pnpm' | 'yarn'"
         port == Undefined or (port > 0 and port < 65536), "Frontend.port must be 1..65535"
         not dev_port_auto or type == "rn", \
             "Frontend '${name}'.dev_port_auto is for a native ('rn') frontend, whose Metro port forge picks at launch; a ${type} frontend declares `port` (default 3000)"
-        telemetry == Undefined or type != "rn", \
-            "Frontend '${name}'.telemetry is for a browser frontend; a 'rn' frontend runs no browser SDK"
+        telemetry == Undefined or type not in ["rn", "static"], \
+            "Frontend '${name}'.telemetry configures forge's browser SDK, which a '${type}' frontend does not run"
         telemetry == Undefined or not telemetry.service_name or source, \
             "Frontend '${name}'.telemetry.service_name is for a frontend built from another repository (`source`): an in-repo frontend reports <project>-<name> and declares nothing"
         "none" not in routes or len(routes) == 1, \
@@ -6838,9 +7071,14 @@ schema StoreSource:
                       Bundle's primary cluster. Placement is declared, never
                       inferred, so an env with several clusters names it.
       * `secret_type` — the Kubernetes Secret type ESO gives the synced Secret:
-                      "Opaque" (default) or "kubernetes.io/basic-auth", which
+                      "Opaque" (default); "kubernetes.io/basic-auth", which
                       is what a CloudNativePG managed role's passwordSecret
-                      must be (keys `username` and `password`).
+                      must be (keys `username` and `password`); or
+                      "kubernetes.io/dockerconfigjson", which is what an
+                      imagePullSecret must be (key `.dockerconfigjson`, a
+                      docker config document). A Secret's type cannot be
+                      changed in place: adopting a live Secret needs the type
+                      it already has.
       * `labels`    — labels ESO puts on the synced Secret (CloudNativePG
                       applies a changed password at once only when the Secret
                       carries `cnpg.io/reload: "true"`).
@@ -6859,7 +7097,7 @@ schema StoreSource:
     creation_policy: "Orphan" | "Merge" = "Orphan"
     shadow: bool = False
     cluster?: str
-    secret_type: "Opaque" | "kubernetes.io/basic-auth" = "Opaque"
+    secret_type: "Opaque" | "kubernetes.io/basic-auth" | "kubernetes.io/dockerconfigjson" = "Opaque"
     labels: {str: str} = {}
 
     check:
@@ -6867,6 +7105,8 @@ schema StoreSource:
             "StoreSource.labels ${labels} must be Kubernetes label keys and values (a key may carry a DNS prefix and a '/'; a value is at most 63 letters, digits, '-', '_' or '.')"
         secret_type != "kubernetes.io/basic-auth" or ("username" in _ss_keys(StoreSource {store = store, data = data, templates = templates}) and "password" in _ss_keys(StoreSource {store = store, data = data, templates = templates})), \
             "StoreSource.secret_type 'kubernetes.io/basic-auth' needs the Secret keys `username` and `password` (Kubernetes refuses a basic-auth Secret without them); declare them in `data` and/or `templates`"
+        secret_type != "kubernetes.io/dockerconfigjson" or ".dockerconfigjson" in _ss_keys(StoreSource {store = store, data = data, templates = templates}), \
+            "StoreSource.secret_type 'kubernetes.io/dockerconfigjson' needs the Secret key `.dockerconfigjson` (Kubernetes refuses a dockerconfigjson Secret without it); declare it in `data` or `templates`"
         len(data) + len(templates) > 0, \
             "StoreSource produces no Secret key: declare `data` (key -> store name) and/or `templates`"
         all k, _v in data { regex.match(k, _SECRET_KEY_RE) } and all k, _v in templates { regex.match(k, _SECRET_KEY_RE) }, \
@@ -7154,6 +7394,19 @@ schema OpenBaoPostgres:
             password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
         }
 
+    VERIFYING A HOST'S CERTIFICATE. A `host` is dialled with TLS that
+    encrypts and does not authenticate (sslmode=require), unless you name the
+    CA that signed its certificate, in a ConfigMap (`ca_configmap`) or a
+    Secret (`ca_secret`) in the store's namespace, at key `ca_key`. The
+    connection is then sslmode=verify-full, so the certificate must carry
+    `host` as a subject alternative name:
+
+        storage = forge.OpenBaoPostgres {
+            host = "openbao-pg-rw.db.svc"
+            ca_configmap = "openbao-pg-ca"
+            password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+        }
+
     `max_parallel` bounds the connections each replica holds; keep
     replicas x max_parallel under the database's connection limit."""
     type: "postgres" = "postgres"
@@ -7166,8 +7419,18 @@ schema OpenBaoPostgres:
     # The Google service account the pod federates to, for the Cloud SQL proxy.
     gcp_service_account: str = ""
     max_parallel: int = 4
+    # The CA of a `host`'s server certificate. At most one source.
+    ca_configmap: str = ""
+    ca_secret: str = ""
+    ca_key: str = "ca.crt"
 
     check:
+        not (ca_configmap and ca_secret), \
+            "OpenBaoPostgres takes ca_configmap or ca_secret, not both: name the one object that holds the CA"
+        host or not (ca_configmap or ca_secret), \
+            "OpenBaoPostgres.ca_configmap / ca_secret verify the certificate of a host. With cloudsql_instance the proxy authenticates the instance itself: drop the CA"
+        ca_key, \
+            "OpenBaoPostgres.ca_key names the data key holding the CA certificate (PEM); leave it at ca.crt or name yours"
         bool(cloudsql_instance) != bool(host), \
             "OpenBaoPostgres needs exactly one of cloudsql_instance (a Cloud SQL instance, via the proxy) or host (a Postgres you run)"
         not cloudsql_instance or regex.match(cloudsql_instance, _CLOUDSQL_RE), \
@@ -7383,7 +7646,13 @@ schema OpenBaoConsumer:
     principal may author `auth/jwt-*` mounts and `sys/policies/acl/env-*`
     policies (and nothing under `secret/`). That is for an app, such as a
     hosted control plane, that converges per-binding grants itself through
-    pkg/secretaccess."""
+    pkg/secretaccess. The policy is denied the config, tune and disable paths
+    of the store's own login mount, and the KV directory of the env that runs
+    the store (`tenants/<project>/<env>/`): a `grants` glob that spans envs
+    does not reach that one. A grant that names it, or a path inside it,
+    still applies.
+
+    `delegated` means the consumer is trusted with the whole store."""
     name: str
     # The workload (service account) that logs in.
     workload: str
@@ -7850,6 +8119,10 @@ schema ControlPlaneSecret:
     # through the connected-cluster credential) or "store" (the control plane
     # writes the env's secret store and ESO delivers it, floating).
     delivery: "push" | "store" = "push"
+    # The kind of object written: a Secret, or for `admin_jwks` alone (public
+    # keys) a ConfigMap of the same name. DERIVED from
+    # AdminActions.keys_object.
+    object: "secret" | "config_map" = "secret"
     # The store a `delivery = "store"` Secret is written to and read from: the
     # env's hosted control plane's own.
     store?: HostedStore
@@ -7862,6 +8135,8 @@ schema ControlPlaneSecret:
             "ControlPlaneSecret '${name}' has delivery = \"store\" and no `store`: name the hosted store the control plane writes it to, `store = forge.HostedStore {org = \"<org id>\", env_id = \"<env id>\"}`"
         delivery == "store" or not store, \
             "ControlPlaneSecret '${name}' sets `store` but delivers by push: a store only applies to delivery = \"store\". Set delivery = \"store\", or drop `store`"
+        object == "secret" or kind == "admin_jwks", \
+            "ControlPlaneSecret '${name}': object = \"config_map\" is defined for the admin_jwks kind only (forge derives it from AdminActions.keys_object). Every other kind holds a credential and stays a Secret"
         delivery == "push" or kind == "telemetry_token", \
             "ControlPlaneSecret '${name}': delivery = \"store\" is defined for kind telemetry_token only (the identity kinds are derived from Bundle.identity)"
         regex.match(refresh, _ALERT_DURATION_RE) and _alert_secs(refresh) >= 300, \
@@ -7920,6 +8195,38 @@ schema TrustedBuilder:
         len(builders) == len({b: 1 for b in builders}), \
             "TrustedBuilder.builders names an identity twice: ${[b for b in builders if len([x for x in builders if x == b]) > 1]}"
 
+# A registry host as a docker config names it: lowercase DNS labels, an
+# optional port, and nothing else (no scheme, path or userinfo).
+_REGISTRY_HOST_RE = r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$"
+
+schema RegistryCredential:
+    """How a control plane's image signature verifier logs in to one registry
+    to read an image's signatures (forge.Signing.registry_credentials).
+
+        forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+
+    `registry` is the registry host as the image reference names it, with an
+    optional `:port`: `ghcr.io`, `registry.example.com:5000`. No scheme, path
+    or user. `username` is the account the token belongs to. `secret` NAMES
+    the env's hosted secret holding the password or token, never the value:
+    `forge env secret set --env <env> GHCR_VERIFY_TOKEN`.
+
+    It is only ever used to READ the image's manifest and its `.sig` and
+    `.att` tags. Give it a read-only token (on GitHub, a PAT with
+    `read:packages` only): a token that can push is more than it needs.
+    """
+    registry: str
+    username: str
+    secret: str
+
+    check:
+        regex.match(registry, _REGISTRY_HOST_RE), \
+            "RegistryCredential.registry '${registry}' must be a registry host with an optional port, in lower case, e.g. 'ghcr.io' or 'registry.example.com:5000': no scheme (https://), path or user@"
+        username.strip() != "", \
+            "RegistryCredential '${registry}' needs a username: the account its token belongs to"
+        regex.match(secret, _STORE_NAME_RE), \
+            "RegistryCredential '${registry}': secret '${secret}' must NAME a value in the env's secret store (letters, digits and '_', not starting with a digit), set with `forge env secret set --env <env> <NAME>`; never the token itself"
+
 schema Signing:
     """Images and the bundle are signed, and the signature recorded.
 
@@ -7965,6 +8272,27 @@ schema Signing:
     An env with no control plane: `signing` unset is `off` there. Its bundles
     are not signed, and `org_kms` (a key only a control plane holds) cannot
     be enforced there.
+
+    `registry_credentials` (with `customer` or `keyless`) is how a control
+    plane's verifier reads images in a private registry other than the
+    platform's, one `forge.RegistryCredential` per registry host:
+
+        signing = forge.Signing {
+            mode = "enforce", key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com"
+            oidc_subject = "https://github.com/acme/api/.*"
+            registry_credentials = [
+                forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+            ]
+        }
+
+    Each names the env's hosted secret holding a READ-ONLY token, never the
+    token. forge declares them only to a control plane that advertises
+    `reads-verifier-registry-credentials`. An env with no control plane
+    accepts and ignores them: forge's own promote reads the registry with
+    this machine's docker credentials. The platform registry needs none (the
+    org's own verifier credential reads it), and a Google Artifact Registry
+    repository is read by granting the control plane's verifier service
+    account `roles/artifactregistry.reader` on it.
     """
     mode: ControlMode = "audit"
     key: "org_kms" | "customer" | "keyless" = "org_kms"
@@ -7973,12 +8301,17 @@ schema Signing:
     oidc_issuer?: str
     oidc_subject?: str
     control_plane_verifies: bool = False
+    registry_credentials: [RegistryCredential] = []
 
     check:
         not control_plane_verifies or key in ["customer", "keyless"], \
             "Signing.control_plane_verifies is set, but key = \"${key}\": the control plane verifies a key you control (key = \"customer\" or \"keyless\"); its own org_kms key needs no opt-in"
         not control_plane_verifies or key != "customer" or public_key, \
             "Signing.control_plane_verifies with key = \"customer\" needs public_key: the control plane verifies with the key's public half and holds no credentials for ${key_ref or 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
+        not registry_credentials or key in ["customer", "keyless"], \
+            "Signing.registry_credentials is set, but key = \"${key}\" verifies no image (the org_kms key signs bundles): set key = \"customer\" or \"keyless\", or drop registry_credentials"
+        len({c.registry: None for c in registry_credentials}) == len(registry_credentials), \
+            "Signing.registry_credentials names ${', '.join([c.registry for i, c in registry_credentials if c.registry in [x.registry for x in registry_credentials[:i]]])} more than once: one credential per registry host"
         key != "customer" or key_ref, \
             "Signing.key = \"customer\" needs key_ref: the public reference of the key you hold, e.g. 'gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k'"
         key == "customer" or not key_ref, \
@@ -8763,6 +9096,14 @@ schema AdminActions:
     run "as user X" (off unless both say so). `rate_per_minute` (default 30,
     at most 600) limits one operator in this env; `bulk_max_rows` (default
     100, at most 1000) caps one bulk run over the proto's own cap.
+    `keys_object` is the object a CLUSTER workload reads its operator keys
+    from: the Secret `forge-admin-jwks` (the default), or with "config_map"
+    a ConfigMap of the same name. The document holds public keys, the issuer
+    and the audience, so a ConfigMap discloses nothing; write access to it is
+    what decides who can change which keys the app trusts. "config_map" needs
+    a control plane that advertises `delivers-admin-keys-config-map`. Hosted
+    workloads read managed secrets either way.
+
     `key_generation` is the env's operator-key generation: bump it to rotate
     the signing key. `port` is the admin listener's port (9444), which no
     route, ingress or domain may ever name.
@@ -8785,6 +9126,7 @@ schema AdminActions:
     rate_per_minute: int = 30
     bulk_max_rows: int = 100
     key_generation: int = 1
+    keys_object: "secret" | "config_map" = "secret"
     port: int = 9444
     actions: {str:AdminActionPolicy} = {}
 
@@ -9143,7 +9485,7 @@ schema UptimeCheck:
         shown on a status page, and never alerts. For a canary or a
         third-party dependency watched but not owned. To alert at another
         severity or reach another receiver instead, route on the alerts'
-        `check` label (AlertRoute), or `backend` for a route check, or tune
+        label (AlertRoute): `check`, or `backend` for a route check, or tune
         the default (AlertDefault).
 
     Regions are not declared: v1 probes from the platform's own cluster.
@@ -9191,7 +9533,8 @@ schema Uptime:
 
       * every `forge.OnHosted` frontend            -> check `<frontend>`, GET /
       * every `forge.OnHosted` workload exposing a port
-                                                   -> check `<workload>`, GET /
+                                                   -> check `<workload>`, GET /;
+        any answer below 500 is up (an API may serve nothing at `/`)
       * every HTTPRoute whose gateway has a hostname
                                                    -> check `route-<route>`, GET
         its public URL; any answer below 500 is up (the route's own path may
@@ -9206,9 +9549,9 @@ schema Uptime:
         uptime = forge.Uptime {checks = [forge.UptimeCheck {...}]}     # derived + yours
 
     A route check (derived, or declared with `route`) records the backend
-    its HTTPRoute sends to, and the uptime alerts raise one alert for a
-    backend's route checks that fail together instead of one each (one
-    outage, one alert; skill observability/uptime).
+    its HTTPRoute sends to, and the uptime alerts raise one alert per
+    backend, naming its failing routes, instead of one per route check
+    (skill observability/uptime).
 
     `checks` are yours; one named like a derived check replaces it. `skip`
     names derived checks to leave out; a name that matches none is refused.
@@ -9287,11 +9630,16 @@ schema StatusPage:
 
       * `logo_url`     — an https image shown beside the title.
       * `accent_color` — a #rrggbb colour for the page's decoration (never
-        a text or state colour).
+        a text or state colour): a thin stripe along the top of the page.
+      * `theme`        — "auto" (the default: the visitor's light or dark
+        preference), "dark" or "light". Both palettes are designed for
+        contrast; a logo must read on the theme's background, so a logo
+        drawn for one background wants that theme fixed.
     """
     title: str
     logo_url?: str
     accent_color?: str
+    theme?: str
     links: [StatusLink] = []
     components: [StatusComponent]
 
@@ -9301,6 +9649,8 @@ schema StatusPage:
             "StatusPage.logo_url '${logo_url}' must be an absolute https address with a host and no credential"
         not accent_color or regex.match(accent_color, r"^#[0-9a-fA-F]{6}$"), \
             "StatusPage.accent_color '${accent_color}' must be a #rrggbb colour"
+        not theme or theme in ["auto", "dark", "light"], \
+            "StatusPage.theme '${theme}' must be auto, dark or light"
         len(links) <= 10, "StatusPage.links has ${len(links)} links, more than 10"
         1 <= len(components) <= 50, "StatusPage.components must name 1 to 50 components"
         len({c.name: 1 for c in components}) == len(components), \
@@ -10739,6 +11089,9 @@ _client_app_conflicts = lambda top: [any], legacy: [any] -> [str] {
 }
 _CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+;=:@%/-]{0,254}$"
 _CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+;=:@%/-]*)?$"
+# The link's host as an association file needs it: a bare lowercase DNS name
+# (pkg/release.ValidateAssociatedDomain), no port, wildcard or IP literal.
+_CLIENT_APP_ASSOCIATED_HOST_RE: str = r"^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/[^/].*$"
 
 schema ClientAppReleaseHealth:
     """How `forge obs check <env> --client <app>` judges a build of a
@@ -10746,10 +11099,10 @@ schema ClientAppReleaseHealth:
     the range), not by a window around a promotion.
 
       * `crash_free_sessions_min` — the lowest share of a build's sessions
-        with no crash (default 0.99); also the bar for MetricKit's crash-free
-        exits (iOS), judged beside the sessions when it has min_sessions
-        exits: MetricKit's crashes carry no session, so they are what catch
-        crashes the sessions miss.
+        with no crash (default 0.99); also the bar for its crash-free process
+        exits (MetricKit on iOS, ApplicationExitInfo on Android), judged
+        beside the sessions when it has min_sessions exits: those crashes
+        carry no session, so they are what catch crashes the sessions miss.
       * `crash_free_users_min` — the lowest share of its users with no crash;
         0 (the default) judges none.
       * `min_sessions` — how many sessions a build needs to be judged, and
@@ -10757,17 +11110,22 @@ schema ClientAppReleaseHealth:
         INCONCLUSIVE (low_adoption): check again as adoption grows.
       * `max_drop` — how far a build's crash-free rate may fall below the
         previous build's (default 0.01, one point); 0 compares none.
+      * `new_crash_issue_min_events` — how many events a crash issue the
+        build introduced (no earlier build had it) needs to fail the build.
+        0 (the default) reports each as a warning and fails none.
     """
     crash_free_sessions_min: float = 0.99
     crash_free_users_min: float = 0.0
     min_sessions: int = 100
     max_drop: float = 0.01
+    new_crash_issue_min_events: int = 0
 
     check:
         0 <= crash_free_sessions_min <= 1, "ClientAppReleaseHealth.crash_free_sessions_min ${crash_free_sessions_min} must be a fraction from 0 to 1"
         0 <= crash_free_users_min <= 1, "ClientAppReleaseHealth.crash_free_users_min ${crash_free_users_min} must be a fraction from 0 to 1"
         0 <= max_drop <= 1, "ClientAppReleaseHealth.max_drop ${max_drop} must be a fraction from 0 to 1"
         min_sessions >= 1, "ClientAppReleaseHealth.min_sessions ${min_sessions} must be at least 1"
+        new_crash_issue_min_events >= 0, "ClientAppReleaseHealth.new_crash_issue_min_events ${new_crash_issue_min_events} must not be negative"
 
 schema ClientApp:
     """A mobile app of this project: an iOS, Android or React Native build
@@ -10808,11 +11166,14 @@ schema ClientApp:
         letters, digits, `_`, `.`, `-`; unique within the env.
       * `platform` — "ios", "android" or "react-native".
       * `app_id`   — the bundle identifier (iOS) or application id / package
-        name (Android) the store ships it under. It is a label stamped on the
-        telemetry, not a check: a native client cannot prove what it is. With
-        `sign_in = True` it is also the sign-in redirect scheme.
+        name (Android) the store ships it under. On its own it is a label
+        stamped on the telemetry, not a check; `attestation` is the check.
+        With `sign_in = True` it is also the sign-in redirect scheme.
       * `release_health` — how `forge obs check <env> --client <name>` judges
         a build (forge.ClientAppReleaseHealth).
+      * `attestation` — optional proof that a batch came from this app's real
+        build on a real device (forge.ClientAppAttestation: App Attest on iOS,
+        Play Integrity on Android). Unset is mode off: the key works as above.
       * `sign_in`  — the app signs its users in through the login broker
         (default False). The Expo scaffold writes `sign_in = True`.
     """
@@ -10820,6 +11181,7 @@ schema ClientApp:
     platform: str
     app_id: str
     release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
+    attestation?: ClientAppAttestation
     # Native sign-in is OPT-IN: nothing below signs an app in unless
     # `sign_in = True`. With it, and with no other field set, the app signs in
     # through the private-use scheme `<app_id>:/auth/handoff/callback`.
@@ -10836,13 +11198,25 @@ schema ClientApp:
     #     fragment.
     #   * `frontend` — the Frontend (type "rn") this app is built from.
     #   * `apple_team_id`, `android_cert_fingerprints` — what the association
-    #     files are made from (checked for shape only when set).
+    #     files (apple-app-site-association, assetlinks.json) are made from,
+    #     for the host of `universal_link`. This declaration is per env, so
+    #     each env lists the certificates that sign ITS builds: the string
+    #     "debug" stands for this machine's debug keystore
+    #     (<frontend>/android/app/debug.keystore, read when the files are
+    #     rendered), a SHA-256 fingerprint is a literal (release: the Play App
+    #     Signing key, not the upload key). `app_id` is the bundle identifier
+    #     AND the package: one id per app. Without `associated_site` both are
+    #     accepted without enabling managed association publication.
+    #   * `associated_site` — explicitly enables forge-managed publication of
+    #     those files on the named static-site Frontend at the link's host.
+    #     Unset: association files remain yours to serve.
     sign_in: bool = False
     redirect_path: str = ""
     universal_link: str = ""
     frontend: str = ""
     apple_team_id: str = ""
     android_cert_fingerprints: [str] = []
+    associated_site: str = ""
 
     check:
         platform in ["ios", "android", "react-native"], \
@@ -10851,6 +11225,13 @@ schema ClientApp:
             "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
         regex.match(app_id, _CLIENT_APP_ID_RE), \
             "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
+        not attestation or attestation.mode == "off" or platform != "ios" or (attestation.ios and not attestation.android), \
+            "ClientApp '${name}': an ios app attests with App Attest: set attestation.ios (team_id) and no attestation.android"
+        not attestation or attestation.mode == "off" or platform != "android" or (attestation.android and not attestation.ios), \
+            "ClientApp '${name}': an android app attests with Play Integrity: set attestation.android (cloud_project_number, credential_secret) and no attestation.ios"
+        not attestation or attestation.mode == "off" or platform != "react-native" or attestation.ios or attestation.android, \
+            "ClientApp '${name}': a react-native app names the platforms it attests on: attestation.ios, attestation.android, or both"
+
         not redirect_path or sign_in, \
             "ClientApp '${name}': redirect_path '${redirect_path}' is the sign-in redirect, but the app does not sign in. Set sign_in = True on the ClientApp to sign it in, or remove redirect_path"
         not redirect_path or regex.match(redirect_path, _CLIENT_APP_REDIRECT_PATH_RE), \
@@ -10861,8 +11242,120 @@ schema ClientApp:
             "ClientApp '${name}': frontend '${frontend}' must name a Frontend (lowercase letters, digits, '_', '.' and '-')"
         not apple_team_id or regex.match(apple_team_id, r"^[A-Z0-9]{10}$"), \
             "ClientApp '${name}': apple_team_id '${apple_team_id}' must be the 10-character Apple Developer Team ID"
-        all f in android_cert_fingerprints { regex.match(f, r"^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$") }, \
-            "ClientApp '${name}': android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes"
+        all f in android_cert_fingerprints { f == "debug" or regex.match(f, r"^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$") }, \
+            "ClientApp '${name}': android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\" for this machine's debug keystore)"
+        not associated_site or regex.match(associated_site, _CLIENT_APP_NAME_RE), \
+            "ClientApp '${name}': associated_site '${associated_site}' must name a Frontend (lowercase letters, digits, '_', '.' and '-')"
+        not associated_site or universal_link, \
+            "ClientApp '${name}': associated_site serves the association files of the app's universal_link, so set universal_link (an exact https URL such as https://links.example.com/auth/handoff/callback)"
+        not associated_site or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
+            "ClientApp '${name}': universal_link '${universal_link}' cannot be bound to an app: an association file is fetched from the host's default https port, so it must be a bare lowercase hostname (no port, wildcard or IP address) and name the callback path the app claims, e.g. https://links.example.com/auth/handoff/callback"
+        not associated_site or not apple_team_id or platform in ["ios", "react-native"], \
+            "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
+        not associated_site or not android_cert_fingerprints or platform in ["android", "react-native"], \
+            "ClientApp '${name}': android_cert_fingerprints name Android signing certificates, but platform is '${platform}'"
+
+schema ClientAppAttestation:
+    """Optional per-app attestation for a forge.ClientApp's ingest key: proof
+    that telemetry came from the app's real build on a real device, not from a
+    script holding the key it ships with.
+
+        forge.ClientApp {
+            name = "shop-ios", platform = "ios", app_id = "com.example.shop"
+            attestation = forge.ClientAppAttestation {
+                mode = "audit"
+                ios = forge.ClientAppAttestationIOS {team_id = "ABCDE12345"}
+            }
+        }
+
+    Once per install the app fetches a one-time challenge from its ingest
+    endpoint, attests over it (iOS: DCAppAttestService; Android: Play
+    Integrity's StandardIntegrityManager with the challenge as requestHash),
+    and exchanges the proof for a 12-hour ingest session it sends with every
+    batch (the X-Reliant-Attestation header). The control plane verifies the
+    proof: App Attest against Apple's root certificate, Play Integrity through
+    Google's decodeIntegrityToken with the service account the app names.
+
+      * `mode` — "off" (the default: nothing verified, nothing labelled),
+        "audit" (every batch admitted; the platform stamps
+        forge.client_app.attested true or false on it, so you can see how much
+        traffic is attested before enforcing) or "enforce" (a batch without a
+        valid session is refused).
+      * `ios` — App Attest facts (forge.ClientAppAttestationIOS): an ios app's,
+        or a react-native app's that attests on iOS.
+      * `android` — Play Integrity facts (forge.ClientAppAttestationAndroid):
+        an android app's, or a react-native app's that attests on Android.
+
+    `forge obs client-key` sends it to the control plane with the key, and
+    refuses an audit or enforce declaration to a control plane that does not
+    verify attestation (it does not advertise verifies-client-attestation).
+    """
+    mode: str = "off"
+    ios?: ClientAppAttestationIOS
+    android?: ClientAppAttestationAndroid
+
+    check:
+        mode in ["off", "audit", "enforce"], \
+            "ClientAppAttestation.mode '${mode}' must be off, audit or enforce"
+
+schema ClientAppAttestationIOS:
+    """What an App Attest attestation must prove (forge.ClientAppAttestation).
+
+      * `team_id`     — the 10-character Apple Developer Team ID: the App ID an
+        attestation is for is team_id + "." + bundle_id.
+      * `bundle_id`   — defaults to the app's app_id (set it for a
+        react-native app whose bundle id and package name differ).
+      * `environment` — "production" (App Store and TestFlight builds; the
+        default) or "development" (a build signed with a development
+        profile, whose com.apple.developer.devicecheck.appattest-environment
+        entitlement is development).
+    """
+    team_id: str
+    bundle_id: str = ""
+    environment: str = "production"
+
+    check:
+        regex.match(team_id, r"^[A-Z0-9]{10}$"), \
+            "ClientAppAttestationIOS.team_id '${team_id}' must be the 10-character Apple Developer Team ID"
+        bundle_id == "" or regex.match(bundle_id, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationIOS.bundle_id '${bundle_id}' must be a bundle identifier"
+        environment in ["production", "development"], \
+            "ClientAppAttestationIOS.environment '${environment}' must be production or development"
+
+schema ClientAppAttestationAndroid:
+    """What a Play Integrity verdict must say (forge.ClientAppAttestation).
+
+      * `cloud_project_number` — the Google Cloud project number linked to the
+        app in Play Console (App integrity), which the app passes to
+        StandardIntegrityManager.
+      * `credential_secret` — the name of a secret of this env holding the
+        JSON key of a service account in that project (`forge secret set`).
+        The control plane decodes integrity tokens with it: Play Integrity's
+        standard tokens can only be decrypted by Google.
+      * `package_name` — defaults to the app's app_id.
+      * `certificate_sha256` — the app signing certificates' SHA-256 digests,
+        base64url as the verdict reports them; empty accepts any certificate
+        Play recognizes for the package.
+      * `device_integrity` — the weakest device verdict admitted: "none",
+        "basic", "device" (the default; MEETS_DEVICE_INTEGRITY) or "strong".
+    """
+    cloud_project_number: str
+    credential_secret: str
+    package_name: str = ""
+    certificate_sha256: [str] = []
+    device_integrity: str = "device"
+
+    check:
+        regex.match(cloud_project_number, r"^[0-9]{1,20}$"), \
+            "ClientAppAttestationAndroid.cloud_project_number '${cloud_project_number}' must be the numeric Google Cloud project number"
+        regex.match(credential_secret, r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"), \
+            "ClientAppAttestationAndroid.credential_secret '${credential_secret}' must name a secret of this env"
+        package_name == "" or regex.match(package_name, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationAndroid.package_name '${package_name}' must be a package name"
+        all d in certificate_sha256 {regex.match(d, r"^[A-Za-z0-9_-]{43}=?$")}, \
+            "ClientAppAttestationAndroid.certificate_sha256 entries must be SHA-256 digests in base64url (43 characters), as Play Console shows them"
+        device_integrity in ["none", "basic", "device", "strong"], \
+            "ClientAppAttestationAndroid.device_integrity '${device_integrity}' must be none, basic, device or strong"
 
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.
@@ -11284,6 +11777,15 @@ schema NetworkPolicy:
     # The namespace running the Gateway API / ingress controller that
     # terminates public traffic. "" = no ingress-controller policy.
     ingress_namespace: str = ""
+    # The namespace running the CloudNativePG operator, which reaches the
+    # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
+    # "cnpg-system", its upstream install; "" = no operator policy.
+    #
+    # The database's pods (instances and a declared pooler's) also read the
+    # API server, so allow-database-apiserver lets THEM reach ANY IPv4
+    # address on 443 and 6443, not only the API server: its address is not
+    # known at render time. A workload's pods get nothing from that rule.
+    database_operator_namespace?: str
 
     check:
         all p in egress_ports { p > 0 and p < 65536 }, "NetworkPolicy.egress_ports entries must be 1..65535"
@@ -11464,7 +11966,21 @@ schema IdentitySMTP:
     """A bring-your-own mail relay. `password` is a ManagedSecret: a NAME in
     the env's secret store, never the password. Omit it and the instance sends
     NO mail (no invitation, no password-reset link): there is no platform
-    relay."""
+    relay.
+
+    On a HOSTED identity the control plane reads the password, and Reliant
+    Cloud reads an identity's inputs only under RELIANT_IDENTITY_: name it
+    under the reserved RELIANT_IDENTITY_INPUT_ (a name outside
+    RELIANT_IDENTITY_ is refused at render there, and warned about on a
+    control plane you run).
+    A host-run identity (forge.IdentityOnHost) reads the env's own store and
+    takes any name.
+
+        smtp = forge.IdentitySMTP {
+            host = "smtp.acme.com"
+            sender = "no-reply@acme.com"
+            password = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_SMTP_PASSWORD"}
+        }"""
     host: str
     port: int = 587
     user: str = ""
@@ -11513,7 +12029,22 @@ schema IdentityGoogle:
     `client_secret` is a ManagedSecret: a NAME in the env's secret store,
     never the secret. Only the identity reconciler reads it; no workload is
     handed it. `client_id` is public, so a literal is fine; a ManagedSecret
-    works too."""
+    works too.
+
+    NAME THEM UNDER RELIANT_IDENTITY_INPUT_. On a hosted identity the control
+    plane's reconciler reads these secrets, and Reliant Cloud's may read an
+    identity's inputs only under RELIANT_IDENTITY_; RELIANT_IDENTITY_INPUT_
+    is the part reserved for them. A name outside RELIANT_IDENTITY_ is
+    refused at render there, naming the one to use (GOOGLE_CLIENT_SECRET:
+    RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET), and warned about on a
+    control plane you run.
+    A host-run identity (forge.IdentityOnHost) takes any name, so the
+    reserved names serve one declaration in every env:
+
+        forge.IdentityGoogle {
+            client_id = "1234.apps.googleusercontent.com"
+            client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"}
+        }"""
     type: "google" = "google"
     client_id: str | ManagedSecret
     client_secret: ManagedSecret
@@ -11531,9 +12062,15 @@ schema IdentityGoogle:
 
 schema IdentityGitHub:
     """Sign in with GitHub, through the APP'S OWN OAuth app. As
-    forge.IdentityGoogle: `client_secret` is a ManagedSecret NAME, and the
-    callback to register is printed by `reliant forge cloud identity status`
-    (hosted) or `forge env up` (dev)."""
+    forge.IdentityGoogle: `client_secret` is a ManagedSecret NAME, under
+    RELIANT_IDENTITY_INPUT_ on a hosted identity (as is `client_id` when it
+    is a ManagedSecret), and the callback to register is printed by
+    `reliant forge cloud identity status` (hosted) or `forge env up` (dev).
+
+        forge.IdentityGitHub {
+            client_id = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_ID"}
+            client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GITHUB_CLIENT_SECRET"}
+        }"""
     type: "github" = "github"
     client_id: str | ManagedSecret
     client_secret: ManagedSecret
@@ -11572,7 +12109,8 @@ schema IdentityEmail:
         and from the platform's domain until then;
       * `forge.EmailOnSMTP`: the instance uses that server, as if `smtp`
         were declared (its password must be a forge.ManagedSecret and its
-        username a literal, the two `smtp` takes);
+        username a literal, the two `smtp` takes; on a hosted identity the
+        password is an input, named under RELIANT_IDENTITY_INPUT_);
       * `forge.EmailOnMailpit` (a host-run instance): that Mailpit catches
         the mail, as `IdentityOnHost.mail` would.
 
@@ -11704,9 +12242,19 @@ schema ManagedIdentity:
             methods = ["password", "passkey", "magic_link"]
             social = [forge.IdentityGoogle {
                 client_id = "1234.apps.googleusercontent.com"
-                client_secret = forge.ManagedSecret {name = "GOOGLE_CLIENT_SECRET"}
+                client_secret = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_GOOGLE_CLIENT_SECRET"}
             }]
         }
+
+    THE INPUTS a hosted identity reads (a social client secret, a secret
+    client id, the smtp password) are read by the control plane, and Reliant
+    Cloud reads them only under RELIANT_IDENTITY_: name them under the
+    reserved RELIANT_IDENTITY_INPUT_. A name outside RELIANT_IDENTITY_ is
+    refused at render there; a name elsewhere under it still works, with a
+    warning. The instance's OUTPUTS go to RELIANT_IDENTITY_<NAME>_*, so an
+    identity named `input` or `input-...` and an input inside its outputs are
+    refused together. On a control plane you run (`endpoint` names it) forge
+    does not know the secret policy, so all of these render with a warning.
 
     Leaving `methods`, `signup` and `social` at their defaults leaves the
     instance's login policy exactly as it is, and the app's sign-in broker
@@ -11774,6 +12322,16 @@ schema ManagedIdentity:
     # password: lengthen it for an env with no mail, where codes travel by
     # hand (code_lifetime = "24h"), not by default.
     code_lifetime: str = ""
+
+    # The id an account created on this identity gets: "" (the default) lets
+    # the identity provider choose (a numeric id); "uuid" gives every account
+    # the login broker, an invitation or an owner seed creates a random
+    # UUIDv4. Declare "uuid" when the ids must also be stored where users are
+    # keyed by UUID (another identity provider during a migration, a uuid
+    # column). Accounts that exist keep their id. The broker reads it from
+    # the login policy, so it needs a sign-in declaration (signup, methods or
+    # social).
+    user_id_format: str = ""
 
     check:
         not _declares_protection(runtime), \
@@ -11843,6 +12401,12 @@ schema ManagedIdentity:
             "ManagedIdentity.code_lifetime '${code_lifetime}' must be from 5m to 7d: a password-set code works like a password"
         not share_with or not code_lifetime, \
             "ManagedIdentity.share_with '${share_with}' reuses that env's instance, so code_lifetime belongs to the owner and must be empty here"
+        user_id_format in ["", "uuid"], \
+            "ManagedIdentity.user_id_format '${user_id_format}' must be \"\" (the identity provider chooses) or \"uuid\""
+        not user_id_format or share_with or methods != ["password"] or signup != "invite" or signup_role or len(social) > 0, \
+            "ManagedIdentity.user_id_format is set but the identity declares no sign-in (signup, methods or social), so no login policy carries it to the login broker: declare one, or drop user_id_format"
+        not share_with or not user_id_format, \
+            "ManagedIdentity.share_with '${share_with}' reuses that env's instance, so user_id_format belongs to the owner and must be empty here"
         not share_with or not runtime or runtime.type == "hosted", \
             "ManagedIdentity.share_with needs a hosted instance to share: a host-run IdP belongs to one machine"
 
@@ -12283,6 +12847,17 @@ schema Bundle:
     # delivered by its hub: `hub_converges`). Tuned by `flux_delivery`;
     # bootstrapped by `forge env deploy <env> --target flux-delivery`.
     applier?: "forge" | "flux"
+    # HOW THE DEPLOY CHECKS SECRETS. UNSET or "live": the preflight and the
+    # plan read each referenced Secret, so the deploying identity needs `get
+    # secrets`. "declared": they ask the objects around a Secret instead and
+    # never get, list or patch one. An ExternalSecret (Ready for its current
+    # spec; the keys its spec lists), a cert-manager Certificate or a
+    # CloudNativePG Cluster (Ready) vouches for what it writes, else a ready
+    # pod that already uses the same key does. What nothing proves is a
+    # warning when the live namespace already references it, and a refusal
+    # when this release is the first to. A value_group is compared by store
+    # name and pinned version. See the `deploy/external-secrets` skill.
+    secret_checks?: "live" | "declared"
     # How an `applier = "flux"` env is delivered (forge.FluxDelivery). Unset:
     # every default. Declaring it without `applier = "flux"` is refused.
     flux_delivery?: FluxDelivery
@@ -12449,8 +13024,14 @@ schema Bundle:
     # Test coverage of this env's Go builds (see Tests): instrumented by
     # default for local, ephemeral and preview envs of a project that opts in.
     tests: Tests = Tests {}
+    # Whether this env's Go builds use the committed CPU profiles
+    # (`cmd/<bin>/default.pgo`), and the defaults of its builds' `pgo`. The
+    # env that serves production traffic opts in (see PGO).
+    pgo?: PGO
 
     check:
+        not pgo or not pgo.services, \
+            "Bundle.pgo.services would merge the same services into every binary's profile; set `services` on the build's own `pgo`"
         # The release shape's analytics properties are bounded
         # (pkg/release MaxAnalyticsProperties); refused here, naming the
         # sources, rather than as an invalid shape at deploy.
@@ -12563,6 +13144,8 @@ schema Bundle:
             "Bundle: two databases declare the same migrations dir ${_duplicates([_repo_rel_path(d.migrations.dir) for d in _schema_databases(databases, external_databases, schema_only_databases)])}: each database's migrations live in a directory of their own"
         len(_duplicates([_repo_rel_path(d.orm.package) for d in _schema_databases(databases, external_databases, schema_only_databases) if d.orm])) == 0, \
             "Bundle: two databases declare the same ORM package ${_duplicates([_repo_rel_path(d.orm.package) for d in _schema_databases(databases, external_databases, schema_only_databases) if d.orm])}: each database's generated data layer lands in a package of its own"
+        control_plane or all x in external_databases { x.query_via != "control_plane" }, \
+            "ExternalDatabase ${[x.name for x in external_databases if x.query_via == 'control_plane']}.query_via = \"control_plane\" needs control_plane = forge.ControlPlane {} on the Bundle: it is the server `forge db query` asks"
         all x in external_databases { x.runtime or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ExternalDatabase ${[x.name for x in external_databases if not x.runtime]} binds no runtime and the env has no cluster target: set `runtime = forge.OnCluster {target = ...}` on it (the cluster its service runs on)"
         # A forge.BucketRef names a bucket, so the name is unique.
@@ -12760,6 +13343,10 @@ schema Bundle:
             _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)), cluster_target, connected_clusters)
         not (observability and observability.enabled and observability.destination and observability.destination.token_from_control_plane) or len(_cluster_targets(_agent_workloads)) > 0, \
             "Bundle.observability.destination.token_from_control_plane = True needs a cluster workload: the credential is delivered to the node agent, which forge renders only on a cluster the env deploys to"
+        # A build output names a ClientApp this env declares: its debug files
+        # are filed under that app (forge.BuildOutput.client_app).
+        len(_undeclared_output_apps(workloads, observability, client_apps)) == 0, \
+            "Bundle: a build output names a forge.ClientApp this env does not declare on observability.client_apps: ${', '.join(_undeclared_output_apps(workloads, observability, client_apps))}"
         len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
             "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
         len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks) + _admin_cps(workloads, admin_actions)))) == 0, \
@@ -12811,6 +13398,14 @@ schema Bundle:
         # the identity's mail through (_idn_sender_errors).
         len(_idn_sender_errors(_idn_all(identity, identities), emails, infra)) == 0, \
             _idn_first_error(_idn_sender_errors(_idn_all(identity, identities), emails, infra))
+        # A hosted identity's inputs (social client secrets, the smtp
+        # password) are named where Reliant Cloud can read them, under
+        # RELIANT_IDENTITY_ (RELIANT_IDENTITY_INPUT_ reserved for them), and
+        # never inside an identity's own output names (_idn_input_errors).
+        # Another control plane's secret policy is its operator's, so there
+        # the render only warns.
+        len(_idn_input_errors(_idn_all(identity, identities), emails, _on_reliant_cloud(control_plane))) == 0, \
+            _idn_first_error(_idn_input_errors(_idn_all(identity, identities), emails, _on_reliant_cloud(control_plane)))
         # THE DESTINATION'S HEADERS MUST RESOLVE. The node agent reads them
         # through a secretKeyRef in its own namespace, and a Secret nothing
         # supplies leaves the DaemonSet in CreateContainerConfigError with

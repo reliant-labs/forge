@@ -563,6 +563,85 @@ func TestReleaseForgeScript_TagsOriginsCommitAndNeverPushesMain(t *testing.T) {
 	}
 }
 
+// TestReleaseForgeScript_RecordsTheKeysTheTaggedCommitDeclares: control-plane
+// #2405. A key merged to main after the commit cut must not be recorded as
+// shipped in this release. The bookkeeping records keys from the tagged
+// commit's tree and merges into the moved main leaving the late key unrecorded. A release that leaves
+// NEXT_VERSION alone (a patch, a pre-release) records nothing. The fixture's
+// stand-in tool records each key file its tree has.
+func TestReleaseForgeScript_RecordsTheKeysTheTaggedCommitDeclares(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a git push")
+	}
+	repo := newForgeFixtureRepo(t)
+	origin := fixtureOrigin(t, repo)
+	push := func(subject string, files map[string]string) string {
+		t.Helper()
+		for rel, content := range files {
+			p := filepath.Join(repo, rel)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gitIn(t, repo, "add", ".")
+		gitIn(t, repo, "commit", "-q", "-m", subject)
+		gitIn(t, repo, "push", "-q", "origin", "HEAD:main")
+		return gitOut(t, repo, "rev-parse", "HEAD")
+	}
+	tagged := push("feat(lint): an early rule (#41)", map[string]string{
+		"internal/releasekey/released.txt": "# ledger\n",
+		"keys/early":                       "",
+		"internal/tools/releasekeys/main.go": `package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	keys, _ := filepath.Glob("keys/*")
+	f, err := os.OpenFile("internal/releasekey/released.txt", os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		panic(err)
+	}
+	for _, k := range keys {
+		if _, err := f.WriteString("lint-rule " + filepath.Base(k) + " " + os.Args[2] + "\n"); err != nil {
+			panic(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		panic(err)
+	}
+}
+`,
+	})
+	push("feat(lint): a late rule (#42)", map[string]string{"keys/late": ""})
+
+	if out, err := runForgeScript(t, repo, "--dry-run", "--commit", tagged, "v0.2.0-rc.1"); err != nil || strings.Contains(out, "recording the lint rules") {
+		t.Errorf("a pre-release: want a cut that records no key, got err=%v:\n%s", err, out)
+	}
+	if out, err := runForgeScript(t, repo, "--commit", tagged, "v0.2.0"); err != nil {
+		t.Fatalf("release failed: %v\n%s", err, out)
+	}
+	if got, want := bookkeepingFile(t, origin, "v0.2.0", "internal/releasekey/released.txt"), "# ledger\nlint-rule early v0.2.0\n"; got != want {
+		t.Errorf("the ledger holds:\n%s\nwant the tagged commit's key alone:\n%s", got, want)
+	}
+
+	// The bookkeeping lands on a main that moved: the late key is there, unrecorded.
+	gitIn(t, repo, "fetch", "-q", "origin", "release/v0.2.0")
+	gitIn(t, repo, "merge", "-q", "--no-edit", "FETCH_HEAD")
+	ledger, err := os.ReadFile(filepath.Join(repo, "internal/releasekey/released.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "keys/late")); err != nil || strings.Contains(string(ledger), "late") {
+		t.Errorf("after the merge the late key must be on main (stat: %v) and not in the ledger:\n%s", err, ledger)
+	}
+}
+
 // TestReleaseForgeScript_RejectsAConcurrentRelease: while another release of this
 // repository (any version) holds a live refs/release-lock/release on origin, the script
 // refuses before it commits, tags or pushes anything, and leaves that holder's lock
@@ -849,15 +928,15 @@ func TestSemverNextScript(t *testing.T) {
 	}
 }
 
-// TestReleaseMLRemediatorScript runs scripts/test-release-ml-remediator.sh,
-// the hermetic test of the steps .github/workflows/release-ml-remediator.yml
-// runs: tag rejection, existing-digest reuse, signature and provenance
+// TestReleaseComponentImageScript runs scripts/test-release-component-image.sh,
+// the hermetic test of the steps the component image workflows run, for each
+// component: tag rejection, existing-digest reuse, signature and provenance
 // verified before the digest is attached or pinned, the pin pull request for
 // a stable tag only, and a push whose token is in no command's arguments.
-func TestReleaseMLRemediatorScript(t *testing.T) {
+func TestReleaseComponentImageScript(t *testing.T) {
 	testkit.Slow(t, "runs bash, jq and git against a throwaway remote",
-		testkit.Inputs("scripts/release-ml-remediator.sh", "scripts/test-release-ml-remediator.sh",
-			".github/workflows/release-ml-remediator.yml"))
+		testkit.Inputs("scripts/release-component-image.sh", "scripts/test-release-component-image.sh",
+			".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml"))
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not on PATH")
 	}
@@ -865,9 +944,9 @@ func TestReleaseMLRemediatorScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", filepath.Join(root, "scripts", "test-release-ml-remediator.sh"))
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "test-release-component-image.sh"))
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("scripts/test-release-ml-remediator.sh: %v\n%s", err, out)
+		t.Fatalf("scripts/test-release-component-image.sh: %v\n%s", err, out)
 	}
 }
 

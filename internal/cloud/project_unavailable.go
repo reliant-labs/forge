@@ -55,18 +55,26 @@ type ProjectUnavailableError struct {
 // would make the two answers read differently, and the message would then
 // tell a person something the new answer never does.
 func (e *ProjectUnavailableError) Error() string {
-	endpoint := ""
+	endpoint, signIn := "", ""
 	if e.Wire != nil && e.Wire.Endpoint != "" {
 		endpoint = " at " + e.Wire.Endpoint
+	}
+	if e.Wire != nil && e.Wire.signIn != "" {
+		project := e.Wire.project
+		if project == "" {
+			project = e.ProjectID
+		}
+		signIn = fmt.Sprintf("  sign-in: %s, which cannot see project %s\n", e.Wire.signIn, project)
 	}
 	return fmt.Sprintf(
 		"hosted project %s is not available to this credential%s: no project with that id exists there, "+
 			"or it belongs to an organization this credential does not act for\n"+
+			"%s"+
 			"  the id is this checkout's binding to the control plane (.forge/hosted-projects.json)\n"+
 			"fix: if you were removed from the project's organization, ask one of its owners to add you back;\n"+
 			"     if the project was deleted, or the binding came from another checkout, remove its entry from\n"+
 			"     .forge/hosted-projects.json and deploy again to bind this checkout afresh",
-		e.ProjectID, endpoint)
+		e.ProjectID, endpoint, signIn)
 }
 
 // Is makes errors.Is(err, ErrHostedProjectUnavailable) true.

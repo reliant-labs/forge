@@ -132,16 +132,15 @@ public surface (CLI command or flag, `forge.yaml`/KCL schema, proto annotation,
 generated-code contract) is never removed or changed incompatibly:
 deprecate it, keep the old path working, and remove it only in a future major,
 which only the owner cuts (`--owner-override vX.Y.Z`). The Go API of `pkg/` is
-not a public surface: a change to it is a `feat` or a `fix` like any other
-(`docs/versioning.md`). The same script, and the same rules, cut reliant and
+not a public surface: an incompatible change to it ships in a minor, under a `feat`
+title, never in a patch (`docs/versioning.md`). The same script, and the same rules, cut reliant and
 control-plane.
 
 **`NEXT_VERSION` names the next feature release (the next minor).** Lint rollout
-rows (`IntroducedIn`), codemods (`Version`) and migration playbooks
-(`migrations/<version>/`) for unreleased work are keyed to it, and their tests
-fail a key that is neither shipped (at or before `VERSION`) nor `NEXT_VERSION`.
-They arrive with `feat` PRs, so the release that carries them is the minor
-`NEXT_VERSION` names. A fix-only patch release leaves `NEXT_VERSION` alone; a
+rows (`nextRelease`) and codemods (`releasekey.Next`) for unreleased work resolve
+to it (next section). Migration playbooks (`migrations/<version>/`) are keyed to
+it by name, and their test fails one past it. They arrive with `feat` PRs, so the
+release that carries them is the minor `NEXT_VERSION` names. A fix-only patch release leaves `NEXT_VERSION` alone; a
 final release at or past it writes the minor after it in the bookkeeping commit.
 An explicit version must be the computed one, `NEXT_VERSION` (what the release
 train passes, having computed and refused at its own cut), or a pre-release of
@@ -153,9 +152,23 @@ the released commit descends from, never a tag on another branch, and a commit
 older than a release (a final tag on a later commit) is refused whatever version
 is asked for: it would publish older source under a newer version.
 
-**A lint rollout row must name a release that carries its rule.** Between a
-release's tag and its `chore: release` bookkeeping, `NEXT_VERSION` still names the
-release just tagged, so a rule merged then is keyed to a release that cannot carry
+**The release, not the pull request, says which version a lint rule or codemod
+ships in.** A new rollout row says `IntroducedIn: nextRelease` (with a `Grace`
+reason and no `Until`) and a new codemod `releasekey.Next`. `internal/releasekey`
+answers it: `NEXT_VERSION` while no release has shipped the key, and the version
+`internal/releasekey/released.txt` records once one has. The bookkeeping commit
+writes that file (`internal/tools/releasekeys`) in the tree of the commit it
+tags, so it records exactly the keys the tag carries. A key merged after that
+commit, before or after the tag, is not recorded and belongs to the next release.
+Nobody edits a key afterwards, and a version written by hand for a release not cut
+yet fails `TestRolloutRowsAreWellFormed`, `TestReleaseKeyedUpgradesNameTheNextRelease`
+and the pull request's `release-keys` check. That check used to compare the key
+with `NEXT_VERSION`, which is itself stale until the bookkeeping merges: #3874
+passed it five minutes after v1.49.0 was tagged and blocked every later release.
+
+**A rollout row with a version must name a release that carries its rule.** Rows
+older than `nextRelease` name one. Between a release's tag and its
+`chore: release` bookkeeping, `NEXT_VERSION` still names the release just tagged, so a rule merged then is keyed to a release that cannot carry
 it; and the cut tags `main`'s newest green commit, so a rule keyed to
 `NEXT_VERSION` that merged after that commit misses its tag. Either way the rule
 would first ship a release later than its row says and gate on arrival, and a
@@ -170,8 +183,8 @@ release before it does not must warn through this release. Judging main's rows
 alone let v1.34.0 gate `kubernetes-inventory-dead-declaration` on arrival: main's
 row had been re-keyed (forge#3636), but the tagged commit predated that and still
 keyed it to v1.33.0. A finding refuses the cut, naming the rows: cut a commit
-that carries them and their rows, or re-key a row its tag never carried to
-`NEXT_VERSION` first. Only the owner cuts over it (`--owner-override`), and then
+that carries them and their rows, or key a row its tag never carried `nextRelease`
+first. Only the owner cuts over it (`--owner-override`), and then
 re-keys the rows once the bookkeeping lands.
 
 What it does, in order:
@@ -196,7 +209,9 @@ What it does, in order:
 3. writes the release's section of `CHANGELOG.md` (see below) and formats it
    with the prettier the pre-commit hook pins;
 4. syncs `VERSION` and `internal/buildinfo/VERSION` — which must stay
-   byte-identical, since `buildinfo` embeds a copy;
+   byte-identical, since `buildinfo` embeds a copy — and, when it moves
+   `NEXT_VERSION`, records in `internal/releasekey/released.txt` the lint rules
+   and codemods this release first ships;
 5. builds the module and the release archives, and an SBOM of each archive's
    binary (below);
 6. commits the bookkeeping, tags `vX.Y.Z` at the commit `main` already has, and
@@ -436,8 +451,8 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   the tag, at the tag's commit, and the run fails otherwise (an image a
   dispatch built, signed `@refs/heads/main`, is not re-published by a later
   run; delete its unattached tag from the registry to rebuild it). Each step is a
-  subcommand of `scripts/release-ml-remediator.sh` (from the workflow's own
-  commit), tested hermetically by `scripts/test-release-ml-remediator.sh`;
+  subcommand of `scripts/release-component-image.sh` (from the workflow's own
+  commit), tested hermetically by `scripts/test-release-component-image.sh`;
   the pin push authenticates through a credential helper reading `GH_TOKEN`
   from the environment, so the token is in no command's arguments.
   Backfill or retry: `gh workflow run release-ml-remediator.yml -f version=vX.Y.Z`.
@@ -475,6 +490,78 @@ of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
   render.
 - **Local check:** `task image:ml-remediator:check` builds the image for this
   machine's architecture and runs it. It pushes nothing.
+
+### The forge-query image
+
+`ghcr.io/reliant-labs/forge-query` (`cmd/forge-query`) is the component that
+holds an env's database credentials and runs `forge db query`. It is published,
+verified and pinned exactly as the executor's image above is, by
+`.github/workflows/release-query-image.yml` running
+`scripts/release-component-image.sh` with `COMPONENT=forge-query`: the pin is
+`FORGE_QUERY_IMAGE` in `kcl/base.k`, the pin pull request
+`fix(deploy): pin the forge-query image of vX.Y.Z`, and the attached file
+`forge-query.digest`. Backfill or retry:
+`gh workflow run release-query-image.yml -f version=vX.Y.Z`. Local check:
+`task image:query:check`.
+
+#### First publication and recovery
+
+Before merging the first default-pin request (and on later image updates),
+verify the release attachment against the registry and the release tag's commit.
+Run these in a checkout with that release tag fetched, replacing `vX.Y.Z`:
+
+```sh
+version=vX.Y.Z
+commit=$(git rev-parse "$version^{commit}")
+gh release download "$version" --repo reliant-labs/forge --pattern forge-query.digest
+ref=$(cat forge-query.digest)
+digest=${ref##*@}
+test "$ref" = "ghcr.io/reliant-labs/forge-query:$version@$digest"
+test "$(docker buildx imagetools inspect "ghcr.io/reliant-labs/forge-query:$version" --format '{{.Manifest.Digest}}')" = "$digest"
+cosign verify "$ref" \
+  --certificate-identity "https://github.com/reliant-labs/forge/.github/workflows/release-query-image.yml@refs/tags/$version" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$commit"
+gh attestation verify "oci://$ref" --repo reliant-labs/forge \
+  --signer-workflow reliant-labs/forge/.github/workflows/release-query-image.yml \
+  --source-ref "refs/tags/$version" --source-digest "$commit" --deny-self-hosted-runners
+docker pull --platform linux/amd64 "$ref"
+docker pull --platform linux/arm64 "$ref"
+```
+
+Confirm the proposed `FORGE_QUERY_IMAGE` equals the verified attachment. Pull
+with the credentials available to the adopting environment (including an
+unauthenticated pull if public access is required); registry metadata alone
+is not proof of pullability. After adoption in a test environment, confirm the
+query pod is Ready, run an authorized read-only `forge db query`, and confirm
+an unauthorized identity is denied. A successful local image check does not
+prove these external publication or adoption steps.
+
+If publication stops after pushing the tag but before signing or attesting,
+a retry deliberately refuses the unverified existing image. Do not sign it by
+hand, bypass verification, or merge its pin. If it is an **unattached,
+unadopted** partial publication, remove that version's image tag/version from
+GHCR using the registry's package controls, confirm it is absent, then rerun
+the release-tag workflow so it builds, signs and attests its own image. A
+manual dispatch signs from its dispatch ref, not the release tag; an image
+from that run is not sufficient for the strict tag-identity check above. If
+the tag already has valid release-tag evidence, retrying can reuse it and
+finish the attachment and pin request without rebuilding. Attachments are
+not overwritten: investigate any mismatch rather than replacing evidence.
+For an already attached or adopted bad image, retain the immutable evidence
+and publish a corrected release instead of mutating that release's digest.
+
+If adoption fails, stop promotion and revert the default-pin request in
+`kcl/base.k` to the previous known-good `FORGE_QUERY_IMAGE`. For deployments
+already using the new image, restore the previous verified digest in their
+owned deployment manifest and redeploy; reverting the source pin alone does
+not change running pods. Repeat the Ready, authorized-query and denial
+checks on the rollback. This PR publishes the component, not a KCL deployment
+block: the pin is for subsequent renderer adoption. On the first publication
+there is no previous default image: restore the empty default pin and stop
+adoption. For a manually deployed trial with no previous verified image,
+remove the trial component deployment. This disables that component's query
+path; it does not alter database data or credentials.
 
 ## 2. Bump the consumers
 

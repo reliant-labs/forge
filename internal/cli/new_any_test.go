@@ -45,8 +45,8 @@ func TestDetectUnits_Polyglot(t *testing.T) {
 	if len(units) != 1 || units[0].Name != "worker" || units[0].Kind != "worker" {
 		t.Errorf("monorepo units = %+v, want the worker alone", units)
 	}
-	if len(skipped) != 1 || !strings.Contains(skipped[0], "workspaces") {
-		t.Errorf("skipped = %v, want the workspaces root named", skipped)
+	if len(skipped) != 2 || !strings.Contains(skipped[0], "workspaces") || !strings.Contains(skipped[1], "apps/web/ is a library") {
+		t.Errorf("skipped = %v, want the workspaces root and the library member apps/web named", skipped)
 	}
 	root, _ := detectUnits(writeAppTree(t, map[string]string{"Dockerfile": "FROM scratch\nEXPOSE 3000\n"}), "shop")
 	if len(root) != 1 || root[0].Name != "shop" || root[0].Dir != "" || root[0].Dockerfile != "Dockerfile" {

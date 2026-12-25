@@ -96,7 +96,7 @@ forge db analyze queries	cmd	all:bool allow-version-skew:bool base:string captur
 forge db backups	cmd	allow-version-skew:bool database:string db:string json:bool project-dir/C:string
 forge db introspect	cmd	allow-version-skew:bool dsn:string format:string project-dir/C:string table:string
 forge db migrate	group	allow-version-skew:bool project-dir/C:string
-forge db migrate force	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
+forge db migrate force	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string stopped-at:uint
 forge db migrate status	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
 forge db migrate up	cmd	allow-version-skew:bool dir:string dsn:string lock-attempts:int lock-timeout:string project-dir/C:string statement-timeout:string
 forge db migrate version	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
@@ -369,7 +369,7 @@ forge obs trace	cmd	all-instances:bool allow-version-skew:bool backend:string co
 forge obs traces	cmd	all-instances:bool allow-version-skew:bool backend:string control-plane:string errors:bool explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int min-duration:duration page-token:string print-sql:bool project-dir/C:string project:string route:string service:stringArray since:duration slow:bool to:string user:string
 forge obs uptime	cmd	all-instances:bool allow-version-skew:bool backend:string check:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
 forge obs users	cmd	all-instances:bool allow-version-skew:bool backend:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string seen-total:bool series:int service:stringArray since:duration to:string user:string
-forge obs vitals	cmd	all-instances:bool allow-version-skew:bool backend:string by:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
+forge obs vitals	cmd	all-instances:bool allow-version-skew:bool backend:string by:string class:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
 forge obs workloads	cmd	all-instances:bool all:bool allow-version-skew:bool backend:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string jobs:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
 forge package	group	allow-version-skew:bool project-dir/C:string
 forge package new	cmd	allow-version-skew:bool base-url-env:string base-url:bool dry-run:bool kind:string no-generate:bool project-dir/C:string type:string
@@ -384,6 +384,7 @@ forge project capabilities	cmd	allow-version-skew:bool json:bool project-dir/C:s
 forge project checkouts	cmd	allow-version-skew:bool json:bool project-dir/C:string tree:bool
 forge project delete	group	allow-version-skew:bool project-dir/C:string
 forge project delete service	cmd	allow-version-skew:bool dry-run:bool keep-types:bool project-dir/C:string yes:bool
+forge project detect	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge project disown	cmd	absent:bool allow-version-skew:bool dry-run:bool project-dir/C:string reason:string
 forge project doctor	group	allow-version-skew:bool json:bool project-dir/C:string signal:string timeout:duration verbose/v:bool
 forge project doctor parity	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string
@@ -523,3 +524,4 @@ forge ui component search	cmd	allow-version-skew:bool project-dir/C:string
 forge ui sourcemaps	group	allow-version-skew:bool project-dir/C:string
 forge ui sourcemaps push	cmd	allow-version-skew:bool base-path:string build-id:string dry-run:bool env:string frontend:string org:string project-dir/C:string project:string
 forge version	cmd	project-dir/C:string
+forge why	cmd	allow-version-skew:bool at:string cloud:bool json:bool project-dir/C:string verbose:bool

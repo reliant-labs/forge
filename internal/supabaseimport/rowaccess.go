@@ -288,6 +288,7 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 	uniform := true
 	publicRead := true
 	readRoles := map[string]bool{}
+	commandRoles := map[string]map[string]bool{}
 	allowed := map[string]bool{}
 	for _, p := range ps {
 		allowed[p.Command] = true
@@ -302,6 +303,16 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 		}
 		if !onlyClients {
 			uniform, publicRead = false, false
+		}
+		if p.Permissive && onlyClients {
+			for _, command := range allowedCommands(map[string]bool{p.Command: true}) {
+				if commandRoles[command] == nil {
+					commandRoles[command] = map[string]bool{}
+				}
+				for _, role := range p.Roles {
+					commandRoles[command][role] = true
+				}
+			}
 		}
 		predicates := effectivePredicates(p)
 		if !(p.Command == "SELECT" && len(predicates) == 1 && normalizeExpr(predicates[0]) == "true") {
@@ -339,6 +350,17 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 		}
 		ta.Notes = append(ta.Notes, fmt.Sprintf("SELECT is role-restricted (TO %s), not public. Preserve this role restriction in the read handlers before serving this table.", strings.Join(admitted, ", ")))
 	}
+	// Owner-scoped CRUD runs as an authenticated caller. Every command we
+	// report as admitted must have an applicable permissive policy; recognizing
+	// the role names alone does not prove that. ALL covers each command, and
+	// separate policies may together provide the required coverage.
+	if uniform && owner != "" {
+		if restrictions := ownerRoleRestrictions(allowed, commandRoles); len(restrictions) > 0 {
+			ta.Access = AccessHandPort
+			ta.Notes = append(ta.Notes, restrictions...)
+			return ta
+		}
+	}
 	denied := deniedCommands(allowed)
 	switch {
 	case uniform && owner != "":
@@ -356,6 +378,24 @@ func classifyTable(t Table, ps []Policy, cat *Catalog) TableAccess {
 		ta.Notes = append(ta.Notes, handPortHint(ps, t, cat))
 	}
 	return ta
+}
+
+// ownerRoleRestrictions describes admitted commands that lack a policy for
+// authenticated callers and therefore cannot safely receive an owner marker.
+func ownerRoleRestrictions(allowed map[string]bool, commandRoles map[string]map[string]bool) []string {
+	var restrictions []string
+	for _, command := range allowedCommands(allowed) {
+		roles := commandRoles[command]
+		if roles["public"] || roles["authenticated"] {
+			continue
+		}
+		admitted := "no proven client role"
+		if roles["anon"] {
+			admitted = "anon"
+		}
+		restrictions = append(restrictions, fmt.Sprintf("%s is role-restricted (TO %s): no applicable authenticated policy. Port this role restriction in the handlers before serving this table; an ownership marker cannot preserve it.", command, admitted))
+	}
+	return restrictions
 }
 
 // effectivePredicates resolves PostgreSQL's omitted policy expressions for

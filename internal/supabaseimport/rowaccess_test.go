@@ -129,6 +129,55 @@ func TestPublicReadRequiresEveryClientRole(t *testing.T) {
 	}
 }
 
+func TestOwnerRequiresAuthenticatedRolePerCommand(t *testing.T) {
+	for _, command := range []string{"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"} {
+		for _, tc := range []struct {
+			name      string
+			roles     [][]string
+			wantOwner bool
+		}{
+			{"anon only", [][]string{{"anon"}}, false},
+			{"duplicate anon", [][]string{{"anon", "anon"}}, false},
+			{"no roles", [][]string{{}}, false},
+			{"authenticated", [][]string{{"authenticated"}}, true},
+			{"public", [][]string{{"public"}}, true},
+			{"both clients", [][]string{{"anon", "authenticated"}}, true},
+			{"separate policies", [][]string{{"anon"}, {"authenticated"}}, true},
+		} {
+			t.Run(command+"/"+tc.name, func(t *testing.T) {
+				cat := &Catalog{Tables: []Table{{Schema: "public", Name: "items", RLS: true}}}
+				// A SELECT policy must not provide role coverage for a different
+				// command (in particular authenticated SELECT + anon DELETE).
+				if command != "SELECT" && command != "ALL" {
+					cat.Policies = append(cat.Policies, Policy{Schema: "public", Table: "items", Command: "SELECT", Using: "user_id = auth.uid()", Permissive: true, Roles: []string{"authenticated"}})
+				}
+				for _, roles := range tc.roles {
+					cat.Policies = append(cat.Policies, Policy{Schema: "public", Table: "items", Command: command, Using: "user_id = auth.uid()", WithCheck: "user_id = auth.uid()", Permissive: true, Roles: roles})
+				}
+				ta := TranslateRowAccess(cat)[0]
+				if tc.wantOwner {
+					if ta.Access != AccessOwner || ta.Marker != "forge:owner=user_id" {
+						t.Fatalf("authenticated ownership not translated: %+v", ta)
+					}
+					return
+				}
+				if ta.Access != AccessHandPort || ta.Marker != "" || RowAccessMigration([]TableAccess{ta}, cat) != "" {
+					t.Fatalf("role restriction lost: %+v", ta)
+				}
+				notes := strings.Join(ta.Notes, " ")
+				for _, c := range allowedCommands(map[string]bool{command: true}) {
+					if !strings.Contains(notes, c+" is role-restricted") {
+						t.Fatalf("missing command role restriction: %s", notes)
+					}
+				}
+				if !strings.Contains(notes, "no applicable authenticated policy") || (tc.name != "no roles" && !strings.Contains(notes, "TO anon")) {
+					t.Fatalf("role restriction not described: %s", notes)
+				}
+			})
+		}
+	}
+}
+
 func TestOwnerPathNeedsTheForeignKey(t *testing.T) {
 	cat := fixtureCatalog()
 	cat.ForeignKeys = nil // the same EXISTS, but no FK for forge:owner's `>` to follow

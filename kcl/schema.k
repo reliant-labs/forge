@@ -7016,9 +7016,14 @@ schema StoreSource:
                       Bundle's primary cluster. Placement is declared, never
                       inferred, so an env with several clusters names it.
       * `secret_type` — the Kubernetes Secret type ESO gives the synced Secret:
-                      "Opaque" (default) or "kubernetes.io/basic-auth", which
+                      "Opaque" (default); "kubernetes.io/basic-auth", which
                       is what a CloudNativePG managed role's passwordSecret
-                      must be (keys `username` and `password`).
+                      must be (keys `username` and `password`); or
+                      "kubernetes.io/dockerconfigjson", which is what an
+                      imagePullSecret must be (key `.dockerconfigjson`, a
+                      docker config document). A Secret's type cannot be
+                      changed in place: adopting a live Secret needs the type
+                      it already has.
       * `labels`    — labels ESO puts on the synced Secret (CloudNativePG
                       applies a changed password at once only when the Secret
                       carries `cnpg.io/reload: "true"`).
@@ -7037,7 +7042,7 @@ schema StoreSource:
     creation_policy: "Orphan" | "Merge" = "Orphan"
     shadow: bool = False
     cluster?: str
-    secret_type: "Opaque" | "kubernetes.io/basic-auth" = "Opaque"
+    secret_type: "Opaque" | "kubernetes.io/basic-auth" | "kubernetes.io/dockerconfigjson" = "Opaque"
     labels: {str: str} = {}
 
     check:
@@ -7045,6 +7050,8 @@ schema StoreSource:
             "StoreSource.labels ${labels} must be Kubernetes label keys and values (a key may carry a DNS prefix and a '/'; a value is at most 63 letters, digits, '-', '_' or '.')"
         secret_type != "kubernetes.io/basic-auth" or ("username" in _ss_keys(StoreSource {store = store, data = data, templates = templates}) and "password" in _ss_keys(StoreSource {store = store, data = data, templates = templates})), \
             "StoreSource.secret_type 'kubernetes.io/basic-auth' needs the Secret keys `username` and `password` (Kubernetes refuses a basic-auth Secret without them); declare them in `data` and/or `templates`"
+        secret_type != "kubernetes.io/dockerconfigjson" or ".dockerconfigjson" in _ss_keys(StoreSource {store = store, data = data, templates = templates}), \
+            "StoreSource.secret_type 'kubernetes.io/dockerconfigjson' needs the Secret key `.dockerconfigjson` (Kubernetes refuses a dockerconfigjson Secret without it); declare it in `data` or `templates`"
         len(data) + len(templates) > 0, \
             "StoreSource produces no Secret key: declare `data` (key -> store name) and/or `templates`"
         all k, _v in data { regex.match(k, _SECRET_KEY_RE) } and all k, _v in templates { regex.match(k, _SECRET_KEY_RE) }, \
@@ -11057,11 +11064,14 @@ schema ClientApp:
         letters, digits, `_`, `.`, `-`; unique within the env.
       * `platform` — "ios", "android" or "react-native".
       * `app_id`   — the bundle identifier (iOS) or application id / package
-        name (Android) the store ships it under. It is a label stamped on the
-        telemetry, not a check: a native client cannot prove what it is. With
-        `sign_in = True` it is also the sign-in redirect scheme.
+        name (Android) the store ships it under. On its own it is a label
+        stamped on the telemetry, not a check; `attestation` is the check.
+        With `sign_in = True` it is also the sign-in redirect scheme.
       * `release_health` — how `forge obs check <env> --client <name>` judges
         a build (forge.ClientAppReleaseHealth).
+      * `attestation` — optional proof that a batch came from this app's real
+        build on a real device (forge.ClientAppAttestation: App Attest on iOS,
+        Play Integrity on Android). Unset is mode off: the key works as above.
       * `sign_in`  — the app signs its users in through the login broker
         (default False). The Expo scaffold writes `sign_in = True`.
     """
@@ -11069,6 +11079,7 @@ schema ClientApp:
     platform: str
     app_id: str
     release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
+    attestation?: ClientAppAttestation
     # Native sign-in is OPT-IN: nothing below signs an app in unless
     # `sign_in = True`. With it, and with no other field set, the app signs in
     # through the private-use scheme `<app_id>:/auth/handoff/callback`.
@@ -11112,6 +11123,13 @@ schema ClientApp:
             "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
         regex.match(app_id, _CLIENT_APP_ID_RE), \
             "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
+        not attestation or attestation.mode == "off" or platform != "ios" or (attestation.ios and not attestation.android), \
+            "ClientApp '${name}': an ios app attests with App Attest: set attestation.ios (team_id) and no attestation.android"
+        not attestation or attestation.mode == "off" or platform != "android" or (attestation.android and not attestation.ios), \
+            "ClientApp '${name}': an android app attests with Play Integrity: set attestation.android (cloud_project_number, credential_secret) and no attestation.ios"
+        not attestation or attestation.mode == "off" or platform != "react-native" or attestation.ios or attestation.android, \
+            "ClientApp '${name}': a react-native app names the platforms it attests on: attestation.ios, attestation.android, or both"
+
         not redirect_path or sign_in, \
             "ClientApp '${name}': redirect_path '${redirect_path}' is the sign-in redirect, but the app does not sign in. Set sign_in = True on the ClientApp to sign it in, or remove redirect_path"
         not redirect_path or regex.match(redirect_path, _CLIENT_APP_REDIRECT_PATH_RE), \
@@ -11134,6 +11152,108 @@ schema ClientApp:
             "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
         not associated_site or not android_cert_fingerprints or platform in ["android", "react-native"], \
             "ClientApp '${name}': android_cert_fingerprints name Android signing certificates, but platform is '${platform}'"
+
+schema ClientAppAttestation:
+    """Optional per-app attestation for a forge.ClientApp's ingest key: proof
+    that telemetry came from the app's real build on a real device, not from a
+    script holding the key it ships with.
+
+        forge.ClientApp {
+            name = "shop-ios", platform = "ios", app_id = "com.example.shop"
+            attestation = forge.ClientAppAttestation {
+                mode = "audit"
+                ios = forge.ClientAppAttestationIOS {team_id = "ABCDE12345"}
+            }
+        }
+
+    Once per install the app fetches a one-time challenge from its ingest
+    endpoint, attests over it (iOS: DCAppAttestService; Android: Play
+    Integrity's StandardIntegrityManager with the challenge as requestHash),
+    and exchanges the proof for a 12-hour ingest session it sends with every
+    batch (the X-Reliant-Attestation header). The control plane verifies the
+    proof: App Attest against Apple's root certificate, Play Integrity through
+    Google's decodeIntegrityToken with the service account the app names.
+
+      * `mode` — "off" (the default: nothing verified, nothing labelled),
+        "audit" (every batch admitted; the platform stamps
+        forge.client_app.attested true or false on it, so you can see how much
+        traffic is attested before enforcing) or "enforce" (a batch without a
+        valid session is refused).
+      * `ios` — App Attest facts (forge.ClientAppAttestationIOS): an ios app's,
+        or a react-native app's that attests on iOS.
+      * `android` — Play Integrity facts (forge.ClientAppAttestationAndroid):
+        an android app's, or a react-native app's that attests on Android.
+
+    `forge obs client-key` sends it to the control plane with the key, and
+    refuses an audit or enforce declaration to a control plane that does not
+    verify attestation (it does not advertise verifies-client-attestation).
+    """
+    mode: str = "off"
+    ios?: ClientAppAttestationIOS
+    android?: ClientAppAttestationAndroid
+
+    check:
+        mode in ["off", "audit", "enforce"], \
+            "ClientAppAttestation.mode '${mode}' must be off, audit or enforce"
+
+schema ClientAppAttestationIOS:
+    """What an App Attest attestation must prove (forge.ClientAppAttestation).
+
+      * `team_id`     — the 10-character Apple Developer Team ID: the App ID an
+        attestation is for is team_id + "." + bundle_id.
+      * `bundle_id`   — defaults to the app's app_id (set it for a
+        react-native app whose bundle id and package name differ).
+      * `environment` — "production" (App Store and TestFlight builds; the
+        default) or "development" (a build signed with a development
+        profile, whose com.apple.developer.devicecheck.appattest-environment
+        entitlement is development).
+    """
+    team_id: str
+    bundle_id: str = ""
+    environment: str = "production"
+
+    check:
+        regex.match(team_id, r"^[A-Z0-9]{10}$"), \
+            "ClientAppAttestationIOS.team_id '${team_id}' must be the 10-character Apple Developer Team ID"
+        bundle_id == "" or regex.match(bundle_id, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationIOS.bundle_id '${bundle_id}' must be a bundle identifier"
+        environment in ["production", "development"], \
+            "ClientAppAttestationIOS.environment '${environment}' must be production or development"
+
+schema ClientAppAttestationAndroid:
+    """What a Play Integrity verdict must say (forge.ClientAppAttestation).
+
+      * `cloud_project_number` — the Google Cloud project number linked to the
+        app in Play Console (App integrity), which the app passes to
+        StandardIntegrityManager.
+      * `credential_secret` — the name of a secret of this env holding the
+        JSON key of a service account in that project (`forge secret set`).
+        The control plane decodes integrity tokens with it: Play Integrity's
+        standard tokens can only be decrypted by Google.
+      * `package_name` — defaults to the app's app_id.
+      * `certificate_sha256` — the app signing certificates' SHA-256 digests,
+        base64url as the verdict reports them; empty accepts any certificate
+        Play recognizes for the package.
+      * `device_integrity` — the weakest device verdict admitted: "none",
+        "basic", "device" (the default; MEETS_DEVICE_INTEGRITY) or "strong".
+    """
+    cloud_project_number: str
+    credential_secret: str
+    package_name: str = ""
+    certificate_sha256: [str] = []
+    device_integrity: str = "device"
+
+    check:
+        regex.match(cloud_project_number, r"^[0-9]{1,20}$"), \
+            "ClientAppAttestationAndroid.cloud_project_number '${cloud_project_number}' must be the numeric Google Cloud project number"
+        regex.match(credential_secret, r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"), \
+            "ClientAppAttestationAndroid.credential_secret '${credential_secret}' must name a secret of this env"
+        package_name == "" or regex.match(package_name, _CLIENT_APP_ID_RE), \
+            "ClientAppAttestationAndroid.package_name '${package_name}' must be a package name"
+        all d in certificate_sha256 {regex.match(d, r"^[A-Za-z0-9_-]{43}=?$")}, \
+            "ClientAppAttestationAndroid.certificate_sha256 entries must be SHA-256 digests in base64url (43 characters), as Play Console shows them"
+        device_integrity in ["none", "basic", "device", "strong"], \
+            "ClientAppAttestationAndroid.device_integrity '${device_integrity}' must be none, basic, device or strong"
 
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.

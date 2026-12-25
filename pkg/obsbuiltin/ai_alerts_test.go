@@ -94,12 +94,9 @@ func TestAIAlertsReadTheirParams(t *testing.T) {
 // fires for exactly the services (and tools) its condition holds for, a
 // cancellation is no failure, a quiet service or tool never fires, a baseline
 // too thin or absent never fires, and another env's spans are not read.
-//
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// and password "pw" (clickhouse_harness_test.go).
 func TestAIAlertsOnClickHouse(t *testing.T) {
 	const db = "t_ai_alerts"
-	// newClickHouse skips without a container, and creates db's tenant tables.
+	// newClickHouse skips outside the integration lane, and creates db's tenant tables.
 	container := newClickHouse(t, db, "").container
 	client := func(args ...string) *exec.Cmd {
 		return exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", "pw"}, args...)...)

@@ -1623,6 +1623,10 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	if len(targets) > 0 && !opts.frontendsOnly {
 		hasK8sServices = kclEntitiesHaveK8sCluster(fullEntities)
 	}
+	// secret_checks = "declared": from here on nothing this deploy runs may
+	// read or patch a Secret (cluster/secret_fence.go), and a step that has to
+	// is refused now, before anything is written.
+	ctx = fenceSecretReads(ctx, fullEntities)
 	// WHICH DELIVERY UNITS THE HUB CONVERGES, from the same declaration. This
 	// apply leaves those units' objects to the hub: applying them as well
 	// would put a second applier over them, which is the one thing an env
@@ -1651,6 +1655,12 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	// kubectl context, banner, preflight or apply.
 	if opts.frontendsOnly {
 		hasK8sServices = false
+	}
+
+	if hasK8sServices {
+		if err := refuseSecretReadingSteps(ctx, envName, entities); err != nil {
+			return err
+		}
 	}
 
 	// WHO APPLIES this env, read from its own declaration. Resolved from
@@ -5540,6 +5550,9 @@ func applySecretsWithKubectl(ctx context.Context, p secretPlacement) error {
 		return fmt.Errorf("ensure namespace %q in %q before secrets: %w", p.namespace, p.cluster, err)
 	}
 	if p.createOnly {
+		if _, fenced := cluster.SecretReadsFenced(ctx); fenced {
+			return createKeyValueStoreSecretsBlind(ctx, p)
+		}
 		return createKeyValueStoreSecrets(ctx, p, cluster.KubectlSecretValueGetter{}, createSecretWithKubectl)
 	}
 	fmt.Printf("Applying %d %s into %s/%s...\n", len(p.mans), what, p.cluster, p.namespace)

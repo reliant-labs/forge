@@ -386,6 +386,7 @@ func fluxDeliveryBundleObjects(f bundle.Fetched, kubeContext string) ([]bundle.R
 // promotion's gates, with the bundle signature's verdict added when the
 // deploy signs this env's bundles.
 func beforeRecordFluxDelivery(ctx context.Context, env string, rel *fluxDeliveryRelease, gates []release.Gate, notice func(string, ...any)) ([]release.Gate, error) {
+	ctx = fenceSecretReads(ctx, rel.entities)
 	if err := refuseReservedFluxVerifyGate(env, rel, gates); err != nil {
 		return nil, err
 	}
@@ -476,6 +477,7 @@ func followFluxDelivery(ctx context.Context, env string, plan promotePlan, ledge
 	if rel == nil || plan.Recorded == nil {
 		return fmt.Errorf("env %s: the deploy recorded no promotion to point its in-cluster Flux at", env)
 	}
+	ctx = fenceSecretReads(ctx, rel.entities)
 	o.notice("\nPointing env %s's in-cluster Flux at release %s (bundle %s, %s/%s)\n",
 		env, rel.version, shortDigest(rel.digest), rel.fd.Namespace, fluxdelivery.InputProviderName(env, ""))
 	in, err := pointFluxDelivery(ctx, rel, plan.Recorded.ID, o.Timeout, func(f string, a ...any) { o.notice(f, a...) })

@@ -180,7 +180,9 @@ reads tolerantly (`auth/scopes`).
 
 ## Where the credential comes from
 
-`--token`, then the env's declared token variable (CI), then what `forge login`
-stored, then the credential helper `$FORGE_CREDENTIAL_HELPER` (Reliant's
-session). `forge cloud status <env>` prints which one a command will use —
+`--token`, then the env's declared token variable (CI), then this machine's one
+sign-in: the credential helper `$FORGE_CREDENTIAL_HELPER` when set (Reliant's
+session), else what `forge login` stored. Under Reliant a stored login is never
+used and `forge login` is refused; to act as another account, use `--token` or
+the token variable. `forge cloud status <env>` prints which one a command will use —
 never the token.

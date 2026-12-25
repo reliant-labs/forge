@@ -34,7 +34,7 @@
 // ([Git]) for the commit list behind a recorded range.
 //
 // WHAT IS NOT HERE. Health verdicts arrive through [Timeline.AttachHealth]:
-// the caller reads them ([ReleaseHealth]), and only when asked, because each
+// the caller reads them ([ReleaseHealth]), with an opt-out because each
 // costs the control plane many telemetry queries. An entry with no verdict says
 // nothing, which is different from a healthy one; [Entry].HealthLookup says why
 // it has none.

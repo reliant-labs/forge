@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/devtelemetry"
@@ -92,7 +93,7 @@ func printLocalReplayAvailability(e *KCLEntities, facts devTelemetryFacts, mode 
 	}
 	hint := ""
 	if mode.Value != devTelemetryLocal {
-		hint = fmt.Sprintf("; sign in to Reliant (`%s login`) to ship it to your org's hosted store", Name())
+		hint = fmt.Sprintf("; to ship it to your org's hosted store: %s", cloud.SignInHint())
 	}
 	fmt.Fprintf(w, "[up]   this env runs no local store (no container, no ClickStack), so nothing is exported or kept%s\n", hint)
 }

@@ -1,6 +1,6 @@
 ---
 name: adopt/data-ml-jobs
-description: Adopt forge for batch, scheduled, pipeline, simulation and ML work — failed runs as issues and missed runs as heartbeats for schedules forge does not run (Airflow, Dagster, Prefect, dbt, pg_cron, CI schedules), version-only records of DAG and model-code deploys with an SBOM, job and cron workloads forge runs (hosted cron bounds, a cluster you run) and how obs check judges an env of crons and jobs by its runs, GPU training and the ML stack on your own cluster (early access), and eval suites as a promotion gate (forge evals, forge ml eval). Rung by rung.
+description: Adopt forge for batch, scheduled, pipeline, simulation and ML work — failed runs as issues and, once forge deploys the env, missed runs as heartbeats for schedules forge does not run (Airflow, Dagster, Prefect, dbt, pg_cron, CI schedules), version-only records of DAG and model-code deploys with an SBOM, job and cron workloads forge runs (hosted cron bounds, a cluster you run) and how obs check judges an env of crons and jobs by its runs, GPU training and the ML stack on your own cluster (early access), and eval suites as a promotion gate (forge evals, forge ml eval). Rung by rung.
 emit: both
 applies: any
 ---
@@ -33,12 +33,13 @@ forge obs init prod                     # the OTEL_* variables for the workers
 forge obs issues prod --service nightly-etl
 ```
 
-**Missed runs:** a job that never starts logs nothing, so no issue fires.
-Give each schedule forge does not run a `forge.Heartbeat` and have the job
-check in when it finishes (`forge obs checkin`, or the raw OTLP record from
-SQL or curl): `HeartbeatMissed` fires when a run is late or failed
-(`observability/heartbeats`). Or move the schedule to a workload forge runs
-(rung 3).
+**Missed runs:** a job that never starts logs nothing, so no issue fires, and
+on rungs 0 and 1 forge cannot tell you: watch for it in the scheduler. Once
+`forge env deploy` deploys the env (rung 2), give each schedule forge does not
+run a `forge.Heartbeat` and have the job check in when it finishes (`forge obs
+checkin`, or the raw OTLP record from SQL or curl): `HeartbeatMissed` fires
+when a run is late or failed (`observability/heartbeats`). Or move the
+schedule to a workload forge runs (rung 3).
 
 ## Rung 1: record what deployed
 

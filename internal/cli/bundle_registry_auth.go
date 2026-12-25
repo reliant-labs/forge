@@ -37,13 +37,13 @@ import (
 	"sync"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 
 	"github.com/reliant-labs/forge/internal/bundle"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/hostedimage"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 )
 
 // bundleRegistryAuth is the identity a bundle is pushed under, and the words
@@ -206,7 +206,7 @@ func openBundleRepository(ctx context.Context, projectDir, env, reference string
 // add words to a 401/403, never change what is returned otherwise — an absent
 // tag is still errdef.ErrNotFound to the caller that tests for it.
 type platformBundleRepo struct {
-	*remote.Repository
+	*ocirepo.Repository
 	id        bundleRegistryAuth
 	reference string
 }

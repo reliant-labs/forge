@@ -27,6 +27,7 @@ func TestRenderSkillDropsKeywordLists(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					home, project := t.TempDir(), t.TempDir()
 					t.Setenv("HOME", home)
+					t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 					root := project
 					if scope == SkillScopeUser {
 						root = home

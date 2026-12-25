@@ -49,7 +49,7 @@ No deploy to judge, just "something is wrong"? Start with `forge obs status prod
 | Env declares | Backend |
 |---|---|
 | no destination (host processes, the local ClickStack) | **local**: queries the ClickStack `forge env up` started. Down: exit 2 with `forge env up <env>` |
-| hosted workloads, `destination.token_from_control_plane`, or cluster-only workloads with a declared `control_plane` | **cloud**: the env's control plane's ObservabilityService / IssuesService, with your credential (under Reliant, the helper; never `forge login`). A cluster runtime remains self-managed, not hosted |
+| hosted workloads, `destination.token_from_control_plane`, or cluster-only workloads with a declared `control_plane` | **cloud**: the env's control plane's ObservabilityService / IssuesService, with your credential (under Reliant, the Reliant sign-in and no other; a stored `forge login` is not used). A cluster runtime remains self-managed, not hosted |
 | a third-party destination | exit 2: forge queries only the local ClickStack or the control plane |
 | a local env whose `forge env up` sent telemetry to the hosted store (`dev_telemetry`, recorded in `.forge/obs/backend-<env>.json`) | **cloud**, bound to the record's org, env and instance |
 | observability off | exit 2, naming the KCL to add |
@@ -122,7 +122,7 @@ Each section is read on its own and concurrently. A section the backend cannot a
 ## What was live when: `forge env releases`
 
 ```bash
-forge env releases list prod --since 7d      # promotions, rollbacks, failed deploys: version, when, who, commits, gates
+forge env releases list prod --since 7d      # promotions, rollbacks, failed deploys: version, when, who, commits, gates, health
 forge env releases show prod v1.4.2          # commits and PRs, the shape diff vs the previous release, migrations, gates, health
 forge env releases show prod prom-7f3a     # the same, by promotion id
 forge env releases at prod 2026-10-21T14:05:00Z   # the release live then, and the ones bracketing it
@@ -130,7 +130,7 @@ forge env releases at prod 0af7651916cd43dd8448eb211c80319c   # …at that trace
 forge env releases at prod 2h                # …two hours ago (or `now`)
 ```
 
-`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. `list` reads no health unless you pass `--health` (the newest 5 promotions): each verdict costs many telemetry queries on the hourly limit your alert rules share, so never poll with it. Each promotion's `health_lookup` is `read`, `not_read` or `failed`; no verdict is not a healthy one. The verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
+`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. `list` reads health for the newest 5 promotions by default: each verdict costs many telemetry queries on the hourly limit your alert rules share, so use `--health=false` for inexpensive polling. Each promotion's `health_lookup` is `read`, `not_read` or `failed`; no verdict is not a healthy one. The verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
 
 `forge obs issue`, `forge obs trace` and `forge db query` documents carry the live `release` (`version`, `promotion_id`, `promoted_at`, `unsettled`), so an agent can go from an error to the change that shipped it. An unreadable ledger leaves `release` out with a warning on stderr; it never fails the verb.
 

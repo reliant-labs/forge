@@ -82,10 +82,10 @@ func newEnvReleasesListCmd(deps releasesDeps) *cobra.Command {
 timed-out deploys, with version, time, who/via, commit range, rollout duration
 and gate verdicts.
 
-Health verdicts are not read by default: each costs the control plane many
-telemetry queries, on an hourly limit the organization's alert rules share.
---health reads them for the newest 5 promotions, and so does naming
-entries.health in --fields with --json; do not poll with either. A promotion's
+Health verdicts are read for the newest 5 promotions by default. Each costs
+many telemetry queries, on an hourly limit the organization's alert rules share.
+Use --health=false for inexpensive polling, even when selecting health fields.
+A promotion's
 health_lookup says whether its verdict was read, not_read or failed, and the
 table says "not read" or "lookup failed": neither means healthy.
 
@@ -101,7 +101,6 @@ Exit 0 the timeline was read (an empty one is a read), 2 it could not be.
 			if err != nil {
 				return usagef("%v", err)
 			}
-			health = health || (flags.JSON && selectsHealth(fields))
 			doc, err := runReleasesList(cmd.Context(), deps, args[0], since, flags.Limit, health)
 			if err != nil {
 				return failJSON(cmd, flags, releasesListSchema, err,
@@ -117,20 +116,8 @@ Exit 0 the timeline was read (an empty one is a read), 2 it could not be.
 	}
 	flags.Register(cmd.Flags(), defaultReleasesLimit)
 	cmd.Flags().StringVar(&since, "since", "", "window start: a duration ago (7d, 36h) or a time (default 7d)")
-	cmd.Flags().BoolVar(&health, "health", false, fmt.Sprintf("read the health verdicts of the newest %d promotions from the control plane (costly: do not poll with it)", maxHealthLookups))
+	cmd.Flags().BoolVar(&health, "health", true, fmt.Sprintf("read the health verdicts of the newest %d promotions from the control plane (use --health=false for inexpensive polling)", maxHealthLookups))
 	return cmd
-}
-
-// selectsHealth: --fields names the verdict or a part of it. Naming it asks
-// for it, so a caller that always did keeps its answer; "entries", which only
-// contains it, does not.
-func selectsHealth(fields []string) bool {
-	for _, f := range fields {
-		if f == "entries.health" || strings.HasPrefix(f, "entries.health.") {
-			return true
-		}
-	}
-	return false
 }
 
 func runReleasesList(ctx context.Context, deps releasesDeps, env, sinceFlag string, limit int, health bool) (releasesListDoc, error) {

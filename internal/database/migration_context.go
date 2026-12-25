@@ -447,7 +447,6 @@ type commentColumn struct {
 func liveTableToColumns(t Table) []commentColumn {
 	var cols []commentColumn
 	for _, c := range t.Columns {
-		constraint := ""
 		var parts []string
 		if c.IsPrimary {
 			parts = append(parts, "PRIMARY KEY")
@@ -458,7 +457,7 @@ func liveTableToColumns(t Table) []commentColumn {
 		if c.Default != "" {
 			parts = append(parts, "DEFAULT "+c.Default)
 		}
-		constraint = strings.Join(parts, " ")
+		constraint := strings.Join(parts, " ")
 
 		var typeName string
 		if c.UDTName != "" && !strings.EqualFold(c.UDTName, c.Type) {

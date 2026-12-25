@@ -177,6 +177,11 @@ func reportGrants(w io.Writer, res migratekit.Result) {
 	if d := res.Dashboard; d != nil && d.Created {
 		_, _ = fmt.Fprintf(w, "dashboard role created (%s, NOLOGIN): migrations can grant to it; the deploy decides whether it logs in\n", dbgrants.DashboardRoleName)
 	}
+	if d := res.Dashboard; d != nil {
+		for _, v := range d.Warnings {
+			_, _ = fmt.Fprintf(w, "warning: the %s role can do more than read, which is harmless while it cannot log in but fails migrations once it can: %s\n", dbgrants.DashboardRoleName, v)
+		}
+	}
 	var definers []string
 	if res.Grants != nil {
 		definers = append(definers, res.Grants.SecurityDefiner...)

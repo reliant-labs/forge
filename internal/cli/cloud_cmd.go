@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -62,7 +61,7 @@ func declarationFromEntities(entities *KCLEntities) *cloud.Declaration {
 
 // resolveCloudTarget is the one path every hosted command takes: resolve
 // the endpoint from the ENV's declaration, then the credential by
-// precedence (flag > env var > credentials file entry for the endpoint).
+// precedence (flag > env var > this machine's sign-in).
 //
 // Order matters here. The endpoint resolves FIRST so that an env with no
 // declaration gets "this env declares no hosted control plane" rather
@@ -287,21 +286,30 @@ more than one control plane), or set the environment variable the environment
 declares (FORGE_CONTROL_PLANE_TOKEN by default) and skip login entirely. A
 pipeline has no browser, which is what org tokens are for.
 
-SIGNED IN TO RELIANT? You do not need this command. ` + "`reliant forge …`" + ` and every
-shell a Reliant agent runs set $` + cloudcred.HelperEnv + `, and forge asks that
-helper for a short-lived token minted from your Reliant session for exactly the
-control plane an env declares. forge login is for standalone forge (no Reliant)
-and for overriding the session with a different identity.
+SIGNED IN TO RELIANT? Then there is one sign-in, Reliant's, and this command
+is refused. ` + "`reliant forge …`" + ` and every shell a Reliant agent runs set
+$` + cloudcred.HelperEnv + `, and forge asks that helper for a short-lived token
+minted from your Reliant session for exactly the control plane an env declares.
+A login stored on this machine is not used there (` + "`forge logout`" + ` removes it).
+forge login is for standalone forge, with no host application.
 
-CREDENTIAL PRECEDENCE, when any forge command talks to the control plane:
+WHICH CREDENTIAL a command uses, when it talks to the control plane:
 
     1. --token           explicit, beats everything
     2. $<token_env>      the env var the environment declares — CI
-    3. the credentials file entry for that env's endpoint — what this command stores
-    4. $` + cloudcred.HelperEnv + ` — a host application's session (Reliant's);
-       also used when the stored login (3) has expired`,
+    3. this machine's sign-in, exactly one of:
+         $` + cloudcred.HelperEnv + ` set: the host application's session (Reliant's)
+         otherwise: the credentials file entry for that env's endpoint, which
+         this command stores
+
+To act as another account once under a host, use --token or the env var.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Before anything is rendered, opened or stored: under a host
+			// there is no forge sign-in to make.
+			if cloud.HostSignsIn() {
+				return errLoginUnderHost()
+			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			planes, err := loginTargets(ctx, endpoint, cmd.ErrOrStderr())
@@ -322,13 +330,6 @@ CREDENTIAL PRECEDENCE, when any forge command talks to the control plane:
 			if err != nil {
 				return err
 			}
-			if helper := strings.TrimSpace(os.Getenv(cloudcred.HelperEnv)); helper != "" {
-				// Under a host the user is already signed in; say so before
-				// they finish a browser flow they did not need. Not an error:
-				// a login stored here deliberately overrides the session.
-				fmt.Fprintf(cmd.ErrOrStderr(), "note: $%s is set, so forge already uses your host application's session (Reliant's) "+
-					"when nothing is stored. A login stored here takes precedence over that session.\n", cloudcred.HelperEnv)
-			}
 			for i, p := range planes {
 				if i > 0 {
 					fmt.Fprintln(out)
@@ -345,6 +346,16 @@ CREDENTIAL PRECEDENCE, when any forge command talks to the control plane:
 	cmd.Flags().StringVar(&token, "token", "", "Store this token instead of running the browser flow")
 	cmd.Flags().BoolVar(&noVerify, "no-verify", false, "With --token: store it without checking it against the endpoint")
 	return cmd
+}
+
+// errLoginUnderHost refuses `forge login` when a host application is the
+// sign-in: a login stored here would not be used.
+func errLoginUnderHost() error {
+	return fmt.Errorf("you are already signed in through your host application (Reliant), which $%s names, "+
+		"and forge uses that sign-in and no other: nothing was stored\n"+
+		"fix: run the command you wanted; it uses that sign-in (if it says you are not signed in, sign in to that application)\n"+
+		"     for a one-off other identity, pass --token <token> to that command, or export %s=<token> "+
+		"(or the env var the environment declares)", cloudcred.HelperEnv, cloud.DefaultTokenEnv)
 }
 
 // loginOne obtains and stores the credential for one control plane.
@@ -503,7 +514,8 @@ The endpoint is per-environment and comes from KCL, so which server a
 command hits follows from its env argument — not from any stored
 "current context".
 
-Authenticate with ` + "`forge login`" + `, or set the declared token env var.`,
+Authenticate with ` + "`forge login`" + ` (under Reliant you already are: its sign-in
+is the one forge uses), or set the declared token env var.`,
 	}
 	cmd.AddCommand(newCloudStatusCmd())
 	cmd.AddCommand(newCloudTokenCmd())
@@ -546,6 +558,7 @@ func newCloudStatusCmd() *cobra.Command {
 			cred, err := cloud.ResolveCredential(token, ep)
 			if err != nil {
 				fmt.Fprintf(out, "  credential: NONE\n")
+				writeUnusedLogin(out, ep)
 				return err
 			}
 			// The IDENTITY and the source, never the token. Printing a
@@ -560,12 +573,32 @@ func newCloudStatusCmd() *cobra.Command {
 			if cred.ExpiresAt != nil {
 				fmt.Fprintf(out, "  expires:    %s\n", cred.ExpiresAt.Format(time.RFC3339))
 			}
+			writeUnusedLogin(out, ep)
 			fmt.Fprintf(out, "  (the secret is never printed; match the prefix in the web app's Settings → API tokens)\n")
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&token, "token", "", "Credential to use, ahead of the env var and the credentials file")
 	return cmd
+}
+
+// writeUnusedLogin says, under a host application, that what the credentials
+// file holds for ep is not used: the one place forge mentions it, since this
+// command's job is to say which credential is.
+func writeUnusedLogin(out io.Writer, ep cloud.Endpoint) {
+	if !cloud.HostSignsIn() {
+		return
+	}
+	path, found, removable, err := cloud.StoredLogin(ep)
+	switch {
+	case err != nil:
+		fmt.Fprintf(out, "  note:       the credentials file is not used under your host application, and could not be read: %v\n", err)
+	case found && removable:
+		fmt.Fprintf(out, "  note:       the forge login stored in %s is not used under your host application; `%s logout --endpoint %s` removes it\n",
+			path, Name(), ep.URL)
+	case found:
+		fmt.Fprintf(out, "  note:       the token stored for this endpoint in %s is not used under your host application\n", path)
+	}
 }
 
 // cloudCaller is the one method this command needs from a client.

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -523,7 +524,17 @@ func TestRenderWriteScanSkipsForgesOwnChurn(t *testing.T) {
 	// .forge/hostinfra is forge's own postgres/IdP runtime and data dir,
 	// written by a live server (and a first-run binary extraction) while
 	// `forge env up` renders. It is never a render's write.
-	churn := []string{".git/objects/ab/cdef", ".forge/logs/dev/api.log", ".forge/hostinfra/postgres/data/pg_wal/000000010000000000000004", "deploy/real.conf"}
+	churn := []string{
+		".git/objects/ab/cdef",
+		".forge/logs/dev/api.log",
+		".forge/hostinfra/postgres/data/pg_wal/000000010000000000000004",
+		".forge/state/compose-dev-clickstack.json",
+		".forge/state/compose-owned/dev/clickstack.json",
+		"frontends/web/.next/routes-manifest.json",
+		"deploy/real.conf",
+		".forge/state/other.json",
+		"frontends/web/next.config.ts",
+	}
 	for _, rel := range churn {
 		p := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -540,8 +551,13 @@ func TestRenderWriteScanSkipsForgesOwnChurn(t *testing.T) {
 		}
 	}
 	changes := scan.changes()
-	if len(changes) != 1 || changes[0].path != "deploy/real.conf" {
-		t.Errorf("scan should report only the real write: %v", changes)
+	var changed []string
+	for _, c := range changes {
+		changed = append(changed, c.path)
+	}
+	want := []string{".forge/state/other.json", "deploy/real.conf", "frontends/web/next.config.ts"}
+	if !slices.Equal(changed, want) {
+		t.Errorf("changes = %v, want %v", changed, want)
 	}
 }
 

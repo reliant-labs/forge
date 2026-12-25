@@ -144,7 +144,7 @@ func (ix *Index) MapCommit(ctx context.Context, sha string) (Mapping, error) {
 		return Mapping{}, fmt.Errorf("opindex: git log %s returned %d commits", full, len(commits))
 	}
 	lc := commits[0]
-	parent, diffBase := "", ""
+	var parent, diffBase string
 	if len(lc.parents) > 0 {
 		parent, diffBase = lc.parents[0], lc.parents[0]
 	} else {

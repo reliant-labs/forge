@@ -57,9 +57,9 @@ func healthRows(t *testing.T, doc map[string]any) string {
 	return strings.Join(rows, " ")
 }
 
-func TestEnvReleasesListHealth_NotReadByDefault(t *testing.T) {
+func TestEnvReleasesListHealth_ExplicitOptOut(t *testing.T) {
 	stub, asked := healthListStub("")
-	out, err := runReleases(t, cloudDeps(stub), "list", "prod", "--json")
+	out, err := runReleases(t, cloudDeps(stub), "list", "prod", "--json", "--health=false")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestEnvReleasesListHealth_NotReadByDefault(t *testing.T) {
 		t.Errorf("schema = %v, warnings = %v; not asking is no failure", doc["schema"], doc["warnings"])
 	}
 
-	out, err = runReleases(t, cloudDeps(stub), "list", "prod")
+	out, err = runReleases(t, cloudDeps(stub), "list", "prod", "--health=false")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +86,9 @@ func TestEnvReleasesListHealth_NotReadByDefault(t *testing.T) {
 	}
 }
 
-func TestEnvReleasesListHealth_FlagReadsTheNewestFive(t *testing.T) {
+func TestEnvReleasesListHealth_DefaultReadsTheNewestFive(t *testing.T) {
 	stub, asked := healthListStub("")
-	out, err := runReleases(t, cloudDeps(stub), "list", "prod", "--json", "--health")
+	out, err := runReleases(t, cloudDeps(stub), "list", "prod", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestEnvReleasesListHealth_FlagReadsTheNewestFive(t *testing.T) {
 		t.Errorf("rows = %s\nwant   %s", got, want)
 	}
 
-	out, err = runReleases(t, cloudDeps(stub), "list", "prod", "--health")
+	out, err = runReleases(t, cloudDeps(stub), "list", "prod")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,9 +137,9 @@ func TestEnvReleasesListHealth_AFailedLookupIsNotAnUnreadRow(t *testing.T) {
 	}
 }
 
-// Naming the verdict in --fields asks for it, so a caller that always did
-// keeps its answer. Everything else costs nothing.
-func TestEnvReleasesListHealth_FieldsThatNameItAskForIt(t *testing.T) {
+// Field projection preserves default lookups; an explicit opt-out wins even
+// when the projection names health.
+func TestEnvReleasesListHealth_FieldsAndOptOut(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -147,10 +147,13 @@ func TestEnvReleasesListHealth_FieldsThatNameItAskForIt(t *testing.T) {
 	}{
 		{"the verdict", []string{"--json", "--fields", "entries.version,entries.health.verdict"}, 5},
 		{"the whole health object", []string{"--json", "--fields", "entries.health"}, 5},
-		{"other fields", []string{"--json", "--fields", "entries.version,entries.rollout.status"}, 0},
-		{"whether it was read", []string{"--json", "--fields", "entries.health_lookup"}, 0},
-		{"all entries", []string{"--json", "--fields", "entries"}, 0},
-		{"the table, which takes no fields", []string{"--fields", "entries.health"}, 0},
+		{"all entries", []string{"--json", "--fields", "entries"}, 5},
+		{"opt out with health selected", []string{"--json", "--health=false", "--fields", "entries.health"}, 0},
+		{"opt out with other fields", []string{"--json", "--health=false", "--fields", "entries.version,entries.rollout.status"}, 0},
+		{"opt out with lookup selected", []string{"--json", "--health=false", "--fields", "entries.health_lookup"}, 0},
+		{"opt out with all entries", []string{"--json", "--health=false", "--fields", "entries"}, 0},
+		{"the table", []string{"--fields", "entries.health"}, 5},
+		{"opt out table", []string{"--health=false", "--fields", "entries.health"}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stub, asked := healthListStub("")
@@ -161,7 +164,7 @@ func TestEnvReleasesListHealth_FieldsThatNameItAskForIt(t *testing.T) {
 			if len(*asked) != tc.want {
 				t.Errorf("%d lookups, want %d", len(*asked), tc.want)
 			}
-			if n := strings.Count(out, `"verdict": "pass"`); n != tc.want {
+			if n := strings.Count(out, `"verdict": "pass"`) + strings.Count(out, "  pass\n"); n != tc.want {
 				t.Errorf("%d verdicts, want %d:\n%s", n, tc.want, out)
 			}
 		})
@@ -190,7 +193,7 @@ func TestEnvReleasesListHealth_AMachineLedgerHasNone(t *testing.T) {
 	}
 }
 
-func TestHostedReleasesListHealth_OnlyWhenAsked(t *testing.T) {
+func TestHostedReleasesListHealth_DefaultAndOptOut(t *testing.T) {
 	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	const proc = "ObservabilityService/GetReleaseHealth"
 	for _, tc := range []struct {
@@ -199,8 +202,9 @@ func TestHostedReleasesListHealth_OnlyWhenAsked(t *testing.T) {
 		want int
 		row  string
 	}{
-		{"by default", map[string]any{}, 0, "p1:not_read:"},
+		{"by default", map[string]any{}, 1, "p1:read:pass"},
 		{"with health", map[string]any{"health": true}, 1, "p1:read:pass"},
+		{"opt out", map[string]any{"health": false}, 0, "p1:not_read:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cs, cp := covAHosted(t, map[string]string{

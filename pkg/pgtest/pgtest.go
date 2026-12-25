@@ -40,6 +40,7 @@ package pgtest
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -281,10 +282,11 @@ func bootEmbedded() (baseURL string, port uint32, ep *Embedded, claim *bootClaim
 		return "", 0, nil, nil, choice.err
 	}
 
-	const (
-		user = "forge"
-		pass = "forge"
-	)
+	// A password of this server's own: the port is open to every process on
+	// the machine. The other processes of the pool read it with the URL
+	// (writePoolState).
+	const user = "forge"
+	pass := rand.Text()
 	cfg := embeddedpostgres.DefaultConfig().
 		// The project's postgres, not the library's default (version.go).
 		Version(embeddedpostgres.PostgresVersion(choice.version)).

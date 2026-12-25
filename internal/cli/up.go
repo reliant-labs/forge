@@ -1284,7 +1284,7 @@ func runUp(ctx context.Context, opts upOptions) (err error) { //nolint:funlen,go
 			}
 			timeout := opts.readyTimeout()
 			return launchStartupPlan(ctx, startupPlan, func(n startupNode) error {
-				failures := 0
+				var failures int
 				if n.frontend {
 					failures = upFrontends(ctx, frontendLaunch{entities: entities, env: opts.env, background: detach,
 						noInstall: opts.noInstall, targets: []string{n.name}, frontendArgs: opts.frontendArgs,

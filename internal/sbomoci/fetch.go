@@ -10,9 +10,9 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/registry"
-	"oras.land/oras-go/v2/registry/remote"
 
 	"github.com/reliant-labs/forge/internal/ledgerfile"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -260,7 +260,7 @@ func checkReferrer(m referrerManifestDoc, mediaType string, subjectDigest digest
 // returns the bytes of its layer with digest want, verified by
 // content.ReadAll against the layer descriptor (digest and size) and then
 // against want itself.
-func sbomFromManifest(ctx context.Context, repo *remote.Repository, desc ocispec.Descriptor, want, subjectDigest digest.Digest) ([]byte, error) {
+func sbomFromManifest(ctx context.Context, repo *ocirepo.Repository, desc ocispec.Descriptor, want, subjectDigest digest.Digest) ([]byte, error) {
 	if desc.Size > maxManifestBytes {
 		return nil, fmt.Errorf("manifest %s is %d bytes, over the %d a referrer manifest may be", desc.Digest, desc.Size, maxManifestBytes)
 	}

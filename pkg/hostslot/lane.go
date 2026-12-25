@@ -39,6 +39,12 @@ const EnvLane = "FORGE_SLOT_LANE"
 // holder: the lane is for commands bounded to minutes.
 const ExpressOverdue = 15 * time.Minute
 
+// expressRule is what a waiting bulk command is told about the express lane:
+// who it is for. It leaves EnvLane out on purpose: named in this line, it was
+// set for hour-long commands too, which then held the slots kept for short
+// ones.
+const expressRule = "The express lane is for commands under 5 minutes, such as the tests or lint of the packages you changed."
+
 // expressQueueDir is the express lane's ticket directory, beside the bulk
 // lane's "queue" (the name every forge before lanes uses, so old and new
 // bulk waiters share one FIFO).

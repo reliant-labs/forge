@@ -924,11 +924,22 @@ type ControlPlaneSecretEntity struct {
 	// Required is true when a workload reads the Secret without an optional
 	// marker, so its pods wait for the first delivery.
 	Required bool `json:"required,omitempty"`
+	// Object is release.ControlPlaneSecretObjectConfigMap when the delivery
+	// is a ConfigMap rather than a Secret; empty means a Secret.
+	Object string `json:"object,omitempty"`
 	// Delivery is release.ControlPlaneSecretDeliveryStore when the control
 	// plane writes the store and ESO delivers the Secret; Source is then the
 	// floating store source ESO reads.
 	Delivery string             `json:"delivery,omitempty"`
 	Source   *StoreSourceEntity `json:"source,omitempty"`
+}
+
+// objectKind is the Kubernetes kind the control plane writes for c.
+func (c ControlPlaneSecretEntity) objectKind() string {
+	if c.Object == release.ControlPlaneSecretObjectConfigMap {
+		return "ConfigMap"
+	}
+	return "Secret"
 }
 
 // DNSRecordEntity mirrors the kcl/schema.k DNSRecord — a DNS record a

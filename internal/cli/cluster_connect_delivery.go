@@ -1,7 +1,7 @@
 package cli
 
 // The control-plane DELIVERY grant: what `forge cloud cluster connect` converges so
-// the control plane can write and renew the Secrets an env DECLARES, and
+// the control plane can write and renew the Secrets and ConfigMaps an env DECLARES, and
 // nothing else.
 //
 // Some Secrets in a connected cluster are not deployed with a bundle — a
@@ -65,11 +65,13 @@ var (
 	deliveryUserRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@:+-]{0,252}$`)
 )
 
-// deliverySecret is one Secret the control plane may write.
-type deliverySecret struct {
+// deliveryObject is one named object the control plane may write.
+type deliveryObject struct {
 	Namespace string
 	Name      string
 }
+
+type deliverySecret = deliveryObject
 
 // deliverySubject is an RBAC subject. It is also how the connect identity is
 // expressed when the grant needs its username.
@@ -91,13 +93,21 @@ func (s deliverySubject) username() string {
 // parseDeliverySecrets turns repeated `--delivery-secret <namespace>/<name>`
 // values into a sorted, de-duplicated set.
 func parseDeliverySecrets(specs []string) ([]deliverySecret, error) {
-	seen := map[deliverySecret]bool{}
-	var out []deliverySecret
+	return parseDeliveryObjects(specs, "secret", "Secret", "reliant-otel-auth")
+}
+
+func parseDeliveryConfigMaps(specs []string) ([]deliveryObject, error) {
+	return parseDeliveryObjects(specs, "config-map", "ConfigMap", "forge-admin-jwks")
+}
+
+func parseDeliveryObjects(specs []string, flag, kind, example string) ([]deliveryObject, error) {
+	seen := map[deliveryObject]bool{}
+	var out []deliveryObject
 	for _, spec := range specs {
 		ns, name, ok := strings.Cut(strings.TrimSpace(spec), "/")
 		if !ok || !deliveryNamespaceRE.MatchString(ns) || !deliveryNameRE.MatchString(name) {
-			return nil, fmt.Errorf("--delivery-secret %q is not <namespace>/<name> with DNS-1123 names\n"+
-				"fix: name the exact Secret, e.g. --delivery-secret control-plane-prod/reliant-otel-auth", spec)
+			return nil, fmt.Errorf("--delivery-%s %q is not <namespace>/<name> with DNS-1123 names\n"+
+				"fix: name the exact %s, e.g. --delivery-%s control-plane-prod/%s", flag, spec, kind, flag, example)
 		}
 		s := deliverySecret{Namespace: ns, Name: name}
 		if !seen[s] {
@@ -143,9 +153,10 @@ func parseDeliverySubject(spec string) (*deliverySubject, error) {
 	return nil, bad
 }
 
-// deliveryEnabled is false unless the owner named a Secret, so a connect with
-// no --delivery-secret widens nothing.
-func (r connectRBAC) deliveryEnabled() bool { return len(r.DeliverySecrets) > 0 }
+// deliveryEnabled is false unless the owner named an object.
+func (r connectRBAC) deliveryEnabled() bool {
+	return len(r.DeliverySecrets)+len(r.DeliveryConfigMaps) > 0
+}
 
 // connectSubject is the connect identity as a subject: the binding's own
 // ServiceAccount.
@@ -166,7 +177,7 @@ func (r connectRBAC) deliverySubjects() []deliverySubject {
 // validateDelivery refuses a grant that cannot be rendered safely.
 func (r connectRBAC) validateDelivery() error {
 	if r.DeliverySubject != nil && !r.deliveryEnabled() {
-		return fmt.Errorf("--delivery-subject has nothing to grant: name the Secrets with --delivery-secret <namespace>/<name>")
+		return fmt.Errorf("--delivery-subject has nothing to grant: name objects with --delivery-secret or --delivery-config-map <namespace>/<name>")
 	}
 	return nil
 }
@@ -209,6 +220,41 @@ func celStringList(items []string) string {
 	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
+// applyConfigMapCheck preserves the render-derived apply grant. That grant is
+// kind-wide within its scope, not pinned to the names in the current render:
+// later releases and pruning need it too. Only the connect identity holds it;
+// a dedicated delivery subject must still use the explicit delivery allowlist.
+func (r connectRBAC) applyConfigMapCheck() string {
+	hasConfigMaps := func(rules []ruleSpec) bool {
+		for _, rule := range rules {
+			if rule.Ref == (resourceRef{Group: "", Resource: "configmaps"}) {
+				return true
+			}
+		}
+		return false
+	}
+	var scope string
+	if r.Plan.Cluster && hasConfigMaps(r.Plan.ClusterRules) {
+		scope = "true"
+	} else if !r.Plan.Cluster {
+		var namespaces []string
+		for ns, rules := range r.Plan.NamespaceRules {
+			if hasConfigMaps(rules) {
+				namespaces = append(namespaces, ns)
+			}
+		}
+		if len(namespaces) > 0 {
+			sort.Strings(namespaces)
+			scope = "request.namespace in " + celStringList(namespaces)
+		}
+	}
+	if scope == "" {
+		return "false"
+	}
+	return "(request.userInfo.username == " + celString(r.connectSubject().username()) +
+		" && request.resource.resource == 'configmaps' && (" + scope + "))"
+}
+
 // deliveryGuardManifests is the ValidatingAdmissionPolicy and its binding.
 func (r connectRBAC) deliveryGuardManifests() []string {
 	name := deliveryObjectName(r.ClusterName, r.Env)
@@ -218,15 +264,20 @@ func (r connectRBAC) deliveryGuardManifests() []string {
 		usernames = append(usernames, s.username())
 	}
 	var declared []string
-	for _, s := range r.DeliverySecrets {
-		declared = append(declared, s.Namespace+"/"+s.Name)
+	for resource, objects := range map[string][]deliveryObject{
+		"secrets": r.DeliverySecrets, "configmaps": r.DeliveryConfigMaps,
+	} {
+		for _, s := range objects {
+			declared = append(declared, resource+"/"+s.Namespace+"/"+s.Name)
+		}
 	}
+	sort.Strings(declared)
 
-	// request.name is empty for a generateName create, which is therefore
-	// refused — the right outcome, since it names nothing declared.
-	nameCheck := "(request.namespace + '/' + request.name) in " + celStringList(declared)
-	// object is null on DELETE, so the type is only asserted when there is one.
-	typeCheck := "request.operation == 'DELETE' || object.type == 'Opaque'"
+	// Include the resource: a ConfigMap grant must never authorize a Secret
+	// with the same name. generateName creates (empty request.name) fail closed.
+	nameCheck := "((request.resource.resource + '/' + request.namespace + '/' + request.name) in " + celStringList(declared) + ") || " + r.applyConfigMapCheck()
+	// ConfigMaps have no type; the Opaque restriction remains for Secrets.
+	typeCheck := "request.resource.resource != 'secrets' || request.operation == 'DELETE' || object.type == 'Opaque'"
 
 	policy := "apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata:\n  name: " + name + "\n" +
 		r.deliveryLabels() +
@@ -236,14 +287,14 @@ func (r connectRBAC) deliveryGuardManifests() []string {
 		"    resourceRules:\n" +
 		"    - apiGroups: [\"\"]\n" +
 		"      apiVersions: [\"v1\"]\n" +
-		"      resources: [\"secrets\"]\n" +
+		"      resources: [\"secrets\", \"configmaps\"]\n" +
 		"      operations: [\"CREATE\", \"UPDATE\", \"DELETE\"]\n" +
 		"  matchConditions:\n" +
 		"  - name: only-the-delivery-identities\n" +
 		"    expression: " + strconv.Quote("request.userInfo.username in "+celStringList(usernames)) + "\n" +
 		"  validations:\n" +
 		"  - expression: " + strconv.Quote(nameCheck) + "\n" +
-		"    message: " + strconv.Quote("the control plane's delivery identity may write only the Secrets this cluster was connected to deliver: "+strings.Join(declared, ", ")) + "\n" +
+		"    message: " + strconv.Quote("the control plane's delivery identity may write only the objects this cluster was connected to deliver: "+strings.Join(declared, ", ")) + "\n" +
 		"    reason: Forbidden\n" +
 		"  - expression: " + strconv.Quote(typeCheck) + "\n" +
 		"    message: " + strconv.Quote("delivered Secrets must be type Opaque: a service-account-token Secret would mint a credential for a ServiceAccount") + "\n" +
@@ -258,13 +309,18 @@ func (r connectRBAC) deliveryGuardManifests() []string {
 
 // deliveryGrantManifests is one Role and RoleBinding per declared namespace.
 func (r connectRBAC) deliveryGrantManifests() []string {
-	byNamespace := map[string][]string{}
+	byNamespace := map[string]map[string][]string{}
 	var namespaces []string
-	for _, s := range r.DeliverySecrets { // sorted by parseDeliverySecrets
-		if _, ok := byNamespace[s.Namespace]; !ok {
-			namespaces = append(namespaces, s.Namespace)
+	for resource, objects := range map[string][]deliveryObject{
+		"secrets": r.DeliverySecrets, "configmaps": r.DeliveryConfigMaps,
+	} {
+		for _, s := range objects {
+			if _, ok := byNamespace[s.Namespace]; !ok {
+				namespaces = append(namespaces, s.Namespace)
+				byNamespace[s.Namespace] = map[string][]string{}
+			}
+			byNamespace[s.Namespace][resource] = append(byNamespace[s.Namespace][resource], s.Name)
 		}
-		byNamespace[s.Namespace] = append(byNamespace[s.Namespace], s.Name)
 	}
 	sort.Strings(namespaces)
 
@@ -282,19 +338,23 @@ func (r connectRBAC) deliveryGrantManifests() []string {
 
 	var docs []string
 	for _, ns := range namespaces {
-		names := make([]string, len(byNamespace[ns]))
-		for i, n := range byNamespace[ns] {
-			names[i] = strconv.Quote(n)
-		}
 		role := "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: " + name + "\n  namespace: " + ns + "\n" +
-			r.deliveryLabels() +
-			"rules:\n" +
-			// delete is how the control plane revokes a delivered Secret when
-			// the binding is removed; it is name-pinned like the rest.
-			"- apiGroups: [\"\"]\n  resources: [\"secrets\"]\n  verbs: [\"get\", \"update\", \"patch\", \"delete\"]\n" +
-			"  resourceNames: [" + strings.Join(names, ", ") + "]\n" +
-			// RBAC cannot pin create to a name; the admission policy does.
-			"- apiGroups: [\"\"]\n  resources: [\"secrets\"]\n  verbs: [\"create\"]\n"
+			r.deliveryLabels() + "rules:\n"
+		for _, resource := range []string{"secrets", "configmaps"} {
+			names := byNamespace[ns][resource]
+			if len(names) == 0 {
+				continue
+			}
+			sort.Strings(names)
+			quoted := make([]string, len(names))
+			for i, n := range names {
+				quoted[i] = strconv.Quote(n)
+			}
+			role += "- apiGroups: [\"\"]\n  resources: [" + strconv.Quote(resource) + "]\n  verbs: [\"get\", \"update\", \"patch\", \"delete\"]\n" +
+				"  resourceNames: [" + strings.Join(quoted, ", ") + "]\n" +
+				// RBAC cannot pin create to a name; the admission policy does.
+				"- apiGroups: [\"\"]\n  resources: [" + strconv.Quote(resource) + "]\n  verbs: [\"create\"]\n"
+		}
 		binding := "apiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: " + name + "\n  namespace: " + ns + "\n" +
 			r.deliveryLabels() +
 			"roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: " + name + "\n" +

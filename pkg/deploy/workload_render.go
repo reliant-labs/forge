@@ -1281,6 +1281,7 @@ func volumeSource(src v1alpha1.VolumeSource) corev1.VolumeSource {
 	case src.ConfigMap != nil:
 		return corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
 			LocalObjectReference: corev1.LocalObjectReference{Name: src.ConfigMap.Name}, Items: items(src.ConfigMap.Items),
+			Optional: optionalPtr(src.ConfigMap.Optional),
 		}}
 	case src.PVC != nil:
 		return corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: src.PVC.ClaimName}}

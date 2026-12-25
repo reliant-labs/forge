@@ -8068,6 +8068,10 @@ schema ControlPlaneSecret:
     # through the connected-cluster credential) or "store" (the control plane
     # writes the env's secret store and ESO delivers it, floating).
     delivery: "push" | "store" = "push"
+    # The kind of object written: a Secret, or for `admin_jwks` alone (public
+    # keys) a ConfigMap of the same name. DERIVED from
+    # AdminActions.keys_object.
+    object: "secret" | "config_map" = "secret"
     # The store a `delivery = "store"` Secret is written to and read from: the
     # env's hosted control plane's own.
     store?: HostedStore
@@ -8080,6 +8084,8 @@ schema ControlPlaneSecret:
             "ControlPlaneSecret '${name}' has delivery = \"store\" and no `store`: name the hosted store the control plane writes it to, `store = forge.HostedStore {org = \"<org id>\", env_id = \"<env id>\"}`"
         delivery == "store" or not store, \
             "ControlPlaneSecret '${name}' sets `store` but delivers by push: a store only applies to delivery = \"store\". Set delivery = \"store\", or drop `store`"
+        object == "secret" or kind == "admin_jwks", \
+            "ControlPlaneSecret '${name}': object = \"config_map\" is defined for the admin_jwks kind only (forge derives it from AdminActions.keys_object). Every other kind holds a credential and stays a Secret"
         delivery == "push" or kind == "telemetry_token", \
             "ControlPlaneSecret '${name}': delivery = \"store\" is defined for kind telemetry_token only (the identity kinds are derived from Bundle.identity)"
         regex.match(refresh, _ALERT_DURATION_RE) and _alert_secs(refresh) >= 300, \
@@ -9039,6 +9045,14 @@ schema AdminActions:
     run "as user X" (off unless both say so). `rate_per_minute` (default 30,
     at most 600) limits one operator in this env; `bulk_max_rows` (default
     100, at most 1000) caps one bulk run over the proto's own cap.
+    `keys_object` is the object a CLUSTER workload reads its operator keys
+    from: the Secret `forge-admin-jwks` (the default), or with "config_map"
+    a ConfigMap of the same name. The document holds public keys, the issuer
+    and the audience, so a ConfigMap discloses nothing; write access to it is
+    what decides who can change which keys the app trusts. "config_map" needs
+    a control plane that advertises `delivers-admin-keys-config-map`. Hosted
+    workloads read managed secrets either way.
+
     `key_generation` is the env's operator-key generation: bump it to rotate
     the signing key. `port` is the admin listener's port (9444), which no
     route, ingress or domain may ever name.
@@ -9061,6 +9075,7 @@ schema AdminActions:
     rate_per_minute: int = 30
     bulk_max_rows: int = 100
     key_generation: int = 1
+    keys_object: "secret" | "config_map" = "secret"
     port: int = 9444
     actions: {str:AdminActionPolicy} = {}
 

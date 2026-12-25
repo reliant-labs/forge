@@ -7339,6 +7339,19 @@ schema OpenBaoPostgres:
             password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
         }
 
+    VERIFYING A HOST'S CERTIFICATE. A `host` is dialled with TLS that
+    encrypts and does not authenticate (sslmode=require), unless you name the
+    CA that signed its certificate, in a ConfigMap (`ca_configmap`) or a
+    Secret (`ca_secret`) in the store's namespace, at key `ca_key`. The
+    connection is then sslmode=verify-full, so the certificate must carry
+    `host` as a subject alternative name:
+
+        storage = forge.OpenBaoPostgres {
+            host = "openbao-pg-rw.db.svc"
+            ca_configmap = "openbao-pg-ca"
+            password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+        }
+
     `max_parallel` bounds the connections each replica holds; keep
     replicas x max_parallel under the database's connection limit."""
     type: "postgres" = "postgres"
@@ -7351,8 +7364,18 @@ schema OpenBaoPostgres:
     # The Google service account the pod federates to, for the Cloud SQL proxy.
     gcp_service_account: str = ""
     max_parallel: int = 4
+    # The CA of a `host`'s server certificate. At most one source.
+    ca_configmap: str = ""
+    ca_secret: str = ""
+    ca_key: str = "ca.crt"
 
     check:
+        not (ca_configmap and ca_secret), \
+            "OpenBaoPostgres takes ca_configmap or ca_secret, not both: name the one object that holds the CA"
+        host or not (ca_configmap or ca_secret), \
+            "OpenBaoPostgres.ca_configmap / ca_secret verify the certificate of a host. With cloudsql_instance the proxy authenticates the instance itself: drop the CA"
+        ca_key, \
+            "OpenBaoPostgres.ca_key names the data key holding the CA certificate (PEM); leave it at ca.crt or name yours"
         bool(cloudsql_instance) != bool(host), \
             "OpenBaoPostgres needs exactly one of cloudsql_instance (a Cloud SQL instance, via the proxy) or host (a Postgres you run)"
         not cloudsql_instance or regex.match(cloudsql_instance, _CLOUDSQL_RE), \

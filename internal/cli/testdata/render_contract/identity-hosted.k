@@ -19,7 +19,7 @@ output = forge.render(forge.Bundle {
             forge.IdentityRole {key = "member"}
         ]
         machine_users = [forge.IdentityMachineUser {name = "ops", roles = ["admin"], key_secret = "acme-ops-key", cluster = _ops}]
-        smtp = forge.IdentitySMTP {host = "smtp.acme.test", user = "postmaster", sender = "no-reply@acme.test", password = forge.ManagedSecret {name = "SMTP_PASSWORD"}}
+        smtp = forge.IdentitySMTP {host = "smtp.acme.test", user = "postmaster", sender = "no-reply@acme.test", password = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_SMTP_PASSWORD"}}
     }
     workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", ports = [fw.Port {name = "http", port = 8080, expose = True}], runtime = forge.OnHosted {}}]
 })

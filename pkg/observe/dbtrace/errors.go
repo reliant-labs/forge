@@ -191,9 +191,9 @@ func (p safeTracerProvider) Tracer(name string, opts ...trace.TracerOption) trac
 type safeTracer struct{ trace.Tracer }
 
 func (t safeTracer) Start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
-	ctx, span := t.Tracer.Start(ctx, name, opts...)
+	ctx, span := t.Tracer.Start(ctx, name, opts...) //nolint:spancheck // the caller ends the span through the returned safeSpan
 	wrapped := &safeSpan{Span: span}
-	return trace.ContextWithSpan(ctx, wrapped), wrapped
+	return trace.ContextWithSpan(ctx, wrapped), wrapped //nolint:spancheck // safeSpan.End delegates to the underlying span
 }
 
 // safeSpan is a span whose RecordError never records an error's text. It is

@@ -26,7 +26,8 @@ func TestE2EJobsAreBounded(t *testing.T) {
 		{"e2e-suite.yml", "suite", 90},       // the shards
 		{"e2e-suite.yml", "ledger", 15},      // reads the shards' results
 		{"nightly.yml", "windows-arm64-vet", 45},
-		{"nightly.yml", "report", 15}, // files or closes one issue
+		{"scheduled-red.yml", "report", 15}, // opens or closes an issue per workflow
+		{"expo-versions.yml", "check", 15},  // opens or closes one issue
 	} {
 		path := filepath.Join("..", "..", ".github", "workflows", c.file)
 		raw, err := os.ReadFile(path)

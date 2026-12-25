@@ -146,7 +146,7 @@ func finishComposition(ctx context.Context, cfg *config.ProjectConfig, entities 
 	if err := populateCompositionBindings(ctx, &candidate, run, entities, opts, results); err != nil {
 		return err
 	}
-	return sealComposition(ctx, cfg, entities, opts, candidate)
+	return sealComposition(ctx, cfg, entities, opts, candidate, resultsPGO(results))
 }
 
 func populateCompositionBindings(ctx context.Context, candidate *release.Snapshot, run *compositionRun, entities *KCLEntities, opts buildOptions, results []buildResult) error {
@@ -338,7 +338,7 @@ func declaredImageTag(ref string) string {
 	return ""
 }
 
-func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot) error {
+func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot, pgo map[string]release.ImagePGO) error {
 	run := opts.composition
 	now := time.Now().UTC()
 	if prior, err := run.Ledger.Releases.Get(ctx, opts.release); err != nil {
@@ -356,7 +356,7 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 		return err
 	}
 	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest},
-		ComponentVersions: opts.componentVersions.versions()}
+		ComponentVersions: opts.componentVersions.versions(), PGO: pgo}
 	if len(models) > 0 {
 		rel.Artifacts = models
 	}

@@ -138,7 +138,7 @@ func (p *run) ensureIdPs(ctx context.Context) error {
 
 func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]providerObj) (string, error) {
 	digest := idpSecretDigest(want)
-	stored, err := p.o.Keys.Load(ctx, keyIdPPrefix+want.Name)
+	stored, err := p.o.Keys.Load(ctx, IdPSecretDigestEntry(want.Name))
 	if err != nil {
 		return "", fmt.Errorf("read the stored secret digest: %w", err)
 	}
@@ -198,7 +198,7 @@ func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]provide
 }
 
 func (p *run) keepIdPDigest(ctx context.Context, want IdP, digest string) error {
-	if err := p.o.Keys.Save(ctx, keyIdPPrefix+want.Name, []byte(digest)); err != nil {
+	if err := p.o.Keys.Save(ctx, IdPSecretDigestEntry(want.Name), []byte(digest)); err != nil {
 		return fmt.Errorf("record the secret digest: %w", err)
 	}
 	return nil

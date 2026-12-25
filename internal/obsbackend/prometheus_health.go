@@ -436,7 +436,7 @@ func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric,
 	if err != nil {
 		return nil, nil, err
 	}
-	errQ := ""
+	var errQ string
 	if m.errors != "" {
 		errQ = fmt.Sprintf("sum %s (increase(%s%s))", by, metric(m.errors, sel), rng)
 	} else {

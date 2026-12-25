@@ -41,11 +41,10 @@ import (
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
-	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/retry"
 
 	"github.com/reliant-labs/forge/internal/dockercred"
 	"github.com/reliant-labs/forge/internal/hostedimage"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 	"github.com/reliant-labs/forge/pkg/hostedbundle"
 )
 
@@ -194,7 +193,7 @@ func PushStaticSiteArtifact(ctx context.Context, repository string, layer []byte
 // for a host pinned to config.json, which is how an anonymous deploy's login
 // is kept out of the user's keychain: the image pushed, and every site and
 // source-map push after it presented the keychain's stale entry and got 401.
-func newRegistryRepository(what, repository string) (*remote.Repository, error) {
+func newRegistryRepository(what, repository string) (*ocirepo.Repository, error) {
 	repo, err := remote.NewRepository(repository)
 	if err != nil {
 		return nil, fmt.Errorf("%s repository %q: %w", what, repository, err)
@@ -204,8 +203,7 @@ func newRegistryRepository(what, repository string) (*remote.Repository, error) 
 	if err != nil {
 		return nil, fmt.Errorf("read docker credentials: %w", err)
 	}
-	repo.Client = &auth.Client{Client: retry.DefaultClient, Cache: auth.NewCache(), Credential: credential}
-	return repo, nil
+	return ocirepo.New(repo, credential), nil
 }
 
 // pushStaticSite is the transport-agnostic half, so it runs against any

@@ -79,3 +79,8 @@ assert_testflight_deploy = _rt["ios-app"].deploy == [
 ]
 assert_testflight_timeout = _rt["ios-app"].timeout == 3600
 assert_deploy_is_replaceable = _rt["worker"].deploy == ["./scripts/fly-deploy.sh", "$FORGE_IMAGE"]
+# An uploaded App Store build can never be taken back, so a rollback that
+# would re-upload an older one is refused (deploy_irreversible.go); a preset
+# whose platform redeploys an older artifact declares nothing.
+assert_testflight_irreversible = "refuses a build number it has seen" in _rt["ios-app"].irreversible
+assert_redeployable_presets_not_irreversible = _rt["api"].irreversible == None and _rt["edge-functions"].irreversible == None

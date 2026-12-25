@@ -116,7 +116,7 @@
       "share_with": null,
       "smtp": {
         "host": "smtp.acme.test",
-        "password_secret": "SMTP_PASSWORD",
+        "password_secret": "RELIANT_IDENTITY_INPUT_SMTP_PASSWORD",
         "port": 587,
         "sender": "no-reply@acme.test",
         "user": "postmaster"

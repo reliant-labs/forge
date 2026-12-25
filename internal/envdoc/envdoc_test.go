@@ -651,3 +651,13 @@ func jsonOf(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+// `published_images` is derived, never taken from the document: it is what a
+// release of an env that builds nothing pins.
+func TestPublishedImagesIsDerivedNotRead(t *testing.T) {
+	built := map[string]any{"name": "api", "build": map[string]any{"type": "go"}, "published_images": []any{"reg.example.com/other:v1"}}
+	lowerImages(built, map[string]any{"image": "reg.example.com/api"}, "cluster", "", "v1", Options{ReportPublishedImages: true})
+	if got, ok := built["published_images"]; ok {
+		t.Errorf("published_images = %v on a workload that builds its image and has no sidecar, want none", got)
+	}
+}

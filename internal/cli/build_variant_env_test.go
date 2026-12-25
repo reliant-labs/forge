@@ -59,7 +59,7 @@ func TestBuildOnlyVariantsRejectFilenameCollisionBeforeBuild(t *testing.T) {
 			{Name: "linux", GOOS: "linux", OutputName: "tool-windows.exe"},
 		}}},
 	}}}
-	got := buildKCLBuildOnlyVariants(context.Background(), e, t.TempDir())
+	got := buildKCLBuildOnlyVariants(context.Background(), e, t.TempDir(), buildPGO{})
 	if len(got) != 1 || got[0].err == nil || !strings.Contains(got[0].err.Error(), `tool:windows and tool:linux write the same binary filename "tool-windows.exe"`) {
 		t.Fatalf("want the effective filename collision, got %+v", got)
 	}

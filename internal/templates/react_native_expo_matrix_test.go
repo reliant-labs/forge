@@ -19,6 +19,9 @@ import (
 // babel-preset-expo dependency) in testdata/expo-sdk-58/expo.json, then run
 // this test: it names every pin in react-native/package.json.tmpl to move.
 // Re-run TestE2EMobileConsumerConformance before committing the bump.
+//
+// scripts/expo-versions.sh reads the template's pins daily and opens a
+// deps:expo-outdated issue when Expo recommends newer ones.
 
 var expoManaged = regexp.MustCompile(`^(expo($|-)|@expo/|jest-expo$|babel-preset-expo$)`)
 

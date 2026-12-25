@@ -26,7 +26,7 @@ func (r *resolver) locateGit(imp Import) (Resolved, error) {
 	}
 	src := gitsource.Source{Repo: imp.Repo, Ref: imp.Ref}
 	if r.refresh {
-		if err := r.sources.Refresh(src); err != nil {
+		if err := r.sources.Refresh(r.ctx, src); err != nil {
 			return Resolved{}, fmt.Errorf("%s [%s] %s: drop the cached %s: %w", imp.DeclaredIn, TableName, imp.Name, src, err)
 		}
 	}

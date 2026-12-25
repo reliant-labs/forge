@@ -42,6 +42,10 @@
 //
 // # Why an entry in use cannot be evicted
 //
+// A removal holds the entry's lock (lock.go) and reads its last use again under
+// it, so an entry being fetched, or resolved since the pass began, is kept.
+// What follows is about entries resolved before that.
+//
 // The recency guard is the first protection. Resolve touches the metadata
 // on every cache HIT, so any process currently building from an entry
 // touched it moments ago and cannot be in a set whose youngest member is
@@ -239,9 +243,11 @@ const slimDepth = 4
 //
 // Evict FAILS CLOSED on anything it cannot read: an entry whose metadata
 // is missing, unparseable, or unstattable is retained and reported, never
-// removed. Debris from an interrupted fetch is in that set; Resolve
-// clears it the next time that exact pin is resolved, which is a cheaper
-// place to handle it than a reclaimer that would have to guess.
+// removed. An interrupted fetch by a forge that wrote straight into the entry
+// is in that set; Resolve clears it the next time that exact pin is resolved,
+// which is a cheaper place to handle it than a reclaimer that would have to
+// guess. One under fetchingPrefix is removed here: its lock says whether it is
+// still running.
 func Evict(root string, now time.Time, policy EvictPolicy, apply bool, out io.Writer) (Eviction, error) {
 	var result Eviction
 
@@ -253,31 +259,7 @@ func Evict(root string, now time.Time, policy EvictPolicy, apply bool, out io.Wr
 		return result, fmt.Errorf("read source cache %s: %w", root, err)
 	}
 
-	var usable []candidate
-	var leftovers []string
-
-	for _, de := range dirEntries {
-		if !de.IsDir() {
-			continue
-		}
-		if strings.HasPrefix(de.Name(), evictingPrefix) {
-			leftovers = append(leftovers, de.Name())
-			continue
-		}
-		entry := filepath.Join(root, de.Name())
-		if _, ok := readMetadata(entry); !ok {
-			result.Kept++
-			printf(out, "keep source cache %s (no readable %s — not a complete entry)\n", entry, MetadataFile)
-			continue
-		}
-		info, statErr := os.Stat(filepath.Join(entry, MetadataFile))
-		if statErr != nil {
-			result.Kept++
-			printf(out, "keep source cache %s (cannot read last-use time: %v)\n", entry, statErr)
-			continue
-		}
-		usable = append(usable, candidate{name: de.Name(), slug: entrySlug(de.Name()), lastUse: info.ModTime()})
-	}
+	usable, leftovers, fetches := scanCache(root, dirEntries, &result, out)
 
 	bySlug := map[string][]candidate{}
 	for _, c := range usable {
@@ -340,6 +322,9 @@ func Evict(root string, now time.Time, policy EvictPolicy, apply bool, out io.Wr
 	if err := finishInterruptedEvictions(root, leftovers, policy, apply, out); err != nil {
 		return result, err
 	}
+	if err := removeInterruptedFetches(root, fetches, now, policy, apply, out); err != nil {
+		return result, err
+	}
 
 	inUse := policy.InUse
 	if inUse == nil && len(doomed)+len(slims) > 0 {
@@ -363,6 +348,39 @@ func Evict(root string, now time.Time, policy EvictPolicy, apply bool, out io.Wr
 	}
 	err = ep.evict(doomed, sizeOf)
 	return result, err
+}
+
+// scanCache sorts the cache root's directories into complete entries, evictions
+// that did not finish, and fetch directories. What it cannot read is counted as
+// kept in result.
+func scanCache(root string, dirEntries []fs.DirEntry, result *Eviction, out io.Writer) (usable []candidate, leftovers, fetches []string) {
+	for _, de := range dirEntries {
+		if !de.IsDir() {
+			continue
+		}
+		if strings.HasPrefix(de.Name(), evictingPrefix) {
+			leftovers = append(leftovers, de.Name())
+			continue
+		}
+		if strings.HasPrefix(de.Name(), fetchingPrefix) {
+			fetches = append(fetches, de.Name())
+			continue
+		}
+		entry := filepath.Join(root, de.Name())
+		if _, ok := readMetadata(entry); !ok {
+			result.Kept++
+			printf(out, "keep source cache %s (no readable %s — not a complete entry)\n", entry, MetadataFile)
+			continue
+		}
+		info, statErr := os.Stat(filepath.Join(entry, MetadataFile))
+		if statErr != nil {
+			result.Kept++
+			printf(out, "keep source cache %s (cannot read last-use time: %v)\n", entry, statErr)
+			continue
+		}
+		usable = append(usable, candidate{name: de.Name(), slug: entrySlug(de.Name()), lastUse: info.ModTime()})
+	}
+	return usable, leftovers, fetches
 }
 
 // evictPass is what removing entries shares: where, when, whether to really
@@ -391,7 +409,7 @@ type candidate struct {
 
 // slim is an entry whose installed dependencies are to be removed.
 type slim struct {
-	name  string
+	candidate
 	dirs  []string
 	bytes int64
 }
@@ -419,10 +437,34 @@ func planSlims(root string, now time.Time, policy EvictPolicy, all []ranked, kee
 		for _, d := range dirs {
 			bytes += treeSize(d)
 		}
-		slims = append(slims, slim{name: c.name, dirs: dirs, bytes: bytes})
+		slims = append(slims, slim{candidate: c.candidate, dirs: dirs, bytes: bytes})
 		slimmed[c.name] = bytes
 	}
 	return slims, slimmed, nil
+}
+
+// lockIdle takes the entry's lock for a removal decided from an earlier read of
+// its last use, and reads that again: an entry resolved since is in use, however
+// idle it was then. ok is false, and the entry kept, when it was resolved or
+// another process holds its lock.
+func (ep evictPass) lockIdle(c candidate) (unlock func(), ok bool, err error) {
+	entry := filepath.Join(ep.root, c.name)
+	unlock, ok, err = tryLockEntry(ep.root, c.name, exclusive)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		ep.result.Held = append(ep.result.Held, c.name)
+		printf(ep.out, "keep source cache %s (another forge process is resolving it)\n", entry)
+		return nil, false, nil
+	}
+	info, statErr := os.Stat(filepath.Join(entry, MetadataFile))
+	if statErr != nil || !info.ModTime().Equal(c.lastUse) {
+		unlock()
+		printf(ep.out, "keep source cache %s (resolved or replaced since this pass began)\n", entry)
+		return nil, false, nil
+	}
+	return unlock, true, nil
 }
 
 // slim removes the installed dependencies of the planned entries that no
@@ -445,12 +487,27 @@ func (ep evictPass) slim(slims []slim, isDoomed map[string]bool) error {
 		}
 		printf(out, "slim source cache %s (%d bytes of installed dependencies, unused beyond %s)\n", entry, sl.bytes, policy.SlimAfter)
 		if apply {
+			unlock, ok, err := ep.lockIdle(sl.candidate)
+			if err != nil {
+				return fmt.Errorf("slim source cache %s: %w", entry, err)
+			}
+			if !ok {
+				continue
+			}
+			var trashes []string
 			for i, dir := range sl.dirs {
-				trash := filepath.Join(root, fmt.Sprintf("%s%s-dep%d-%d", evictingPrefix, sl.name, i, now.UnixNano()))
 				_ = os.Chmod(dir, 0o755) // a dependency tree can be read-only; moving a directory needs write on it
-				if err := os.Rename(dir, trash); err != nil {
+				trash, err := moveOut(root, dir, fmt.Sprintf("%s-dep%d", sl.name, i), now)
+				if err != nil {
+					unlock()
 					return fmt.Errorf("slim source cache %s: %w", entry, err)
 				}
+				if trash != "" {
+					trashes = append(trashes, trash)
+				}
+			}
+			unlock()
+			for _, trash := range trashes {
 				if err := policy.removeTree(trash); err != nil {
 					result.Slimmed = append(result.Slimmed, sl.name)
 					result.SlimBytes += sl.bytes
@@ -482,9 +539,21 @@ func (ep evictPass) evict(doomed []candidate, sizeOf func(string) int64) error {
 		size := sizeOf(c.name)
 		printf(out, "evict source cache %s (%d bytes, unused %s)\n", entry, size, now.Sub(c.lastUse).Round(time.Hour))
 		if apply {
-			trash := filepath.Join(root, fmt.Sprintf("%s%s-%d", evictingPrefix, c.name, now.UnixNano()))
-			if err := os.Rename(entry, trash); err != nil {
+			unlock, ok, err := ep.lockIdle(c)
+			if err != nil {
 				return fmt.Errorf("evict source cache %s: %w", entry, err)
+			}
+			if !ok {
+				result.Kept++
+				continue
+			}
+			trash, err := moveOut(root, entry, c.name, now)
+			unlock()
+			if err != nil {
+				return fmt.Errorf("evict source cache %s: %w", entry, err)
+			}
+			if trash == "" { // removed by a forge that takes no lock
+				continue
 			}
 			if err := policy.removeTree(trash); err != nil {
 				result.Removed = append(result.Removed, c.name) // out of the cache; the leftover is finished next pass
@@ -584,6 +653,43 @@ func finishInterruptedEvictions(root string, leftovers []string, policy EvictPol
 			if err := policy.removeTree(trash); err != nil {
 				return fmt.Errorf("finish interrupted eviction %s: %w", trash, err)
 			}
+		}
+	}
+	return nil
+}
+
+// removeInterruptedFetches deletes the directories killed fetches left, for the
+// pins nobody resolved again (Resolve clears its own pin's). A fetch holds its
+// entry's lock for as long as it runs, so a free lock means nothing owns them.
+func removeInterruptedFetches(root string, names []string, now time.Time, policy EvictPolicy, apply bool, out io.Writer) error {
+	for _, name := range names {
+		if err := policy.ctx().Err(); err != nil {
+			return fmt.Errorf("source cache eviction stopped before removing interrupted fetches: %w", err)
+		}
+		key, ok := fetchingKey(name)
+		if !ok {
+			continue
+		}
+		dir := filepath.Join(root, name)
+		unlock, ok, err := tryLockEntry(root, key, exclusive)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			printf(out, "keep source cache %s (being fetched)\n", dir)
+			continue
+		}
+		printf(out, "remove interrupted fetch %s\n", dir)
+		var trash string
+		if apply {
+			trash, err = moveOut(root, dir, strings.TrimPrefix(name, fetchingPrefix), now)
+		}
+		unlock()
+		if err == nil && trash != "" {
+			err = policy.removeTree(trash)
+		}
+		if err != nil {
+			return fmt.Errorf("remove interrupted fetch %s: %w", dir, err)
 		}
 	}
 	return nil

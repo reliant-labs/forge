@@ -7,6 +7,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.55.0] - 2026-12-25
+
+### Added
+
+- **new,hosting:** one stack detector (forge project detect), and every detected stack deploys to Reliant Cloud with no config, each claim proven by a test that builds it ([#3699](https://github.com/reliant-labs/forge/pull/3699))
+- **deploy:** roll back by deploying an earlier release on every runtime; a release keeps a copy of its file artifacts, store uploads refuse a rollback (OnExternal.irreversible, judged per workload) ([#3698](https://github.com/reliant-labs/forge/pull/3698))
+- **db:** db query can go through the control plane for a self-run env's external database (query_via = "control_plane") ([#3940](https://github.com/reliant-labs/forge/pull/3940))
+
+### Changed
+
+- **kcl:** the negative telemetry test expects the refusal's current words ([#3962](https://github.com/reliant-labs/forge/pull/3962))
+- **cli:** delete flaky TestE2EDebugEnvUpAttachAndStart ([#3984](https://github.com/reliant-labs/forge/pull/3984))
+
+### Fixed
+
+- **gate:** check-compat judges a migration renamed within db/migrations ([#3955](https://github.com/reliant-labs/forge/pull/3955))
+- **gocacheprog:** a reader that cannot restamp a trusted output gets a copy, so a cache trim no longer deletes it under the build ([#3958](https://github.com/reliant-labs/forge/pull/3958))
+- **scaffold:** a new project's image takes Alpine's published package fixes, so its deploy is not refused over an old zlib ([#3956](https://github.com/reliant-labs/forge/pull/3956))
+- **cluster:** keep Secret values out of kubectl's last-applied annotation ([#3925](https://github.com/reliant-labs/forge/pull/3925))
+- **skill:** skill search sends DORA, experiment-result and uptime-result questions to the skills behind forge obs dora, experiments and uptime ([#3725](https://github.com/reliant-labs/forge/pull/3725))
+- **gitsource:** concurrent forge runs resolving one pinned source share a single fetch ([#3963](https://github.com/reliant-labs/forge/pull/3963))
+- **deploy:** an OpenBao store no longer grants another cluster's names to its own same-named namespace ([#3946](https://github.com/reliant-labs/forge/pull/3946))
+- **deploy:** access-admin cannot rewrite its own login mount (least privilege) ([#3944](https://github.com/reliant-labs/forge/pull/3944))
+
+## [v1.54.0] - 2026-12-24
+
+### Added
+
+- **selfupdate:** an app can make the exec itself, and revert at once ([#3939](https://github.com/reliant-labs/forge/pull/3939))
+
+## [v1.53.2] - 2026-12-24
+
+### Fixed
+
+- **obs:** the --explain note no longer says how the control plane stores telemetry ([#3930](https://github.com/reliant-labs/forge/pull/3930))
+
+## [v1.53.1] - 2026-12-24
+
+### Fixed
+
+- **deploy:** an admission policy on a second cluster no longer makes the preflight ask it for the namespace's Secrets ([#3927](https://github.com/reliant-labs/forge/pull/3927))
+
+## [v1.53.0] - 2026-12-23
+
+### Added
+
+- **mobile:** add a native telemetry runtime for sessions and JavaScript errors ([#3922](https://github.com/reliant-labs/forge/pull/3922))
+
+### Fixed
+
+- **pgtest:** keep TMPDIR-isolated pool tests off the gates FORGE_TEST_POSTGRES_DIR root ([#3926](https://github.com/reliant-labs/forge/pull/3926))
+
+## [v1.52.0] - 2026-12-23
+
+### Added
+
+- **web-runtime:** the LCP span says what kind of element was the largest paint ([#3900](https://github.com/reliant-labs/forge/pull/3900))
+- **deploy:** scope a workload's default ConfigMap and Secret read to named objects with configRead ([#3912](https://github.com/reliant-labs/forge/pull/3912))
+- **identity:** the render refuses a hosted identity secret the control plane cannot read, and names the one to use ([#3894](https://github.com/reliant-labs/forge/pull/3894))
+- **pgo:** an env opts in to profile-guided builds, so dev, tests and lint stop compiling dependencies twice ([#3908](https://github.com/reliant-labs/forge/pull/3908))
+- **uptime:** one uptime alert per backend, naming the routes that fail ([#3892](https://github.com/reliant-labs/forge/pull/3892))
+- **kcl:** a hosted frontend can name an API on the control plane's own cluster (forge.ClusterWorkload) ([#3906](https://github.com/reliant-labs/forge/pull/3906))
+
+### Changed
+
+- make the debug e2e, SBOM concurrency and proof-lock tests hold on a loaded gate host ([#3914](https://github.com/reliant-labs/forge/pull/3914))
+- **hostinfra:** remove flaky TestTelemetryAgentLifecycleWithAStandInCollector ([#3920](https://github.com/reliant-labs/forge/pull/3920))
+
+### Fixed
+
+- **observe:** check the attribute exists before parsing it in the GenAI normalisation rules ([#3909](https://github.com/reliant-labs/forge/pull/3909))
+- **ci:** give the integration-storage lane 15m, as the shared gate daemon's latency can exceed 5m ([#3911](https://github.com/reliant-labs/forge/pull/3911))
+- **obs:** forge obs vitals says how many measurements are bots', --class human leaves them out, and FrontendLCPPoor ignores them ([#3896](https://github.com/reliant-labs/forge/pull/3896))
+- **cli:** forge release where finds a control plane's releases: it asks for the env's project ([#3913](https://github.com/reliant-labs/forge/pull/3913))
+- **components:** filter_toolbar no longer fails lint in a Vite frontend, and the Ray e2es fit the nightly's 4-CPU runner ([#3910](https://github.com/reliant-labs/forge/pull/3910))
+- **skills:** move user administration out of deploy/managed-identity into a sub-skill ([#3919](https://github.com/reliant-labs/forge/pull/3919))
+- **test:** a registry's bare "Rate exceeded" is a host failure, never a flaky test ([#3918](https://github.com/reliant-labs/forge/pull/3918))
+- **ci:** an Expo release no longer turns main red, and a red scheduled run opens an issue ([#3904](https://github.com/reliant-labs/forge/pull/3904))
+
 ## [v1.51.0] - 2026-12-23
 
 ### Added
@@ -11022,7 +11101,13 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.51.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.55.0...HEAD
+[v1.55.0]: https://github.com/reliant-labs/forge/compare/v1.54.0...v1.55.0
+[v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0
+[v1.53.2]: https://github.com/reliant-labs/forge/compare/v1.53.1...v1.53.2
+[v1.53.1]: https://github.com/reliant-labs/forge/compare/v1.53.0...v1.53.1
+[v1.53.0]: https://github.com/reliant-labs/forge/compare/v1.52.0...v1.53.0
+[v1.52.0]: https://github.com/reliant-labs/forge/compare/v1.51.0...v1.52.0
 [v1.51.0]: https://github.com/reliant-labs/forge/compare/v1.50.0...v1.51.0
 [v1.50.0]: https://github.com/reliant-labs/forge/compare/v1.49.0...v1.50.0
 [v1.49.0]: https://github.com/reliant-labs/forge/compare/v1.48.0...v1.49.0

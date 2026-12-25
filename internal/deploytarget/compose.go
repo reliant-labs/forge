@@ -23,7 +23,8 @@ import (
 // against the compose file declared in KCL. Compose handles the
 // container swap itself.
 //
-// There is no rollback: recovery is roll forward — deploy a newer tag.
+// A failed deploy is not reverted. Going back is a deploy of an earlier
+// release (BEHIND, bounded by the env's rollback floors), like every runtime.
 type ComposeProvider struct {
 	// ProjectDir is the project root used for state-file paths. Empty
 	// means "current working directory".

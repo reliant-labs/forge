@@ -29,6 +29,8 @@ This skill has two jobs: to let you tell the user, truthfully and briefly, what
 forge would do for this repo and what it costs; and to send you to the
 sub-skill that does the work. Survey before you quote a number.
 
+It plans adoption. To find problems in the app as it is, load `readiness`.
+
 `forge project benefits` lists what applies to the repo you are in: outside a
 forge project, only what works with no forge.yaml, each with its first step and
 an estimate (`--json` to query it, `--all` for everything). Run it during the
@@ -86,7 +88,7 @@ to trust, and the user can stop after any of them.
 | **Monitoring: hosted dashboards** | dashboards, issues, alerts, `forge obs` for agents, an `obs check` verdict per `service.version` — for any app, wherever it runs | sign-in | ~15 min with an OTel SDK in place, ~30–60 min without / ~10 min | `observability/monitoring-only` |
 | **Monitoring + recorded deploys, at once** | `--kind observe` (below): each env's document, its build units external | nothing | ~5 min / ~1 min | `observability/monitoring-only` |
 | **Record deploys** | a deploy marker and an `obs check` verdict per release, a Releases page; their pipeline unchanged | the env's document (`deploy/envs/<env>.yaml`, from `obs init`) listing the workloads they deploy as `runtime: {type: external}`, no forge.yaml; a CI token | ~15 min / ~5 min | `deploy/record` |
-| **Every build unit, record-only** | `--kind any` (below): each unit (Dockerfile, Supabase, iOS, web …) a workload on `forge.OnExternal` | a build unit | ~15 min / ~2 min | `deploy/external` |
+| **Every build unit, record-only** | `forge project detect` names each unit's framework; `--kind any` (below) declares each (Dockerfile, Next.js, Astro, Vite, Django, Rails, Go, Supabase, iOS …) as a workload on `forge.OnExternal` | a build unit | ~15 min / ~2 min | `deploy/external` |
 | **Parity: forge drives their tool** | `forge env verify` proves no diff against what runs, read-only; then forge builds, records and promotes while their Helm, Fly, Cloud Run, ECS, Argo or script deploys | a forge env (`adopt/deploy` Tier 1) | ~1 hour / ~5 min | `deploy/external` |
 | **Forge drives deploys** | dev/staging/prod, build once, promote by digest, plans, managed Postgres, secrets | a Dockerfile; sign-in; billing for hosted workloads | ~1 hour / ~10 min | `adopt/deploy` |
 | **Go code beside the legacy app** | one deploy/kcl ships both; services move over one at a time | the app in a directory, with a Dockerfile | ~1 hour / ~10 min | `adopt/strangler` |
@@ -118,6 +120,7 @@ forge login && forge obs init prod staging               # hosted monitoring (`o
 forge release record --env prod --version "$TAG" --workload api --image "ghcr.io/acme/api@$DIGEST"
 forge obs check prod --release "$TAG" --wait             #   …and its verdict: exit 0 good, 1 regressed, 2 not proven, 8 too early
 forge project new --in-place --kind observe              # only deploy/envs/<env>.yaml, for obs init + release record
+forge project detect                                     # read-only: each build unit's framework, suggested build and runtime (--json: forge.detect/v1)
 forge project new --in-place --kind any --dry-run        # every build unit, record-only, in deploy/kcl
 forge project new --in-place --kind app --dry-run        # deploys by forge: what it would write from the Dockerfile; writes nothing
 forge env verify prod --image api=ghcr.io/acme/api@sha256:<what runs>   # parity, read-only; exit 0 match, 1 drift, 2 unverified
@@ -140,7 +143,10 @@ What each one cannot do yet, so you say it honestly:
 - **`env verify`** reports a workload with no `status` or `plan` hook as
   **unverified** (exit 2), never as "no diff".
 - **`--kind any`** builds only Docker images (an iOS app is recorded by
-  version). Its envs are KCL: `obs tokens create <env>`, not `obs init`.
+  version). `forge project detect` suggests a build and runtime per framework,
+  but only a Dockerfile, a Next.js static export and a Vite app are hosted
+  with no further config; every other unit says what is missing, and a port or
+  start command it did not read from the repo is labelled a guess. Its envs are KCL: `obs tokens create <env>`, not `obs init`.
 - **The migrations hook** lints every SQL file the tool applies; the rules about
   forge's own file naming and roll-forward policy are reported as `skipped
   (tool: …)`. The ORM projection from it is for a Go project.
@@ -194,7 +200,7 @@ The playbooks marked `applies: any` are worth reading in any repo: `debug`,
 `testing`, `forge-libraries`, `observability/tracing-lint`,
 `observability/monitoring-only`, `deploy/record`, `deploy/external`,
 `deploy/polyrepo`, `deploy/static-site`, `db/orm-and-safety`,
-`db/own-migration-tool`, `migration/ownership`, `connect` and this one. The rest describe a forge project:
+`db/own-migration-tool`, `migration/ownership`, `connect`, `readiness` and this one. The rest describe a forge project:
 adapt them, do not obey them blindly.
 
 ## Leaving is easy too

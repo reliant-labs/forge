@@ -45,9 +45,9 @@ func newPGOPullCmd() *cobra.Command {
 		Use:   "pull",
 		Short: "Write cmd/<bin>/default.pgo for each Go binary from an env's CPU profiles",
 		Long: `Merge an env's recent CPU profiles into cmd/<bin>/default.pgo, one file per Go
-binary the env builds. Commit the file: Go's default -pgo=auto reads it in every
-` + "`go build ./cmd/<bin>`" + ` (the Dockerfile, host builds, air), so builds are optimized
-for how the binary really runs and never fetch anything themselves.
+binary the env builds. Commit the file: builds for an env that opts in
+(` + "`pgo = forge.PGO {enabled = True}`" + ` on its Bundle) read it, so its releases are
+optimized for how the binary really runs and never fetch anything themselves.
 
 One binary, one profile: a binary that runs as several workloads (a modular
 monolith serving as server, worker and cron) gets the CPU of all of them,
@@ -618,7 +618,7 @@ func printPGOPull(w io.Writer, doc pgoPullDoc) {
 		}
 	}
 	if len(here) > 0 {
-		fmt.Fprintf(w, "\nCommit the profile%s so every build uses %s (Go's -pgo=auto reads it):\n  git add %s && git commit -m \"pgo: refresh profiles\"\n",
+		fmt.Fprintf(w, "\nCommit the profile%s so builds for an env that opts in to PGO use %s:\n  git add %s && git commit -m \"pgo: refresh profiles\"\n",
 			plural(len(here), "", "s"), plural(len(here), "it", "them"), strings.Join(here, " "))
 	}
 	for _, p := range elsewhere {

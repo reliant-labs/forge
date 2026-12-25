@@ -132,6 +132,11 @@ type wireArtifact struct {
 	// plane storing it exactly like BuiltFrom. Until it does, a hosted
 	// release comes back without it: informational, never identity.
 	Size wireInt64 `json:"size,omitempty"`
+	// Copy is where forge kept a file artifact's bytes (release.FileCopy),
+	// sent ahead of the control plane storing it exactly like BuiltFrom.
+	// Until it does, a hosted release comes back without it and a deploy
+	// finds the copy by the repository the cut pushed it to.
+	Copy *release.FileCopy `json:"copy,omitempty"`
 }
 
 type wireRelease struct {
@@ -183,6 +188,11 @@ type wireRelease struct {
 	// cut. A control plane that predates the field drops it on write and
 	// never returns it, which reads as "none recorded".
 	ComponentVersions map[string]string `json:"componentVersions,omitempty"`
+	// PGO is release.Release.PGO, sent beside the release at the cut like
+	// ComponentVersions and ahead of the control plane storing it: one that
+	// predates the field drops it and never returns it, which reads as "not
+	// recorded", never as "built without".
+	PGO map[string]release.ImagePGO `json:"pgo,omitempty"`
 }
 
 // componentVersionsFromWire is the component versions a control plane
@@ -190,6 +200,15 @@ type wireRelease struct {
 // evidence about the release, never a reason its ledger cannot be read.
 func componentVersionsFromWire(m map[string]string) map[string]string {
 	if len(m) == 0 || release.ValidateComponentVersions(m) != nil {
+		return nil
+	}
+	return m
+}
+
+// pgoFromWire is the profile record a control plane returned, or nil, under
+// the rule of componentVersionsFromWire.
+func pgoFromWire(m map[string]release.ImagePGO) map[string]release.ImagePGO {
+	if len(m) == 0 || release.ValidatePGO(m) != nil {
 		return nil
 	}
 	return m
@@ -715,6 +734,7 @@ func releaseToWire(r release.Release) []wireArtifact {
 			Name: name, Kind: string(a.Kind), Mode: string(a.Mode),
 			Platforms: a.Platforms, Version: a.Version, Integrity: a.Integrity, URI: a.URI,
 			InputsDigest: a.InputsDigest, CarriedFrom: a.CarriedFrom, Size: wireInt64(a.Size),
+			Copy: a.Copy,
 		}
 		if a.Source != nil {
 			s := wireSource(*a.Source)
@@ -759,6 +779,9 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 		if err == nil && len(r.ComponentVersions) == 0 {
 			r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
 		}
+		if err == nil && len(r.PGO) == 0 {
+			r.PGO = pgoFromWire(w.PGO)
+		}
 		return r, err
 	}
 	r := release.Release{
@@ -788,6 +811,7 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 	}
 	r.Migrations = migrationsFromWire(w.Migrations)
 	r.ComponentVersions = componentVersionsFromWire(w.ComponentVersions)
+	r.PGO = pgoFromWire(w.PGO)
 	for _, row := range w.Artifacts {
 		a, seen := r.Artifacts[row.Name]
 		if !seen {
@@ -808,6 +832,13 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 			if row.BuiltFrom != nil {
 				b := release.BuildSource(*row.BuiltFrom)
 				a.BuiltFrom = &b
+			}
+			// Evidence too: a copy record that does not validate is
+			// dropped, and the deploy looks where the cut pushes copies.
+			if row.Copy != nil && release.Kind(row.Kind) == release.KindFile {
+				if row.Copy.Validate() == nil {
+					a.Copy = row.Copy
+				}
 			}
 		}
 		if row.Digest != "" {
@@ -866,6 +897,12 @@ type hostedStore struct {
 	// floorsCap is GetCapabilities.rollback_floors, asked once per process
 	// (floor.go); nil until asked.
 	floorsCap *bool
+	// claimableRead is set when this ledger is read with the claimable deploy
+	// token stored on this machine, not a login: status says so, and reads it
+	// cannot make (identity, secrets) degrade instead of failing. Only a
+	// read-only status verb builds a store that has it.
+	claimableRead *cloud.Credential
+
 	// controlCaps is GetCapabilities.bundle_document_features, asked once
 	// per process for what the control plane enforces
 	// (deploy_controls_hosted.go); nil until asked.
@@ -1310,14 +1347,17 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 		// report itself, and an older one's strict decoder predates the
 		// field (release.TestOlderDecoderIgnoresTests).
 		doc.Tests = nil
-		// A file artifact's size is left out of the document for the same
-		// reason: a server pinned to a forge that predates the field would
-		// refuse the whole cut. It is informational (the hash is the
-		// identity), so a snapshot release records files without it.
+		// A file artifact's size and copy are left out of the document for
+		// the same reason: a server pinned to a forge that predates the
+		// fields would refuse the whole cut. They are informational (the
+		// hash is the identity), so a snapshot release records files
+		// without them; a deploy finds the copy by the repository the cut
+		// pushed it to (materializeReleaseFile).
 		doc.Artifacts = artifactsWithoutSize(r.Artifacts)
-		// The component versions too: evidence a server pinned to an
-		// older forge's Release would refuse inside the document.
-		doc.ComponentVersions = nil
+		// The component versions and profiles too: evidence a server
+		// pinned to an older forge's Release would refuse inside the
+		// document.
+		doc.ComponentVersions, doc.PGO = nil, nil
 		req = map[string]any{"version": r.Version, "project": r.Project, "snapshotRelease": doc}
 	}
 	if r.Migrations != nil {
@@ -1330,6 +1370,9 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 	// and never replaces them. One that predates the field ignores it.
 	if len(r.ComponentVersions) > 0 {
 		req["componentVersions"] = r.ComponentVersions
+	}
+	if len(r.PGO) > 0 {
+		req["pgo"] = r.PGO
 	}
 	// Where the release came from (code_source.go), beside the snapshot
 	// document as the manifest is, and for the same reason: a control plane
@@ -1559,8 +1602,10 @@ func (s *hostedStore) releasePage(ctx context.Context, limit int, before string)
 	return resp.Releases, resp.Next, nil
 }
 
-// artifactsWithoutSize is a copy of artifacts with every Size cleared, for a
-// document a strict decoder that predates the field reads.
+// artifactsWithoutSize is a copy of artifacts with every Size and file Copy
+// cleared, for a document a strict decoder that predates those fields reads.
+// Both are evidence, never identity, so the release the document names is
+// the same release.
 func artifactsWithoutSize(artifacts map[string]release.Artifact) map[string]release.Artifact {
 	if artifacts == nil {
 		return nil
@@ -1568,6 +1613,7 @@ func artifactsWithoutSize(artifacts map[string]release.Artifact) map[string]rele
 	out := make(map[string]release.Artifact, len(artifacts))
 	for name, a := range artifacts {
 		a.Size = 0
+		a.Copy = nil
 		out[name] = a
 	}
 	return out

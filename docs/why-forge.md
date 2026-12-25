@@ -140,7 +140,7 @@ When each environment rebuilds, staging tested a different artifact than the one
 - [Deploy plans with binding approval](benefits.md#deploy-plan-approval)
 - [Compare-and-set promotions](benefits.md#promote-cas)
 - [Deploys wait, then smoke-test](benefits.md#deploy-waits-for-health)
-- [Roll-forward recovery](benefits.md#roll-forward)
+- [Roll back or forward, recorded](benefits.md#roll-forward)
 - [Rollback floors per environment](benefits.md#rollback-floors)
 
 ---
@@ -165,7 +165,7 @@ The migration that takes prod down is rarely wrong SQL; it is a lock queued behi
 - [Out-of-order migrations refused](benefits.md#migration-release-guard)
 - [Rollback floors per environment](benefits.md#rollback-floors)
 - [Backups and point-in-time restore](benefits.md#managed-postgres-backups) _(hosted)_
-- [Restores are drilled, not assumed](benefits.md#managed-postgres-restore-drill) _(hosted)_
+- [Database restores tested end to end](benefits.md#managed-postgres-restore-drill) _(hosted)_
 
 ---
 

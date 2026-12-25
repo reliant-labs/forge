@@ -567,6 +567,10 @@ type promotePlan struct {
 	// would make the one field mean two things, and a reader could not
 	// tell a warning from boilerplate.
 	SourceNote string `json:"source_note,omitempty"`
+	// PGONote warns that the env opts in to PGO and the release was built
+	// without it (pgoPromotionNote). Printed before the
+	// plan, so a snapshot promotion, which renders its own, shows it too.
+	PGONote string `json:"pgo_note,omitempty"`
 	// ok / exit_code / error: F0's one envelope, stamped from the SAME
 	// error the command returns, so the document and the process status
 	// cannot disagree. A backwards move is not a failure; a refusal is
@@ -1500,13 +1504,14 @@ func renderPromotePlanText(out io.Writer, plan promotePlan) {
 	renderPlanVulns(out, plan.Vulnerabilities)
 	renderPlanEvals(out, plan.Evals)
 	if plan.Direction == promoteDirectionBehind {
-		// A backwards promote is not a rollback and cannot be one: the
-		// newer release's migrations stay applied and the rows it wrote stay
-		// written. Said on every BEHIND plan, applied or not, because the
-		// operator reaching for this is usually mid-incident.
-		fmt.Fprintf(out, "  WARNING   %s moves BACKWARDS. The schema and data %s left behind stay; %s's code will run against them.\n",
+		// A backwards promote is how an env rolls back, and the floor line
+		// above already said it is admitted; what it cannot do is undo the
+		// newer release: its migrations stay applied and the rows it wrote
+		// stay written. Said on every BEHIND plan, applied or not, because
+		// the operator reaching for this is usually mid-incident.
+		fmt.Fprintf(out, "  WARNING   %s moves BACKWARDS (a rollback). The schema and data %s left behind stay; %s's code will run against them.\n",
 			plan.Env, plan.Current.Release, plan.Target.Release)
-		fmt.Fprintf(out, "            Recovery is roll forward: prefer cutting a release with the fix and promoting that.\n")
+		fmt.Fprintf(out, "            If %s cannot run on that schema, cut a release with the fix and deploy that instead.\n", plan.Target.Release)
 	}
 	if plan.Current.Note != "" && !firstPromote {
 		fmt.Fprintf(out, "  note      %s\n", plan.Current.Note)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,9 @@ func appendNamedBuildContexts(dockerArgs []string, contexts map[string]config.Bu
 
 // buildOptions holds the flag values for the build command.
 type buildOptions struct {
+	// pgo is which Go binaries this build compiles with their committed
+	// profile, resolved from the env's full declaration (renderBuildInputs).
+	pgo         buildPGO
 	outputDir   string
 	buildTarget string
 	composition *compositionRun
@@ -560,6 +564,9 @@ type buildResult struct {
 	// release compares them, and the release whose image it reused ("" when
 	// it built). persistImageBuildStates records them for the cut.
 	releaseInputsDigest, carriedFrom string
+	// pgo is what the release records of a DockerBuild image's Go binaries
+	// (buildPGO.dockerRecord); the project image's is its goTargets'.
+	pgo map[string]string
 }
 
 // prepareBuild runs the three setup steps every build needs before it can
@@ -918,7 +925,7 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 			return buildKCLDockerShell(ctx, cfg, entities, opts, cfgArchForDocker, resolvedTag)
 		})...)
 		results = append(results, timedBuildStage(ctx, "variants", func(ctx context.Context) []buildResult {
-			return buildKCLBuildOnlyVariants(ctx, entities, opts.outputDir)
+			return buildKCLBuildOnlyVariants(ctx, entities, opts.outputDir, opts.pgo)
 		})...)
 	}
 
@@ -1146,7 +1153,8 @@ func printBuildHeader(projectName string, opts buildOptions, resolvedTag, tagSou
 	}
 	push.printHeader()
 	summarizeKCLBuildPlan(entities)
-	printPGOPlan(os.Stdout, projectDirForKCL(), entities, time.Now())
+	opts.pgo.print(os.Stdout)
+	printPGOPlan(os.Stdout, projectDirForKCL(), entities, opts.pgo, time.Now())
 	fmt.Println()
 }
 
@@ -1692,7 +1700,7 @@ func resolveBuildTargetSet(cfg *config.ProjectConfig, entities *KCLEntities, opt
 		}
 	}
 
-	goTargets := resolveGoTargets(buildBinary, entities, cfg)
+	goTargets := opts.pgo.targets(resolveGoTargets(buildBinary, entities, cfg))
 
 	return buildTargetSet{
 		frontends:         frontends,
@@ -1739,11 +1747,13 @@ func persistProjectBuildState(ctx context.Context, cfg *config.ProjectConfig, op
 	projectDockerSucceeded := false
 	var projectDigest, projectTag string
 	var projectPlatforms []string
+	var projectPGO map[string]string
 	for _, r := range succeeded {
 		if r.kind == "docker" && r.name == cfg.Name+" (docker)" {
 			projectDockerSucceeded = true
 			projectDigest = r.digest
 			projectPlatforms = r.platforms
+			projectPGO = projectPGORecord(r.goTargets)
 			projectTag = r.tag
 			break
 		}
@@ -1762,6 +1772,7 @@ func persistProjectBuildState(ctx context.Context, cfg *config.ProjectConfig, op
 		PushedAt:  nowRFC3339(),
 		Digest:    projectDigest,
 		Platforms: projectPlatforms,
+		PGO:       projectPGO,
 	}
 	if werr := WriteBuildState(projectDirForKCL(), opts.env, state); werr != nil {
 		// Non-fatal: the build succeeded; recording the state is
@@ -1829,6 +1840,7 @@ func persistImageBuildStates(opts buildOptions, succeeded []buildResult) {
 			// A cover-built image, or the cover variant pushed beside it.
 			Variant:     r.variant,
 			CoverDigest: r.coverDigest,
+			PGO:         r.pgo,
 		}
 		if werr := buildtarget.WriteState(projDir, opts.env, state); werr != nil {
 			fmt.Printf("[build]   Warning: failed to write build-state file for %s: %v\n", r.image, werr)
@@ -2056,12 +2068,19 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	mergeReleaseArtifacts(artifacts, models)
-	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	// Workloads a platform builds from git pin the commit, which is all a
 	// release of only them carries.
 	if err := addExternalCommitArtifacts(ctx, projectDir, entities, artifacts); err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
+	// An env that builds no image ships only published ones: record them, or
+	// its release would name nothing (release_declared_images.go).
+	if err := timedStep(ctx, "declared-images", func(ctx context.Context) error {
+		return recordDeclaredImages(ctx, entities, artifacts)
+	}); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
+	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+
 			"  A release pins immutable digests, which require a registry push — re-run with --push\n"+
@@ -2120,6 +2139,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		Run:       run,
 
 		ComponentVersions: opts.componentVersions.versions(),
+		PGO:               harvestReleasePGO(projectDir, env, artifacts),
 	}
 	rel.SetProvenance(prov)
 	ledger, err := ledgerFor(ctx, projectDir, env)
@@ -2181,10 +2201,20 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 }
 
 // recordCutEvidence attaches a cut's evidence to rel, each step its own timed
-// stage: the artifacts' SBOMs, the commit's test report and the advisory vuln
+// stage: where its files' copies are kept, the artifacts' SBOMs, the commit's test report and the advisory vuln
 // scan of those SBOMs, whose verdict it returns. None of them fails the cut.
 // Extracted to hold cutReleaseFromBuildState under its statement budget.
 func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, ledger envLedger, noVulnDBPull bool) *cutVulnVerdict {
+	// A copy of each declared output's bytes, kept where the env's later
+	// deploys can reach it, so deploying this release from a checkout that
+	// never built it (a rollback) hands the hook the same bytes
+	// (release_file_copies.go). Never refuses the cut.
+	_ = timedStep(ctx, "file-copies", func(ctx context.Context) error {
+		keepReleaseFileCopies(ctx, fileCopyCut{
+			ProjectDir: cut.ProjectDir, Env: cut.Env, Version: cut.Version, Entities: cut.Entities, Hosted: ledger.Hosted, Log: os.Stdout,
+		}, rel.Artifacts)
+		return nil
+	})
 	// LAST before the record, after every check that can refuse the cut:
 	// an SBOM costs seconds per artifact, and a refused cut should not pay
 	// for them (build_sbom.go).
@@ -2325,7 +2355,7 @@ func buildParallel(ctx context.Context, plan buildPlan) []buildResult {
 			go func() {
 				defer wg.Done()
 				r := timedBuild(ctx, func() buildResult {
-					return dockerBuildProject(ctx, cfg, opts.imageTags(cfg.Name, plan.projectTag), projectImageArch, resolvedVersion, projectImagePGOOff(goTargets), guard)
+					return dockerBuildProject(ctx, cfg, opts.imageTags(cfg.Name, plan.projectTag), projectImageArch, resolvedVersion, projectImagePGOOff(goTargets), opts.pgo.imageOff, guard)
 				})
 				r.goTargets = goTargets
 				mu.Lock()
@@ -2395,7 +2425,7 @@ func buildSequential(ctx context.Context, plan buildPlan) []buildResult {
 			projectImageArch := resolveBuildArchForImage(cfgArchForDocker, opts.targetArch)
 			guard := projectImageGuard{outputDir: opts.outputDir, binaryNames: projectImageBinaryNames(goTargets), envLabel: opts.env, configCheck: plan.configCheck}
 			r := timedBuild(ctx, func() buildResult {
-				return dockerBuildProject(ctx, cfg, opts.imageTags(cfg.Name, plan.projectTag), projectImageArch, resolvedVersion, projectImagePGOOff(goTargets), guard)
+				return dockerBuildProject(ctx, cfg, opts.imageTags(cfg.Name, plan.projectTag), projectImageArch, resolvedVersion, projectImagePGOOff(goTargets), opts.pgo.imageOff, guard)
 			})
 			r.goTargets = goTargets
 			results = append(results, r)
@@ -2478,6 +2508,10 @@ type goBuildTarget struct {
 	// pgoOff builds with -pgo=off: the env declares the binary's PGO
 	// disabled (kcl/schema.k PGO). A -pgo of the user's own wins.
 	pgoOff bool
+	// pgoFlag is the -pgo flag this build adds, and pgoRecord what a release
+	// records of it (buildPGO.targets). They are the build's, not the
+	// recipe's: see compositionResultMatches.
+	pgoFlag, pgoRecord string
 	// cover builds with -cover -covermode=atomic: the env instruments the
 	// binary (kcl/schema.k Tests, WorkloadEntity.CoverBuild). coverPackages
 	// are the env's explicit -coverpkg patterns (empty is "main"), and
@@ -2531,10 +2565,15 @@ func goBuildArgs(t goBuildTarget, binaryPath string, debug bool, versionInfo ver
 	if len(t.tags) > 0 {
 		args = append(args, "-tags", strings.Join(t.tags, ","))
 	}
-	// PGO disabled for this binary: without the flag, Go's default
-	// -pgo=auto reads a committed cmd/<bin>/default.pgo.
-	if t.pgoOff && !userSetsPGO(t.flags, t.env) {
+	// Whether the binary uses its committed cmd/<bin>/default.pgo, named
+	// either way: Go's default -pgo=auto would read it unasked, and a
+	// machine's GOFLAGS=-pgo=off would drop it.
+	switch {
+	case userSetsPGO(t.flags, t.env):
+	case t.pgoOff:
 		args = append(args, pgoOffFlag)
+	case t.pgoFlag != "":
+		args = append(args, t.pgoFlag)
 	}
 	// A cover build (kcl/schema.k Tests), resolved by buildGoTarget.
 	args = append(args, t.coverFlags...)
@@ -2822,6 +2861,12 @@ func buildFrontend(ctx context.Context, fe config.FrontendConfig, memCaps buildM
 	// purpose. Re-deriving through Dir would apply a containment check to
 	// a path that is legitimately external and undo the resolution.
 	feDir := fe.DeclaredDir()
+	if fe.Type == config.FrontendTypeStatic {
+		// A static site is built by its build_cmd where it is published
+		// (env deploy / env build), never by this `npm run build`.
+		fmt.Printf("[build] %s: a static site (type %q): built by the deploy that publishes it\n", fe.Name, fe.Type)
+		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start)}
+	}
 	// A package-manager build, not an image or go build: the light reserve.
 	if err := checkLightBuildStorageFn(feDir); err != nil {
 		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start), err: err}
@@ -2944,7 +2989,7 @@ func projectImageBinaryNames(goTargets []goBuildTarget) []string {
 //
 // A `--release` build's tags carry the release version ONLY — no `:latest` —
 // so a cut never moves a shared tag. See imageTagSet.
-func dockerBuildProject(ctx context.Context, cfg *config.ProjectConfig, tags dockerImageTags, crossArch string, resolvedVersion versionInfo, pgoOff map[string]bool, guard projectImageGuard) buildResult {
+func dockerBuildProject(ctx context.Context, cfg *config.ProjectConfig, tags dockerImageTags, crossArch string, resolvedVersion versionInfo, pgoOff map[string]bool, pgoNotOptedIn []string, guard projectImageGuard) buildResult {
 	start := time.Now()
 	dockerfile := "Dockerfile"
 
@@ -2997,8 +3042,14 @@ func dockerBuildProject(ctx context.Context, cfg *config.ProjectConfig, tags doc
 		"--build-arg", "FORGE_COMMIT="+resolvedVersion.commit,
 		"--build-arg", "FORGE_DATE="+resolvedVersion.date,
 	)
-	// The binaries this env builds with PGO disabled (projectImagePGOOff).
-	dockerArgs = append(dockerArgs, pgoOffBuildArgs(pgoOff, nil)...)
+	// The binaries this env builds with PGO disabled (projectImagePGOOff),
+	// and the ones it does not opt in for (buildPGO.imageOff).
+	off := map[string]bool{}
+	maps.Copy(off, pgoOff)
+	for _, pkg := range pgoNotOptedIn {
+		off[pkg] = true
+	}
+	dockerArgs = append(dockerArgs, pgoOffBuildArgs(off, nil)...)
 	if crossArch != "" {
 		dockerArgs = append(dockerArgs, "--platform=linux/"+crossArch)
 		fmt.Printf("[build] cross-compiling for linux/%s (host: %s/%s)\n",
@@ -3548,7 +3599,7 @@ func requireDeclaredImageArch(e *KCLEntities, declared, flagArch string, pushes 
 // tags. Each variant is a separate `go build` invocation; failures are
 // captured in the returned buildResult slice rather than short-circuited
 // so users see the full list of failures from one run.
-func buildKCLBuildOnlyVariants(ctx context.Context, e *KCLEntities, outputDir string) []buildResult {
+func buildKCLBuildOnlyVariants(ctx context.Context, e *KCLEntities, outputDir string, pgo buildPGO) []buildResult {
 	workloads := e.WorkloadsOn(RuntimeBuildOnly)
 	// The schema can check explicit names and targets. Defaults depend on
 	// workload names and the build host; validate the actual destinations
@@ -3586,7 +3637,7 @@ func buildKCLBuildOnlyVariants(ctx context.Context, e *KCLEntities, outputDir st
 			continue
 		}
 		for _, v := range w.Runtime.BuildOnly.BuildVariants {
-			out = append(out, timedBuild(ctx, func() buildResult { return buildVariant(ctx, w.Name, g.Cmd, g.Flags, v, outputDir) }))
+			out = append(out, timedBuild(ctx, func() buildResult { return buildVariant(ctx, w.Name, g.Cmd, pgo.variantFlags(g, v), v, outputDir) }))
 		}
 	}
 	return out
@@ -3842,7 +3893,7 @@ func buildServiceRemote(svcName string) buildResult {
 // `--build-arg BASE_*` injection happens — the Dockerfile's `FROM` lines are
 // the whole story. The only `--build-arg`s are the service's explicit
 // DockerBuild.build_args, and `FORGE_PGO_<BIN>=off` for each binary its
-// DockerBuild.pgo disables.
+// DockerBuild.pgo disables or the env does not opt in for.
 func serviceDockerBuildArgs(cfg *config.ProjectConfig, repository, dockerfile string, d *DockerBuild, opts buildOptions, cfgArchForDocker, resolvedTag string) (dockerArgs, pushTags []string) {
 	dockerArgs = []string{"build"}
 	if platform := serviceDockerPlatform(d, opts, cfgArchForDocker); platform != "" {
@@ -3857,7 +3908,9 @@ func serviceDockerBuildArgs(cfg *config.ProjectConfig, repository, dockerfile st
 		}
 		// The image's binaries whose DockerBuild.pgo is disabled. A
 		// declared build_args entry of the same name wins.
-		dockerArgs = append(dockerArgs, pgoOffBuildArgs(dockerPGODisabled(d), d.BuildArgs)...)
+		off := dockerPGODisabled(d)
+		maps.Copy(off, opts.pgo.dockerOff(d))
+		dockerArgs = append(dockerArgs, pgoOffBuildArgs(off, d.BuildArgs)...)
 	}
 	// `repository` is already the declared destination (serviceDockerImage), so
 	// it is used as-is rather than resolved again through the push plan — a
@@ -4052,7 +4105,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 	dockerArgs = append(dockerArgs[:1:1], append(coverArgs, dockerArgs[1:]...)...)
 	// The image's timestamps follow the last change to ITS inputs (context +
 	// Dockerfile), so an unrelated commit does not move its digest.
-	epoch := ""
+	var epoch string
 	if d != nil && d.ContextDir != "" {
 		// Another repository's checkout: its own history dates it.
 		epoch = resolveSourceDateEpoch(ctx, d.ContextDir)
@@ -4114,7 +4167,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 		// what it records is the repository. Keying it by the repository would
 		// put slashes in the filename.
 		image: svcName, repository: repository, tag: resolvedTag, digest: digest, platforms: platforms,
-		variant: variant, coverDigest: coverDigest,
+		variant: variant, coverDigest: coverDigest, pgo: opts.pgo.dockerRecord(d),
 		// The other repository's checkout, when the context is a GitSource:
 		// the build state and the release ledger (built_from) record it.
 		source: d.sourceForRecord(),

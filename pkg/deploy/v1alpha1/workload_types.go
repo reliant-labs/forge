@@ -302,7 +302,8 @@ type WorkloadSpec struct {
 	DeployPhase DeployPhase `json:"deployPhase,omitempty"`
 
 	// NamespacedRBAC grants a Role + RoleBinding in the workload's own
-	// namespace, in addition to forge's default config-read rules. The Role
+	// namespace, in addition to forge's default config-read rules (which
+	// ConfigRead scopes). The Role
 	// is rendered whenever the workload has ANY RBAC (either tier, or kind
 	// operator); with none, there is no Role at all and no mounted token.
 	// +optional
@@ -322,6 +323,17 @@ type WorkloadSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	ClusterRBAC []PolicyRule `json:"clusterRBAC,omitempty"`
+
+	// ConfigRead scopes the config-read defaults in the workload's namespaced
+	// Role. Unset keeps them as they are: get, list and watch on every
+	// ConfigMap and Secret in the namespace. Scope Named grants the same
+	// verbs on only the objects named here, and none when both lists are
+	// empty. It is the least-privilege form for a workload that reads a few
+	// known objects through the API, or none at all. Declared rules
+	// (NamespacedRBAC, ClusterRBAC) and an operator's leader-election lease
+	// are unaffected.
+	// +optional
+	ConfigRead *ConfigRead `json:"configRead,omitempty"`
 
 	// CRDs are the custom resource kinds an operator's manager owns. May be
 	// empty: an operator that owns none yet, or reconciles built-in kinds.
@@ -925,6 +937,47 @@ type PolicyRule struct {
 	// ResourceNames narrows the rule to named objects.
 	// +optional
 	ResourceNames []string `json:"resourceNames,omitempty"`
+}
+
+// ConfigReadScope is how far a workload's default config read reaches.
+type ConfigReadScope string
+
+const (
+	// ConfigReadNamespace reads every ConfigMap and Secret in the namespace:
+	// the behaviour of a workload that leaves ConfigRead unset.
+	ConfigReadNamespace ConfigReadScope = "Namespace"
+	// ConfigReadNamed reads only the ConfigMaps and Secrets ConfigRead
+	// names, and nothing when it names none.
+	ConfigReadNamed ConfigReadScope = "Named"
+)
+
+// ConfigRead scopes a workload's default read of its namespace's ConfigMaps
+// and Secrets (WorkloadSpec.ConfigRead).
+//
+// The named form renders one rule per resource with resourceNames. Kubernetes
+// authorizes a get of a named object directly; a list or watch is authorized
+// only when it selects that one object (a metadata.name field selector), so
+// an informer over the whole namespace is refused.
+type ConfigRead struct {
+	// Scope is Namespace (every ConfigMap and Secret) or Named (only those
+	// listed below).
+	// +kubebuilder:validation:Enum=Namespace;Named
+	Scope ConfigReadScope `json:"scope"`
+
+	// Secrets are the Secrets a Named scope may read. Only with Named.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	Secrets []string `json:"secrets,omitempty"`
+
+	// ConfigMaps are the ConfigMaps a Named scope may read. Only with Named.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	ConfigMaps []string `json:"configMaps,omitempty"`
+}
+
+// NamesAny reports whether a Named scope names at least one object.
+func (c *ConfigRead) NamesAny() bool {
+	return c != nil && c.Scope == ConfigReadNamed && len(c.Secrets)+len(c.ConfigMaps) > 0
 }
 
 // WorkloadStatus is the observed state of a Workload.

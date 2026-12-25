@@ -3,13 +3,14 @@ package codemod
 import (
 	"bytes"
 
+	"github.com/reliant-labs/forge/internal/releasekey"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
 func init() {
 	registerTemplateFix(templateFix{
 		name:       "native-telemetry-opt-in",
-		version:    "v1.55.0",
+		version:    releasekey.Next,
 		short:      "Show existing Expo apps how to opt into session and JavaScript error telemetry",
 		long:       "Advise only. Installing a global error handler and choosing a destination are app decisions. This fix never overwrites the root layout or turns on collection. Follow observability/instrument/react-native to adopt the runtime.",
 		candidates: frontendFileCandidates([]string{"react-native"}, "app/_layout.tsx"),

@@ -17,6 +17,7 @@ func TestMatchHost(t *testing.T) {
 		"dial tcp 10.0.0.1:443: connect: connection refused":                   "network",
 		"Get https://proxy.golang.org/x: dial tcp: lookup proxy: no such host": "network",
 		"toomanyrequests: You have reached your pull rate limit":               "rate_limit",
+		"docker: error from registry: Rate exceeded":                           "rate_limit",
 		"write /tmp/x: no space left on device":                                "disk",
 		"listen tcp :8080: bind: address already in use":                       "port",
 		"Cannot connect to the Docker daemon at unix:///var/run/docker.sock":   "docker",
@@ -24,6 +25,7 @@ func TestMatchHost(t *testing.T) {
 		"panic: test timed out after 2m0s":                                     "timeout",
 		"too many open files":                                                  "file_descriptors",
 		"got 3, want 4":                                                        "",
+		"want no error, got: frame rate exceeded 60":                           "",
 		"unexpected EOF while parsing config":                                  "",
 	}
 	for out, want := range cases {

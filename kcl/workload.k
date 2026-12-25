@@ -584,8 +584,11 @@ schema OnExternal:
                              its path)
       FORGE_ARTIFACT_URI     its URI (BuildOutput.uri_cmd's); "" when none
       FORGE_ARTIFACT_INTEGRITY  sha256:<hex> of its bytes
-      FORGE_ARTIFACT_FILE    the file in this checkout, only when its bytes
-                             hash to FORGE_ARTIFACT_INTEGRITY; else ""
+      FORGE_ARTIFACT_FILE    a file holding exactly those bytes: the one in
+                             this checkout when it hashes to
+                             FORGE_ARTIFACT_INTEGRITY, else the copy the cut
+                             kept (BuildOutput.keep_copy), fetched and
+                             verified; "" when neither exists
       FORGE_PREVIOUS_VERSION the `version` `status` reported before this
                              deploy
 
@@ -594,6 +597,16 @@ schema OnExternal:
     name (a secret it cannot resolve is named on stderr, never passed
     empty). Off by default: deploy tooling rarely needs the app's env, and
     secrets should not reach a process that did not ask for them.
+
+    ROLLING BACK is deploying an earlier release (`forge env deploy <env>
+    <older-release>`, labelled `direction: BEHIND` in the plan and bounded by
+    the env's rollback floors, like every runtime): `deploy` runs again with
+    that release's image (FORGE_IMAGE) or file artifact (FORGE_ARTIFACT_*).
+    A workload whose platform can never take a shipped artifact back (an app
+    store keeps every build it accepts) sets `irreversible` to say why: a
+    deploy that would move it to an earlier release's artifact is then
+    refused with that reason before anything is written, and the rest of the
+    env can still roll back without it (`--target`).
 
     It is a runtime BINDING, like OnCluster: the workload stays declared
     once in workloads.k, and staging may bind it OnCluster while prod binds
@@ -618,6 +631,12 @@ schema OnExternal:
     # when it builds the image (the same fact as OnHosted.platform): an arm64
     # laptop building for an amd64 Cloud Run must still produce amd64.
     platform: str = "amd64"
+    # Why an artifact this workload shipped can never be taken back (an app
+    # store refuses a build number it has seen). Set: a deploy that moves it
+    # to an EARLIER release's artifact (direction BEHIND) is refused with
+    # this reason. "" (the default): rolling back runs `deploy` again with
+    # the earlier release's artifact.
+    irreversible: str = ""
     # The platform builds this workload from git, not from an image or a
     # file forge built (a Git-backed Render service, a git-push PaaS). The
     # release then pins the commit it was cut from as the workload's
@@ -1021,6 +1040,15 @@ schema Workload:
     deployPhase?: str
     namespacedRBAC?: [tiers.PolicyRule]
     clusterRBAC?: [tiers.PolicyRule]
+    # The config-read defaults of the workload's namespaced Role: unset, get,
+    # list and watch on every ConfigMap and Secret in its namespace. The
+    # least-privilege form names what it reads, or nothing:
+    #
+    #   configRead = forge.ConfigRead {scope = "Named", secrets = ["app-tls"]}
+    #   configRead = forge.ConfigRead {scope = "Named"}     # reads none
+    #
+    # Declared RBAC and an operator's leader-election lease are unaffected.
+    configRead?: tiers.ConfigRead
     # The custom resource kinds an operator's manager owns; forge derives its
     # ClusterRole rules on them (with `group`). May be empty — see the check.
     crds?: [str]
@@ -1157,6 +1185,14 @@ schema Workload:
             "Workload.namespacedRBAC is not supported on a gating job (before = ${before}): it runs as an initContainer in each dependent's pod, under the DEPENDENT's ServiceAccount, so a Role for '${name}' would bind nothing. Grant the rules on the dependents, or drop `before` to run '${name}' as a standalone Job with its own identity."
         not clusterRBAC or caps.supports(kind, caps.CAP_CLUSTER_RBAC), \
             "Workload.clusterRBAC is not supported for kind='${kind}' — a tool is never scheduled, so it has no pod to grant permission to."
+        not configRead or caps.supports(kind, caps.CAP_NAMESPACED_RBAC), \
+            "Workload.configRead is not supported for kind='${kind}' — a tool is never scheduled, so it has no Role to scope."
+        not configRead or not before, \
+            "Workload.configRead is not supported on a gating job (before = ${before}): it runs as an initContainer under the DEPENDENT's ServiceAccount, so '${name}' has no Role to scope."
+        not configRead or configRead.scope in ["Namespace", "Named"], \
+            "Workload '${name}': configRead.scope must be \"Namespace\" or \"Named\""
+        not configRead or configRead.scope == "Named" or not (configRead.secrets or configRead.configMaps), \
+            "Workload '${name}': configRead.secrets and configRead.configMaps need scope = \"Named\" — scope \"Namespace\" already reads every ConfigMap and Secret, so the names would narrow nothing."
         not activeDeadlineSeconds or kind in ["job", "cron"], \
             "Workload.activeDeadlineSeconds bounds a run to completion — only kind='job' or 'cron' completes; '${name}' is a '${kind}'"
         (successfulJobsHistoryLimit == Undefined and failedJobsHistoryLimit == Undefined and ttlSecondsAfterFinished == Undefined) or kind == "cron", \
@@ -1173,7 +1209,7 @@ schema Workload:
             "Workload.serviceAccountAnnotations is not supported for kind='${kind}' — a tool is never scheduled, so forge renders no ServiceAccount to annotate."
         len(_invalid_annotation_keys(serviceAccountAnnotations)) == 0, \
             "Workload '${name}': serviceAccountAnnotations has invalid annotation key(s) ${_invalid_annotation_keys(serviceAccountAnnotations)}: a key is `[prefix/]name`, where name is <= 63 chars of [A-Za-z0-9-_.] starting and ending alphanumeric, and prefix is a DNS subdomain (e.g. iam.gke.io/gcp-service-account)"
-        not (serviceAccount and (serviceAccountAnnotations or namespacedRBAC or clusterRBAC)), \
+        not (serviceAccount and (serviceAccountAnnotations or namespacedRBAC or clusterRBAC or configRead)), \
             "Workload '${name}': serviceAccount = '${serviceAccount}' runs the pod as an EXISTING identity, so forge generates none — serviceAccountAnnotations and RBAC would land nowhere. Put them on '${serviceAccount}' where it is provisioned."
         not crds or caps.supports(kind, caps.CAP_CRDS), \
             "Workload.crds is only supported for kind='operator' — got '${kind}'. `crds` names the custom resources a controller-runtime manager owns."
@@ -1196,3 +1232,7 @@ schema Workload:
 # writes `autoscale = forge.Autoscale {minReplicas = 2, maxReplicas = 6}`
 # without a second import (fw.Autoscale is the same schema).
 Autoscale = tiers.Autoscale
+
+# forge.ConfigRead: the generated tiers.ConfigRead, re-exported for
+# `configRead = forge.ConfigRead {scope = "Named", secrets = [...]}`.
+ConfigRead = tiers.ConfigRead

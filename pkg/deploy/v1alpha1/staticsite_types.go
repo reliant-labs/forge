@@ -275,6 +275,24 @@ type StaticSiteSpec struct {
 	// +kubebuilder:validation:MaxProperties=16
 	APIs map[string]WorkloadURLRef `json:"apis,omitempty"`
 
+	// ClusterAPIs are named same-origin APIs like APIs, served at the same
+	// /_api/@<name>, whose workload the executor does not run as a hosted
+	// Workload: it runs on the executor's OWN cluster, in the site's own
+	// environment (kcl/schema.k ClusterWorkload; the platform deploying
+	// itself). The two maps share one namespace of names and one bound.
+	//
+	// A NAME, AND NO AUTHORITY. The spec never carries an address, and the
+	// name grants nothing: an executor serves one only for an (environment,
+	// workload) pair its own operator configured, at the address configured
+	// there, and refuses every other.
+	//
+	// An executor that does not serve them must not accept a spec carrying
+	// them: forge refuses to record one for a control plane that does not
+	// advertise release.CapabilityServesClusterSiteAPIs.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=16
+	ClusterAPIs map[string]WorkloadURLRef `json:"clusterAPIs,omitempty"`
+
 	// MarkdownNegotiation asks the executor to serve a page's Markdown twin
 	// (the build's `<route>.md`, or `<dir>/index.md`) to a request whose
 	// Accept header prefers text/markdown, and the HTML page otherwise, with

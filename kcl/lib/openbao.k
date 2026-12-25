@@ -261,6 +261,11 @@ _bindings = lambda sources: [any], id: str -> [any] {
     } for n in _namespaces] if len(b["names"]) > 0]
 }
 
+# A list as prose, for a message.
+_joined = lambda items: [str] -> str {
+    ", ".join(items)
+}
+
 # The GKE cluster behind a kubectl context: `gke_<project>_<location>_<cluster>`
 # is how gcloud names one. Declared fields win. A context is read ONLY when it
 # is wholly a GKE one (four parts, a project id Google would accept, a location
@@ -387,6 +392,8 @@ _required = lambda ob, bootstrap_source: any -> [any] {
 #   target             the ClusterTarget the store runs on
 #   cluster_id         that cluster's id in the store (see lib/external_secret.k)
 #   secrets            Bundle.required_secrets
+#   remote_cluster_of  a StoreSource -> the id of the cluster it lands on, or
+#                      "" when that is the store's own
 #   eso_namespaces     namespaces of the ESO installs on the same cluster
 #   bootstrap_source   Bundle.bootstrap_source
 #   gateways           Bundle.gateways
@@ -413,7 +420,10 @@ render = lambda ob: any, ctx: any -> any {
     assert _valid_id(_id), "Bundle.openbao runs on cluster '${_id}', which is not usable as a store mount id (letters, digits, '_' and '-'). Register the cluster under a plain name: `connected_cluster` on its forge.ClusterTarget, or Bundle.connected_clusters = {\"${_target.cluster}\" = \"<name>\"}"
     _env = ctx.env or "default"
     _sources = [s for s in ctx.secrets if s.source and s.source.store.type == "openbao"]
-    _bindings_ = _bindings(_sources, _id)
+    # A binding is (cluster, namespace): a source on another cluster is not this
+    # cluster's namespace of the same name, and is granted nothing here.
+    _bindings_ = _bindings([s for s in _sources if not ctx.remote_cluster_of(s.source)], _id)
+    _remote = [s for s in _sources if ctx.remote_cluster_of(s.source)]
     _binding_ns = [b["namespace"] for b in _bindings_]
     _aud = audience(ob, _id)
     assert not any m in ob.retired_auth_mounts { m.name == mount_name(_id) }, \
@@ -482,6 +492,7 @@ render = lambda ob: any, ctx: any -> any {
     ] + [
         "OpenBao consumer '${c.name}' reads ${g.path} by glob: ${g.wildcard_read_reason}" for c in ob.consumers for g in c.grants if g.wildcard_read_reason
     ] \
+      + ["OpenBao '${ob.name}' is read from cluster '${c}' (ExternalSecrets: ${_joined(sorted([s.name for s in _remote if ctx.remote_cluster_of(s.source) == c]))}) and does not trust it: no auth mount, role or grant is derived for that cluster, so their SecretStore cannot log in on auth/${mount_name(c)} unless something else writes it (a `delegated` consumer can). Keep the source on the store's cluster, or write that mount yourself (forge.OpenBao.trusted_clusters, which declares the trust, is not in this release)" for c in sorted({ctx.remote_cluster_of(s.source): 0 for s in _remote})] \
       + (["OpenBao '${ob.name}' spreads its replicas over nodes only as a preference (ha.node_spread = preferred): ${ob.ha.node_spread_reason}. Two replicas can land on one node and a single node loss then takes both"] if ob.replicas > 1 and ob.ha.node_spread == "preferred" else []) \
       + ["OpenBao retired auth mount '${m.name}' is FORCED (${m.reason}): the converge Job disables it even if it still has roles, revoking every token it issued" for m in ob.retired_auth_mounts if m.force] \
       + _escrow_warnings(ob, ctx) \

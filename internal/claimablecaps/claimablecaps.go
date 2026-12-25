@@ -40,7 +40,7 @@ type Limits struct {
 func Fallback() Limits {
 	return Limits{
 		MaxServices: 1, MaxReplicas: 1, MaxMigrationJobs: 1,
-		WorkloadCPUMillicores: 125, WorkloadMemoryBytes: 128 << 20,
+		WorkloadCPUMillicores: 125, WorkloadMemoryBytes: 256 << 20,
 		MaxDatabases: 1, DatabaseInstances: 1, DatabaseDeclaredStorageGiB: 1,
 		DatabaseCPUMillicores: 125, DatabaseMemoryBytes: 128 << 20,
 		DatabaseStorageBytes: 256 << 20, DatabaseMaxConnections: 10,

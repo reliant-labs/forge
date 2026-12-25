@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Ship anything with Reliant Forge — static sites, SPAs, services, workers: declare each workload once, bind it to a runtime per env (host, cluster, hosted), build, deploy, verify, roll forward. A frontend-only site: deploy/static-site.
+description: Ship anything with Reliant Forge — static sites, SPAs, services, workers: declare each workload once, bind it to a runtime per env (host, cluster, hosted), build, deploy, verify, roll back or forward. A frontend-only site: deploy/static-site.
 ---
 
 # Ship It
@@ -81,8 +81,10 @@ proven by traffic; `serving.state: not_serving` is exit 1
 (`observability/check`).
 
 Nothing is written until the plan is confirmed: with no terminal and no
-`--yes`, deploy exits **5** having built, pushed and cut. There is no rollback:
-recovery is a new release that rolls forward. The whole procedure: `deploy/release`.
+`--yes`, deploy exits **5** having built, pushed and cut. Rolling back is
+deploying an earlier release (`direction BEHIND`), allowed down to the env's
+rollback floor (`deploy/rollback-floor`); rolling forward is deploying the fix.
+The whole procedure: `deploy/release`.
 
 ## Declare an env without KCL
 
@@ -163,6 +165,7 @@ tool.
 | routes and per-route traffic policy | `deploy/routes` |
 | extra Kubernetes objects (`Bundle.manifests`), your own chart or YAML | `deploy/byo-yaml` |
 | changing one field of an object forge renders (`Bundle.overrides`) | `deploy/overrides` |
+| a workload's ServiceAccount, Role and ClusterRole; narrowing its default Secret/ConfigMap read (`configRead`) | `deploy/rbac` |
 | another cluster's API server; letting the control plane deploy into yours | `deploy/cluster-access`, `deploy/cluster-connect` |
 | secrets beyond `config_secrets` | `deploy/control-plane-secret`, `deploy/external-secrets`, `deploy/openbao` |
 | users and sign-in declared in KCL | `deploy/managed-identity` |
@@ -200,5 +203,6 @@ tool.
   may name a bare image — forge composes the address from the env.
 - A hosted env never accepts raw objects (`Bundle.manifests`): the platform
   owns the render.
-- Roll forward, never back: a failed deploy leaves the previous release
-  serving, and the fix ships as a new release.
+- Nothing reverts on its own: a failed deploy leaves the previous release
+  serving. Recover by deploying the fix, or an earlier release above the env's
+  rollback floor; never by a provider's own undo, which the ledger cannot see.

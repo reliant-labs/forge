@@ -132,17 +132,40 @@ The CPU profiles above also feed Go's profile-guided optimization: the compiler 
 ```bash
 forge pgo pull --env prod        # merge prod's recent CPU profiles into cmd/<bin>/default.pgo, per Go binary
 git add cmd/*/default.pgo && git commit -m "pgo: refresh profiles"
-forge env build prod --release v1.4.0   # every build now uses it; no flag changes
+forge env build prod --release v1.4.0   # an env that opts in builds with it
 forge pgo status                 # per binary: file, provenance (env, services, window), age, effective config
 ```
 
-**You commit the file.** Go's default `-pgo=auto` reads `default.pgo` from the main package's directory, so the Dockerfile build, host builds and air all pick it up, and a build stays reproducible: it depends on the committed file, never on a live ClickStack or control plane. `forge env build` prints one line per Go binary (`pgo: cmd/app/default.pgo (prod, 6d old)`, `pgo: none (run forge pgo pull)` or `pgo: off`).
+**You commit the file.** Go reads `default.pgo` from the main package's directory, so a build stays reproducible: it depends on the committed file, never on a live ClickStack or control plane. `forge env build` prints whether PGO is on and why (`PGO on: env prod opts in`), then one line per Go binary (`pgo: cmd/app/default.pgo (prod, 6d old)`, `pgo: none (run forge pgo pull)` or `pgo: off`).
+
+**An env opts in.** Put it on the `forge.Bundle` of the env that serves production (a scaffolded `prod` has it):
+
+```kcl
+pgo = forge.PGO {enabled = True}
+```
+
+It is opt-in because a profile makes Go compile a binary's whole dependency graph for that binary alone: a `go test ./...` or a lint that also covers the main package compiles nearly every dependency twice. So `forge lint`, `forge test capture -- go test`, `forge ci gate`, `forge generate`'s checks, go-run and air always pass `-pgo=off`, unless your GOFLAGS or flags set a `-pgo`. An env that opts in passes `-pgo=auto` on the command line, so a machine's `GOFLAGS=-pgo=off` cannot drop the profile from a release.
+
+**A release built for staging and promoted to prod** is one set of bytes, so what decides is the env it is built for, and prod's opt-in counts there too:
+
+| Env the build is for | Its own `pgo.enabled` | Built with the profile |
+|---|---|---|
+| any | `True` / `False` | as declared |
+| dev, e2e, preview | unset | no, whatever other envs say (a preview does not take its parent's opt-in) |
+| deployed (hosted, a remote cluster, external) | unset | yes if another deployed env opts in |
+| deployed | unset, and no deployed env declares it | yes, as before the setting existed; the build prints the line to add |
+
+So opting in on prod is enough, and prod runs exactly what staging tested. If staging sets `enabled = False`, its release carries no profile: promoting it to prod prints a warning (`pgo_note` in `--json`), read from what the release recorded (`pgo` per image and binary). Build a release for prod to ship with PGO. A release that records nothing (an older forge cut it, or its control plane does not store the record) gets no warning. `forge pgo status --env <env>` shows the decision without building.
+
+A `ShellBuild` is not affected: forge does not edit its command, so give its `go build` a `-pgo=auto` of its own.
+
+Your own Go commands follow Go's default and use a committed profile. The scaffolded `task build` passes `-pgo=off` to its `go build ./...`, which keeps no binary; add it to any other command that only checks code across packages (`go test ./...`, `go vet ./...`, coverage).
 
 **One binary, one profile.** Go applies PGO per main package, so each `cmd/<bin>` gets its own file. A modular-monolith binary that runs as server, worker and cron gets one profile merging the CPU of every workload that runs it, weighted by CPU time, which is what the compiler should optimize. The workloads of a binary are read from the rendered env, not from naming; `services = [...]` overrides the list of OTEL service names.
 
 **Flags.** `--env` is whose KCL to read (default prod when it exists); `--binary ./cmd/x` (repeatable) limits the binaries; `--since` and `--from-env` override the window and the source env; `--dry-run` shows what would be written; `--json` prints the result as a document. Profiles from a hosted env are fetched through the control plane (`ExportPGOProfile`, needs sign-in and `obs:read`) and are byte-for-byte what a local pull would write.
 
-**Config, per build in KCL.** `GoBuild.pgo` (and, for an image holding several binaries, `DockerBuild.pgo` keyed by binary path) takes a `forge.PGO`:
+**Config in KCL.** The env's `pgo` sets the defaults of its builds, and a build overrides them. `GoBuild.pgo` (and, for an image holding several binaries, `DockerBuild.pgo` keyed by binary path) takes a `forge.PGO`:
 
 ```kcl
 build = forge.GoBuild {cmd = "./cmd/app", pgo = forge.PGO {from_env = "prod", since = "168h", min_weight = "10s"}}
@@ -151,7 +174,7 @@ build = forge.DockerBuild {pgo = {"./cmd/proxy" = forge.PGO {enabled = False}}}
 
 | Field | Default | Meaning |
 |---|---|---|
-| `enabled` | `True` | `False`: this env's builds pass `-pgo=off` for the binary (host build, Dockerfile, dev launches) and `pull` skips it |
+| `enabled` | unset | on a build: `True` uses the profile and `False` passes `-pgo=off` (host build, Dockerfile, dev launches), whatever the env says; `False` also makes `pull` skip the binary. Unset follows the env (above) |
 | `from_env` | `""` | the env whose profiles `pull` merges; `""` is the env declaring the build |
 | `since` | `"168h"` | the window, at most 30 days (the edge table's TTL) |
 | `min_weight` | `"10s"` | minimum edge weight in the window (sampled CPU summed over call edges, Go's PGO total; not unique CPU time, since one sample counts once per distinct call edge among its leaf frames); below it `pull` leaves the file alone |
@@ -161,8 +184,8 @@ Two declarations for one binary in one env that disagree are a render error. A `
 
 **A ShellBuild's binaries.** forge cannot see what a shell command builds, so `pull` reads only the binaries `ShellBuild.pgo` names, keyed by package path relative to the build's `cwd`, each a `forge.ShellPGO`: the fields above plus `out` (where the profile goes, relative to the project root; default `<cwd>/<binary>/default.pgo`, which may be a sibling checkout's) and `namespace` (the `service.namespace` to read; default this project's). A deploy repo whose `cwd = "../reliant"` build runs three workloads gets one `../reliant/cmd/reliant/default.pgo` merging all three; commit it in that checkout. `enabled = False` only skips the binary, since forge does not edit the command. Load `deploy/build`.
 
-**Opting out.** `enabled = False` turns PGO off for that binary. It also renders `FORGE_PROFILES_PGO=off` for its workloads, so `pkg/observe` stops attaching the PGO attributes to CPU samples (about +24% gzipped OTLP on a CPU profile, ~2% of stored row bytes; `pkg/observe/PROFILES.md`, "PGO start lines"). Deleting `default.pgo` alone does not stop the collection.
+**Opting out.** `enabled = False` turns PGO off for that binary, or on the Bundle for the whole env. It also renders `FORGE_PROFILES_PGO=off` for its workloads, so `pkg/observe` stops attaching the PGO attributes to CPU samples (about +24% gzipped OTLP on a CPU profile, ~2% of stored row bytes; `pkg/observe/PROFILES.md`, "PGO start lines"). Deleting `default.pgo` alone does not stop the collection.
 
 **Failing gracefully.** `pull` never breaks a build and never damages a file: no data yet, below `min_weight`, a ClickStack that is not running, not signed in, or a control plane older than the RPC each give a per-binary note naming the reason and the fix, and the existing `default.pgo` is left untouched. It exits 2 only when a requested source could not be read at all.
 
-**Staleness.** Go tolerates a stale profile: edges naming functions that no longer exist are ignored, and shifted call sites just stop matching. Re-pull at each release, or weekly, and commit the result. A project whose hosted env builds a Go binary is scaffolded `.github/workflows/pgo-refresh.yml`, which does exactly that every Monday and opens a pull request when a profile changed; it reads the env with a `FORGE_OBS_TOKEN` secret (`deploy:read,obs:read`: the env lookup, then the profiles; no `deploy:write`) and ends green, with a notice, until one is set. An existing hosted project gets the file on its next `forge generate` (`ci.workflows: {pgo-refresh: false}` declines it; a deleted one stays deleted, and a project that already runs `forge pgo pull` in a workflow of its own, or has a Reliant workflow `.reliant/workflows/pgo-refresh.yaml`, is not given a second one), so PGO turns on by itself wherever the env has profiles; where it has none the job finds nothing and opens nothing. Edges come from the `profile_pgo_edges` table, which fills only from CPU samples carrying `forge.profile.start_lines`, so a project that predates that (its local `profiles-schema.sql`) needs the `migrations/v1.8.0/profile-guided-builds` playbook once, and the table has no history from before the view existed.
+**Staleness.** Go tolerates a stale profile: edges naming functions that no longer exist are ignored, and shifted call sites just stop matching. Re-pull at each release, or weekly, and commit the result. A project whose hosted env builds a Go binary is scaffolded `.github/workflows/pgo-refresh.yml`, which does exactly that every Monday and opens a pull request when a profile changed; it reads the env with a `FORGE_OBS_TOKEN` secret (`deploy:read,obs:read`: the env lookup, then the profiles; no `deploy:write`) and ends green, with a notice, until one is set. An existing hosted project gets the file on its next `forge generate` (`ci.workflows: {pgo-refresh: false}` declines it; a deleted one stays deleted, and a project that already runs `forge pgo pull` in a workflow of its own, or has a Reliant workflow `.reliant/workflows/pgo-refresh.yaml`, is not given a second one), so an env that opts in is kept current; where the env has no profiles the job finds nothing and opens nothing. Edges come from the `profile_pgo_edges` table, which fills only from CPU samples carrying `forge.profile.start_lines`, so a project that predates that (its local `profiles-schema.sql`) needs the `migrations/v1.8.0/profile-guided-builds` playbook once, and the table has no history from before the view existed.

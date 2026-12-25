@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -32,6 +33,42 @@ type SiteFrontend struct {
 	// whose dev server ignores PORT (templates.EnvTemplateData.FrontendDevPort).
 	// Zero keeps the resolved port `forge env up` passes as PORT.
 	DevPort int
+	// BuildCmd is a "static" site's build argv (forge.Frontend.build_cmd),
+	// nil for the default `npm run build` or a folder that needs none.
+	BuildCmd []string
+	// DevCmd is a "static" site's dev server argv (forge.Frontend.dev_cmd);
+	// a DevPortToken entry is the dev env's resolved port.
+	DevCmd []string
+	// Framework names a "static" site's generator for a person ("Astro").
+	Framework string
+}
+
+// Label is the frontend's framework for a person.
+func (fe SiteFrontend) Label() string {
+	if fe.Framework != "" {
+		return fe.Framework
+	}
+	return fe.Type
+}
+
+// DevPortToken in SiteFrontend.DevCmd stands for the dev env's resolved port.
+const DevPortToken = "{port}"
+
+// kclArgv is argv as a KCL list literal; a DevPortToken entry becomes
+// portExpr.
+func kclArgv(argv []string, portExpr string) string {
+	if len(argv) == 0 {
+		return ""
+	}
+	items := make([]string, len(argv))
+	for i, a := range argv {
+		if a == DevPortToken && portExpr != "" {
+			items[i] = portExpr
+			continue
+		}
+		items[i] = fmt.Sprintf("%q", a)
+	}
+	return "[" + strings.Join(items, ", ") + "]"
 }
 
 // WriteSiteScaffold writes a static site's forge files into dir: forge.yaml,
@@ -115,6 +152,8 @@ func WriteSiteScaffold(dir, projectName string, harness Harness, fe SiteFrontend
 			FrontendPublicDir: fe.PublicDir,
 			SessionReplay:     fe.SessionReplay,
 			FrontendDevPort:   fe.DevPort,
+			FrontendBuildCmd:  kclArgv(fe.BuildCmd, ""),
+			FrontendDevCmd:    devCmdFor(env, fe),
 			SiteURL:           true,
 		})
 		if err != nil {
@@ -125,6 +164,15 @@ func WriteSiteScaffold(dir, projectName string, harness Harness, fe SiteFrontend
 		}
 	}
 	return nil
+}
+
+// devCmdFor is the dev env's dev_cmd literal (the port is the env's
+// resolved `_<ident>_port`); "" in every other env, which runs no dev server.
+func devCmdFor(env string, fe SiteFrontend) string {
+	if env != codegen.DevEnvName {
+		return ""
+	}
+	return kclArgv(fe.DevCmd, "str(_"+naming.KCLIdentifier(fe.Name)+"_port)")
 }
 
 // sitePreCommitConfig is a static site's .pre-commit-config.yaml: the

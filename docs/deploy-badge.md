@@ -32,7 +32,7 @@ npx -y @reliantlabs/forge@latest env deploy prod --claimable
 link. Whoever opens the claim link first owns the deploy, so the reader keeps
 it to themselves. An unclaimed deploy goes offline after 72 hours and is
 deleted 7 days later; it is limited to one service with its migration job, one
-Postgres database and one static site, sized 125m CPU / 128 MiB, with no secret
+Postgres database and one static site, sized 125m CPU / 256 MiB, with no secret
 values and no outbound internet until claimed. `--plan-only` checks a repo
 against those limits without creating anything:
 

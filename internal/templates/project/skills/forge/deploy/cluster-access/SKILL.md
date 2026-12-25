@@ -59,6 +59,50 @@ forge.KubeconfigSecret {
 }
 ```
 
+**Projected (same cluster, no Secret).** When the reader is a workload in the
+cluster it reaches, set `credential = "projected"`. forge renders a ConfigMap
+kubeconfig and binds the rules to the reading workload's own ServiceAccount;
+the credential is that pod's rotating token. Nothing is minted, and neither
+the deploy nor the reader reads a Secret.
+
+```kcl
+forge.KubeconfigSecret {
+    name = "hub-kubeconfig"                 # the ConfigMap's name
+    in_cluster = "gke_acme_us-central1_prod"
+    target_cluster = "prod"
+    target_context = "gke_acme_us-central1_prod"
+    context_name = "hub"
+    reachability = "in-cluster"             # required
+    credential = "projected"
+    service_account = forge.KubeconfigServiceAccount {
+        # No name or namespace: the identity is the reading workload's.
+        rules = [forge.KubeconfigPolicyRule {api_groups = ["forge.dev"], resources = ["*"], verbs = ["get", "list"]}]
+    }
+}
+
+# On the workload that reads it (`import forge.workloads as fw`):
+volumes = [fw.Volume {
+    name = "hub"
+    mountPath = "/etc/hub"                  # read /etc/hub/kubeconfig
+    readOnly = True
+    source = fw.VolumeSource {kubeconfig = fw.KubeconfigVolumeSource {configMap = "hub-kubeconfig"}}
+}]
+```
+
+- The render refuses any other reader: another cluster, or a declaration no
+  cluster workload mounts. Give that reader a credential kept in a secret
+  store (`forge.ExternalSecret` with a `source`).
+- The grant is part of the release, so whoever applies it must hold the rules
+  (Kubernetes refuses to grant what the applier lacks).
+- A kubeconfig mounted by one workload ships with its `--target`; a shared one
+  ships with a bare `forge env deploy`.
+- `token` and `ca.crt` are relative to the kubeconfig's directory. kubectl and
+  client-go's loading rules resolve that; `clientcmd.LoadFromFile` does not,
+  and a program that copies the file elsewhere copies no credential.
+- Switching a minted declaration leaves the old ServiceAccount, its bindings,
+  token Secret and kubeconfig Secret in the cluster; delete them once the
+  reader is on the new volume.
+
 `reachability` says where the READER sits, which is what picks the
 kubeconfig's `server`:
 

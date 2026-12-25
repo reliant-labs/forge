@@ -35,7 +35,7 @@ func TestStorageReserveBlocksDirectBuildLanes(t *testing.T) {
 		},
 		"frontend": func() buildResult { return buildFrontend(ctx, config.FrontendConfig{Name: "web"}, buildMemoryCaps{}) },
 		"project Docker": func() buildResult {
-			return dockerBuildProject(ctx, cfg, dockerImageTags{}, "", versionInfo{}, nil, projectImageGuard{})
+			return dockerBuildProject(ctx, cfg, dockerImageTags{}, "", versionInfo{}, nil, nil, projectImageGuard{})
 		},
 		"frontend Docker": func() buildResult { return dockerBuild(ctx, cfg, "web", ".", dockerImageTags{}, "") },
 		"service Docker":  func() buildResult { return buildServiceDocker(ctx, cfg, "api", "api", nil, buildOptions{}, "", "") },

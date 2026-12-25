@@ -89,8 +89,7 @@ type ShapeUptimeCheck struct {
 	// namespace), recorded when forge resolves the route: a derived
 	// route-<name> check, or a declared check with `route`. Empty for a url
 	// or target check. The uptime alert defaults read it to raise one alert
-	// for the checks of one backend that fail together, rather than one per
-	// check. Only a reader naming [BundleFeatureUptimeCheckBackend] is sent
+	// per backend rather than one per check. Only a reader naming [BundleFeatureUptimeCheckBackend] is sent
 	// it.
 	Backend string `json:"backend,omitempty"`
 	// Source is [UptimeSourceUser] or [UptimeSourceDefault].
@@ -301,25 +300,10 @@ const (
 	// response: timeout, dns, connect, tls, refused (a destination the SSRF
 	// guard will not dial), status or body.
 	UptimeAttrError = "error.type"
+	// UptimeAttrMaintenance, "true" on [UptimeMetricUp], marks a probe made
+	// inside a status page maintenance window that covers its check. The
+	// check is still probed and measured; the uptime alert defaults judge it
+	// on the probes since its last marked one, so it raises no alert during
+	// the window. Absent otherwise.
+	UptimeAttrMaintenance = "uptime.maintenance"
 )
-
-// UptimeBackendRepresentatives maps each backend of checks to the check that
-// labels its grouped uptime alert (label check, beside backend and
-// grouped_by): the backend's first check by name among those that arm the
-// alerts. A silence or route that must catch a backend's grouped alert by
-// check name matches this one.
-func UptimeBackendRepresentatives(checks []ShapeUptimeCheck) map[string]string {
-	var out map[string]string
-	for _, c := range checks {
-		if c.Backend == "" || !c.AlertsArmed() {
-			continue
-		}
-		if out == nil {
-			out = map[string]string{}
-		}
-		if r, ok := out[c.Backend]; !ok || c.Name < r {
-			out[c.Backend] = c.Name
-		}
-	}
-	return out
-}

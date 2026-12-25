@@ -67,7 +67,8 @@ func newCacheSeedCmd() *cobra.Command {
 			"linking or running anything (a test binary would run TestMain). --vet adds `go vet ./...`,\n" +
 			"--race the same compile under -race.\n\n" +
 			"The go commands run with GOCACHE=<trusted>, GOFLAGS=-trimpath (the flags every untrusted build\n" +
-			"uses, so the keys match), GOENV=off (a GOCACHEPROG in go's env file must not route the seed\n" +
+			"uses, so the keys match) and -pgo=off (one compile per package, not a second one for each\n" +
+			"main package with a default.pgo), GOENV=off (a GOCACHEPROG in go's env file must not route the seed\n" +
 			"through the helper) and no GOCACHEPROG; module settings (GOMODCACHE, GOPROXY, GOPRIVATE, ...)\n" +
 			"are kept, whether set in the environment or in go's env file.\n\n" +
 			"Seeds of one trusted tier queue on <trusted>/.forge-seed.lock (30 minutes, then this one is\n" +
@@ -291,9 +292,10 @@ func cacheSeedFileSettings(base []string, fromFile func([]string) (map[string]st
 
 // cacheSeedChildEnv is the environment of a seed's go commands: base (the
 // caller's, through goexec.Env) without cacheSeedDropped, plus fileVals,
-// GOCACHE=<trusted>, GOENV=off and GOFLAGS=-trimpath. WithTrimpath finds the
-// -trimpath already there, so GOFLAGS stays exactly that: the flags every
-// untrusted build uses, so their keys match.
+// GOCACHE=<trusted>, GOENV=off and GOFLAGS=-trimpath: the flags every untrusted
+// build uses, so their keys match. -pgo=off is added because a main package
+// with a default.pgo would otherwise seed nearly every dependency twice, the
+// second time for release builds alone; it changes no other build's keys.
 func cacheSeedChildEnv(base []string, trusted string, fileVals map[string]string) []string {
 	var env []string
 	for _, kv := range base {
@@ -308,7 +310,7 @@ func cacheSeedChildEnv(base []string, trusted string, fileVals map[string]string
 		}
 	}
 	env = append(env, "GOCACHE="+trusted, "GOENV=off", "GOFLAGS=-trimpath")
-	return goexec.WithTrimpath(env)
+	return goexec.WithPGOOff(goexec.WithTrimpath(env))
 }
 
 // goEnvSettings asks go for keys as the user's settings resolve them (the

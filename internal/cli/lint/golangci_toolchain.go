@@ -789,8 +789,9 @@ func runGolangciBinary(ctx context.Context, bin string, args []string) golangciO
 	cmd := exec.CommandContext(ctx, bin, args...)
 	// golangci-lint compiles the export data it type-checks against through
 	// `go list -export`: -trimpath lets that reuse the cache other worktrees
-	// of the module filled (goexec.WithTrimpath).
-	cmd.Env = golangciProcsEnv(ctx, withGoBinFirst(goexec.WithTrimpath(os.Environ()), golangciGoBin(ctx)))
+	// of the module filled (goexec.WithTrimpath), and -pgo=off compiles each
+	// dependency once (goexec.WithPGOOff).
+	cmd.Env = golangciProcsEnv(ctx, withGoBinFirst(goexec.WithPGOOff(goexec.WithTrimpath(os.Environ())), golangciGoBin(ctx)))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -129,6 +129,11 @@ type KCLEntities struct {
 	// (ResolveCoverBinaries) and read through WorkloadEntity.CoverBuild.
 	Tests *TestsEntity `json:"tests,omitempty"`
 
+	// PGO is Bundle.pgo as declared: whether the env's Go builds use the
+	// committed profiles, and the defaults of its builds' own `pgo`. Nil
+	// when the env declares nothing (decidePGO).
+	PGO *PGOConfig `json:"pgo,omitempty"`
+
 	// Applier is "forge" when the env DECLARES that forge applies it
 	// (Bundle.applier): a real environment, not a scratch one, none of whose
 	// delivery units has moved onto the hub yet. Transitional. "flux" when an
@@ -1212,7 +1217,17 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
+	// a later deploy of the release (a rollback from a checkout that never
+	// built it) hands the hook those bytes. Default true; false when your
+	// pipeline publishes the file itself (uri_cmd). Read it through
+	// KeepsCopy: unset is true.
+	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// KeepsCopy reports whether the cut keeps a copy of the output's bytes
+// (release.FileCopy): keep_copy, default true.
+func (o BuildOutput) KeepsCopy() bool { return o.KeepCopy == nil || *o.KeepCopy }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
 // package (e.g. "./cmd/trader"); the rest are the cross-compile + flag
@@ -1227,9 +1242,9 @@ type GoBuild struct {
 	Flags      []string          `json:"flags,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	// PGO is the binary's profile-guided optimization (kcl/schema.k PGO).
-	// nil is the defaults: the render omits a default PGO, so an env that
-	// declares none decodes exactly as before. Read it through
-	// ResolvePGOBinaries, which applies the defaults.
+	// nil follows the env (KCLEntities.PGO): the render omits a default
+	// PGO, so an env that declares none decodes exactly as before. Read it
+	// through ResolvePGOBinaries, which applies the defaults.
 	PGO *PGOConfig `json:"pgo,omitempty"`
 	// Coverage is the binary's own coverage answer (kcl/schema.k
 	// GoBuild.coverage); nil follows the env's Tests. Read it through
@@ -1249,6 +1264,10 @@ type GoBuild struct {
 // when unset, so a single-image project keeps declaring them once at the top
 // level. KCL renders per env, so these are per-service AND per-env.
 type DockerBuild struct {
+	// Stack names the Dockerfile forge maintains for the build's stack
+	// (kcl/schema.k DockerBuild.stack); "" for the repository's own.
+	// resolveStackDockerfile renders it and sets DockerfilePath.
+	Stack      string `json:"stack,omitempty"`
 	OutputName string `json:"output_name,omitempty"`
 	Dockerfile string `json:"dockerfile,omitempty"`
 	// Context is the MAIN `docker build` context directory, relative to the
@@ -1268,7 +1287,7 @@ type DockerBuild struct {
 	BuildContexts map[string]config.BuildContext `json:"build_contexts,omitempty"`
 	// PGO is the profile-guided optimization of each Go binary the image
 	// builds, keyed by package path ("./cmd/app"). A binary it does not name
-	// gets the defaults (kcl/schema.k DockerBuild.pgo).
+	// follows the env (kcl/schema.k DockerBuild.pgo).
 	PGO map[string]PGOConfig `json:"pgo,omitempty"`
 	// Coverage is the coverage answer of each Go binary the image builds
 	// that it names, keyed by package path; a binary it does not name
@@ -1485,10 +1504,15 @@ type ExternalDatabaseEntity struct {
 	TLSServerName  string `json:"tls_server_name,omitempty"`
 	// Reach is how a control plane dials it: "port_forward" (the default,
 	// through the kube API) or "direct" (<service>.<namespace>.svc:<port>
-	// from inside the cluster). forge db query always port-forwards.
+	// from inside the cluster). forge's own transport always port-forwards.
 	Reach string `json:"reach,omitempty"`
 	// Port is the Service port, 0 when undeclared.
 	Port int `json:"port,omitempty"`
+	// QueryVia is who runs `forge db query`: "control_plane" (the env's
+	// control plane) or "" (forge, over a port-forward). The CLI's alone:
+	// the recorded shape does not carry it, so a control plane's route
+	// allowlist matches the route unchanged.
+	QueryVia string `json:"query_via,omitempty"`
 	// The database's schema, when it declares migrations.
 	DatabaseSchemaEntity
 }
@@ -1537,7 +1561,7 @@ func variantOutputName(workload string, v BuildVariant) string {
 type FrontendEntity struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	Name                string            `json:"name"`
-	Type                string            `json:"type,omitempty"` // "nextjs" | "vite-spa" | "react-native"
+	Type                string            `json:"type,omitempty"` // "nextjs" | "vite" | "rn" | "static" (forge.yaml spellings vite-spa / react-native too)
 	// Path is the frontend's directory in THIS repository. Empty exactly
 	// when Source is set — a cross-repo frontend has no directory here
 	// until the source resolver materializes one.
@@ -1560,6 +1584,11 @@ type FrontendEntity struct {
 	// frontend renders byte-identically.
 	ReleaseURLs *bool  `json:"release_urls,omitempty"`
 	DevRunner   string `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
+	// BuildCmd and DevCmd are the declared production build and dev server
+	// argvs (kcl/schema.k Frontend.build_cmd / dev_cmd); nil when the
+	// frontend declares none and the `<runner> run build|dev` default holds.
+	BuildCmd []string `json:"build_cmd,omitempty"`
+	DevCmd   []string `json:"dev_cmd,omitempty"`
 	// Port is the dev server's port: the KCL `port`, which defaults to 3000.
 	// Zero (rendered null) only for a native frontend that set
 	// `dev_port_auto` and declared no port, where `forge env up` picks one.
@@ -1622,6 +1651,12 @@ type FrontendEntity struct {
 	// publishes them as the StaticSite spec's apis; `forge env up`'s dev
 	// server proxies the same paths. Empty when the frontend declares none.
 	APIs map[string]string `json:"apis,omitempty"`
+	// ClusterAPIs are the hosted frontend's named APIs whose workload runs on
+	// the control plane's own cluster (kcl/schema.k ClusterWorkload): name ->
+	// workload, never also in APIs. The hosted provider publishes them as the
+	// StaticSite spec's clusterAPIs. Empty on every other runtime, where such
+	// an entry is an ordinary one of APIs.
+	ClusterAPIs map[string]string `json:"cluster_apis,omitempty"`
 	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
 	// when true, and only on forge.OnHosted).
 	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
@@ -2121,6 +2156,7 @@ type kclRenderRaw struct {
 	Lifecycle                string                                    `json:"lifecycle,omitempty"`
 	Preview                  *release.ShapePreview                     `json:"preview,omitempty"`
 	Tests                    *TestsEntity                              `json:"tests,omitempty"`
+	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
@@ -2493,6 +2529,7 @@ func finishRender(projectDir, env string, entities *KCLEntities) error {
 	if _, err := ResolvePGOBinaries(entities); err != nil {
 		return err
 	}
+	entities.applyEnvPGO()
 	// One binary, one build: the same for coverage, and an instrumented
 	// binary in a persistent env must say why. The env's default reads
 	// forge.yaml's opt-in (tests.coverage), so it is resolved here.
@@ -2621,6 +2658,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Lifecycle:                raw.Lifecycle,
 		Preview:                  raw.Preview,
 		Tests:                    raw.Tests,
+		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),

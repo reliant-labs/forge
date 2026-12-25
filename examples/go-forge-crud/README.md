@@ -42,7 +42,7 @@ npx -y @reliantlabs/forge@latest env deploy prod --claimable
 ```
 
 `--claimable` on `project new` sized prod for the anonymous plan (one service,
-its migration job and one database; 125m / 128 MiB; no outbound internet).
+its migration job and one database; 125m / 256 MiB; no outbound internet).
 Without it, prod asks for 250m / 1 GiB and a 10 GiB database, and
 `--claimable` refuses it. Claimed, or deployed signed in, it needs billing.
 

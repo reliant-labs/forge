@@ -444,9 +444,9 @@ func TestWorkloadPodLevelFields(t *testing.T) {
 		want string
 	}{
 		// volume source: exactly one
-		"volume source none": {vol(VolumeSource{}), "exactly one of secret, configMap, emptyDir, pvc (got 0)"},
+		"volume source none": {vol(VolumeSource{}), "exactly one of secret, configMap, emptyDir, pvc, kubeconfig (got 0)"},
 		"volume source two": {vol(VolumeSource{EmptyDir: &EmptyDirVolumeSource{}, PVC: &PVCVolumeSource{ClaimName: "c"}}),
-			"exactly one of secret, configMap, emptyDir, pvc (got 2)"},
+			"exactly one of secret, configMap, emptyDir, pvc, kubeconfig (got 2)"},
 		"volume source four": {vol(VolumeSource{EmptyDir: &EmptyDirVolumeSource{}, PVC: &PVCVolumeSource{ClaimName: "c"}, Secret: &SecretVolumeSource{Name: "s"}, ConfigMap: &ConfigMapVolumeSource{Name: "c"}}),
 			"(got 4)"},
 		"secret needs a name": {vol(VolumeSource{Secret: &SecretVolumeSource{}}), "source.secret.name is required"},

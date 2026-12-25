@@ -9,7 +9,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	sigsyaml "sigs.k8s.io/yaml"
 
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 // VolumeResizeChecker judges one rendered StatefulSet against the live one on

@@ -366,7 +366,7 @@ func dispatchEnvStatus(cmd *cobra.Command, args []string, m envStatusModes) erro
 		// keeps `--wait --release` and `--history --release` from
 		// drifting apart.
 		m.histQ.Release = m.waitOpts.Release
-		store, err := bindingStoreFor(cmd.Context(), projectDirForKCL(), env)
+		store, err := statusBindingStoreFor(cmd.Context(), projectDirForKCL(), env)
 		if err != nil {
 			return exitCodeError{code: exitUndetermined, msg: err.Error()}
 		}

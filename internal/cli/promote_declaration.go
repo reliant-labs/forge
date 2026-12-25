@@ -116,7 +116,7 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	}
 	var shape release.Shape
 	var provenance release.Provenance
-	from := ""
+	var from string
 	if record != nil && record.Shape.Kind != "" {
 		shape, provenance = record.Shape, record.Provenance
 		from = "release " + version + "'s bundle " + shortDigest(record.Digest)

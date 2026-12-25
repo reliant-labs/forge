@@ -42,6 +42,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -165,6 +166,12 @@ type envStatusDocument struct {
 	// when there is none, or the control plane predates it. Never affects
 	// the verdict.
 	CodeSources *envCodeSourcesReport `json:"code_sources,omitempty"`
+	// Credential is "claimable" when this status was read with the claimable
+	// deploy token stored on this machine rather than a login: it is
+	// read-only, and the sections it cannot read (identity, telemetry
+	// export credentials) say so. Absent for a login. Never affects the
+	// verdict.
+	Credential string `json:"credential,omitempty"`
 }
 
 // envTarget is WHERE an environment runs: the kubectl context and the
@@ -343,7 +350,7 @@ func runEnvStatusRelease(ctx context.Context, envName string, opts envStatusOpti
 
 	projectDir := projectDirForKCL()
 	if opts.Bindings == nil {
-		store, err := bindingStoreFor(ctx, projectDir, envName)
+		store, err := statusBindingStoreFor(ctx, projectDir, envName)
 		if err != nil {
 			return err
 		}
@@ -351,14 +358,14 @@ func runEnvStatusRelease(ctx context.Context, envName string, opts envStatusOpti
 	}
 	binding, bound, err := opts.Bindings.Current(ctx, envName)
 	if err != nil {
-		return fmt.Errorf("read the promotion ledger for %s (%s): %w", envName, opts.Bindings.Location(), err)
+		return currentReadError(envName, opts.Bindings, err)
 	}
+	claimableRead := claimableReadOf(opts.Bindings)
 	// Read BEFORE any verdict, including the unbound one: "never promoted"
 	// in a checkout that has not pulled the first promotion is the stale
 	// case too.
 	ledger := ledgerFreshnessOf(ctx, opts.Bindings, envName)
 	staleErr := staleLedgerError(envName, ledger)
-
 	// Read BEFORE the unbound branch, because an UNBOUND env still has
 	// records worth showing — a local stack is running right now, or an
 	// apply of an unreleased bundle was abandoned — and those are exactly
@@ -367,13 +374,11 @@ func runEnvStatusRelease(ctx context.Context, envName string, opts envStatusOpti
 	// verdict path.
 	records := collectEnvRecords(ctx, opts.Records, projectDir, envName, time.Now().UTC())
 	records.RollbackFloors, records.RollbackFloorsSupported = statusFloors(ctx, opts.Bindings, envName)
-	offline := collectOfflineCache(opts.Bindings, envName)
-	if hs, ok := opts.Bindings.(*hostedStore); ok && offline != nil {
-		offline.Refused = offlineRefusal(ctx, projectDir, envName, hs.endpoint)
-	}
+	offline := collectOfflineCacheRefusal(ctx, opts.Bindings, projectDir, envName)
 
 	if !bound {
-		return reportUnboundEnv(declaredLifecycle(ctx, opts.Resolver, projectDir, envName), envName, opts.JSON, opts.Runtime, ledger, staleErr, records, offline)
+		return reportUnboundEnv(declaredLifecycle(ctx, opts.Resolver, projectDir, envName), envName, opts.JSON, opts.Runtime,
+			unboundRead{ledger, staleErr, records, offline, claimableRead})
 	}
 	if len(binding.Resolved) == 0 && binding.Snapshot == nil {
 		// A binding with no resolved digests is a defective binding: it
@@ -388,6 +393,7 @@ func runEnvStatusRelease(ctx context.Context, envName string, opts envStatusOpti
 	applied := envApplyOf(ctx, opts.Bindings, projectDir, envName, binding)
 	if !opts.JSON {
 		fmt.Printf("Verifying environment %s against release %s (%d image(s))\n", envName, binding.Release, len(binding.Resolved))
+		printClaimableNote(claimableRead)
 		if !binding.PromotedAt.IsZero() {
 			// Printed with the caveat attached. The timestamp is the single
 			// most misread field in the ledger — it looks like a deploy time
@@ -478,6 +484,7 @@ func runEnvStatusRelease(ctx context.Context, envName string, opts envStatusOpti
 			Identity:     identity,
 			Apply:        &applied,
 			CodeSources:  codeSourcesReport(codeSourceWarning),
+			Credential:   credentialLabel(claimableRead),
 		}
 		if queued != nil {
 			report.Queued = queued.document()
@@ -594,7 +601,9 @@ func verifyHostedWithIdentity(ctx context.Context, envName string, binding relea
 		readRolloutFn = func(ctx context.Context, _, promotionID string) (wireRollout, error) {
 			return readRollout(ctx, target.Client, target.EnvironmentID, promotionID)
 		}
-		if readIdentityFn == nil {
+		// A claimable deploy's token holds no identity:read: the identity is
+		// not asked (the note says so), never a refusal that reads as a failure.
+		if readIdentityFn == nil && target.Claimable == nil {
 			read := identityReader(target.Client, target.EnvironmentID)
 			readIdentityFn = func(ctx context.Context, _ string) (identityStatusDocument, error) { return read(ctx) }
 		}
@@ -703,6 +712,15 @@ func verifyCluster(ctx context.Context, projectDir, envName string, resolved map
 	return results, kubeContext, namespace
 }
 
+// unboundRead is what a status read learned about an env with no binding.
+type unboundRead struct {
+	ledger    *ledgerFreshnessReport
+	staleErr  error
+	records   envStatusRecords
+	offline   *offlineCacheReport
+	claimable *cloud.Credential
+}
+
 // reportUnboundEnv is verify's answer for an env with no binding.
 //
 // NO BINDING IS NOT A FAILURE. An env that has never been promoted has
@@ -711,7 +729,18 @@ func verifyCluster(ctx context.Context, projectDir, envName string, resolved map
 // not use releases, and a permanently-red gate is a deleted gate. Say plainly
 // what the state is and exit 0 — unless this checkout's copy of the ledger is
 // stale (staleErr), in which case "never promoted" is not known either.
-func reportUnboundEnv(lifecycle, envName string, jsonOut bool, runtime *upServicesReport, ledger *ledgerFreshnessReport, staleErr error, records envStatusRecords, offline *offlineCacheReport) error {
+// collectOfflineCacheRefusal is collectOfflineCache plus the refusal an env
+// whose shape cannot deploy offline carries.
+func collectOfflineCacheRefusal(ctx context.Context, bindings bindingStore, projectDir, env string) *offlineCacheReport {
+	offline := collectOfflineCache(bindings, env)
+	if hs, ok := bindings.(*hostedStore); ok && offline != nil {
+		offline.Refused = offlineRefusal(ctx, projectDir, env, hs.endpoint)
+	}
+	return offline
+}
+
+func reportUnboundEnv(lifecycle, envName string, jsonOut bool, runtime *upServicesReport, read unboundRead) error {
+	ledger, staleErr, records, offline, claimableRead := read.ledger, read.staleErr, read.records, read.offline, read.claimable
 	const unboundDetail = "no release binding — the environment has never been promoted, so nothing is declared and there is nothing to verify"
 	if jsonOut {
 		// Still a complete, valid report. `bound: false` is the
@@ -730,6 +759,9 @@ func reportUnboundEnv(lifecycle, envName string, jsonOut bool, runtime *upServic
 
 			OfflineCache: offline,
 		}
+		if claimableRead != nil {
+			report.Credential = statusCredentialClaimable
+		}
 		if staleErr != nil {
 			report.Detail = staleErr.Error()
 		}
@@ -744,6 +776,9 @@ func reportUnboundEnv(lifecycle, envName string, jsonOut bool, runtime *upServic
 	}
 	fmt.Printf("Environment %s has no release binding — nothing is declared, so there is nothing to verify.\n", envName)
 	fmt.Printf("  Bind one with: forge env deploy %s <version>\n", envName)
+	if claimableRead != nil {
+		fmt.Printf("  %s\n", claimableReadNote(*claimableRead))
+	}
 	// An unbound env can still be running a local stack, which is often
 	// the whole story: "nothing is promoted AND two worktrees are up" is
 	// the normal state of a dev env, and reading it as "nothing is

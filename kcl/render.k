@@ -3352,6 +3352,8 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "locations": sorted(e.locations)
     } for e in p.vuln_gate.exemptions if e.packages or e.artifacts or e.locations}
     _lic = {e.package: {"package": e.package, "reason": e.reason, "expires": e.expires} for e in p.license_gate.exemptions} if p.license_gate else {}
+    # Signing.registry_credentials, keyed by registry host (unique: schema.k).
+    _rc = {c.registry: {"registry": c.registry, "username": c.username, "secret": c.secret} for c in p.signing.registry_credentials} if p.signing else {}
     # Freeze windows by name (unique: Freeze's check), rendered sorted.
     _fw = {w.name: {
         "name": w.name
@@ -3378,6 +3380,10 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "control_plane_verifies": True if p.signing and p.signing.control_plane_verifies else None
             "oidc_issuer": p.signing.oidc_issuer if p.signing and p.signing.oidc_issuer else None
             "oidc_subject": p.signing.oidc_subject if p.signing and p.signing.oidc_subject else None
+            # Absent when none are declared, so such a policy renders as it
+            # did before the field; sorted by registry host.
+            if _rc:
+                "registry_credentials": [_rc[r] for r in sorted(_rc)]
         }
         "provenance_sbom": {"mode": p.provenance_sbom.mode}
         "flux_verify": {"mode": _delivery_flux_verify_mode(p, hosted)}

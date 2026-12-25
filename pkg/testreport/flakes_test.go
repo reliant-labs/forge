@@ -24,9 +24,12 @@ func TestMatchHost(t *testing.T) {
 		"docker run: context deadline exceeded":                                "docker",
 		"panic: test timed out after 2m0s":                                     "timeout",
 		"too many open files":                                                  "file_descriptors",
-		"got 3, want 4":                                                        "",
-		"want no error, got: frame rate exceeded 60":                           "",
-		"unexpected EOF while parsing config":                                  "",
+		"fork/exec /usr/bin/git: cannot allocate memory":                       "memory",
+		"fatal error: runtime: out of memory":                                  "memory",
+		"x_test.go:172: running the check: signal: killed":                     "",
+		"got 3, want 4": "",
+		"want no error, got: frame rate exceeded 60": "",
+		"unexpected EOF while parsing config":        "",
 	}
 	for out, want := range cases {
 		got, ok := testreport.MatchHost(out, nil)
@@ -52,6 +55,8 @@ func TestClassify(t *testing.T) {
 		{"retry pass", testreport.Case{ID: id, Output: "got 1", RetryPassed: true}, nil, testreport.VerdictConfirmed},
 		{"rerun passed", testreport.Case{ID: id, Output: "got 1"}, pass, testreport.VerdictConfirmed},
 		{"rerun failed", testreport.Case{ID: id, Output: "got 1"}, fail, testreport.VerdictReal},
+		{"killed, rerun passed", testreport.Case{ID: id, Output: "signal: killed"}, pass, testreport.VerdictConfirmed},
+		{"killed twice", testreport.Case{ID: id, Output: "signal: killed"}, &testreport.Case{Status: testreport.StatusFail, Output: "signal: killed"}, testreport.VerdictReal},
 		{"rerun hit the host", testreport.Case{ID: id, Output: "got 1"}, &testreport.Case{Status: testreport.StatusFail, Output: "no space left on device"}, testreport.VerdictInconclusive},
 		{"rerun raced", testreport.Case{ID: id, Output: "got 1"}, &testreport.Case{Status: testreport.StatusFail, Output: "WARNING: DATA RACE"}, testreport.VerdictRaced},
 		{"no rerun", testreport.Case{ID: id, Output: "got 1"}, nil, testreport.VerdictInconclusive},

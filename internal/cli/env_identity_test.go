@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 )
@@ -80,7 +81,7 @@ func identityRollout(identity ...identityStatusDocument) *fakeRolloutService {
 func TestEnvWait_WaitsOnIdentityUntilItIsReady(t *testing.T) {
 	fake := identityRollout(identityPending, identityCreating, identityIsReady)
 	opts := waitOpts(fake)
-	opts.Timeout = 5 * opts.Timeout
+	opts.Timeout = time.Minute
 	var (
 		report envWaitReport
 		err    error
@@ -137,6 +138,9 @@ func TestEnvWait_IdentityExitCodes(t *testing.T) {
 			fake := identityRollout(tc.identity...)
 			opts := waitOpts(fake)
 			opts.FailFast = tc.failFast
+			if tc.want == exitOK {
+				opts.Timeout = time.Minute // only the other rows may run into the deadline
+			}
 			if tc.once {
 				opts.Once, opts.Timeout = true, 0
 			}
@@ -162,11 +166,13 @@ func TestEnvWait_AnUnreadableIdentityIsReportedNotWaitedOn(t *testing.T) {
 	fake := identityRollout()
 	fake.identityErr = &cloud.Error{Code: cloud.CodeUnimplemented, Procedure: procIdentityStatus, Message: "unknown procedure"}
 	fake.phases = []string{wireRolloutPhaseProgressing, wireRolloutPhaseProgressing, wireRolloutPhaseSucceeded}
+	opts := waitOpts(fake)
+	opts.Timeout = time.Minute
 	var (
 		report envWaitReport
 		err    error
 	)
-	captureStdout(t, func() { report, err = waitForRollout(context.Background(), "prod", waitOpts(fake)) })
+	captureStdout(t, func() { report, err = waitForRollout(context.Background(), "prod", opts) })
 	if err != nil {
 		t.Fatalf("an unreadable identity failed the wait: %v", err)
 	}
@@ -187,12 +193,14 @@ func TestEnvWait_AnonymousClaimableDeployDoesNotReadIdentity(t *testing.T) {
 	fake := identityRollout()
 	fake.identityErr = &cloud.Error{Code: cloud.CodePermissionDenied, Procedure: procIdentityStatus, Message: "this machine credential does not carry the identity:read scope"}
 	fake.phases = []string{wireRolloutPhaseProgressing, wireRolloutPhaseSucceeded}
+	opts := waitOpts(fake)
+	opts.Timeout = time.Minute
 	var (
 		report envWaitReport
 		err    error
 		out    string
 	)
-	out = captureStdout(t, func() { report, err = waitForRollout(context.Background(), "prod", waitOpts(fake)) })
+	out = captureStdout(t, func() { report, err = waitForRollout(context.Background(), "prod", opts) })
 	if err != nil {
 		t.Fatalf("an anonymous claimable wait failed: %v", err)
 	}
@@ -226,6 +234,11 @@ func TestEnvWait_SignedInIdentityRefusalIsStillReported(t *testing.T) {
 func TestEnvWait_AFailedReadOfADeclaredIdentityKeepsWaiting(t *testing.T) {
 	fake := identityRollout(identityCreating)
 	opts := waitOpts(fake)
+	// The second read ends the wait, as its deadline would, so the case never
+	// depends on how many reads fit into a budget.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	opts.Timeout = time.Minute
 	opts.Identity = func() func(context.Context, waitTarget) (identityStatusDocument, error) {
 		n := 0
 		return func(context.Context, waitTarget) (identityStatusDocument, error) {
@@ -233,11 +246,12 @@ func TestEnvWait_AFailedReadOfADeclaredIdentityKeepsWaiting(t *testing.T) {
 			if n == 1 {
 				return identityCreating, nil
 			}
+			cancel()
 			return identityStatusDocument{}, &cloud.Error{Code: cloud.CodeUnavailable, Message: "control plane restarting"}
 		}
 	}()
 	var err error
-	captureStdout(t, func() { _, err = waitForRollout(context.Background(), "prod", opts) })
+	captureStdout(t, func() { _, err = waitForRollout(ctx, "prod", opts) })
 	if got := exitCodeForError(err); got != exitTimedOut || !strings.Contains(err.Error(), "latest read failed") {
 		t.Fatalf("exit %d, %v", got, err)
 	}

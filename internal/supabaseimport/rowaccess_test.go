@@ -96,6 +96,71 @@ func TestOwnerPathNeedsTheForeignKey(t *testing.T) {
 	}
 }
 
+func TestOwnerPathRequiresRedundantParentSelectRLS(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		using     string
+		command   string
+		roles     []string
+		restrict  string
+		noPolicy  bool
+		noRLS     bool
+		wantOwner bool
+	}{
+		{name: "additional parent restriction", using: "owner_id = auth.uid() AND active"},
+		{name: "deny all parent", noPolicy: true},
+		{name: "write only parent", using: "owner_id = auth.uid()", command: "UPDATE"},
+		{name: "different owner column", using: "reviewer_id = auth.uid()"},
+		{name: "authenticated only", using: "owner_id = auth.uid()", roles: []string{"authenticated"}},
+		{name: "custom role", using: "true", roles: []string{"service_role"}},
+		{name: "restrictive parent policy", using: "owner_id = auth.uid()", restrict: "active"},
+		{name: "cyclic parent policy", using: "EXISTS (SELECT 1 FROM tasks t WHERE ((t.project_id = projects.id) AND (t.owner_id = auth.uid())))"},
+		{name: "same owner", using: "owner_id = auth.uid()", wantOwner: true},
+		{name: "public read", using: "true", wantOwner: true},
+		{name: "omitted using", wantOwner: true},
+		{name: "no parent RLS", noRLS: true, noPolicy: true, wantOwner: true},
+		{name: "redundant restrictive policy", using: "true", restrict: "owner_id = auth.uid()", wantOwner: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cat := fixtureCatalog()
+			cat.Table("public", "projects").RLS = !tc.noRLS
+			policies := cat.Policies[:0]
+			for _, p := range cat.Policies {
+				if p.Table == "projects" {
+					if tc.noPolicy {
+						continue
+					}
+					p.Command = firstNonEmpty(tc.command, "SELECT")
+					p.Using, p.WithCheck = tc.using, ""
+					if tc.roles != nil {
+						p.Roles = tc.roles
+					}
+				}
+				policies = append(policies, p)
+			}
+			cat.Policies = policies
+			if tc.restrict != "" {
+				cat.Policies = append(cat.Policies, Policy{Schema: "public", Table: "projects", Command: "SELECT", Roles: []string{"public"}, Using: tc.restrict})
+			}
+			for _, ta := range TranslateRowAccess(cat) {
+				if ta.Table != "public.tasks" {
+					continue
+				}
+				if tc.wantOwner {
+					if ta.Access != AccessOwner || ta.Marker != "forge:owner=project_id>owner_id" {
+						t.Fatalf("redundant parent visibility not translated: %+v", ta)
+					}
+				} else if ta.Access != AccessHandPort || ta.Marker != "" {
+					t.Fatalf("parent SELECT visibility lost: %+v", ta)
+				}
+			}
+			if !tc.wantOwner && strings.Contains(RowAccessMigration(TranslateRowAccess(cat), cat), `COMMENT ON TABLE "public"."tasks"`) {
+				t.Fatal("unresolved child received a migration marker")
+			}
+		})
+	}
+}
+
 func TestRestrictiveOrServiceRolePoliciesAreHandPorted(t *testing.T) {
 	cat := fixtureCatalog()
 	for i := range cat.Policies {

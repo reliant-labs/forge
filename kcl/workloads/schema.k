@@ -103,6 +103,7 @@ SecretVolumeSource = tiers.SecretVolumeSource
 ConfigMapVolumeSource = tiers.ConfigMapVolumeSource
 EmptyDirVolumeSource = tiers.EmptyDirVolumeSource
 PVCVolumeSource = tiers.PVCVolumeSource
+KubeconfigVolumeSource = tiers.KubeconfigVolumeSource
 KeyToPath = tiers.KeyToPath
 Toleration = tiers.Toleration
 PodSecurity = tiers.PodSecurity

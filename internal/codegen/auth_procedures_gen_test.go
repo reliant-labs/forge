@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/reliant-labs/forge/internal/goexec"
 )
 
 // `auth_required` used to gate nothing at runtime: the interceptor took its
@@ -117,6 +120,13 @@ func TestOpenProcedures_ImportsAreOnePerConnectPackage(t *testing.T) {
 // Type-check the rendered file, not just its syntax: duplicate aliases and
 // references to a constant in the wrong package are both otherwise valid Go syntax.
 func TestRenderOpenProcedures_SharedPackageNamesCompile(t *testing.T) {
+	// Through the go command, not importer.Default: that one finds the
+	// standard library by runtime.GOROOT, which is empty in a -trimpath test
+	// binary unless the environment sets it.
+	stdlib, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes, Env: goexec.Env()}, "time")
+	if err != nil || len(stdlib) != 1 || len(stdlib[0].Errors) != 0 || stdlib[0].Types == nil {
+		t.Fatalf("load package time: %v %+v", err, stdlib)
+	}
 	for _, projection := range []string{"admin", "open", "deadline", "all"} {
 		t.Run(projection, func(t *testing.T) {
 			method := Method{Name: "Run", AuthRequired: true}
@@ -160,13 +170,12 @@ func TestRenderOpenProcedures_SharedPackageNamesCompile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stdlib := importer.Default()
 			cfg := types.Config{Importer: importerFunc(func(path string) (*types.Package, error) {
 				if pkg := pkgs[path]; pkg != nil {
 					return pkg, nil
 				}
 				if path == "time" {
-					return stdlib.Import(path)
+					return stdlib[0].Types, nil
 				}
 				return nil, fmt.Errorf("unexpected import %q", path)
 			})}

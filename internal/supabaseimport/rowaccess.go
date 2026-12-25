@@ -118,10 +118,58 @@ func ownerPredicate(expr string, table string, cat *Catalog, schema string) stri
 	for _, fk := range cat.ForeignKeys {
 		if fk.Schema == schema && fk.Table == table && len(fk.Columns) == 1 && fk.Columns[0] == joinChild &&
 			fk.RefSchema == parentSchema && fk.RefTable == parent && len(fk.RefColumns) == 1 && fk.RefColumns[0] == joinParent {
+			if !parentVisibleToOwner(cat, parentSchema, parent, ownerCol) {
+				return ""
+			}
 			return joinChild + ">" + ownerCol
 		}
 	}
 	return ""
+}
+
+// parentVisibleToOwner proves the EXISTS subquery's SELECT RLS adds no
+// restriction for rows matching its owner equality. Check each client role:
+// permissive policies need to allow it and restrictive policies must not narrow
+// it. Only literal true and direct owner equality are proved here; in particular,
+// do not recurse through EXISTS policies (which may form cycles).
+func parentVisibleToOwner(cat *Catalog, schema, table, ownerCol string) bool {
+	parent := cat.Table(schema, table)
+	if parent == nil {
+		return false
+	}
+	if !parent.RLS {
+		return true
+	}
+	for _, role := range []string{"anon", "authenticated"} {
+		allowed := false
+		for _, p := range cat.Policies {
+			if p.Schema != schema || p.Table != table || (p.Command != "SELECT" && p.Command != "ALL") {
+				continue
+			}
+			applies := false
+			for _, r := range p.Roles {
+				if !clientRoles[r] {
+					return false // custom role membership is not known
+				}
+				applies = applies || r == "public" || r == role
+			}
+			if !applies {
+				continue
+			}
+			e := normalizeExpr(firstNonEmpty(strings.TrimSpace(p.Using), "true"))
+			if e != "true" {
+				m := ownerEqRE.FindStringSubmatch(e)
+				if len(m) != 3 || firstNonEmpty(m[1], m[2]) != ownerCol {
+					return false
+				}
+			}
+			allowed = allowed || p.Permissive
+		}
+		if !allowed {
+			return false
+		}
+	}
+	return true
 }
 
 var validIdentRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

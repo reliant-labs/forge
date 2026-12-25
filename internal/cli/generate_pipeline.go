@@ -383,7 +383,6 @@ func newPipelineContextWithFlags(projectDir string, flags pipelineFlags) (*pipel
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve project dir: %w", err)
 	}
-	abs = cmdutil.ResolveDir(abs)
 	major := connectmajor.DetectOrDefault(projectDir)
 	// Codegen tool pinning (protoc-gen-connect-go's major) follows the
 	// same once-read answer as every emitter.

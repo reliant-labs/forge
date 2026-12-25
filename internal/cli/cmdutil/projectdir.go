@@ -87,27 +87,9 @@ func ProjectDirOverride() (string, bool) {
 // ResolutionRoot returns the directory project lookup should start from: the
 // --project-dir override when one is installed, otherwise os.Getwd(). This is
 // the single seam every project-locating helper goes through.
-//
-// Symlinks in it are resolved (ResolveDir). os.Getwd() answers $PWD, so in a
-// shell that entered the project through a symlink it is the link.
 func ResolutionRoot() (string, error) {
 	if dir, ok := ProjectDirOverride(); ok {
-		return ResolveDir(dir), nil
+		return dir, nil
 	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	return ResolveDir(dir), nil
-}
-
-// ResolveDir is dir with its symlinks resolved, or dir itself when they cannot
-// be. Resolve a directory before walking it: filepath.WalkDir does not follow a
-// root that is a symlink, so it visits the link alone and finds nothing, with
-// no error.
-func ResolveDir(dir string) string {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		return real
-	}
-	return dir
+	return os.Getwd()
 }

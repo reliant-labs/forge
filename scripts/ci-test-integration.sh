@@ -22,7 +22,7 @@ case $lane in
     ;;
   integration-clickhouse)
     scripts/ci-forge.sh test capture --run "$run" --lane "$lane" -- \
-      scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/$lane/cover.out" -timeout=20m ${skip[@]+"${skip[@]}"} ./pkg/obsquery ./pkg/alerting
+      scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/$lane/cover.out" -timeout=20m ${skip[@]+"${skip[@]}"} ./pkg/obsquery ./pkg/alerting ./internal/obsdash ./pkg/obsbuiltin
     ;;
   integration)
     KUBEBUILDER_ASSETS="$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2 use -p path 1.37.0)"
@@ -30,7 +30,7 @@ case $lane in
     export RUN_CLICKSTACK_CONTRACT=1
     scripts/ci-forge.sh test capture --run "$run" --lane "$lane" -- \
       scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/$lane/cover.out" -timeout=25m ${skip[@]+"${skip[@]}"} \
-      -run '^(TestServiceDockerBuild_ReproducibleImageID|TestSmoke_UploadedJWKSLogsInToARealOpenBao|TestSmoke_WriterPathAgainstARealOpenBao|TestDBSquash_FromDSN_AdoptsTheGooseDatabaseItWasCutFrom|TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun|TestDBSquash_TheDatabaseItsHistoryBuiltAdoptsTheBaseline|TestDBSquash_IsByteForByteReproducible|TestGeneratedProjectDeliversTelemetryToClickStack|TestDockerfile_ProductionLoadLocation|TestScaffoldedMinIOReconcilesAnonymousAccess|TestWhyRoundTripsThroughInstancesAndEvents|TestMigrateAddsTheWhyColumnToAnOlderSchema|TestS3AgainstMinIO|TestConcurrentRunsBehindASessionModePgBouncer|TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer|TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext|TestSlowSkipsInTheIntegrationLane|TestObsCheckJudgesFromADeclaredPrometheus)$' \
+      -run '^(TestServiceDockerBuild_ReproducibleImageID|TestSmoke_UploadedJWKSLogsInToARealOpenBao|TestSmoke_WriterPathAgainstARealOpenBao|TestDBSquash_FromDSN_AdoptsTheGooseDatabaseItWasCutFrom|TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun|TestDBSquash_TheDatabaseItsHistoryBuiltAdoptsTheBaseline|TestDBSquash_IsByteForByteReproducible|TestGeneratedProjectDeliversTelemetryToClickStack|TestDockerfile_ProductionLoadLocation|TestProfilePGOEdgesFromExporterRows|TestProfilePGOEdgesMatchGoPreprofile|TestScaffoldedMinIOReconcilesAnonymousAccess|TestWhyRoundTripsThroughInstancesAndEvents|TestMigrateAddsTheWhyColumnToAnOlderSchema|TestS3AgainstMinIO|TestConcurrentRunsBehindASessionModePgBouncer|TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer|TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext|TestSlowSkipsInTheIntegrationLane|TestObsCheckJudgesFromADeclaredPrometheus)$' \
       ./internal/cli ./internal/templates ./pkg/alerting/pgstore ./pkg/blobstore ./pkg/migratekit ./pkg/testkit
     ;;
   *) echo "unknown integration lane: $lane" >&2; exit 2 ;;

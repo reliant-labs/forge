@@ -14,6 +14,7 @@ import (
 	"github.com/google/pprof/profile"
 
 	"github.com/reliant-labs/forge/internal/goexec"
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 )
 
 // The profile_pgo_edges materialized view, run against a real ClickHouse: rows
@@ -23,29 +24,14 @@ import (
 // locations only; per sample, once per distinct (caller node, callee node)
 // pair, never a node with itself; a node is (address, line, name, start line)).
 //
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// (the convention of internal/obsdash's ClickHouse tests), and
-// FORGE_ALERT_CLICKHOUSE_PASSWORD when its password is not "pw". The image the
-// ClickStack template runs has no password:
-//
-//	docker run -d --name ch mirror.gcr.io/clickhouse/clickstack-local:2.40.0
-//	FORGE_ALERT_CLICKHOUSE=ch FORGE_ALERT_CLICKHOUSE_PASSWORD= task test -- ./internal/templates/ -run TestProfilePGOEdges
+// It runs in the integration lane, on a container of its own
+// (obstest.Container).
 func pgoClickHouse(t *testing.T) (ch func(stdin, query string) string, db string) {
 	t.Helper()
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container> (runs in task test)")
-	}
-	password, ok := os.LookupEnv("FORGE_ALERT_CLICKHOUSE_PASSWORD")
-	if !ok {
-		password = "pw"
-	}
+	container := obstest.Container(t)
 	ch = func(stdin, query string) string {
 		t.Helper()
-		args := []string{"exec", "-i", container, "clickhouse-client", "--multiquery"}
-		if password != "" {
-			args = append(args, "--password", password)
-		}
+		args := []string{"exec", "-i", container, "clickhouse-client", "--multiquery", "--password", "pw"}
 		if query != "" {
 			args = append(args, "-q", query)
 		}

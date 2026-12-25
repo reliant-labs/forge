@@ -3,7 +3,6 @@ package obsdash
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -209,14 +209,11 @@ func replayUptime(t *testing.T, run func(string) string, by map[string]AlertRule
 	return out
 }
 
-// uptimeClickHouse runs SQL on the FORGE_ALERT_CLICKHOUSE container, rows as
-// JSON lines, or skips the test without one.
+// uptimeClickHouse runs SQL on a ClickHouse of the test's own, rows as JSON
+// lines.
 func uptimeClickHouse(t *testing.T) func(string) string {
 	t.Helper()
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	return func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "JSONEachRow", "--output_format_json_quote_64bit_integers=0")
@@ -232,8 +229,6 @@ func uptimeClickHouse(t *testing.T) func(string) string {
 // TestUptimeAlertsPerBackendOnClickHouse replays outages minute by minute. An
 // identity is a notification, so what each case pins is how often a person is
 // paged, and for what.
-//
-// Set FORGE_ALERT_CLICKHOUSE as for TestUptimeAlertsOnClickHouse.
 func TestUptimeAlertsPerBackendOnClickHouse(t *testing.T) {
 	run := uptimeClickHouse(t)
 	in := groupedUptimeInput()

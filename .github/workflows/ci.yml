@@ -1338,7 +1338,8 @@ jobs:
       # internal/ciguard's TestEveryTestJobRestoresEmbeddedPostgres holds
       # every job that runs `go test` to restoring it first.
       - uses: ./.github/actions/embedded-postgres-cache
-      # pkg/obsquery's SQL and pkg/alerting's rules evaluated by a real
+      # pkg/obsquery's SQL, pkg/alerting's rules, and the default alerts and
+      # dashboards (internal/obsdash, pkg/obsbuiltin) evaluated by a real
       # ClickHouse (the `integration` build tag). No lane ran them until
       # forge#1870: one was red on main for days and nobody saw it. They start
       # one throwaway ClickHouse container per test (the runner's docker; the
@@ -1356,13 +1357,13 @@ jobs:
       # Both integration steps are recorded (forge test capture, this
       # checkout's forge), as lanes integration-clickhouse and integration,
       # with their coverage; test-upload.yml sends main's.
-      - name: ClickHouse integration (pkg/obsquery, pkg/alerting)
+      - name: ClickHouse integration (pkg/obsquery, pkg/alerting, internal/obsdash, pkg/obsbuiltin)
         if: ${{ !cancelled() }}
         run: |
           run=$(scripts/ci-forge.sh test begin)
           mkdir -p "$run/integration-clickhouse"
           scripts/ci-forge.sh test capture --run "$run" --lane integration-clickhouse -- \
-            scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/integration-clickhouse/cover.out" -timeout=20m ./pkg/obsquery ./pkg/alerting
+            scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/integration-clickhouse/cover.out" -timeout=20m ./pkg/obsquery ./pkg/alerting ./internal/obsdash ./pkg/obsbuiltin
       # The rest of forge's `integration`-tagged tests, which no lane ran
       # either until decision 17 of the 2026-11-10 triage: db squash against
       # real Postgres containers, OpenBao (the secret-store writer, and the
@@ -1390,7 +1391,7 @@ jobs:
           mkdir -p "$run/integration"
           scripts/ci-forge.sh test capture --run "$run" --lane integration -- \
             scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/integration/cover.out" -timeout=25m \
-            -run '^(TestServiceDockerBuild_ReproducibleImageID|TestSmoke_UploadedJWKSLogsInToARealOpenBao|TestSmoke_WriterPathAgainstARealOpenBao|TestDBSquash_FromDSN_AdoptsTheGooseDatabaseItWasCutFrom|TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun|TestDBSquash_TheDatabaseItsHistoryBuiltAdoptsTheBaseline|TestDBSquash_IsByteForByteReproducible|TestGeneratedProjectDeliversTelemetryToClickStack|TestDockerfile_ProductionLoadLocation|TestScaffoldedMinIOReconcilesAnonymousAccess|TestWhyRoundTripsThroughInstancesAndEvents|TestMigrateAddsTheWhyColumnToAnOlderSchema|TestS3AgainstMinIO|TestConcurrentRunsBehindASessionModePgBouncer|TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer|TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext|TestSlowSkipsInTheIntegrationLane)$' \
+            -run '^(TestServiceDockerBuild_ReproducibleImageID|TestSmoke_UploadedJWKSLogsInToARealOpenBao|TestSmoke_WriterPathAgainstARealOpenBao|TestDBSquash_FromDSN_AdoptsTheGooseDatabaseItWasCutFrom|TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun|TestDBSquash_TheDatabaseItsHistoryBuiltAdoptsTheBaseline|TestDBSquash_IsByteForByteReproducible|TestGeneratedProjectDeliversTelemetryToClickStack|TestDockerfile_ProductionLoadLocation|TestProfilePGOEdgesFromExporterRows|TestProfilePGOEdgesMatchGoPreprofile|TestScaffoldedMinIOReconcilesAnonymousAccess|TestWhyRoundTripsThroughInstancesAndEvents|TestMigrateAddsTheWhyColumnToAnOlderSchema|TestS3AgainstMinIO|TestConcurrentRunsBehindASessionModePgBouncer|TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer|TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext|TestSlowSkipsInTheIntegrationLane)$' \
             ./internal/cli ./internal/templates ./pkg/alerting/pgstore ./pkg/blobstore ./pkg/migratekit ./pkg/testkit
       # Main only: the runs the integration steps recorded, for test-upload.yml.
       - name: Keep the recorded test runs (for test-upload.yml)

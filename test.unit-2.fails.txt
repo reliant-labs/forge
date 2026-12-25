@@ -1,0 +1,3 @@
+--- FAIL: TestShippedSkillsFitLoadBudget/observability/query
+--- FAIL: TestShippedSkillsFitLoadBudget
+FAIL github.com/reliant-labs/forge/internal/templates

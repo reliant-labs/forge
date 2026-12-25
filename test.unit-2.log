@@ -1,0 +1,758 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/b28d87e9731b-570958/lanes/forge-gate.IawTFp/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/internal/templates TestShippedSkillsFitLoadBudget/observability/query (unit-2.json)
+=== RUN   TestShippedSkillsFitLoadBudget/observability/query
+    skills_size_test.go:149: skills/forge/observability/query/SKILL.md: rendered as "reliant forge": 23844 bytes is 164 OVER the 23680 budget (delivery cap 24000 minus navigation 224 and footer 96).
+        Trimming 164 bytes only buys until the next edit: move a separable section into a discoverable sub-skill and leave a one-line pointer. Largest sections:
+           13374 bytes  ## Verbs
+            2744 bytes  ## Backends
+            1608 bytes  ## The JSON contract
+            1563 bytes  ## What was live when: `reliant forge env releases`
+            1168 bytes  (preamble)
+    skills_size_test.go:155: 23844 rendered bytes; -164 bytes of body margin
+--- FAIL: TestShippedSkillsFitLoadBudget/observability/query (0.02s)
+=== FAIL go github.com/reliant-labs/forge/internal/templates TestShippedSkillsFitLoadBudget (unit-2.json)
+=== RUN   TestShippedSkillsFitLoadBudget
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/query is 23844 of 23680 bytes (100%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/crud-overrides is 23679 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/hosting is 23677 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::testing is 23676 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::architecture is 23674 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::service-layer is 23668 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::migration-upgrade is 23654 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ci is 23653 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::adopt/deploy is 23650 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/deploy-migrations is 23648 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::debug is 23647 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/frontend is 23644 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::api is 23635 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::binaries is 23621 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/release-health is 23620 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::proto is 23603 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::secrets is 23556 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/destination is 23515 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::storage/blobstore is 23433 of 23680 bytes (98%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/flux is 23000 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/delivery-policy is 22999 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::dev is 22885 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::vuln is 22846 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ci/gate is 22829 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db is 22763 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth is 22674 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/dashboards is 22555 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/external is 22488 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/profiles is 22441 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability is 22318 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/training is 22191 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/product-events is 22035 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::migration/port-go is 21997 of 23680 bytes (92%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/alerts is 21924 of 23680 bytes (92%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/static-site is 21436 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/dev-loop is 21354 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::contracts is 21315 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/instrument/swift is 20973 of 23680 bytes (88%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ml/discover is 20823 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/authorization is 20781 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/third-party is 20719 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::workers is 20669 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/instrument/android is 20347 of 23680 bytes (85%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::audit-json is 20206 of 23680 bytes (85%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+--- FAIL: TestShippedSkillsFitLoadBudget (4.94s)
+=== FAIL go github.com/reliant-labs/forge/internal/templates (unit-2.json)
+FAIL
+coverage: 87.5% of statements
+templates: kept fixture tree /tmp/forge-skill-validate-1924568190
+templates: kept fixture tree /tmp/forge-kcl-module-test-155126952
+FAIL	github.com/reliant-labs/forge/internal/templates	1043.865s
+### /home/workspace/.cache/main-gate/forge/logs/b28d87e9731b-570958/lanes/forge-gate.IawTFp/unit-2.log: its last bytes
+::group::unit shard 2 of 2: 159 packages
+github.com/reliant-labs/forge/internal/hostinfra
+github.com/reliant-labs/forge/internal/templates
+github.com/reliant-labs/forge/pkg/deploy/openbao
+github.com/reliant-labs/forge/pkg/observe
+github.com/reliant-labs/forge/internal/codegen
+github.com/reliant-labs/forge
+github.com/reliant-labs/forge/internal/codemod
+github.com/reliant-labs/forge/pkg/identity
+github.com/reliant-labs/forge/internal/kclrender
+github.com/reliant-labs/forge/internal/goexec
+github.com/reliant-labs/forge/internal/obsbackend
+github.com/reliant-labs/forge/pkg/serverkit
+github.com/reliant-labs/forge/internal/linter/slowtest
+github.com/reliant-labs/forge/internal/storage
+github.com/reliant-labs/forge/internal/installers
+github.com/reliant-labs/forge/internal/kcloptions
+github.com/reliant-labs/forge/pkg/lease
+github.com/reliant-labs/forge/pkg/orm
+github.com/reliant-labs/forge/internal/testbudget
+github.com/reliant-labs/forge/pkg/cloudcred
+github.com/reliant-labs/forge/internal/kclplugin
+github.com/reliant-labs/forge/internal/modguard
+github.com/reliant-labs/forge/pkg/hostslot
+github.com/reliant-labs/forge/internal/depsurface
+github.com/reliant-labs/forge/internal/frontenddeps
+github.com/reliant-labs/forge/kcl
+github.com/reliant-labs/forge/pkg/deploy/eso
+github.com/reliant-labs/forge/pkg/schemadef
+github.com/reliant-labs/forge/internal/devstack
+github.com/reliant-labs/forge/internal/linter/scaffolds
+github.com/reliant-labs/forge/internal/obsdash
+github.com/reliant-labs/forge/internal/scaffold
+github.com/reliant-labs/forge/pkg/controller
+github.com/reliant-labs/forge/internal/cigate
+github.com/reliant-labs/forge/internal/doctor
+github.com/reliant-labs/forge/pkg/alerting
+github.com/reliant-labs/forge/pkg/deploystate
+github.com/reliant-labs/forge/pkg/secretaccess
+github.com/reliant-labs/forge/cli
+github.com/reliant-labs/forge/cmd/forge
+github.com/reliant-labs/forge/cmd/forge-query
+github.com/reliant-labs/forge/internal/airbuild
+github.com/reliant-labs/forge/internal/assets
+github.com/reliant-labs/forge/internal/benefits
+github.com/reliant-labs/forge/internal/buildlog
+github.com/reliant-labs/forge/internal/changesdecl
+github.com/reliant-labs/forge/internal/cli/audit
+github.com/reliant-labs/forge/internal/cli/cmdutil
+github.com/reliant-labs/forge/internal/cli/debug
+github.com/reliant-labs/forge/internal/cli/fix
+github.com/reliant-labs/forge/internal/clientsymbols
+github.com/reliant-labs/forge/internal/closedset
+github.com/reliant-labs/forge/internal/config
+github.com/reliant-labs/forge/internal/connectmajor
+github.com/reliant-labs/forge/internal/contractsrc
+github.com/reliant-labs/forge/internal/database
+github.com/reliant-labs/forge/internal/debug/dlvapi
+github.com/reliant-labs/forge/internal/derivecontract
+github.com/reliant-labs/forge/internal/devtelemetry
+github.com/reliant-labs/forge/internal/envdoc
+github.com/reliant-labs/forge/internal/evaluatorsdecl
+github.com/reliant-labs/forge/internal/flux
+github.com/reliant-labs/forge/internal/forgepinhook
+github.com/reliant-labs/forge/internal/gitsource
+github.com/reliant-labs/forge/internal/hostedimage
+github.com/reliant-labs/forge/internal/imagesign
+github.com/reliant-labs/forge/internal/kclmod
+github.com/reliant-labs/forge/internal/kclvendor
+github.com/reliant-labs/forge/internal/ledgerfile
+github.com/reliant-labs/forge/internal/lint/secrets
+github.com/reliant-labs/forge/internal/linter/finding
+github.com/reliant-labs/forge/internal/linter/seo
+github.com/reliant-labs/forge/internal/linter/suppress
+github.com/reliant-labs/forge/internal/linter/tracinglint
+github.com/reliant-labs/forge/internal/migrationgit
+github.com/reliant-labs/forge/internal/migrationver
+github.com/reliant-labs/forge/internal/mldiscover
+github.com/reliant-labs/forge/internal/mlrecs
+github.com/reliant-labs/forge/internal/mockheaderguard
+github.com/reliant-labs/forge/internal/nodeengine
+github.com/reliant-labs/forge/internal/obsbackend/obstest
+github.com/reliant-labs/forge/internal/obsbackend/promtest
+github.com/reliant-labs/forge/internal/obssnippet
+github.com/reliant-labs/forge/internal/openfiles
+github.com/reliant-labs/forge/internal/otelcoltest
+github.com/reliant-labs/forge/internal/pathshadow
+github.com/reliant-labs/forge/internal/pkgdirective
+github.com/reliant-labs/forge/internal/projectstore
+github.com/reliant-labs/forge/internal/releasecompose
+github.com/reliant-labs/forge/internal/releasetimeline
+github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest
+github.com/reliant-labs/forge/internal/sbom
+github.com/reliant-labs/forge/internal/sbomoci/ocitest
+github.com/reliant-labs/forge/internal/scratchmod
+github.com/reliant-labs/forge/internal/secrets
+github.com/reliant-labs/forge/internal/shellbuildtokens
+github.com/reliant-labs/forge/internal/sitecrawl
+github.com/reliant-labs/forge/internal/skillcatalog
+github.com/reliant-labs/forge/internal/sqllex
+github.com/reliant-labs/forge/internal/stackdocker
+github.com/reliant-labs/forge/internal/stsresize
+github.com/reliant-labs/forge/internal/suspect
+github.com/reliant-labs/forge/internal/testcollect
+github.com/reliant-labs/forge/internal/testflakes
+github.com/reliant-labs/forge/internal/testlocal
+github.com/reliant-labs/forge/internal/testretry
+github.com/reliant-labs/forge/internal/toolcache
+github.com/reliant-labs/forge/internal/toolpin
+github.com/reliant-labs/forge/internal/tools/releasekeys
+github.com/reliant-labs/forge/internal/vulnpatch
+github.com/reliant-labs/forge/internal/webruntimepeers
+github.com/reliant-labs/forge/pkg/activity
+github.com/reliant-labs/forge/pkg/adminaction/manifest
+github.com/reliant-labs/forge/pkg/alerting/amconfig
+github.com/reliant-labs/forge/pkg/alerting/pgstore
+github.com/reliant-labs/forge/pkg/appkit
+github.com/reliant-labs/forge/pkg/approval
+github.com/reliant-labs/forge/pkg/authn
+github.com/reliant-labs/forge/pkg/changes
+github.com/reliant-labs/forge/pkg/cmdkit
+github.com/reliant-labs/forge/pkg/config
+github.com/reliant-labs/forge/pkg/controller/controllertest
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/deploy/v1alpha1
+github.com/reliant-labs/forge/pkg/experimentstats
+github.com/reliant-labs/forge/pkg/fluxdelivery
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval
+github.com/reliant-labs/forge/pkg/forgepin
+github.com/reliant-labs/forge/pkg/graphkit
+github.com/reliant-labs/forge/pkg/internal/inprocess
+github.com/reliant-labs/forge/pkg/kcleval
+github.com/reliant-labs/forge/pkg/llmprice
+github.com/reliant-labs/forge/pkg/mcpkit
+github.com/reliant-labs/forge/pkg/migratekit/compat
+github.com/reliant-labs/forge/pkg/money
+github.com/reliant-labs/forge/pkg/mountkit/inventory
+github.com/reliant-labs/forge/pkg/obsbuiltin
+github.com/reliant-labs/forge/pkg/observe/cliev
+github.com/reliant-labs/forge/pkg/observe/genai
+github.com/reliant-labs/forge/pkg/observe/metrics
+github.com/reliant-labs/forge/pkg/observe/observetest
+github.com/reliant-labs/forge/pkg/obsquery
+github.com/reliant-labs/forge/pkg/queryapi
+github.com/reliant-labs/forge/pkg/redact
+github.com/reliant-labs/forge/pkg/resmetrics
+github.com/reliant-labs/forge/pkg/retry/retrytest
+github.com/reliant-labs/forge/pkg/secretgen
+github.com/reliant-labs/forge/pkg/selfupdate/autoupdate
+github.com/reliant-labs/forge/pkg/serverkit/drainbudget
+github.com/reliant-labs/forge/pkg/session
+github.com/reliant-labs/forge/pkg/skills
+github.com/reliant-labs/forge/pkg/svcerr
+github.com/reliant-labs/forge/pkg/tdd
+github.com/reliant-labs/forge/pkg/telemetry/collector
+github.com/reliant-labs/forge/pkg/toolpins
+github.com/reliant-labs/forge/pkg/validate
+::endgroup::
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/b28d87e9731b-570958/lanes/forge-gate.IawTFp/runs/unit-2/unit-race)
+unit shard 2/2: 1168s wall (compile, link and tests)
+PASS
+coverage: 82.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/identity	7.754s	coverage: 82.2% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge	68.223s	coverage: 100.0% of statements
+PASS
+coverage: 96.7% of statements
+ok  	github.com/reliant-labs/forge/internal/goexec	84.713s	coverage: 96.7% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/codemod	101.540s	coverage: 86.0% of statements
+PASS
+coverage: 94.6% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/slowtest	11.634s	coverage: 94.6% of statements
+PASS
+coverage: 90.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit	27.028s	coverage: 90.8% of statements
+PASS
+coverage: 87.3% of statements
+ok  	github.com/reliant-labs/forge/internal/kclrender	124.284s	coverage: 87.3% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/installers	12.015s	coverage: [no statements]
+PASS
+coverage: 89.1% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe	138.619s	coverage: 89.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/lease	6.727s	coverage: 92.2% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testbudget	6.910s	coverage: 92.2% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/orm	12.404s	coverage: 94.3% of statements
+PASS
+coverage: 84.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/cloudcred	7.183s	coverage: 84.5% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/modguard	7.601s	coverage: [no statements]
+PASS
+coverage: 79.6% of statements
+ok  	github.com/reliant-labs/forge/internal/kclplugin	19.927s	coverage: 79.6% of statements
+PASS
+coverage: 83.7% of statements
+ok  	github.com/reliant-labs/forge/internal/storage	59.564s	coverage: 83.7% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/hostslot	14.930s	coverage: 89.3% of statements
+PASS
+coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/depsurface	6.962s	coverage: 80.0% of statements
+PASS
+coverage: 82.7% of statements
+PASS
+coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/eso	4.436s	coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/kcl	7.130s	coverage: 91.1% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/frontenddeps	15.491s	coverage: 87.5% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/schemadef	8.075s	coverage: 92.2% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/scaffolds	3.467s	coverage: 84.8% of statements
+PASS
+coverage: 92.9% of statements
+ok  	github.com/reliant-labs/forge/internal/scaffold	7.257s	coverage: 92.9% of statements
+PASS
+coverage: 88.7% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/devstack	24.426s	coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller	8.489s	coverage: 84.4% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/doctor	3.396s	coverage: 85.6% of statements
+PASS
+coverage: 84.7% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/hostinfra	326.921s	coverage: 84.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting	2.724s	coverage: 88.7% of statements
+PASS
+coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploystate	2.559s	coverage: 85.1% of statements
+PASS
+coverage: 40.9% of statements
+ok  	github.com/reliant-labs/forge/cli	2.818s	coverage: 40.9% of statements
+PASS
+coverage: 88.4% of statements
+ok  	github.com/reliant-labs/forge/internal/cigate	15.828s	coverage: 88.4% of statements
+PASS
+coverage: 12.8% of statements
+ok  	github.com/reliant-labs/forge/cmd/forge-query	1.177s	coverage: 12.8% of statements
+PASS
+coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kcloptions	113.687s	coverage: 93.8% of statements
+PASS
+coverage: 94.7% of statements
+ok  	github.com/reliant-labs/forge/internal/assets	1.467s	coverage: 94.7% of statements
+PASS
+coverage: 66.7% of statements
+ok  	github.com/reliant-labs/forge/cmd/forge	22.117s	coverage: 66.7% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/internal/buildlog	1.279s	coverage: 85.3% of statements
+PASS
+coverage: 88.8% of statements
+PASS
+coverage: 91.3% of statements
+PASS
+coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/internal/changesdecl	1.158s	coverage: 88.8% of statements
+PASS
+coverage: 94.6% of statements
+ok  	github.com/reliant-labs/forge/internal/obsdash	53.913s	coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/internal/benefits	5.290s	coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretaccess	31.156s	coverage: 94.6% of statements
+PASS
+coverage: 95.6% of statements
+PASS
+coverage: 85.4% of statements
+PASS
+coverage: 69.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/cmdutil	2.449s	coverage: 95.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/audit	2.665s	coverage: 85.4% of statements
+	github.com/reliant-labs/forge/internal/clientsymbols		coverage: 0.0% of statements
+PASS
+ok  	github.com/reliant-labs/forge/internal/airbuild	23.369s	coverage: 69.6% of statements
+coverage: 85.0% of statements
+PASS
+coverage: 83.3% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/connectmajor	1.184s	coverage: 83.3% of statements
+ok  	github.com/reliant-labs/forge/internal/codegen	249.548s	coverage: 85.0% of statements
+ok  	github.com/reliant-labs/forge/internal/closedset	2.386s	coverage: 83.6% of statements
+PASS
+coverage: 93.1% of statements
+	github.com/reliant-labs/forge/internal/debug/dlvapi		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/contractsrc	1.254s	coverage: 93.1% of statements
+PASS
+coverage: 81.7% of statements
+PASS
+coverage: 93.0% of statements
+PASS
+coverage: 87.0% of statements
+ok  	github.com/reliant-labs/forge/internal/config	4.288s	coverage: 81.7% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/fix	6.833s	coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/internal/devtelemetry	1.719s	coverage: 87.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/internal/flux	1.053s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/evaluatorsdecl	1.139s	coverage: 88.7% of statements
+PASS
+coverage: 86.4% of statements
+	github.com/reliant-labs/forge/internal/forgepinhook		coverage: 0.0% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/envdoc	2.684s	coverage: 86.4% of statements
+ok  	github.com/reliant-labs/forge/internal/hostedimage	1.598s	coverage: 84.8% of statements
+PASS
+coverage: 82.7% of statements
+PASS
+coverage: 85.9% of statements
+ok  	github.com/reliant-labs/forge/internal/imagesign	1.418s	coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmod	1.298s	coverage: 85.9% of statements
+PASS
+coverage: 93.5% of statements
+PASS
+coverage: 87.7% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/debug	17.426s	coverage: 93.5% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/ledgerfile	5.625s	coverage: 87.7% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/database	13.370s	coverage: 90.0% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/lint/secrets	1.155s	coverage: 91.4% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/finding	1.050s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/seo	1.164s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/suppress	1.053s	coverage: 95.8% of statements
+PASS
+coverage: 89.0% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationver	1.067s	coverage: 89.0% of statements
+PASS
+coverage: 90.1% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/tracinglint	2.976s	coverage: 90.1% of statements
+PASS
+coverage: 86.6% of statements
+ok  	github.com/reliant-labs/forge/internal/mldiscover	2.113s	coverage: 86.6% of statements
+PASS
+coverage: 80.3% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/internal/gitsource	17.429s	coverage: 80.3% of statements
+PASS
+coverage: 89.8% of statements
+PASS
+coverage: 82.6% of statements
+ok  	github.com/reliant-labs/forge/internal/mlrecs	4.768s	coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/internal/nodeengine	1.128s	coverage: 89.8% of statements
+	github.com/reliant-labs/forge/internal/obsbackend/promtest		coverage: 0.0% of statements
+PASS
+coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/kclvendor	15.506s	coverage: 82.6% of statements
+PASS
+coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationgit	8.769s	coverage: 93.2% of statements
+ok  	github.com/reliant-labs/forge/internal/obssnippet	1.052s	coverage: 87.1% of statements
+PASS
+coverage: 91.3% of statements
+PASS
+coverage: 78.3% of statements
+PASS
+coverage: 89.2% of statements
+ok  	github.com/reliant-labs/forge/internal/pathshadow	1.041s	coverage: 91.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/otelcoltest	2.106s	coverage: 78.3% of statements
+ok  	github.com/reliant-labs/forge/internal/openfiles	3.097s	coverage: 89.2% of statements
+PASS
+coverage: 75.0% of statements
+ok  	github.com/reliant-labs/forge/internal/pkgdirective	1.034s	coverage: 100.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 86.3% of statements
+PASS
+coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/internal/projectstore	1.033s	coverage: 75.0% of statements
+	github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/internal/releasecompose	1.583s	coverage: 100.0% of statements
+PASS
+coverage: 92.8% of statements
+ok  	github.com/reliant-labs/forge/internal/derivecontract	27.428s	coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/releasetimeline	1.522s	coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci/ocitest	1.097s	coverage: 92.8% of statements
+PASS
+coverage: 90.0% of statements
+PASS
+coverage: 89.9% of statements
+PASS
+coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/scratchmod	1.954s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shellbuildtokens	1.102s	coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/secrets	1.934s	coverage: 89.8% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: [no statements]
+PASS
+coverage: 78.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sqllex	1.060s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/mockheaderguard	13.087s	coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/sitecrawl	1.454s	coverage: 78.4% of statements
+PASS
+coverage: 91.6% of statements
+PASS
+coverage: 79.4% of statements
+ok  	github.com/reliant-labs/forge/internal/stsresize	1.471s	coverage: 91.6% of statements
+ok  	github.com/reliant-labs/forge/internal/skillcatalog	3.194s	coverage: 79.4% of statements
+PASS
+coverage: 92.4% of statements
+PASS
+coverage: 78.8% of statements
+ok  	github.com/reliant-labs/forge/internal/suspect	3.367s	coverage: 92.4% of statements
+ok  	github.com/reliant-labs/forge/internal/sbom	7.714s	coverage: 78.8% of statements
+PASS
+coverage: 84.4% of statements
+ok  	github.com/reliant-labs/forge/internal/testlocal	6.600s	coverage: 84.4% of statements
+PASS
+coverage: 95.3% of statements
+PASS
+coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/internal/toolcache	1.116s	coverage: 95.3% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/testretry	8.274s	coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/internal/toolpin	1.163s	coverage: 87.5% of statements
+PASS
+coverage: 46.2% of statements
+ok  	github.com/reliant-labs/forge/internal/tools/releasekeys	2.382s	coverage: 46.2% of statements
+PASS
+coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/internal/webruntimepeers	1.031s	coverage: 85.6% of statements
+PASS
+coverage: 87.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/activity	1.647s	coverage: 87.9% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/adminaction/manifest	1.030s	coverage: 92.6% of statements
+PASS
+coverage: 95.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/amconfig	1.210s	coverage: 95.8% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	1.664s	coverage: 94.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit	1.053s	coverage: 100.0% of statements
+PASS
+coverage: 91.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/approval	1.701s	coverage: 91.9% of statements
+PASS
+coverage: 94.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/authn	2.894s	coverage: 94.0% of statements
+PASS
+coverage: 89.3% of statements
+ok  	github.com/reliant-labs/forge/internal/vulnpatch	16.710s	coverage: 89.3% of statements
+PASS
+coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/cmdkit	1.064s	coverage: 95.3% of statements
+PASS
+coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes	4.869s	coverage: 92.1% of statements
+PASS
+coverage: 93.8% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/controller/controllertest	1.087s	coverage: 93.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/config	2.896s	coverage: 91.0% of statements
+PASS
+coverage: 95.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.029s	coverage: 95.5% of statements
+PASS
+coverage: 90.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	23.991s	coverage: 90.6% of statements
+PASS
+coverage: 93.5% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	4.025s	coverage: 93.5% of statements
+PASS
+coverage: 64.7% of statements
+PASS
+coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend/obstest	71.335s	coverage: 87.5% of statements
+PASS
+coverage: 97.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/v1alpha1	1.322s	coverage: 64.7% of statements
+ok  	github.com/reliant-labs/forge/internal/testflakes	60.956s	coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/experimentstats	1.096s	coverage: 97.6% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/forgepin	1.099s	coverage: 87.5% of statements
+PASS
+coverage: 96.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/graphkit	1.130s	coverage: 96.4% of statements
+PASS
+coverage: 82.3% of statements
+PASS
+coverage: 96.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/internal/inprocess	1.070s	coverage: 96.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery	3.637s	coverage: 82.3% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 92.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/kcleval	1.392s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/llmprice	1.439s	coverage: 92.6% of statements
+PASS
+coverage: 46.4% of statements
+PASS
+coverage: 97.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/mcpkit	1.069s	coverage: 46.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit/compat	1.035s	coverage: 97.0% of statements
+PASS
+coverage: 94.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/money	1.056s	coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit/inventory	1.112s	coverage: 100.0% of statements
+PASS
+coverage: 91.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsbuiltin	2.014s	coverage: 91.2% of statements
+PASS
+coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/genai	1.250s	coverage: 97.8% of statements
+PASS
+coverage: 87.7% of statements
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/metrics	1.184s	coverage: 87.7% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/cliev	4.889s	coverage: 85.3% of statements
+PASS
+coverage: 90.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/observetest	1.052s	coverage: 91.0% of statements
+PASS
+coverage: 90.5% of statements
+	github.com/reliant-labs/forge/pkg/queryapi		coverage: 0.0% of statements
+PASS
+coverage: 96.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbanalyze	41.810s	coverage: 90.9% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	1.689s	coverage: 90.5% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/redact	1.146s	coverage: 96.5% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/resmetrics	1.522s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry/retrytest	1.032s	coverage: 100.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretgen	1.582s	coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/serverkit/drainbudget	1.026s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/autoupdate	1.098s	coverage: 88.8% of statements
+PASS
+coverage: 98.6% of statements
+PASS
+coverage: 85.6% of statements
+PASS
+coverage: 87.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/skills	1.371s	coverage: 98.6% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/internal/testcollect	78.936s	coverage: 85.6% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/session	2.158s	coverage: 87.7% of statements
+PASS
+coverage: 97.8% of statements
+PASS
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/kcleval	18.575s	coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/tdd	1.199s	coverage: 90.5% of statements
+coverage: 90.9% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/toolpins	1.025s	coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/svcerr	3.750s	coverage: 90.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/validate	1.086s	coverage: 94.3% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/telemetry/collector	137.607s	coverage: 94.8% of statements
+PASS
+coverage: 80.2% of statements
+ok  	github.com/reliant-labs/forge/internal/stackdocker	226.327s	coverage: 80.2% of statements
+PASS
+coverage: 73.0% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend	511.691s	coverage: 73.0% of statements
+PASS
+coverage: 94.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/openbao	752.042s	coverage: 94.1% of statements
+FAIL
+coverage: 87.5% of statements
+templates: kept fixture tree /tmp/forge-skill-validate-1924568190
+templates: kept fixture tree /tmp/forge-kcl-module-test-155126952
+FAIL	github.com/reliant-labs/forge/internal/templates	1043.865s
+
+::group::output of failed tests
+=== RUN   TestShippedSkillsFitLoadBudget
+=== RUN   TestShippedSkillsFitLoadBudget/observability/query
+    skills_size_test.go:149: skills/forge/observability/query/SKILL.md: rendered as "reliant forge": 23844 bytes is 164 OVER the 23680 budget (delivery cap 24000 minus navigation 224 and footer 96).
+        Trimming 164 bytes only buys until the next edit: move a separable section into a discoverable sub-skill and leave a one-line pointer. Largest sections:
+           13374 bytes  ## Verbs
+            2744 bytes  ## Backends
+            1608 bytes  ## The JSON contract
+            1563 bytes  ## What was live when: `reliant forge env releases`
+            1168 bytes  (preamble)
+    skills_size_test.go:155: 23844 rendered bytes; -164 bytes of body margin
+--- FAIL: TestShippedSkillsFitLoadBudget/observability/query (0.02s)
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/query is 23844 of 23680 bytes (100%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/crud-overrides is 23679 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/hosting is 23677 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::testing is 23676 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::architecture is 23674 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::service-layer is 23668 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::migration-upgrade is 23654 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ci is 23653 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::adopt/deploy is 23650 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db/deploy-migrations is 23648 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::debug is 23647 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/frontend is 23644 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::api is 23635 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::binaries is 23621 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/release-health is 23620 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::proto is 23603 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::secrets is 23556 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/destination is 23515 of 23680 bytes (99%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::storage/blobstore is 23433 of 23680 bytes (98%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/flux is 23000 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/delivery-policy is 22999 of 23680 bytes (97%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::dev is 22885 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::vuln is 22846 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ci/gate is 22829 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::db is 22763 of 23680 bytes (96%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth is 22674 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/dashboards is 22555 of 23680 bytes (95%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/external is 22488 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/profiles is 22441 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability is 22318 of 23680 bytes (94%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/training is 22191 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/product-events is 22035 of 23680 bytes (93%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::migration/port-go is 21997 of 23680 bytes (92%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/alerts is 21924 of 23680 bytes (92%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::deploy/static-site is 21436 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/dev-loop is 21354 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::contracts is 21315 of 23680 bytes (90%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/instrument/swift is 20973 of 23680 bytes (88%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::ml/discover is 20823 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::auth/authorization is 20781 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/third-party is 20719 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::workers is 20669 of 23680 bytes (87%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::observability/instrument/android is 20347 of 23680 bytes (85%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+    skills_size_test.go:133: ::warning title=Skill headroom::audit-json is 20206 of 23680 bytes (85%, over the 85% headroom line): split a separable section into a sub-skill before it reaches the cap
+--- FAIL: TestShippedSkillsFitLoadBudget (4.94s)
+::endgroup::
+::error::FAIL internal/templates TestShippedSkillsFitLoadBudget
+::error::FAIL internal/templates TestShippedSkillsFitLoadBudget/observability/query
+

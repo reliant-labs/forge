@@ -134,6 +134,21 @@ func TestCheckServiceDockerContext_WarnsOfGitignoredFilesItWouldSend(t *testing.
 	}
 }
 
+// git collapses a wholly ignored directory to its name, and fails when asked
+// from beneath one.
+func TestCheckServiceDockerContext_WarnsOfAContextInsideAnIgnoredDirectory(t *testing.T) {
+	repo, project := contextRepository(t, nil)
+	writeInput(t, repo, "server/gen/deep/a.h", "generated")
+
+	warning, err := checkServiceDockerContext(context.Background(), project, "server", &DockerBuild{Context: "../server/gen/deep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(warning, "1 gitignored file(s)") || !strings.Contains(warning, "a.h") {
+		t.Errorf("warning = %q, want it to name a.h", warning)
+	}
+}
+
 // A release reuses an earlier image only when its declared inputs are
 // unchanged, so those must reach what a repository-root context reaches.
 func TestDockerReleaseBuild_AnEditOutsideTheProjectRebuilds(t *testing.T) {

@@ -1,6 +1,7 @@
 package buildtarget
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/moby/patternmatcher"
 	"github.com/moby/patternmatcher/ignorefile"
+	"github.com/tonistiigi/fsutil"
 )
 
 // A DockerBuild.context written as a path names a directory of the project, or,
@@ -108,9 +109,11 @@ type SentContext struct {
 	Files []string
 }
 
-// ReadSentContext applies docker's ignore rules (moby/patternmatcher, as
-// BuildKit walks a context) to contextDir for a build of dockerfile.
-func ReadSentContext(contextDir, dockerfile string) (SentContext, error) {
+// ReadSentContext lists what a build of dockerfile would send from contextDir,
+// with BuildKit's own context walker (fsutil). Like docker, it enters an
+// excluded directory only when a `!` pattern might bring something beneath it
+// back, so an allow-list ignore file does not cost a walk of the whole tree.
+func ReadSentContext(ctx context.Context, contextDir, dockerfile string) (SentContext, error) {
 	var sent SentContext
 	for _, candidate := range []string{dockerfile + ".dockerignore", filepath.Join(contextDir, ".dockerignore")} {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
@@ -129,51 +132,32 @@ func ReadSentContext(contextDir, dockerfile string) (SentContext, error) {
 			return sent, fmt.Errorf("read %s: %w", sent.IgnoreFile, err)
 		}
 	}
-	matcher, err := patternmatcher.New(patterns)
-	if err != nil {
-		return sent, fmt.Errorf("parse %s: %w", sent.IgnoreFile, err)
+	source, err := fsutil.NewFS(contextDir)
+	if err == nil {
+		sent.Files, err = sentFiles(ctx, source, patterns)
 	}
-
-	root, err := filepath.EvalSymlinks(contextDir)
 	if err != nil {
-		return sent, err
+		return sent, fmt.Errorf("read the build context %s (ignore file %q): %w", contextDir, sent.IgnoreFile, err)
 	}
-	matches := map[string]patternmatcher.MatchInfo{}
-	excludedDirs := map[string]bool{}
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		rel, err := filepath.Rel(root, path)
-		if err != nil || rel == "." {
-			return errors.Join(walkErr, err)
-		}
-		if walkErr != nil {
-			// A directory docker never reads may be unreadable.
-			if excludedDirs[rel] {
-				return filepath.SkipDir
-			}
-			return walkErr
-		}
-		excluded, info, err := matcher.MatchesUsingParentResults(rel, matches[filepath.Dir(rel)])
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			matches[rel], excludedDirs[rel] = info, excluded
-			// A `!` pattern can bring back a file of an excluded directory.
-			if excluded && !matcher.Exclusions() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !excluded {
-			sent.Files = append(sent.Files, filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	if err != nil {
-		return sent, fmt.Errorf("read the build context %s: %w", contextDir, err)
-	}
-	sort.Strings(sent.Files)
 	return sent, nil
+}
+
+// sentFiles is every file and symlink of source that patterns let through,
+// slash-separated and sorted.
+func sentFiles(ctx context.Context, source fsutil.FS, patterns []string) ([]string, error) {
+	filtered, err := fsutil.NewFilterFS(source, &fsutil.FilterOpt{ExcludePatterns: patterns})
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	err = filtered.Walk(ctx, "/", func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			files = append(files, filepath.ToSlash(path))
+		}
+		return err
+	})
+	sort.Strings(files)
+	return files, err
 }
 
 // protectedKinds are what a project keeps out of its images, each with the

@@ -26,7 +26,7 @@ func judgeRepositoryContext(ctx context.Context, projectDir, svcName string, d *
 	}
 	declared := strings.TrimSpace(d.Context)
 	contextDir := filepath.Join(projectDir, declared)
-	sent, err := buildtarget.ReadSentContext(contextDir, resolveProjectPath(projectDir, serviceDockerfile(d)))
+	sent, err := buildtarget.ReadSentContext(ctx, contextDir, resolveProjectPath(projectDir, serviceDockerfile(d)))
 	if err != nil {
 		return "", fmt.Errorf("service %q: %w", svcName, err)
 	}
@@ -54,21 +54,36 @@ func judgeRepositoryContext(ctx context.Context, projectDir, svcName string, d *
 // gitignoredFiles is those of sent (relative to contextDir) that git ignores,
 // nil when git cannot say.
 func gitignoredFiles(ctx context.Context, contextDir string, sent []string) []string {
-	cmd := exec.CommandContext(ctx, "git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
-	cmd.Dir = contextDir
-	out, err := cmd.Output()
+	git := func(dir string, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	where, err := git(contextDir, "rev-parse", "--show-toplevel", "--show-prefix")
+	if err != nil {
+		return nil
+	}
+	top, prefix, _ := strings.Cut(strings.TrimSuffix(where, "\n"), "\n")
+	// --directory names a wholly ignored directory once, so build output is not
+	// listed file by file. Asked at the top: from beneath an ignored directory
+	// git fails on it.
+	out, err := git(top, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
 	if err != nil {
 		return nil
 	}
 	ignored := map[string]bool{}
-	for _, path := range strings.Split(string(out), "\x00") {
-		if path != "" {
-			ignored[path] = true
-		}
+	for _, path := range strings.Split(out, "\x00") {
+		ignored[path] = true
 	}
 	var found []string
 	for _, file := range sent {
-		if ignored[file] {
+		path := prefix + file
+		hit := ignored[path]
+		for i := 0; !hit && i < len(path); i++ {
+			hit = path[i] == '/' && ignored[path[:i+1]]
+		}
+		if hit {
 			found = append(found, file)
 		}
 	}

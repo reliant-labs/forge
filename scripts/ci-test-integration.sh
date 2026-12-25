@@ -21,8 +21,10 @@ case $lane in
       scripts/ci-go-test.sh -race -tags=integration -json -covermode=atomic -coverprofile="$run/$lane/cover.out" -timeout=15m ${skip[@]+"${skip[@]}"} ./internal/storage
     ;;
   integration-clickhouse)
+    # -count=1: a replayed pass starts no container, so it says nothing about
+    # the ClickHouse this run would get.
     scripts/ci-forge.sh test capture --run "$run" --lane "$lane" -- \
-      scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/$lane/cover.out" -timeout=20m ${skip[@]+"${skip[@]}"} ./pkg/obsquery ./pkg/alerting ./internal/obsdash ./pkg/obsbuiltin
+      scripts/ci-go-test.sh -tags=integration -count=1 -json -coverprofile="$run/$lane/cover.out" -timeout=20m ${skip[@]+"${skip[@]}"} ./pkg/obsquery ./pkg/alerting ./internal/obsdash ./pkg/obsbuiltin
     ;;
   integration)
     KUBEBUILDER_ASSETS="$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2 use -p path 1.37.0)"

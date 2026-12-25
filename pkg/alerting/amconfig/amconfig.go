@@ -16,10 +16,11 @@
 //
 // The rendered root route has the BLACKHOLE receiver as its default and one
 // child route per org, each matched STRICTLY on `reliant_org_id="<org>"` with
-// continue: false. Everything below an org's route is that org's own: its env
-// routes (matched by labels the rule author set) and its receivers. Nothing an
-// alert, a rule or an env route says can move it out of its org's subtree,
-// because:
+// continue: false (an org with autopilot receivers has a second one before it,
+// matched on the same label). Everything below an org's route is that org's
+// own: its env routes (matched by labels the rule author set) and its
+// receivers. Nothing an alert, a rule or an env route says can move it out of
+// its org's subtree, because:
 //
 //   - reliant_org_id is set by the evaluator from the RuleSource's identity and
 //     can never come from a rule (forge/pkg/alerting strips reliant_*);
@@ -35,20 +36,23 @@
 // # Autopilot receivers
 //
 // An autopilot receiver (a Reliant Autopilot automation) is reached by no env
-// route. It gets a route of its own at the TOP of its org's subtree, with
-// continue: true, so every alert of the org that passes its filter reaches it
-// and then carries on to the org's own routing exactly as before. Three things
-// keep that true:
+// route. An org that has any gets a second route of its own BEFORE its routing,
+// with continue: true, that holds one route per autopilot receiver: every alert
+// of the org that passes a receiver's filter reaches it, and then carries on to
+// the org's own routing exactly as before. Four things keep that true:
 //
-//   - the route sits inside the org's subtree, so it narrows the org matcher
-//     like any child and cannot see another org's alerts;
-//   - it is scoped to the environments its automation's project owns
+//   - the route has the org matcher too, so its children narrow it like any
+//     other and cannot see another org's alerts;
+//   - each child is scoped to the environments its automation's project owns
 //     (reliant_env_id, resolved by the caller into Autopilot.EnvIDs) — an
 //     autopilot receiver with no environment in scope gets no route at all;
-//   - the org's own routing is wrapped in ONE catch-all child that keeps the
-//     org's default receiver. Alertmanager uses a parent's receiver only when
-//     no child matched, so without the wrapper a match on the autopilot route
-//     would silently cost the org its default (in-app) delivery.
+//   - it stands BESIDE the org's routing, not inside it. Alertmanager uses a
+//     parent's receiver only when no child matched, so inside it a match on an
+//     autopilot route would silently cost the org its default (in-app)
+//     delivery; and a level added around the org's routing would change the
+//     group key of every alert of the org (see below);
+//   - it takes no test alert (TestLabel): one reaches the receiver it names and
+//     no other, through the org's own routing.
 //
 // The filter is a severity match OR an alert-name match (the platform's issue
 // alerts, whatever their severity); Alertmanager ANDs a route's matchers, so the
@@ -56,6 +60,16 @@
 //
 // TestNoRouteDeliversAcrossOrgs enumerates this property over the real
 // Alertmanager routing tree (dispatch.NewRoute), not over the YAML.
+//
+// # Group keys
+//
+// Alertmanager's group key is the matchers of every route from the root down,
+// then the grouping labels, and it identifies an incident to whoever receives
+// it: a webhook carries it, and PagerDuty's dedup key is its hash. If it changes
+// while an alert fires, the receiver is told of a second incident and never that
+// the first one ended. So an org's routes keep their matchers, and their depth,
+// whatever autopilot receivers it adds or removes
+// (TestAReceiverChangeKeepsTheGroupKeysOfTheOthers).
 //
 // # Secrets
 //
@@ -278,8 +292,8 @@ func Render(in Input) (Rendered, error) {
 				})
 			}
 		}
-		// Autopilot routes next, each continue: true: they observe, and the
-		// alert goes on to the org's own routing below.
+		// Autopilot routes, each continue: true, so an alert reaches every
+		// autopilot receiver whose filter it passes.
 		for _, name := range sortedKeys(byOrg[org]) {
 			if r := byOrg[org][name]; live[name] && r.Type == TypeAutopilot {
 				if node := autopilotNode(org, name, r.Autopilot); node != nil {
@@ -298,20 +312,18 @@ func Render(in Input) (Rendered, error) {
 		// the org's default: with no env route matching, the org's in-app
 		// receiver (or first receiver) gets it.
 		def := defaultReceiver(org, byOrg[org], live)
-		routes := tests
 		if len(autopilots) > 0 {
-			// A matched autopilot route would otherwise count as "a child
-			// matched" and cost the org its default receiver: the org's own
-			// routing becomes one catch-all child that keeps it (see the
-			// package comment).
-			wrapper := map[string]any{"receiver": def, "continue": false}
-			if len(own) > 0 {
-				wrapper["routes"] = own
-			}
-			routes = append(append(routes, autopilots...), wrapper)
-		} else {
-			routes = append(routes, own...)
+			// Beside the org's own route, never around it: they observe, and
+			// the alert goes on to that route under the group key it has
+			// without them (see the package comment).
+			children = append(children, map[string]any{
+				"matchers": []string{matcher(OrgLabel, org), matcher(TestLabel, "")},
+				"receiver": Blackhole,
+				"continue": true,
+				"routes":   autopilots,
+			})
 		}
+		routes := append(tests, own...)
 		child := map[string]any{
 			"matchers": []string{matcher(OrgLabel, org)},
 			"receiver": def,

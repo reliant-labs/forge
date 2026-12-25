@@ -1854,7 +1854,7 @@ func upBuildDeployPhases(ctx context.Context, in upClusterInput) error {
 			}
 		}
 		_, kubeconfigSpan := startUpSpan(ctx, "kubeconfigs")
-		err = mintKubeconfigSecrets(ctx, entities.KubeconfigSecrets, ownerNetwork, deployNS)
+		err = mintUpKubeconfigSecrets(ctx, opts.env, entities, ownerNetwork, deployNS)
 		if len(entities.KubeconfigSecrets) == 0 {
 			kubeconfigSpan.discard()
 		}

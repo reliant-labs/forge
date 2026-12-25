@@ -105,6 +105,8 @@ func TestReleaseCut_FilesDeclaredDebugOutputsUnderTheShippedBuild(t *testing.T) 
 	if err != nil || !ok {
 		t.Fatalf("Open = %v, %v", ok, err)
 	}
+	// Before t.TempDir removes the files: Windows refuses to delete an open one.
+	t.Cleanup(func() { _ = b.Close() })
 	kinds := map[string]bool{}
 	for _, f := range b.Manifest.Files {
 		kinds[f.Kind] = true

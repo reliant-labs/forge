@@ -51,7 +51,7 @@ func TestDBQueryComponentCommand(t *testing.T) {
 					fmt.Fprint(w, serverRouteReply)
 				default:
 					t.Errorf("unexpected kube request (must not read Secrets or port-forward): %s", r.URL.Path)
-					http.Error(w, "forbidden", 403)
+					http.Error(w, "forbidden", http.StatusForbidden)
 				}
 			}))
 			defer server.Close()
@@ -75,6 +75,38 @@ func TestDBQueryComponentCommand(t *testing.T) {
 			_, _, err = runDBQueryCmdStderr(t, "prod", "select 1", "--addr", "localhost:5432")
 			if err == nil || calls != 1 {
 				t.Fatalf("address override accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestDBQueryTransportWithoutDataAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		entities string
+	}{
+		{"workload", `{"output":{"workloads":[{"name":"api","kind":"service","runtime":{"type":"hosted"},"spec":{"kind":"service"}}]}}`},
+		{"external database", `{"output":{"external_databases":[{"name":"ledger","query_via":"control_plane"}]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, err := parseKCLEntities([]byte(tc.entities))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e == nil || e.DataAccess != nil {
+				t.Fatalf("expected entities with absent data_access: %+v", e)
+			}
+			if got := dbQueryPolicy(e); got != "audited" {
+				t.Fatalf("policy = %q, want audited", got)
+			}
+			caller := &fakeQueryDatabase{reply: serverRouteReply}
+			withHostedDB(t, caller)
+			target, err := resolveDBQueryTransport(context.Background(), dbQueryOptions{env: "prod", workload: "api"}, "", e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target.scope.Transport != "control-plane" || target.remote == nil {
+				t.Fatalf("wrong route: %+v", target.scope)
 			}
 		})
 	}

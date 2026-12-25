@@ -26,6 +26,11 @@ func TestQueryIdentityCollisions(t *testing.T) {
 			if _, err := expandTierDeclarations([]any{tc.record, account(tc.identity, "other")}, nil, nil); err != nil {
 				t.Fatalf("distinct namespace refused: %v", err)
 			}
+			otherCluster := account(tc.identity, "shop-prod")
+			otherCluster["metadata"].(map[string]any)["labels"].(map[string]any)[ClusterRoutingLabel] = "other-cluster"
+			if _, err := expandTierDeclarations([]any{tc.record, otherCluster}, nil, nil); err != nil {
+				t.Fatalf("distinct cluster refused: %v", err)
+			}
 		})
 	}
 }

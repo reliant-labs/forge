@@ -22,6 +22,8 @@ import (
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 	streamhttp "k8s.io/streaming/pkg/httpstream"
+
+	"github.com/reliant-labs/forge/internal/cluster"
 )
 
 // The operator's kube context is the one credential the store-source commands
@@ -102,6 +104,9 @@ type kubeClients struct {
 }
 
 func newKubeClients(cfg *rest.Config) (*kubeClients, error) {
+	// A secret_checks = "declared" deploy reaches the store through here too.
+	cfg = rest.CopyConfig(cfg)
+	cfg.Wrap(cluster.GuardSecretReads)
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err

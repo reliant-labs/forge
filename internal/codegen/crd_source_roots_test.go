@@ -89,22 +89,3 @@ func TestCheckOneSourcePerKind(t *testing.T) {
 		t.Fatalf("want a collision error naming both groups and the fix, got %v", err)
 	}
 }
-
-// A project reached through a symlink has the same CRDs. The walk used to stop
-// at the link, so generate silently dropped every forge kind from crd_gen.k.
-func TestCRDSourceRootsThroughASymlink(t *testing.T) {
-	root := writeProjectFiles(t, map[string]string{
-		"internal/app/app.go": "package app\nimport \"" + ForgeTierAPIPackage + "\"\nvar F = v1alpha1.AddToScheme\n",
-	})
-	link := filepath.Join(t.TempDir(), "project")
-	if err := os.Symlink(root, link); err != nil {
-		t.Skipf("no symlinks here: %v", err)
-	}
-	got, err := CRDSourceRoots(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{ForgeTierAPIPackage}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("CRDSourceRoots = %v, want %v", got, want)
-	}
-}

@@ -236,8 +236,8 @@ table is created, from the schema's own version — so an existing database
 adopts the check without refusing. Those rows carry no filename: which file an
 old database ran under a given number is the one thing it cannot vouch for.
 
-There is no stepping a schema back, and no rollback of a release either — see
-"Roll forward only" below.
+There is no stepping a schema back. A release can be rolled back (deploy an
+earlier one), but its schema stays — see "Roll forward only" below.
 
 ## Adopting a database another tool migrated
 
@@ -414,12 +414,14 @@ What to do instead:
   backfill; switch readers and writers in a release; drop the old shape in a
   LATER release. At every step the previous release still works against the
   new schema.
-- **Roll the app forward too.** There is no release rollback: a bad release is
-  fixed by a new one, cut and promoted like any other. Binding an env to an
-  OLDER release is possible (an ordinary `forge env deploy`, labelled
-  `direction BEHIND`), but it undoes nothing — the older code then runs on the
-  newer schema, which is safe only if every migration since was
-  expand-only and marked `-- forge:backward-compatible`.
+- **Roll the app back, or forward.** Rolling back is deploying an earlier
+  release (an ordinary `forge env deploy`, labelled `direction BEHIND`), allowed
+  down to the env's rollback floor. It undoes no migration — the older code then
+  runs on the newer schema, which is safe only if every migration since was
+  expand-only and marked `-- forge:backward-compatible`. A migration that is not
+  declares `-- forge:breaks-rollback`: promoting it raises a floor, so the
+  rollback past it is refused rather than attempted (`deploy/rollback-floor`).
+  Otherwise fix forward with a new release.
 
 ### Existing down files
 

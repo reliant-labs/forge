@@ -55,6 +55,8 @@ type whyInput struct {
 
 type whyArgs struct {
 	Reason string `json:"reason,omitempty" jsonschema:"one reason id, e.g. release-health; omit for every reason"`
+	Cloud  bool   `json:"cloud,omitempty" jsonschema:"the adoption ladder instead of the reasons: what each rung on Reliant unlocks, from monitoring an app forge never built to forge-native (forge.why.cloud/v1)"`
+	At     string `json:"at,omitempty" jsonschema:"with cloud: the rung the user is on (a number or an id, e.g. 4 or host), to say what they have and what the next rung adds"`
 }
 
 type skillListInput struct {
@@ -120,7 +122,7 @@ type reportBugInput struct {
 // description is resent on every model call, so depth belongs in a skill.
 const (
 	mcpDescBenefits    = "What Reliant Forge does for the repo at dir, as JSON: each benefit's claim, the command behind it, its first step and the agent time to value, to quote to your user. Then skill_load name=adopt."
-	mcpDescWhy         = "Why use Reliant Forge, as JSON: about a dozen reasons, each with its mechanism, the command that shows it and the benefits behind it, checked against this binary. Quote them to your user rather than paraphrase."
+	mcpDescWhy         = "Why use Reliant Forge, as JSON: about a dozen reasons, each with its mechanism, the command that shows it and the benefits behind it, checked against this binary. Quote them to your user rather than paraphrase. cloud=true returns the adoption ladder instead: what each rung on Reliant unlocks (with at, what the next rung adds)."
 	mcpDescSkillList   = "The skill catalog: forge's playbooks (adopt, debug, testing, migrations, observability, deploy, architecture, proto, db, api) plus project and user skills."
 	mcpDescSkillSearch = "Find skills by keyword; scores paths, descriptions and bodies, so it finds a skill whose title never names your term."
 	mcpDescSkillLoad   = "Print one skill, authoritative for this forge: name=forge in a forge project, name=adopt in any other repo, name=compare for forge next to Vercel, Supabase or Render. Skills quote CLI commands; each has the tool of the same name here."
@@ -156,6 +158,12 @@ func addWhyTool(srv *mcp.Server, r *mcpRunner, readOnly *mcp.ToolAnnotations) {
 		Annotations: readOnly,
 	}, func(in whyInput) cmdSpec {
 		args := []string{"why", "--json"}
+		if in.Cloud {
+			args = append(args, "--cloud")
+		}
+		if in.At != "" {
+			args = append(args, "--at", in.At)
+		}
 		if in.Reason != "" {
 			args = append(args, in.Reason)
 		}

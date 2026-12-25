@@ -6,8 +6,8 @@ package cli
 //
 // A deploy is a sequence of side effects against independent targets: the
 // cluster apply, the control-plane publish, each frontend host. A failure in a
-// later one does not undo an earlier one — there is no rollback, recovery is
-// roll forward — so "the deploy failed" and "nothing shipped" are different
+// later one does not undo an earlier one — nothing is reverted automatically;
+// recovery is another deploy — so "the deploy failed" and "nothing shipped" are different
 // facts. On 2026-10-09 a prod deploy applied sixteen cluster workloads and
 // shipped its Firebase frontend, failed afterwards, and printed "nothing
 // shipped". The run before it had done the same with the stages reversed in

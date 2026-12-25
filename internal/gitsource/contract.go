@@ -22,15 +22,16 @@ type SourceResolver interface {
 
 	// Refresh drops the cache entry for a source so the next Resolve
 	// re-fetches it — the supported way to pick up a moved branch or tag.
-	Refresh(src Source) error
+	Refresh(ctx context.Context, src Source) error
 }
 
 // Fetcher materializes a source into a destination directory. It exists
 // as an interface so the resolver can be tested without a network: the
 // production implementation shells out to git, and a test injects a fake.
 //
-// A Fetcher is called only on a cache MISS, and must leave dst either
-// fully populated or absent — the resolver writes the completion marker,
+// A Fetcher is called only on a cache MISS, with a dst that is renamed to its
+// final path afterwards: what it writes must not record dst's absolute path.
+// The resolver writes the completion marker and deletes dst when Fetch fails,
 // so a Fetcher that fails partway is retried rather than trusted.
 type Fetcher interface {
 	// Fetch checks repo out at ref into dst (which does not yet exist).

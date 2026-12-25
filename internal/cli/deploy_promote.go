@@ -322,6 +322,15 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if err != nil {
 		return err
 	}
+	// A backwards deploy that would take back a workload's artifact its
+	// platform never returns (an app store's build), refused with the plan
+	// and before any approval, like a floor (deploy_irreversible.go).
+	// Judged per workload, against the release each one runs: after a
+	// scoped deploy that differs from the env's binding.
+	if err := refuseIrreversibleRollback(ctx, plan, ledger.Rendered, ledger.Releases,
+		workloadRunsFromLedger(ctx, ledger.Bindings, projectDir, env)); err != nil {
+		return err
+	}
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
 	plan.PGONote = pgoNote

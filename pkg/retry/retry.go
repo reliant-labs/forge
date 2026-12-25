@@ -113,7 +113,7 @@ func DoValue[T any](ctx context.Context, p Policy, fn func(ctx context.Context) 
 		}
 
 		delay := p.Backoff.Delay(attempt)
-		if after, ok := RetryAfterOf(err); ok {
+		if after, ok := AfterOf(err); ok {
 			delay = after
 		}
 		if p.NextDelay != nil {

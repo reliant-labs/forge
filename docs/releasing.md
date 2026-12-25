@@ -132,8 +132,8 @@ public surface (CLI command or flag, `forge.yaml`/KCL schema, proto annotation,
 generated-code contract) is never removed or changed incompatibly:
 deprecate it, keep the old path working, and remove it only in a future major,
 which only the owner cuts (`--owner-override vX.Y.Z`). The Go API of `pkg/` is
-not a public surface: a change to it is a `feat` or a `fix` like any other
-(`docs/versioning.md`). The same script, and the same rules, cut reliant and
+not a public surface: an incompatible change to it ships in a minor, under a `feat`
+title, never in a patch (`docs/versioning.md`). The same script, and the same rules, cut reliant and
 control-plane.
 
 **`NEXT_VERSION` names the next feature release (the next minor).** Lint rollout

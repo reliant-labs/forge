@@ -375,8 +375,15 @@ func devAPIsEnvValue(upstreams map[string]string) string {
 // render.k projects) and the longer forge.yaml / scaffold-kind spellings
 // ("vite-spa" / "react-native"), so the dispatch is correct whether the
 // type comes from a rendered KCL entity or a config kind.
+//
+// A "static" frontend (any other site generator, or a folder of HTML) has no
+// public-variable convention forge knows: "", so its variables are named
+// verbatim, and the framework-scoped ones forge sets are skipped
+// (frontendVersionEnvVar, frontendBuildEnv).
 func frontendEnvPrefix(frontendType string) string {
 	switch strings.ToLower(strings.TrimSpace(frontendType)) {
+	case frontendTypeStatic:
+		return ""
 	case "vite", "vite-spa":
 		return "VITE_"
 	case "rn", "react-native", "react_native":
@@ -385,6 +392,10 @@ func frontendEnvPrefix(frontendType string) string {
 		return "NEXT_PUBLIC_"
 	}
 }
+
+// frontendTypeStatic is the KCL forge.Frontend.type of a site forge builds
+// with its declared build_cmd and publishes as is (kcl/schema.k Frontend).
+const frontendTypeStatic = config.FrontendTypeStatic
 
 // isNextFrontend reports whether the frontend type is Next.js (the
 // default). Used to gate the Next-only NEXT_TELEMETRY_DISABLED knob.
@@ -415,7 +426,7 @@ func frontendMockEnvVar(frontendType string) string {
 // deploytarget.StageInput.VersionEnvVar). Empty for a frontend type whose
 // scaffold reads none.
 func frontendVersionEnvVar(frontendType string) string {
-	if frontendEnvPrefix(frontendType) == "EXPO_PUBLIC_" {
+	if p := frontendEnvPrefix(frontendType); p == "EXPO_PUBLIC_" || p == "" {
 		return ""
 	}
 	return frontendEnvPrefix(frontendType) + "APP_VERSION"

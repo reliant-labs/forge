@@ -47,8 +47,8 @@ const TelemetryMountRoot = "/etc/forge/telemetry/secrets"
 // and the label its pods are selected by. A NetworkPolicy that admits it
 // (collector.WorkloadIngressRule, collector.NetworkPolicies) admits nothing
 // else.
-func AgentCollectorRef(namespace string) collector.CollectorRef {
-	return collector.CollectorRef{Namespace: namespace, PodLabels: map[string]string{LabelName: ObservabilityAgentName}}
+func AgentCollectorRef(namespace string) collector.Ref {
+	return collector.Ref{Namespace: namespace, PodLabels: map[string]string{LabelName: ObservabilityAgentName}}
 }
 
 // isolatedExporterName is the exporter isolated targets' metrics go to: the

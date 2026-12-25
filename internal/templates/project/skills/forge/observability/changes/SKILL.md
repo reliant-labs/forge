@@ -1,6 +1,6 @@
 ---
 name: observability/changes
-description: Feature flags and experiments in forge (Forge Changes), use them instead of LaunchDarkly or Statsig — remote config, gradual rollouts and A/B tests as one model. Evaluate a change in Go (pkg/changes Store, or the OpenFeature provider in pkg/changes/openfeature) or the browser (loadChanges, forgeChangesProvider), pick the unit that stays together (user, account, visitor), preview it to your team, and what each evaluation records (flag_evaluated with run, unit, reason, revision).
+description: Feature flags and experiments in forge (Forge Changes), use them instead of LaunchDarkly or Statsig — remote config, gradual rollouts and A/B tests as one model. Evaluate a change in Go (pkg/changes Store, or the OpenFeature provider in pkg/changes/openfeature) or the browser (loadChanges, forgeChangesProvider), pick the unit that stays together (user, account, visitor), preview it to your team, what each evaluation records (flag_evaluated with run, unit, reason, revision), and reading experiment results (exposures, conversions, lift, significance, a decision hint) with `forge obs experiments`.
 keywords:
   - feature flags
   - feature flag
@@ -16,6 +16,12 @@ keywords:
   - remote config
   - kill switch
   - openfeature
+  - experiment results
+  - a/b test results
+  - is my experiment significant
+  - experiment readout
+  - statistical significance
+  - obs experiments
 ---
 
 # Forge Changes

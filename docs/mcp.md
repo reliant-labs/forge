@@ -22,7 +22,7 @@ deploy it. In an existing app, in any language, the server leads with:
   registers it, mints an ingest token per env and prints its
   `OTEL_*` variables. Set them where
   the app runs and any OpenTelemetry SDK sends its traces, logs and metrics to
-  dashboards, issues and alerts at
+  dashboards and issues at
   `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in
   required).
 - **A deploy history from the CI the repo already has.** One

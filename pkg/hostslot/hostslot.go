@@ -37,7 +37,8 @@
 // holder may lock any index, reserved ones first, and a bulk waiter defers
 // to any live express ticket. N is unchanged: the lanes divide the budget.
 // Options.Lane, else FORGE_SLOT_LANE (EnvLane) in Options.Env, picks the
-// lane.
+// lane. FORGE_SLOT_ORDER (EnvOrder) puts an express waiter ahead of the other
+// express waiters (order.go).
 //
 // CPU share. A slot bounds how many heavy jobs run, not how wide each runs,
 // so a holder also runs its children on a share of the machine: Slot.CPUEnv
@@ -130,7 +131,8 @@ type Options struct {
 	// error; an unknown FORGE_SLOT_LANE is bulk.
 	Lane string
 	// Env is the environment read for FORGE_SLOT_HELD, FORGE_SLOTS_DIR,
-	// FORGE_SLOT_LANE, FORGE_<CLASS>_SLOTS and FORGE_<CLASS>_EXPRESS_SLOTS —
+	// FORGE_SLOT_LANE, FORGE_SLOT_ORDER, FORGE_<CLASS>_SLOTS and
+	// FORGE_<CLASS>_EXPRESS_SLOTS —
 	// normally os.Environ(). The package reads no
 	// ambient variable itself, so a nil Env means none is set; in
 	// particular, a caller that leaves it nil cannot see the slot its parent
@@ -203,35 +205,58 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 		return nil, err
 	}
 	bulkQ, expressQ := queue{dir: filepath.Join(dir, "queue")}, queue{dir: filepath.Join(dir, expressQueueDir)}
-	own, reach := bulkQ, capy.bulkSlots()
+	own := bulkQ
+	ord := orderNone
 	if lane == LaneExpress {
-		own, reach = expressQ, capy.Slots
+		own, ord = expressQ, opt.order()
 	}
-	// expressFirst is how many express waiters a bulk waiter defers to: a
-	// bulk waiter tries for a slot only while no express ticket is live.
-	expressFirst := func() int {
+	// recount reads the machine's slot count again (count.go): it may have
+	// changed since the last attempt. reach is how many slots this lane may use.
+	reach := 0
+	recount := func() error {
+		c, err := s.capacity.recount(dir, opt.Env)
+		if err != nil {
+			return err
+		}
+		s.capacity, reach = c, c.bulkSlots()
 		if lane == LaneExpress {
+			reach = c.Slots
+		}
+		return nil
+	}
+	if err := recount(); err != nil {
+		return nil, err
+	}
+	// goFirst is how many waiters this one defers to; it tries for a slot
+	// only while there is none. A bulk waiter defers to every live express
+	// ticket, an express waiter to those of a higher order, for orderMaxWait
+	// at most (order.go).
+	goFirst := func() int {
+		switch {
+		case lane != LaneExpress:
+			return expressQ.ahead("")
+		case time.Since(start) >= orderMaxWait:
 			return 0
 		}
-		return expressQ.ahead("")
+		return expressQ.above(ord)
 	}
-	// admit takes a slot for this lane. The express check before it is not
+	// admit takes a slot for this lane. The goFirst check before it is not
 	// enough alone: an express waiter can file its ticket after that check
 	// and before the lock, and a bulk waiter that then took the freed slot
-	// would overtake it. So a bulk waiter checks again once it holds the
-	// lock, and gives the slot back if an express ticket is live. An express
-	// waiter files its ticket before it tries any slot, so either the
-	// re-check sees that ticket, or the bulk lock came first and the slot
-	// was never free for it.
+	// would overtake it. So a waiter checks again once it holds the lock,
+	// and gives the slot back if a ticket it defers to is live. An express
+	// waiter files its ticket before it waits for a slot, so either the
+	// re-check sees that ticket, or this lock came first and the slot was
+	// never free for it.
 	admit := func() (bool, []Holder, error) {
 		if lane != LaneExpress && bulkAdmitting != nil {
 			bulkAdmitting()
 		}
 		ok, h, err := s.tryAny(dir, opt)
-		if err != nil || !ok || lane == LaneExpress {
+		if err != nil || !ok {
 			return ok, h, err
 		}
-		if expressQ.ahead("") > 0 {
+		if goFirst() > 0 {
 			s.giveBack()
 			if deferredToExpress != nil {
 				deferredToExpress()
@@ -241,7 +266,7 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 		return true, nil, nil
 	}
 	var holders []Holder
-	if own.ahead("") == 0 && expressFirst() == 0 {
+	if own.peers("", ord) == 0 && goFirst() == 0 {
 		ok, h, err := admit()
 		if err != nil {
 			return nil, err
@@ -254,7 +279,7 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 		holders = h
 	}
 
-	t, err := own.enqueue(opt.record("", lane))
+	t, err := own.enqueue(opt.record("", lane), ord)
 	if err != nil {
 		return nil, err
 	}
@@ -266,10 +291,13 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 	}
 	var lastNotice time.Time
 	for {
-		ahead := own.ahead(t.name)
+		if err := recount(); err != nil {
+			return nil, err
+		}
+		ahead := own.peers(t.name, ord)
 		first := 0
 		if ahead < reach {
-			if first = expressFirst(); first > 0 && deferredToExpress != nil {
+			if first = goFirst(); first > 0 && deferredToExpress != nil {
 				deferredToExpress()
 			}
 		}
@@ -286,7 +314,7 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 			holders = h
 		}
 		if opt.Out != nil && time.Since(lastNotice) >= every {
-			fmt.Fprintln(opt.Out, waitingLine(capy, lane, holders, ahead, first, time.Since(start)))
+			fmt.Fprintln(opt.Out, waitingLine(s.capacity, lane, holders, ahead, first, time.Since(start)))
 			lastNotice = time.Now()
 		}
 		select {
@@ -297,8 +325,8 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 	}
 }
 
-// deferredToExpress, when set (tests only), runs each time a bulk waiter
-// that could try for a slot defers to a live express ticket instead.
+// deferredToExpress, when set (tests only), runs each time a waiter that
+// could try for a slot defers to a live express ticket instead.
 var deferredToExpress func()
 
 // bulkAdmitting, when set (tests only), runs each time a bulk waiter has
@@ -539,7 +567,7 @@ func (o Options) capacity(class string) (Capacity, error) {
 		return Capacity{}, err
 	}
 	if o.Slots > 0 {
-		c.Slots, c.Unlimited, c.Source = o.Slots, false, fmt.Sprintf("requested %d", o.Slots)
+		c.Slots, c.Unlimited, c.Source, c.fileCounts = o.Slots, false, fmt.Sprintf("requested %d", o.Slots), false
 		if err := c.resolveExpress(o.Env); err != nil {
 			return Capacity{}, err
 		}
@@ -547,7 +575,7 @@ func (o Options) capacity(class string) (Capacity, error) {
 			return Capacity{}, err
 		}
 	}
-	return c, nil
+	return c.recount(filepath.Join(o.BaseDir(), class), o.Env)
 }
 
 // BaseDir is the directory holding every class's slots for these options.
@@ -638,6 +666,9 @@ type Holder struct {
 	// Lane is LaneBulk or LaneExpress. A record written by a forge that
 	// predates lanes reads as bulk.
 	Lane string
+	// Order is an express waiter's FORGE_SLOT_ORDER: OrderFirst, OrderEarly
+	// or "" (order.go). Always "" for a slot's holder.
+	Order string
 }
 
 func (h Holder) String() string {
@@ -661,7 +692,7 @@ func (h Holder) Overdue() bool {
 	return h.Lane == LaneExpress && h.Slot >= 0 && !h.Since.IsZero() && time.Since(h.Since) > ExpressOverdue
 }
 
-func waitingLine(c Capacity, lane string, holders []Holder, ahead, expressFirst int, waited time.Duration) string {
+func waitingLine(c Capacity, lane string, holders []Holder, ahead, goFirst int, waited time.Duration) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "⏳ forge: waiting for a %s slot (%s lane, %s)", c.Class, lane, waited.Round(time.Second))
 	reach, what := c.Slots, ""
@@ -680,13 +711,13 @@ func waitingLine(c Capacity, lane string, holders []Holder, ahead, expressFirst 
 	if ahead > 0 {
 		fmt.Fprintf(&b, "; %d queued ahead in the %s lane", ahead, lane)
 	}
-	if expressFirst > 0 {
-		fmt.Fprintf(&b, "; %d express waiter(s) go first", expressFirst)
+	if goFirst > 0 {
+		fmt.Fprintf(&b, "; %d express waiter(s) go first", goFirst)
 	}
 	fmt.Fprintf(&b, ". %d slots = %s, %d reserved for express; set %s to change, `forge slot status` to list.",
 		c.Slots, c.Source, c.Express, SlotsEnv(c.Class))
 	if lane != LaneExpress {
-		fmt.Fprintf(&b, " A command bounded to minutes (the tests or lint of named packages) can wait in the express lane: %s=%s.", EnvLane, LaneExpress)
+		b.WriteString(" " + expressRule)
 	}
 	return b.String()
 }
@@ -752,7 +783,7 @@ func readRecord(path string) (record, bool) {
 }
 
 // queue is the waiting line: one locked ticket file per waiter, named so
-// names sort by arrival.
+// names sort by arrival, and by its order (order.go) after that.
 type queue struct{ dir string }
 
 type ticket struct {
@@ -766,9 +797,9 @@ type ticket struct {
 // grace keeps a reaper from deleting a ticket inside that window.
 const ticketGrace = 2 * time.Second
 
-func (q queue) enqueue(rec record) (*ticket, error) {
+func (q queue) enqueue(rec record, ord order) (*ticket, error) {
 	for attempt := 0; ; attempt++ {
-		name := fmt.Sprintf("%019d-%d", time.Now().UnixNano(), os.Getpid())
+		name := fmt.Sprintf("%019d-%d%s", time.Now().UnixNano(), os.Getpid(), ord.suffix())
 		path := filepath.Join(q.dir, name)
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o644)
 		if errors.Is(err, os.ErrExist) && attempt < 5 {
@@ -856,7 +887,9 @@ func (q queue) live(mine string) []Holder {
 			continue
 		}
 		rec, _ := readRecord(path)
-		out = append(out, rec.holder(-1))
+		h := rec.holder(-1)
+		h.Order = ticketOrder(name).String()
+		out = append(out, h)
 	}
 	return out
 }

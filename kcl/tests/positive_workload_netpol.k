@@ -34,6 +34,8 @@ output = forge.render(forge.Bundle {
 assert_declared_egress = output.network_policy.egress_ports == [443, 5432]
 assert_declared_telemetry = output.network_policy.telemetry_namespace == "observability"
 assert_declared_ingress = output.network_policy.ingress_namespace == "envoy-gateway-system"
+# Unset stays off the contract (the renderer supplies cnpg-system).
+assert_unset_database_operator = "database_operator_namespace" not in output.network_policy
 assert_no_kcl_network_policies = len([m for m in output.manifests if m.kind == "NetworkPolicy"]) == 0
 
 # An env that declares none gets no env bundle (Context.Network nil).

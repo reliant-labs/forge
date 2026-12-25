@@ -218,6 +218,17 @@ type Postgres struct {
 	// instance with no public IP).
 	PrivateIP   bool `json:"privateIP,omitempty"`
 	MaxParallel int  `json:"maxParallel"`
+	// CAConfigMap or CASecret holds, at CAKey, the CA that signed Host's
+	// server certificate; the connection is then sslmode=verify-full. Both
+	// empty = sslmode=require, which encrypts and verifies nothing.
+	CAConfigMap string `json:"caConfigMap,omitempty"`
+	CASecret    string `json:"caSecret,omitempty"`
+	CAKey       string `json:"caKey,omitempty"`
+}
+
+// verifiesServer says whether a CA was named for the server's certificate.
+func (p *Postgres) verifiesServer() bool {
+	return p != nil && (p.CAConfigMap != "" || p.CASecret != "")
 }
 
 // Listener is one API listener.
@@ -399,6 +410,10 @@ func (s Spec) Validate() error {
 			bad("storage.postgres needs exactly one of cloudSQLInstance or host")
 		case p.CloudSQLInstance != "" && (p.GCPServiceAccount == "" || s.CloudSQLProxyImage == ""):
 			bad("storage.postgres.cloudSQLInstance needs gcpServiceAccount (Workload Identity) and cloudSQLProxyImage")
+		case p.CAConfigMap != "" && p.CASecret != "":
+			bad("storage.postgres takes caConfigMap or caSecret, not both: name the one object that holds the CA")
+		case p.verifiesServer() && p.Host == "":
+			bad("storage.postgres.caConfigMap / caSecret verify the certificate of a host. With cloudSQLInstance the proxy authenticates the instance itself: drop the CA")
 		}
 	default:
 		bad("storage.type %q must be raft or postgres", s.Storage.Type)

@@ -165,8 +165,8 @@ legacy workload's line can be deleted.
 
 The legacy app must be in a directory of the project. Not its root: the Go
 project's image builds from `./Dockerfile`, so `--beside` refuses a root that
-has a Dockerfile of its own. Not outside it (`--beside ..`): an image builds
-from a context inside the project. A legacy app at the repo root moves into a
+has a Dockerfile of its own. Not outside it (`--beside ..`): `--beside` takes
+a directory of the project. A legacy app at the repo root moves into a
 directory first (`git mv`, and fix any paths its Dockerfile names).
 
 The scaffold shares the env's managed database by default. Keep each app's

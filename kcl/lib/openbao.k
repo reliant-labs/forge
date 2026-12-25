@@ -211,6 +211,12 @@ _storage = lambda s: any -> any {
                 if s.gcp_service_account:
                     "gcpServiceAccount": s.gcp_service_account
                 "maxParallel": s.max_parallel
+                if s.ca_configmap:
+                    "caConfigMap": s.ca_configmap
+                if s.ca_secret:
+                    "caSecret": s.ca_secret
+                if s.ca_configmap or s.ca_secret:
+                    "caKey": s.ca_key
             }
     }
 }
@@ -396,7 +402,7 @@ _required = lambda ob, bootstrap_source: any -> [any] {
     ([
         _prereq(ob, unseal_secret(ob), _unseal_keys(ob), "OpenBao's static seal key (32 bytes, hex), read as BAO_STATIC_KEY. Escrow it OUTSIDE the cluster: it is also what makes backups readable. Provision it with: kubectl -n ${ob.namespace} create secret generic ${unseal_secret(ob)} --from-literal=static-key=\"$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n')\". A bootstrap_source that generates and escrows it is the declarative alternative" + ("" if not ob.seal.previous else ". While seal.previous is declared the Secret holds each key under its own id too: static-key and static-key-${ob.seal.key_id} are the current key, static-key-${ob.seal.previous.key_id} the previous one"))
     ] + ([
-        _prereq(ob, storage_secret(ob), ["connection-url"], "OpenBao's PostgreSQL storage DSN (database ${ob.storage.database}, role ${ob.storage.role}), read as BAO_PG_CONNECTION_URL. Through the Cloud SQL proxy sidecar it dials 127.0.0.1:5432 with sslmode=disable")
+        _prereq(ob, storage_secret(ob), ["connection-url"], "OpenBao's PostgreSQL storage DSN (database ${ob.storage.database}, role ${ob.storage.role}), read as BAO_PG_CONNECTION_URL. " + ("Give it sslmode=verify-full: the pod sets PGSSLROOTCERT to the CA you named" if (ob.storage.ca_configmap or ob.storage.ca_secret) else "Through the Cloud SQL proxy sidecar it dials 127.0.0.1:5432 with sslmode=disable"))
     ] if ob.storage.type == "postgres" else [])) if (not bootstrap_source or bootstrap_source.type == "out_of_band") else []
 }
 

@@ -287,6 +287,55 @@ VALUES (?, ?, ?, ?, 1, 't', 'c', '[]', 1, 0, ?)`, svc, ver, hash, r.fp, r.at); e
 	}
 }
 
+// The forge web runtime switches the SDK's interaction spans off and records one
+// `click` span per real click under its own scope (web-runtime/src/click-capture.ts),
+// so its sessions hold no mousedown. Those clicks are timeline entries, once each,
+// and an SDK click under another scope still is not: its mousedown is.
+func TestRumTimelineHoldsTheWebRuntimesClicks(t *testing.T) {
+	c := startClickHouse(t)
+	ctx := context.Background()
+	rumHostedDB(t, c, "rc")
+	const session = "5f0c1d2e3a4b5c6d7e8f901234567890"
+	span := func(ts, name, scope, spanID, element, xpath string) string {
+		b, err := json.Marshal(map[string]any{
+			"Timestamp": ts, "TraceId": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" + spanID[:1], "SpanId": spanID, "SpanName": name, "SpanKind": "Internal",
+			"ServiceName": "reliant-web", "ScopeName": scope, "StatusCode": "Unset", "Duration": 0,
+			"ResourceAttributes": map[string]string{"rum.sessionId": session, "reliant.env.id": "env-prod", "service.name": "reliant-web", "service.version": "3f9c0e"},
+			"SpanAttributes": map[string]string{"component": "user-interaction", "event_type": name, "target_element": element, "target_xpath": xpath,
+				"location.href": "https://app.example.com/onboarding?token=secret#frag", "http.url": "https://app.example.com/onboarding"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const sdkScope = "@opentelemetry/instrumentation-user-interaction"
+	rumInsert(t, c, "rc", "otel_traces", strings.Join([]string{
+		span("2026-10-19 11:00:01.000000000", "click", "@reliantlabs/forge-web-runtime/clicks", "1aaaaaaaaaaaaaaa", "BUTTON", `//*[@id="root"]/div/button`),
+		span("2026-10-19 11:00:02.000000000", "click", "@reliantlabs/forge-web-runtime/clicks", "2aaaaaaaaaaaaaaa", "A", `//*[@id="root"]/div/a`),
+		span("2026-10-19 11:00:03.000000000", "mousedown", sdkScope, "3aaaaaaaaaaaaaaa", "BUTTON", `//*[@id="go"]`),
+		span("2026-10-19 11:00:03.100000000", "click", sdkScope, "4aaaaaaaaaaaaaaa", "BUTTON", `//*[@id="go"]`),
+		span("2026-10-19 11:00:03.101000000", "click", sdkScope, "5aaaaaaaaaaaaaaa", "BUTTON", `//*[@id="go"]`),
+	}, "\n"))
+
+	page, err := obsquery.ReadTimeline(ctx, rumRunner(c), obsquery.SessionTimeline{Scope: rumScopeOf("rc", "env-prod"), SessionID: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range page.Entries {
+		got = append(got, fmt.Sprintf("%s %s %s %s", e.Kind, e.Element, e.Selector, e.Path))
+	}
+	want := []string{
+		`click BUTTON //*[@id="root"]/div/button /onboarding`,
+		`click A //*[@id="root"]/div/a /onboarding`,
+		`click BUTTON //*[@id="go"] /onboarding`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("clicks\n got %q\nwant %q", got, want)
+	}
+}
+
 // cloneSession rewrites one captured session into another: new id, service,
 // environment, user, entry path, hour and optionally without its error spans.
 func cloneSession(t *testing.T, id, service, env, user, path, hour string, keepErrors bool) string {

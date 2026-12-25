@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	adminaction "github.com/reliant-labs/forge/pkg/adminaction/manifest"
@@ -533,8 +534,13 @@ func (r *BundleReader) CheckAdminActions(s Shape) error {
 	if s.AdminActions == nil || !s.AdminActions.Enabled || r == nil {
 		return nil
 	}
+	needed := []string{BundleFeatureAdminActions, CapabilityServesAdminActions, CapabilityDeliversAdminKeys}
+	configMap := []string{BundleFeatureControlPlaneSecretObject, CapabilityDeliversAdminKeysConfigMap}
+	if slices.ContainsFunc(s.ControlPlaneSecrets, configMapDelivery) {
+		needed = append(needed, configMap...)
+	}
 	var missing []string
-	for _, f := range []string{BundleFeatureAdminActions, CapabilityServesAdminActions, CapabilityDeliversAdminKeys} {
+	for _, f := range needed {
 		if !r.Supports(f) {
 			missing = append(missing, fmt.Sprintf("%q", f))
 		}
@@ -542,10 +548,31 @@ func (r *BundleReader) CheckAdminActions(s Shape) error {
 	if len(missing) == 0 {
 		return nil
 	}
+	if !slices.ContainsFunc(missing, func(m string) bool {
+		return !slices.ContainsFunc(configMap, func(f string) bool { return strconv.Quote(f) == m })
+	}) {
+		return fmt.Errorf("this env sets admin_actions.keys_object = \"config_map\", which this control plane does not deliver yet (it does not advertise %s): "+
+			"it would write a Secret the app does not mount. Leave keys_object unset until the control plane is upgraded", strings.Join(missing, ", "))
+	}
 	return fmt.Errorf("this env enables admin_actions, which this control plane does not serve yet (it does not advertise %s): "+
 		"nobody could run an action and the env's operator keys would never be delivered. "+
 		"Set admin_actions.enabled = False until the control plane is upgraded, or remove the declaration",
 		strings.Join(missing, ", "))
+}
+
+func configMapDelivery(c ShapeControlPlaneSecret) bool {
+	return c.Object == ControlPlaneSecretObjectConfigMap
+}
+
+// limitControlPlaneSecretObject is s without its ConfigMap deliveries, for a
+// reader that does not decode them: dropped, never sent as a Secret. Reached
+// only by a caller that skipped [BundleReader.CheckAdminActions].
+func (r *BundleReader) limitControlPlaneSecretObject(s Shape) Shape {
+	if r.Supports(BundleFeatureControlPlaneSecretObject) || !slices.ContainsFunc(s.ControlPlaneSecrets, configMapDelivery) {
+		return s
+	}
+	s.ControlPlaneSecrets = slices.DeleteFunc(slices.Clone(s.ControlPlaneSecrets), configMapDelivery)
+	return s
 }
 
 // limitAdminActions is s without its admin actions, and without the operator

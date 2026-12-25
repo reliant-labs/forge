@@ -42,6 +42,9 @@ type swapRecord struct {
 	// Path is the install that was replaced; Previous the saved old binary.
 	Path     string `json:"path"`
 	Previous string `json:"previous"`
+	// PreviousSHA256 is Previous's hash when it was saved ("" in a record an
+	// earlier release wrote).
+	PreviousSHA256 string `json:"previous_sha256,omitempty"`
 	// Retained are rollback images of earlier swaps that were never
 	// confirmed, kept until this one is.
 	Retained    []string  `json:"retained,omitempty"`

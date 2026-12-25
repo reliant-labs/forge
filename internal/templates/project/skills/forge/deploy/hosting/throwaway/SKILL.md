@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting/throwaway
-description: Where a hosted deploy made only to try something goes (a smoke test, a probe, a demo, a sandbox for a guide): an organization kept for throwaway deploys, never the one holding the team's real apps. Only when using Reliant's credential helper does RELIANT_FORGE_ORG select the sandbox; explicit tokens and stored logins take precedence. Alternatively use an explicit sandbox credential. Keep the same credential selection for later commands and teardown.
+description: Where a hosted deploy made only to try something goes (a smoke test, a probe, a demo, a sandbox for a guide): an organization kept for throwaway deploys, never the one holding the team's real apps. Only when using Reliant's credential helper does RELIANT_FORGE_ORG select the sandbox; explicit tokens take precedence over it. Alternatively use an explicit sandbox credential. Keep the same credential selection for later commands and teardown.
 ---
 
 # Throwaway deploys: a sandbox org, not your team's
@@ -15,20 +15,16 @@ hand.
 
 First check which credential will be used. forge resolves an explicit `--token`
 (where supported), then the env's declared token variable
-(`FORGE_CONTROL_PLANE_TOKEN` by default), then a stored `forge login` for the
-endpoint, and only then the credential helper. Being signed in to Reliant in
-an agent's shell or terminal does not override those earlier credentials.
-`RELIANT_FORGE_ORG` affects only Reliant's helper, not an explicit token or
-stored login.
+(`FORGE_CONTROL_PLANE_TOKEN` by default), then this machine's one sign-in: the
+credential helper when `FORGE_CREDENTIAL_HELPER` is set (under Reliant), else a
+stored `forge login`, which is not read at all under a helper.
+`RELIANT_FORGE_ORG` affects only Reliant's helper, not an explicit token.
 
-Before using the helper recipe, omit explicit token flags, unset the declared
-token variable, and remove any stored login for the target endpoint with
-`forge logout --endpoint <control-plane URL>`. Logout leaves pasted delegated
-tokens alone: check that the credentials file has no remaining credential for
-that endpoint without exposing its secrets. Ensure Reliant's credential
-helper is configured (`FORGE_CREDENTIAL_HELPER`). If you cannot establish that
-no higher-priority credential remains, use an explicit sandbox token as
-described below instead; do not deploy with the org variable alone.
+Before using the helper recipe, omit explicit token flags and unset the declared
+token variable. Ensure Reliant's credential helper is configured
+(`FORGE_CREDENTIAL_HELPER`). If you cannot establish that, use an explicit
+sandbox token as described below instead; do not deploy with the org variable
+alone.
 
 With those checks complete, name the org for one command:
 

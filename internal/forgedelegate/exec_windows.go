@@ -18,9 +18,12 @@ func markerOwner() int { return os.Getppid() }
 // Exec runs the forge at path with args and exits with its status: Windows has
 // no exec(2), so this process stays alive as the parent and relays the exit
 // code. Stdio is inherited, and a console interrupt reaches both processes.
-// It returns only if the program could not be started.
-func Exec(path string, args, env []string) error {
+// It returns only if the program could not be started. name is as on Unix.
+func Exec(path, name string, args, env []string) error {
 	cmd := exec.Command(path, args...)
+	if name != "" {
+		cmd.Args[0] = name
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = env
 	err := cmd.Run()

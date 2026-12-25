@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -126,14 +126,8 @@ func TestGoldenUptimeAlertSQL(t *testing.T) {
 // TestUptimeAlertsOnClickHouse runs the uptime defaults against a real
 // ClickHouse holding the exporter's gauge table, with one series per case the
 // SQL must get right, and reads the why payload back through pkg/alerting.
-//
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// (password "pw") whose default database has otel_metrics_gauge.
 func TestUptimeAlertsOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "JSONEachRow", "--output_format_json_quote_64bit_integers=0")

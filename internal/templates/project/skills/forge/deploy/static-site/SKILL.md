@@ -42,13 +42,28 @@ it a new folder of its own, as `index.html`:
 ```bash
 mkdir my-page && cp report.html my-page/index.html && cd my-page
 forge project new --in-place --kind site --name my-page   # a name no other project in the org uses
+```
+
+That declares a `type = "static"` frontend with `public_dir = "."`: nothing is
+installed or built (`deploy/static-site/adopt`). Before deploying, add one line
+inside `delivery_policy` in `deploy/kcl/prod/main.k`:
+
+```kcl
+provenance_sbom = forge.Control {mode = "off"}   # no lockfile, so no packages to list
+```
+
+The scaffolded `prod` refuses a release with no SBOM, and a folder with no
+lockfile has none. The line turns that check off, and the vulnerability gate
+then records findings without blocking. Remove it if the page later gets a
+`package.json`.
+
+```bash
 git init && git add -A && git commit -m "Publish one page"
 forge env deploy prod --yes                               # prints "url web: https://…"
 ```
 
-That declares a `type = "static"` frontend with `public_dir = "."`: nothing is
-installed or built (`deploy/static-site/adopt`). `forge env delete prod --yes`
-takes it down. Say two things when you hand over the link:
+`forge env delete prod --yes` takes it down. Say two things when you hand over
+the link:
 
 - **The URL is public.** Anyone who has it can open the page. Do not count on a
   protection setting to restrict it.

@@ -279,8 +279,8 @@ func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag b
 	return pinSkewFrom(projectRoot, forgecompat.PublishedOnly())
 }
 
-// pinSkewFrom is pinSkewFor; published ignores a link to a forge checkout
-// (pinBridge).
+// pinSkewFrom is pinSkewFor; published ignores local-build exemptions and
+// links to forge checkouts, and sends dirty pins to the resolver for refusal.
 func pinSkewFrom(projectRoot string, published bool) (pin, binary string, skewed, devAgainstTag bool) {
 	cfg, ok := readPinFields(projectRoot)
 	if !ok {
@@ -288,10 +288,15 @@ func pinSkewFrom(projectRoot string, published bool) (pin, binary string, skewed
 	}
 	// forge's own repository is built and run from source by the people
 	// changing it; the pin there describes the scaffolds, not the binary.
-	if cfg.ModulePath == forgeModulePathForSkew {
+	if cfg.ModulePath == forgeModulePathForSkew && !published {
 		return "", "", false, false
 	}
 	build := buildinfo.Current()
+	if published && strings.TrimSpace(cfg.ForgeVersion) != "" {
+		if publishedPinNeedsResolution(cfg.ForgeVersion, build, forgeIsLocalBuild()) {
+			return cfg.ForgeVersion, buildinfo.Version(), true, false
+		}
+	}
 	// `replace github.com/reliant-labs/forge => ../forge` in the embedding
 	// binary: the running forge is a local checkout, not a version.
 	if build.ReplacedBy != "" {
@@ -327,8 +332,15 @@ func pinSkewFrom(projectRoot string, published bool) (pin, binary string, skewed
 	// predates the pin is a stale binary, and it regenerated a v1.32.0
 	// project with v1.31.18 templates under a warning (forge report
 	// a54f6ab9). It is handed to the pin like any other skew.
-	devAgainstTag = !buildinfo.IsDevVersion(pin) && buildinfo.IsDevVersion(binary) && forgeIsLocalBuild() && !olderThanPin(binary, pin)
+	devAgainstTag = !published && !buildinfo.IsDevVersion(pin) && buildinfo.IsDevVersion(binary) && forgeIsLocalBuild() && !olderThanPin(binary, pin)
 	return pin, binary, true, devAgainstTag
+}
+
+// A local build is not a published pin, even if its reported version or
+// commit matches. Dirty pins must reach the resolver before any equality
+// comparison can discard their metadata and take the no-skew path.
+func publishedPinNeedsResolution(pin string, build buildinfo.Build, local bool) bool {
+	return forgecompat.DirtyVersion(pin) || build.ReplacedBy != "" || local
 }
 
 // olderThanPin reports whether binary is, by semver, an earlier forge than

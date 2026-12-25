@@ -75,9 +75,9 @@ func Resolve(ctx context.Context, projectRoot, command string, log io.Writer) (F
 	return resolveWith(ctx, forgepinhook.Resolver(), projectRoot, command, log)
 }
 
-// PublishedOnlyEnv, set to 1 in the environment of a forge (or of a host that
-// embeds one), makes its hand-off take the forge a project pins from the
-// published module only, as ResolvePublished does. A host sets it on the
+// PublishedOnlyEnv names the environment variable that, when set to 1 on a
+// forge (or a host that embeds one), makes its hand-off take the forge a project
+// pins from the published module only, as ResolvePublished does. A host sets it on the
 // forge processes it starts for its own use. 0, false, no and off are unset.
 const PublishedOnlyEnv = forgepinhook.PublishedOnlyEnv
 

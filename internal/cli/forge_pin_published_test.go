@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/forgedelegate"
 	"github.com/reliant-labs/forge/pkg/forgepin"
 )
@@ -197,6 +198,84 @@ func TestPublishedOnly_ADirtyPinIsAnError(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPublishedOnly_LocalBuildNeedsResolution(t *testing.T) {
+	for _, build := range []buildinfo.Build{
+		{Version: skewTestPin, Embedded: true, ReplacedBy: "../forge"},
+		{Version: skewTestPin, Embedded: true},
+	} {
+		local := build.ReplacedBy == ""
+		if !publishedPinNeedsResolution(skewTestPin, build, local) {
+			t.Errorf("local forge %+v accepted as published", build)
+		}
+	}
+	if publishedPinNeedsResolution(skewTestPin, buildinfo.Build{Version: skewTestPin}, false) {
+		t.Error("a published build should still use the equality comparison")
+	}
+}
+
+func TestPublishedOnly_BypassesLocalEqualityAndDevTagExemptions(t *testing.T) {
+	for _, version := range []string{skewTestPin, "v99.0.1-0.dev+unknown", dirtySkewPin} {
+		t.Run(version, func(t *testing.T) {
+			skewedProject(t)
+			root, _ := os.Getwd()
+			pin := skewTestPin
+			if version == "v99.0.1-0.dev+unknown" {
+				pin = "v1.0.0"
+				writeForgeYAML(t, root, "name: demo\nmodule_path: github.com/example/demo\nforge_version: "+pin+"\n")
+			}
+			localBuild(t, true)
+			embeddedIn(t, "reliant", "v1.0.0")
+			buildinfo.Set(version, "", "377b61532c0e")
+			for name, resolve := range publishedOnly {
+				t.Run(name, func(t *testing.T) {
+					h, used := armPinSources(t, pin)
+					path, err := resolve(t, root, h)
+					if err != nil || path == "" || len(used.installed) != 1 {
+						t.Fatalf("path %q, err %v, sources %+v; want published pin", path, err, *used)
+					}
+				})
+			}
+			t.Run("version --pinned", func(t *testing.T) {
+				armPinSources(t, pin)
+				t.Setenv(forgepin.PublishedOnlyEnv, "1")
+				pf, err := ResolvePinnedForgePath(context.Background(), root, io.Discard)
+				if err != nil || pf.Path == "" || pf.Source == PinnedSourceSelf {
+					t.Fatalf("forge %+v, err %v; want published pin", pf, err)
+				}
+			})
+		})
+	}
+}
+
+func TestPublishedOnly_MatchingDirtyPinIsAnError(t *testing.T) {
+	root := dirtyPinnedProject(t)
+	buildinfo.Set(skewTestPin, "", "377b61532c0e")
+	localBuild(t, false)
+	for name, resolve := range publishedOnly {
+		t.Run(name, func(t *testing.T) {
+			h, used := armPinSources(t, dirtySkewPin)
+			path, err := resolve(t, root, h)
+			if err == nil || !strings.Contains(err.Error(), "modified working tree") || path != "" {
+				t.Fatalf("path %q, err %v; want dirty refusal", path, err)
+			}
+			if len(used.probed)+len(used.installed)+len(used.built) != 0 {
+				t.Errorf("used %+v", *used)
+			}
+		})
+	}
+	t.Run("version --pinned", func(t *testing.T) {
+		_, used := armPinSources(t, dirtySkewPin)
+		t.Setenv(forgepin.PublishedOnlyEnv, "1")
+		_, err := ResolvePinnedForgePath(context.Background(), root, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "modified working tree") {
+			t.Fatalf("err %v; want dirty refusal", err)
+		}
+		if len(used.probed)+len(used.installed)+len(used.built) != 0 {
+			t.Errorf("used %+v", *used)
+		}
+	})
 }
 
 // An explicit off is unset: the person's own forge keeps every source.

@@ -195,6 +195,10 @@ tool.
   `deploy/kcl-imports`. Code in another repo is a pinned `forge.GitSource`,
   never a `../sibling` path: `deploy/polyrepo`.
 - Image tags are immutable — commit SHA by default, digest-pinned on deploy.
+- An env that builds nothing (published images only) deploys like any other:
+  its release records each declared image, a tag resolved to its digest when
+  the release is cut, so a later re-push of the tag changes nothing until the
+  next release. Each image needs a tag or a digest there, one per repository.
 - Secrets never live in KCL — it is checked in. Reference them
   (`config_secrets`, `forge.SecretRef`, `forge.ManagedSecret`).
 - EVERY image on a CLUSTER or COMPOSE workload names its registry host

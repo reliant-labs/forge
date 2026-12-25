@@ -484,6 +484,10 @@ var newRules = []rolloutGroup{
 		Grace:        &rolloutGrace{Until: "v1.34.0", Reason: "Runbook pages, the legacy docs/runbook.md included, were never checked against the project; warn for a release so each team can fix the stale commands, rpcs, alerts and bindings its pages name before the rules gate"},
 		Rules:        runbookRuleIDs(),
 	},
+	// forge lint: an env whose DockerBuild.context is a path out of the
+	// project (lint_build_context.go). `forge env build` already refuses it;
+	// the rule reports it before a build.
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A project can render an env it never builds (a sample, or a context since replaced by a promoted image); warn for a release before a context outside the project fails forge lint"}, Rules: []string{ruleBuildContextOutsideProject}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

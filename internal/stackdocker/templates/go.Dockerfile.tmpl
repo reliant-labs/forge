@@ -28,7 +28,13 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags="-s -w" -o /out/server {{.Package}}
 
 FROM {{.Runtime}} AS runtime
-RUN apk add --no-cache ca-certificates tzdata \
+# A published base trails the fixes in its own package repository, and a deploy
+# is refused over a critical one, so take them here. A FORGE_DATE that differs
+# per build keeps docker from answering with an earlier build's upgrade; forge
+# passes it when it renders this file, a file of your own needs it in build_args.
+ARG FORGE_DATE=unknown
+RUN apk --no-cache upgrade \
+ && apk add --no-cache ca-certificates tzdata \
  && adduser -D -u 10001 app
 WORKDIR /app
 COPY --from=build /out/server /usr/local/bin/server

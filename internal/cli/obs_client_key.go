@@ -87,7 +87,13 @@ The app's platform and app id come from the env's declaration:
   }
 
 or, for an env with no declaration to read (a monitoring-only env), from
---platform and --app-id. Minting needs an admin of the organization (or a
+--platform and --app-id.
+
+A declared forge.ClientApp.attestation (audit or enforce) is sent with the
+key: the app then proves, once per install, that it is your genuine build
+(App Attest, Play Integrity) and sends the session it gets on every batch.
+A control plane that does not verify attestation (no
+verifies-client-attestation) is refused it, exit 2, before a key is minted. Minting needs an admin of the organization (or a
 machine credential with deploy:write).
 
   ` + Name() + ` obs client-key prod corewake-ios
@@ -112,52 +118,57 @@ plane that does not mint app keys yet).`,
 // resolveClientApp resolves the app from the env's declaration and the flags. A flag
 // that disagrees with the declaration is a mistake, not an override: the
 // declaration is what the platform stamps the telemetry with.
-func resolveClientApp(ctx context.Context, env, name string, o obsClientKeyOpts) (obsbackend.ClientApp, error) {
+//
+// declared reports whether the app came from the declaration: only then does
+// forge speak for its attestation (an app named by flags alone leaves the
+// key's attestation as it is).
+func resolveClientApp(ctx context.Context, env, name string, o obsClientKeyOpts) (app obsbackend.ClientApp, declared bool, err error) {
 	if !checkinNameRE.MatchString(name) {
-		return obsbackend.ClientApp{}, obsbackend.Wrong("app name %q must be lowercase letters, digits, '_', '.' and '-' (as forge.ClientApp.name)", name)
+		return obsbackend.ClientApp{}, false, obsbackend.Wrong("app name %q must be lowercase letters, digits, '_', '.' and '-' (as forge.ClientApp.name)", name)
 	}
 	apps, lookupErr := obsClientAppsLookup(ctx, env)
-	var declared *obsbackend.ClientApp
+	var decl *obsbackend.ClientApp
 	for i := range apps {
 		if apps[i].Name == name {
-			if declared != nil {
-				return obsbackend.ClientApp{}, obsbackend.Wrong("env %s declares client app %q twice", env, name)
+			if decl != nil {
+				return obsbackend.ClientApp{}, false, obsbackend.Wrong("env %s declares client app %q twice", env, name)
 			}
-			declared = &apps[i]
+			decl = &apps[i]
 		}
 	}
-	app := obsbackend.ClientApp{Name: name, Platform: strings.TrimSpace(o.platform), AppID: strings.TrimSpace(o.appID)}
-	if declared != nil {
-		if app.Platform != "" && app.Platform != declared.Platform {
-			return obsbackend.ClientApp{}, obsbackend.Wrong("--platform %s disagrees with env %s's declaration of %s (platform %s): drop the flag, or change the declaration", app.Platform, env, name, declared.Platform)
+	app = obsbackend.ClientApp{Name: name, Platform: strings.TrimSpace(o.platform), AppID: strings.TrimSpace(o.appID)}
+	if decl != nil {
+		if app.Platform != "" && app.Platform != decl.Platform {
+			return obsbackend.ClientApp{}, false, obsbackend.Wrong("--platform %s disagrees with env %s's declaration of %s (platform %s): drop the flag, or change the declaration", app.Platform, env, name, decl.Platform)
 		}
-		if app.AppID != "" && app.AppID != declared.AppID {
-			return obsbackend.ClientApp{}, obsbackend.Wrong("--app-id %s disagrees with env %s's declaration of %s (app_id %s): drop the flag, or change the declaration", app.AppID, env, name, declared.AppID)
+		if app.AppID != "" && app.AppID != decl.AppID {
+			return obsbackend.ClientApp{}, false, obsbackend.Wrong("--app-id %s disagrees with env %s's declaration of %s (app_id %s): drop the flag, or change the declaration", app.AppID, env, name, decl.AppID)
 		}
-		app = *declared
+		app = *decl
 	}
-	if declared == nil && (app.Platform == "" || app.AppID == "") {
+	if decl == nil && (app.Platform == "" || app.AppID == "") {
 		msg := fmt.Sprintf("env %s declares no client app %q: declare it on Observability.client_apps (forge.ClientApp {name, platform, app_id}), or pass --platform and --app-id", env, name)
 		if lookupErr != nil {
 			msg += fmt.Sprintf(" (the declaration could not be read: %v)", lookupErr)
 		}
-		return obsbackend.ClientApp{}, obsbackend.Wrong("%s", msg)
+		return obsbackend.ClientApp{}, false, obsbackend.Wrong("%s", msg)
 	}
 	if !clientAppPlatform(app.Platform) {
-		return obsbackend.ClientApp{}, obsbackend.Wrong("--platform %q must be one of %s", app.Platform, strings.Join(clientAppPlatforms, ", "))
+		return obsbackend.ClientApp{}, false, obsbackend.Wrong("--platform %q must be one of %s", app.Platform, strings.Join(clientAppPlatforms, ", "))
 	}
 	if !clientAppIDRE.MatchString(app.AppID) {
-		return obsbackend.ClientApp{}, obsbackend.Wrong("--app-id %q must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)", app.AppID)
+		return obsbackend.ClientApp{}, false, obsbackend.Wrong("--app-id %q must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)", app.AppID)
 	}
-	return app, nil
+	return app, decl != nil, nil
 }
 
 func clientAppPlatform(p string) bool { return slices.Contains(clientAppPlatforms, p) }
 
 // wireClientApp is BrowserIngestService's ClientApp.
 type wireClientApp struct {
-	Platform string `json:"platform"`
-	AppID    string `json:"appId"`
+	Platform    string                    `json:"platform"`
+	AppID       string                    `json:"appId"`
+	Attestation *wireClientAppAttestation `json:"attestation,omitempty"`
 }
 
 // wireBrowserIngestKey is BrowserIngestService's BrowserIngestKey.
@@ -182,13 +193,15 @@ type obsClientKeyDoc struct {
 	Endpoint string               `json:"endpoint"`
 	Signals  map[string]string    `json:"signals"`
 	Created  bool                 `json:"created"`
+	// Attestation is set when the app's attestation is audit or enforce.
+	Attestation *obsClientKeyAttestation `json:"attestation,omitempty"`
 }
 
 func runObsClientKey(ctx context.Context, d obsAdminDeps, env, name string, o obsClientKeyOpts) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	app, err := resolveClientApp(ctx, env, name, o)
+	app, declared, err := resolveClientApp(ctx, env, name, o)
 	if err != nil {
 		return err
 	}
@@ -200,9 +213,16 @@ func runObsClientKey(ctx context.Context, d obsAdminDeps, env, name string, o ob
 	if err != nil {
 		return err
 	}
+	wireApp := map[string]any{"platform": app.Platform, "appId": app.AppID}
+	if declared {
+		if err := checkAttestationSupported(ctx, s.Caller, app); err != nil {
+			return err
+		}
+		wireApp["attestation"] = attestationRequest(app)
+	}
 	req := map[string]any{
 		"orgId": s.OrgID, "environmentId": envID, "frontend": app.Name,
-		"app": map[string]any{"platform": app.Platform, "appId": app.AppID},
+		"app": wireApp,
 	}
 	var out struct {
 		Key     wireBrowserIngestKey `json:"key"`
@@ -217,6 +237,15 @@ func runObsClientKey(ctx context.Context, d obsAdminDeps, env, name string, o ob
 	if out.Key.App == nil || out.Key.Endpoint == "" {
 		return obsbackend.Undetermined("the control plane answered without an app key (it predates mobile app keys, forge.ClientApp): it needs a newer control plane")
 	}
+	if err := checkAttestationEcho(app, out.Key.App.Attestation); err != nil {
+		return err
+	}
+	// Flags-only lookups preserve the stored policy, so describe the returned
+	// key rather than the absent local declaration. Do not send it in the request.
+	effective := app
+	if !declared && out.Key.App.Attestation != nil {
+		effective.Attestation = &obsbackend.ClientAppAttestation{Mode: out.Key.App.Attestation.Mode}
+	}
 	doc := obsClientKeyDoc{
 		Schema: obsClientKeySchema, OK: true, Env: env, App: app,
 		KeyID: out.Key.ID, Key: out.Key.Key, Endpoint: out.Key.Endpoint, Created: out.Created,
@@ -225,6 +254,7 @@ func runObsClientKey(ctx context.Context, d obsAdminDeps, env, name string, o ob
 			"logs":    out.Key.Endpoint + "/v1/logs",
 			"metrics": out.Key.Endpoint + "/v1/metrics",
 		},
+		Attestation: clientKeyAttestation(effective, out.Key.Endpoint),
 	}
 	if o.jsonOut {
 		return writeJSON(d.Stdout, doc)
@@ -245,6 +275,7 @@ func writeObsClientKey(w io.Writer, doc obsClientKeyDoc) {
 	}
 	fmt.Fprintf(w, "\nBuild the endpoint into the app: it is publishable, and the key in its path is the\n"+
 		"credential (send no authorization header). Set service.name = %s.\n", doc.App.Name)
+	writeClientKeyAttestation(w, doc.Attestation)
 	fmt.Fprintf(w, "Instrumenting the app: %s skill load %s\n", Name(), clientAppSkill(doc.App.Platform))
 }
 

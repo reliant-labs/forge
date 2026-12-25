@@ -2688,6 +2688,13 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "kind": w.kind
         "image": _artifact(w)
         "build_image": _build_image(w) or None
+        # The images this workload runs that forge does not build, AS
+        # DECLARED: spec.image has the env's tag appended to an untagged one,
+        # and a release of an env that builds nothing pins declarations.
+        # Emitted only when forge asks, so the contract of any other render
+        # is unchanged.
+        if option("forge_published_images") and ((w.image and not w.build) or w.sidecars):
+            "published_images": ([w.image] if w.image and not w.build else []) + [s.image for s in (w.sidecars or [])]
         "build": _render_build(w.build)
         if w.release_dependencies is not Undefined:
             "release_dependencies": w.release_dependencies
@@ -3743,6 +3750,8 @@ _all_client_apps = lambda b: Bundle -> [ClientApp] {
 _render_client_app = lambda a: ClientApp -> any {
     {
         "name": a.name, "platform": a.platform, "app_id": a.app_id
+        if a.attestation and a.attestation.mode != "off":
+            "attestation": _render_client_attestation(a)
         "release_health": {
             "crash_free_sessions_min": a.release_health.crash_free_sessions_min
             "crash_free_users_min": a.release_health.crash_free_users_min
@@ -3767,6 +3776,29 @@ _render_client_app = lambda a: ClientApp -> any {
 }
 
 # The declaration, as the Go side (forge env up, the local forwarder) reads it.
+# _render_client_attestation is a forge.ClientApp's attestation, defaults
+# filled (bundle_id and package_name from the app's app_id).
+_render_client_attestation = lambda a: ClientApp -> any {
+    _t = a.attestation
+    {
+        "mode": _t.mode
+        if _t.ios:
+            "ios": {
+                "team_id": _t.ios.team_id
+                "bundle_id": _t.ios.bundle_id or a.app_id
+                "environment": _t.ios.environment
+            }
+        if _t.android:
+            "android": {
+                "package_name": _t.android.package_name or a.app_id
+                "cloud_project_number": _t.android.cloud_project_number
+                "credential_secret": _t.android.credential_secret
+                "certificate_sha256": _t.android.certificate_sha256
+                "device_integrity": _t.android.device_integrity
+            }
+    }
+}
+
 _render_observability = lambda b: Bundle -> any {
     _o = b.observability
     _tel_rules = _tel_alert_rules(b)

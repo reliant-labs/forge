@@ -690,6 +690,10 @@ const (
 	pathCap     = "512"
 	stringMap   = "'Map(String, String)'"
 	spanSession = "ResourceAttributes['rum.sessionId']"
+
+	// webRuntimeClickScope is the scope the forge web runtime records clicks
+	// under: CLICK_SCOPE in web-runtime/src/click-capture.ts.
+	webRuntimeClickScope = "@reliantlabs/forge-web-runtime/clicks"
 )
 
 // Compile builds the timeline statement: five branches over the session's rows,
@@ -697,7 +701,8 @@ const (
 // limit+1 rows.
 //
 //	navigation       otel_traces: documentLoad, routeChange
-//	click            otel_traces: mousedown (the SDK emits click two or three times per click)
+//	click            otel_traces: the forge web runtime's click (one per click), or the SDK's mousedown (it
+//	                 emits click two or three times per click); a page records one or the other, never both
 //	request_failed   otel_traces: fetch / xml-http-request with status >= 400 or an error status
 //	event            otel_traces: scope custom-action
 //	error            error_events, left-joined to error_stacks for the fingerprint
@@ -755,7 +760,8 @@ func (q SessionTimeline) Compile() (Stmt, error) {
 
 	click := span("'click'", "'click'", pathOf(href), "''", zero,
 		"substring(SpanAttributes['target_xpath'], 1, 256)", "substring(SpanAttributes['target_element'], 1, 32)", "''", "''", emptyMap) +
-		spanWhere("SpanName = 'mousedown'", "SpanAttributes['component'] = 'user-interaction'")
+		spanWhere("(SpanName = 'mousedown' OR (SpanName = 'click' AND ScopeName = '"+webRuntimeClickScope+"'))",
+			"SpanAttributes['component'] = 'user-interaction'")
 
 	reqURL := "if(SpanAttributes['http.url'] != '', SpanAttributes['http.url'], SpanAttributes['url.full'])"
 	reqStatus := "toUInt16OrZero(if(SpanAttributes['http.response.status_code'] != '', SpanAttributes['http.response.status_code'], SpanAttributes['http.status_code']))"

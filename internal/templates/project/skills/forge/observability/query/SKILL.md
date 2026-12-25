@@ -15,16 +15,9 @@ keywords:
 
 # Querying the running system: `forge obs`
 
-After a change, four questions decide what to do next:
+Did it work, what broke, what is slow? `forge obs` reads the env's telemetry; `forge env releases` says what was live when. For database rows, use `forge db query` (`db/query`).
 
-- Did it work?
-- What broke?
-- What is slow?
-- What is in the database?
-
-`forge obs` answers the first three against an env's telemetry. `forge env releases` says which release was live when. `forge db query` answers the fourth (`db/query`).
-
-How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env> --class human` reads it, bots left out (`observability/site-speed`, including the raw `forge obs query` fallback). Use it rather than Lighthouse.
+For real-user page speed (Core Web Vitals: LCP, INP, CLS p75 per page), use `forge obs vitals <env> --class human`, not Lighthouse. It reads browser SDK telemetry, excluding bots (`observability/site-speed`, including the raw `forge obs query` fallback).
 
 ## The loop
 
@@ -131,7 +124,7 @@ forge env releases at prod 0af7651916cd43dd8448eb211c80319c   # …at that trace
 forge env releases at prod 2h                # …two hours ago (or `now`)
 ```
 
-`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. The health verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
+`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. `list` reads health for the newest 5 promotions by default: each verdict costs many telemetry queries on the hourly limit your alert rules share, so use `--health=false` for inexpensive polling. Each promotion's `health_lookup` is `read`, `not_read` or `failed`; no verdict is not a healthy one. The verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
 
 `forge obs issue`, `forge obs trace` and `forge db query` documents carry the live `release` (`version`, `promotion_id`, `promoted_at`, `unsettled`), so an agent can go from an error to the change that shipped it. An unreadable ledger leaves `release` out with a warning on stderr; it never fails the verb.
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/config"
@@ -22,7 +23,7 @@ func TestStorageReserveBlocksDirectBuildLanes(t *testing.T) {
 	want := errors.New("host free space below reserve")
 	old, oldLight := checkBuildStorageFn, checkLightBuildStorageFn
 	checkBuildStorageFn = func(string) error { return want }
-	checkLightBuildStorageFn = func(string) error { return want }
+	checkLightBuildStorageFn = func(string, ...siteBuild) error { return want }
 	t.Cleanup(func() { checkBuildStorageFn, checkLightBuildStorageFn = old, oldLight })
 	cfg := &config.ProjectConfig{Name: "test"}
 	ctx := context.Background()
@@ -94,22 +95,29 @@ func TestStorageReserveBlocksEnvUpBeforeSideEffects(t *testing.T) {
 }
 
 // A build with no go build and no image build (a static site) is admitted
-// under the light reserve; a go, image, shell, external, remote or variant
+// by the light lane; a go, image, shell, external, remote or variant
 // build under the full one (obs 4dea8e9e).
 func TestPreflightAdmitsALightBuildUnderTheLightReserve(t *testing.T) {
 	heavyErr, lightErr := errors.New("heavy reserve"), errors.New("light reserve")
 	old, oldLight := checkBuildStorageFn, checkLightBuildStorageFn
 	checkBuildStorageFn = func(string) error { return heavyErr }
-	checkLightBuildStorageFn = func(string) error { return lightErr }
+	var lightSites []siteBuild
+	checkLightBuildStorageFn = func(_ string, sites ...siteBuild) error {
+		lightSites = sites
+		return lightErr
+	}
 	t.Cleanup(func() { checkBuildStorageFn, checkLightBuildStorageFn = old, oldLight })
 
 	site := buildTargetSet{frontends: []config.FrontendConfig{{Name: "web"}}}
-	siteEnv := &KCLEntities{Frontends: []FrontendEntity{{Name: "web"}}}
+	siteEnv := &KCLEntities{Frontends: []FrontendEntity{{Name: "web", Path: "frontends/web"}}}
 	if !lightBuild(site, siteEnv) {
 		t.Fatal("a frontend-only build is not light")
 	}
 	if err := preflightRealBuild(context.Background(), siteEnv, site, buildOptions{}, lightBuild(site, siteEnv)); !errors.Is(err, lightErr) {
 		t.Errorf("site preflight = %v, want the light reserve", err)
+	}
+	if len(lightSites) != 1 || !strings.HasSuffix(filepath.ToSlash(lightSites[0].dir), "frontends/web") {
+		t.Errorf("site preflight estimated %+v, want the web frontend", lightSites)
 	}
 	if lightBuild(site, nil) {
 		t.Error("a build with no render reads as light")

@@ -845,7 +845,13 @@ func (r Runner) goCachePressureLines(capacity uint64) (soft, hard uint64) {
 	if r.Policy.GoCachePressureFreeGiB > 0 {
 		hard = saturatingMul(r.Policy.GoCachePressureFreeGiB, GiB)
 	} else {
-		hard = saturatingMul(r.Policy.HostReserveGiB, GiB)
+		// A reserve of 0 turns admission off, not the pressure trim of a
+		// disk nearly full: that keeps the default line.
+		reserve := r.Policy.HostReserveGiB
+		if reserve == 0 {
+			reserve = DefaultPolicy().HostReserveGiB
+		}
+		hard = saturatingMul(reserve, GiB)
 	}
 	pct := r.Policy.GoCacheSoftPressureFreePercent
 	if pct <= 0 || pct >= 100 {

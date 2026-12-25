@@ -208,7 +208,7 @@ forge env releases	group	allow-version-skew:bool project-dir/C:string
 forge env releases at	cmd	allow-version-skew:bool fields:string json:bool limit:int project-dir/C:string
 forge env releases backfill-migrations	cmd	allow-version-skew:bool dry-run:bool project-dir/C:string since:string
 forge env releases interrupted	cmd	allow-version-skew:bool json:bool project-dir/C:string
-forge env releases list	cmd	allow-version-skew:bool fields:string json:bool limit:int project-dir/C:string since:string
+forge env releases list	cmd	allow-version-skew:bool fields:string health:bool json:bool limit:int project-dir/C:string since:string
 forge env releases show	cmd	allow-version-skew:bool fields:string json:bool limit:int project-dir/C:string
 forge env render	cmd	allow-version-skew:bool cluster:string count:bool fail-on-write:bool json:bool kind:stringSlice list:bool name:string namespace:string no-charts:bool no-digest:bool no-write-check:bool option/D:stringArray project-dir/C:string tag:string target:stringArray
 forge env restart	cmd	allow-version-skew:bool host-ready-timeout:duration project-dir/C:string
@@ -427,7 +427,7 @@ forge release ledger export	cmd	allow-version-skew:bool dir:string env:string pr
 forge release ledger import	cmd	allow-version-skew:bool apply:bool from-file-ledger:string from-git:bool project-dir/C:string rev:string
 forge release ledger show	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge release ledger where	cmd	allow-version-skew:bool json:bool project-dir/C:string
-forge release list	cmd	allow-version-skew:bool fields:string json:bool limit:int project-dir/C:string since:string
+forge release list	cmd	allow-version-skew:bool fields:string health:bool json:bool limit:int project-dir/C:string since:string
 forge release record	cmd	allow-version-skew:bool commit:string env:string image:stringArray json:bool no-run:bool project-dir/C:string run-id:string token:string url:string workload:stringArray
 forge release show	cmd	allow-version-skew:bool fields:string json:bool limit:int project-dir/C:string
 forge release verify	cmd	allow-version-skew:bool concurrency:int json:bool project-dir/C:string strict:bool timeout:duration

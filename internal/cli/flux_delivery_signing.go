@@ -9,7 +9,7 @@ package cli
 // Flux can read, and reaches a registry only when the deploy pushes it to the
 // env's delivery repository (beforeRecordFluxDelivery). So the deploy signs
 // it there, by digest, right after the push and before the record, with the
-// key or identity the env's images are signed with (pkg/imagesign: the same
+// key or identity the env's images are signed with (internal/imagesign: the same
 // key flags, the same privacy rule for a customer key), and then verifies it
 // exactly as the env's Flux will. A bundle that already verifies (a redeploy,
 // a rollback) is not signed again. Keyless, the signer is the identity the
@@ -57,9 +57,9 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cluster"
+	"github.com/reliant-labs/forge/internal/imagesign"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 	"github.com/reliant-labs/forge/pkg/fluxdelivery"
-	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 

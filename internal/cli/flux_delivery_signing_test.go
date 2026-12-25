@@ -9,8 +9,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/reliant-labs/forge/internal/imagesign"
 	"github.com/reliant-labs/forge/pkg/fluxdelivery"
-	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 

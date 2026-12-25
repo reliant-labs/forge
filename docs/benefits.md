@@ -459,7 +459,7 @@ _Enforced · Forge, on any infrastructure_
 - command `forge scaffold operator`
 - library [`pkg/controller`](../pkg/controller)
 - library [`pkg/appkit/operatorkit`](../pkg/appkit/operatorkit)
-- library [`pkg/stsresize`](../pkg/stsresize)
+- source [`internal/stsresize`](../internal/stsresize)
 - library [`pkg/cmdkit`](../pkg/cmdkit)
 - command `forge scaffold crd`
 - skill `binaries` (`forge skill load binaries`)

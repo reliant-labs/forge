@@ -535,7 +535,7 @@ benefits:
       - command: scaffold operator
       - library: pkg/controller
       - library: pkg/appkit/operatorkit
-      - library: pkg/stsresize
+      - path: internal/stsresize
       - library: pkg/cmdkit
       - command: scaffold crd
       - skill: binaries

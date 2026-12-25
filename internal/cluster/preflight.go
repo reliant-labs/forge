@@ -1353,7 +1353,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	}
 
 	// StatefulSet volume check — one read of each live StatefulSet that has
-	// volumeClaimTemplates, judged by the same pkg/stsresize.Decide the resize
+	// volumeClaimTemplates, judged by the same internal/stsresize.Decide the resize
 	// Job and the direct-apply recovery use.
 	if opts.VolumeResize != nil && hasContext {
 		checkVolumeResize(ctx, opts, &wg, sink)

@@ -34,7 +34,7 @@ import (
 // for every config message. This is the first-class config-FILE layer's entry
 // point: it is on, not dormant. Load resolves the file from this flag (or its
 // environment twin — <BINARY>_CONFIG for a message bound to a binary, see
-// ConfigPathEnvFor) and unmarshals it as the layer between defaults and env.
+// PathEnvFor) and unmarshals it as the layer between defaults and env.
 // Registering it persistent means it is also visible to subcommands. The flag
 // is registered idempotently so re-registering on the same command (or a
 // parent that already has it) is safe.
@@ -281,7 +281,7 @@ func quoteJoin(items []string) string {
 // Idempotent, so the shared and whole-message registration paths can both
 // call it, and a RegisterConfigFlag call made first keeps its variable.
 func registerConfigFileFlag(cmd *cobra.Command, msg proto.Message) {
-	RegisterConfigFlag(cmd, ConfigPathEnvFor(binaryOf(msg)))
+	RegisterConfigFlag(cmd, PathEnvFor(binaryOf(msg)))
 }
 
 // Load populates msg in place from cobra flags > environment variables >

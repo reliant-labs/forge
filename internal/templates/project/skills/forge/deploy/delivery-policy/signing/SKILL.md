@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/signing
-description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, and, with one, by a control plane that advertises enforces-image-signing once the env opts in with control_plane_verifies (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; the deprecated control-plane declaration without the opt-in; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
+description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, and, with one, by a control plane that advertises enforces-image-signing once the env opts in with control_plane_verifies (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; how a control plane's verifier reads private images (the platform registry, Google Artifact Registry, registry_credentials for any other, anonymous); the deprecated control-plane declaration without the opt-in; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
 ---
 
 # Signing
@@ -128,7 +128,7 @@ opt-in (and, for a customer key with none, `public_key`). Set
 `control_plane_verifies = True` to have the images signed and verified.
 
 - **Off the promotion path.** The control plane's verifier runs the same
-  verification (forge's `pkg/imagesign`, a pinned cosign) against the registry
+  verification (forge's own, with a pinned cosign) against the registry
   for each release the env's project records, and again when the env's signing
   policy changes, and stores a verdict per image digest and policy. The
   promote reads the verdict; nothing reaches the network inside the
@@ -137,6 +137,84 @@ opt-in (and, for a customer key with none, `public_key`). Set
   and every image the release records a signature on (the cut records one for
   each image it pushed, signed or not). A third-party image the env pins is
   not judged.
+- **Private images.** The verifier (which runs only for an env that opts in
+  with `control_plane_verifies = True`) reads an image's signatures in one of
+  four ways, chosen by the image's registry:
+  - **The platform registry**: with your org's **own verifier credential**,
+    never your workloads' pull secret: `platform:image-signature-verifier` in
+    the org's tokens, read-only (`deploy:read`, which the registry turns into
+    pull on your org's repositories and never push). It is minted on first
+    need, rotated weekly, expires after 14 days, revoked when the org is
+    deleted, and every mint, use and revocation is in the org's audit log.
+    Revoking it yourself is safe: the next verification mints a replacement.
+  - **Google Artifact Registry** (`<location>-docker.pkg.dev`, `gcr.io`):
+    grant **your org's own** Google principal read on **your** repository.
+    The control plane reads your images as that principal and no other org's
+    (Workload Identity Federation: the control plane is the OIDC issuer, and
+    the principal's subject is `org-<your org id>`). On Reliant Cloud it is
+
+    ```
+    principal://iam.googleapis.com/projects/365497043421/locations/global/workloadIdentityPools/image-signature-verifier/subject/org-<your org id>
+    ```
+
+    (a self-run control plane's operator publishes its own pool); a refused
+    verdict also names your principal and the exact command for the
+    repository:
+
+    ```bash
+    gcloud artifacts repositories add-iam-policy-binding <repository> \
+      --location <location> --project <your-project> \
+      --member principal://iam.googleapis.com/projects/365497043421/locations/global/workloadIdentityPools/image-signature-verifier/subject/org-<your org id> \
+      --role roles/artifactregistry.reader
+    ```
+
+    The principal is your org's alone: another org cannot have the verifier
+    read what you granted, and it reads nothing you have not granted.
+  - **Any other private registry** (GitHub Container Registry, Docker Hub, your
+    own): declare a `registry_credentials` entry for its host, naming an env
+    secret that holds a **read-only** token, and set the secret's value:
+
+    ```kcl
+    signing = forge.Signing {
+        mode = "enforce", key = "keyless"
+        oidc_issuer = "https://token.actions.githubusercontent.com"
+        oidc_subject = "https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main"
+        control_plane_verifies = True
+        registry_credentials = [
+            forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+        ]
+    }
+    ```
+
+    ```bash
+    printf '%s' "$TOKEN" | forge env secret set --env prod GHCR_VERIFY_TOKEN
+    ```
+
+    `registry` is the host as the image reference names it, with an optional
+    `:port` (no `https://`, no path); one entry per host. The verifier logs in
+    with it only to pull the image's manifest and its `.sig` and `.att` tags,
+    and only the verifier reads the secret's value. Still, give it the least
+    a pull needs: on GitHub, a fine-grained or classic token with
+    `read:packages` only, never one that can push. A secret with no value
+    is "could not verify", naming the secret and the `forge env secret set`
+    command: `signature_unverified` under `enforce`.
+  - **Anonymous read**: with none of the above, the registry is read
+    anonymously. Grant an anonymous read of the image's signature and
+    attestation tags (`<repo>:sha256-<hex>.sig` and `.att`), or use one of the
+    three above. Until then the verdict is "could not verify", naming the
+    registry's refusal: `signature_unverified` under `enforce`.
+
+  forge declares `registry_credentials` only to a control plane that
+  advertises `reads-verifier-registry-credentials`; to one that does not,
+  `forge env deploy` refuses, naming the capability: remove
+  `registry_credentials` and make the signatures readable another way until
+  the control plane is upgraded. The control plane side ships with its
+  `anystack3/verifier-gar` and `anystack3/verifier-gar-per-org` (Artifact
+  Registry, per-org principals) and `anystack3/verifier-external-registries`
+  (`registry_credentials`) changes.
+  On an env with **no** control plane, `registry_credentials` is accepted and
+  ignored: forge's own promote reads the registry with this machine's docker
+  credentials (`docker login`).
 - **Provenance is required.** Unlike forge's own promote, which accepts an
   image signed only by your CI, the control plane requires the SLSA provenance
   the cut attests, naming this release's version, project and commit, built by

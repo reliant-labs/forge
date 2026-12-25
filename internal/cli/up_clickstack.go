@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/clickstack"
@@ -53,10 +54,42 @@ func withFrontendTelemetryEnv(env []string, e *KCLEntities, fe FrontendEntity, e
 	// Only the endpoint is injected, so only the endpoint can be a decision to
 	// respect: a protocol exported for some other process is not one.
 	env = withDefaultEnv(env, frontendOTLPEnv(e))
+	if isNativeFrontend(fe.Type) {
+		// This is server-only configuration, not a client opt-in. Override even
+		// inherited values so hosted/off runs cannot retain an old local relay.
+		upstream := ""
+		for _, kv := range env {
+			if kv == "FORGE_NATIVE_OTEL_RELAY=1" {
+				upstream = nativeOTLPUpstream(e)
+			}
+		}
+		env = withForcedEnv(env, "FORGE_NATIVE_OTEL_UPSTREAM", upstream)
+	}
 	if envHasNoTelemetryStore(e) {
 		env = withDefaultEnv(env, map[string]string{frontendOTELEnvVar(fe.Type): "off"})
 	}
 	return withDefaultEnv(env, map[string]string{frontendEnvironmentEnvVar(fe.Type): envName})
+}
+
+// nativeOTLPUpstream enables only this run's local ClickStack, never a hosted
+// edge or a forwarder. Accept only a numeric loopback base URL with a port.
+func nativeOTLPUpstream(e *KCLEntities) string {
+	if e == nil || e.Observability == nil || !e.Observability.Enabled || !e.HasLocalStore() {
+		return ""
+	}
+	o := e.Observability
+	if o.DevBrowserHeadersFile != "" || o.Destination != nil {
+		return ""
+	}
+	u, err := url.Parse(o.LocalEndpoint)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1 || port > 65535 {
+		return ""
+	}
+	return u.String()
 }
 
 // envHasNoTelemetryStore reports a container-free env (no ClickStack, no

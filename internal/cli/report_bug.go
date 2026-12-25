@@ -140,8 +140,8 @@ func printReportResult(w io.Writer, output string, res bugreport.Result) error {
 }
 
 // forgeBugReportFiler targets the reporting endpoint with forge's state
-// directory, presenting the stored forge login for that endpoint unless
-// anonymous. A login that does not resolve is simply not presented.
+// directory, presenting this machine's sign-in for that endpoint unless
+// anonymous. A sign-in that does not resolve is simply not presented.
 func forgeBugReportFiler(anonymous bool) *bugreport.Filer {
 	endpoint := bugreport.DefaultEndpoint()
 	f := &bugreport.Filer{Endpoint: endpoint, State: bugreport.NewState(forgeStateDir())}

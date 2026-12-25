@@ -17,6 +17,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     applier                   "forge" for a real env forge applies by
                               declaration, until its units move (transitional),
                               else null
+    secret_checks             "declared" when the deploy checks Secrets by
+                              owner and reads none, present only then
     hub_converges             the delivery units the hub converges, present only
                               when declared (a list, possibly empty)
     clusters, cluster_target, kubeconfig_secrets, connected_clusters
@@ -119,6 +121,7 @@ import .lib.eso as eso_lib
 import .lib.openbao as openbao_lib
 import .lib.external_secret as es_lib
 import .lib.flux_delivery as flux_delivery_lib
+import .lib.projected_kubeconfig as pkc_lib
 
 # Bare aliases for schema instantiation inside lambda bodies (KCL v0.11).
 _TWorkload = tiers.Workload
@@ -1455,7 +1458,9 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
 #          ADMIN_DIR on a cluster (the admin_jwks Secret, re-read when the
 #          control plane re-delivers it), managed secrets on hosted
 #   keys   one admin_jwks ControlPlaneSecret per cluster namespace that runs
-#          one (_admin_cps), which the control plane delivers
+#          one (_admin_cps), which the control plane delivers. With
+#          AdminActions.keys_object = "config_map" the object delivered and
+#          mounted is a ConfigMap of the same name
 #
 # All three are optional to the pod: it starts before the first delivery, and
 # the admin listener answers Unavailable until the keys arrive. A disabled
@@ -1518,6 +1523,7 @@ _admin_cps = lambda workloads: [any], a: any -> [ControlPlaneSecret] {
         name = ADMIN_JWKS_SECRET_NAME
         cluster = t
         kind = ADMIN_JWKS_SECRET_KIND
+        object = a.keys_object
         keys = CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]
         reason = "admin actions: the env's operator-token signing keys, issuer and audience"
     } for _, t in _targets]
@@ -1551,19 +1557,20 @@ _admin_env = lambda w: any, rt: any, bundle: Bundle, env: {str:} -> {str:} {
     {k: v for d in [_base, _imp, _files, _managed] for k, v in d if not _env_set(env, k)}
 }
 
-# The admin_jwks Secret a cluster workload mounts at ADMIN_DIR: optional, so
+# The admin_jwks object a cluster workload mounts at ADMIN_DIR: optional, so
 # the pod starts before the control plane's first delivery.
 _admin_volumes = lambda w: any, rt: any, bundle: Bundle -> [tiers.Volume] {
     [tiers.Volume {
         name = ADMIN_PORT_NAME
         mountPath = ADMIN_DIR
         readOnly = True
-        source = tiers.VolumeSource {secret = tiers.SecretVolumeSource {
-            name = ADMIN_JWKS_SECRET_NAME
-            optional = True
-            items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
-        }}
+        source = _admin_keys_source(bundle.admin_actions.keys_object)
     }] if _admin_serves(w, rt, bundle) and rt.type == "cluster" else []
+}
+
+_admin_keys_source = lambda object: str -> tiers.VolumeSource {
+    _items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
+    tiers.VolumeSource {configMap = tiers.ConfigMapVolumeSource {name = ADMIN_JWKS_SECRET_NAME, optional = True, items = _items}} if object == "config_map" else tiers.VolumeSource {secret = tiers.SecretVolumeSource {name = ADMIN_JWKS_SECRET_NAME, optional = True, items = _items}}
 }
 
 # The env w runs with on rt: its own, then the derived defaults. A blank
@@ -2687,6 +2694,13 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "kind": w.kind
         "image": _artifact(w)
         "build_image": _build_image(w) or None
+        # The images this workload runs that forge does not build, AS
+        # DECLARED: spec.image has the env's tag appended to an untagged one,
+        # and a release of an env that builds nothing pins declarations.
+        # Emitted only when forge asks, so the contract of any other render
+        # is unchanged.
+        if option("forge_published_images") and ((w.image and not w.build) or w.sidecars):
+            "published_images": ([w.image] if w.image and not w.build else []) + [s.image for s in (w.sidecars or [])]
         "build": _render_build(w.build)
         if w.release_dependencies is not Undefined:
             "release_dependencies": w.release_dependencies
@@ -2906,6 +2920,7 @@ _hosted_volume_violations = lambda w: any -> [str] {
     ["volumes[${v.name}] (secret): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.secret']}" for v in (w.volumes or []) if v.source and v.source.secret] \
     + ["volumes[${v.name}] (configMap): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.configMap']}" for v in (w.volumes or []) if v.source and v.source.configMap] \
     + ["volumes[${v.name}] (pvc): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.pvc']}" for v in (w.volumes or []) if v.source and v.source.pvc] \
+    + ["volumes[${v.name}] (kubeconfig): ${tiers.RESTRICTED_FIELD_REASONS['volumes.source.kubeconfig']}" for v in (w.volumes or []) if v.source and v.source.kubeconfig] \
     + ["volumes[${v.name}]: an emptyDir needs sizeLimitBytes on the hosted runtime: hosted scratch space is bounded" \
         for v in (w.volumes or []) if v.source and v.source.emptyDir != None and v.source.emptyDir != Undefined and not v.source.emptyDir.sizeLimitBytes]
 }
@@ -3352,6 +3367,8 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "locations": sorted(e.locations)
     } for e in p.vuln_gate.exemptions if e.packages or e.artifacts or e.locations}
     _lic = {e.package: {"package": e.package, "reason": e.reason, "expires": e.expires} for e in p.license_gate.exemptions} if p.license_gate else {}
+    # Signing.registry_credentials, keyed by registry host (unique: schema.k).
+    _rc = {c.registry: {"registry": c.registry, "username": c.username, "secret": c.secret} for c in p.signing.registry_credentials} if p.signing else {}
     # Freeze windows by name (unique: Freeze's check), rendered sorted.
     _fw = {w.name: {
         "name": w.name
@@ -3378,6 +3395,10 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "control_plane_verifies": True if p.signing and p.signing.control_plane_verifies else None
             "oidc_issuer": p.signing.oidc_issuer if p.signing and p.signing.oidc_issuer else None
             "oidc_subject": p.signing.oidc_subject if p.signing and p.signing.oidc_subject else None
+            # Absent when none are declared, so such a policy renders as it
+            # did before the field; sorted by registry host.
+            if _rc:
+                "registry_credentials": [_rc[r] for r in sorted(_rc)]
         }
         "provenance_sbom": {"mode": p.provenance_sbom.mode}
         "flux_verify": {"mode": _delivery_flux_verify_mode(p, hosted)}
@@ -3523,6 +3544,10 @@ _uptime_default = lambda name: str -> any {
     }
 }
 
+# Up at any answer below 500: what a derived check expects of an address whose
+# own path may legitimately 404 or ask for a login.
+_uptime_below_500 = ["2xx", "3xx", "4xx"]
+
 # A hosted workload that exposes a port: the only workload with a public
 # hostname.
 _uptime_exposes = lambda w: any -> bool {
@@ -3554,15 +3579,18 @@ _uptime_backend = lambda r: any, b: Bundle -> str {
 # Every check forge derives, as {name: check}. A hosted frontend or a hosted
 # workload with an exposed port is checked at its platform hostname; a route
 # is checked at its public URL when some hostname names it, unless that
-# hostname is a wildcard.
+# hostname is a wildcard. A workload may serve nothing at `/` (an API answers
+# 404 there) or ask for a login, so like a route it is up at any answer below
+# 500. A frontend's `/` is its site: a 404 there is an outage.
 _uptime_derived = lambda b: Bundle -> {str: any} {
-    _targets = [f.name for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
-        + [w.name for w in b.workloads if _uptime_exposes(w)]
+    _frontends = [f.name for f in b.frontends if f.runtime and f.runtime.type == "hosted"]
+    _workloads = [w.name for w in b.workloads if _uptime_exposes(w)]
     _routes = [r for r in b.http_routes if wurl_lib.route_public_url(r, b) and not _uptime_wildcard(wurl_lib.route_public_url(r, b))]
-    ({n: _uptime_default(n) | {"target": n} for n in _targets} \
+    ({n: _uptime_default(n) | {"target": n} for n in _frontends} \
+        | {n: _uptime_default(n) | {"target": n, "expect_status": _uptime_below_500} for n in _workloads} \
         | {_uptime_route_name(r): _uptime_default(_uptime_route_name(r)) | {
             "url": wurl_lib.route_public_url(r, b)
-            "expect_status": ["2xx", "3xx", "4xx"]
+            "expect_status": _uptime_below_500
             "backend": _uptime_backend(r, b)
         } for r in _routes}) if _uptime_derives(b) else {}
 }
@@ -3735,11 +3763,14 @@ _all_client_apps = lambda b: Bundle -> [ClientApp] {
 _render_client_app = lambda a: ClientApp -> any {
     {
         "name": a.name, "platform": a.platform, "app_id": a.app_id
+        if a.attestation and a.attestation.mode != "off":
+            "attestation": _render_client_attestation(a)
         "release_health": {
             "crash_free_sessions_min": a.release_health.crash_free_sessions_min
             "crash_free_users_min": a.release_health.crash_free_users_min
             "min_sessions": a.release_health.min_sessions
             "max_drop": a.release_health.max_drop
+            "new_crash_issue_min_events": a.release_health.new_crash_issue_min_events
         }
         if a.sign_in:
             "sign_in": True
@@ -3759,6 +3790,29 @@ _render_client_app = lambda a: ClientApp -> any {
 }
 
 # The declaration, as the Go side (forge env up, the local forwarder) reads it.
+# _render_client_attestation is a forge.ClientApp's attestation, defaults
+# filled (bundle_id and package_name from the app's app_id).
+_render_client_attestation = lambda a: ClientApp -> any {
+    _t = a.attestation
+    {
+        "mode": _t.mode
+        if _t.ios:
+            "ios": {
+                "team_id": _t.ios.team_id
+                "bundle_id": _t.ios.bundle_id or a.app_id
+                "environment": _t.ios.environment
+            }
+        if _t.android:
+            "android": {
+                "package_name": _t.android.package_name or a.app_id
+                "cloud_project_number": _t.android.cloud_project_number
+                "credential_secret": _t.android.credential_secret
+                "certificate_sha256": _t.android.certificate_sha256
+                "device_integrity": _t.android.device_integrity
+            }
+    }
+}
+
 _render_observability = lambda b: Bundle -> any {
     _o = b.observability
     _tel_rules = _tel_alert_rules(b)
@@ -4326,6 +4380,8 @@ _render_managed_database_record = lambda db: any, part_of: str -> any {
             labels = labels_lib.managed_labels(db.name, part_of) | {"forge.dev/cluster" = db.cluster}
         }
         spec = (tiers.managed_database_json(db.spec) | {"dashboards": _dashboards_spec(db.dashboards)}) if db.dashboards else db.spec
+        if db.cluster_settings:
+            clusterSettings = db.cluster_settings
     }
 }
 
@@ -4911,11 +4967,72 @@ _ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
     }
 }
 
+# ---------------------------------------------------------------------------
+# KubeconfigSecret {credential = "projected"} (lib/projected_kubeconfig.k):
+# objects of the release, placed with the workloads that mount them.
+# ---------------------------------------------------------------------------
+
+_projected_kubeconfigs = lambda b: Bundle -> [any] {
+    [k for k in b.kubeconfig_secrets if k.credential == "projected"]
+}
+
+# Every `source.kubeconfig` volume of a cluster workload, with its workload.
+_kubeconfig_mounts = lambda workloads: [any] -> [any] {
+    [{reader = w, volume = v} for w in workloads if w.runtime and w.runtime.type == "cluster" and w.kind != "tool" for v in (w.volumes or []) if v.source and v.source.kubeconfig]
+}
+
+_mounts_of = lambda mounts: [any], decl: str -> [any] {
+    [m for m in mounts if m.volume.source.kubeconfig.configMap == decl]
+}
+
+# Why mount m cannot read declaration k, or "".
+_kubeconfig_mount_problem = lambda k: any, m: any -> str {
+    _target = m.reader.runtime.target
+    _key = m.volume.source.kubeconfig.key or "kubeconfig"
+    _why = "it runs on '" + _target.cluster + "', not in_cluster '" + k.in_cluster + "'" if _target.cluster != k.in_cluster else ( \
+        "it runs in namespace '" + _target.namespace + "', not the declared '" + k.namespace + "' (leave namespace unset)" if k.namespace and _target.namespace != k.namespace else ( \
+        "source.kubeconfig.key is '" + _key + "' and the declaration's key is '" + k.key + "'" if _key != k.key else ""))
+    "${m.reader.name} mounts '${k.name}': ${_why}" if _why else ""
+}
+
+_check_projected_kubeconfigs = lambda b: Bundle -> bool {
+    _decls = _projected_kubeconfigs(b)
+    _mounts = _kubeconfig_mounts(b.workloads)
+    _names = [k.name for k in _decls]
+    _undeclared = ["${m.reader.name}: ${m.volume.source.kubeconfig.configMap}" for m in _mounts if m.volume.source.kubeconfig.configMap not in _names]
+    assert len(_undeclared) == 0, \
+        "a source.kubeconfig volume names a kubeconfig the Bundle does not declare (" + ", ".join(_undeclared) + "): add a forge.KubeconfigSecret of that name with credential = \"projected\" to Bundle.kubeconfig_secrets"
+    _unread = [k.name for k in _decls if len(_mounts_of(_mounts, k.name)) == 0]
+    assert len(_unread) == 0, \
+        "KubeconfigSecret ${_unread}: credential = \"projected\" binds its rules to the ServiceAccount of each cluster workload that mounts it, and none does. Add a volume with source.kubeconfig.configMap set to its name, or, for a reader forge does not run here, keep the credential in a secret store and declare a forge.ExternalSecret with a source"
+    _all = [_kubeconfig_mount_problem(k, m) for k in _decls for m in _mounts_of(_mounts, k.name)]
+    _bad = [p for p in _all if p]
+    assert len(_bad) == 0, "projected kubeconfig:\n  - " + "\n  - ".join(_bad)
+    True
+}
+
+# One ConfigMap and grant per (declaration, reading namespace). With one
+# reading workload they are its objects, so `--target` ships them with it.
+_projected_kubeconfig_manifests = lambda b: Bundle -> [any] {
+    _mounts = _kubeconfig_mounts(b.workloads)
+    [item for k in _projected_kubeconfigs(b) for ns in sorted({m.reader.runtime.target.namespace: 0 for m in _mounts_of(_mounts, k.name)}) \
+        for item in _projected_kubeconfig_objects(k, ns, [m.reader for m in _mounts_of(_mounts, k.name) if m.reader.runtime.target.namespace == ns], b.project)]
+}
+
+_projected_kubeconfig_objects = lambda k: any, ns: str, readers: [any], project: str -> [any] {
+    _owners = sorted({w.name: 0 for w in readers})
+    _accounts = sorted({(w.serviceAccount or w.name): 0 for w in readers})
+    _objects = pkc_lib.objects(k.name, k.key, k.context_name, ns, k.service_account.rules, k.service_account.namespaces, _accounts)
+    _labelled = [_stamp_unit(_stamp_owner(m, _owners[0], project), readers[0].delivery_unit) for m in _objects] if len(_owners) == 1 else \
+        [m | {metadata = m.metadata | {labels = {"app.kubernetes.io/managed-by" = "forge", "app.kubernetes.io/part-of" = project or ns}}} for m in _objects]
+    [_stamp_cluster(m, k.in_cluster) for m in _labelled]
+}
+
 _manifests = lambda b: Bundle, entities: [any] -> [any] {
     _pt = _primary_target(b)
     _ns = _pt.namespace if _pt else ""
     _project = b.project
-    _dbs = [_render_database(db, b) for db in b.databases]
+    _dbs = [_render_database(db, b) | {"cluster_settings": _database_cluster_settings(db, b)} for db in b.databases]
     labels_lib.stamp_env_all(
         [_render_runtime_class_manifest(rc, _ns, _project) for rc in b.runtime_classes] \
         + _namespaces(b, entities) \
@@ -4924,6 +5041,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + (_ml_remediation_executor_objects(b, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + (_ml_spare_manifests(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
+        + _projected_kubeconfig_manifests(b) \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
         + [_render_managed_database_record(db, _project) for db in _dbs if db.runtime == "cluster"] \
@@ -4948,6 +5066,7 @@ render = lambda bundle: Bundle -> any {
     _telemetry_ok = _check_telemetry(bundle)
     _slos_ok = _check_slos(bundle)
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
+    _kubeconfigs_ok = _check_projected_kubeconfigs(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
     {
@@ -4992,6 +5111,11 @@ render = lambda bundle: Bundle -> any {
         # platform's own env), "flux" for one an in-cluster Flux forge installs
         # reconciles, else null. See Bundle.applier.
         "applier": bundle.applier if bundle.applier else None
+        # "declared" keeps the deploy's checks off Secret objects
+        # (Bundle.secret_checks). Absent otherwise, so an env that never set
+        # it renders as before.
+        if bundle.secret_checks == "declared":
+            "secret_checks": bundle.secret_checks
         # The self-hosted delivery of an `applier = "flux"` env, resolved
         # (_render_flux_delivery). Absent for every other env.
         if bundle.applier == "flux":
@@ -5004,7 +5128,9 @@ render = lambda bundle: Bundle -> any {
         "clusters": [_render_cluster(c) for c in bundle.clusters]
         if _pt:
             "cluster_target": _render_cluster_target(_pt)
-        "kubeconfig_secrets": [_render_kubeconfig_secret(k) for k in bundle.kubeconfig_secrets]
+        # The declarations forge mints a Secret for. A projected one is only
+        # manifests (_projected_kubeconfig_manifests), so it is not listed.
+        "kubeconfig_secrets": [_render_kubeconfig_secret(k) for k in bundle.kubeconfig_secrets if k.credential != "projected"]
         "connected_clusters": bundle.connected_clusters if bundle.connected_clusters else None
         "network_policy": {
             "egress_ports": bundle.network_policy.egress_ports
@@ -5012,6 +5138,8 @@ render = lambda bundle: Bundle -> any {
             # follows it unless the author named another.
             "telemetry_namespace": bundle.network_policy.telemetry_namespace or (bundle.observability.agent.namespace if _obs_on(bundle) and bundle.observability.destination and len(_cluster_targets(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability))) > 0 else "")
             "ingress_namespace": bundle.network_policy.ingress_namespace
+            if bundle.network_policy.database_operator_namespace != Undefined:
+                "database_operator_namespace": bundle.network_policy.database_operator_namespace
         } if bundle.network_policy else None
         "workloads": _entities
         "release_manifest_consumers": [{
@@ -5943,6 +6071,8 @@ _render_build_outputs = lambda outputs: [BuildOutput] -> any {
         | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
         | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
         | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) \
+        | ({"kind": o.kind} if o.kind else {}) \
+        | ({"client_app": o.client_app} if o.client_app else {}) \
         | ({"keep_copy": False} if not o.keep_copy else {}) for o in outputs]
 }
 
@@ -6635,6 +6765,9 @@ _render_control_plane_secret = lambda s: ControlPlaneSecret, bundle: Bundle -> a
         "keys": s.keys if s.keys else CONTROL_PLANE_SECRET_KINDS[s.kind]
         "required": s.required if s.required else None
         "reason": s.reason if s.reason else None
+        # Absent for a Secret, which keeps every existing record as it was.
+        if s.object != "secret":
+            "object": s.object
         # A store-delivered Secret says so and carries the source ESO reads, so
         # the shape can derive the namespace's read policy. Absent for a push
         # Secret, which keeps every existing record as it was.

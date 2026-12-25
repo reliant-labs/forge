@@ -234,6 +234,46 @@ func TestFrontendDevServerGetsTheCollectorAndTheEnvName(t *testing.T) {
 	})
 }
 
+func TestNativeRelayDevLaunch(t *testing.T) {
+	local := clickstackEntities(map[string]string{"CLICKSTACK_OTLP_HTTP_PORT": "4419"})
+	hosted := clickstackEntities(map[string]string{"CLICKSTACK_OTLP_HTTP_PORT": "4419"})
+	hosted.Observability.DevBrowserHeadersFile = "/hosted/headers"
+	disabled := clickstackEntities(map[string]string{"CLICKSTACK_OTLP_HTTP_PORT": "4419"})
+	disabled.Observability.Enabled = false
+	noStore := &KCLEntities{Observability: &ObservabilityEntity{Enabled: true, LocalEndpoint: "http://127.0.0.1:4419"}}
+	skipped := clickstackEntities(map[string]string{"CLICKSTACK_OTLP_HTTP_PORT": "4419"})
+	dropOptionalCompose(skipped, []string{"clickstack"})
+	remote := clickstackEntities(map[string]string{"CLICKSTACK_OTLP_HTTP_PORT": "4419"})
+	remote.Observability.LocalEndpoint = "http://example.com:4419"
+	for _, tc := range []struct {
+		name    string
+		e       *KCLEntities
+		enabled bool
+		want    string
+	}{
+		{"local opt in", local, true, "http://127.0.0.1:4419"},
+		{"local default off", local, false, ""},
+		{"hosted", hosted, true, ""},
+		{"disabled", disabled, true, ""},
+		{"no store", noStore, true, ""},
+		{"skipped optional collector", skipped, true, ""},
+		{"remote", remote, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := []string{"FORGE_NATIVE_OTEL_UPSTREAM=http://untrusted:4318"}
+			if tc.enabled {
+				parent = append(parent, "FORGE_NATIVE_OTEL_RELAY=1")
+			}
+			fl := frontendLaunch{entities: tc.e, env: "dev"}
+			fe := FrontendEntity{Name: "mobile", Type: "rn", EnvFile: "/does/not/exist"}
+			got := nativeOriginEnvMap(buildFrontendDevCmd(context.Background(), fl, fe, parent).Env)
+			if got["FORGE_NATIVE_OTEL_UPSTREAM"] != tc.want {
+				t.Errorf("upstream = %q, want %q", got["FORGE_NATIVE_OTEL_UPSTREAM"], tc.want)
+			}
+		})
+	}
+}
+
 // The command upFrontends actually runs carries both values.
 func TestFrontendDevCmdCarriesTelemetryEnv(t *testing.T) {
 	fl := frontendLaunch{

@@ -115,7 +115,7 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 		f.Read = readSourceOf(o.Read)
 	}
 	for _, a := range e.AllClientApps() {
-		f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
+		f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth, Attestation: a.Attestation})
 	}
 	t := obsTarget{Facts: f}
 	if e.ControlPlane != nil {

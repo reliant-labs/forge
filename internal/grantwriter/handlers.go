@@ -49,10 +49,10 @@ type written struct {
 
 // put writes the policy before the role, so a role never names a missing one.
 func (s *Server) put(ctx context.Context, g secretaccess.Grant) (any, error) {
-	if err := s.store.write(ctx, g.Policy.Path(), g.Policy.Payload()); err != nil {
+	if err := s.store.Write(ctx, g.Policy.Path(), g.Policy.Payload()); err != nil {
 		return nil, err
 	}
-	if err := s.store.write(ctx, g.RolePath, g.RoleData); err != nil {
+	if err := s.store.Write(ctx, g.RolePath, g.RoleData); err != nil {
 		return nil, err
 	}
 	return written{Name: g.Policy.Name, RolePath: g.RolePath}, nil
@@ -60,10 +60,10 @@ func (s *Server) put(ctx context.Context, g secretaccess.Grant) (any, error) {
 
 // remove deletes the role first, so no new login can use the policy.
 func (s *Server) remove(ctx context.Context, mount, name string) (any, error) {
-	if err := s.store.remove(ctx, "auth/"+mount+"/role/"+name); err != nil {
+	if err := s.store.Remove(ctx, "auth/"+mount+"/role/"+name); err != nil {
 		return nil, err
 	}
-	if err := s.store.remove(ctx, "sys/policies/acl/"+name); err != nil {
+	if err := s.store.Remove(ctx, "sys/policies/acl/"+name); err != nil {
 		return nil, err
 	}
 	return map[string]string{"name": name}, nil
@@ -76,14 +76,14 @@ type granted struct {
 }
 
 func (s *Server) get(ctx context.Context, mount, name string) (any, error) {
-	policy, err := s.store.read(ctx, "sys/policies/acl/"+name)
+	policy, err := s.store.Read(ctx, "sys/policies/acl/"+name)
 	if storeStatus(err) == http.StatusNotFound {
 		return nil, &refusal{http.StatusNotFound, "nothing is granted under " + name}
 	}
 	if err != nil {
 		return nil, err
 	}
-	role, err := s.store.read(ctx, "auth/"+mount+"/role/"+name)
+	role, err := s.store.Read(ctx, "auth/"+mount+"/role/"+name)
 	if err != nil && storeStatus(err) != http.StatusNotFound {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (s *Server) putCluster(ctx context.Context, r *http.Request, c *call) (any,
 	if err := s.enable(ctx, mount); err != nil {
 		return nil, err
 	}
-	if err := s.store.write(ctx, mount.ConfigPath(), mount.ConfigPayload()); err != nil {
+	if err := s.store.Write(ctx, mount.ConfigPath(), mount.ConfigPayload()); err != nil {
 		return nil, err
 	}
 	return map[string]string{"mount": mount.Name()}, nil
@@ -118,15 +118,15 @@ func (s *Server) putCluster(ctx context.Context, r *http.Request, c *call) (any,
 // enable creates the mount unless it exists, including when another replica
 // enabled it between the listing and the call.
 func (s *Server) enable(ctx context.Context, mount secretaccess.Mount) error {
-	have, err := s.store.authMounts(ctx)
+	have, err := s.store.AuthMounts(ctx)
 	if err != nil || slices.Contains(have, mount.Name()) {
 		return err
 	}
-	err = s.store.do(ctx, http.MethodPost, mount.EnablePath(), mount.EnablePayload(), nil)
+	err = s.store.Do(ctx, http.MethodPost, mount.EnablePath(), mount.EnablePayload(), nil)
 	if err == nil {
 		return nil
 	}
-	if have, lerr := s.store.authMounts(ctx); lerr == nil && slices.Contains(have, mount.Name()) {
+	if have, lerr := s.store.AuthMounts(ctx); lerr == nil && slices.Contains(have, mount.Name()) {
 		return nil
 	}
 	return err
@@ -137,7 +137,7 @@ func (s *Server) getCluster(ctx context.Context, r *http.Request, c *call) (any,
 	if err := s.cluster(c, id); err != nil {
 		return nil, err
 	}
-	data, err := s.store.read(ctx, secretaccess.Mount{Cluster: id}.ConfigPath())
+	data, err := s.store.Read(ctx, secretaccess.Mount{Cluster: id}.ConfigPath())
 	if storeStatus(err) == http.StatusNotFound {
 		return nil, &refusal{http.StatusNotFound, "that cluster is not trusted"}
 	}
@@ -150,7 +150,7 @@ func (s *Server) deleteCluster(ctx context.Context, r *http.Request, c *call) (a
 		return nil, err
 	}
 	name := secretaccess.MountName(id)
-	if err := s.store.remove(ctx, "sys/auth/"+name); err != nil {
+	if err := s.store.Remove(ctx, "sys/auth/"+name); err != nil {
 		return nil, err
 	}
 	return map[string]string{"mount": name}, nil

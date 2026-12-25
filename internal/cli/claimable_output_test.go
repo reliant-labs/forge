@@ -286,7 +286,8 @@ func TestIsolateDockerConfig(t *testing.T) {
 		t.Errorf("the throwaway config lost the user's docker context: %s", raw)
 	}
 	// The links need symlink support: Windows without Developer Mode or the
-	// privilege refuses them, and isolation then goes on without them.
+	// privilege refuses them, and isolation reaches the entries another way
+	// (claimable_docker_link_test.go).
 	if probe := filepath.Join(t.TempDir(), "link"); os.Symlink(t.TempDir(), probe) != nil {
 		t.Log("this host cannot create symlinks: the linked-entry assertions are skipped")
 	} else {

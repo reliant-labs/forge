@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/grantwriter/baostore"
 )
 
 // maxBody bounds a request: the largest is a cluster's key set.
@@ -18,7 +20,7 @@ const maxBody = 1 << 20
 // Server serves one [Config].
 type Server struct {
 	cfg     Config
-	store   *store
+	store   baostore.Service
 	log     *slog.Logger
 	callers map[string]Caller // by subject
 }
@@ -30,7 +32,7 @@ func New(cfg Config, log *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := newStore(cfg.Store)
+	st, err := baostore.New(baostore.Deps{Config: cfg.Store})
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +123,7 @@ func statusOf(err error) int {
 		return http.StatusOK
 	case errors.As(err, &r):
 		return r.status
-	case errors.Is(err, errStoreUnreachable):
+	case errors.Is(err, baostore.ErrUnreachable):
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusBadGateway
@@ -130,7 +132,7 @@ func statusOf(err error) int {
 // publicReason keeps a transport error's addresses out of the answer.
 func publicReason(status int, err error) string {
 	if status == http.StatusServiceUnavailable {
-		return errStoreUnreachable.Error()
+		return baostore.ErrUnreachable.Error()
 	}
 	return err.Error()
 }
@@ -164,7 +166,7 @@ func (s *Server) authenticate(r *http.Request) (Caller, error) {
 	if !ok || !slices.Contains(aud, s.cfg.CallerAudience) {
 		return Caller{}, errUnauthenticated
 	}
-	if _, err := s.store.login(r.Context(), s.cfg.Layout.ReaderMount, caller.Role(), token); err != nil {
+	if _, err := s.store.Login(r.Context(), s.cfg.Layout.ReaderMount, caller.Role(), token); err != nil {
 		if status := storeStatus(err); status >= 400 && status < 500 {
 			return Caller{}, errUnauthenticated
 		}

@@ -50,7 +50,8 @@ import (
 	"github.com/opencontainers/image-spec/specs-go"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
-	"oras.land/oras-go/v2/registry/remote"
+
+	"github.com/reliant-labs/forge/internal/ocirepo"
 )
 
 const (
@@ -248,7 +249,7 @@ func referrerManifest(subject, layer ocispec.Descriptor, sbomDigest digest.Diges
 	return desc, raw, nil
 }
 
-func pushBlob(ctx context.Context, repo *remote.Repository, desc ocispec.Descriptor, data []byte) error {
+func pushBlob(ctx context.Context, repo *ocirepo.Repository, desc ocispec.Descriptor, data []byte) error {
 	exists, err := repo.Exists(ctx, desc)
 	if err != nil {
 		return fmt.Errorf("check blob %s: %w", desc.Digest, err)
@@ -264,7 +265,7 @@ func pushBlob(ctx context.Context, repo *remote.Repository, desc ocispec.Descrip
 
 // listReferrers lists subject's SBOM referrers through oras-go's auto mode:
 // the referrers API when the registry has it, the tag-schema index otherwise.
-func listReferrers(ctx context.Context, repo *remote.Repository, subject ocispec.Descriptor) ([]ocispec.Descriptor, error) {
+func listReferrers(ctx context.Context, repo *ocirepo.Repository, subject ocispec.Descriptor) ([]ocispec.Descriptor, error) {
 	var out []ocispec.Descriptor
 	err := repo.Referrers(ctx, subject, ArtifactType, func(page []ocispec.Descriptor) error {
 		out = append(out, page...)

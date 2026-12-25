@@ -180,7 +180,7 @@ type ConfigTemplateData struct {
 
 	// ProjectConfigPathEnv is the environment variable that names the
 	// project-global config's file when --config is not given:
-	// <PROJECT>_CONFIG (forgeconfig.ConfigPathEnvFor of the project name).
+	// <PROJECT>_CONFIG (forgeconfig.PathEnvFor of the project name).
 	// RootConfigMessage carries no (forge.v1.binary_config) annotation for the
 	// runtime to derive a name from, so the generated RegisterFlags names it
 	// on the --config flag. Set by GenerateConfigLoader.
@@ -261,7 +261,7 @@ func (bc BinaryConfig) Process() string {
 // --config is not given: its binary's <BINARY>_CONFIG, shared by the binary's
 // root config and every one of its command configs, and derived by the
 // runtime from the same (forge.v1.binary_config).binary.
-func (bc BinaryConfig) PathEnv() string { return forgeconfig.ConfigPathEnvFor(bc.Binary) }
+func (bc BinaryConfig) PathEnv() string { return forgeconfig.PathEnvFor(bc.Binary) }
 
 // CommandLine is the subcommand path alone ("server api"); "" for a root
 // config.
@@ -1093,7 +1093,7 @@ func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checks
 	if data.ConfigImport, err = configGoImport(messages, layout.GoImportPath(modulePath)); err != nil {
 		return err
 	}
-	data.ProjectConfigPathEnv = forgeconfig.ConfigPathEnvFor(projectConfigName(targetDir, modulePath))
+	data.ProjectConfigPathEnv = forgeconfig.PathEnvFor(projectConfigName(targetDir, modulePath))
 	data.Graph = GraphComposition(targetDir)
 	primaryBinary := ""
 	if treeDir := primaryCmdTreeDir(targetDir); treeDir != "" {

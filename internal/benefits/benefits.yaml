@@ -58,6 +58,11 @@
 #                 benefits[]                 >= 2 benefit ids, none in-progress; those at or
 #                                            below the reason's availability span >= 2
 #                                            categories; every headline is in some reason
+#   tiers[]       the adoption ladder, rung 0 (observe an app forge never built) to
+#                 forge-native (bottom of file): rung, id, title, do, start, skill and
+#                 the benefit ids each rung unlocks; rendered as
+#                 docs/hosted/capability-tiers.md and `forge why --cloud`;
+#                 internal/benefits/tiers.go is authoritative
 #
 # internal/cli's TestBenefitsEvidenceExists resolves every evidence item
 # against the binary and this repo; TestEveryGradableRuleIsABenefit holds the
@@ -304,6 +309,25 @@ benefits:
       - path: internal/cli/new_observe.go
       - skill: adopt/any-stack
 
+  - id: grow-beside-legacy
+    category: build
+    title: New services beside a legacy app
+    claim: >-
+      `forge project new --kind service --beside <dir>` scaffolds a forge Go
+      project around an app it does not replace yet: the legacy app's
+      Dockerfile or compose workloads are declared beside the new API in every
+      env, hosted on Reliant Cloud with the env's managed database, so new
+      features are written forge-native while the old app keeps running.
+    availability: forge
+    use: >-
+      Move the legacy app into a directory inside the project (e.g. `legacy/`),
+      then `forge project new --in-place --kind service --beside legacy
+      --dry-run`; drop `--dry-run` to write it.
+    evidence:
+      - command: project new --beside
+      - path: internal/cli/new_beside.go
+      - skill: adopt/strangler
+
   - id: adopt-existing-project
     category: build
     title: Adopt an existing app
@@ -535,7 +559,7 @@ benefits:
       - command: scaffold operator
       - library: pkg/controller
       - library: pkg/appkit/operatorkit
-      - library: pkg/stsresize
+      - path: internal/stsresize
       - library: pkg/cmdkit
       - command: scaffold crd
       - skill: binaries
@@ -1079,11 +1103,11 @@ benefits:
 
   - id: managed-postgres-restore-drill
     category: data
-    title: Restores are drilled, not assumed
+    title: Database restores tested end to end
     claim: >-
-      An automated drill takes a real backup, destroys the cluster and volumes,
+      A restore drill takes a real backup, destroys the cluster and volumes,
       restores to a timestamp, and asserts rows before it came back and rows
-      after it did not.
+      after it did not; it is run by hand, not on a schedule.
     availability: hosted
     why: >-
       The first drill attempt failed ("Expected empty archive") because a
@@ -2856,6 +2880,11 @@ benefits:
         bug_class: >-
           An image naming a registry host on a hosted workload, where the
           platform admits only its own subtree
+      - id: docker-build-context/outside-project
+        lane: ""
+        bug_class: >-
+          A `DockerBuild.context` that `forge env build` refuses, in an env that
+          renders cleanly, so it is found only when a release is cut
       - id: flux-job-ttl
         lane: ""
         bug_class: >-
@@ -3667,8 +3696,9 @@ benefits:
     category: security
     title: Signed release delivery
     claim: >-
-      Delivery bundles are signed with the org's key and the cluster applies a
-      digest only if the signature verifies.
+      Delivery bundles are signed with the org's key and each signature is
+      verified and recorded; an env can opt in to applying a digest only if its
+      signature verifies.
     availability: hosted
     evidence:
       - external: control-plane:internal/deliverysign
@@ -3679,8 +3709,8 @@ benefits:
     title: Tenant workloads sandboxed
     claim: >-
       Hosted workloads run on an isolated-pool runtime with per-(org, env)
-      namespaces, and a cross-tenant acceptance suite proves no query, secret or
-      network path crosses tenants.
+      namespaces, and a cross-tenant acceptance suite checks that secrets,
+      hostnames and image registry paths stay with their own org.
     availability: hosted
     evidence:
       - external: control-plane:internal/isolation
@@ -4930,9 +4960,9 @@ benefits:
     category: run
     title: Production alerts out of the box
     claim: >-
-      Every env gets default alert rules for error rate, latency, silent
-      services, frontend errors and LCP, AI call errors, tool errors, model
-      latency and token spend, new, regressed and spiking issues,
+      Every env of a forge app gets default alert rules for error rate,
+      latency, silent services, frontend errors and LCP, AI call errors, tool
+      errors, model latency and token spend, new, regressed and spiking issues,
       regressed releases, anomalies, sustained version skew, uptime, certificates, crash loops, OOM
       kills, memory, image pulls, evictions, failed and missed cron runs,
       failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
@@ -5575,17 +5605,15 @@ benefits:
     claim: >-
       A scheduled job forge does not run (a pg_cron job, a GitHub Actions
       schedule, a Supabase cron, a nightly script) checks in with `forge obs
-      checkin` or one OTLP log record, and a `forge.Heartbeat` on the env
-      raises HeartbeatMissed when a run is late or reports an error.
+      checkin` or one OTLP log record, and a `forge.Heartbeat` on an env forge
+      deploys raises HeartbeatMissed when a run is late or reports an error.
     availability: forge
-    scope: any
     use: >-
-      Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under
-      `observability.alerts` in the env (or `schedule:` with the job's cron
-      line), then end the job with `forge obs checkin prod nightly`, or wrap
-      it: `forge obs checkin prod nightly -- ./job.sh`.
-    adopt: "Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`"
-    estimate: "~15 min"
+      Add `forge.Heartbeat {name = "nightly", every = "24h", grace = "30m"}` to
+      the env's `forge.Alerts.heartbeats` (or `schedule` with the job's cron
+      line), run `forge env deploy prod`, then end the job with `forge obs
+      checkin prod nightly`, or wrap it: `forge obs checkin prod nightly --
+      ./job.sh`. A monitoring-only env (`forge obs init`) cannot use one.
     why: >-
       A job forge does not run leaves nothing forge can see, so it reports in.
       The check-in needs no forge sign-in, only the ingest token the app
@@ -5593,6 +5621,22 @@ benefits:
     evidence:
       - command: obs checkin
       - skill: observability/heartbeats
+
+  - id: obs-health-digest
+    category: run
+    title: A daily health digest
+    claim: >-
+      `forge obs digest <env>` reports an env's health over a range (a day by
+      default) as one markdown or JSON report: healthy, regressed or
+      not_enough_signal, with the new and regressed issues, firing alerts,
+      workloads needing a look and the release in force, and exits like `forge
+      obs check`, so an agent reads it before it works and a scheduled job
+      files it.
+    availability: forge
+    use: "`forge obs digest prod > HEALTH.md`, or `--json` (forge.obs.digest/v1); `--since 7d` for the week."
+    evidence:
+      - command: obs digest
+      - skill: observability/digest
 
   - id: monitoring-any-language
     category: run
@@ -6090,6 +6134,26 @@ limits:
     evidence:
       - skill: deploy/hosting
       - path: pkg/deploy/v1alpha1/profile.go
+  - id: alerts-need-deployed-env
+    title: Alerts need a deployed env
+    claim: >-
+      The control plane reads an env's alert rules and heartbeats from the
+      declaration `forge env deploy` records. `forge obs init` and `forge
+      release record` do not send one, so a monitoring-only env raises no
+      alerts: not for a new issue, and not for a scheduled job that never
+      starts.
+    instead: >-
+      keep alerting in the tool you have; log an ERROR with `exception.*` when
+      a run fails, so `forge obs issues` lists it, and watch for runs that
+      never start in the scheduler itself; or let
+      `forge env deploy` drive the env, through your own deploy tool if you
+      like (`forge.OnExternal`).
+    evidence:
+      - skill: observability/heartbeats
+      - skill: observability/monitoring-only
+      - path: internal/cli/obs_init.go
+      - external: control-plane:internal/alerting/store.go
+      - external: control-plane:internal/handlers/deploy/document_observability.go
   - id: codegen-is-go
     title: Codegen is Go and TypeScript
     claim: >-
@@ -6098,7 +6162,8 @@ limits:
       backend in any other language keeps its own code and still gets
       environments, build-once releases, hosting, managed Postgres, secrets,
       migration safety checks over its own SQL, OpenTelemetry monitoring,
-      issues, default alerts and a pass or fail verdict per deploy.
+      issues, a pass or fail verdict per deploy and, on Reliant Cloud, alerts
+      for new issues and failed deploys.
     instead: >-
       adopt the existing code as it is (monitoring, recorded deploys,
       forge-driven deploys of its Dockerfile: each step works in any language
@@ -6219,10 +6284,11 @@ reasons:
       errors or latency worse is a dashboard someone has to remember to open.
       Forge records every promotion, compares the window after it with the equal
       window before it, per service, against a policy declared in the env, and
-      ties error issues to the release that introduced them. Every env gets
-      default alerts for error rate, latency, regressed releases and more. On
-      Reliant Cloud the control plane judges every promotion on its own, and
-      a declared health gate refuses a prod promote until staging holds a PASS.
+      ties error issues to the release that introduced them. Every env
+      of a forge app gets default alerts for error rate, latency, regressed
+      releases and more. On Reliant Cloud the control plane judges every
+      promotion on its own, and a declared health gate refuses a prod promote
+      until staging holds a PASS.
     mechanism: >-
       Because forge both cuts the release and owns its telemetry, it can mark
       releases on dashboards, judge each promotion with the env's declared
@@ -6509,3 +6575,122 @@ reasons:
       - oncall-agent
       - ai-pr-security-review
       - agent-forge-deploy-tool
+
+# The adoption ladder: what Reliant gives an app at each rung, from monitoring
+# an app forge never built (rung 0) to a forge-native project (rung 5): the
+# ladder `adopt/any-stack` walks, rung for rung (internal/cli's
+# TestAdoptLadderMatchesTiers holds its table to these titles). Each rung is
+# one thing the user does and the benefits it unlocks, cited by id, so its
+# "what you get" is the registry's checked claims and its status follows
+# theirs: shipped when every cited benefit ships, partly when some are
+# in-progress, coming when none ships. Rendered as
+# docs/hosted/capability-tiers.md (the source for /cloud/what-you-get), the
+# `<!-- @benefits tiers -->` skill directive and `forge why --cloud`;
+# internal/benefits/tiers.go is authoritative.
+#   rung       0, 1, 2 … in order: the position on the ladder
+#   id         kebab-case, unique: the page anchor and `forge why --cloud --at <id>`
+#   title      <= 4 words
+#   do         what the user does to reach the rung, one sentence (<= 320 bytes; a table cell)
+#   start      the first command, a path under `forge` with its arguments
+#              (internal/cli's TestGlanceCommandsParse runs it through the command tree)
+#   skill      the playbook for the rung (resolved like skill evidence)
+#   benefits   >= 1 benefit ids; a benefit belongs to one rung
+tiers:
+  - rung: 0
+    id: observe
+    title: Observe
+    do: >-
+      Send the app's telemetry with `forge obs init <env>` (any language, any
+      host; `--lang <lang>` prints the bootstrap file).
+    start: obs init prod
+    skill: observability/monitoring-only
+    benefits:
+      - monitoring-any-language
+      - otel-bootstrap-any-language
+      - obs-check
+      - obs-health-digest
+      - issues-triage
+  - rung: 1
+    id: record
+    title: Record & secure
+    do: >-
+      Add `forge release record` after the deploy step your CI already runs
+      (`forge project new --in-place --kind any` or `--kind observe` declares
+      what the repo ships), and scan the repo with `forge security scan`.
+    start: release record --env prod --version "$V"
+    skill: deploy/record
+    benefits:
+      - record-deploys
+      - adopt-any-stack
+      - env-document
+      - release-ledger
+      - dora-metrics
+      - security-scan-any-repo
+  - rung: 2
+    id: gate-and-drive
+    title: Gate & drive
+    do: >-
+      Give each workload a deploy hook or a `forge.platforms` preset, turn your
+      checks into gates with `forge gate run`, and deploy through `forge env
+      deploy`, your platform still doing the shipping.
+    start: env verify prod
+    skill: deploy/external
+    benefits:
+      - external-deploy-tooling
+      - deploy-presets
+      - gate-run-any-check
+      - env-verify-parity
+      - promotion-required-gates-approval-hook
+      - rollback-floors
+      - heartbeats-external-jobs
+  - rung: 3
+    id: host
+    title: Host
+    do: >-
+      Bind the env to Reliant Cloud: `forge project new --in-place --kind app`
+      for an app with a Dockerfile (`--kind site` for a static site), then
+      `forge env deploy prod`.
+    start: project new --in-place --kind app --dry-run
+    skill: deploy/hosting
+    benefits:
+      - adopt-existing-project
+      - hosted-workloads
+      - live-hostname
+      - static-hosting-cdn
+      - custom-domains-tls
+      - managed-postgres
+      - managed-buckets
+      - hosted-secrets
+      - hosted-otel-injection
+      - uptime-cert-probes
+      - release-health-gate
+      - llm-no-key
+      - claimable-deploys
+  - rung: 4
+    id: grow-beside
+    title: Grow beside
+    do: >-
+      Start a forge project around the legacy app with `forge project new
+      --kind service --beside <dir>` and write new features forge-native next
+      to it.
+    start: project new --in-place --kind service --beside legacy --dry-run
+    skill: adopt/strangler
+    benefits:
+      - grow-beside-legacy
+      - proto-to-everything
+      - edge-telemetry
+      - sql-first-schema
+  - rung: 5
+    id: native
+    title: Native
+    do: >-
+      Port the rest of the app onto forge, one service at a time and only where
+      it pays, with the Move to Forge workflow or by hand.
+    start: project new --in-place --kind service --dry-run
+    skill: migration/port-go
+    benefits:
+      - move-to-forge-workflow
+      - entity-from-one-marker
+      - generated-dashboards
+      - entity-lifecycle-tests
+      - auth-fail-closed

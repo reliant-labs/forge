@@ -1,6 +1,7 @@
 package secretaccess
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -64,6 +65,41 @@ func TestClusterRequest_Mount(t *testing.T) {
 		if _, err := bad.Mount(); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestClusterRequest_DiscoveryBoundary(t *testing.T) {
+	for _, host := range []string{"metadata", "metadata.", "kubernetes.default.svc", "openbao.namespace.svc", "openbao.namespace.svc.", "10.0.0.1", "[::1]", "[fe80::1]", "[fe80::1%25eth0]", "[fd00::1]"} {
+		r := ClusterRequest{ID: "edge", Issuer: "i", OIDCDiscoveryURL: "https://" + host}
+		if _, err := r.MountWithDiscoveryBoundary(func(string) error { return nil }); err == nil {
+			t.Errorf("internal host %q accepted", host)
+		}
+	}
+	// These names can look public while DNS, redirects or jwks_uri lead to
+	// internal addresses. No discovery URL is safe without the server boundary.
+	for _, host := range []string{"issuer.example.com", "127.0.0.1.nip.io", "169.254.169.254.sslip.io"} {
+		r := ClusterRequest{ID: "edge", Issuer: "i", OIDCDiscoveryURL: "https://" + host}
+		if _, err := r.Mount(); err == nil {
+			t.Errorf("%q accepted without an egress boundary", host)
+		}
+		for _, reason := range []string{"resolved loopback", "resolved link-local", "internal redirect", "internal jwks_uri"} {
+			called := false
+			_, err := r.MountWithDiscoveryBoundary(func(raw string) error {
+				called = true
+				if raw != r.OIDCDiscoveryURL {
+					t.Errorf("boundary saw %q", raw)
+				}
+				return errors.New(reason)
+			})
+			if !called || err == nil || !strings.Contains(err.Error(), reason) {
+				t.Errorf("%s: boundary refusal not propagated: %v", reason, err)
+			}
+		}
+	}
+	r := ClusterRequest{ID: "edge", Issuer: "i", OIDCDiscoveryURL: "https://issuer.example.com"}
+	m, err := r.MountWithDiscoveryBoundary(func(string) error { return nil })
+	if err != nil || m.ConfigPayload()["oidc_discovery_url"] != r.OIDCDiscoveryURL {
+		t.Fatalf("authorized discovery: %v, %v", m, err)
 	}
 }
 

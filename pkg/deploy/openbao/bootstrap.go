@@ -72,6 +72,9 @@ func (s Spec) bootstrapStorageDSN() string {
 	if p.CloudSQLInstance == "" {
 		host, port, mode = p.Host, p.Port, "require"
 	}
+	if p.verifiesServer() {
+		mode = "verify-full&sslrootcert=" + postgresCAFile
+	}
 	return fmt.Sprintf("postgres://%s:{{ .password | urlquery }}@%s:%d/%s?sslmode=%s", p.Role, host, port, p.Database, mode)
 }
 

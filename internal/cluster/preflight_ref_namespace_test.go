@@ -513,3 +513,24 @@ func pullSecretNames(refs ManifestRefs) map[string]struct{} {
 	}
 	return out
 }
+
+// The cluster CA is published into every namespace by Kubernetes, so a
+// projected kubeconfig's reference to it is never demand.
+func TestCollectManifestRefs_KubeRootCAIsAlwaysProvided(t *testing.T) {
+	const stream = `apiVersion: v1
+kind: Pod
+metadata: {name: api, namespace: not-created-yet}
+spec:
+  volumes:
+    - name: hub
+      projected:
+        sources:
+          - configMap: {name: kube-root-ca.crt}
+          - configMap: {name: hub-kubeconfig}
+`
+	refs := CollectManifestRefs(stream, RefPlacement{})
+	want := ResourceRef{Namespace: "not-created-yet", Name: "hub-kubeconfig"}
+	if _, ok := refs.ConfigMaps[want]; !ok || len(refs.ConfigMaps) != 1 {
+		t.Fatalf("ConfigMap refs = %v, want only %v", refs.ConfigMaps, want)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/reliant-labs/forge/internal/linter/finding"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // Rule IDs. Every one is suppressible with the shared directives
@@ -228,6 +229,9 @@ func (c *checker) supplies() []supply {
 		out = append(out, supply{kind: kind, ns: c.ns(s.Namespace), name: s.Name, keys: keySet(s.Keys...)})
 	}
 	for _, s := range r.ControlPlaneSecrets {
+		if s.Object == release.ControlPlaneSecretObjectConfigMap {
+			continue
+		}
 		out = append(out, supply{kind: "ControlPlaneSecret", ns: c.ns(s.Namespace), name: s.Name, keys: keySet(s.Keys...)})
 	}
 	for _, s := range r.RenderedSecrets {
@@ -719,6 +723,9 @@ func (c *checker) singleOwner() {
 		add(s.Namespace, s.Name, "forge.ExternalSecret ("+s.Source.Store.Type+" store)")
 	}
 	for _, s := range c.env.Render.ControlPlaneSecrets {
+		if s.Object == release.ControlPlaneSecretObjectConfigMap {
+			continue
+		}
 		add(s.Namespace, s.Name, "forge.ControlPlaneSecret")
 	}
 	for _, s := range c.env.Render.RenderedSecrets {

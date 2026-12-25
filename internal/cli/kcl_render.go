@@ -51,6 +51,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/secrets"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -141,6 +142,9 @@ type KCLEntities struct {
 	// otherwise. Read it through unitSplitOf and DirectApplyAllowed rather
 	// than comparing strings.
 	Applier string `json:"applier,omitempty"`
+	// SecretChecks is Bundle.secret_checks: "declared" keeps the deploy's
+	// checks off Secret objects; empty reads them ("live").
+	SecretChecks string `json:"secret_checks,omitempty"`
 
 	// FluxDelivery is the resolved self-hosted delivery of an
 	// `applier = "flux"` env; nil for every other env.
@@ -881,7 +885,8 @@ type StoreSourceEntity struct {
 	// data from the declared keys only, or merges into what is there.
 	CreationPolicy string `json:"creation_policy,omitempty"`
 	// SecretType is the Kubernetes Secret type ESO gives the synced Secret
-	// when it is not Opaque ("kubernetes.io/basic-auth").
+	// when it is not Opaque ("kubernetes.io/basic-auth" or
+	// "kubernetes.io/dockerconfigjson").
 	SecretType string `json:"secret_type,omitempty"`
 	// Labels are put on the synced Secret.
 	Labels map[string]string `json:"labels,omitempty"`
@@ -919,11 +924,22 @@ type ControlPlaneSecretEntity struct {
 	// Required is true when a workload reads the Secret without an optional
 	// marker, so its pods wait for the first delivery.
 	Required bool `json:"required,omitempty"`
+	// Object is release.ControlPlaneSecretObjectConfigMap when the delivery
+	// is a ConfigMap rather than a Secret; empty means a Secret.
+	Object string `json:"object,omitempty"`
 	// Delivery is release.ControlPlaneSecretDeliveryStore when the control
 	// plane writes the store and ESO delivers the Secret; Source is then the
 	// floating store source ESO reads.
 	Delivery string             `json:"delivery,omitempty"`
 	Source   *StoreSourceEntity `json:"source,omitempty"`
+}
+
+// objectKind is the Kubernetes kind the control plane writes for c.
+func (c ControlPlaneSecretEntity) objectKind() string {
+	if c.Object == release.ControlPlaneSecretObjectConfigMap {
+		return "ConfigMap"
+	}
+	return "Secret"
 }
 
 // DNSRecordEntity mirrors the kcl/schema.k DNSRecord — a DNS record a
@@ -987,6 +1003,9 @@ type WorkloadEntity struct {
 	DeliveryUnit        string
 	ReleaseDependencies map[string]string
 	ReleaseInputs       map[string]string
+	// PublishedImages are the images it runs that forge does not build, as
+	// declared (spec.image carries the env's tag on an untagged one).
+	PublishedImages []string
 	// Requires names the workloads this one is only useful beside; it is
 	// skipped when `forge env up` skips an optional one of them
 	// (Workload.requires in kcl/workload.k).
@@ -1217,6 +1236,13 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// Kind is "" for a file the release ships, else the debug file kind
+	// (pkg/symbolicate's: dsym, mapping, sourcemap, elf) of ClientApp's
+	// build, which the cut files instead (release_client_symbols.go).
+	Kind string `json:"kind,omitempty"`
+	// ClientApp is the forge.ClientApp the output is a build (Kind "") or a
+	// debug file (Kind set) of.
+	ClientApp string `json:"client_app,omitempty"`
 	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
 	// a later deploy of the release (a rollback from a checkout that never
 	// built it) hands the hook those bytes. Default true; false when your
@@ -1224,6 +1250,10 @@ type BuildOutput struct {
 	// KeepsCopy: unset is true.
 	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// IsDebugFile reports whether the output is a debug file the cut files
+// rather than a file the release ships.
+func (o BuildOutput) IsDebugFile() bool { return o.Kind != "" }
 
 // KeepsCopy reports whether the cut keeps a copy of the output's bytes
 // (release.FileCopy): keep_copy, default true.
@@ -2050,6 +2080,9 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// Attestation is forge.ClientApp.attestation, rendered only when its mode
+	// is audit or enforce.
+	Attestation *obsbackend.ClientAppAttestation `json:"attestation,omitempty"`
 	// SignIn is forge.ClientApp.sign_in: the app signs its users in through the
 	// login broker. Only such an app has a redirect allowlisted.
 	SignIn bool `json:"sign_in,omitempty"`
@@ -2158,6 +2191,7 @@ type kclRenderRaw struct {
 	Tests                    *TestsEntity                              `json:"tests,omitempty"`
 	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
+	SecretChecks             string                                    `json:"secret_checks,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
 	HubConverges             *[]string                                 `json:"hub_converges,omitempty"`
@@ -2267,11 +2301,14 @@ type kclWorkloadRaw struct {
 	Image string `json:"image"`
 	// BuildImage is the build identity: Image plus the tag the workload
 	// pins, if any. Emitted for every built workload on every runtime.
-	BuildImage string            `json:"build_image"`
-	Build      json.RawMessage   `json:"build"`
-	FlowChecks []FlowCheckEntity `json:"flow_checks"`
-	Runtime    json.RawMessage   `json:"runtime"`
-	Spec       json.RawMessage   `json:"spec"`
+	BuildImage string `json:"build_image"`
+	// PublishedImages are the images forge does not build, as declared. Forge
+	// derives it from image and sidecars: a written value is ignored.
+	PublishedImages []string          `json:"published_images,omitempty"`
+	Build           json.RawMessage   `json:"build"`
+	FlowChecks      []FlowCheckEntity `json:"flow_checks"`
+	Runtime         json.RawMessage   `json:"runtime"`
+	Spec            json.RawMessage   `json:"spec"`
 	// DeliveryUnit is the unit the workload's objects are delivered in.
 	DeliveryUnit        string                  `json:"delivery_unit,omitempty"`
 	ReleaseDependencies map[string]string       `json:"release_dependencies,omitempty"`
@@ -2565,7 +2602,7 @@ func renderKCLRaw(ctx context.Context, projectDir, env string, extra ...string) 
 	// An env declared by an env document (deploy/envs/<env>.yaml) renders to
 	// the document itself, validated and lowered: the same bytes, the same
 	// parser, every command unchanged (env_document.go).
-	if out, ok, err := loadEnvDocument(ctx, projectDir, env, append(activeRenderOptionDArgs(), extra...)...); ok || err != nil {
+	if out, ok, err := loadEnvDocument(ctx, projectDir, env, append(append([]string{publishedImagesDArg}, activeRenderOptionDArgs()...), extra...)...); ok || err != nil {
 		return out, err
 	}
 	kclDir := filepath.Join(projectDir, "deploy", "kcl", env)
@@ -2600,7 +2637,7 @@ func renderKCLRaw(ctx context.Context, projectDir, env string, extra ...string) 
 	// The store is the tie-break, and it only works if everyone reads it.
 	kclplugin.UseStackPortStoreReadOnly(projectDir, env)
 
-	dArgs := append([]string{"env=" + env}, activeRenderOptionDArgs()...)
+	dArgs := append([]string{"env=" + env, publishedImagesDArg}, activeRenderOptionDArgs()...)
 	if fo := frontendOutputsDArg(projectDir); fo != "" {
 		dArgs = append(dArgs, fo)
 	}
@@ -2660,6 +2697,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Tests:                    raw.Tests,
 		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
+		SecretChecks:             raw.SecretChecks,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),
 		ReleaseManifestConsumers: raw.ReleaseManifestConsumers,
@@ -2789,7 +2827,7 @@ func decodeWorkload(w kclWorkloadRaw) (WorkloadEntity, error) {
 	if w.Kind != "" && w.Kind != kind {
 		return WorkloadEntity{}, fmt.Errorf("workload %q: kind %q disagrees with spec.kind %q", w.Name, w.Kind, kind)
 	}
-	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
+	return WorkloadEntity{Name: w.Name, Kind: kind, Image: w.Image, BuildImage: w.BuildImage, Build: build, Runtime: rt, FlowChecks: w.FlowChecks, Spec: spec, DeliveryUnit: w.DeliveryUnit, ReleaseDependencies: w.ReleaseDependencies, ReleaseInputs: w.ReleaseInputs, PublishedImages: w.PublishedImages, Requires: w.Requires, TestLanes: w.TestLanes, Skew: w.Skew}, nil
 }
 
 // manifestNamespace returns the namespace that dominates the rendered

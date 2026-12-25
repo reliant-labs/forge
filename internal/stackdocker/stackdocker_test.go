@@ -227,7 +227,8 @@ func TestRenderPerStack(t *testing.T) {
 		{fixture: "django", template: "django", port: 8000,
 			contains: []string{"gunicorn shop.wsgi:application --bind 0.0.0.0:$PORT"}},
 		{fixture: "go", template: "go", port: 8080,
-			contains: []string{"FROM --platform=$BUILDPLATFORM golang:1.23-alpine", "GOOS=$TARGETOS GOARCH=$TARGETARCH", "CGO_ENABLED=0", "-o /out/server .", `CMD ["server"]`, "COPY go.mod go.sum* ./", "go mod download"}},
+			contains: []string{"FROM --platform=$BUILDPLATFORM golang:" + goOldestMinor + "-alpine", "GOOS=$TARGETOS GOARCH=$TARGETARCH", "CGO_ENABLED=0", "-o /out/server .", `CMD ["server"]`, "COPY go.mod go.sum* ./", "go mod download"},
+			assume:   []string{"go.mod asks for Go 1.23, which the Go project no longer supports"}},
 		{fixture: "rust", template: "rust", port: 8080,
 			contains: []string{"FROM rust:1.95-slim-bookworm AS build", "FROM debian:bookworm-slim AS runtime", "cargo build --release --locked", "target/release/fixture", "COPY Cargo.toml Cargo.lock* ./"}},
 	}
@@ -263,6 +264,26 @@ func TestRenderPerStack(t *testing.T) {
 			}
 			checkSound(t, r)
 		})
+	}
+}
+
+// TestGoRuntimeTakesAlpinesPublishedFixes: the published base image trails its
+// own package repository. The upgrade follows ARG FORGE_DATE, without which
+// docker would answer a rebuild with the earlier build's layer.
+func TestGoRuntimeTakesAlpinesPublishedFixes(t *testing.T) {
+	root := filepath.Join("testdata", "go")
+	r, err := Render(root, templateUnits(t, root)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	df := string(r.Dockerfile)
+	_, runtime, ok := strings.Cut(df, "\nFROM alpine:3.24 AS runtime\n")
+	if !ok {
+		t.Fatalf("the runtime stage is not built from alpine:3.24:\n%s", df)
+	}
+	arg, upgrade := strings.Index(runtime, "\nARG FORGE_DATE="), strings.Index(runtime, "\nRUN apk --no-cache upgrade")
+	if arg < 0 || upgrade < arg {
+		t.Errorf("the runtime stage must declare FORGE_DATE and then upgrade its packages:\n%s", runtime)
 	}
 }
 
@@ -409,6 +430,43 @@ func TestRenderGoMains(t *testing.T) {
 	}
 	if !strings.Contains(string(r.Dockerfile), "golang:"+goLatestMinor+"-alpine") {
 		t.Errorf("a go.mod newer than the image line must fall back to %s:\n%s", goLatestMinor, r.Dockerfile)
+	}
+}
+
+// The go line of go.mod is a minimum: a line the Go project no longer fixes is
+// built with the oldest one it does, and a supported one is built as asked.
+func TestRenderGoBuildsWithASupportedLine(t *testing.T) {
+	if goMinor(goLatestMinor)-goMinor(goOldestMinor) != 1 {
+		t.Errorf("Go supports its two newest lines, not %s to %s", goOldestMinor, goLatestMinor)
+	}
+	const unsupported = "no longer supports"
+	for _, c := range []struct {
+		directive, line string
+		assumed         bool
+	}{
+		{"go 1.13", goOldestMinor, true},
+		{"go 1.23", goOldestMinor, true},
+		{"go 1.25.3\n\ntoolchain go1.25.9", goOldestMinor, true},
+		{"go " + goOldestMinor, goOldestMinor, false},
+		{"go " + goOldestMinor + ".2", goOldestMinor, false},
+		{"go " + goLatestMinor, goLatestMinor, false},
+	} {
+		t.Run(strings.ReplaceAll(c.directive, "\n", " "), func(t *testing.T) {
+			root, u := writeTree(t, map[string]string{
+				"go.mod":  "module example.com/x\n\n" + c.directive + "\n",
+				"main.go": "package main\nfunc main() {}\n",
+			})
+			r, err := Render(root, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(r.Dockerfile), "golang:"+c.line+"-alpine AS build") {
+				t.Errorf("not built with Go %s:\n%s", c.line, r.Dockerfile)
+			}
+			if got := slices.ContainsFunc(r.Assumptions, func(s string) bool { return strings.Contains(s, unsupported) }); got != c.assumed {
+				t.Errorf("says the line is unsupported: %v, want %v: %q", got, c.assumed, r.Assumptions)
+			}
+		})
 	}
 }
 

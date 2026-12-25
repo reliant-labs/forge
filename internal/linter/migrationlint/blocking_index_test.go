@@ -72,6 +72,14 @@ func TestBlockingIndexBuild(t *testing.T) {
 		{"a sequence created after the table keeps the proof", "CREATE TABLE t (id int);\nCREATE TEMP SEQUENCE IF NOT EXISTS s;\nALTER SEQUENCE IF EXISTS s RESTART WITH 10;\nCREATE INDEX i ON t (id);", 0},
 		{"a sequence does not prove an existing table empty", "CREATE SEQUENCE s;\nALTER SEQUENCE s OWNED BY products.seq;\nCREATE INDEX i ON products (seq);", 1},
 		{"setval is DML, not sequence DDL", "CREATE TABLE t (id int);\nSELECT setval('s', 10);\nCREATE INDEX i ON t (id);", 1},
+		// pg_dump's shape (a squashed or imported baseline): tables, a view,
+		// identity and serial defaults attached after, then constraints and
+		// indexes. None of the statements in between touches a row.
+		{"pg_dump's view, identity and serial default keep the proof", "CREATE TABLE public.todos (id bigint NOT NULL);\nCREATE SEQUENCE public.posts_id_seq;\nCREATE TABLE public.posts (id bigint NOT NULL, body text);\nCREATE VIEW public.open_todos AS\n SELECT id FROM public.todos;\nALTER TABLE public.todos ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (\n    SEQUENCE NAME public.todos_id_seq\n    START WITH 1\n    INCREMENT BY 1\n    NO MINVALUE\n    NO MAXVALUE\n    CACHE 1\n);\nALTER TABLE ONLY public.posts ALTER COLUMN id SET DEFAULT nextval('public.posts_id_seq'::regclass);\nCREATE INDEX i ON public.posts (body);\nCREATE INDEX j ON public.todos (id);", 0},
+		{"pg_dump's primary keys, one per table, keep every proof", "CREATE TABLE public.a (id int NOT NULL);\nCREATE TABLE public.b (id int NOT NULL, n text);\nALTER TABLE ONLY public.a\n    ADD CONSTRAINT a_pkey PRIMARY KEY (id);\nALTER TABLE ONLY public.b\n    ADD CONSTRAINT b_n_key UNIQUE (n);\nCREATE INDEX i ON public.b (n);", 0},
+		{"a materialized view runs its query and ends the proof", "CREATE TABLE t (id int);\nCREATE MATERIALIZED VIEW mv AS SELECT backfill(id) FROM t;\nCREATE INDEX i ON t (id);", 1},
+		{"a non-nextval default ends the proof", "CREATE TABLE t (id int);\nALTER TABLE t ALTER COLUMN id SET DEFAULT backfill();\nCREATE INDEX i ON t (id);", 1},
+		{"a serial default on another, existing table ends the proof", "CREATE TABLE t (id int);\nALTER TABLE old ALTER COLUMN id SET DEFAULT nextval('s'::regclass);\nCREATE INDEX i ON t (id);", 1},
 		{"a generated column is not CREATE TABLE AS", "CREATE TABLE products (id text, n int GENERATED ALWAYS AS (1) STORED);\nCREATE INDEX i ON products (id);", 0},
 	}
 	for _, tc := range cases {

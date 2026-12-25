@@ -53,6 +53,14 @@ _off = forge.render(forge.Bundle {
     workloads = _workloads(forge.OnCluster {target = _dev})
 })
 
+_config_map = forge.render(forge.Bundle {
+    project = "acme"
+    env = "dev"
+    control_plane = forge.ControlPlane {}
+    admin_actions = forge.AdminActions {enabled = True, keys_object = "config_map"}
+    workloads = _workloads(forge.OnCluster {target = _dev})
+})
+
 _spec = lambda out: any, name: str -> any {
     {w.name: w for w in out.workloads}[name].spec
 }
@@ -91,3 +99,10 @@ assert_hosted_no_cluster_secret = len(_admin_cps(_hosted)) == 0
 assert_disabled_renders_no_port = len(_admin_port(_off, "api")) == 0
 assert_disabled_renders_no_env = len([k for k, _ in _env(_off, "api") if k.startswith("FORGE_ADMIN_")]) == 0
 assert_disabled_renders_no_secret = len(_admin_cps(_off)) == 0
+
+_cm_vol = [v for v in (_spec(_config_map, "api").volumes or []) if v.name == "forge-admin"]
+assert_config_map_volume_optional = len(_cm_vol) == 1 and _cm_vol[0].mountPath == "/var/run/secrets/forge/admin" and _cm_vol[0].source.configMap.name == "forge-admin-jwks" and _cm_vol[0].source.configMap.optional == True and [i.key for i in _cm_vol[0].source.configMap.items] == ["audience", "issuer", "jwks.json"]
+assert_config_map_volume_no_secret = _cm_vol[0].source.secret == Undefined
+assert_config_map_reads_the_same_files = _env(_config_map, "api")["FORGE_ADMIN_JWKS_FILE"].value == _api["FORGE_ADMIN_JWKS_FILE"].value
+assert_config_map_delivery_recorded = len(_admin_cps(_config_map)) == 1 and _admin_cps(_config_map)[0].name == "forge-admin-jwks" and _admin_cps(_config_map)[0].object == "config_map"
+assert_secret_delivery_record_unchanged = _admin_cps(output)[0].object == Undefined or _admin_cps(output)[0].object == None

@@ -42,6 +42,10 @@ package cli
 // local build of forge says so on every run (still not under --quiet): its
 // builder means to run it, so a silent hand-off hides that it did not.
 //
+// FORGE_PINNED_PUBLISHED_ONLY=1 (forgepin.PublishedOnlyEnv), set by a host on
+// the forge it runs for itself, limits "which forge" to the published module:
+// the checkout link and .tools/bin/forge are passed over.
+//
 // It is skipped when --allow-version-skew or FORGE_ALLOW_VERSION_SKEW is set
 // (the explicit "run THIS forge"; the skew warning and refusals then apply),
 // when this forge is already a delegate, and when this forge is a local build
@@ -567,7 +571,8 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 	if mode == runHere {
 		return false, nil
 	}
-	t, ok, unpinned := pinTargetOf(rel, implicitTarget, inv.allow, projectRoot)
+	published := forgecompat.PublishedOnly()
+	t, ok, unpinned := pinTargetOf(rel, implicitTarget, inv.allow, projectRoot, published)
 	// An upgrade with no pin to compare has nothing to hand off and never
 	// printed the notice; it reports the unpinned project itself.
 	if unpinned != "" && !implicitTarget {
@@ -585,7 +590,7 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 	// re-running a stop under this forge after the pinned one failed part way
 	// would hide that failure behind a second, incompatible attempt.
 	resolveStarted := time.Now()
-	res, err := resolveTarget(ctx, w, projectRoot, t)
+	res, err := resolveTarget(ctx, w, projectRoot, t, published)
 	resolved := handoffTiming{Started: resolveStarted, Took: time.Since(resolveStarted), Kind: res.Kind, Want: t.String()}
 	if err != nil {
 		if mode == handOffPreferred {
@@ -663,19 +668,19 @@ func handOffNotice(t delegateTarget, res forgedelegate.Result) string {
 // overrode the check (allow, or the environment), or a local development forge
 // against a tag pin for a command that tolerates it.
 func pinTarget(rel string, allow bool, projectRoot string) (t delegateTarget, ok bool, unpinned string) {
-	return pinTargetOf(rel, false, allow, projectRoot)
+	return pinTargetOf(rel, false, allow, projectRoot, forgecompat.PublishedOnly())
 }
 
 // pinTargetOf is pinTarget for a run whose flags are known: implicitTarget
-// is implicitTargetRun's answer.
-func pinTargetOf(rel string, implicitTarget, allow bool, projectRoot string) (t delegateTarget, ok bool, unpinned string) {
+// is implicitTargetRun's answer. published is delegateTargetFor's.
+func pinTargetOf(rel string, implicitTarget, allow bool, projectRoot string, published bool) (t delegateTarget, ok bool, unpinned string) {
 	if projectRoot == "" {
 		return delegateTarget{}, false, "not inside a forge project"
 	}
-	if cfg, ok := readPinFields(projectRoot); ok && strings.TrimSpace(cfg.ForgeVersion) == "" && !forgecompat.InspectBridge(projectRoot).Bridged {
+	if cfg, ok := readPinFields(projectRoot); ok && strings.TrimSpace(cfg.ForgeVersion) == "" && !pinBridge(projectRoot, published).Bridged {
 		return delegateTarget{}, false, filepath.Join(projectRoot, defaultProjectConfigFile) + " pins no forge_version"
 	}
-	t, ok = delegateTargetFor(projectRoot)
+	t, ok = delegateTargetFor(projectRoot, published)
 	if !ok {
 		return delegateTarget{}, false, ""
 	}
@@ -709,12 +714,16 @@ func (t delegateTarget) pinIsNewer() bool {
 // KindCache, KindDownloaded or KindBuilt.
 type PinnedForge = forgepin.Forge
 
-// init answers pkg/forgepin.Resolve with ResolvePinnedForge whenever the CLI
-// is linked: pkg/forgepin cannot import this package, whose closure is the
-// whole CLI.
+// init answers pkg/forgepin.Resolve with ResolvePinnedForge, and its
+// ResolvePublished with the published-only form, whenever the CLI is linked:
+// pkg/forgepin cannot import this package, whose closure is the whole CLI.
 func init() {
 	forgepinhook.SetResolve(func(ctx context.Context, projectRoot, command string, log io.Writer) (forgepinhook.Result, bool, error) {
 		pf, ok, err := ResolvePinnedForge(ctx, projectRoot, command, log)
+		return forgepinhook.Result(pf), ok, err
+	})
+	forgepinhook.SetResolvePublished(func(ctx context.Context, projectRoot, command string, log io.Writer) (forgepinhook.Result, bool, error) {
+		pf, ok, err := resolvePinnedForge(ctx, projectRoot, command, log, true)
 		return forgepinhook.Result(pf), ok, err
 	})
 }
@@ -726,14 +735,18 @@ func init() {
 // one to run it; err, when the pinned forge is wanted and cannot be obtained.
 // log receives the one-time "building forge" notice.
 func ResolvePinnedForge(ctx context.Context, projectRoot, command string, log io.Writer) (PinnedForge, bool, error) {
+	return resolvePinnedForge(ctx, projectRoot, command, log, forgecompat.PublishedOnly())
+}
+
+func resolvePinnedForge(ctx context.Context, projectRoot, command string, log io.Writer, published bool) (PinnedForge, bool, error) {
 	if isDelegate() || !handOffWanted(command) {
 		return PinnedForge{}, false, nil
 	}
-	t, ok, _ := pinTarget(command, false, projectRoot)
+	t, ok, _ := pinTargetOf(command, false, false, projectRoot, published)
 	if !ok {
 		return PinnedForge{}, false, nil
 	}
-	res, err := resolveTarget(ctx, log, projectRoot, t)
+	res, err := resolveTarget(ctx, log, projectRoot, t, published)
 	if err != nil {
 		return PinnedForge{}, false, handOffFailure(projectRoot, t, command, err)
 	}
@@ -826,9 +839,10 @@ func (t delegateTarget) String() string {
 
 // delegateTargetFor reports the forge projectRoot wants and whether this one
 // is not it. ok is false when nothing is to be done: no project, no skew, or
-// a comparison that cannot be made.
-func delegateTargetFor(projectRoot string) (t delegateTarget, ok bool) {
-	if rep := forgecompat.InspectBridge(projectRoot); rep.Bridged && rep.CheckoutOK {
+// a comparison that cannot be made. published takes a published forge only: a
+// link to a checkout is ignored, and the forge_version pin decides.
+func delegateTargetFor(projectRoot string, published bool) (t delegateTarget, ok bool) {
+	if rep := pinBridge(projectRoot, published); rep.Bridged && rep.CheckoutOK {
 		if !rep.Skewed {
 			return delegateTarget{}, false
 		}
@@ -840,7 +854,7 @@ func delegateTargetFor(projectRoot string) (t delegateTarget, ok bool) {
 			stamp: rep.Checkout.Head + "+" + strconv.FormatBool(rep.Checkout.SourceEdits) + "@" + strconv.FormatInt(rep.Checkout.LastSourceEditAt.UnixNano(), 10),
 		}, true
 	}
-	pin, binary, skewed, devTag := pinSkewFor(projectRoot)
+	pin, binary, skewed, devTag := pinSkewFrom(projectRoot, published)
 	if !skewed {
 		return delegateTarget{}, false
 	}
@@ -862,12 +876,37 @@ func execPinned(t delegateTarget, res forgedelegate.Result, args []string, respe
 	if v := resolved.env(); v != "" {
 		env = append(env, handoffTimingEnv+"="+v)
 	}
-	return pinDelegateExec(res.Path, args, env)
+	// A forge embedded in a host is typed `reliant forge`, and that is what the
+	// pinned forge has to print in its next steps, guide and skills: a bare
+	// `forge` is another program, or none.
+	name := ""
+	if host, _ := forgeEmbedding(); host != "" {
+		name = Name()
+	}
+	return pinDelegateExec(res.Path, name, args, env)
+}
+
+// pinBridge is the project's link to a local forge checkout, as the pin
+// decision sees it: none, and not looked for, when only a published forge is
+// wanted.
+func pinBridge(projectRoot string, published bool) forgecompat.BridgeReport {
+	if published {
+		return forgecompat.BridgeReport{}
+	}
+	return forgecompat.InspectBridge(projectRoot)
+}
+
+// pinnedForgeResolver is pinDelegateResolver, limited to published forges when
+// published or the environment (forgepin.PublishedOnlyEnv) says so.
+func pinnedForgeResolver(w io.Writer, published bool) *forgedelegate.Resolver {
+	r := pinDelegateResolver(w)
+	r.PublishedOnly = published || forgecompat.PublishedOnly()
+	return r
 }
 
 // resolveTarget finds, or builds, the forge t names.
-func resolveTarget(ctx context.Context, w io.Writer, projectRoot string, t delegateTarget) (forgedelegate.Result, error) {
-	r := pinDelegateResolver(w)
+func resolveTarget(ctx context.Context, w io.Writer, projectRoot string, t delegateTarget, published bool) (forgedelegate.Result, error) {
+	r := pinnedForgeResolver(w, published)
 	if t.checkout != "" {
 		return r.Bridge(ctx, t.checkout, t.stamp)
 	}
@@ -881,7 +920,7 @@ func resolveTarget(ctx context.Context, w io.Writer, projectRoot string, t deleg
 func pinnedRunLine(projectRoot, pin string, args []string) string {
 	// The pinned forge may predate the 14 nouns (deprecated_aliases.go).
 	args, _ = legacyArgs(args)
-	if local, ok := pinDelegateResolver(io.Discard).LocalPinned(context.Background(), projectRoot, pin); ok {
+	if local, ok := pinnedForgeResolver(io.Discard, false).LocalPinned(context.Background(), projectRoot, pin); ok {
 		if abs, err := filepath.Abs(local); err == nil {
 			local = abs
 		}

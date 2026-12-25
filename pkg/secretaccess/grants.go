@@ -22,11 +22,13 @@ import (
 const (
 	// MaxNameLen bounds a secret name to the Kubernetes Secret data-key limit.
 	MaxNameLen = 253
-	// CopyTokenTTL and CopyTokenMaxTTL bound a token of a copy grant.
-	CopyTokenTTL    = "5m"
+	// CopyTokenTTL is the lifetime of a copy grant's token.
+	CopyTokenTTL = "5m"
+	// CopyTokenMaxTTL is the maximum lifetime of a copy grant's token.
 	CopyTokenMaxTTL = "10m"
-	// DestroyTokenTTL and DestroyTokenMaxTTL bound a token of a destroy grant.
-	DestroyTokenTTL    = "5m"
+	// DestroyTokenTTL is the lifetime of a destroy grant's token.
+	DestroyTokenTTL = "5m"
+	// DestroyTokenMaxTTL is the maximum lifetime of a destroy grant's token.
 	DestroyTokenMaxTTL = "10m"
 )
 
@@ -87,8 +89,23 @@ type ClusterRequest struct {
 	PublicKeys []string `json:"public_keys,omitempty"`
 }
 
-// Mount is the auth mount the request asks for.
+// Mount is the auth mount the request asks for. Discovery requires
+// [ClusterRequest.MountWithDiscoveryBoundary]; this method accepts public keys only.
 func (r ClusterRequest) Mount() (Mount, error) {
+	return r.MountWithDiscoveryBoundary(nil)
+}
+
+// MountWithDiscoveryBoundary derives a mount after the applier verifies its
+// server-side discovery egress boundary. authorize must refuse unless the
+// OpenBao server is constrained to public destinations for EVERY discovery and
+// key fetch, including resolved IPv4/IPv6 addresses, redirects and discovery's
+// jwks_uri. This must hold at connection time (including DNS rebinding), not
+// merely during a client-side DNS preflight. A firewall or enforcing egress
+// proxy can supply that boundary. Without one, use PublicKeys instead.
+//
+// authorize is trusted applier configuration, never a request-supplied check.
+// Neither this package nor OpenBao's URL configuration enforces that boundary.
+func (r ClusterRequest) MountWithDiscoveryBoundary(authorize func(string) error) (Mount, error) {
 	var errs []error
 	if !clusterIDForm.MatchString(r.ID) {
 		errs = append(errs, fmt.Errorf("cluster id %q is not a plain identifier", r.ID))
@@ -102,6 +119,10 @@ func (r ClusterRequest) Mount() (Mount, error) {
 	case r.OIDCDiscoveryURL != "":
 		if err := checkDiscoveryURL(r.OIDCDiscoveryURL); err != nil {
 			errs = append(errs, err)
+		} else if authorize == nil {
+			errs = append(errs, errors.New("oidc discovery requires an applier-enforced server-side egress boundary; use public_keys without one"))
+		} else if err := authorize(r.OIDCDiscoveryURL); err != nil {
+			errs = append(errs, fmt.Errorf("oidc discovery egress boundary: %w", err))
 		}
 	}
 	if len(errs) > 0 {
@@ -110,9 +131,9 @@ func (r ClusterRequest) Mount() (Mount, error) {
 	return Mount{Cluster: r.ID, Trust: Trust{OIDCDiscoveryURL: r.OIDCDiscoveryURL, BoundIssuer: r.Issuer, PublicKeys: slices.Clone(r.PublicKeys)}}, nil
 }
 
-// checkDiscoveryURL refuses a URL the store must not dial: the store fetches
-// it, so it may not name the store's own host, a link-local service or a
-// name only its own network resolves. The check is on the literal host.
+// checkDiscoveryURL is only a syntactic filter for obvious internal hosts.
+// It does not resolve DNS or constrain redirects or discovery-provided key URLs;
+// MountWithDiscoveryBoundary requires the applier's server-side boundary too.
 func checkDiscoveryURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
@@ -120,8 +141,8 @@ func checkDiscoveryURL(raw string) error {
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	ip := net.ParseIP(host)
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".local") ||
-		(ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast())) {
+	if (ip == nil && !strings.Contains(host, ".")) || strings.Contains(host, "%") || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".svc") ||
+		(ip != nil && (!ip.IsGlobalUnicast() || ip.IsPrivate())) {
 		return fmt.Errorf("oidc_discovery_url host %q is not allowed", host)
 	}
 	return nil

@@ -34,6 +34,8 @@ import (
 //   - a Secret rendered into the manifest stream (kind: Secret),
 //   - a cert-manager Certificate in the stream (materialises the Secret named
 //     by its spec.secretName when cert-manager reconciles it),
+//   - a CloudNativePG Cluster in the stream (CloudNativePG generates its
+//     "-app" login and certificates when it reconciles it),
 //   - an external-secrets.io ExternalSecret in the stream (materialises the
 //     Secret named by its spec.target.name when the operator reconciles it),
 //   - a forge.KubeconfigSecret (mints its named Secret),
@@ -224,6 +226,31 @@ func CollectExternalSecretsNames(manifests string) map[string]struct{} {
 	return names
 }
 
+// CollectCloudNativePGSecretNames returns the set of Secret NAMES that
+// CloudNativePG generates for the postgresql.cnpg.io Clusters in the stream.
+//
+// A Cluster is a PROVIDER of its "<name>-app" login exactly as a Certificate
+// is of its Secret: the operator writes it when it reconciles the Cluster, in
+// the same apply that creates the workload reading it, so demanding it exist
+// beforehand makes the first deploy of an env with a ManagedDatabase
+// unsatisfiable.
+func CollectCloudNativePGSecretNames(manifests string) map[string]struct{} {
+	names := map[string]struct{}{}
+	for _, doc := range splitDocs(manifests) {
+		var root map[string]any
+		if err := yaml.Unmarshal([]byte(doc), &root); err != nil {
+			continue
+		}
+		if stringAt(root, "kind") != "Cluster" {
+			continue
+		}
+		for _, name := range operatorProvidedSecrets(root) {
+			names[name] = struct{}{}
+		}
+	}
+	return names
+}
+
 // UndeclaredSecretMount is one demanded Secret that NO supply in the bundle
 // provides — a back-propagated render-time failure. Workloads carries the
 // names of the workload manifests that mount/reference it (so the error points
@@ -265,6 +292,9 @@ func CheckSecretSupply(manifests string, supplied []SecretSupply) []UndeclaredSe
 		supply[name] = struct{}{}
 	}
 	for name := range CollectExternalSecretsNames(manifests) {
+		supply[name] = struct{}{}
+	}
+	for name := range CollectCloudNativePGSecretNames(manifests) {
 		supply[name] = struct{}{}
 	}
 	for _, s := range supplied {

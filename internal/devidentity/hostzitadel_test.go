@@ -11,6 +11,7 @@ package devidentity
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net"
@@ -75,12 +76,12 @@ func TestConverge_AgainstTheRealHostZitadel(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	pgSpec := hostinfra.Spec{Name: "postgres", Engine: hostinfra.EnginePostgres, Port: freeLoopbackPort(t), Database: "acme", User: "postgres", Password: "postgres"}
+	pgSpec := hostinfra.Spec{Name: "postgres", Engine: hostinfra.EnginePostgres, Port: freeLoopbackPort(t), Database: "acme", User: "postgres", Password: rand.Text()}
 	idpSpec := hostinfra.Spec{
 		Name: "idp", Engine: hostinfra.EngineZitadel, Port: freeLoopbackPort(t),
 		IDPDatabase: "zitadel", IDPDatabasePort: pgSpec.Port, IDPMasterKey: "MasterkeyNeedsToHave32Characters",
 		IDPStepsFile: "idp-steps.yaml", IDPPATPath: ".forge/idp/pat.txt",
-		Database: "postgres", User: "postgres", Password: "postgres",
+		Database: "postgres", User: "postgres", Password: pgSpec.Password,
 	}
 	t.Cleanup(func() {
 		_ = hostinfra.Stop(dir, idpSpec)

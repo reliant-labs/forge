@@ -324,7 +324,9 @@ func nsBody(org, env, cluster, namespace string, names ...string) string {
 	return string(raw)
 }
 
-func value(org, env, name string) string { return "secret/data/tenants/" + org + "/" + env + "/" + name }
+func value(org, env, name string) string {
+	return "secret/data/tenants/" + org + "/" + env + "/" + name
+}
 
 func TestRealStore_EveryRequestAndRefusal(t *testing.T) {
 	f := newFixture(t)

@@ -38,7 +38,10 @@ func (m Mount) EnablePayload() map[string]any {
 func (m Mount) ConfigPath() string { return "auth/" + m.Name() + "/config" }
 
 // ConfigPayload is the verification config, or nil when the cluster declared
-// no Trust and the applier supplies the mount's config itself.
+// no Trust and the applier supplies the mount's config itself. For discovery,
+// this is not an SSRF boundary: the applier must enforce the server-side egress
+// requirements documented on [ClusterRequest.MountWithDiscoveryBoundary], even
+// for mounts constructed directly or through Derive.
 func (m Mount) ConfigPayload() map[string]any {
 	t := m.Trust
 	switch {

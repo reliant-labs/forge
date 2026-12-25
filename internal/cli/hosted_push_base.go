@@ -19,9 +19,12 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
+	"strings"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/hostedimage"
+	"github.com/reliant-labs/forge/internal/ocirepo"
 )
 
 // platformPushBase is the platform registry subtree this env's hosted
@@ -78,18 +81,70 @@ func deniedPushHint(err error, output, reference string) string {
 // docker's own progress and message in real time, and the copy exists only so
 // IsDenied can read the distribution error code off it. A subprocess's exit
 // status is just "failed", so that text is the only signal available.
+//
+// A push that lost a blob's upload to a registry error is run again, as
+// ocirepo.Repository does for the artifacts forge pushes itself. The docker
+// daemon does not do it on every image store: containerd's pusher repeats the
+// PUT to the upload session it already lost. A new `docker push` opens new
+// sessions, and skips the layers the registry has.
 func dockerPush(ctx context.Context, reference string) error {
+	for attempt := 1; ; attempt++ {
+		output, err := runDockerPush(ctx, reference)
+		if err == nil {
+			return nil
+		}
+		if attempt < ocirepo.MaxAttempts && dockerPushLostUpload(output) {
+			_, stderr := buildStreamsFor(ctx)
+			_, _ = fmt.Fprintf(stderr, "docker push %s: the registry lost an upload; pushing again (%d of %d)\n", reference, attempt+1, ocirepo.MaxAttempts)
+			if ocirepo.Pause(ctx, attempt+1) == nil {
+				continue
+			}
+		}
+		return fmt.Errorf("docker push %s: %w%s", reference, err, deniedPushHint(err, output, reference))
+	}
+}
+
+func runDockerPush(ctx context.Context, reference string) (output string, err error) {
 	var captured bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", "push", reference)
 	stdout, stderr := buildStreamsFor(ctx)
 	cmd.Stdout = io.MultiWriter(stdout, &captured)
 	cmd.Stderr = io.MultiWriter(stderr, &captured)
-	err := cmd.Run()
-	if err == nil {
-		return nil
+	err = cmd.Run()
+	return captured.String(), err
+}
+
+// dockerPushStatus is containerd's words for a write the registry failed. The
+// daemon's own pusher has others, and needs no match: it already starts a
+// failed layer's upload again.
+var dockerPushStatus = regexp.MustCompile(`unexpected status from (POST|PUT) request to (\S+): (5\d\d|404)\b`)
+
+// dockerPushRefusal is a registry's refusal by access or quota, which no
+// repeat changes, whatever status it came with.
+var dockerPushRefusal = regexp.MustCompile(`(?i)denied|unauthorized|authentication required|toomanyrequests|quota`)
+
+// dockerPushLostUpload reports whether a failed push's output shows a registry
+// error a new push can recover from: a 5xx, or a 404 for an upload session. A
+// 404 to anything else is a repository that does not exist.
+func dockerPushLostUpload(output string) bool {
+	m := dockerPushStatus.FindStringSubmatch(output)
+	if m == nil {
+		return false
 	}
-	return fmt.Errorf("docker push %s: %w%s", reference, err,
-		deniedPushHint(err, captured.String(), reference))
+	// What the registry said follows the status; before it is the request's
+	// URL, whose repository may be named anything.
+	method, url, status := m[1], m[2], m[3]
+	_, said, _ := strings.Cut(output, m[0])
+	if dockerPushRefusal.MatchString(said) {
+		return false
+	}
+	switch status {
+	case "404":
+		return method == "PUT" && !strings.Contains(url, "/manifests/")
+	case "507":
+		return method == "PUT" // to a POST: the registry is out of space
+	}
+	return true
 }
 
 // errHostedImageNeedsPushBase is a bare hosted image in an env that resolves no

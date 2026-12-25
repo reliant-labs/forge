@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/grantwriter/baostore"
 	"github.com/reliant-labs/forge/pkg/secretaccess"
 )
 
@@ -70,17 +71,7 @@ type TLSFiles struct {
 }
 
 // StoreConfig is how the writer reaches and logs in to OpenBao.
-type StoreConfig struct {
-	// Address is the store's base URL. https, except on loopback.
-	Address string `json:"address"`
-	CAFile  string `json:"ca_file,omitempty"`
-	// AuthMount and Role are the writer's own login. AuthMount defaults to
-	// the layout's reader mount.
-	AuthMount string `json:"auth_mount,omitempty"`
-	Role      string `json:"role,omitempty"`
-	// JWTFile is the projected service-account token, re-read on every login.
-	JWTFile string `json:"jwt_file"`
-}
+type StoreConfig = baostore.StoreConfig
 
 // Dir is one env directory: tenants/<org>/<env>.
 type Dir struct {

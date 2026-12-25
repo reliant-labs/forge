@@ -43,7 +43,7 @@ func (s *Server) Check(ctx context.Context) (Report, error) {
 }
 
 func (s *Server) checkPolicies(ctx context.Context, report *Report) error {
-	names, err := s.store.list(ctx, "sys/policies/acl")
+	names, err := s.store.List(ctx, "sys/policies/acl")
 	if err != nil {
 		return fmt.Errorf("listing policies: %w", err)
 	}
@@ -52,7 +52,7 @@ func (s *Server) checkPolicies(ctx context.Context, report *Report) error {
 		if !strings.HasPrefix(name, "env-") {
 			continue
 		}
-		data, err := s.store.read(ctx, "sys/policies/acl/"+name)
+		data, err := s.store.Read(ctx, "sys/policies/acl/"+name)
 		if storeStatus(err) == http.StatusNotFound {
 			continue // expired or deleted since the listing
 		}
@@ -69,7 +69,7 @@ func (s *Server) checkPolicies(ctx context.Context, report *Report) error {
 }
 
 func (s *Server) checkRoles(ctx context.Context, report *Report) error {
-	mounts, err := s.store.authMounts(ctx)
+	mounts, err := s.store.AuthMounts(ctx)
 	if err != nil {
 		return fmt.Errorf("listing auth mounts: %w", err)
 	}
@@ -80,7 +80,7 @@ func (s *Server) checkRoles(ctx context.Context, report *Report) error {
 		if !isJWT || (mount != s.cfg.Layout.ReaderMount && slices.Contains(s.cfg.ReservedClusters, id)) {
 			continue
 		}
-		roles, err := s.store.list(ctx, "auth/"+mount+"/role")
+		roles, err := s.store.List(ctx, "auth/"+mount+"/role")
 		if err != nil {
 			return fmt.Errorf("listing the roles of %s: %w", mount, err)
 		}
@@ -98,7 +98,7 @@ func (s *Server) checkRole(ctx context.Context, report *Report, mount, name stri
 	if !strings.HasPrefix(name, "env-") {
 		return nil
 	}
-	data, err := s.store.read(ctx, "auth/"+mount+"/role/"+name)
+	data, err := s.store.Read(ctx, "auth/"+mount+"/role/"+name)
 	if storeStatus(err) == http.StatusNotFound {
 		return nil
 	}

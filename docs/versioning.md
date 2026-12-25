@@ -241,6 +241,18 @@ change the answer. A host that embeds forge gets the same answer from
 `<user cache dir>/forge/pinned/…`) is forge's private business, shared only
 with the `scripts/forge.sh` forge scaffolds, not an interface.
 
+**A host that runs forge for itself.** A program that embeds forge and reads a
+project's skills or status on its own account can ask for the published build of
+`forge_version` only: `forgepin.ResolvePublished` in place of `forgepin.Resolve`,
+and `FORGE_PINNED_PUBLISHED_ONLY=1` in the environment of the forge processes it
+starts. Steps 1 and 2 above are then skipped, so the answer depends on
+`forge_version` alone and not on the state of a checkout; a `+dirty` pin, which no
+published build matches, is an error, and a host that embeds a local build of
+forge gets the published one even where the versions match. forge's own repository
+still runs the forge in hand: its pin records its scaffolds' vintage. The forge a
+person runs keeps every source: the variable is the host's to set on its own child
+processes, never on a shell.
+
 **No pin.** Outside a project, or in one whose forge.yaml pins no
 `forge_version`, the forge you ran runs. An embedded forge says which on stderr
 (`reliant forge: not inside a forge project — running the forge built into
@@ -312,8 +324,8 @@ retire something:
 
 **The Go API of `pkg/` is not a public surface** (owner, 2026-12-17). Its only
 importers outside forge are reliant and control-plane, so an exported identifier
-under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title)
-or a patch (a `fix`), with no deprecation period, approval label or codemod. Whoever
+under `pkg/` may be renamed, moved, reshaped or removed in a minor (a `feat` title,
+never a patch), with no deprecation period, approval label or codemod. Whoever
 bumps the forge pin in reliant or control-plane fixes their importers then. Code that
 generated projects get from forge's templates moves in the same pull request
 (`forge generate` rewrites it), and a library no other module imports belongs in

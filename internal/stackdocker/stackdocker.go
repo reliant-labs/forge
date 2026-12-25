@@ -47,6 +47,9 @@ const (
 	rustRuntime   = "debian:bookworm-slim"
 	defaultPort   = 8080
 	goLatestMinor = "1.27" // the newest golang:<minor>-alpine tag on Docker Hub
+	// goOldestMinor is the oldest line the Go project still fixes: it supports
+	// the two newest (go.dev/doc/devel/release). Raise both with a new release.
+	goOldestMinor = "1.26"
 )
 
 // Rendered is the build input forge maintains for one unit.

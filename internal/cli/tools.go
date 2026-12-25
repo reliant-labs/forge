@@ -405,7 +405,11 @@ func runToolsInstall(ctx context.Context, projectDir, version string, force bool
 	for _, t := range projectProtoTools(projectDir) {
 		known[t.Binary] = func() error {
 			reinstall := force
-			if other, ok := otherConnectMajorOnPath(ctx, t); ok && !force {
+			// Only a go.mod that requires connect says which major is wanted:
+			// elsewhere the v1 default is a guess, no reason to replace a v2
+			// plugin with it.
+			other, ok := otherConnectMajorOnPath(ctx, t)
+			if ok && !force && goModRequireVersion(projectDir, t.VersionModule) != "" {
 				fmt.Printf("🔁 %-26s on PATH is connect-go %s's; this project uses %s — reinstalling\n", t.Binary, other, t.VersionModule)
 				reinstall = true
 			}
@@ -440,6 +444,39 @@ func runToolsInstall(ctx context.Context, projectDir, version string, force bool
 	fmt.Println()
 	fmt.Println("✅ All requested tools installed.")
 	return nil
+}
+
+// installMissingProtoTools is `project new`'s plugin step. It installs the
+// codegen tools this machine has none of, for the NEW project's connect-go
+// major, and replaces nothing. `forge generate` runs what a project's go.mod
+// pins from forge's own tool cache when the installed tool differs, and the
+// scaffold has already judged what is installed by the time this runs:
+// replacing a binary then changes what that verdict was about.
+func installMissingProtoTools(ctx context.Context, projectDir string) error {
+	gobin, err := goBinDir(ctx)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, t := range projectProtoTools(projectDir) {
+		if other, ok := otherConnectMajorOnPath(ctx, t); ok {
+			fmt.Printf("✅ %-26s on PATH is connect-go %s's; kept (%s generate runs this project's from forge's tool cache)\n", t.Binary, other, Name())
+			continue
+		}
+		// goInstallTool looks on PATH only, and a Go bin directory that is
+		// not on PATH still holds the user's tool.
+		installed := filepath.Join(gobin, t.Binary+exeSuffix())
+		if _, err := exec.LookPath(t.Binary); err != nil {
+			if _, err := os.Stat(installed); err == nil {
+				fmt.Printf("✅ %-26s already at %s; kept. %s\n", t.Binary, installed, goBinHint)
+				continue
+			}
+		}
+		if err := goInstallTool(ctx, t.Binary, t.Module+"@latest", false); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // otherConnectMajorOnPath reports whether the binary PATH resolves for t is a

@@ -1275,8 +1275,8 @@ type newFinalizeInput struct {
 // untracked file they have). The work tree's top level is returned so the
 // caller can say so; "" means forge initialised (or tried to) itself.
 func finalizeNewProject(ctx context.Context, in newFinalizeInput) (existingRepo string, genErr error) {
-	// Auto-install required proto plugins for the default local-plugin
-	// workflow. Skipped for --skip-tools, remote plugins (no local binaries),
+	// Install the proto plugins this machine has none of, for the default
+	// local-plugin workflow. Skipped for --skip-tools, remote plugins (no local binaries),
 	// and non-service kinds.
 	steps := in.steps
 	if steps == nil {
@@ -1286,7 +1286,7 @@ func finalizeNewProject(ctx context.Context, in newFinalizeInput) (existingRepo 
 		err := steps.Run(cliutil.Step{
 			Title:  "proto codegen plugins",
 			Header: "\n🔧 Ensuring proto codegen plugins are installed (use --skip-tools to skip)...",
-			Run:    func() error { return runToolsInstall(ctx, in.targetPath, "", false) },
+			Run:    func() error { return installMissingProtoTools(ctx, in.targetPath) },
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "⚠️  Plugin install incomplete: %s\n", firstLine(err.Error()))

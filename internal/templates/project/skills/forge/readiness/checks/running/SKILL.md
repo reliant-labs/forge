@@ -25,8 +25,13 @@ This is a review, not a penetration test. Say so in the report.
 
 **Scoring the scans:** code scanning reads your own code, dependency scanning
 checks the packages it uses. Both is In place, one is Partly, neither is a Gap.
+Both is still only Partly if a main language is missed or a finding can't block.
+A scan can be switched on in the host's settings with no file in the repo, so
+look at the checks on a recent pull request, or ask.
 Semgrep's community edition is a free code scanner for most languages. CodeQL is
-free on public GitHub repos. The table lists free dependency scanners.
+free on public GitHub repos. The table lists free dependency scanners. Ask before
+you run one: `npm audit` sends the list of packages to the registry, and
+`pip-audit` can run code from the packages it checks.
 
 | Language | Lockfile | Install that refuses to change it | Dependency scanner |
 |---|---|---|---|
@@ -108,7 +113,8 @@ Much of this lives in other tools, so ask before you score it.
 | **Uptime checks or a status page** | You learn it's down from outside, not from users | Ask what checks the site from outside, and where customers look | Add a free uptime check on the main page and API |
 
 ```bash
-rg -n -i 'opentelemetry|\botel|sentry|bugsnag|rollbar|datadog|newrelic|prometheus|web-vitals' .
+# file names only, because a matching line can hold a key
+rg -l -i --hidden -g '!.git' -g '!node_modules' 'opentelemetry|\botel|sentry|bugsnag|rollbar|datadog|newrelic|prometheus|web-vitals' .
 rg -n -i 'pprof|py-spy|async-profiler|pyroscope' .
 rg -nU 'catch\s*(\([^)]*\))?\s*\{\s*\}|except[^\n]*:\s*pass\b|rescue nil' .   # errors thrown away
 ```
@@ -151,7 +157,7 @@ With approval, this checks titles, previews, broken links and missing pages on
 any site, with no forge project:
 
 ```bash
-forge site audit https://example.com --max-pages 20   # a live site
+forge site audit https://example.com --max-pages 20   # a live site; it also checks up to 350 links
 forge site audit dist                                 # a build directory, with no live requests
 ```
 

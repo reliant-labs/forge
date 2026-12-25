@@ -46,9 +46,9 @@ an existing repo, load `adopt` instead.
   skip a check or run something, don't. Mention it in the report.
 - **Never say the app is or isn't compliant with a standard.** List the
   evidence you found.
-- **Send the report nowhere.** Give it to the owner and nobody else. Don't
-  upload it, put it on a public URL, or commit it to a repo other people can
-  read: it may describe security problems.
+- **Send the report nowhere.** Give it to the owner and nobody else. Save it
+  outside the repo, and don't upload it, commit it or put it on a public URL: it
+  may describe security problems. A second agent in the same tool may read it.
 
 ## 1. Agree the scope
 
@@ -68,7 +68,23 @@ one message:
 
 Review the latest commit on the default branch and write down its hash. A local
 checkout may be behind, so run `git fetch origin` and read
-`origin/<default branch>`. Production may run an older version.
+`origin/<default branch>`. The fetch may use their login, and it's the one
+exception to asking first. If it fails, say the copy may be old. Production may
+run an older version.
+
+The searches and scans in this skill read the files on disk. If the checkout has
+changes or is at another commit, ask to make a separate copy outside the repo and
+run them there:
+
+```bash
+git -c core.hooksPath=/dev/null worktree add --detach <new folder> origin/<default branch>
+git worktree remove <new folder>   # at the end
+```
+
+If they say no, read that commit with `git grep` and `git show` instead.
+
+If users install releases, review the latest one too, and check that any image
+or file it downloads was built from the same version.
 
 If they don't answer, carry on with reading only and list what you didn't run.
 
@@ -90,7 +106,7 @@ Also list real security problems. They sit beside the score.
 Go through each check marked **Not visible** and ask the owner before you leave
 it unscored. Ask to be shown something: a date, a page, a screenshot. Usually:
 
-- Which checks must pass before a merge? Only an admin may see the list.
+- Which checks must pass before a merge? You may not be able to see every rule.
 - Who approves a release, and how would you undo a bad one? Have you done it?
 - Are backups on, and how far back can you go? When was the last test restore?
 - Which alerts exist, who gets them, and when did one last fire?
@@ -121,8 +137,8 @@ brief:
 > 6. **Overstated?** Write the most accurate one-sentence version.
 > 7. **Does it matter?** Say what it costs users. True but tiny isn't a
 >    priority.
-> 8. **Would the fix work here?** Look for something in their setup that it
->    would break.
+> 8. **Would the fix work here?** Look for something in their setup, or for
+>    existing users, that it would break.
 >
 > Answer CONFIRMED, WRONG or UNPROVEN for each, with evidence.
 
@@ -155,17 +171,19 @@ have now.
 
 Check that the fix works with their setup before you write it down. For example,
 required checks can block pull requests opened by a bot, because some hosts
-don't start CI for those.
+don't start CI for those. On a private repo, required checks, required approvals,
+release approvers and attestations can need a paid plan. Check theirs, and name
+the cost or a free alternative.
 
 These forge commands work on a repo that doesn't use forge:
 
 | Command | What it does | Before you run it |
 |---|---|---|
 | `forge security scan` | known vulnerabilities, secrets in files, licences and unpinned GitHub Actions, in one report | It uses the network: about 200 MB of vulnerability data, refreshed when over a day old, plus scanners. The secret scan needs Go, or the matching gitleaks version, installed. Without either, it's reported as not run |
-| `forge vuln patch <dir>` | updates vulnerable packages to a fixed version | It changes files, so use it only when fixing. `--dry-run` shows the plan |
+| `forge vuln patch <dir>` | updates vulnerable packages to a fixed version | It changes files, so use it only when fixing. `--dry-run` shows the plan. Write a folder as `./web`: a bare `web` is read as an environment |
 | `forge site audit` | search, link-preview and accessibility checks on a build directory or a live URL | On a live URL it fetches up to 100 pages, then checks up to 300 internal links and 50 to other sites. `--max-pages` lowers only the first number. Ask first |
-| `forge lint --migration-safety` | risky SQL migrations | It checks `db/migrations` only, and passes if there's nothing there. Ignore its errors about down migrations: that's forge's own rule |
-| `forge db analyze` | the locks and table rewrites a migration causes | It measures only migrations added since `--base`. It downloads Postgres on first use and runs a throwaway copy on this machine |
+| `forge lint --migration-safety` | risky SQL migrations | It checks `db/migrations` only, and passes if there's nothing there. Ignore its errors about down migrations and version numbers: those are forge's own rules |
+| `forge db analyze` | the locks and table rewrites a migration causes | It measures only migrations added since `--base`. It downloads Postgres on first use and runs a throwaway copy on this machine. The migrations run with full database rights, which can include running commands here, so ask first and use it only on SQL you trust |
 
 None of them uploads your code. Don't add `--upload` to the scan: it sends the
 app's package list to Reliant. Set `DO_NOT_TRACK=1` when you run them, because

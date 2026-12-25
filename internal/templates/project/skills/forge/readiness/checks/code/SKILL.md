@@ -23,15 +23,15 @@ someone else reads it.
 
 **Trap:** on a team of one, a second reviewer **does not apply**, and the area
 can still be scored on the other two checks. An automated review is useful, but
-it isn't a second person. The list of required checks may be visible only to
-admins, so ask before you call it a Gap.
+it isn't a second person. You may not be able to see every merge rule, so ask
+before you call required checks a Gap.
 
 ## Linting
 
 | Check | Why it matters | How to check | Usual fix |
 |---|---|---|---|
 | **A linter covers the code (key)** | It catches common bugs without anyone looking | Find the config for each language. List the folders and rules it leaves out | Turn on the standard rules for each language |
-| **Lint runs in CI and can block (key)** | A linter that only runs on laptops gets skipped | Find the CI step. Does a finding fail the job, and is the job required? | Add the lint command to CI and require it |
+| **Lint runs in CI and can block (key)** | A linter that only runs on laptops gets skipped | Find the CI step. Does a finding fail the job? | Add the lint command to CI, and let a finding fail it |
 | **Formatting is automatic** | Reviews stay about behaviour, not spaces | Look for a formatter, and a CI step that checks it | Run the formatter in check mode in CI |
 | **Types are checked** | Wrong data is caught before users meet it | Is the type checker run in CI? How strict is it, and what's ignored? | Check types in CI, strict for new code first |
 | **Custom rules for the team's own conventions** | The same review comment stops coming back | Look for the team's own lint rules, or tests that check the code's structure | Turn a repeated review comment into a rule |
@@ -94,7 +94,7 @@ Locust put load on any web service. Never run a load test during a review.
 ```bash
 # skipped tests, and tests that run only when a variable is set
 rg -n '\.skip\(|\.only\(|\bxit\(|pytest\.mark\.skip|t\.Skip(f|Now)?\(|@Disabled|@Ignore' .
-rg -n 'process\.env\.|os\.environ|os\.Getenv\(' -g '*test*' -g '*spec*' .
+rg -n 'process\.env\.|os\.environ|os\.Getenv\(' -g '*test*' -g '*spec*' -g '**/tests/**' -g '**/e2e/**' .
 git log --since='3 months ago' --oneline -i --grep='skip ci' --grep='ci skip' origin/main
 ```
 

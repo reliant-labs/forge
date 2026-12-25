@@ -30,6 +30,7 @@ gh release list --json tagName,publishedAt,isPrerelease --limit 20
 git tag --sort=-creatordate | head -20
 git rev-parse <commit>^{tree}                        # the same tree means the same files
 gh attestation verify <file> --repo <owner>/<repo>   # provenance made by GitHub
+gh attestation verify oci://<image> --repo <owner>/<repo>   # the same, for an image
 # container images: the identity is the CI workflow that signed it
 cosign verify-attestation --type slsaprovenance1 --certificate-identity-regexp '<workflow URL>' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com <image>@<digest>
@@ -46,8 +47,8 @@ file's page on the site.
 - `forge env floor show prod` lists the rollback floors, and a deploy below one
   is refused.
 - The image workflow forge generates for GitHub signs container images and adds
-  provenance. Claim SLSA Level 1 at most. forge writes the SBOM when it cuts a
-  release, not in that workflow.
+  provenance. Don't claim an SLSA level from it. forge writes the SBOM when it
+  cuts a release, not in that workflow.
 
 If their own CI deploys the app, `forge obs check` can still judge a release.
 It needs a Reliant account and the app's telemetry. A `forge release record`
@@ -75,7 +76,7 @@ on, and name the path.
 | Check | Why it matters | How to check | Usual fix |
 |---|---|---|---|
 | **Old saved data and clients keep working (key)** | An upgrade shouldn't break people who did nothing | Look for tests that load old files, old records or old client requests | Save samples from each release and test against them |
-| **Public API changes are checked for breaks (key)** | A library's users find out when their build fails | For a library, SDK or command-line tool: is the public API compared with the last release? | Add a comparison tool from the table below |
+| **Public API changes are checked for breaks (key)** | A library's users find out when their build fails | For a library, SDK or command-line tool: is the public API compared with the last release? | Add a comparison tool from the table below. For a command-line tool, test its commands and output against the last release |
 | **Web API changes are checked for breaks (key)** | Old mobile apps and integrations keep calling it | For HTTP, GraphQL or RPC: is the schema compared on each change? | Add a comparison tool from the table below |
 | **Database migrations are checked before they run (key)** | One bad migration can lock or lose data | Look for a migration linter in CI, or a trial run on a copy | Add a linter from the table below |
 | **Features are deprecated before they're removed** | Users need time to move | Find something removed in the last year. Was there a warning first, and for how long? | Warn for at least one release, and name the replacement |
@@ -97,7 +98,8 @@ on, and name the path.
 
 Two forge commands check migrations with no forge project. Both expect
 `*.up.sql` files in `db/migrations`. The second takes another folder with
-`--dir`:
+`--dir`. It runs the SQL with full database rights, which can include running
+commands on this machine, so ask first and use it only on SQL you trust:
 
 ```bash
 forge lint --migration-safety   # drops, NOT NULL with no default, unsafe index builds
@@ -108,8 +110,8 @@ forge db analyze --base <older commit>   # runs the migrations added since then 
   somewhere else, and `forge db analyze` when no migration is new. Without
   `--base`, new means not yet on the default branch. Read the output, not just
   the exit code.
-- The lint reports every down migration as an error. That's forge's own rule,
-  not a problem in this app.
+- The lint reports every down migration as an error, and new files without a
+  timestamp version. Those are forge's own rules, not problems in this app.
 
 **Good:** old and new code can both run during a migration, and a breaking
 change can't merge by accident.

@@ -28,7 +28,8 @@ Step 5 of `readiness`. Fill this in after the results have been challenged.
 2. **An area needs at least 3 settled checks, and at least 2 of them must be
    assessed.** Settled means assessed or Does not apply. Otherwise the area is
    **"Not scored"** and stays out of the overall score, so one result never sets
-   an area's score. Still list its checks, and still report any Gap.
+   an area's score. Still list its checks. The score can't show a Gap here, so
+   name any key one beside the overall score.
 3. **Overall score** = all points earned ÷ all points possible, across the
    scored areas. It isn't the average of the area scores.
 4. **Always write the overall score with "based on X of Y checks".** X counts
@@ -69,6 +70,8 @@ If the fix is a setting, a tool they already have or a free one, say so.
 **Unanswered questions:** <how many, or "None">. These key checks aren't in the score.
 
 - <The key check, as a question.> <Where to look, or who to ask.>
+
+<If an area that isn't scored has a key Gap: "Not in the score: <check>, a Gap".>
 
 **Date:** <date>
 **Covers:** <repos and commits, environments, live site>

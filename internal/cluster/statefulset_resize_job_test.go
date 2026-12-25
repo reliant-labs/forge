@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/stsresize"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/stsresize"
 )
 
 func resizeSTS(name, namespace, cluster, unit string, templates ...string) map[string]any {

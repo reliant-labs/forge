@@ -782,7 +782,7 @@ const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 // customer key or keyless Sigstore inside the promotion transaction: every
 // image the release ships that the org pushed must carry a signature, and a
 // SLSA provenance attestation naming the release, that verify under the env's
-// key or identity (pkg/imagesign's verification, run by the control plane
+// key or identity (internal/imagesign's verification, run by the control plane
 // against the registry, never read from the release's record). It refuses
 // signature_unverified, signature_missing, signature_invalid,
 // provenance_missing or provenance_invalid under enforce and records a

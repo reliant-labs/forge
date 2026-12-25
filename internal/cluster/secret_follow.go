@@ -8,8 +8,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/reliant-labs/forge/internal/secretroll"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/secretroll"
 )
 
 // FOLLOWED store names: a Secret whose value the platform rotates rolls the
@@ -28,7 +28,7 @@ import (
 //     stampSecretPins marks pins, after the overrides and in the one extraction
 //     hook, so every consumer of the stream sees the same bytes;
 //   - expandSecretRollers renders, for each namespace holding a followed
-//     Secret, the roller CronJob (pkg/secretroll) that rolls exactly the
+//     Secret, the roller CronJob (internal/secretroll) that rolls exactly the
 //     workloads so marked when a Secret's version changes.
 //
 // The roller is a CronJob with a namespace-scoped identity, not a controller:

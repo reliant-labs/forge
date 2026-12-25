@@ -97,9 +97,10 @@ const (
 // path that was asked about (not the mount point — the reader cares which
 // of their directories is short).
 type hostSpace struct {
-	Path  string
-	Free  uint64
-	Total uint64
+	Path   string
+	Free   uint64
+	Total  uint64
+	FSType string
 }
 
 // dockerRawUsage is Docker Desktop's VM disk file, as the host sees it.
@@ -281,13 +282,17 @@ func (f diskFacts) retentionProblem() string {
 // tightest is the filesystem with the least free space — the one that will
 // fail first, and therefore the only one the status may be derived from.
 // Averaging, or reading only the project directory, is how a full $TMPDIR
-// gets reported as healthy.
+// gets reported as healthy. A memory filesystem holding what admission asks of
+// it (storage.Policy.ReserveFor) is small, not tight, so it is passed over
+// when anything else was read.
 func (f diskFacts) tightest() (hostSpace, bool) {
 	var out hostSpace
-	found := false
+	found, outScratch := false, false
 	for _, s := range f.spaces {
-		if !found || s.Free < out.Free {
-			out, found = s, true
+		held := f.policy.ReserveFor(s.FSType)
+		scratch := held < f.reserve && s.Free >= held*storage.GiB
+		if !found || (outScratch && !scratch) || (scratch == outScratch && s.Free < out.Free) {
+			out, found, outScratch = s, true, scratch
 		}
 	}
 	return out, found
@@ -321,7 +326,8 @@ func summariseDisk(f diskFacts) CheckResult {
 	}
 
 	needSchedule := f.registries > 0 && !f.scheduled
-	reserve := f.reserve * storage.GiB
+	held := f.policy.ReserveFor(tight.FSType)
+	reserve := held * storage.GiB
 
 	switch {
 	case tight.Free < reserve:
@@ -329,15 +335,23 @@ func summariseDisk(f diskFacts) CheckResult {
 			Status: StatusFail,
 			Message: fmt.Sprintf(
 				"%s has %s free, below the %d GiB host reserve — forge will REFUSE builds here%s — run: %s",
-				tight.Path, gib(tight.Free), f.reserve, diskScheduleSuffix(needSchedule), diskFix(needSchedule)),
+				tight.Path, gib(tight.Free), held, diskScheduleSuffix(needSchedule), diskFix(needSchedule)),
 			Evidence: evidence,
 		}
-	case tight.Free < diskWarnFreeGiB*storage.GiB:
+	case tight.Free < diskWarnFreeGiB*storage.GiB && f.reserve == 0:
+		return CheckResult{
+			Status: StatusWarn,
+			Message: fmt.Sprintf(
+				"%s has %s free, under the %d GiB floor, and the host reserve is off (host_reserve_gib 0), so forge will not refuse builds here%s — run: %s",
+				tight.Path, gib(tight.Free), diskWarnFreeGiB, diskScheduleSuffix(needSchedule), diskFix(needSchedule)),
+			Evidence: evidence,
+		}
+	case tight.Free < diskWarnFreeGiB*storage.GiB && held == f.reserve:
 		return CheckResult{
 			Status: StatusWarn,
 			Message: fmt.Sprintf(
 				"%s has %s free, under the %d GiB floor and closing on the %d GiB reserve that refuses builds%s — run: %s",
-				tight.Path, gib(tight.Free), diskWarnFreeGiB, f.reserve, diskScheduleSuffix(needSchedule), diskFix(needSchedule)),
+				tight.Path, gib(tight.Free), diskWarnFreeGiB, held, diskScheduleSuffix(needSchedule), diskFix(needSchedule)),
 			Evidence: evidence,
 		}
 	case needSchedule:
@@ -425,7 +439,7 @@ func diskEvidence(f diskFacts) string {
 	if len(spaces) == 0 {
 		b.WriteString("  (none readable)\n")
 	}
-	fmt.Fprintf(&b, "  host reserve (policy): %d GiB — builds are refused below this\n", f.reserve)
+	fmt.Fprintf(&b, "  host reserve (policy): %d GiB — image and Go builds are held to this (0 is off)\n", f.reserve)
 
 	if f.rawOK {
 		b.WriteString("\nDocker Desktop VM disk:\n")
@@ -512,7 +526,7 @@ func statfsSpace(ctx context.Context, path string) (hostSpace, error) {
 		if r.err != nil {
 			return hostSpace{Path: path}, r.err
 		}
-		return hostSpace{Path: path, Free: r.d.Available, Total: r.d.Capacity}, nil
+		return hostSpace{Path: path, Free: r.d.Available, Total: r.d.Capacity, FSType: r.d.FSType}, nil
 	case <-tctx.Done():
 		// A statfs that has not returned in three seconds is a stale
 		// network mount. Reporting the hole is honest; waiting for the

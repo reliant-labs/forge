@@ -104,8 +104,9 @@ A render only reads the declaration, so it succeeds either way. A context that
 is absolute or leads out of the repository is also a `warning:` from
 `forge env render` and a `forge lint` finding
 (`docker-build-context/outside-project`). Two ways to build files that live
-elsewhere: pin them as the context with `forge.GitSource`, or keep the main
-context inside the project and name the other directory in `build_contexts`.
+elsewhere: pin them as the context with `forge.GitSource` (the same repository
+is allowed), or keep the main context inside the project and name the other
+directory in `build_contexts`.
 
 ## NAMED contexts (`build_contexts`)
 

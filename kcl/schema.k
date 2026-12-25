@@ -7573,7 +7573,10 @@ schema OpenBaoConsumer:
     policies (and nothing under `secret/`). That is for an app, such as a
     hosted control plane, that converges per-binding grants itself through
     pkg/secretaccess. The policy is denied the config, tune and disable paths
-    of the store's own login mount.
+    of the store's own login mount, and the KV directory of the env that runs
+    the store (`tenants/<project>/<env>/`): a `grants` glob that spans envs
+    does not reach that one. A grant that names it, or a path inside it,
+    still applies.
 
     `delegated` means the consumer is trusted with the whole store."""
     name: str
@@ -11679,6 +11682,15 @@ schema NetworkPolicy:
     # The namespace running the Gateway API / ingress controller that
     # terminates public traffic. "" = no ingress-controller policy.
     ingress_namespace: str = ""
+    # The namespace running the CloudNativePG operator, which reaches the
+    # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
+    # "cnpg-system", its upstream install; "" = no operator policy.
+    #
+    # The database's pods (instances and a declared pooler's) also read the
+    # API server, so allow-database-apiserver lets THEM reach ANY IPv4
+    # address on 443 and 6443, not only the API server: its address is not
+    # known at render time. A workload's pods get nothing from that rule.
+    database_operator_namespace?: str
 
     check:
         all p in egress_ports { p > 0 and p < 65536 }, "NetworkPolicy.egress_ports entries must be 1..65535"

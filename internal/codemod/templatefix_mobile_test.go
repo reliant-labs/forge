@@ -404,6 +404,41 @@ func TestTemplateFix_ExpoSDKIsAdviseOnly(t *testing.T) {
 	}
 }
 
+func TestTemplateFix_ExpoPeerPinsNamesAnAppThatLetsThemFloat(t *testing.T) {
+	t.Parallel()
+	const pinned = `,"react-native-gesture-handler":"~3.3.0","react-native-reanimated":"4.7.1","react-native-worklets":"0.13.3"`
+	for _, tc := range []struct {
+		name, deps string
+		wantCmd    string
+	}{
+		{"scaffolded before the pins", `"expo":"58.1.5"`, "npx expo install react-native-gesture-handler react-native-reanimated react-native-worklets"},
+		{"one still floating", `"expo":"~58.1.5","react-native-gesture-handler":"~3.3.0","react-native-reanimated":"4.7.1"`, "npx expo install react-native-worklets"},
+		{"pinned", `"expo":"58.1.5"` + pinned, ""},
+		{"older SDK is the upgrade's job", `"expo":"~52.0.0"`, ""},
+		{"not an Expo app", `"react-native":"0.88.2"`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := projectWithFrontend(t, "react-native", "mobile")
+			body := `{"name":"mobile","dependencies":{` + tc.deps + `}}`
+			tfWrite(t, dir, "frontends/mobile/package.json", body)
+			next := expectNoRewrite(t, dir, "native-expo-peer-pins")
+			if tfRead(t, dir, "frontends/mobile/package.json") != body {
+				t.Fatal("package.json was rewritten: expo install picks the versions")
+			}
+			if tc.wantCmd == "" {
+				if len(next) != 0 {
+					t.Fatalf("Next = %q, want none", next)
+				}
+				return
+			}
+			if len(next) != 1 || !strings.Contains(next[0], "'"+tc.wantCmd+"'") {
+				t.Fatalf("Next = %q, want one note running %q", next, tc.wantCmd)
+			}
+		})
+	}
+}
+
 // ---- every fix: ownership --------------------------------------------------------
 
 func TestMobileFixes_LeaveADisownedFileAlone(t *testing.T) {

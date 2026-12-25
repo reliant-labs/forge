@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.56.0] - 2026-12-25
+
+### Added
+
+- **pkg:** move CLI-only libraries to internal/ and drop three stutters ([#3775](https://github.com/reliant-labs/forge/pull/3775))
+- **deploy:** a control plane's image-signature verifier reads private images — the platform registry with the org's own credential, Artifact Registry as the org's federated principal, any other registry through signing.registry_credentials ([#3703](https://github.com/reliant-labs/forge/pull/3703))
+- **benefits:** the Reliant adoption ladder in the benefits registry — docs/hosted/capability-tiers.md, forge why --cloud [--at <rung>] and the cloud/what-you-get skill ([#3700](https://github.com/reliant-labs/forge/pull/3700))
+- **deploy:** a projected kubeconfig gives a same-cluster reader its credential with no Secret ([#3945](https://github.com/reliant-labs/forge/pull/3945))
+- **status:** read an unclaimed deploy with its stored claimable token, and raise the claimable fallback to 256 MiB ([#3800](https://github.com/reliant-labs/forge/pull/3800))
+- **obs:** ClientApp.attestation (off/audit/enforce), refused unless the CP verifies it; app-side guidance in instrument skills ([#3702](https://github.com/reliant-labs/forge/pull/3702))
+- **deploy:** a StoreSource can sync a kubernetes.io/dockerconfigjson pull Secret ([#3935](https://github.com/reliant-labs/forge/pull/3935))
+- **skills:** review any app's production readiness and get a scored report card ([#3975](https://github.com/reliant-labs/forge/pull/3975))
+
+### Changed
+
+- forge lints itself with rowserrcheck, sqlclosecheck, spancheck, bodyclose, wastedassign, durationcheck and nilnesserr ([#3729](https://github.com/reliant-labs/forge/pull/3729))
+- **benefits:** restore drill, signed delivery and tenant isolation say exactly what is checked ([#3973](https://github.com/reliant-labs/forge/pull/3973))
+
+### Fixed
+
+- **deploy:** a wiped OpenBao stays refused after its recovery Secret is deleted ([#3937](https://github.com/reliant-labs/forge/pull/3937))
+- **test:** forge test flakes confirm names the failing tests of a run's Windows and macOS jobs ([#3989](https://github.com/reliant-labs/forge/pull/3989))
+- **lint:** split stsresize.Build, over the length limit since it moved to internal/ ([#4000](https://github.com/reliant-labs/forge/pull/4000))
+- **build:** a registry error during an upload starts the upload again instead of failing the build ([#3997](https://github.com/reliant-labs/forge/pull/3997))
+- **deploy:** an env that runs only published images can be deployed ([#3985](https://github.com/reliant-labs/forge/pull/3985))
+- **migrate:** a first migration on Postgres 14 no longer fails on a role that cannot log in ([#3969](https://github.com/reliant-labs/forge/pull/3969))
+- **obs:** show the web runtime's clicks in session timelines ([#3987](https://github.com/reliant-labs/forge/pull/3987))
+- **pgtest:** each embedded test server has a password of its own ([#4006](https://github.com/reliant-labs/forge/pull/4006))
+- **kcl:** forge commands that install libkcl at the same moment on Windows no longer fail with Access is denied ([#3988](https://github.com/reliant-labs/forge/pull/3988))
+- **new:** project new replaces no installed codegen tool, and reads the connect major from the new project ([#3990](https://github.com/reliant-labs/forge/pull/3990))
+- **test:** the pgtest server password test no longer breaks go vet on Windows ([#4007](https://github.com/reliant-labs/forge/pull/4007))
+- **lint:** five findings of the linters main now runs ([#4009](https://github.com/reliant-labs/forge/pull/4009))
+- **test:** two tests no longer trigger the Go runtime crash on Windows ([#4010](https://github.com/reliant-labs/forge/pull/4010))
+
 ## [v1.55.0] - 2026-12-25
 
 ### Added
@@ -11101,7 +11135,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.55.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.56.0...HEAD
+[v1.56.0]: https://github.com/reliant-labs/forge/compare/v1.55.0...v1.56.0
 [v1.55.0]: https://github.com/reliant-labs/forge/compare/v1.54.0...v1.55.0
 [v1.54.0]: https://github.com/reliant-labs/forge/compare/v1.53.2...v1.54.0
 [v1.53.2]: https://github.com/reliant-labs/forge/compare/v1.53.1...v1.53.2

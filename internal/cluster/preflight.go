@@ -282,9 +282,10 @@ func (s refSink) pullSecret(name string) {
 // bare name let a Secret in one namespace hide a reference from another that
 // nothing provides.
 //
-// A cert-manager Certificate and an external-secrets.io ExternalSecret
-// PROVIDE their Secret the same way (operatorProvidedSecret): their operator
-// writes it when it reconciles the object this apply creates. The no-cluster
+// A cert-manager Certificate, an external-secrets.io ExternalSecret and a
+// CloudNativePG Cluster PROVIDE their Secrets the same way
+// (operatorProvidedSecrets): their operator writes them when it reconciles the
+// object this apply creates. The no-cluster
 // gate (CheckSecretSupply) already counted them; this live path did not, so a
 // release that added a Certificate and the pod mounting its Secret was refused
 // with "the Secret does not exist" and could ship only with --skip-preflight,
@@ -307,53 +308,93 @@ func dropSelfProvided(manifests string, place RefPlacement, refs *ManifestRefs) 
 		md, _ := mapAt(root, "metadata")
 		name := stringAt(md, "name")
 		var into []map[ResourceRef]map[string]struct{}
+		names := []string{name}
 		switch stringAt(root, "kind") {
 		case "Secret":
 			into = []map[ResourceRef]map[string]struct{}{refs.Secrets, refs.OptionalSecrets}
 		case "ConfigMap":
 			into = []map[ResourceRef]map[string]struct{}{refs.ConfigMaps, refs.OptionalConfigMaps}
 		default:
-			provided, ok := operatorProvidedSecret(root)
-			if !ok {
-				continue
-			}
-			name = provided
+			names = operatorProvidedSecrets(root)
 			into = []map[ResourceRef]map[string]struct{}{refs.Secrets, refs.OptionalSecrets}
 		}
-		if name == "" {
-			continue
-		}
 		namespace, contexts := place.place(doc, node)
-		for _, c := range contexts {
-			for _, m := range into {
-				delete(m, ResourceRef{Context: c, Namespace: namespace, Name: name})
+		for _, name := range names {
+			if name == "" {
+				continue
+			}
+			for _, c := range contexts {
+				for _, m := range into {
+					delete(m, ResourceRef{Context: c, Namespace: namespace, Name: name})
+				}
 			}
 		}
 	}
 }
 
-// operatorProvidedSecret is the Secret an operator writes for doc, the
-// document's root: a cert-manager.io Certificate's spec.secretName, or an
+// operatorProvidedSecrets are the Secrets an operator writes for doc, the
+// document's root: a cert-manager.io Certificate's spec.secretName; an
 // external-secrets.io ExternalSecret's spec.target.name, else its own name
 // (ESO names the Secret after the ExternalSecret when no target name is
-// given). The Secret lands in the document's own namespace. The same rules
-// as CollectCertManagerSecretNames and CollectExternalSecretsNames, which the
-// no-cluster gate reads.
-func operatorProvidedSecret(root map[string]any) (string, bool) {
+// given); or what CloudNativePG generates for a Cluster. The Secrets land in
+// the document's own namespace. The same rules as
+// CollectCertManagerSecretNames, CollectExternalSecretsNames and
+// CollectCloudNativePGSecretNames, which the no-cluster gate reads.
+func operatorProvidedSecrets(root map[string]any) []string {
 	group, _, _ := strings.Cut(strings.TrimSpace(stringAt(root, "apiVersion")), "/")
 	spec, _ := mapAt(root, "spec")
+	md, _ := mapAt(root, "metadata")
 	switch kind := stringAt(root, "kind"); {
 	case kind == "Certificate" && strings.EqualFold(group, "cert-manager.io"):
-		return stringAt(spec, "secretName"), true
+		return []string{stringAt(spec, "secretName")}
 	case kind == "ExternalSecret" && strings.EqualFold(group, "external-secrets.io"):
 		target, _ := mapAt(spec, "target")
 		if name := stringAt(target, "name"); name != "" {
-			return name, true
+			return []string{name}
 		}
-		md, _ := mapAt(root, "metadata")
-		return stringAt(md, "name"), true
+		return []string{stringAt(md, "name")}
+	case kind == "Cluster" && strings.EqualFold(group, "postgresql.cnpg.io"):
+		return cnpgGeneratedSecrets(stringAt(md, "name"), spec)
 	}
-	return "", false
+	return nil
+}
+
+// cnpgGeneratedSecrets are the Secrets CloudNativePG generates for the Cluster
+// named cluster: the application login "-app", "-superuser" when superuser
+// access is enabled, and its certificates. A Secret the Cluster was HANDED
+// (bootstrap.<method>.secret, superuserSecret, certificates.*) is not
+// generated, so whoever made it has to have made it.
+func cnpgGeneratedSecrets(cluster string, spec map[string]any) []string {
+	if cluster == "" {
+		return nil
+	}
+	handed := func(at map[string]any, key string) bool {
+		_, ok := at[key]
+		return ok
+	}
+	var out []string
+	add := func(suffix string, given bool) {
+		if !given {
+			out = append(out, cluster+"-"+suffix)
+		}
+	}
+
+	bootstrap, _ := mapAt(spec, "bootstrap")
+	login := false
+	for _, method := range []string{"initdb", "recovery", "pg_basebackup"} {
+		if m, ok := mapAt(bootstrap, method); ok && handed(m, "secret") {
+			login = true
+		}
+	}
+	add("app", login)
+	superuser, _ := spec["enableSuperuserAccess"].(bool)
+	add("superuser", !superuser || handed(spec, "superuserSecret"))
+
+	certificates, _ := mapAt(spec, "certificates")
+	add("ca", handed(certificates, "serverCASecret"))
+	add("server", handed(certificates, "serverTLSSecret"))
+	add("replication", handed(certificates, "replicationTLSSecret"))
+	return out
 }
 
 // CollectManifestGVKs walks a `---`-separated multi-doc YAML manifest stream
@@ -432,6 +473,23 @@ func collectRefs(node any, sink refSink) {
 // key it lacks is still worth saying. imagePullSecrets carry no `optional`
 // field and are unaffected.
 func collectSecretRefs(v map[string]any, sink refSink) {
+	// CNPG's supplied credentials and certificates are dependencies, not
+	// operator-generated supply. Match the API group so lookalike resources
+	// with these fields do not acquire CNPG's semantics.
+	group, _, _ := strings.Cut(strings.TrimSpace(stringAt(v, "apiVersion")), "/")
+	if stringAt(v, "kind") == "Cluster" && strings.EqualFold(group, "postgresql.cnpg.io") {
+		spec, _ := mapAt(v, "spec")
+		superuser, _ := mapAt(spec, "superuserSecret")
+		if name := stringAt(superuser, "name"); name != "" {
+			sink.secret(name, "", false)
+		}
+		certificates, _ := mapAt(spec, "certificates")
+		for _, key := range []string{"serverCASecret", "serverTLSSecret", "clientCASecret", "replicationTLSSecret"} {
+			if name := stringAt(certificates, key); name != "" {
+				sink.secret(name, "", false)
+			}
+		}
+	}
 	// secretKeyRef: {name, key} — a single (Secret, key) projection.
 	if skr, ok := mapAt(v, "secretKeyRef"); ok {
 		if name := stringAt(skr, "name"); name != "" {

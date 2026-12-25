@@ -266,6 +266,26 @@ func TestRenderPerStack(t *testing.T) {
 	}
 }
 
+// TestGoRuntimeTakesAlpinesPublishedFixes: the published base image trails its
+// own package repository. The upgrade follows ARG FORGE_DATE, without which
+// docker would answer a rebuild with the earlier build's layer.
+func TestGoRuntimeTakesAlpinesPublishedFixes(t *testing.T) {
+	root := filepath.Join("testdata", "go")
+	r, err := Render(root, templateUnits(t, root)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	df := string(r.Dockerfile)
+	_, runtime, ok := strings.Cut(df, "\nFROM alpine:3.24 AS runtime\n")
+	if !ok {
+		t.Fatalf("the runtime stage is not built from alpine:3.24:\n%s", df)
+	}
+	arg, upgrade := strings.Index(runtime, "\nARG FORGE_DATE="), strings.Index(runtime, "\nRUN apk --no-cache upgrade")
+	if arg < 0 || upgrade < arg {
+		t.Errorf("the runtime stage must declare FORGE_DATE and then upgrade its packages:\n%s", runtime)
+	}
+}
+
 func TestRenderPackageManagers(t *testing.T) {
 	pkg := `{"name":"x","main":"server.js","scripts":{"start":"node server.js"},"dependencies":{"express":"^4"}}`
 	cases := []struct {

@@ -19,6 +19,20 @@ your database, a GitHub Actions `schedule:`, a Supabase cron, a simulation on a
 build machine — leaves nothing forge can see. So it reports in: a
 **heartbeat**.
 
+## Which envs can use one
+
+An env with a control plane that **`forge env deploy` deploys**: hosted, on a
+cluster you run, or through your own tool's `forge.OnExternal` hooks. The
+deploy records the env's declaration, and the control plane reads the
+heartbeats from it.
+
+**A monitoring-only env cannot.** `forge obs init` and `forge release record`
+do not send heartbeats, so a `heartbeats:` block in `deploy/envs/<env>.yaml`
+passes `forge env validate` and check-ins are stored, but `HeartbeatMissed`
+never fires. There, log an ERROR with `exception.*` when a run fails, which
+becomes an issue (`observability/instrument`). That catches a run that fails,
+not one that never starts: watch for those in the scheduler itself.
+
 ## Declare it
 
 ```python
@@ -69,7 +83,8 @@ or `error`, and the resource attribute `deployment.environment.name` = the env.
 
 The CLI sends it from the standard OTLP variables, so it needs no forge
 sign-in, only the ingest token the app already sends telemetry with
-(`forge obs init <env>` prints the variables):
+(`forge obs tokens create <env> --name <job>` mints one for a job outside the
+env):
 
 ```bash
 forge obs checkin prod nightly-recompute                      # ok
@@ -182,6 +197,6 @@ alerts = forge.Alerts {
 }
 ```
 
-It works on an env with no forge services at all (an app forge only monitors,
-a static site): the default reads only the env's declaration. Locally,
+It works on a deployed env with no forge services at all (a static site): the
+default reads only the env's declaration. Locally,
 `forge obs alerts check` evaluates it once against the ClickStack.

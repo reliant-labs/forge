@@ -30,7 +30,7 @@ func DockerContextPathError(projectDir, workload, context string) error {
 	if context == "" {
 		return nil
 	}
-	if filepath.IsAbs(context) {
+	if isAbsAnywhere(context) {
 		return fmt.Errorf(
 			"service %q declares build context %q, which is absolute: "+
 				"DockerBuild.context is a directory RELATIVE to the project root, so it stays "+

@@ -192,3 +192,11 @@ func TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer(t 
 			pgbouncerWait-10*time.Second)
 	}
 }
+
+// The same cut behind a session-mode PgBouncer, which stands between the run
+// and the session that holds its lock.
+func TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext(t *testing.T) {
+	dsn := sessionPooler(t)
+	mustUp(t, release(withIndex), dsn)
+	cutARunInItsDrop(t, dsn)
+}

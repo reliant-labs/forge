@@ -155,7 +155,12 @@ func ApplyWith(ctx context.Context, db *sql.DB, fsys fs.FS, dir string, run RunO
 		_ = src.Close()
 		return Result{}, err
 	}
-	mg, err := openSession(ctx, db, src, embedded, run, &postgres.Config{})
+	index, err := scanIndexFiles(fsys, dir, embedded)
+	if err != nil {
+		_ = src.Close()
+		return Result{}, err
+	}
+	mg, err := openSession(ctx, db, src, embedded, index, run, &postgres.Config{})
 	if err != nil {
 		return Result{}, err
 	}

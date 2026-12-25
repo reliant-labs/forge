@@ -1,6 +1,6 @@
 ---
 name: migration-timeouts
-description: Why a migration never waits forever for a lock — the default lock_timeout (5s), statement_timeout (30m) and retry (5 attempts), the per-migration `-- forge:lock-timeout` / `-- forge:statement-timeout` header directives, CREATE INDEX CONCURRENTLY and its INVALID-index cleanup, and the run-wide flags.
+description: Why a migration never waits forever for a lock — the default lock_timeout (5s), statement_timeout (30m) and retry (5 attempts), the per-migration `-- forge:lock-timeout` / `-- forge:statement-timeout` header directives, CREATE INDEX CONCURRENTLY and its INVALID-index cleanup, index migrations that survive a killed run, and the run-wide flags.
 ---
 
 # Lock and statement timeouts
@@ -57,16 +57,45 @@ never quietly keeps a broken index. It drops exactly the index each
 `schema_b.items_v`); every other invalid index is left alone. If the blocker also
 stops the drop, the error lists it (`Leftover`) and the next run drops it first.
 
+**Write index migrations so that an interrupted one is simply run again.** A
+file that is nothing but one of these two statements:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS items_v ON items (v);  -- or CREATE UNIQUE INDEX
+DROP INDEX CONCURRENTLY IF EXISTS items_v;                     -- one index, no CASCADE
+```
+
+runs with the schema left **clean** at the version before it. If the pod is
+killed, the connection drops, or a lock or statement timeout, a deadlock or a
+cancel ends it, the index may be left `INVALID`, but the next run finishes the
+migration with no `force`. The version is recorded only once the index is on its
+table and valid, or really gone. A run that starts with such an `INVALID` index
+logs one warning naming it. The drop is retried on a lock timeout like a build,
+and if every attempt times out the error names the index it left `INVALID`.
+
+- An error of the statement itself, such as duplicate values under a `UNIQUE`
+  index, still leaves the schema dirty.
+- `IF NOT EXISTS` skips the build when another table's index has the name. The
+  migration then passes, and a warning names both tables.
+- Name the schema when a name is in more than one schema of the search path. A
+  drop without one is then not retried and is marked dirty, as is any index file
+  without a schema after a migration of the same run changed the search path.
+- After an interrupted run, rolling the release back leaves the `INVALID` index
+  with no dirty flag. An `INVALID` index costs writes and is not used by queries;
+  the next release that carries the migration finishes it.
+
 **When a migration is NOT retried.** A retry is safe only if a failed attempt
 rolled back completely, and the migrator proves that from the file (it lexes the
 SQL: comments, strings and function bodies do not count) instead of assuming it.
 A file is retried only when every statement is plain transactional work
 (`CREATE`/`ALTER`/`DROP`, `INSERT`/`UPDATE`/`DELETE`, `GRANT`/`REVOKE`, `SET`, …)
-or it is a lone `CREATE INDEX CONCURRENTLY`. Everything else is **not** retried,
+or it is a lone `CREATE INDEX CONCURRENTLY`, or a lone
+`DROP INDEX CONCURRENTLY IF EXISTS` as above. Everything else is **not** retried,
 and its first lock timeout fails the run with the schema left dirty at that
 version: its own `BEGIN` / `COMMIT` / `END` / `ROLLBACK` / `SAVEPOINT` /
 `PREPARE TRANSACTION`; `CALL` and `DO` (a procedure or block may `COMMIT` inside);
-`DROP INDEX CONCURRENTLY` (it commits the index invalid before it waits);
+`DROP INDEX CONCURRENTLY` without `IF EXISTS` (it commits the index invalid
+before it waits);
 `REINDEX`, `VACUUM`, `CLUSTER`, `REFRESH … CONCURRENTLY`,
 `ALTER TYPE … ADD VALUE`, `DETACH PARTITION … CONCURRENTLY`; and any statement
 the migrator does not recognise. The same goes for a file run statement by

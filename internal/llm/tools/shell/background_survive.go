@@ -1,0 +1,394 @@
+// Copyright (c) 2026 Reliant Labs
+package shell
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os/exec"
+	"sync"
+
+	"github.com/reliant-labs/reliant/internal/credsandbox"
+	"github.com/reliant-labs/reliant/internal/hotswap"
+	"github.com/reliant-labs/reliant/internal/logging"
+	"github.com/reliant-labs/reliant/internal/osutil"
+	"github.com/reliant-labs/reliant/internal/proctree"
+)
+
+// Background processes across a self-update.
+//
+// An auto-updating daemon installs a release by exec'ing the new binary in
+// its own process: the pid stays, so the commands it started are still its
+// children. Each is started as a hotswap.Child, whose output pipes and exit
+// status can move to the next image:
+//
+//  1. Hand off (HandOff, inside the exec itself): this image stops reading
+//     and waiting for it, and journals the lines it read. Its pipes, pid and
+//     unterminated last lines go into the handoff. What cannot cross is
+//     stopped, as at any restart: a credentials-none command and a foreground
+//     command moved to the background.
+//  2. Take over (BackgroundJournal.Install, in the next image): it keeps its
+//     id, output and sequence numbers, is read on from the same pipes, reaped
+//     for its real exit status, and can be killed.
+//
+// Nothing else changes: a normal stop kills them all (KillAllRunning), and
+// after a crash the pipes break under them. An older release hands its
+// processes over differently: background_legacy.go.
+
+// EnableHandOver makes the processes started from now on ones a self-update
+// can hand to the next image. A no-op where that cannot work (Windows).
+func (m *BackgroundManager) EnableHandOver() {
+	m.mu.Lock()
+	m.handsOver = hotswap.Supported
+	m.mu.Unlock()
+}
+
+// SurvivesSelfUpdate reports whether the process keeps running across this
+// daemon restarting in place. A process that is not running answers false.
+func (p *BackgroundProcess) SurvivesSelfUpdate() bool {
+	return (p.crosses || p.fileOut != nil) && p.StatusSafe() == "running"
+}
+
+// attachOutput gives cmd its output: pipes hotswap.Child reads when the
+// process is to survive a self-update, returned for the caller to watch or
+// close, else the pipes os/exec makes and copies from.
+func (m *BackgroundManager) attachOutput(process *BackgroundProcess, cmd *exec.Cmd) *hotswap.Pipes {
+	process.bindOutput()
+	m.mu.RLock()
+	handsOver := m.handsOver
+	m.mu.RUnlock()
+	// A credentials-none command dies with the daemon image whatever its
+	// output is (credsandbox's init watches a pipe the exec closes).
+	if handsOver && !credsandbox.IsInit(cmd) {
+		pipes, err := hotswap.Attach(cmd)
+		if err == nil {
+			return pipes
+		}
+		logging.Warn("Background process output pipes could not be made; it will not survive a self-update", "id", process.ID, "error", err)
+	}
+	cmd.Stdout, cmd.Stderr = process.outputs[0], process.outputs[1]
+	cmd.WaitDelay = BackgroundWaitDelay
+	return nil
+}
+
+// bindOutput makes the writers that turn the process's output into lines.
+func (p *BackgroundProcess) bindOutput() {
+	p.outputs = [2]*outputLineWriter{
+		{process: p, buffer: p.stdout, outputType: "stdout"},
+		{process: p, buffer: p.stderr, outputType: "stderr"},
+	}
+}
+
+// flushProcessOutput journals the process's output lines not journaled yet. It
+// reports whether the journal now has every line the process has produced: a
+// write that failed leaves the rest unjournaled, and the caller keeps what the
+// lines can still be recovered from.
+func (m *BackgroundManager) flushProcessOutput(process *BackgroundProcess) bool {
+	process.flushMu.Lock()
+	defer process.flushMu.Unlock()
+	process.flushedSeq = m.flushNewOutputLines(process, process.flushedSeq)
+	process.outputMu.RLock()
+	defer process.outputMu.RUnlock()
+	return process.flushedSeq >= process.outputSeq
+}
+
+// ErrRestartingForUpdate refuses a background process while the daemon hands
+// its processes to the next image of itself: the command is not started, and
+// starting it again once the daemon is back works.
+var ErrRestartingForUpdate = errors.New("the daemon is restarting for an update; start the command again once it is back")
+
+// startGate admits new background processes, and closes for a handoff: a
+// closed gate refuses them (ErrRestartingForUpdate), and closing waits for
+// every start already admitted to register (and journal) its process, so the
+// handoff's snapshot holds every process that will outlive this image.
+type startGate struct {
+	mu       sync.Mutex
+	cond     *sync.Cond
+	closed   bool
+	inFlight int
+	// closedC closes when the gate closes; a test's signal.
+	closedC chan struct{}
+}
+
+func (g *startGate) init() {
+	if g.cond == nil {
+		g.cond = sync.NewCond(&g.mu)
+		g.closedC = make(chan struct{})
+	}
+}
+
+// admit counts a start in, unless the gate is closed; done counts it out.
+func (g *startGate) admit() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.init()
+	if g.closed {
+		return false
+	}
+	g.inFlight++
+	return true
+}
+
+func (g *startGate) done() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.inFlight--
+	if g.inFlight == 0 {
+		g.cond.Broadcast()
+	}
+}
+
+// close refuses new starts and waits for the admitted ones to finish.
+func (g *startGate) close() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.init()
+	if !g.closed {
+		g.closed = true
+		close(g.closedC)
+	}
+	for g.inFlight > 0 {
+		g.cond.Wait()
+	}
+}
+
+// reopen admits starts again.
+func (g *startGate) reopen() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.init()
+	if g.closed {
+		g.closed = false
+		g.closedC = make(chan struct{})
+	}
+}
+
+// closedSignal closes once the gate is closed.
+func (g *startGate) closedSignal() <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.init()
+	return g.closedC
+}
+
+// handoffMeta is what a handed-over background process carries besides its
+// descriptors.
+type handoffMeta struct {
+	Record journalRecord `json:"record"`
+	// Partial are the unterminated last lines read so far, stdout's and
+	// stderr's.
+	Partial [2][]byte `json:"partial"`
+	// FlushedSeq is the last line the journal has.
+	FlushedSeq int64 `json:"flushed_seq"`
+}
+
+// fileLines is the handoff's descriptor of every line the process has written,
+// one JSON line each. The journal keeps only the end of a long output.
+const fileLines = "lines"
+
+// HandOff is hotswap.Owner: it hands every running process that can cross to
+// the next image and stops the others. New processes are refused from here on
+// (ErrRestartingForUpdate): the exec leaves the gate closed, and takeBack
+// reopens it.
+func (m *BackgroundManager) HandOff(canTake bool) (procs []hotswap.Process, takeBack func()) {
+	// Before the snapshot, so no process can be registered after it.
+	m.starts.close()
+
+	m.persistenceMu.RLock()
+	cb := m.persistenceCallback
+	m.persistenceMu.RUnlock()
+
+	m.mu.RLock()
+	candidates := make([]*BackgroundProcess, 0, len(m.processes))
+	for _, process := range m.processes {
+		candidates = append(candidates, process)
+	}
+	m.mu.RUnlock()
+
+	// First what is slow: stopping one takes up to KillGraceTimeout, and a
+	// frozen process's output is read by nobody until the next image runs.
+	var stop []string
+	var cross, legacy []*BackgroundProcess
+	for _, process := range candidates {
+		switch {
+		case process.StatusSafe() != "running":
+		case process.child != nil && canTake:
+			cross = append(cross, process)
+		case process.fileOut != nil && cb != nil && cb.OnHandOff != nil:
+			legacy = append(legacy, process)
+		default:
+			stop = append(stop, process.ID)
+		}
+	}
+	var handed []*BackgroundProcess
+	for _, process := range legacy {
+		if handedOff, ended := m.handOff(process, cb); handedOff {
+			handed = append(handed, process)
+		} else if !ended {
+			stop = append(stop, process.ID)
+		}
+	}
+	m.killConcurrently(stop, updateStopNote, "Failed to stop background process before a self-update")
+
+	var frozen []*BackgroundProcess
+	for _, process := range cross {
+		p, ok := process.child.Freeze()
+		if !ok {
+			// It just ended: its waiter reports it before this image goes.
+			<-process.done
+			m.flushProcessOutput(process)
+			continue
+		}
+		m.describe(process, &p)
+		frozen = append(frozen, process)
+		procs = append(procs, p)
+	}
+	if n := len(procs) + len(handed); n > 0 {
+		logging.Info("Background processes handed off to the next daemon image", "count", n)
+	}
+	return procs, func() {
+		for i, process := range frozen {
+			if lines := procs[i].Files[fileLines]; lines != nil {
+				_ = lines.Close()
+			}
+			process.child = process.child.Thaw(process.outputs[0], process.outputs[1])
+			go m.waitForProcess(process, process.child.Wait)
+		}
+		for _, process := range handed {
+			m.undoHandOff(process)
+		}
+		m.starts.reopen()
+	}
+}
+
+// describe journals a frozen process's lines and fills in its handoff.
+func (m *BackgroundManager) describe(process *BackgroundProcess, p *hotswap.Process) {
+	m.flushProcessOutput(process)
+	process.flushMu.Lock()
+	meta := handoffMeta{
+		Record:     recordOf(process),
+		Partial:    [2][]byte{process.outputs[0].partial, process.outputs[1].partial},
+		FlushedSeq: process.flushedSeq,
+	}
+	process.flushMu.Unlock()
+	var err error
+	p.Kind, p.ID = hotswap.KindBackground, process.ID
+	if p.Meta, err = json.Marshal(meta); err != nil {
+		logging.Warn("Background process handed off without its record", "id", process.ID, "error", err)
+	}
+	var buf bytes.Buffer
+	process.outputMu.RLock()
+	err = encodeLines(&buf, process.combinedOutput)
+	process.outputMu.RUnlock()
+	if err == nil {
+		p.Files[fileLines], err = hotswap.Stash(buf.Bytes())
+	}
+	if err != nil {
+		delete(p.Files, fileLines)
+		logging.Warn("Background process handed off with its journaled output only", "id", process.ID, "error", err)
+	}
+}
+
+// takeOver registers a process the previous image handed over, under its own
+// id with its output so far, and reads on; resumeAdopted waits for it once the
+// journal is the manager's persistence. journaled is its output as the journal
+// has it. On an error the process is stopped, and its record, still "running",
+// says it was lost.
+func (m *BackgroundManager) takeOver(p hotswap.Process, journaled []OutputLineWithSeq) (*BackgroundProcess, error) {
+	var meta handoffMeta
+	if err := json.Unmarshal(p.Meta, &meta); err != nil {
+		hotswap.Abandon(p)
+		return nil, err
+	}
+	lines := journaled
+	if f := p.Files[fileLines]; f != nil {
+		if raw, err := hotswap.ReadStash(f); err == nil {
+			lines = decodeLines(bytes.NewReader(raw))
+		}
+		delete(p.Files, fileLines)
+	}
+	var seq int64
+	if n := len(lines); n > 0 {
+		seq = lines[n-1].Sequence
+	}
+	process := m.runningProcess(meta.Record, lines, seq)
+	process.flushedSeq = min(meta.FlushedSeq, seq)
+	process.bindOutput()
+	for i, partial := range meta.Partial {
+		process.outputs[i].partial = partial
+	}
+	child, err := hotswap.AdoptChild(p, process.outputs[0], process.outputs[1], BackgroundWaitDelay)
+	if err != nil {
+		return nil, err
+	}
+	process.child, process.crosses = child, true
+	process.cmd = &exec.Cmd{Process: child.Process()}
+	process.cancelFunc = func() { _ = child.Process().Kill() }
+	process.identity = osutil.ProcessIdentity{PGID: meta.Record.PGID, Start: p.Start}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.processes[process.ID] = process
+	m.adopted = append(m.adopted, process)
+	return process, nil
+}
+
+// resumeAdopted starts waiting for and journaling the processes taken over
+// since the last call.
+func (m *BackgroundManager) resumeAdopted() {
+	m.mu.Lock()
+	adopted := m.adopted
+	m.adopted = nil
+	m.mu.Unlock()
+	m.persistenceMu.RLock()
+	flush := m.persistenceCallback != nil && m.persistenceCallback.OnOutput != nil
+	m.persistenceMu.RUnlock()
+	for _, process := range adopted {
+		if process.child != nil {
+			go m.waitForProcess(process, process.child.Wait)
+		} else {
+			process.fileOut.startTailing()
+			m.watchFileProcess(process, reapAdopted(process.cmd.Process))
+		}
+		if flush {
+			go m.flushOutput(process)
+		}
+		logging.Info("Took over a background process from the previous daemon image",
+			"id", process.ID, "pid", process.GetPID(), "command", process.Command)
+	}
+}
+
+// runningProcess is rec as a process still running in this image: what
+// restoredProcess restores, with its cgroup and accounting taken back.
+func (m *BackgroundManager) runningProcess(rec journalRecord, lines []OutputLineWithSeq, seq int64) *BackgroundProcess {
+	process := restoredProcess(rec, lines, seq)
+	process.Status, process.EndTime, process.ExitCode = "running", nil, nil
+	process.done = make(chan struct{})
+	process.tree = proctree.Default().Reattach(rec.PID, rec.Cgroup, proctree.Owner{ChatID: rec.ChatID, Command: rec.Command})
+	// A credsandbox init is undumpable: the ledger the old image kept of what
+	// it holds went with that image, so enter it again from the journal.
+	process.tree.Reaccount(rec.Footprint)
+	process.activity = NewOutputActivity(m.now)
+	process.oomSnap = bgMemReader.SnapshotOOMKills()
+	return process
+}
+
+// updateStopNote is what a process a self-update could not hand off says.
+const updateStopNote = "[reliant] Stopped this background process: the daemon is restarting into a new release, " +
+	"and this process could not be handed over to it. " +
+	"Its work did not finish; re-run it once the machine is back if you still need its result."
+
+// killConcurrently kills ids at once, each noting why (StopProcess): each kill
+// waits up to KillGraceTimeout, and they are independent (KillAllRunning).
+func (m *BackgroundManager) killConcurrently(ids []string, note, failure string) {
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := m.StopProcess(id, note); err != nil {
+				logging.Warn(failure, "id", id, "error", err)
+			}
+		}()
+	}
+	wg.Wait()
+}

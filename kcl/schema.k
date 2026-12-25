@@ -11675,6 +11675,15 @@ schema NetworkPolicy:
     # The namespace running the Gateway API / ingress controller that
     # terminates public traffic. "" = no ingress-controller policy.
     ingress_namespace: str = ""
+    # The namespace running the CloudNativePG operator, which reaches the
+    # instances of a namespace's ManagedDatabases on 8000 and 5432. Unset is
+    # "cnpg-system", its upstream install; "" = no operator policy.
+    #
+    # The database's pods (instances and a declared pooler's) also read the
+    # API server, so allow-database-apiserver lets THEM reach ANY IPv4
+    # address on 443 and 6443, not only the API server: its address is not
+    # known at render time. A workload's pods get nothing from that rule.
+    database_operator_namespace?: str
 
     check:
         all p in egress_ports { p > 0 and p < 65536 }, "NetworkPolicy.egress_ports entries must be 1..65535"

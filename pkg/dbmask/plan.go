@@ -2,6 +2,7 @@ package dbmask
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"sort"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 	"github.com/reliant-labs/forge/pkg/schemadef"
 )
 
@@ -651,12 +653,10 @@ func (p *Plan) CheckPredicates(ctx context.Context, q schemadef.Queryer) error {
 		if t.Where == "" {
 			continue
 		}
-		rows, err := q.QueryContext(ctx, fmt.Sprintf("EXPLAIN SELECT 1 FROM %s AS t0 WHERE %s", t.ident(), t.Keep))
-		if err != nil {
+		explain := fmt.Sprintf("EXPLAIN SELECT 1 FROM %s AS t0 WHERE %s", t.ident(), t.Keep)
+		if err := sqlrows.Each(ctx, q, explain, nil, func(*sql.Rows) error { return nil }); err != nil {
 			problems = append(problems, fmt.Sprintf("table %s: where %q does not plan: %v", t.Name, t.Where, err))
-			continue
 		}
-		_ = rows.Close()
 	}
 	if len(problems) > 0 {
 		return &PlanError{Problems: problems}

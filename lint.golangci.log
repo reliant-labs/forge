@@ -1,0 +1,10 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/848d5874a0cc-715030/lanes/forge-gate.vjBmTv/golangci.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/848d5874a0cc-715030/lanes/forge-gate.vjBmTv/golangci.log: its last bytes
+internal/stsresize/job.go:135:6: Function 'Build' is too long (155 > 150) (funlen)
+func Build(spec JobSpec) (Objects, error) {
+     ^
+1 issues:
+* funlen: 1
+0 issues.
+forge test capture: lane golangci: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/848d5874a0cc-715030/lanes/forge-gate.vjBmTv/runs/lint/golangci)
+

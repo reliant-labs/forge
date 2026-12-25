@@ -214,6 +214,12 @@ func TestAICostUsageAndPrecedenceOnClickHouse(t *testing.T) {
 		spans = append(spans, fixtureSpan{at: "2026-03-16 10:00:00.000", trace: tc.name,
 			attrs: attrs(map[string]string{genai.AttrOperationName: genai.OpChat, genai.AttrProviderName: "openai", genai.AttrRequestModel: "gpt-5", genai.AttrRunID: tc.name}, tc.usage)})
 	}
+	// Two unpriced calls outside the range, one of them exactly at its end:
+	// neither may be counted.
+	for _, at := range []string{"2026-03-15 11:59:59.999", "2026-03-16 12:00:00.000"} {
+		spans = append(spans, fixtureSpan{at: at, trace: "outside",
+			attrs: map[string]string{genai.AttrOperationName: genai.OpChat, genai.AttrProviderName: "openai", genai.AttrRequestModel: "gpt-5", genai.AttrRunID: "outside"}})
+	}
 	db := "forge_obsbuiltin_ai_cost_usage"
 	ch := newClickHouse(t, db, aiSeedSQL(db, spans)+pricesSeedSQL(db, []llmprice.Price{{
 		Model: "gpt-5", InputPerToken: 1e-6, OutputPerToken: 1e-5, CacheReadPerToken: 1e-7, CacheWritePerToken: 2e-6, Source: "test",

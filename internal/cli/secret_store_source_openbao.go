@@ -122,6 +122,7 @@ type OpenBaoBootstrapEntity struct {
 	EscrowGSA            string `json:"escrow_gsa"`
 	ESONamespace         string `json:"eso_namespace"`
 	SealSecret           string `json:"seal_secret"`
+	PreviousSealSecret   string `json:"previous_seal_secret,omitempty"`
 	PasswordSecret       string `json:"password_secret,omitempty"`
 	EscrowSecret         string `json:"escrow_secret"`
 }

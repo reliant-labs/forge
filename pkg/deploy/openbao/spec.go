@@ -170,9 +170,12 @@ type Bootstrap struct {
 	// SealSecretID, PasswordSecretID and EscrowSecretID are the secret ids of
 	// the seal key, the Postgres password (Postgres storage only) and the
 	// recovery escrow.
-	SealSecretID     string `json:"sealSecretID"`
-	PasswordSecretID string `json:"passwordSecretID,omitempty"`
-	EscrowSecretID   string `json:"escrowSecretID"`
+	SealSecretID string `json:"sealSecretID"`
+	// PreviousSealSecretID is the secret id of Seal.PreviousKeyID's key,
+	// set exactly when that is.
+	PreviousSealSecretID string `json:"previousSealSecretID,omitempty"`
+	PasswordSecretID     string `json:"passwordSecretID,omitempty"`
+	EscrowSecretID       string `json:"escrowSecretID"`
 }
 
 // Hooks names the ConfigMaps holding the converge Job's optional hooks.
@@ -249,7 +252,13 @@ type TLS struct {
 // Seal is the static auto-unseal.
 type Seal struct {
 	KeyID string `json:"keyID"`
+	// PreviousKeyID is the other key of a rotation in progress, which the
+	// store may decrypt with. Empty outside a rotation.
+	PreviousKeyID string `json:"previousKeyID,omitempty"`
 }
+
+// sealKeyIDRe is a seal key id that can also name a Secret key.
+var sealKeyIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // mountSegmentRe is one secret-engine mount path segment.
 var mountSegmentRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -444,6 +453,17 @@ func (s Spec) Validate() error {
 	}
 	if s.Seal.KeyID == "" {
 		bad("seal.keyID is required")
+	}
+	if p := s.Seal.PreviousKeyID; p != "" {
+		// Each id names a key of the unseal Secret (static-key-<id>).
+		for _, id := range []string{s.Seal.KeyID, p} {
+			if !sealKeyIDRe.MatchString(id) {
+				bad("seal key id %q must be letters, digits, '.', '_' and '-'", id)
+			}
+		}
+		if p == s.Seal.KeyID {
+			bad("seal.previousKeyID %q is also seal.keyID: the two keys of a rotation need different ids", p)
+		}
 	}
 	if s.RecoverySecret == "" {
 		bad("recoverySecret is required")

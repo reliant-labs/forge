@@ -15,16 +15,9 @@ keywords:
 
 # Querying the running system: `forge obs`
 
-After a change, four questions decide what to do next:
+Did it work, what broke, what is slow? `forge obs` reads the env's telemetry; `forge env releases` says what was live when. For database rows, use `forge db query` (`db/query`).
 
-- Did it work?
-- What broke?
-- What is slow?
-- What is in the database?
-
-`forge obs` answers the first three against an env's telemetry. `forge env releases` says which release was live when. `forge db query` answers the fourth (`db/query`).
-
-How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env> --class human` reads it, bots left out (`observability/site-speed`, including the raw `forge obs query` fallback). Use it rather than Lighthouse.
+For real-user page speed (Core Web Vitals: LCP, INP, CLS p75 per page), use `forge obs vitals <env> --class human`, not Lighthouse. It reads browser SDK telemetry, excluding bots (`observability/site-speed`, including the raw `forge obs query` fallback).
 
 ## The loop
 

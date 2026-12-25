@@ -69,9 +69,9 @@ esac
 type ciToolsFixture struct {
 	repo, cache, bin, curlLog, pyLog, path string
 	kclKey, preCommitVersion               string
-	// golangciKey is the pinned golangci-lint's entry; ws is the root the
-	// script reads as /var/cache/workspace (TOOL_CACHE_WORKSPACE_DEFAULT).
-	golangciKey, ws string
+	// golangciKey is the pinned golangci-lint's entry; other is a root a run may
+	// name in RELIANT_TOOLS_CACHE.
+	golangciKey, other string
 	// env is added to every run's environment.
 	env []string
 }
@@ -121,7 +121,7 @@ func newCIToolsFixture(t *testing.T) ciToolsFixture {
 	f.path = fake + ":/usr/bin:/bin"
 	f.kclKey = "kcl@" + strings.TrimPrefix(templates.KCLCLIVersion, "v") + "-linux-amd64"
 	f.golangciKey = "golangci-lint@" + templates.GolangciLintVersion + "-linux-amd64"
-	f.ws = filepath.Join(tmp, "workspace")
+	f.other = filepath.Join(tmp, "other-tools")
 	f.preCommitVersion = preCommitPin(t)
 	return f
 }
@@ -171,7 +171,6 @@ func (f ciToolsFixture) exec(t *testing.T, script string, args ...string) (strin
 		"HOME=" + filepath.Dir(f.repo),
 		"PATH=" + f.path,
 		"FORGE_CI_TOOLS_CACHE=" + f.cache,
-		"TOOL_CACHE_WORKSPACE_DEFAULT=" + f.ws,
 		"CURL_LOG=" + f.curlLog,
 		"PY_LOG=" + f.pyLog,
 		"TMPDIR=" + filepath.Dir(f.repo),
@@ -338,20 +337,20 @@ func TestCIToolsRefusesAnUnverifiedGolangciLint(t *testing.T) {
 	}
 }
 
-// TestCIToolsReusesAnotherRootsGolangciLint: a ready golangci-lint in one of
-// the machine's other tool roots (/var/cache/workspace/tools, where
-// control-plane and pr-fix keep theirs) is linked, not fetched — unless it is
+// TestCIToolsReusesAnotherRootsGolangciLint: a ready golangci-lint in the root
+// a caller names (RELIANT_TOOLS_CACHE) is linked, not fetched — unless it is
 // not the pin, or the command holds credentials and that root is one a
 // sandboxed command could write.
 func TestCIToolsReusesAnotherRootsGolangciLint(t *testing.T) {
 	f := newCIToolsFixture(t)
-	ws := f.golangciEntry(t, filepath.Join(f.ws, "tools"))
+	entry := f.golangciEntry(t, f.other)
+	f.env = []string{"RELIANT_TOOLS_CACHE=" + f.other}
 
 	if out, err := f.run(t, "--only", "golangci-lint"); err != nil {
 		t.Fatalf("ci-tools.sh: %v\n%s", err, out)
 	}
-	if got := f.linkOf(t, "golangci-lint"); got != ws {
-		t.Errorf("golangci-lint links to %q, want the other root's %q", got, ws)
+	if got := f.linkOf(t, "golangci-lint"); got != entry {
+		t.Errorf("golangci-lint links to %q, want the other root's %q", got, entry)
 	}
 	if l := logOf(f.curlLog); l != "" {
 		t.Errorf("a cache hit in another root downloaded:\n%s", l)
@@ -359,16 +358,39 @@ func TestCIToolsReusesAnotherRootsGolangciLint(t *testing.T) {
 
 	cred := f
 	cred.cache = filepath.Join(filepath.Dir(f.repo), ".cache", "reliant-tools-v2")
-	cred.env = []string{"RELIANT_CREDSANDBOX_VERSION=2"}
+	cred.env = []string{"RELIANT_CREDSANDBOX_VERSION=2", "RELIANT_TOOLS_CACHE=" + f.other}
 	cred.bin = filepath.Join(filepath.Dir(f.repo), "credbin")
 	if out, err := cred.run(t, "--only", "golangci-lint", cred.bin); err == nil || cred.linkOf(t, "golangci-lint") != "" {
 		t.Errorf("a credentialed command linked %q from a root outside the user cache:\n%s", cred.linkOf(t, "golangci-lint"), out)
 	}
 
-	writeExec(t, ws, fakeGolangci("v1.0.0"))
+	writeExec(t, entry, fakeGolangci("v1.0.0"))
 	out, err := f.run(t, "--only", "golangci-lint")
-	if err == nil || !strings.Contains(out, "ignoring "+ws+": it is not the pinned release") {
+	if err == nil || !strings.Contains(out, "ignoring "+entry+": it is not the pinned release") {
 		t.Errorf("a golangci-lint that is not the pin was reused (err=%v):\n%s", err, out)
+	}
+}
+
+// TestCIToolsReadsNoRootTheCallerDidNotName: an entry under a workspace cache
+// (WORKSPACE_CACHE_DIR, TOOL_CACHE_WORKSPACE_DEFAULT) is not linked. The pin
+// comes from the shared root, or is fetched and checked against its sha256.
+func TestCIToolsReadsNoRootTheCallerDidNotName(t *testing.T) {
+	f := newCIToolsFixture(t)
+	ws := filepath.Join(filepath.Dir(f.repo), "workspace")
+	entry := f.golangciEntry(t, filepath.Join(ws, "tools"))
+	f.env = []string{"WORKSPACE_CACHE_DIR=" + ws, "TOOL_CACHE_WORKSPACE_DEFAULT=" + ws}
+
+	out, _ := f.run(t, "--only", "golangci-lint")
+	if got := f.linkOf(t, "golangci-lint"); got == entry {
+		t.Errorf("ci-tools.sh linked %s from a workspace cache nobody named:\n%s", got, out)
+	}
+	if logOf(f.curlLog) == "" {
+		t.Errorf("the pin was in no root it reads, yet nothing was fetched:\n%s", out)
+	}
+
+	shared := f.golangciEntry(t, f.cache)
+	if out, err := f.run(t, "--only", "golangci-lint"); err != nil || f.linkOf(t, "golangci-lint") != shared {
+		t.Errorf("want the shared root's %s linked, got %q (err=%v):\n%s", shared, f.linkOf(t, "golangci-lint"), err, out)
 	}
 }
 

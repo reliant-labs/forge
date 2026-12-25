@@ -1,0 +1,17 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/ba15e5a46c2b-2367627/lanes/forge-gate.veYA33/forge_lint.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/ba15e5a46c2b-2367627/lanes/forge-gate.veYA33/forge_lint.log: its last bytes
+⏳ lint: golangci-lint — still running (15s elapsed)
+⏳ lint: golangci-lint — still running (1m0s elapsed)
+⏳ lint: golangci-lint — still running (1m45s elapsed)
+⏳ lint: golangci-lint — still running (2m30s elapsed)
+❌ golangci-lint — 1 error
+   ✗ internal/stsresize/job.go:135:6 [funlen] Function 'Build' is too long (155 > 150) (funlen)
+      → split the function: extract its steps or branches into named helpers, and return early. When the size is the shape of the thing (a table, a state machine), say so on the function: `//nolint:funlen // <why>`. The threshold is this project's own, in .golangci.yml. See `forge skill load ci/golangci`
+   func Build(spec JobSpec) (Objects, error) {
+        ^
+   1 issues:
+   * funlen: 1
+⏱  lint took 3m47s: golangci-lint 3m1s, contract linter 11s, typed-config guardrail 8s, forge convention lint 7s
+Error: forge lint: 1 gating linter(s) failed: golangci-lint; 339 advisory findings not shown (--quiet: typed-config-guardrail ×310, banner-unclassified ×23, banner-tier2-missing-scaffold-header ×3, and 1 more; run without --quiet to see them). Fix: address the findings above under each ❌ lane; re-run 'forge lint' to confirm.
+forge test capture: lane forge_lint: /usr/bin/bash exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/ba15e5a46c2b-2367627/lanes/forge-gate.veYA33/runs/lint/forge_lint)
+

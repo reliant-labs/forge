@@ -41,7 +41,7 @@ const (
 		"      - type: regex_parser\n" +
 		"        id: forge_air_watch\n" +
 		"        if: 'body matches \"^watching .+$\"'\n" +
-		"        regex: '^(?P<air_watch>watching) .+$'\n" +
+		"        regex: \"^(?P<air_watch>watching) .+$\"\n" +
 		"        on_error: send_quiet\n" +
 		"        severity:\n" +
 		"          parse_from: attributes.air_watch\n" +
@@ -49,7 +49,7 @@ const (
 		"            info: [watching]\n" +
 		"      - type: remove\n" +
 		"        id: forge_air_watch_cleanup\n" +
-		"        if: 'attributes.air_watch != nil'\n" +
+		"        if: \"attributes.air_watch != nil\"\n" +
 		"        field: attributes.air_watch\n"
 )
 

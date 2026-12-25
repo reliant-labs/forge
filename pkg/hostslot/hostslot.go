@@ -205,10 +205,27 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 		return nil, err
 	}
 	bulkQ, expressQ := queue{dir: filepath.Join(dir, "queue")}, queue{dir: filepath.Join(dir, expressQueueDir)}
-	own, reach := bulkQ, capy.bulkSlots()
+	own := bulkQ
 	ord := orderNone
 	if lane == LaneExpress {
-		own, reach, ord = expressQ, capy.Slots, opt.order()
+		own, ord = expressQ, opt.order()
+	}
+	// recount reads the machine's slot count again (count.go): it may have
+	// changed since the last attempt. reach is how many slots this lane may use.
+	reach := 0
+	recount := func() error {
+		c, err := s.capacity.recount(dir, opt.Env)
+		if err != nil {
+			return err
+		}
+		s.capacity, reach = c, c.bulkSlots()
+		if lane == LaneExpress {
+			reach = c.Slots
+		}
+		return nil
+	}
+	if err := recount(); err != nil {
+		return nil, err
 	}
 	// goFirst is how many waiters this one defers to; it tries for a slot
 	// only while there is none. A bulk waiter defers to every live express
@@ -274,6 +291,9 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 	}
 	var lastNotice time.Time
 	for {
+		if err := recount(); err != nil {
+			return nil, err
+		}
 		ahead := own.peers(t.name, ord)
 		first := 0
 		if ahead < reach {
@@ -294,7 +314,7 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 			holders = h
 		}
 		if opt.Out != nil && time.Since(lastNotice) >= every {
-			fmt.Fprintln(opt.Out, waitingLine(capy, lane, holders, ahead, first, time.Since(start)))
+			fmt.Fprintln(opt.Out, waitingLine(s.capacity, lane, holders, ahead, first, time.Since(start)))
 			lastNotice = time.Now()
 		}
 		select {
@@ -547,7 +567,7 @@ func (o Options) capacity(class string) (Capacity, error) {
 		return Capacity{}, err
 	}
 	if o.Slots > 0 {
-		c.Slots, c.Unlimited, c.Source = o.Slots, false, fmt.Sprintf("requested %d", o.Slots)
+		c.Slots, c.Unlimited, c.Source, c.fileCounts = o.Slots, false, fmt.Sprintf("requested %d", o.Slots), false
 		if err := c.resolveExpress(o.Env); err != nil {
 			return Capacity{}, err
 		}
@@ -555,7 +575,7 @@ func (o Options) capacity(class string) (Capacity, error) {
 			return Capacity{}, err
 		}
 	}
-	return c, nil
+	return c.recount(filepath.Join(o.BaseDir(), class), o.Env)
 }
 
 // BaseDir is the directory holding every class's slots for these options.

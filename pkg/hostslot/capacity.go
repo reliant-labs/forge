@@ -144,6 +144,9 @@ type Capacity struct {
 	ShareSource string
 	// shareFixed is set when ShareEnv fixes Share for every holder.
 	shareFixed bool
+	// fileCounts is set when neither SlotsEnv nor Options.Slots names a
+	// count, so the machine's SlotCountFile may (count.go).
+	fileCounts bool
 }
 
 // SlotsEnv is the variable that overrides a class's slot count:
@@ -156,7 +159,8 @@ func SlotsEnv(class string) string {
 }
 
 // CapacityFor resolves a class's capacity: SlotsEnv(class) in env (normally
-// os.Environ()) when set, otherwise DefaultSlots of this machine.
+// os.Environ()) when set, else the machine's SlotCountFile, otherwise
+// DefaultSlots of this machine.
 func CapacityFor(class string, env []string) (Capacity, error) {
 	if err := validClass(class); err != nil {
 		return Capacity{}, err
@@ -165,8 +169,8 @@ func CapacityFor(class string, env []string) (Capacity, error) {
 	name := SlotsEnv(class)
 	switch v := strings.TrimSpace(lookupEnv(env, name)); strings.ToLower(v) {
 	case "":
-		c.Slots = DefaultSlots(c.Machine)
-		c.Source = c.defaultSource()
+		c.fileCounts = true
+		return c.recount(filepath.Join(Options{Env: env}.BaseDir(), class), env)
 	case "off", "unlimited":
 		c.Unlimited, c.Source = true, name+"="+v
 	default:

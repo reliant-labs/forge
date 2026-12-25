@@ -1,9 +1,10 @@
+//go:build !windows
+
 package pgtest
 
 import (
 	"net/url"
 	"os"
-	"runtime"
 	"testing"
 )
 
@@ -55,9 +56,6 @@ func TestEmbeddedPasswordIsTheServersOwn(t *testing.T) {
 	}
 	_ = db.Close()
 
-	if runtime.GOOS == "windows" {
-		return // no permission bits
-	}
 	// A file an older forge, or a killed process, left with wider permissions.
 	if err := os.WriteFile(poolStatePath()+".tmp", nil, 0o644); err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
 	"github.com/reliant-labs/forge/internal/testhost"
@@ -19,6 +20,11 @@ import (
 
 // Image is the collector forge pins (kcl/base.k OTEL_COLLECTOR_IMAGE).
 const Image = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+
+// ValidateTimeout bounds one `validate` of a rendered config. A config the
+// collector refuses ends by itself, long before: the limit is for a
+// `docker run` on a loaded host, which has taken more than 3 minutes.
+const ValidateTimeout = 10 * time.Minute
 
 // Collector runs the pinned collector: otelcol-contrib on PATH (it must be
 // 0.167.0), else Image in docker.

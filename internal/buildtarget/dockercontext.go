@@ -115,6 +115,25 @@ type SentContext struct {
 // back, so an allow-list ignore file does not cost a walk of the whole tree.
 func ReadSentContext(ctx context.Context, contextDir, dockerfile string) (SentContext, error) {
 	var sent SentContext
+	root, err := filepath.Abs(contextDir)
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
+	}
+	if err != nil {
+		return sent, fmt.Errorf("resolve the build context %s: %w", contextDir, err)
+	}
+	// The walker names only children of the context. Check the root and its
+	// repository-relative ancestors too, before an ignore file can hide them.
+	path := filepath.Base(root)
+	if repo := EnclosingRepository(root); repo != "" {
+		path, err = filepath.Rel(repo, root)
+		if err != nil {
+			return sent, err
+		}
+	}
+	if paths, _ := (SentContext{Files: []string{filepath.ToSlash(path)}}).Protected(); len(paths) > 0 {
+		return sent, fmt.Errorf("build context %s is rooted in protected secrets or local state: %s; choose a context outside that directory", contextDir, strings.Join(paths, ", "))
+	}
 	for _, candidate := range []string{dockerfile + ".dockerignore", filepath.Join(contextDir, ".dockerignore")} {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			sent.IgnoreFile = candidate

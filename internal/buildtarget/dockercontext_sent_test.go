@@ -2,14 +2,58 @@ package buildtarget
 
 import (
 	"context"
+	"fmt"
 	gofs "io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tonistiigi/fsutil"
 )
+
+func TestReadSentContextRefusesProtectedRoots(t *testing.T) {
+	for _, protected := range []string{".git", ".forge", ".env.local"} {
+		for _, nested := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/nested=%t", protected, nested), func(t *testing.T) {
+				repo := t.TempDir()
+				if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				root := filepath.Join(repo, protected)
+				if nested {
+					root = filepath.Join(root, "subdirectory")
+				}
+				if err := os.MkdirAll(root, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				// Even an empty sent context cannot make a protected root safe.
+				if err := os.WriteFile(filepath.Join(root, ".dockerignore"), []byte("*\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				check := func(t *testing.T, dir string) {
+					t.Helper()
+					_, err := ReadSentContext(context.Background(), dir, filepath.Join(repo, "Dockerfile"))
+					if err == nil || !strings.Contains(err.Error(), "rooted in protected secrets or local state") || !strings.Contains(err.Error(), protected) {
+						t.Fatalf("ReadSentContext(%q): %v, want protected root refusal", dir, err)
+					}
+				}
+				check(t, root)
+				t.Run("symlink", func(t *testing.T) {
+					alias := filepath.Join(repo, "alias")
+					if err := os.Symlink(filepath.Join(repo, protected), alias); err != nil {
+						t.Skipf("symlinks unavailable: %v", err)
+					}
+					if nested {
+						alias = filepath.Join(alias, "subdirectory")
+					}
+					check(t, alias)
+				})
+			})
+		}
+	}
+}
 
 // visitedFS records every path the walk reaches, sent or not.
 type visitedFS struct {

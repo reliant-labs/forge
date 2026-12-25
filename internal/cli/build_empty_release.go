@@ -33,6 +33,9 @@ func releaseCapturesNothing(projectDir string, entities *KCLEntities, targets bu
 		switch {
 		case w.Image != "" && w.Build.Type != "" && !w.OnRuntime(RuntimeHost) && !w.OnRuntime(RuntimeCompose):
 			return "", false
+		case w.Build.Type == "" && w.Spec.Image != "" && (w.OnRuntime(RuntimeCluster) || w.OnRuntime(RuntimeExternal)) && envBuildsNoImage(entities):
+			// A published image: the cut records it (recordDeclaredImages).
+			return "", false
 		case w.EffectiveBuildCmd() != "":
 			return "", false
 		case w.OnRuntime(RuntimeHosted):
@@ -77,7 +80,7 @@ func releaseCapturesNothing(projectDir string, entities *KCLEntities, targets bu
 			return "", false
 		}
 	}
-	return fmt.Sprintf("env %q declares nothing a release can pin: no workload with an image forge builds, no ShellBuild, no hosted workload or static site, no source-pinned frontend, no build-only binary, no declared build output, no forge.Model, and no publishable package in the project", opts.env), true
+	return fmt.Sprintf("env %q declares nothing a release can pin: no workload with an image (built by forge or published), no ShellBuild, no hosted workload or static site, no source-pinned frontend, no build-only binary, no declared build output, no forge.Model, and no publishable package in the project", opts.env), true
 }
 
 // errEmptyRelease is the refusal. It names the cause and the way out, and says

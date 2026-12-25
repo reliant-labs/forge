@@ -81,7 +81,9 @@ func gateUploadProject(t *testing.T, fake *fakeTestsService) string {
 		Results: testreport.LaneResultsParsed, ResultsFile: "results.json", Coverage: []testreport.LaneCoverageInput{},
 	})
 	dir := t.TempDir()
-	mustWriteFile(t, filepath.Join(dir, "forge.yaml"), strings.ReplaceAll(gateUploadYAML, "__SRC__", src))
+	// Slashes: in the double-quoted YAML string a Windows path's backslashes
+	// would be escapes.
+	mustWriteFile(t, filepath.Join(dir, "forge.yaml"), strings.ReplaceAll(gateUploadYAML, "__SRC__", filepath.ToSlash(src)))
 	mustWriteFile(t, filepath.Join(dir, ".gitignore"), ".forge/\n")
 	gitInit(t, dir)
 	mustGit(t, dir, "checkout", "-q", "--detach")

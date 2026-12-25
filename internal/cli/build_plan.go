@@ -517,6 +517,16 @@ func planReleaseCoverage(in planInputs, report buildPlanReport) ([]string, error
 	for _, name := range fromCommitWorkloads(in.entities) {
 		would[name] = release.Artifact{Kind: release.KindGit, Mode: release.ModeSource}
 	}
+	// An env that builds no image: the cut records each declared one
+	// (recordDeclaredImages). The plan asks no registry, so a tag is taken on
+	// trust, and a reference with neither tag nor digest is left to the cut.
+	if envBuildsNoImage(in.entities) {
+		for _, image := range publishedImages(in.entities) {
+			if pin := declaredPin(image.ref); pin != "" {
+				would[imageRepository(image.ref)] = release.Artifact{Kind: release.KindOCI, Mode: release.ModeShared, Version: pin}
+			}
+		}
+	}
 	names := make([]string, 0, len(would))
 	for n := range would {
 		names = append(names, n)

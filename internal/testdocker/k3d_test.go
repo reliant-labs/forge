@@ -18,7 +18,7 @@ func k3dRow(cluster, status string, created, finished time.Time, owner, host, pi
 
 func TestStaleK3dClusters(t *testing.T) {
 	never := time.Time{} // docker's FinishedAt for a container that never started
-	h := func(d time.Duration) time.Time { return labelNow.Add(-d * time.Hour) }
+	h := func(hours int) time.Time { return labelNow.Add(-time.Duration(hours) * time.Hour) }
 	const owner = "cli-k3d-ml-kueue"
 	alive := func(pid int) bool { return pid == 777 }
 	out := "" +

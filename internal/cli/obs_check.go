@@ -736,8 +736,9 @@ const earlyPassVersionShare = 0.99
 
 // earlyPassWhy says why an open after window is good enough to PASS now, or ""
 // when it is not: at least min of it observed, every service the window can
-// judge with a measured version share served by the judged version and at
-// least min_requests for its request figures, the evidence
+// judge, or that served requests in it, with a measured version share served by
+// the judged version, every one it can judge with at least min_requests for its
+// request figures, the evidence
 // a finished window would pass on, no finding of any policy (a warn too), no
 // new or regressed issue, firing alert or workload restart, and no critical
 // alert standing or unread.
@@ -779,19 +780,15 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 	// Waiting on it held every early pass of an env with one quiet
 	// workload (control-plane prod: identity-reconciler, admin-api, three
 	// frontends with a handful of page views) to the end of the window, to
-	// reach the verdict it already had. Request-bearing services still
-	// need proof, and every judgeable service needs a completed rollout.
+	// reach the verdict it already had. One that serves requests in the after
+	// window must still have finished its rollout, as every judgeable service
+	// must: a measured share of the judged version, or the wait goes on.
 	var proven, browserProven, requestsSeen bool
 	var unjudged []string
 	for _, s := range r.Services {
 		requestsSeen = requestsSeen || s.After.Requests > 0
 		requests, browser := r.Judgeable(s)
-		// A thin baseline does not exempt observed request traffic from
-		// the open-window evidence requirement.
-		if s.After.Requests > 0 && !requests {
-			return ""
-		}
-		if (requests || browser) && (s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare) {
+		if (requests || browser || s.After.Requests > 0) && (s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare) {
 			return ""
 		}
 		if requests {
@@ -806,8 +803,11 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 			}
 			browserProven = true
 		}
-		if !requests && !browser {
+		switch {
+		case !requests && !browser:
 			unjudged = append(unjudged, s.Service)
+		case !requests && s.After.Requests > 0:
+			unjudged = append(unjudged, s.Service+" (its requests)")
 		}
 	}
 	// What proves the finished window good proves the open one: a compared

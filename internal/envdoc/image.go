@@ -31,9 +31,10 @@ package envdoc
 //   - A prebuilt image (no `build`), a sidecar's and a release input's are
 //     STATED in full, tag included; a slot the release snapshot binds is
 //     replaced by its pinned reference, and an immutable render refuses a
-//     slot it does not bind — the same as KCL. (KCL appends the env tag to an
-//     untagged prebuilt image; a document's stated reference is the resolved
-//     form, so it is kept.)
+//     slot it does not bind — the same as KCL. A digest captured under the
+//     stated reference is appended to it, as KCL does. (KCL appends the env
+//     tag to an untagged prebuilt image; a document's stated reference is the
+//     resolved form, so none is added.)
 
 import (
 	"fmt"
@@ -125,12 +126,16 @@ func (o Options) workloadImageRef(workload, slot, image, tag string) (string, er
 	return imageRef(image, tag, o.ImageDigests), nil
 }
 
-// statedRef is a stated reference through the release snapshot: its pin when
-// the snapshot binds the slot, else the reference as stated.
+// statedRef is a stated reference through the release: the snapshot's pin when
+// it binds the slot, else the reference as stated, with the digest captured
+// under it (render.k image_ref). Never with a tag it did not state.
 func (o Options) statedRef(workload, slot, stated string) (string, error) {
 	ref, err := o.slotPin(workload, slot)
 	if err != nil || ref != "" {
 		return ref, err
+	}
+	if d := o.ImageDigests[stated]; d != "" && !strings.Contains(stated, "@") {
+		return stated + "@" + d, nil
 	}
 	return stated, nil
 }

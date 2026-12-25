@@ -114,6 +114,25 @@ func declaredPins(artifacts map[string]release.Artifact) map[string]string {
 	return out
 }
 
+// pinDeclaredRef is ref by the digest rel recorded for that declaration, else
+// ref as it is. For a reader no render pins: an external hook is handed the
+// reference itself.
+func pinDeclaredRef(rel *release.Release, ref string) string {
+	pin := declaredPin(ref)
+	if rel == nil || pin == "" || strings.Contains(ref, "@") {
+		return ref
+	}
+	repo := imageRepository(ref)
+	if declaredPins(rel.Artifacts)[repo] != pin {
+		return ref
+	}
+	artifact := rel.Artifacts[repo]
+	if digest, ok := artifact.SharedDigest(); ok {
+		return ref + "@" + digest
+	}
+	return ref
+}
+
 // recordDeclaredImages adds env's published images to artifacts when the env
 // builds no image and the release could not be promoted without them: it pins
 // no image and is not a model release.

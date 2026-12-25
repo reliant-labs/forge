@@ -16,6 +16,9 @@ const (
 	declaredTagRef    = "docker.io/library/nginx:1.27"
 	declaredDigestRef = "docker.io/library/redis@sha256:2222222222222222222222222222222222222222222222222222222222222222"
 	declaredTagDigest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	// A sidecar pinned by tag, and the digest the registry has for it.
+	declaredSidecarRef    = "docker.io/library/busybox:1.36"
+	declaredSidecarDigest = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
 )
 
 // writeImageOnlyProject is a project whose only env builds no image: two
@@ -52,7 +55,7 @@ output = forge.render(forge.Bundle {
 	return dir
 }
 
-// stubDeclaredRegistry answers for the tag-pinned image only: a digest pin
+// stubDeclaredRegistry answers for the tag-pinned images only: a digest pin
 // must be recorded without asking a registry.
 func stubDeclaredRegistry(t *testing.T) *int {
 	t.Helper()
@@ -60,10 +63,11 @@ func stubDeclaredRegistry(t *testing.T) *int {
 	previous := externalImageDigestResolver
 	externalImageDigestResolver = func(_ context.Context, ref string) (string, []string, error) {
 		*asked++
-		if ref != declaredTagRef {
+		digest, ok := map[string]string{declaredTagRef: declaredTagDigest, declaredSidecarRef: declaredSidecarDigest}[ref]
+		if !ok {
 			return "", nil, fmt.Errorf("the registry was asked for %s", ref)
 		}
-		return declaredTagDigest, []string{"linux/amd64"}, nil
+		return digest, []string{"linux/amd64"}, nil
 	}
 	t.Cleanup(func() { externalImageDigestResolver = previous })
 	return asked
@@ -96,14 +100,7 @@ func TestImageOnlyEnv_CutRecordsAndRenderPinsDeclaredImages(t *testing.T) {
 	if *asked != 1 {
 		t.Errorf("registry lookups = %d, want 1, for the tag", *asked)
 	}
-	ledger, err := ledgerFor(context.Background(), dir, "prod")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel, err := ledger.Releases.Get(context.Background(), "v1")
-	if err != nil || rel == nil {
-		t.Fatalf("release v1: %v, %v", rel, err)
-	}
+	rel := bindRelease(t, dir, "v1")
 	redisRepo, redisDigest, _ := strings.Cut(declaredDigestRef, "@")
 	for repo, want := range map[string]struct{ digest, declared string }{
 		"docker.io/library/nginx": {declaredTagDigest, "1.27"},
@@ -115,16 +112,6 @@ func TestImageOnlyEnv_CutRecordsAndRenderPinsDeclaredImages(t *testing.T) {
 		}
 	}
 
-	pins, err := promoteTargetPins(context.Background(), dir, "prod", *rel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The ledger the cut wrote to, as `forge env deploy prod v1` promotes.
-	if _, err := ledger.Bindings.Append(context.Background(), releasepkg.Promotion{
-		Env: "prod", Release: "v1", Kind: releasepkg.KindPromote, Resolved: pins,
-	}, appendGuard{}); err != nil {
-		t.Fatalf("write promotion: %v", err)
-	}
 	rendered, stderr, err := runRenderCapturingProcessStdout(t, dir, "prod")
 	if err != nil {
 		t.Fatalf("forge env render prod: %v\n%s", err, stderr)
@@ -148,6 +135,141 @@ func TestImageOnlyEnv_CutRecordsAndRenderPinsDeclaredImages(t *testing.T) {
 	_, stderr, err = runRenderCapturingProcessStdout(t, dir, "prod")
 	if err == nil || !strings.Contains(err.Error(), `recorded "1.27"`) {
 		t.Errorf("render of a changed tag under release v1: err = %v, want it refused, naming the recorded tag\n%s", err, stderr)
+	}
+}
+
+// bindRelease promotes prod to the release a cut recorded, in the ledger the
+// cut wrote to, as `forge env deploy prod <version>` does.
+func bindRelease(t *testing.T, dir, version string) *releasepkg.Release {
+	t.Helper()
+	ledger, err := ledgerFor(context.Background(), dir, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := ledger.Releases.Get(context.Background(), version)
+	if err != nil || rel == nil {
+		t.Fatalf("release %s: %v, %v", version, rel, err)
+	}
+	pins, err := promoteTargetPins(context.Background(), dir, "prod", *rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledger.Bindings.Append(context.Background(), releasepkg.Promotion{
+		Env: "prod", Release: version, Kind: releasepkg.KindPromote, Resolved: pins,
+	}, appendGuard{}); err != nil {
+		t.Fatalf("write promotion: %v", err)
+	}
+	return rel
+}
+
+// An env document bound to a release runs the release's bytes, as KCL does:
+// the main image and each sidecar by digest, a declared digest as written.
+func TestImageOnlyEnv_AnEnvDocumentRendersTheRecordedDigests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the CLI; runs in task test")
+	}
+	kclplugin.Register()
+	dir := t.TempDir()
+	for path, body := range map[string]string{
+		"forge.yaml": "name: imageonly\nmodule_path: github.com/example/imageonly\nfeatures: {build: true, deploy: true}\n",
+		"deploy/envs/prod.json": `{
+  "apiVersion": "forge.dev/env/v1",
+  "project": "imageonly",
+  "env": "prod",
+  "workloads": [
+    {"name": "web", "kind": "service",
+      "spec": {"kind": "service", "image": "` + declaredTagRef + `", "sidecars": [{"name": "agent", "image": "` + declaredSidecarRef + `"}]},
+      "runtime": {"type": "cluster", "cluster": "k3d-imageonly", "namespace": "imageonly-prod"}},
+    {"name": "cache", "kind": "service",
+      "spec": {"kind": "service", "image": "` + declaredDigestRef + `"},
+      "runtime": {"type": "cluster", "cluster": "k3d-imageonly", "namespace": "imageonly-prod"}}
+  ]
+}`,
+	} {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	useLedgerHome(t, t.TempDir())
+	stubDeclaredRegistry(t)
+
+	if out, err := runForge(t, "env", "build", "prod", "--release", "v1"); err != nil {
+		t.Fatalf("forge env build prod --release v1: %v\n%s", err, out)
+	}
+	bindRelease(t, dir, "v1")
+	rendered, stderr, err := runRenderCapturingProcessStdout(t, dir, "prod")
+	if err != nil {
+		t.Fatalf("forge env render prod: %v\n%s", err, stderr)
+	}
+	for _, want := range []string{
+		declaredTagRef + "@" + declaredTagDigest,
+		declaredSidecarRef + "@" + declaredSidecarDigest,
+		declaredDigestRef,
+	} {
+		if !strings.Contains(rendered, "image: "+want+"\n") {
+			t.Errorf("render does not run %s:\n%s", want, rendered)
+		}
+	}
+}
+
+// An external workload's hooks are handed the reference itself, with no render
+// in between, so the release's digest has to be on it.
+func TestImageOnlyEnv_AnExternalHookIsHandedTheRecordedDigest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("evaluates KCL and runs the CLI; runs in task test")
+	}
+	kclplugin.Register()
+	const hook = `["sh", "-c", "echo \"$1 $2\" > seen-$3", "sh", "$FORGE_IMAGE", "$FORGE_DIGEST", "$FORGE_WORKLOAD"]`
+	dir := t.TempDir()
+	for path, body := range map[string]string{
+		"forge.yaml":         "name: imageonly\nmodule_path: github.com/example/imageonly\nfeatures: {build: true, deploy: true}\n",
+		"deploy/kcl/kcl.mod": "[package]\nname = \"imageonly-deploy\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n",
+		"deploy/kcl/prod/main.k": `import forge
+import forge.workloads as fw
+
+_hooks = forge.OnExternal {deploy = ` + hook + `}
+
+output = forge.render(forge.Bundle {
+    project = "imageonly"
+    workloads = [w | {runtime = _hooks} for w in [
+        fw.Workload {name = "web", image = "` + declaredTagRef + `"}
+        fw.Workload {name = "cache", image = "` + declaredDigestRef + `"}
+    ]]
+})
+`,
+	} {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	useLedgerHome(t, t.TempDir())
+	stubDeclaredRegistry(t)
+
+	if out, err := runForge(t, "env", "build", "prod", "--release", "v1"); err != nil {
+		t.Fatalf("forge env build prod --release v1: %v\n%s", err, out)
+	}
+	if out, err := runForge(t, "env", "deploy", "prod", "v1", "--yes", "--skip-preflight", "--override-vuln-gate", "test"); err != nil {
+		t.Fatalf("forge env deploy prod v1: %v\n%s", err, out)
+	}
+	_, redisDigest, _ := strings.Cut(declaredDigestRef, "@")
+	for workload, want := range map[string]string{
+		"web":   declaredTagRef + "@" + declaredTagDigest + " " + declaredTagDigest,
+		"cache": declaredDigestRef + " " + redisDigest,
+	} {
+		seen, err := os.ReadFile(filepath.Join(dir, "seen-"+workload))
+		if got := strings.TrimSpace(string(seen)); err != nil || got != want {
+			t.Errorf("%s: the hook saw %q (%v), want %q", workload, got, err, want)
+		}
 	}
 }
 

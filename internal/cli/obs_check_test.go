@@ -371,10 +371,11 @@ func TestObsCheckWaitPollsUntilTheWindowFinishes(t *testing.T) {
 	if env.sleeps != 2 || caller.n[procHealth] != 3 {
 		t.Errorf("sleeps = %d health calls = %d, want 2 and 3", env.sleeps, caller.n[procHealth])
 	}
+	// The window's end (11:55) is past, so each sleep is the ordinary one.
 	if got := env.now.Sub(obsNow); got != 2*obsCheckPollEvery {
 		t.Errorf("clock advanced %s, want 2 polls of %s", got, obsCheckPollEvery)
 	}
-	if doc := decode(t, out); doc["verdict"] != "PASS" || doc["waited"] != "30s" {
+	if doc := decode(t, out); doc["verdict"] != "PASS" || doc["waited"] != "2m0s" {
 		t.Errorf("doc = %v", doc)
 	}
 	if !strings.Contains(errOut, "waiting for the after window") {
@@ -506,7 +507,7 @@ func TestObsCheckWaitTimeoutIsExit8(t *testing.T) {
 	if exitCodeForError(err) != exitTimedOut {
 		t.Fatalf("exit = %d (%v), want 8", exitCodeForError(err), err)
 	}
-	if env.sleeps != 3 { // 15s, 30s, 45s; a 4th poll would reach the deadline
+	if env.sleeps != 1 { // 60s, cut to the final read at 50s; no read fits after it
 		t.Errorf("sleeps = %d", env.sleeps)
 	}
 	doc := decode(t, out)

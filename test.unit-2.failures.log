@@ -1,0 +1,28 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/de83317ec9f1-3787659/lanes/forge-gate.bSXAxS/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host
+    postgres_ca_smoke_test.go:125: docker port bao-server-261304632-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-261304632-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-host (4.63s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca
+    postgres_ca_smoke_test.go:125: docker port bao-server-261304632-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-261304632-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/defaults-reject-ca (2.64s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-verify-full (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-verify-full
+    postgres_ca_smoke_test.go:125: docker port bao-server-261304632-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-261304632-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-verify-full (5.08s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env
+    postgres_ca_smoke_test.go:125: docker port bao-server-261304632-client 8200: exit status 1
+        no public port '8200/tcp' published for bao-server-261304632-client
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication/existing/explicit-root-overrides-env (8.43s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_PostgresCA_ServerAuthentication (unit-2.json)
+=== RUN   TestSmoke_PostgresCA_ServerAuthentication
+--- FAIL: TestSmoke_PostgresCA_ServerAuthentication (76.23s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao (unit-2.json)
+FAIL
+coverage: 94.1% of statements
+FAIL	github.com/reliant-labs/forge/pkg/deploy/openbao	368.253s

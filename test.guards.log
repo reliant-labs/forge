@@ -1,0 +1,54 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/de83317ec9f1-3787659/lanes/forge-gate.bSXAxS/guards.log
+=== FAIL go TestNoDeadClaims (guards.log)
+--- FAIL: TestNoDeadClaims (326.68s)
+    deadcodeguard_test.go:169: 2 dead claim(s) — code that asserts something its own data refutes.
+        
+          [phantom-field] internal/cli.deliveryObject.Name (internal/cli/cluster_connect_delivery.go:71): read by production code 4× and written by production code 0× — every read observes the zero value; the only writers are 1 test site(s), so those tests exercise a data shape production cannot produce
+                production reads: internal/cli/cluster_connect_delivery.go:122, internal/cli/cluster_connect_delivery.go:122, internal/cli/cluster_connect_delivery.go:271, internal/cli/cluster_connect_delivery.go:322
+                test-only writes: internal/cli/cluster_connect_delivery_test.go:115
+          [phantom-field] internal/cli.deliveryObject.Namespace (internal/cli/cluster_connect_delivery.go:70): read by production code 10× and written by production code 0× — every read observes the zero value; the only writers are 1 test site(s), so those tests exercise a data shape production cannot produce
+                production reads: internal/cli/cluster_connect_delivery.go:119, internal/cli/cluster_connect_delivery.go:119, internal/cli/cluster_connect_delivery.go:120, internal/cli/cluster_connect_delivery.go:120, internal/cli/cluster_connect_delivery.go:271
+                test-only writes: internal/cli/cluster_connect_delivery_test.go:115
+        
+          phantom-field: the field can only ever hold its zero value, so every branch,
+          format string and heuristic downstream of it is decoration. Either write the
+          field on the real path, or delete the field AND everything that reads it.
+          If the only writers are tests, those tests are green on a shape production
+          cannot produce — that is a false green, not coverage.
+        
+          noop-func: the parameters are a claim nothing backs. Delete the function and
+          the argument computation at every call site with it.
+        
+          Do NOT quarantine a new finding to make this green. The quarantine records
+          defects that predate the guard; adding to it is the disease, not the cure.
+        
+### /home/workspace/.cache/main-gate/forge/logs/de83317ec9f1-3787659/lanes/forge-gate.bSXAxS/guards.log: its last bytes
+--- FAIL: TestNoDeadClaims (326.68s)
+    deadcodeguard_test.go:169: 2 dead claim(s) — code that asserts something its own data refutes.
+        
+          [phantom-field] internal/cli.deliveryObject.Name (internal/cli/cluster_connect_delivery.go:71): read by production code 4× and written by production code 0× — every read observes the zero value; the only writers are 1 test site(s), so those tests exercise a data shape production cannot produce
+                production reads: internal/cli/cluster_connect_delivery.go:122, internal/cli/cluster_connect_delivery.go:122, internal/cli/cluster_connect_delivery.go:271, internal/cli/cluster_connect_delivery.go:322
+                test-only writes: internal/cli/cluster_connect_delivery_test.go:115
+          [phantom-field] internal/cli.deliveryObject.Namespace (internal/cli/cluster_connect_delivery.go:70): read by production code 10× and written by production code 0× — every read observes the zero value; the only writers are 1 test site(s), so those tests exercise a data shape production cannot produce
+                production reads: internal/cli/cluster_connect_delivery.go:119, internal/cli/cluster_connect_delivery.go:119, internal/cli/cluster_connect_delivery.go:120, internal/cli/cluster_connect_delivery.go:120, internal/cli/cluster_connect_delivery.go:271
+                test-only writes: internal/cli/cluster_connect_delivery_test.go:115
+        
+          phantom-field: the field can only ever hold its zero value, so every branch,
+          format string and heuristic downstream of it is decoration. Either write the
+          field on the real path, or delete the field AND everything that reads it.
+          If the only writers are tests, those tests are green on a shape production
+          cannot produce — that is a false green, not coverage.
+        
+          noop-func: the parameters are a claim nothing backs. Delete the function and
+          the argument computation at every call site with it.
+        
+          Do NOT quarantine a new finding to make this green. The quarantine records
+          defects that predate the guard; adding to it is the disease, not the cure.
+        
+FAIL
+FAIL	github.com/reliant-labs/forge/internal/deadcodeguard	335.833s
+ok  	github.com/reliant-labs/forge/internal/removalguard	17.574s
+ok  	github.com/reliant-labs/forge/internal/tierguard	209.717s
+ok  	github.com/reliant-labs/forge/internal/writeguard	1.613s
+forge test capture: lane guards: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/de83317ec9f1-3787659/lanes/forge-gate.bSXAxS/runs/guards/guards)
+

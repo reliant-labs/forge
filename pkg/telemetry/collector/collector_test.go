@@ -193,7 +193,7 @@ func TestPodScrapeKeepsExportersNamespaceLabel(t *testing.T) {
 }
 
 func TestNetworkPoliciesGolden(t *testing.T) {
-	ref := CollectorRef{Namespace: "forge-observability", PodLabels: map[string]string{"app.kubernetes.io/name": "otel-agent"}}
+	ref := Ref{Namespace: "forge-observability", PodLabels: map[string]string{"app.kubernetes.io/name": "otel-agent"}}
 	noNS := clusterSecured()
 	noNS.ServiceName, noNS.Namespaces = "openbao-anywhere", nil
 	off := clusterManifests()
@@ -226,7 +226,7 @@ func TestNetworkPoliciesKeepDistinctServiceIdentities(t *testing.T) {
 		target.Selector = map[string]string{"app": selector}
 		targets = append(targets, target)
 	}
-	policies, skipped := NetworkPolicies(targets, CollectorRef{Namespace: "obs"})
+	policies, skipped := NetworkPolicies(targets, Ref{Namespace: "obs"})
 	if len(skipped) != 0 || len(policies) != len(services) {
 		t.Fatalf("got %d policies and skipped %v; want one for each service", len(policies), skipped)
 	}
@@ -252,7 +252,7 @@ func TestNetworkPoliciesKeepDistinctServiceIdentities(t *testing.T) {
 }
 
 func TestWorkloadIngressRule(t *testing.T) {
-	ref := CollectorRef{Namespace: "obs"}
+	ref := Ref{Namespace: "obs"}
 	w := clusterWorkload()
 	w.NetworkPolicy = ptr(false)
 	if _, ok := WorkloadIngressRule(w, ref); ok {

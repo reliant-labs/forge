@@ -3,11 +3,16 @@ package stsresize
 import (
 	"encoding/json"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -89,6 +94,62 @@ func TestBuild_ScopedRBAC(t *testing.T) {
 	}
 	if objs.Job.Spec.Template.Spec.ServiceAccountName != objs.ServiceAccount.Name {
 		t.Fatal("the pod does not run as the ServiceAccount the Role is bound to")
+	}
+}
+
+func TestBuild_NetworkPolicyAllowsOnlyJobDNSAndAPI(t *testing.T) {
+	set := sts(template("data", "10Gi"))
+	set.Namespace = "tenant-metrics"
+	objs := buildFor(t, JobSpec{
+		Namespace:    "tenant-metrics",
+		Unit:         "metrics",
+		StatefulSets: []*appsv1.StatefulSet{set},
+		Labels:       map[string]string{"forge.dev/unit": "metrics", "forge.dev/env": "staging"},
+	})
+	want := &networkingv1.NetworkPolicy{
+		TypeMeta: metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "sts-volume-resize-metrics",
+			Namespace: "tenant-metrics",
+			Labels: map[string]string{
+				"app.kubernetes.io/name":       "sts-volume-resize-metrics",
+				"app.kubernetes.io/managed-by": "forge",
+				"forge.dev/unit":               "metrics",
+				"forge.dev/env":                "staging",
+			},
+		},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"forge.dev/job-name": "sts-volume-resize-metrics"}},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress: []networkingv1.NetworkPolicyEgressRule{
+				{
+					To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{
+						MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"},
+					}}},
+					Ports: []networkingv1.NetworkPolicyPort{
+						{Protocol: new(corev1.ProtocolUDP), Port: new(intstr.FromInt32(53))},
+						{Protocol: new(corev1.ProtocolTCP), Port: new(intstr.FromInt32(53))},
+					},
+				},
+				{
+					To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}},
+					Ports: []networkingv1.NetworkPolicyPort{
+						{Protocol: new(corev1.ProtocolTCP), Port: new(intstr.FromInt32(443))},
+						{Protocol: new(corev1.ProtocolTCP), Port: new(intstr.FromInt32(6443))},
+					},
+				},
+			},
+		},
+	}
+	// Compare the entire policy so extra peers, ports, rules, selector
+	// expressions or ingress allowances cannot silently widen permissions.
+	if !reflect.DeepEqual(objs.NetworkPolicy, want) {
+		gotJSON, _ := json.Marshal(objs.NetworkPolicy)
+		wantJSON, _ := json.Marshal(want)
+		t.Fatalf("NetworkPolicy = %s, want %s", gotJSON, wantJSON)
+	}
+	if objs.Job.Spec.Template.Labels["forge.dev/job-name"] != "sts-volume-resize-metrics" {
+		t.Fatal("the policy must select the resize Job's pod")
 	}
 }
 

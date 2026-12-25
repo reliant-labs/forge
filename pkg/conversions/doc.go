@@ -42,5 +42,5 @@
 // permanent (a rejected conversion, bad credentials). [Dispatcher.Send]
 // retries the retryable ones in process with forge/pkg/retry; a caller with
 // a durable queue can instead give it one attempt and reschedule the row
-// with [Retryable] and [retry.RetryAfterOf].
+// with [Retryable] and [retry.AfterOf].
 package conversions

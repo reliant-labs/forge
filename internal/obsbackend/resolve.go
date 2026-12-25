@@ -368,4 +368,6 @@ type ClientApp struct {
 	// ReleaseHealth is how `forge obs check --client` judges a build; nil
 	// means releasehealth.DefaultClientPolicy.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// Attestation is forge.ClientApp.attestation, nil when off.
+	Attestation *ClientAppAttestation `json:"attestation,omitempty"`
 }

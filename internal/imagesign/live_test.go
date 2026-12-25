@@ -19,7 +19,7 @@ import (
 //	FORGE_TEST_COSIGN_LIVE=1 FORGE_TEST_COSIGN_BIN=$(forge tools install cosign ...) \
 //	FORGE_TEST_COSIGN_IMAGE=localhost:5000/acme/api@sha256:<hex> \
 //	FORGE_TEST_COSIGN_KEY_REF=hashivault://forge-test FORGE_TEST_COSIGN_OTHER_KEY_REF=hashivault://forge-other \
-//	VAULT_ADDR=... VAULT_TOKEN=... go test -run TestCosignLiveCustomerKey ./pkg/imagesign/
+//	VAULT_ADDR=... VAULT_TOKEN=... go test -run TestCosignLiveCustomerKey ./internal/imagesign/
 func TestCosignLiveCustomerKey(t *testing.T) {
 	testkit.Slow(t, "runs the real cosign against a registry and a KMS key")
 	if os.Getenv("FORGE_TEST_COSIGN_LIVE") != "1" {

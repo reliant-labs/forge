@@ -253,7 +253,7 @@ func TestKindDryRunWriteCommandKeepsTargetAndHarness(t *testing.T) {
 				})
 				// The resolved destination must be one shell word even with an
 				// apostrophe, whitespace and shell expansion characters.
-				want := Name() + " project new --in-place --kind " + kind + " --name shop --path '" + parent + "/app'\\''s $workspace'"
+				want := Name() + " project new --in-place --kind " + kind + " --name shop --path '" + parent + string(filepath.Separator) + "app'\\''s $workspace'"
 				if explicitHarness {
 					want += " --harness claude"
 				}

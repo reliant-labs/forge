@@ -3922,6 +3922,11 @@ func buildFrontendCmd(ctx context.Context, fe FrontendEntity, env string, parent
 		runArgs = append(runArgs, frontendArgs...)
 	}
 	argv := frontenddeps.ExecArgv(fe.Path, runner, runArgs...)
+	if len(fe.DevCmd) > 0 {
+		// The declared dev server (forge.Frontend.dev_cmd), verbatim, with
+		// the passthrough tokens after it.
+		argv = append(slices.Clone(fe.DevCmd), frontendArgs...)
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = fe.Path
 

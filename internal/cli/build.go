@@ -2194,10 +2194,20 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 }
 
 // recordCutEvidence attaches a cut's evidence to rel, each step its own timed
-// stage: the artifacts' SBOMs, the commit's test report and the advisory vuln
+// stage: where its files' copies are kept, the artifacts' SBOMs, the commit's test report and the advisory vuln
 // scan of those SBOMs, whose verdict it returns. None of them fails the cut.
 // Extracted to hold cutReleaseFromBuildState under its statement budget.
 func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, ledger envLedger, noVulnDBPull bool) *cutVulnVerdict {
+	// A copy of each declared output's bytes, kept where the env's later
+	// deploys can reach it, so deploying this release from a checkout that
+	// never built it (a rollback) hands the hook the same bytes
+	// (release_file_copies.go). Never refuses the cut.
+	_ = timedStep(ctx, "file-copies", func(ctx context.Context) error {
+		keepReleaseFileCopies(ctx, fileCopyCut{
+			ProjectDir: cut.ProjectDir, Env: cut.Env, Version: cut.Version, Entities: cut.Entities, Hosted: ledger.Hosted, Log: os.Stdout,
+		}, rel.Artifacts)
+		return nil
+	})
 	// LAST before the record, after every check that can refuse the cut:
 	// an SBOM costs seconds per artifact, and a refused cut should not pay
 	// for them (build_sbom.go).
@@ -2844,6 +2854,12 @@ func buildFrontend(ctx context.Context, fe config.FrontendConfig, memCaps buildM
 	// purpose. Re-deriving through Dir would apply a containment check to
 	// a path that is legitimately external and undo the resolution.
 	feDir := fe.DeclaredDir()
+	if fe.Type == config.FrontendTypeStatic {
+		// A static site is built by its build_cmd where it is published
+		// (env deploy / env build), never by this `npm run build`.
+		fmt.Printf("[build] %s: a static site (type %q): built by the deploy that publishes it\n", fe.Name, fe.Type)
+		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start)}
+	}
 	// A package-manager build, not an image or go build: the light reserve.
 	if err := checkLightBuildStorageFn(feDir); err != nil {
 		return buildResult{name: fe.Name, kind: "frontend", duration: time.Since(start), err: err}

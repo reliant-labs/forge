@@ -74,6 +74,7 @@ prints this list for the directory you run it in.
 | -------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | [Adopt any stack in place](#adopt-any-stack)                         | any language                  | `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`                                                                                                                                                   | ~10 min    |
 | [Adopt an existing app](#adopt-existing-project)                     | any language                  | In the app's directory, `forge project new --in-place --kind app --dry-run` prints what it would write from the Dockerfile and compose file; without `--dry-run` it writes forge.yaml and deploy/kcl and touches none of the app's files.                                        | ~1 hour    |
+| [Deploy any repo, zero config](#deploy-any-repo)                     | any language                  | `forge project detect` at the repo root, then `forge project new --in-place --kind app --dry-run` (a server) or `--kind site --dry-run` (a static site)                                                                                                                          | ~10 min    |
 | [Bring your OpenAPI spec](#bring-openapi-spec)                       | any language                  | Add `apis = [forge.API {name = "api", kind = "openapi", spec = "openapi.yaml"}]` to a `forge.Bundle` in `deploy/kcl/<env>/main.k`, then read `.categories.resources` of `forge project audit --json`.                                                                            | ~10 min    |
 | [Migration safety checks](#migration-safety)                         | any language                  | Run `forge lint --migration-safety` at the repo root; it reads `db/migrations/*.up.sql` only and flags each `.down.sql`, so scope it to new files with `--scope`.                                                                                                                | ~5 min     |
 | [Measured migration locks and rewrites](#migration-analysis)         | any language                  | Run `forge db analyze` in a project whose migrations forge's migrator applies; it needs no database of yours.                                                                                                                                                                    | ~5 min     |
@@ -233,19 +234,21 @@ _Enforced · Forge, on any infrastructure_
 
 ### Adopt any stack in place
 
-`forge project new --in-place --kind any` declares each build unit of a polyglot repo (a Dockerfile, package.json, pyproject.toml, Gemfile, deno.json, Package.swift, build.gradle, go.mod or supabase/config.toml) as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
+One detector (`forge project detect`) names each build unit of a repo (a Dockerfile; a Next.js, Astro, Vite, SvelteKit, Remix, Nuxt, Eleventy, Hugo or plain HTML site; a Node, Django, FastAPI, Flask, Rails, Ruby, Go or Rust service; Supabase, Xcode, XcodeGen, Tuist, Swift package, Gradle or Deno) with the build forge suggests and how it runs, saying which ports and start commands are guesses and whether Reliant Cloud runs the unit with no further config today (each claim backed by a test that builds that stack: see deploy-any-repo), with a monorepo's workspace members (npm, pnpm, yarn, Cargo, go.work, Nx, Lerna) as units of their own. `forge project new --in-place --kind any` declares each unit as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
 
 _Enforced · Forge, on any infrastructure_
 
 **Works in any repo** (no forge.yaml). **Start:** `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`. **Agent time:** ~10 min.
 
-**Use:** `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
+**Use:** `forge project detect` (`--json` for the forge.detect/v1 document) reads the repo and changes nothing; `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
 
 **Why:** Every workload starts RECORD-ONLY (forge.OnExternal with no hooks): your pipeline keeps building and deploying, and `forge release record` records what it shipped. Hooks or a preset (`deploy/external`) hand forge the deploy one workload at a time.
 
 **Evidence:**
 
 - command `forge project new --kind`
+- command `forge project detect`
+- source [`internal/stackdetect`](../internal/stackdetect)
 - source [`internal/cli/new_any.go`](../internal/cli/new_any.go)
 - source [`internal/cli/new_observe.go`](../internal/cli/new_observe.go)
 - skill `adopt/any-stack` (`forge skill load adopt/any-stack`)
@@ -254,7 +257,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Adopt an existing app
 
-An app that already exists, in any language, keeps its code: one command, `forge project new --in-place --kind app`, reads its Dockerfile(s) and compose file (ports, Postgres, migration command, credentials) and writes only `forge.yaml` and `deploy/kcl/` (dev, staging and prod envs with a managed Postgres and a pre-rollout migration job), printing what it detected and what it assumed (`--dry-run` prints the files instead). `--claimable` sizes prod for a deploy with no account. Then work in tiers you can stop after (ship it, see it with OpenTelemetry, harden it with gated promotion and CI, and move pieces onto forge's Go stack only when that pays). `forge project new --in-place` and `forge project migrate import` bring an existing Go repository onto forge without a rewrite, with migration skills for service, CLI and library projects.
+An app that already exists, in any language, keeps its code: one command, `forge project new --in-place --kind app`, reads its Dockerfile(s) and compose file (ports, Postgres, migration command, credentials) — or, with no Dockerfile, builds a Next.js, Remix, SvelteKit, Nuxt, Astro, Node, Django, FastAPI, Flask, Python, Rails, Rack, Go or Rust app from the Dockerfile forge maintains for its stack — and writes only `forge.yaml` and `deploy/kcl/` (dev, staging and prod envs with a managed Postgres and a pre-rollout migration job), printing what it detected and what it assumed (`--dry-run` prints the files instead). `--claimable` sizes prod for a deploy with no account. Then work in tiers you can stop after (ship it, see it with OpenTelemetry, harden it with gated promotion and CI, and move pieces onto forge's Go stack only when that pays). `forge project new --in-place` and `forge project migrate import` bring an existing Go repository onto forge without a rewrite, with migration skills for service, CLI and library projects.
 
 _Enforced · Forge, on any infrastructure_
 
@@ -273,6 +276,27 @@ _Enforced · Forge, on any infrastructure_
 - skill `migration-service` (`forge skill load migration-service`)
 - skill `migration-cli` (`forge skill load migration-cli`)
 - skill `migration-upgrade` (`forge skill load migration-upgrade`)
+
+<a id="deploy-any-repo"></a>
+
+### Deploy any repo, zero config
+
+A repo forge did not scaffold deploys to Reliant Cloud as it is. A server with no Dockerfile (Next.js, Remix, SvelteKit, Nuxt, Astro on Node, Express/Fastify/Koa/Hono/Nest, Django, FastAPI, Flask, a Python Procfile app, Rails, Rack, Go, Rust) builds from a Dockerfile forge maintains for its stack: pinned base images, dependency layers cached apart from the source, a non-root user, the port declared. It is rendered at build time (`forge.DockerBuild {stack = ...}`), so nothing is written into the repository unless you ask (`--write-dockerfile`). A static site from any generator (Astro, SvelteKit adapter-static, Nuxt generate, Eleventy, Hugo, Remix or React Router SPA mode, a folder of HTML) is a `forge.Frontend {type = "static"}` with its build command and output directory, published through the same static hosting as a Vite app. Each stack is claimed hosted only once a test builds its fixture: a `docker build` that then answers HTTP, or a static build that publishes an index.html.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** `forge project detect` at the repo root, then `forge project new --in-place --kind app --dry-run` (a server) or `--kind site --dry-run` (a static site). **Agent time:** ~10 min.
+
+**Use:** `forge project detect` names each unit's build (`--dockerfile` prints forge's Dockerfile for it); `forge project new --in-place --kind app` declares a server, `--kind site` a static site.
+
+**Evidence:**
+
+- command `forge project detect`
+- command `forge project new --kind`
+- source [`internal/stackdocker`](../internal/stackdocker)
+- source [`internal/stackdocker/build_test.go`](../internal/stackdocker/build_test.go)
+- source [`internal/deploytarget/static_stacks_test.go`](../internal/deploytarget/static_stacks_test.go)
+- source [`internal/cli/build_stack_dockerfile.go`](../internal/cli/build_stack_dockerfile.go)
 
 <a id="adopt-frontend"></a>
 
@@ -3281,15 +3305,15 @@ _Enforced · Forge, on any infrastructure_
 
 <a id="roll-forward"></a>
 
-### Roll-forward recovery
+### Roll back or forward, recorded
 
-A failed deploy leaves the previous ReplicaSet serving and a bad migration is stopped before any workload changes, so recovery is a new release, and binding an older release is an ordinary promote labelled BEHIND in the plan and the ledger.
+A failed deploy leaves the previous ReplicaSet serving and a bad migration is stopped before any workload changes; rolling back is an ordinary deploy of an earlier release, labelled BEHIND in the plan and the ledger, and rolling forward is a deploy of the fix.
 
 _Enforced · Forge, on any infrastructure_
 
 **Use:** `forge env deploy <env> <older-version> --note "<why>"`
 
-**Why:** There is no rollback command and no down migration, deliberately; the plan and the ledger label an older release `direction BEHIND`. How far back an env may go is a rollback floor (`rollback-floors`): a deploy below one is refused before anything is built.
+**Why:** A rollback goes through the same plan, confirmation and ledger as any deploy, and how far back an env may go is its rollback floor (`rollback-floors`): a deploy below one is refused before anything is built. There are no down migrations, deliberately: going back leaves the newer schema in place, which the plan says on every BEHIND move.
 
 **Evidence:**
 

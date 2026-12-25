@@ -98,8 +98,13 @@ type FirebaseFrontend struct {
 	Path string
 
 	// DevRunner is "npm" (default) | "pnpm" | "yarn"; selects the
-	// install command. The build command is always `<runner> run build`.
+	// install command.
 	DevRunner string
+
+	// BuildCmd is the declared build argv; nil means `npm run build`.
+	// Static is a "static" type frontend (see StageInput.Static).
+	BuildCmd []string
+	Static   bool
 
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*). Layered on top of os.Environ().
@@ -302,6 +307,8 @@ func (p FirebaseProvider) stageInput(fe FirebaseFrontend) StageInput {
 		Name:            fe.Name,
 		Path:            fe.Path,
 		DevRunner:       fe.DevRunner,
+		BuildCmd:        fe.BuildCmd,
+		Static:          fe.Static,
 		BuildEnv:        fe.BuildEnv,
 		PublicDir:       fe.Spec.PublicDir,
 		BasePath:        fe.Spec.BasePath,
@@ -444,6 +451,11 @@ type BuildOnlyFrontend struct {
 	// install command.
 	DevRunner string
 
+	// BuildCmd is the declared build argv; nil means `npm run build`.
+	// Static is a "static" type frontend (see StageInput.Static).
+	BuildCmd []string
+	Static   bool
+
 	// BuildEnv is the build-time env injected into the build process
 	// (NEXT_PUBLIC_* / VITE_*). Layered over NODE_ENV=production.
 	BuildEnv map[string]string
@@ -485,11 +497,12 @@ func (p FirebaseProvider) buildOnlyPlanFor(fe BuildOnlyFrontend) (buildOnlyPlan,
 	if emitted != "" && !filepath.IsAbs(emitted) {
 		emitted = filepath.Join(frontendDir, fe.PublicDir)
 	}
+	installCmd, buildCmd := frontendBuildCmds(frontendDir, fe.DevRunner, fe.BuildCmd, fe.Static)
 	return buildOnlyPlan{
 		Name:        fe.Name,
 		FrontendDir: frontendDir,
-		InstallCmd:  frontendInstallCmd(frontendDir, fe.DevRunner),
-		BuildCmd:    []string{"npm", "run", "build"},
+		InstallCmd:  installCmd,
+		BuildCmd:    buildCmd,
 		BuildEnv:    buildTimeEnv(fe.BuildEnv),
 		EmittedDir:  emitted,
 	}, nil
@@ -510,7 +523,7 @@ func (p FirebaseProvider) BuildOnly(ctx context.Context, fes []BuildOnlyFrontend
 			printBuildOnlyPlan(os.Stdout, plan)
 			continue
 		}
-		fmt.Printf("  [build-only] %s: building (%s) in %s...\n", plan.Name, strings.Join(plan.BuildCmd, " "), plan.FrontendDir)
+		fmt.Printf("  [build-only] %s: building (%s) in %s...\n", plan.Name, planCmd(plan.BuildCmd), plan.FrontendDir)
 		if err := runFrontendBuild(ctx, p.runner(), plan.Name, plan.FrontendDir, plan.InstallCmd, plan.BuildCmd, fe.BuildEnv); err != nil {
 			return err
 		}
@@ -530,11 +543,11 @@ func (p FirebaseProvider) BuildOnly(ctx context.Context, fes []BuildOnlyFrontend
 func printBuildOnlyPlan(w io.Writer, plan buildOnlyPlan) {
 	_, _ = fmt.Fprintf(w, "  [DRY-RUN] build-only plan for frontend %q:\n", plan.Name)
 	_, _ = fmt.Fprintf(w, "    build dir:    %s\n", plan.FrontendDir)
-	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", strings.Join(plan.InstallCmd, " "))
+	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", planCmd(plan.InstallCmd))
 	if len(plan.BuildEnv) > 0 {
 		_, _ = fmt.Fprintf(w, "    build env:    %s\n", formatBuildEnv(plan.BuildEnv))
 	}
-	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s (NODE_ENV=production)\n", strings.Join(plan.BuildCmd, " "))
+	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s (NODE_ENV=production)\n", planCmd(plan.BuildCmd))
 	if plan.EmittedDir != "" {
 		_, _ = fmt.Fprintf(w, "    emits dir:    %s\n", plan.EmittedDir)
 	}

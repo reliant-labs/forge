@@ -16,10 +16,10 @@ import (
 )
 
 func TestRealDeployWritePathsBindBeforeTargetReads(t *testing.T) {
-	for _, versioned := range []bool{false, true} {
+	for _, mode := range []string{"build-cut", "checkout-plan-only", "versioned"} {
 		for _, multi := range []bool{false, true} {
 			for _, owner := range []string{"", "A"} {
-				name := map[bool]string{false: "build-cut", true: "versioned"}[versioned] + "/" + map[bool]string{false: "single", true: "multiple"}[multi] + "/owner=" + owner
+				name := mode + "/" + map[bool]string{false: "single", true: "multiple"}[multi] + "/owner=" + owner
 				t.Run(name, func(t *testing.T) {
 					path := isolatedCredentials(t)
 					t.Setenv(cloud.DefaultTokenEnv, "")
@@ -67,7 +67,10 @@ func TestRealDeployWritePathsBindBeforeTargetReads(t *testing.T) {
 						t.Fatal(err)
 					}
 					f := deployCmdFlags{organization: owner}
-					if versioned {
+					switch mode {
+					case "checkout-plan-only":
+						f.promote.planOnly = true
+					case "versioned":
 						f.promote.version = "v1.2.3"
 					}
 					err := dispatchDeployCmd(context.Background(), "prod", f)
@@ -98,7 +101,7 @@ func TestRealDeployWritePathsBindBeforeTargetReads(t *testing.T) {
 
 func TestRealDeployPreviewsDoNotCreateProjectBinding(t *testing.T) {
 	testkit.Slow(t, "execs git")
-	for _, mode := range []string{"dry-run", "explain", "version-plan"} {
+	for _, mode := range []string{"dry-run", "explain", "version-plan", "version-plan-only"} {
 		t.Run(mode, func(t *testing.T) {
 			path := isolatedCredentials(t)
 			t.Setenv(cloud.DefaultTokenEnv, "")
@@ -127,6 +130,9 @@ func TestRealDeployPreviewsDoNotCreateProjectBinding(t *testing.T) {
 			case "version-plan":
 				f.promote.version = "v1.2.3"
 				f.promote.plan = true
+			case "version-plan-only":
+				f.promote.version = "v1.2.3"
+				f.promote.planOnly = true
 			}
 			_ = dispatchDeployCmd(context.Background(), "prod", f)
 			if _, err := os.Stat(filepath.Join(root, hostedProjectBindingFile)); !os.IsNotExist(err) {
@@ -139,7 +145,7 @@ func TestRealDeployPreviewsDoNotCreateProjectBinding(t *testing.T) {
 func TestDeployPreviewDoesNotCreateProjectBinding(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	for _, f := range []deployCmdFlags{{dryRun: true}, {explain: true}, {promote: promoteCmdFlags{plan: true}}, {promote: promoteCmdFlags{planOnly: true}}} {
+	for _, f := range []deployCmdFlags{{dryRun: true}, {explain: true}, {promote: promoteCmdFlags{plan: true}}, {promote: promoteCmdFlags{version: "v1.2.3", planOnly: true}}} {
 		if err := prepareHostedProjectForWrite(context.Background(), root, "prod", &f); err != nil {
 			t.Fatal(err)
 		}

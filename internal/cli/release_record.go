@@ -262,9 +262,9 @@ func defaultRecordLedger(ctx context.Context, projectDir, project, env, token st
 		l, err := recordMachineLedger(projectDir, project)
 		return recordLedger{ledger: l, note: fmt.Sprintf(
 			"note: not signed in to %s (%v), so this is recorded on this machine only and monitoring cannot see it. "+
-				"Sign in with `%s login`, or set %s to a token with deploy:write minted in the web app (%s), "+
+				"To fix it: %s, or set %s to a token with deploy:write minted in the web app (%s), "+
 				"then re-run, or move this machine's records with `%s ledger import --from-file-ledger`.",
-			ep.URL, cerr, Name(), ep.TokenEnv, cloud.TokenSettingsWhere(ep.URL), Name())}, err
+			ep.URL, cerr, cloud.SignInHint(), ep.TokenEnv, cloud.TokenSettingsWhere(ep.URL), Name())}, err
 	}
 	return recordLedger{
 		ledger:   recordHostedLedger(cloud.NewClient(ep, cred), ep.URL, projectDir, project, kind),

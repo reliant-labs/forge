@@ -3,6 +3,7 @@ package openbao
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -228,8 +229,8 @@ func TestBuildAccess_SelfMountTrustAndFixedPrincipals(t *testing.T) {
 	}
 
 	admin := roles["jwt-local/consumer-access-admin"]
-	if pol := admin.Payload["token_policies"].([]string); len(pol) != 1 || pol[0] != PolicyAccessAdmin {
-		t.Errorf("a delegated consumer with no grants gets exactly access-admin, got %v", pol)
+	if pol := admin.Payload["token_policies"].([]string); !slices.Equal(pol, []string{"consumer-access-admin", PolicyAccessAdmin}) {
+		t.Errorf("a delegated consumer with no grants gets its denial policy and access-admin, got %v", pol)
 	}
 	svc := roles["jwt-local/consumer-control-plane-service"]
 	if pol := svc.Payload["token_policies"].([]string); len(pol) != 1 || pol[0] != "consumer-control-plane-service" {
@@ -257,6 +258,9 @@ func TestAccessAdminHasNoSecretCapability(t *testing.T) {
 	}
 	for _, name := range []string{PolicyAccessAdmin, PolicyConverge} {
 		for _, r := range findPolicy(t, doc, name).Rules {
+			if slices.Equal(r.Capabilities, []string{"deny"}) {
+				continue
+			}
 			if strings.HasPrefix(r.Path, "secret/data") || strings.HasPrefix(r.Path, "secret/metadata") {
 				t.Errorf("%s has a capability under the KV data: %s", name, r.Path)
 			}
@@ -292,6 +296,82 @@ func TestAccessAdminCannotRewriteItsOwnLoginMount(t *testing.T) {
 		if denied(PolicyConverge, path) {
 			t.Errorf("converge-admin is denied %s: it could no longer configure the mount", path)
 		}
+	}
+}
+
+// A delegated consumer's token is denied the directory of the env that runs the
+// store, under every KV operation; the converge Job's and the writer's are not.
+// A consumer that declares one of those exact paths keeps its grant: a deny on
+// the same path would take it away.
+//
+// Mutation that fails it: drop denyStoreDir from the consumer's policy.
+func TestAccessAdminIsDeniedTheStoresOwnEnvDirectory(t *testing.T) {
+	dir := "/tenants/" + testOrg + "/" + testEnv + "/*"
+	denied := func(s Spec, policy string) (paths []string) {
+		doc, err := BuildAccess(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range findPolicy(t, doc, policy).Rules {
+			if strings.HasSuffix(r.Path, dir) && slices.Equal(r.Capabilities, []string{"deny"}) {
+				paths = append(paths, r.Path)
+			}
+		}
+		return paths
+	}
+	want := []string{}
+	for _, op := range []string{"data", "delete", "destroy", "detailed-metadata", "metadata", "subkeys", "undelete"} {
+		want = append(want, "secret/"+op+dir)
+	}
+	const consumerPolicy = "consumer-access-admin"
+	if got := denied(accessSpec(), consumerPolicy); !slices.Equal(got, want) {
+		t.Errorf("consumer denies %v, want %v", got, want)
+	}
+	for _, policy := range []string{PolicyAccessAdmin, PolicyConverge, PolicyWriter} {
+		if got := denied(accessSpec(), policy); len(got) != 0 {
+			t.Errorf("%s is denied %v", policy, got)
+		}
+	}
+
+	// Each operation's explicit exception belongs only to the consumer that
+	// declares it, even if another delegated consumer has broad read/write grants.
+	for _, path := range want {
+		t.Run(path, func(t *testing.T) {
+			s := accessSpec()
+			s.Consumers[1].Grants = []Grant{{Path: path, Capabilities: []string{"read"}, WildcardReadReason: "it reads this env"}}
+			other := Consumer{Name: "other", Workload: "other", Delegated: true}
+			for _, op := range kvOps {
+				other.Grants = append(other.Grants, Grant{Path: "secret/" + op + "/tenants/+/+/*", Capabilities: []string{"read", "update"}, WildcardReadReason: "every env"})
+			}
+			s.Consumers = append(s.Consumers, other)
+			wantException := slices.DeleteFunc(slices.Clone(want), func(p string) bool { return p == path })
+			if got := denied(s, consumerPolicy); !slices.Equal(got, wantException) {
+				t.Errorf("explicit consumer denies %v, want %v", got, wantException)
+			}
+			if got := denied(s, "consumer-other"); !slices.Equal(got, want) {
+				t.Errorf("other consumer denies %v, want %v", got, want)
+			}
+			doc, err := BuildAccess(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range doc.Roles {
+				if r.Name == "consumer-other" || r.Name == consumerPolicy {
+					if got := r.Payload["token_policies"].([]string); !slices.Equal(got, []string{r.Name, PolicyAccessAdmin}) {
+						t.Errorf("%s policies = %v, want only its own policy and access-admin", r.Name, got)
+					}
+				}
+			}
+		})
+	}
+	// A non-delegated consumer neither gets denies nor changes another's denies.
+	s := accessSpec()
+	s.Consumers[0].Grants = []Grant{{Path: want[0], Capabilities: []string{"read"}}}
+	if got := denied(s, consumerPolicy); !slices.Equal(got, want) {
+		t.Errorf("a non-delegated consumer changed another's denies: %v", got)
+	}
+	if got := denied(s, "consumer-"+s.Consumers[0].Name); len(got) != 0 {
+		t.Errorf("non-delegated consumer is denied %v", got)
 	}
 }
 

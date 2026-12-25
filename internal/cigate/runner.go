@@ -1554,9 +1554,11 @@ func (s *scheduler) withGOROOT(c Check, dir string, env []string) ([]string, str
 	if !needsGOROOT(c.Tools) || envValue(env, "GOROOT") != "" {
 		return env, ""
 	}
-	var out bytes.Buffer
-	err := s.exec(s.ctx, dir, env, []string{"go", "env", "GOROOT"}, &out)
-	goroot := strings.TrimSpace(out.String())
+	// The last line, because out gets stderr too: go reports there that it
+	// downloads the toolchain go.mod names, before it prints the value.
+	out := &tailBuffer{max: 6000}
+	err := s.exec(s.ctx, dir, env, []string{"go", "env", "GOROOT"}, out)
+	goroot := lastLine(out)
 	if err != nil || goroot == "" {
 		return env, fmt.Sprintf("cannot resolve GOROOT (`go env GOROOT`: %v)", err)
 	}

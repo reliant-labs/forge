@@ -100,8 +100,9 @@ log("INFO", "order placed", { "event.name": "product.order_placed", "product.ite
 
 forge does not read Supabase's Postgres metrics. Path A carries Postgres logs;
 for metrics, Supabase's Metrics API is a Prometheus endpoint outside forge.
-A `pg_cron` job that fails writes to Postgres' own log, which path A drains;
-a `forge.Heartbeat` per job catches one that silently stops running: the job
-checks in after its statement, and `HeartbeatMissed` fires when it does not
-(`observability/heartbeats`). A job that calls an Edge Function can
-log an ERROR through path B when it fails, which becomes an issue.
+A `pg_cron` job that fails writes to Postgres' own log, which path A drains.
+A job that calls an Edge Function can log an ERROR through path B when it
+fails, which becomes an issue. In an env `forge env deploy` deploys (not a
+monitoring-only one), a `forge.Heartbeat` per job catches one that silently
+stops running: the job checks in after its statement, and `HeartbeatMissed`
+fires when it does not (`observability/heartbeats`).

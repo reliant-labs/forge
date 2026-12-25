@@ -241,7 +241,7 @@ func eventsErr(err error, endpoint string, types []string, cursor string) error 
 	case errors.As(err, &ce) && ce.HasCode(cloud.CodePermissionDenied):
 		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s refused to list platform events: this credential may read no event family. "+
 			"Each family needs its own read scope (%s); a person reads alert and issue events as a member of the organization. "+
-			"Sign in as a member (`forge login`), or use a token carrying the scope: %s", endpoint, eventScopeHint(types), appCallMessage(err))}
+			"Sign in as a member (%s), or use a token carrying the scope: %s", endpoint, eventScopeHint(types), cloud.SignInHint(), appCallMessage(err))}
 	case errors.As(err, &ce) && ce.HasCode(cloud.CodeInvalidArgument) && cursor != "":
 		return exitCodeError{code: exitWrong, msg: fmt.Sprintf("--since %q is neither a time (7d, 36h, 90m, RFC 3339, a date) nor a cursor this control plane returned: %s\n"+
 			"fix: pass a time, or start again from the head with `forge events tail`", cursor, appCallMessage(err))}

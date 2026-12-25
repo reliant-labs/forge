@@ -76,6 +76,14 @@ func TestRun_GoLicensesRunsWithGOROOT(t *testing.T) {
 		t.Errorf("GOROOT=%q ran=%v; a GOROOT the environment sets is kept, and go env is not asked", got, fx.ran)
 	}
 
+	// go says on stderr, which the runner reads together with stdout, that it
+	// downloads the toolchain go.mod names; that line is not part of GOROOT.
+	fx = &goenvExec{goroot: "go: downloading go1.99.0 (linux/amd64)\n/usr/local/go"}
+	Run(context.Background(), "checks", []Check{c}, Options{Out: io.Discard, Exec: fx.run, Resolver: r, Env: []string{"PATH=/bin"}})
+	if got := envValue(fx.env["go-licenses"], "GOROOT"); got != "/usr/local/go" {
+		t.Errorf("go-licenses ran with GOROOT=%q after a toolchain download, want /usr/local/go", got)
+	}
+
 	fx = &goenvExec{}
 	rep = Run(context.Background(), "checks", []Check{c}, Options{Out: io.Discard, Exec: fx.run, Resolver: r, Env: []string{"PATH=/bin"}})
 	if statuses(rep)["license-check"] != Skip || !rep.Failed() || fx.env["go-licenses"] != nil {

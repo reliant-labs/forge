@@ -220,6 +220,41 @@ func celStringList(items []string) string {
 	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
+// applyConfigMapCheck preserves the render-derived apply grant. That grant is
+// kind-wide within its scope, not pinned to the names in the current render:
+// later releases and pruning need it too. Only the connect identity holds it;
+// a dedicated delivery subject must still use the explicit delivery allowlist.
+func (r connectRBAC) applyConfigMapCheck() string {
+	hasConfigMaps := func(rules []ruleSpec) bool {
+		for _, rule := range rules {
+			if rule.Ref == (resourceRef{Group: "", Resource: "configmaps"}) {
+				return true
+			}
+		}
+		return false
+	}
+	var scope string
+	if r.Plan.Cluster && hasConfigMaps(r.Plan.ClusterRules) {
+		scope = "true"
+	} else if !r.Plan.Cluster {
+		var namespaces []string
+		for ns, rules := range r.Plan.NamespaceRules {
+			if hasConfigMaps(rules) {
+				namespaces = append(namespaces, ns)
+			}
+		}
+		if len(namespaces) > 0 {
+			sort.Strings(namespaces)
+			scope = "request.namespace in " + celStringList(namespaces)
+		}
+	}
+	if scope == "" {
+		return "false"
+	}
+	return "(request.userInfo.username == " + celString(r.connectSubject().username()) +
+		" && request.resource.resource == 'configmaps' && (" + scope + "))"
+}
+
 // deliveryGuardManifests is the ValidatingAdmissionPolicy and its binding.
 func (r connectRBAC) deliveryGuardManifests() []string {
 	name := deliveryObjectName(r.ClusterName, r.Env)
@@ -240,7 +275,7 @@ func (r connectRBAC) deliveryGuardManifests() []string {
 
 	// Include the resource: a ConfigMap grant must never authorize a Secret
 	// with the same name. generateName creates (empty request.name) fail closed.
-	nameCheck := "(request.resource.resource + '/' + request.namespace + '/' + request.name) in " + celStringList(declared)
+	nameCheck := "((request.resource.resource + '/' + request.namespace + '/' + request.name) in " + celStringList(declared) + ") || " + r.applyConfigMapCheck()
 	// ConfigMaps have no type; the Opaque restriction remains for Secrets.
 	typeCheck := "request.resource.resource != 'secrets' || request.operation == 'DELETE' || object.type == 'Opaque'"
 

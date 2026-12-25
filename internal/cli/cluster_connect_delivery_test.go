@@ -94,6 +94,56 @@ func TestDelivery_ConfigMapsAreIndependentAndGuarded(t *testing.T) {
 	}
 }
 
+// Delivery shares the connect identity with hub apply. Its admission guard must
+// preserve the render-derived kind/scope grant without lending it to the optional
+// delivery-only subject or to Secrets.
+func TestDelivery_PreservesConfigMapApplyAndPrune(t *testing.T) {
+	second := &deliverySubject{Kind: subjectKindUser, Name: "delivery@acme.iam.gserviceaccount.com"}
+	for _, cluster := range []bool{false, true} {
+		plan, err := planGrant(mustNeeds(t, scopeStream(onCtx("apiVersion: v1\nkind: Service\nmetadata: {name: api, namespace: services-only}\n"))), applyScope{Cluster: cluster})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, grant := range []string{"secret-only", "configmap-only", "mixed"} {
+			t.Run(plan.describe()+"/"+grant, func(t *testing.T) {
+				r := deliveryRBAC(second)
+				r.Plan = plan
+				if grant != "configmap-only" {
+					r.DeliverySecrets = []deliverySecret{{"delivery", "token"}}
+				}
+				if grant != "secret-only" {
+					r.DeliveryConfigMaps = []deliveryObject{{"delivery", "keys"}}
+				}
+				p, _ := loadDeliveryPolicy(t, r)
+				for _, user := range []string{r.connectSubject().username(), second.username()} {
+					for _, op := range []string{"CREATE", "UPDATE", "DELETE"} {
+						for _, target := range []struct {
+							resource, ns, name string
+							want               bool
+						}{
+							{"configmaps", "acme-prod", "cfg", user == r.connectSubject().username()},
+							// Apply is kind-wide: future releases and prune are not
+							// limited to the names in today's render.
+							{"configmaps", "acme-prod", "previous-release", user == r.connectSubject().username()},
+							{"configmaps", "services-only", "cfg", cluster && user == r.connectSubject().username()},
+							{"configmaps", "delivery", "undeclared", cluster && user == r.connectSubject().username()},
+							{"configmaps", "delivery", "keys", grant != "secret-only" || cluster && user == r.connectSubject().username()},
+							{"secrets", "delivery", "token", grant != "configmap-only"},
+							{"secrets", "acme-prod", "cfg", false},
+							{"secrets", "delivery", "keys", false},
+						} {
+							applies, admitted, msg := evalResourcePolicy(t, p, target.resource, admissionRequest{user, target.ns, target.name, op, "Opaque"})
+							if !applies || admitted != target.want {
+								t.Errorf("%s %s %s %s/%s: applies=%v admitted=%v want=%v: %s", user, op, target.resource, target.ns, target.name, applies, admitted, target.want, msg)
+							}
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
 // ── flag parsing ────────────────────────────────────────────────────────────
 
 func TestParseDeliverySecrets(t *testing.T) {

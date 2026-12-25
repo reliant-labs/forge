@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/pkg/accesstoken"
 	"github.com/reliant-labs/forge/pkg/cloudcred"
 	"github.com/reliant-labs/forge/pkg/credentials"
 )
@@ -192,9 +195,10 @@ func TestResolveCredentialScoped_AsksTheHelperForThoseScopesAlone(t *testing.T) 
 }
 
 // TestResolveCredential_FullPrecedence has all four sources present at once:
-// flag > env > `forge login` > helper. A human's deliberate login must beat a
-// host signed in as someone else, and CI's variable must beat both.
-func TestResolveCredential_FullPrecedence(t *testing.T) {
+// flag > env > this machine's sign-in, and the sign-in is ONE of two things:
+// the helper's when a host names one, else the file `forge login` writes. A
+// login left in that file for another account must not act in the host's place.
+func TestResolveCredential_OrderAndTheOneSignIn(t *testing.T) {
 	t.Setenv("FORGE_HOME", t.TempDir())
 	useFakeHelper(t, "mint", "from-helper", "3600")
 	ep := endpointFor(t, "prod", "https://cp.example.com", "ACME_DEPLOY_TOKEN")
@@ -209,13 +213,8 @@ func TestResolveCredential_FullPrecedence(t *testing.T) {
 	}{
 		{"from-flag", "from-flag", SourceFlag, func() {}},
 		{"", "from-env", SourceEnv, func() { t.Setenv("ACME_DEPLOY_TOKEN", "") }},
-		{"", "from-file", SourceLogin, func() {
-			path, _ := CredentialsPath()
-			if _, err := credentials.Remove(path, ep.URL, ClientID); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"", "from-helper", SourceHelper, func() {}},
+		{"", "from-helper", SourceHelper, func() { t.Setenv(cloudcred.HelperEnv, "") }},
+		{"", "from-file", SourceLogin, func() {}},
 	}
 	for _, s := range steps {
 		got, err := ResolveCredential(s.flag, ep)
@@ -226,23 +225,141 @@ func TestResolveCredential_FullPrecedence(t *testing.T) {
 	}
 }
 
-// TestResolveCredential_ExpiredLoginFallsThroughToHelper: an expired `forge
-// login` used to be a hard stop ("log in again"). With the user signed in to
-// the host, that is a second login for nothing — the helper answers instead.
-func TestResolveCredential_ExpiredLoginFallsThroughToHelper(t *testing.T) {
+// signInServer records every bearer sent to it.
+func signInServer(t *testing.T) (ep Endpoint, sent func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var bearers []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		bearers = append(bearers, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	return endpointFor(t, "prod", srv.URL, ""), func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(bearers)
+	}
+}
+
+// Under a host, a stored login for another account is never presented: not by
+// an ordinary command, a narrowly scoped one, or a CI-scoped one.
+func TestHostSignInNeverSendsAStoredLogin(t *testing.T) {
 	t.Setenv("FORGE_HOME", t.TempDir())
 	t.Setenv(DefaultTokenEnv, "")
-	useFakeHelper(t, "mint", "from-helper", "3600")
+	useFakeHelper(t, "mint", "rlat_from_the_host", "3600")
+	ep, sent := signInServer(t)
+	path, _ := CredentialsPath()
+	if err := credentials.Store(path, ep.URL, HumanClientID, credentials.Credential{Kind: KindHuman, Token: "rlat_another_account"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, resolve := range map[string]func() (Credential, error){
+		"ResolveCredential":       func() (Credential, error) { return ResolveCredential("", ep) },
+		"ResolveCredentialScoped": func() (Credential, error) { return ResolveCredentialScoped("", ep, []string{"deploy:read"}) },
+		"ResolveCredentialFor":    func() (Credential, error) { return ResolveCredentialFor("", ep, accesstoken.ScopeTestsWrite) },
+	} {
+		cred, err := resolve()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := NewClient(ep, cred).Call(context.Background(), "x.v1.S/M", map[string]any{}, nil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if got := sent(); len(got) != 3 || slices.ContainsFunc(got, func(b string) bool { return b != "rlat_from_the_host" }) {
+		t.Errorf("sent %v, want only the host's token", got)
+	}
+}
+
+// A host that yields no token is the error. The stored login is no second try.
+func TestHostSignInFailureIsTheErrorEvenWithAStoredLogin(t *testing.T) {
+	for name, mode := range map[string][]string{
+		"refused": {"refuse", "no_session", "not signed in to Fake Host"},
+		"crashed": {"crash"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("FORGE_HOME", t.TempDir())
+			t.Setenv(DefaultTokenEnv, "")
+			useFakeHelper(t, mode...)
+			ep := endpointFor(t, "prod", "https://cp.example.com", "")
+			storeFor(t, ep.URL, "from-file")
+
+			got, err := ResolveCredential("", ep)
+			if !errors.Is(err, ErrNoCredential) || got.Token != "" {
+				t.Fatalf("got %+v %v, want ErrNoCredential and no token", got, err)
+			}
+		})
+	}
+}
+
+// Without a host nothing changes: the stored login is the sign-in, and an
+// expired one is reported as expired.
+func TestStandaloneUsesTheStoredLogin(t *testing.T) {
+	t.Setenv("FORGE_HOME", t.TempDir())
+	t.Setenv(DefaultTokenEnv, "")
+	t.Setenv(cloudcred.HelperEnv, "")
 	ep := endpointFor(t, "prod", "https://cp.example.com", "")
+	storeFor(t, ep.URL, "from-file")
+	if got, err := ResolveCredential("", ep); err != nil || got.Token != "from-file" || got.Source != SourceLogin {
+		t.Fatalf("got %+v %v, want the stored login", got, err)
+	}
+
 	past := time.Now().Add(-time.Hour)
 	path, _ := CredentialsPath()
 	if err := credentials.Store(path, ep.URL, ClientID, credentials.Credential{Token: "old", ExpiresAt: &past}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := ResolveCredential("", ep); !errors.Is(err, ErrNoCredential) || !strings.Contains(err.Error(), "expired at") || !strings.Contains(err.Error(), "forge login") {
+		t.Fatalf("err = %v, want the expired login and `forge login`", err)
+	}
+}
 
-	got, err := ResolveCredential("", ep)
-	if err != nil || got.Token != "from-helper" {
-		t.Fatalf("an expired login must fall through to the helper; got %+v %v", got, err)
+// The control plane's "you cannot see that project" names the sign-in that
+// asked and the project, without its token and without claiming it exists.
+func TestProjectNotVisibleNamesTheSignIn(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(ReasonHeader, ReasonHostedProjectNotFound)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":"not_found","message":"hosted project not found"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, tc := range []struct {
+		cred Credential
+		fix  string
+	}{
+		{Credential{Kind: KindHuman, Token: "rlat_secret_login_token_value", Source: SourceLogin, From: "/home/x/credentials.json"}, "fix: `forge login --endpoint " + srv.URL + "` as an account that can see it"},
+		{Credential{Token: "rlat_secret_host_token_value", Source: SourceHelper, From: "Fake Host session"}, "fix: sign in to the application"},
+		{Credential{Token: "rlat_secret_env_token_value", Source: SourceEnv, From: DefaultTokenEnv}, "fix: use a token of an account that can see it"},
+	} {
+		client := NewClient(Endpoint{URL: srv.URL, ProjectName: "shop"}, tc.cred)
+		err := client.Call(context.Background(), "controlplane.v1.DeployService/ResolveHostedProject", map[string]any{"name": "shop"}, nil)
+		var apiErr *Error
+		if !errors.As(err, &apiErr) || !apiErr.HasReason(ReasonHostedProjectNotFound) || !apiErr.HasCode(CodeNotFound) {
+			t.Fatalf("err = %v, want the control plane's refusal", err)
+		}
+		for _, want := range []string{"this sign-in cannot see project shop", tc.cred.From, string(tc.cred.Source), tc.cred.Identity(), tc.fix} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: error lacks %q:\n%s", tc.cred.Source, want, err)
+			}
+		}
+		if strings.Contains(err.Error(), tc.cred.Token) {
+			t.Errorf("the token was printed:\n%s", err)
+		}
+
+		// A checkout bound to a project id names the sign-in too.
+		bound := NewClient(Endpoint{URL: srv.URL, ProjectName: "shop", ProjectID: "hp-1"}, tc.cred)
+		err = bound.Call(context.Background(), "controlplane.v1.DeployService/GetCapabilities", map[string]any{}, nil)
+		var pu *ProjectUnavailableError
+		if !errors.As(err, &pu) {
+			t.Fatalf("err = %v, want a ProjectUnavailableError", err)
+		}
+		if want := "sign-in: " + tc.cred.describe() + ", which cannot see project shop"; !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%s", want, err)
+		}
 	}
 }
 

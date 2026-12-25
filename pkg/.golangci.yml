@@ -226,17 +226,9 @@ linters:
         linters:
           - forbidigo
 
-      # The live cosign test runs the real cosign against a registry and a
-      # KMS key only when asked (FORGE_TEST_COSIGN_LIVE and the paths it
-      # names). A test-harness switch: it never runs in a shipped binary and
-      # changes nothing about how the package behaves.
-      - path: ^imagesign/live_test\.go$
-        linters:
-          - forbidigo
-
       # The hypopg test plans with hypopg, which no embedded postgres ships,
       # only on a server FORGE_TEST_HYPOPG_URL names. The same test-only
-      # switch as the live cosign test's.
+      # switch as pgtest's.
       - path: ^dbanalyze/hypopg_live_test\.go$
         linters:
           - forbidigo
@@ -284,22 +276,3 @@ linters:
       - path: ^profilequery/pgo_test\.go$
         linters:
           - forbidigo
-
-      # revive's `exported` rule also reports names that stutter with their
-      # package. These three are public v1 API: renaming one is a breaking
-      # change, which forge does not ship within v1 (reliant.md, "Semver at
-      # major 1"). They wait for v2. Each is excluded by file AND name, so
-      # any other stutter, or a missing doc comment in the same file, still
-      # fails.
-      - path: ^telemetry/collector/netpol\.go$
-        linters:
-          - revive
-        text: "collector\\.CollectorRef by other packages, and that stutters"
-      - path: ^retry/errors\.go$
-        linters:
-          - revive
-        text: "retry\\.RetryAfterOf by other packages, and that stutters"
-      - path: ^config/filelayer\.go$
-        linters:
-          - revive
-        text: "config\\.ConfigPathEnvFor by other packages, and that stutters"

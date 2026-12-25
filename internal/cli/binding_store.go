@@ -336,7 +336,14 @@ func ledgerFor(ctx context.Context, projectDir, env string) (envLedger, error) {
 // reads those entities instead of evaluating the env's KCL a second time —
 // for a large env, seconds of CPU per command. nil renders, as ledgerFor does.
 func ledgerForRendered(ctx context.Context, projectDir, env string, entities *KCLEntities) (envLedger, error) {
-	l, err := selectLedgerRendered(ctx, projectDir, env, entities)
+	return ledgerForRenderedWith(ctx, projectDir, env, entities, resolveWriteCredential)
+}
+
+// ledgerForRenderedWith is ledgerForRendered with the credential rule named:
+// a read-only status verb passes resolveStatusCredential, everything else
+// goes through ledgerForRendered and never sees the stored claimable token.
+func ledgerForRenderedWith(ctx context.Context, projectDir, env string, entities *KCLEntities, resolve statusCredentialResolver) (envLedger, error) {
+	l, err := selectLedgerRenderedWith(ctx, projectDir, env, entities, resolve)
 	if err != nil {
 		return envLedger{}, err
 	}
@@ -363,6 +370,12 @@ func selectLedger(ctx context.Context, projectDir, env string) (envLedger, error
 // selectLedgerRendered is selectLedger reading entities, when the caller has
 // them, instead of rendering env's declaration again.
 func selectLedgerRendered(ctx context.Context, projectDir, env string, entities *KCLEntities) (envLedger, error) {
+	return selectLedgerRenderedWith(ctx, projectDir, env, entities, resolveWriteCredential)
+}
+
+// selectLedgerRenderedWith is selectLedgerRendered resolving the control-plane
+// credential by resolve.
+func selectLedgerRenderedWith(ctx context.Context, projectDir, env string, entities *KCLEntities, resolve statusCredentialResolver) (envLedger, error) {
 	// Validated before anything else, so a malformed FORGE_LEDGER fails on
 	// the first command that reaches any ledger — not only once an env
 	// that declares a control plane is rendered.
@@ -389,7 +402,7 @@ func selectLedgerRendered(ctx context.Context, projectDir, env string, entities 
 	if offlineLedgerRequested(ctx) {
 		return offlineLedgerForEntities(env, entities, projectDir)
 	}
-	l, err := ledgerForEntities(env, entities, projectDir)
+	l, err := ledgerForEntitiesWith(env, entities, projectDir, resolve)
 	if err == nil {
 		// The first moment a deploy knows which control plane keeps its
 		// env's ledger, so the moment its attempt opens (deploy_attempt.go).
@@ -452,6 +465,12 @@ func offlineLedgerShape(env string, entities *KCLEntities, endpoint string) (env
 // two stores by kind made "where is this env's history" a question with two
 // answers. Declaration decides the store; kind decides what gets placed.
 func ledgerForEntities(env string, entities *KCLEntities, projectDir string) (envLedger, error) {
+	return ledgerForEntitiesWith(env, entities, projectDir, resolveWriteCredential)
+}
+
+// ledgerForEntitiesWith is ledgerForEntities resolving the control-plane
+// credential by resolve (status_credential.go).
+func ledgerForEntitiesWith(env string, entities *KCLEntities, projectDir string, resolve statusCredentialResolver) (envLedger, error) {
 	decl := declarationFromEntities(entities)
 	if decl == nil {
 		return machineLedger(projectDir)
@@ -476,12 +495,18 @@ func ledgerForEntities(env string, entities *KCLEntities, projectDir string) (en
 	if err != nil {
 		return envLedger{}, err
 	}
-	cred, err := cloud.ResolveCredential("", ep)
+	cred, err := resolve(env, ep)
 	if err != nil {
 		return envLedger{}, fmt.Errorf("env %q keeps its release ledger on the control plane at %s: %w", env, ep.URL, err)
 	}
 	ref := hostedEnvRefFor(env, entities)
 	l := hostedLedgerForEnv(cloud.NewClient(ep, cred), ep.URL, ref)
+	if cred.Source == cloud.SourceClaimable {
+		if hs, ok := l.Bindings.(*hostedStore); ok {
+			c := cred
+			hs.claimableRead = &c
+		}
+	}
 	// A MIXED env: its ledger is this control plane, and it ALSO declares
 	// workloads the control plane does not run. Both facts come from the
 	// same render, so they are resolved together here rather than being
@@ -523,6 +548,17 @@ func attachSBOMStore(l envLedger, open func() (sbomLedger, error)) envLedger {
 // half.
 func bindingStoreFor(ctx context.Context, projectDir, env string) (bindingStore, error) {
 	l, err := ledgerFor(ctx, projectDir, env)
+	if err != nil {
+		return nil, err
+	}
+	return l.Bindings, nil
+}
+
+// statusBindingStoreFor is bindingStoreFor for a READ-ONLY status verb: a
+// signed-out machine reads an env its own claimable deploy made with that
+// deploy's stored token (resolveStatusCredential). Never for a write.
+func statusBindingStoreFor(ctx context.Context, projectDir, env string) (bindingStore, error) {
+	l, err := ledgerForRenderedWith(ctx, projectDir, env, nil, resolveStatusCredential)
 	if err != nil {
 		return nil, err
 	}

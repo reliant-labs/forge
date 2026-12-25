@@ -786,6 +786,25 @@ key_value_store_ref_json = lambda v: KeyValueStoreRef -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema KubeconfigVolumeSource:
+    """KubeconfigVolumeSource mounts one directory holding three files: the kubeconfig (from a ConfigMap), the pod's own ServiceAccount token, which the kubelet rotates, and the cluster's CA. The kubeconfig names the other two by relative path. The token has the API server's audience only."""
+    configMap: str
+    key?: str
+
+    check:
+        configMap == Undefined or len(configMap) >= 1, "KubeconfigVolumeSource.configMap must be at least 1 characters"
+        configMap == Undefined or len(configMap) <= 253, "KubeconfigVolumeSource.configMap must be at most 253 characters"
+        key == Undefined or regex.match(key, "^[-._a-zA-Z0-9]+$"), "KubeconfigVolumeSource.key must match ^[-._a-zA-Z0-9]+$"
+        key == Undefined or len(key) <= 253, "KubeconfigVolumeSource.key must be at most 253 characters"
+
+kubeconfig_volume_source_json = lambda v: KubeconfigVolumeSource -> {str:} {
+    _d = {
+        "configMap": v.configMap
+        "key": v.key
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema ManagedSecretRef:
     """ManagedSecretRef names one value in the environment's secret store."""
     name: str
@@ -1131,19 +1150,21 @@ volume_json = lambda v: Volume -> {str:} {
 }
 
 schema VolumeSource:
-    """VolumeSource is exactly one of the four closed volume sources."""
+    """VolumeSource is exactly one of the five closed volume sources."""
     configMap?: ConfigMapVolumeSource
     emptyDir?: EmptyDirVolumeSource
+    kubeconfig?: KubeconfigVolumeSource
     pvc?: PVCVolumeSource
     secret?: SecretVolumeSource
 
     check:
-        (1 if secret != Undefined and secret != None else 0) + (1 if configMap != Undefined and configMap != None else 0) + (1 if emptyDir != Undefined and emptyDir != None else 0) + (1 if pvc != Undefined and pvc != None else 0) == 1, "VolumeSource: exactly one of the fields in [secret configMap emptyDir pvc] must be set"
+        (1 if secret != Undefined and secret != None else 0) + (1 if configMap != Undefined and configMap != None else 0) + (1 if emptyDir != Undefined and emptyDir != None else 0) + (1 if pvc != Undefined and pvc != None else 0) + (1 if kubeconfig != Undefined and kubeconfig != None else 0) == 1, "VolumeSource: exactly one of the fields in [secret configMap emptyDir pvc kubeconfig] must be set"
 
 volume_source_json = lambda v: VolumeSource -> {str:} {
     _d = {
         "configMap": config_map_volume_source_json(v.configMap) if v.configMap else Undefined
         "emptyDir": empty_dir_volume_source_json(v.emptyDir) if v.emptyDir else Undefined
+        "kubeconfig": kubeconfig_volume_source_json(v.kubeconfig) if v.kubeconfig else Undefined
         "pvc": pvc_volume_source_json(v.pvc) if v.pvc else Undefined
         "secret": secret_volume_source_json(v.secret) if v.secret else Undefined
     }
@@ -1199,6 +1220,7 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "version" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "volumes" = ""
     "volumes.source.configMap" = "a ConfigMap volume reads a namespace object you did not write; use env for configuration"
+    "volumes.source.kubeconfig" = "a kubeconfig volume carries the pod's Kubernetes API token; hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
     "volumes.source.pvc" = "a PVC volume reads a namespace object you did not write; use storageGiB for a persistent disk, or an emptyDir for scratch space"
     "volumes.source.secret" = "a Secret volume reads a namespace object you did not write; use managedSecret in env for a credential"
 }

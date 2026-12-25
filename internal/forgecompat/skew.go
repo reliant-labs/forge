@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
+	"github.com/reliant-labs/forge/internal/forgepinhook"
 )
 
 // This file owns the OTHER direction of version skew from forgecompat.go's:
@@ -75,6 +76,12 @@ func ImportSkewOverride() string {
 		}
 	}
 	return ""
+}
+
+// PublishedOnly reports whether forgepinhook.PublishedOnlyEnv is on: the
+// forge a project pins is taken from the published module only.
+func PublishedOnly() bool {
+	return envOn(forgepinhook.PublishedOnlyEnv)
 }
 
 // envOn reads an override switch: unset or an explicit off (0, false, no,

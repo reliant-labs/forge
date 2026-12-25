@@ -278,7 +278,7 @@ func unobtainablePin(t *testing.T) {
 func TestDelegationTargetFor_PrefersLinkedCheckout(t *testing.T) {
 	skewedProject(t)
 	root, _ := os.Getwd()
-	target, ok := delegateTargetFor(root)
+	target, ok := delegateTargetFor(root, false)
 	if !ok || target.checkout != "" || target.pin != skewTestPin {
 		t.Fatalf("unlinked project: %+v ok=%v, want the forge_version pin", target, ok)
 	}

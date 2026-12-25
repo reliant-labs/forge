@@ -168,6 +168,10 @@ const CacheDirEnv = "FORGE_PINNED_CACHE"
 // Resolver finds, downloads or builds forge binaries. The zero value is
 // usable; the func fields are seams for tests and default to the real thing.
 type Resolver struct {
+	// PublishedOnly takes the pinned forge from the published module only:
+	// LocalPinned finds nothing, and Bridge refuses.
+	PublishedOnly bool
+
 	// Log receives the notice that a download or a build is starting (a
 	// minute of silence reads as a hang).
 	Log io.Writer
@@ -236,7 +240,7 @@ func exeName() string {
 // reports the pinned version. It runs the binary (`forge version`), never
 // builds anything.
 func (r *Resolver) LocalPinned(ctx context.Context, projectRoot, pin string) (string, bool) {
-	if r.Version == nil || r.Same == nil {
+	if r.PublishedOnly || r.Version == nil || r.Same == nil {
 		return "", false
 	}
 	local := filepath.Join(projectRoot, ".tools", "bin", exeName())
@@ -385,6 +389,9 @@ func dirtyPinError(pin, cached string) error {
 // (one with -trimpath, one without) build different bytes from the same
 // checkout, and must not share — or replace — one cached binary.
 func (r *Resolver) Bridge(ctx context.Context, dir, stamp string) (Result, error) {
+	if r.PublishedOnly {
+		return Result{}, fmt.Errorf("not building forge from the checkout %s: only a published forge is wanted here", dir)
+	}
 	if st, err := os.Stat(filepath.Join(dir, "cmd", "forge")); err != nil || !st.IsDir() {
 		return Result{}, fmt.Errorf("%s has no cmd/forge to build", dir)
 	}

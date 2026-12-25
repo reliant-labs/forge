@@ -81,70 +81,52 @@ func loadForScan(root, judgePrefix string, extraEnv []string) ([]*packages.Packa
 	return pkgs, nil
 }
 
-// checked is one package's type check: what its importers wait for.
-type checked struct {
-	done  chan struct{}
-	types *types.Package
-	errs  []string
-}
-
 // typeCheck type-checks order (dependencies first) from source and returns
 // every error, a dependency's before its importers'. It fills in Fset, Syntax,
 // Types and TypesInfo of the packages in own.
+//
+// One package at a time: go/types is not safe for two checks that share an
+// import. In Go 1.27.5 one check completes a shared named type (Named.unpack)
+// while another reads it without the lock (Checker.isComplete), which the race
+// detector reports in go/packages, whose checks do run in parallel. Only the
+// parsing is parallel, a bounded number of packages ahead of the check.
 //
 // Of a dependency only the declarations are checked (IgnoreFuncBodies): its
 // bodies cannot name a field of the module's internal packages. Its syntax is
 // garbage as soon as it is checked, which is what bounds the memory.
 func typeCheck(order []*packages.Package, own map[*packages.Package]bool) []string {
-	fset := token.NewFileSet()
-	files := &fileCache{fset: fset, files: map[string]*parsedFile{}}
-	results := make(map[*packages.Package]*checked, len(order))
-	for _, p := range order {
-		results[p] = &checked{done: make(chan struct{})}
-	}
-	cpu := make(chan struct{}, runtime.GOMAXPROCS(0))
-	for _, p := range order {
-		go func() {
-			r := results[p]
-			defer close(r.done)
-			for _, imp := range p.Imports {
-				<-results[imp].done
-			}
-			cpu <- struct{}{}
-			defer func() { <-cpu }()
-			r.check(p, own[p], files, results)
-		}()
-	}
+	files := &fileCache{fset: token.NewFileSet(), files: map[string]*parsedFile{}}
+	ahead := make(chan chan parsedPackage, 4*runtime.GOMAXPROCS(0))
+	go func() {
+		defer close(ahead)
+		for _, p := range order {
+			c := make(chan parsedPackage, 1)
+			ahead <- c
+			go func() { c <- files.parsePackage(p, own[p]) }()
+		}
+	}()
+	done := make(map[*packages.Package]*types.Package, len(order))
 	var errs []string
 	for _, p := range order {
-		<-results[p].done
-		errs = append(errs, results[p].errs...)
+		pkg, pkgErrs := check(p, own[p], files.fset, <-<-ahead, done)
+		done[p] = pkg
+		for _, err := range pkgErrs {
+			errs = append(errs, fmt.Sprintf("%s: %v", p.ID, err))
+		}
 	}
 	return errs
 }
 
-func (r *checked) check(p *packages.Package, own bool, files *fileCache, results map[*packages.Package]*checked) {
+// check type-checks one parsed package whose imports are in done.
+func check(p *packages.Package, own bool, fset *token.FileSet, parsed parsedPackage, done map[*packages.Package]*types.Package) (*types.Package, []error) {
 	if p.PkgPath == "unsafe" {
-		r.types = types.Unsafe
-		return
+		return types.Unsafe, nil
 	}
-	fail := func(err error) { r.errs = append(r.errs, fmt.Sprintf("%s: %v", p.ID, err)) }
-
-	var syntax []*ast.File
-	for _, name := range p.CompiledGoFiles {
-		f, err := files.parse(name, own)
-		if err != nil {
-			fail(err)
-		}
-		if f != nil {
-			syntax = append(syntax, f)
-		}
-	}
-
+	errs := parsed.errs
 	conf := &types.Config{
 		IgnoreFuncBodies: !own,
 		Sizes:            p.TypesSizes,
-		Error:            fail,
+		Error:            func(err error) { errs = append(errs, err) },
 		Importer: importerFunc(func(path string) (*types.Package, error) {
 			if path == "unsafe" {
 				return types.Unsafe, nil
@@ -153,7 +135,7 @@ func (r *checked) check(p *packages.Package, own bool, files *fileCache, results
 			if imp == nil {
 				return nil, fmt.Errorf("go list named no package for the import %q", path)
 			}
-			return results[imp].types, nil
+			return done[imp], nil
 		}),
 	}
 	if p.Module != nil && p.Module.GoVersion != "" {
@@ -168,19 +150,20 @@ func (r *checked) check(p *packages.Package, own bool, files *fileCache, results
 			Selections: map[*ast.SelectorExpr]*types.Selection{},
 		}
 	}
-	r.types = types.NewPackage(p.PkgPath, p.Name)
-	if err := types.NewChecker(conf, files.fset, r.types, info).Files(syntax); err != nil && len(r.errs) == 0 {
-		fail(err)
+	pkg := types.NewPackage(p.PkgPath, p.Name)
+	if err := types.NewChecker(conf, fset, pkg, info).Files(parsed.files); err != nil && len(errs) == 0 {
+		errs = append(errs, err)
 	}
 	if !own {
-		return
+		return pkg, errs
 	}
-	p.Fset, p.Syntax, p.Types, p.TypesInfo = files.fset, syntax, r.types, info
-	if len(r.errs) == 0 {
-		for _, fn := range unreadBodies(syntax, info) {
-			fail(fmt.Errorf("%s: the body of %s was not type-checked", files.fset.Position(fn.Pos()), fn.Name.Name))
+	p.Fset, p.Syntax, p.Types, p.TypesInfo = fset, parsed.files, pkg, info
+	if len(errs) == 0 {
+		for _, fn := range unreadBodies(parsed.files, info) {
+			errs = append(errs, fmt.Errorf("%s: the body of %s was not type-checked", fset.Position(fn.Pos()), fn.Name.Name))
 		}
 	}
+	return pkg, errs
 }
 
 // unreadBodies returns the functions whose body holds names but none that info
@@ -227,6 +210,25 @@ type parsedFile struct {
 	once sync.Once
 	file *ast.File
 	err  error
+}
+
+type parsedPackage struct {
+	files []*ast.File
+	errs  []error
+}
+
+func (c *fileCache) parsePackage(p *packages.Package, own bool) parsedPackage {
+	var out parsedPackage
+	for _, name := range p.CompiledGoFiles {
+		f, err := c.parse(name, own)
+		if err != nil {
+			out.errs = append(out.errs, err)
+		}
+		if f != nil {
+			out.files = append(out.files, f)
+		}
+	}
+	return out
 }
 
 func (c *fileCache) parse(name string, own bool) (*ast.File, error) {

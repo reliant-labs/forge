@@ -467,7 +467,7 @@ func (s *scan) recordSelector(p *packages.Package, e *ast.SelectorExpr, isTest, 
 		write = false
 		if fn, _ := sel.Obj().(*types.Func); fn != nil {
 			if sig, _ := fn.Type().(*types.Signature); sig != nil && sig.Recv() != nil {
-				_, write = sig.Recv().Type().(*types.Pointer)
+				_, write = types.Unalias(sig.Recv().Type()).(*types.Pointer)
 			}
 		}
 		for _, k := range embeddedPath(sel) {
@@ -552,9 +552,7 @@ func embeddedPath(sel *types.Selection) []fieldKey {
 	var out []fieldKey
 	t := sel.Recv()
 	for _, i := range idx[:len(idx)-1] {
-		if ptr, ok := t.(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
+		t = deref(t)
 		st, name, pkgPath := structOf(t)
 		if st == nil {
 			// An unnamed struct has no key to judge; keep walking its type.
@@ -818,7 +816,7 @@ func writtenExprs(f *ast.File, info *types.Info) map[ast.Expr]bool {
 			// `c.cache.mu.Lock()` mutates mu in place, and with it the
 			// cache that holds it: mark the whole chain, as an assignment
 			// through it would.
-			if _, isPtr := sig.Recv().Type().(*types.Pointer); isPtr {
+			if _, isPtr := types.Unalias(sig.Recv().Type()).(*types.Pointer); isPtr {
 				markWriteChain(s.X, out)
 			}
 		}
@@ -868,9 +866,7 @@ func ownerKey(recv types.Type, fv *types.Var) (fieldKey, bool) {
 		if depth > 8 {
 			return fieldKey{}, false
 		}
-		if ptr, ok := t.(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
+		t = deref(t)
 		named, _ := t.(*types.Named)
 		var st *types.Struct
 		if named != nil {
@@ -903,14 +899,21 @@ func ownerKey(recv types.Type, fv *types.Var) (fieldKey, bool) {
 	return find(recv, 0)
 }
 
+// deref is t without one pointer, looking through aliases on both sides:
+// `type Row = record` and `type RowPtr = *record` both name record's fields.
+func deref(t types.Type) types.Type {
+	t = types.Unalias(t)
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	return t
+}
+
 func structOf(t types.Type) (*types.Struct, string, string) {
 	if t == nil {
 		return nil, "", ""
 	}
-	if ptr, ok := t.(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	named, ok := t.(*types.Named)
+	named, ok := deref(t).(*types.Named)
 	if !ok || named.Obj().Pkg() == nil {
 		return nil, "", ""
 	}

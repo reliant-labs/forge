@@ -185,8 +185,6 @@ type DatabaseBackup struct {
 	// timestamp) and pass it here. forge cannot derive it: the number of
 	// times this database has been restored is not in the spec.
 	ServerName string `json:"serverName,omitempty"`
-<<<<<<< HEAD
-=======
 
 	// RestoreServerName overrides the WAL stream spec.restore READS. Empty
 	// reads the stream named after the source database, which is wrong once
@@ -205,7 +203,6 @@ type DatabaseBackup struct {
 	// run as (CNPG names it after the Cluster): where a cloud's workload
 	// identity reads which account the instances may act as.
 	ServiceAccountAnnotations map[string]string `json:"serviceAccountAnnotations,omitempty"`
->>>>>>> refs/remotes/origin/main
 }
 
 // DatabasePlacement is where a database's instances may run. A data tier's

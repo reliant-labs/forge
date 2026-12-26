@@ -56,6 +56,117 @@ _external_database_placement = lambda b: any, x: any -> any {
     {cluster = _target.cluster, namespace = x.namespace or _target.namespace}
 }
 
+# --- The read-only role's Secret ----------------------------------------------
+#
+# CloudNativePG gives forge_ro the password in <database>-forge-ro but does not
+# create that Secret. Unless the env declares it (from a store, or rendered), a
+# Job creates it: `forge-query ensure-reader`, under an identity that may only
+# create Secrets, pinned by an admission policy to those names and that type.
+
+_QUERY_ENSURE_NAME: str = "forge-query-ensure-reader"
+
+_query_declares_secret = lambda b: any, namespace: str, name: str -> bool {
+    True if len([s for s in b.required_secrets if s.name == name and s.namespace == namespace]) > 0 or len([s for s in b.rendered_secrets if s.name == name and (s.namespace or (b.cluster_target.namespace if b.cluster_target else "")) == namespace]) > 0 else False
+}
+
+# The ManagedDatabases the Job creates the Secret for, by name.
+_query_ensure_databases = lambda b: any -> [str] {
+    [d.name for d in _query_databases(b) if d.password.secret == d.name + "-forge-ro" and not _query_declares_secret(b, d.namespace, d.password.secret) and len([m for m in b.databases if m.name == d.name]) > 0]
+}
+
+_query_ensure_objects = lambda b: any, ns: str, labels: {str:str}, image: str -> [any] {
+    _dbs = _query_ensure_databases(b)
+    _env = labels_lib.env_value(b.env)
+    _named = labels | {"app.kubernetes.io/name" = _QUERY_ENSURE_NAME, "forge.dev/component" = _QUERY_ENSURE_NAME}
+    _meta = {name = _QUERY_ENSURE_NAME, namespace = ns, labels = _named}
+    _guard = "${_QUERY_ENSURE_NAME}-${ns}"
+    _names = ", ".join(["'${d}-forge-ro'" for d in _dbs])
+    _template = {
+        metadata = {labels = _named | {"forge.dev/job-name" = _QUERY_ENSURE_NAME}}
+        spec = {
+            serviceAccountName = _QUERY_ENSURE_NAME
+            restartPolicy = "OnFailure"
+            securityContext = {runAsNonRoot = True, runAsUser = 65532, runAsGroup = 65532, seccompProfile.type = "RuntimeDefault"}
+            containers = [{
+                name = "ensure-reader"
+                image = image
+                args = ["ensure-reader", "--namespace", ns, "--env", _env, "--part-of", b.project] + _dbs
+                resources = {requests = {cpu = "10m", memory = "32Mi"}, limits = {memory = "128Mi"}}
+                securityContext = {readOnlyRootFilesystem = True, allowPrivilegeEscalation = False, capabilities.drop = ["ALL"]}
+            }]
+        }
+    }
+    _objects = [
+        {apiVersion = "v1", kind = "ServiceAccount", metadata = _meta}
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "Role"
+            metadata = _meta
+            rules = [{apiGroups = [""], resources = ["secrets"], verbs = ["create"]}]
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "RoleBinding"
+            metadata = _meta
+            roleRef = {apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = _QUERY_ENSURE_NAME}
+            subjects = [{kind = "ServiceAccount", name = _QUERY_ENSURE_NAME, namespace = ns}]
+        }
+        # A Role cannot limit what `create` creates; this does. Cluster-scoped.
+        {
+            apiVersion = "admissionregistration.k8s.io/v1"
+            kind = "ValidatingAdmissionPolicy"
+            metadata = {name = _guard, labels = _named}
+            spec = {
+                failurePolicy = "Fail"
+                matchConstraints.resourceRules = [{apiGroups = [""], apiVersions = ["v1"], resources = ["secrets"], operations = ["CREATE", "UPDATE", "DELETE"]}]
+                matchConditions = [{name = "only-ensure-reader", expression = "request.userInfo.username == 'system:serviceaccount:${ns}:${_QUERY_ENSURE_NAME}'"}]
+                validations = [
+                    {
+                        expression = "request.operation == 'CREATE' && request.namespace == '${ns}' && request.name in [${_names}]"
+                        message = "${_QUERY_ENSURE_NAME} may only create the read-only role Secrets of ${ns}: ${_names}"
+                        reason = "Forbidden"
+                    }
+                    {
+                        expression = "request.operation == 'DELETE' || object.type == 'kubernetes.io/basic-auth'"
+                        message = "a read-only role Secret is kubernetes.io/basic-auth: another type could mint a ServiceAccount token"
+                        reason = "Forbidden"
+                    }
+                ]
+            }
+        }
+        {
+            apiVersion = "admissionregistration.k8s.io/v1"
+            kind = "ValidatingAdmissionPolicyBinding"
+            metadata = {name = _guard, labels = _named}
+            spec = {policyName = _guard, validationActions = ["Deny", "Audit"]}
+        }
+        # Named by the hash of its spec (a Job's template is immutable), after
+        # the rollout, so a problem with it never holds up the release.
+        {
+            apiVersion = "batch/v1"
+            kind = "Job"
+            metadata = {
+                name = "${_QUERY_ENSURE_NAME}-${crypto.sha256(json.encode(_template))[:8]}"
+                namespace = ns
+                labels = _named | {"forge.dev/job-name" = _QUERY_ENSURE_NAME}
+                annotations = {"forge.dev/deploy-phase" = "post-rollout"}
+            }
+            spec = {backoffLimit = 6, activeDeadlineSeconds = 600, template = _template}
+        }
+    ]
+    _egress = [{
+        apiVersion = "networking.k8s.io/v1"
+        kind = "NetworkPolicy"
+        metadata = _meta
+        spec = {
+            podSelector.matchLabels = {"app.kubernetes.io/name" = _QUERY_ENSURE_NAME}
+            policyTypes = ["Egress"]
+            egress = [{ports = [{protocol = "TCP", port = 443}, {protocol = "TCP", port = 6443}]}]
+        }
+    }] if b.network_policy else []
+    (_objects + _egress) if _dbs else []
+}
+
 # --- The component ------------------------------------------------------------
 
 _query_component = lambda b: any -> any {
@@ -315,5 +426,6 @@ _query_component_objects = lambda b: Bundle -> [any] {
             {apiGroups = [""], resources = ["serviceaccounts/token"], resourceNames = ["dbquery-" + m], verbs = ["create"]}
             _proxy_rule
         ], _query_binding_subject(s)) for m, s in _c.members], []) \
-        + sum([_bound("${_QUERY_NAME}-delegate-proxy-${i}", [_proxy_rule], _query_binding_subject(s)) for i, s in _c.delegates], [])
+        + sum([_bound("${_QUERY_NAME}-delegate-proxy-${i}", [_proxy_rule], _query_binding_subject(s)) for i, s in _c.delegates], []) \
+        + _query_ensure_objects(b, _ns, _labels, _c.image)
 }

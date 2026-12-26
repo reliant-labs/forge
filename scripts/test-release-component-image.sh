@@ -12,21 +12,14 @@
 set -euo pipefail
 if [ -z "${COMPONENT:-}" ]; then
   rc=0
-<<<<<<< HEAD
-  for c in forge-ml-remediator forge-query; do COMPONENT="$c" bash "${BASH_SOURCE[0]}" || rc=1; done
-=======
   for c in forge-ml-remediator forge-query forge-dbdrill; do COMPONENT="$c" bash "${BASH_SOURCE[0]}" || rc=1; done
->>>>>>> refs/remotes/origin/main
   exit "$rc"
 fi
 export COMPONENT
 case "$COMPONENT" in
 forge-ml-remediator) workflow_file=release-ml-remediator.yml pin_var=ML_REMEDIATOR_IMAGE pin_branch=ml-remediator pin_scope=ml ;;
 forge-query) workflow_file=release-query-image.yml pin_var=FORGE_QUERY_IMAGE pin_branch=query pin_scope=deploy ;;
-<<<<<<< HEAD
-=======
 forge-dbdrill) workflow_file=release-dbdrill-image.yml pin_var=FORGE_DBDRILL_IMAGE pin_branch=dbdrill pin_scope=db ;;
->>>>>>> refs/remotes/origin/main
 esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/release-component-image.sh"

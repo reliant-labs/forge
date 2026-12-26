@@ -116,11 +116,17 @@ func TestSealRotation_PreviousPodsResolveAfterNextSecretSync(t *testing.T) {
 		return fmt.Sprint(values)
 	}
 	previous := sync(s)
+	var rollback Spec
 	for release := 1; release <= 3; release++ {
 		s.Seal.PreviousKeyID, s.Bootstrap.PreviousSealSecretID = newID, newSecret
 		if release >= 2 {
 			s.Seal.KeyID, s.Bootstrap.SealSecretID = newID, newSecret
 			s.Seal.PreviousKeyID, s.Bootstrap.PreviousSealSecretID = oldID, oldSecret
+		}
+		if release == 2 {
+			rollback = s
+			b := *s.Bootstrap
+			rollback.Bootstrap = &b
 		}
 		if release == 3 {
 			s.Seal.PreviousKeyID, s.Bootstrap.PreviousSealSecretID = "", ""
@@ -133,8 +139,20 @@ func TestSealRotation_PreviousPodsResolveAfterNextSecretSync(t *testing.T) {
 		resolve(current)
 		previous = current
 	}
-	// After release 3 completes, remove all orphan rotation targets. The final
-	// pod must still restart using only the current key in the base Secret.
+	// Roll back to release 2 after release 3 has synchronized. Both releases'
+	// pod templates must still resolve through the rollback and roll-forward.
+	final := resolve(previous)
+	rolledBack := sync(rollback)
+	if got := resolve(previous); got != final {
+		t.Fatalf("rollback changed release 3 keys: %s -> %s", final, got)
+	}
+	before := resolve(rolledBack)
+	previous = sync(s)
+	if got := resolve(rolledBack); got != before {
+		t.Fatalf("roll-forward changed release 2 keys: %s -> %s", before, got)
+	}
+	// After release 3 completes and its rollback window closes, remove all
+	// orphan rotation targets. The final pod still uses only the base Secret.
 	for name := range secrets {
 		if name != s.UnsealSecret() {
 			delete(secrets, name)

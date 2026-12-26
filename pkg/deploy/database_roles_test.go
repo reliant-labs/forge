@@ -71,3 +71,13 @@ func TestRenderManagedDatabaseRefusesReservedAndRepeatedRoles(t *testing.T) {
 		})
 	}
 }
+
+// The owner cannot take forge's read-only role either.
+func TestRenderManagedDatabaseRefusesAReservedOwner(t *testing.T) {
+	ctx := goldenCtx
+	ctx.DatabaseOwner = &DatabaseOwner{Role: "forge_ro"}
+	_, err := RenderManagedDatabase("orders", v1alpha1.ManagedDatabaseSpec{}, ctx)
+	if err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("render = %v, want the owner refused", err)
+	}
+}

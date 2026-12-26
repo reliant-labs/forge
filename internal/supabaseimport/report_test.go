@@ -66,7 +66,7 @@ func TestReportSaysHowPrivateFilesAreProtected(t *testing.T) {
 	for goos, want := range map[string]string{
 		"linux":   "gitignored, 0600",
 		"darwin":  "gitignored, 0600",
-		"windows": "gitignored; on Windows, readable by everyone who can read its folder",
+		"windows": "gitignored; limited to your account, SYSTEM and Administrators where the drive allows it",
 	} {
 		hostOS = goos
 		r := &Report{

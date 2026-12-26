@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/hostlaunch"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -283,7 +285,7 @@ func TestLinkedProjectKeepsItsSiblings(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(lib, "ran-here")); err != nil {
 		t.Errorf("the shell build must run in the lib beside the link: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "bin", "api")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "bin", hostlaunch.ExeName(runtime.GOOS, "api"))); err != nil {
 		t.Errorf("the Go build must write bin/api: %v", err)
 	}
 }

@@ -27,8 +27,12 @@ func TestBuildInputIdentityAndActualSource(t *testing.T) {
 		t.Fatal("actual pinned source omitted")
 	}
 	in.Sources[0].Commit = "main"
-	if _, e := BuildInputDigest(in); !errors.Is(e, ErrInvalid) {
-		t.Fatal("mutable source accepted")
+	if _, e := BuildInputDigest(in); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), "github.com/acme/app has no resolved commit") {
+		t.Fatalf("mutable source: %v", e)
+	}
+	in.Sources[0] = Source{Commit: strings.Repeat("b", 40)}
+	if _, e := BuildInputDigest(in); !errors.Is(e, ErrInvalid) || !strings.Contains(e.Error(), "origin remote") {
+		t.Fatalf("source without a repository: %v", e)
 	}
 }
 func TestArtifactIdentitySeparatesOriginAndPlatforms(t *testing.T) {

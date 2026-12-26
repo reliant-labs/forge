@@ -70,8 +70,11 @@ func BuildInputDigest(in BuildInputs) (string, error) {
 		return "", fmt.Errorf("%w: incomplete build inputs", ErrInvalid)
 	}
 	for _, s := range in.Sources {
-		if s.Repo == "" || !ValidObjectID(s.Commit) {
-			return "", fmt.Errorf("%w: unresolved build source", ErrInvalid)
+		if s.Repo == "" {
+			return "", fmt.Errorf("%w: unresolved build source: no repository (a checkout is named by its origin remote)", ErrInvalid)
+		}
+		if !ValidObjectID(s.Commit) {
+			return "", fmt.Errorf("%w: unresolved build source: %s has no resolved commit", ErrInvalid, s.Repo)
 		}
 	}
 	for name, d := range in.Tools {

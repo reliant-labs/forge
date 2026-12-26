@@ -50,7 +50,7 @@ import (
 	"strconv"
 	"strings"
 
-	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apiext "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
 )
 
 // CRDKCLModule is the basename (no extension) of the generated KCL module.

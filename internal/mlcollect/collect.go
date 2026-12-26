@@ -574,17 +574,17 @@ func stripPodSpec(p *corev1.PodSpec) {
 		if v.CSI != nil {
 			redactStringMap(v.CSI.VolumeAttributes)
 		}
-		if v.FlexVolume != nil {
-			redactStringMap(v.FlexVolume.Options)
+		if v.FlexVolume != nil { //nolint:staticcheck // deprecated, but a pod can still carry it, and its credentials must go
+			redactStringMap(v.FlexVolume.Options) //nolint:staticcheck // as above
 		}
-		if v.GitRepo != nil {
-			v.GitRepo.Repository = RedactArgText(v.GitRepo.Repository)
+		if v.GitRepo != nil { //nolint:staticcheck // deprecated, but a pod can still carry it, and its credentials must go
+			v.GitRepo.Repository = RedactArgText(v.GitRepo.Repository) //nolint:staticcheck // as above
 		}
-		if v.AzureDisk != nil {
-			v.AzureDisk.DataDiskURI = RedactArgText(v.AzureDisk.DataDiskURI)
+		if v.AzureDisk != nil { //nolint:staticcheck // deprecated, but a pod can still carry it, and its credentials must go
+			v.AzureDisk.DataDiskURI = RedactArgText(v.AzureDisk.DataDiskURI) //nolint:staticcheck // as above
 		}
-		if v.ScaleIO != nil {
-			v.ScaleIO.Gateway = RedactArgText(v.ScaleIO.Gateway)
+		if v.ScaleIO != nil { //nolint:staticcheck // deprecated, but a pod can still carry it, and its credentials must go
+			v.ScaleIO.Gateway = RedactArgText(v.ScaleIO.Gateway) //nolint:staticcheck // as above
 		}
 		if v.Ephemeral != nil && v.Ephemeral.VolumeClaimTemplate != nil {
 			strip(&v.Ephemeral.VolumeClaimTemplate.ObjectMeta)

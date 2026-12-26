@@ -31,6 +31,12 @@ import (
 // Run is the only entry point projects call. Every other type and
 // helper exists to shape the Server surface or document the lifecycle.
 func Run(ctx context.Context, cfg Config, srv Server) error {
+	return run(ctx, cfg, srv, newListener)
+}
+
+// run accepts the listener constructor so lifecycle tests can observe the
+// actual OS-assigned listener without reserving and releasing a port.
+func run(ctx context.Context, cfg Config, srv Server, makeListener func(ListenerDeps) (*Listener, error)) error {
 	cfg.Normalize()
 
 	// Handler is required, but the Mux ergonomics let a composition root
@@ -169,7 +175,7 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 	// Listener.Drain below), and the caller's already-mounted handler. With a
 	// Server.Chain the listener also checks every mounted service's declared
 	// audience against the chain's, and refuses to serve a mismatch.
-	listener, err := newListener(ListenerDeps{
+	listener, err := makeListener(ListenerDeps{
 		Config:  cfg.Listener(),
 		Chain:   srv.Chain,
 		ChainV2: srv.ChainV2,

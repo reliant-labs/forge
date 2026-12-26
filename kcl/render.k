@@ -4656,6 +4656,7 @@ _openbao = lambda b: Bundle -> any {
         remote_cluster_of = lambda src: any -> str {
             es_lib.remote_cluster_id(b, _primary_target(b), src, _target.cluster if _target else "", _store_cluster_id(b, _target) if _target else "")
         }
+        trusted = [{id = es_lib.cluster_store_id(b, _primary_target(b), t.cluster.cluster), context = t.cluster.cluster, issuer = t.issuer} for t in b.openbao.trusted_clusters]
         eso_namespaces = [e.namespace for e in b.external_secrets_operators if _target and _eso_context(e) == _target.cluster]
         bootstrap_source = b.bootstrap_source
         gateways = b.gateways

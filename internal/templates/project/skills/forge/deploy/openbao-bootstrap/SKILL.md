@@ -174,13 +174,14 @@ seal = forge.StaticSeal {
   `static-key` and `static-key-<key_id>` for both keys. Release 3 returns to
   `<name>-unseal` with the new key alone. ESO orphans the pair Secret when its
   ExternalSecret is pruned: do not delete it until release 3 has fully rolled
-  out and no old pod template references it. Then delete the orphan Secret as
-  a separate cleanup; the new pods do not reference it.
+  out, no old pod template references it, and the rollback window to release 2
+  has closed. Then delete the orphan Secret as a separate cleanup; the new
+  pods do not reference it.
 - Under `OutOfBand`, all releases read `<name>-unseal`; you provide all three
   entries while `previous` is declared. Before release 3, `static-key` must
   hold the new key. Retain **both** ID-addressed entries until release 3 has
-  fully rolled out, including any restarting old containers, then remove them
-  in a separate cleanup.
+  fully rolled out, including any restarting old containers, and the rollback
+  window to release 2 has closed, then remove them in a separate cleanup.
 - Keep the old key escrowed while a backup taken under it must stay readable.
 
 ### Removing the recovery Secret

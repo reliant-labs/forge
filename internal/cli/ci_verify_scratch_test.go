@@ -363,6 +363,49 @@ func TestVerifyScratch_CopiesAFileListedTwiceOnce(t *testing.T) {
 	}
 }
 
+// Only a permission git records is drift: a checkout made with umask 0002 has
+// 0664 files, which forge writes back 0644.
+func TestVerifyScratch_JudgesOnlyTheModeGitRecords(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds real git repositories; runs in task test")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("no permission bits")
+	}
+	_, repo := verifyRepo(t)
+	chmod := func(root, rel string, mode fs.FileMode) {
+		t.Helper()
+		if err := os.Chmod(filepath.Join(root, filepath.FromSlash(rel)), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chmod(repo, "gen/widget_gen.go", 0o664)
+	chmod(repo, "internal/app/providers.go", 0o664)
+
+	s, err := newVerifyScratch(context.Background(), repo, io.Discard)
+	if err != nil {
+		t.Fatalf("scratch copy: %v", err)
+	}
+	defer s.Remove()
+	for _, step := range []struct {
+		rel  string
+		mode fs.FileMode
+		want string
+	}{
+		{"gen/widget_gen.go", 0o644, ""},
+		{"internal/app/providers.go", 0o755, " M internal/app/providers.go"},
+	} {
+		chmod(s.root, step.rel, step.mode)
+		got, err := s.changes(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(got, "\n") != step.want {
+			t.Errorf("after %s became %o: changes = %q, want %q", step.rel, step.mode, got, step.want)
+		}
+	}
+}
+
 // A scratch copy whose process was SIGKILLed — so it never removed its own —
 // is removed by the next check; a live process's copy is left alone.
 func TestVerifyScratch_PrunesCopiesOfDeadProcesses(t *testing.T) {

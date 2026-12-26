@@ -710,6 +710,11 @@ func fileIdentity(root, rel string, st fileStamp) (string, error) {
 // pathIdentity is fileIdentity for an arbitrary path, "absent" when nothing
 // is there and "dir" for a directory.
 func pathIdentity(abs string) (string, error) {
+	return pathIdentityAs(abs, func(mode fs.FileMode) fs.FileMode { return mode })
+}
+
+// pathIdentityAs is pathIdentity with the file's mode seen through as.
+func pathIdentityAs(abs string, as func(fs.FileMode) fs.FileMode) (string, error) {
 	info, err := os.Lstat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "absent", nil
@@ -720,7 +725,7 @@ func pathIdentity(abs string) (string, error) {
 	if info.IsDir() {
 		return "dir", nil
 	}
-	st := fileStamp{size: info.Size(), modTime: info.ModTime(), mode: info.Mode()}
+	st := fileStamp{size: info.Size(), modTime: info.ModTime(), mode: as(info.Mode())}
 	return fileIdentity(filepath.Dir(abs), filepath.Base(abs), st)
 }
 

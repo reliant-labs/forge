@@ -1360,6 +1360,9 @@ type deployOptions struct {
 	// records the promotion (see preflightBeforeRecord). Always paired with
 	// dryRun, so nothing on the way to the preflight writes either.
 	preflightOnly bool
+	// probePulls lets a dry-run preflight that belongs to a real deploy (the
+	// pre-record one) create the pull probe pod (secret_checks = "declared").
+	probePulls bool
 
 	// frontendFindings, when non-nil, makes the preflight-only pass COLLECT
 	// the frontend half's refusals into it instead of returning them. Set
@@ -1835,6 +1838,7 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 		mainK: mainK, imageTag: imageTag, namespace: namespace,
 		envName: envName, envCfgKV: envCfgKV, deployContext: deployContext,
 		targets: targets, imageDigests: imageDigests, report: report,
+		probePulls: !dryRun || opts.probePulls,
 	}, hasK8sServices, opts.skipPreflight); err != nil {
 		return err
 	}
@@ -2734,6 +2738,8 @@ type deployPreflightEnvInput struct {
 	imageDigests     map[string]string
 	// report, when non-nil, receives the structured findings. Nil-safe.
 	report *deployReport
+	// probePulls: this run may create the pull probe pod.
+	probePulls bool
 }
 
 // gateDeployOnPreflight runs the deployability preflight when it applies, and
@@ -2790,6 +2796,7 @@ func runDeployPreflightForEnv(ctx context.Context, in deployPreflightEnvInput) e
 		provisionedByDeploy: provisionedByDeployForPreflight(in.entities),
 		storeProbe:          liveStoreProbe(in.envName, topologyEntities),
 		report:              in.report,
+		probePulls:          in.probePulls,
 	})
 }
 
@@ -4831,6 +4838,8 @@ type deployPreflightInput struct {
 	// store readiness, store names). Nil disables it: tests inject a fake, the
 	// deploy builds the live one in runDeployPreflightForEnv.
 	storeProbe cluster.StoreProbe
+	// probePulls: this run may create the pull probe pod.
+	probePulls bool
 }
 
 // requiredSecretsForPreflight projects the env's declared external Secret
@@ -5223,6 +5232,9 @@ func runDeployPreflight(ctx context.Context, in deployPreflightInput) error {
 	if declaredSecretChecks(in.entities) {
 		opts.Owners = cluster.KubectlSecretOwners{}
 		opts.Secrets, opts.SecretValues, opts.PullCreds = nil, nil, nil
+		if in.probePulls && opts.Context != "" {
+			opts.PullProbe = cluster.KubectlPullProber{}
+		}
 	}
 	// PreflightReport returns the SAME error Preflight would (it is the one
 	// implementation; Preflight is a projection of it), plus the structured

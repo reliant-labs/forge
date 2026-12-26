@@ -143,6 +143,8 @@ type ManifestRefs struct {
 	// lint) reads this map. A reference marked `optional: true` is in
 	// OptionalSecrets instead.
 	Secrets map[ResourceRef]map[string]struct{}
+	// DataSecrets excludes image-pull references; a pull cannot prove data keys.
+	DataSecrets map[ResourceRef]map[string]struct{}
 	// OptionalSecrets is Secrets for references marked `optional: true`.
 	// Such a reference has two modes. While the Secret is ABSENT it demands
 	// nothing: kubelet starts the pod without it, so no gate may report it.
@@ -177,6 +179,7 @@ type ManifestRefs struct {
 func newManifestRefs() ManifestRefs {
 	return ManifestRefs{
 		Secrets:            map[ResourceRef]map[string]struct{}{},
+		DataSecrets:        map[ResourceRef]map[string]struct{}{},
 		OptionalSecrets:    map[ResourceRef]map[string]struct{}{},
 		ConfigMaps:         map[ResourceRef]map[string]struct{}{},
 		OptionalConfigMaps: map[ResourceRef]map[string]struct{}{},
@@ -237,7 +240,11 @@ func (s refSink) secret(name, key string, optional bool) {
 		into = s.refs.OptionalSecrets
 	}
 	for _, c := range s.contexts {
-		addRef(into, ResourceRef{Context: c, Namespace: s.namespace, Name: name}, key)
+		ref := ResourceRef{Context: c, Namespace: s.namespace, Name: name}
+		addRef(into, ref, key)
+		if !optional {
+			addRef(s.refs.DataSecrets, ref, key)
+		}
 	}
 }
 
@@ -252,8 +259,8 @@ func (s refSink) configMap(name, key string, optional bool) {
 }
 
 func (s refSink) pullSecret(name string) {
-	s.secret(name, "", false)
 	for _, c := range s.contexts {
+		addRef(s.refs.Secrets, ResourceRef{Context: c, Namespace: s.namespace, Name: name}, "")
 		s.refs.ImagePullSecrets[ResourceRef{Context: c, Namespace: s.namespace, Name: name}] = struct{}{}
 	}
 }
@@ -938,6 +945,13 @@ type PreflightOpts struct {
 	// SecretValues and PullCreds are then ignored.
 	Owners SecretOwnerReader
 
+	// PullProbe, in declared mode (Owners), asks the cluster to pull each
+	// image the registry refused this machine's login for and nothing
+	// running vouches for (pull_probe.go). It creates a pod, so a run that
+	// writes nothing leaves it nil, and those images are then warnings the
+	// deploy settles.
+	PullProbe ImagePullProber
+
 	// ProvisionedByDeploy are the Secrets THIS deploy creates AFTER the
 	// preflight runs, so the live existence check must not demand them
 	// up-front. Today that is exactly the forge.KubeconfigSecret declarations
@@ -1394,6 +1408,9 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	// bundled coordination primitives so the extracted per-check helpers stay
 	// under the argument limit.
 	sink := preflightSink{mu: &mu, result: &result, recordErr: recordErr, multiCluster: spansClusters(opts, refs)}
+	if lookup != nil && hasContext {
+		sink.denied = map[string]error{}
+	}
 
 	// Secret checks — one lookup per distinct Secret, each in the namespace
 	// and on the cluster of the object that references it, only when a
@@ -1533,6 +1550,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	if firstErr != nil {
 		return PreflightResult{}, firstErr
 	}
+	settleDeniedImages(ctx, opts, sink.denied, &result)
 	for _, v := range result.MissingRequiredSecretKeys {
 		sort.Strings(v)
 	}
@@ -1563,6 +1581,9 @@ type preflightSink struct {
 	// multiCluster qualifies every finding's subject with its cluster — see
 	// spansClusters.
 	multiCluster bool
+	// denied, when not nil (declared mode), collects the auth-denied images
+	// for settleDeniedImages instead of recording them as unverifiable.
+	denied map[string]error
 }
 
 // checkImages fans out one existence lookup per distinct image, skipping refs
@@ -1731,6 +1752,10 @@ func (s preflightSink) recordUnverifiable(ref string, err error, live *liveImage
 		s.result.ImageWarnings = append(s.result.ImageWarnings, fmt.Sprintf(
 			"the registry refused to confirm image %q (%v), but the live target is running it (%s); proceeding",
 			ref, err, where))
+		return
+	}
+	if s.denied != nil {
+		s.denied[ref] = err
 		return
 	}
 	s.result.UnverifiableImages = append(s.result.UnverifiableImages, fmt.Sprintf("%s (%v)", ref, err))

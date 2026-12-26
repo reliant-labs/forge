@@ -80,3 +80,27 @@ external_databases = [forge.ExternalDatabase {
 - forge **never falls back** to the port-forward: a refusal or an unreachable control plane is the answer. `--addr` is refused (exit 1).
 - Declare it only for a control plane that serves this database: it must have the deployed release's shape, be able to dial it (`reach`) and be configured to use its credential. Otherwise every query is refused with the control plane's reason.
 - Without `query_via`, a real env's query still runs from your machine and says on stderr that the grant is not checked and the audit record is local.
+
+## The forge query component (`data_access.component`)
+
+A small Deployment in the env's cluster that holds the database credentials and runs the queries, so no caller needs a Secret or a port-forward. Opt-in; it serves every database of the env that runs on a cluster, and they must share one namespace.
+
+```kcl
+data_access = forge.DataAccess {
+    component = forge.QueryComponent {
+        members = {ana = forge.KubeSubject {kind = "User", name = "ana@acme.test"}}   # only without a control_plane
+    }
+}
+external_databases = [forge.ExternalDatabase {
+    name = "ledger", host = "ledger.abc.eu-west-1.rds.amazonaws.com"   # or service = "pgbouncer"
+    database = "ledger", username = "ledger_ro", sslmode = "verify-full", ca_configmap = "rds-ca", ca_key = "ca.pem"
+    credential = forge.StoreCredential {store = forge.OpenBaoStore {}, password = "LEDGER_RO_PASSWORD", pin = 1}
+}]
+```
+
+- `credential` renders an ExternalSecret, so the value is only in the store and the component's pod. `host` needs the component.
+- The component enforces the env's `db_query` policy, refuses a role that can write, and logs a start and an end line per query with the caller.
+- Who may query is Kubernetes access: verb `dbquery` on `environments.query.forge.dev`. forge renders it per member (a ServiceAccount `dbquery-<member>`) and per `delegates` entry. With a `control_plane`, its `db:query` grant decides and `forge cloud cluster connect` grants the control plane's identity.
+- Applying the component needs a cluster admin once: it binds `system:auth-delegator`.
+- **Known limit:** whoever can create a Deployment in that namespace can mount any Secret in it. Give agents no workload writes there.
+- The API server does not verify the component's certificate on the proxy path; the short-lived token is the gate.

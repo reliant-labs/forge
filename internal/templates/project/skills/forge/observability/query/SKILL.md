@@ -115,7 +115,7 @@ Each section is read on its own and concurrently. A section the backend cannot a
 
 ## What was live when: `forge env releases`
 
-List promotions, inspect a release or find the release live at a timestamp or trace: `observability/query/releases` covers the commands, health lookups and live-release fields.
+List promotions, inspect a release or find the release live at a timestamp or trace: `observability/query/releases` covers the commands, health polling costs and live-release fields.
 
 ## The JSON contract
 

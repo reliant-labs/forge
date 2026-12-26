@@ -4538,9 +4538,11 @@ _render_external_database = lambda x: any, bundle: Bundle -> any {
         "cluster": _target.cluster if _target else None
         "namespace": _namespace
         "service": x.service
+        if x.host:
+            "host": x.host
         "database": x.database
         "username": x.username
-        "password_secret": x.password_secret
+        "password_secret": _database_password_secret(x)
         "password_key": x.password_key
         "sslmode": x.sslmode
         if x.ca_secret:
@@ -4554,7 +4556,7 @@ _render_external_database = lambda x: any, bundle: Bundle -> any {
         "reach": x.reach
         "port": x.port
         # Only the CLI reads it, so the default is left out.
-        if x.query_via != "port_forward":
+        if x.query_via and x.query_via != "port_forward":
             "query_via": x.query_via
     } | _render_database_schema(x)
 }
@@ -4647,7 +4649,7 @@ _openbao = lambda b: Bundle -> any {
         # audience this component grants must be the ones a SecretStore asks
         # for. Pinned together by TestOpenBaoAndExternalSecretAgreeOnTheClusterID.
         cluster_id = _store_cluster_id(b, _target) if _target else ""
-        secrets = b.required_secrets
+        secrets = b.required_secrets + _database_credential_secrets(b)
         # Which other cluster a store-backed Secret is delivered to ("" = the
         # store's own), by the same rule its SecretStore is rendered with: the
         # grant follows the login.
@@ -5057,7 +5059,8 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + ([_openbao(b).record] if b.openbao else []) \
         + [_place_on_primary(item, _pt) for item in _ingress(b, _ns)] \
         + [item for g in b.manifests for item in _raw_manifests(_manifest_group_resolved(g, b.models), _pt, _project, b.release)] \
-        + es_lib.manifests(b, _pt),
+        + es_lib.manifests(b, _pt, _database_credential_secrets(b)) \
+        + (_query_component_objects(b) if _query_component(b) else []),
         b.env,
     )
 }
@@ -5248,8 +5251,12 @@ render = lambda bundle: Bundle -> any {
         # implies. Present only when it is not "audited" for both, the
         # default of an env with no lifecycle: absence means audited, never
         # open, so a real env's render is unchanged.
-        if _render_data_access(bundle.data_access, bundle.lifecycle or ""):
-            "data_access": _render_data_access(bundle.data_access, bundle.lifecycle or "")
+        if _render_data_access(bundle.data_access, bundle.lifecycle or "") or _query_component(bundle):
+            "data_access": _render_data_access_with_component(bundle)
+        # The forge query component's members, for `forge db query` to find
+        # the caller's. Where it runs is data_access.component.
+        if _query_component(bundle):
+            "query_component": _render_query_members(bundle)
         # The env's admin actions policy and per-action overrides, only when it
         # enables them: absence is the off switch, so an env that never opts
         # in renders as before. Go joins it with the release's admin-action
@@ -5367,7 +5374,7 @@ render = lambda bundle: Bundle -> any {
             } for g in bundle.generated]
         # Declared external PREREQUISITES forge does NOT create: a render-time
         # checklist, and the preflight BLOCK on a required-but-absent Secret.
-        "required_secrets": [_render_external_secret(s) for s in bundle.required_secrets] + (_openbao(bundle).required if bundle.openbao else [])
+        "required_secrets": [_render_external_secret(s) for s in bundle.required_secrets + _database_credential_secrets(bundle)] + (_openbao(bundle).required if bundle.openbao else [])
         "required_dns": [_render_dns_record(r) for r in bundle.required_dns]
         "external_secrets_operators": [_render_eso(e) for e in bundle.external_secrets_operators]
         # Where the values the store needs to start live (forge.GCPSecretManager
@@ -6543,7 +6550,7 @@ _render_cluster = lambda c: Cluster -> any {
 # The declared charts plus the one chart each ExternalSecretsOperator lowers
 # to (lib/eso.k). Built through HelmChart so its check: block runs.
 _all_helm_charts = lambda b: Bundle -> [HelmChart] {
-    b.helm_charts + [HelmChart {**eso_lib.eso_chart(e, eso_lib.eso_owner(b.project, b.env), es_lib.admission_defaults(b, _primary_target(b), _eso_context(e)))} for e in b.external_secrets_operators] \
+    b.helm_charts + [HelmChart {**eso_lib.eso_chart(e, eso_lib.eso_owner(b.project, b.env), es_lib.admission_defaults(b, _primary_target(b), _eso_context(e), _database_credential_secrets(b)))} for e in b.external_secrets_operators] \
         + ([HelmChart {**_flux_delivery_chart(b)}] if b.applier == "flux" else [])
 }
 

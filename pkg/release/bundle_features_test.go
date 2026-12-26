@@ -66,6 +66,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureIdentities:                  {"shape.identities"},
 	BundleFeatureIdentityClientApps:          {"shape.identity.client_apps", "shape.identity.applications[].login_origin_workload", "shape.identities[].client_apps", "shape.identities[].applications[].login_origin_workload"},
 	BundleFeatureStorage:                     {"shape.buckets", "shape.data_access.storage"},
+	BundleFeatureQueryComponent:              {"shape.data_access.component"},
 	BundleFeaturePromotionChecks:             {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
 	BundleFeatureLicenseGate:                 {"shape.delivery_policy.license_gate"},
 	BundleFeatureSigningPublicKey:            {"shape.delivery_policy.signing.public_key"},

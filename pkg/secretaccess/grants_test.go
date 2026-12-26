@@ -69,7 +69,7 @@ func TestClusterRequest_Mount(t *testing.T) {
 }
 
 func TestClusterRequest_DiscoveryBoundary(t *testing.T) {
-	for _, host := range []string{"metadata", "metadata.", "kubernetes.default.svc", "10.0.0.1", "[::1]", "[fe80::1]", "[fd00::1]"} {
+	for _, host := range []string{"metadata", "metadata.", "kubernetes.default.svc", "openbao.namespace.svc", "openbao.namespace.svc.", "10.0.0.1", "[::1]", "[fe80::1]", "[fe80::1%25eth0]", "[fd00::1]"} {
 		r := ClusterRequest{ID: "edge", Issuer: "i", OIDCDiscoveryURL: "https://" + host}
 		if _, err := r.MountWithDiscoveryBoundary(func(string) error { return nil }); err == nil {
 			t.Errorf("internal host %q accepted", host)

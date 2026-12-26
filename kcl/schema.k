@@ -1382,9 +1382,13 @@ schema ManagedDatabase(Database):
             synchronous = {}                      # dataDurability preferred
         }
 
-      * `backup` and `storageAutogrow` apply to Reliant Cloud only: on a
-        cluster you run forge renders no backups and runs no controller to
-        grow a volume, so a cluster deploy refuses them.
+      * `backup` is how long backups are kept. On a cluster you run it needs
+        `backups` (DatabaseBackups), which says where they go and turns on
+        WAL archiving, scheduled base backups and `spec.restore`; without it
+        a cluster deploy refuses `backup`.
+      * `storageAutogrow` applies to Reliant Cloud only: on a cluster you run
+        forge runs no controller to grow a volume, so a cluster deploy
+        refuses it.
       * `pooler` runs PgBouncer in front of the database (a CloudNativePG
         Pooler, Service `<name>-pooler-rw`, on every binding); a workload
         reads it with `forge.DatabaseRef {name = ..., pooled = True}`
@@ -1436,6 +1440,10 @@ schema ManagedDatabase(Database):
     # the CloudNativePG operator's (a cluster's operator is watched while any
     # database on it keeps the default). A declared `telemetry` still renders.
     default_telemetry: bool = True
+    # Where the database archives to on a cluster you run (DatabaseBackups).
+    # Absent means no backups there. Refused when hosted, which backs every
+    # database up itself.
+    backups?: DatabaseBackups
 
     check:
         not _declares_protection(runtime), \
@@ -1452,6 +1460,8 @@ schema ManagedDatabase(Database):
             "ManagedDatabase.name '${name}' must be an RFC-1123 label of at most 40 characters: it becomes the Cluster name and, hyphens folded, the Postgres database name, which Postgres would silently truncate past 63 bytes"
         not (runtime and runtime.type == "hosted" and namespace), \
             "ManagedDatabase.namespace must NOT be set on the hosted runtime ('${name}'): the control plane allocates it. Remove it"
+        not (backups and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `backups` names a store for a cluster you run, and the platform backs a hosted database up itself: drop `backups`, or set how long it keeps them with `spec.backup.retentionDays`"
 
 _EXTERNAL_DATABASE_SSLMODES = ["require", "disable", "verify-full"]
 _EXTERNAL_DATABASE_REACHES = ["port_forward", "direct"]
@@ -1538,6 +1548,12 @@ schema ExternalDatabase(Database):
     Postgres port (5432) or its only port, and `direct` dials 5432, so set it
     for a pooler (`port = 6432`).
 
+    WITH THE FORGE QUERY COMPONENT (data_access.component) the component
+    signs in, not the caller. `service` may then give way to `host` (an
+    address outside the cluster), and `password_secret` to `credential` (the
+    password by name in a secret store, synced by External Secrets). The
+    declared role must be unable to write: there is no override.
+
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).
     """
@@ -1546,11 +1562,22 @@ schema ExternalDatabase(Database):
     # Overrides the cluster target's namespace.
     namespace: str = ""
     # The Service in front of the database; forge reaches its Postgres port
-    # (5432), or its only port (a pooler's 6432).
-    service: str
+    # (5432), or its only port (a pooler's 6432). Exactly one of `service`
+    # and `host`.
+    service: str = ""
+    # An address outside the cluster (an RDS or Cloud SQL endpoint), for a
+    # database with no Service in front of it. Only the forge query component
+    # (data_access.component) dials it.
+    host: str = ""
     database: str
     username: str
-    password_secret: str
+    # The Secret holding the role's password, or `credential` to name it in a
+    # secret store. Exactly one of the two.
+    password_secret: str = ""
+    # The password, by name in a secret store: forge renders the
+    # ExternalSecret that syncs it into <name>-db-credential, key `password`,
+    # in the database's namespace.
+    credential?: StoreCredential
     password_key: str = "password"
     sslmode: str = "require"
     # verify-full uses exactly one namespace-local source and an explicit PEM
@@ -1568,10 +1595,10 @@ schema ExternalDatabase(Database):
     # Who runs `forge db query`: "port_forward" (forge, with your kube
     # context; default) or "control_plane" (the env's control plane, which
     # enforces the grant and keeps the audit log).
-    query_via: str = "port_forward"
+    query_via?: str
 
     check:
-        query_via in _EXTERNAL_DATABASE_QUERY_VIAS, \
+        not query_via or query_via in _EXTERNAL_DATABASE_QUERY_VIAS, \
             "ExternalDatabase '${name}'.query_via '${query_via}' is not one of ${_EXTERNAL_DATABASE_QUERY_VIAS}: port_forward (forge reads the database with your kube context) or control_plane (the env's control plane runs the query)"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 63, \
             "ExternalDatabase.name '${name}' must be an RFC-1123 label of at most 63 characters: `forge db query --database` names it"
@@ -1579,8 +1606,14 @@ schema ExternalDatabase(Database):
             "ExternalDatabase '${name}'.reach '${reach}' is not one of ${_EXTERNAL_DATABASE_REACHES}: port_forward (the control plane tunnels through the kube API with the env's cluster credential) or direct (the control plane runs in that cluster and dials <service>.<namespace>.svc itself)"
         port == Undefined or port == None or 1 <= port <= 65535, \
             "ExternalDatabase '${name}'.port ${port} must be between 1 and 65535"
-        service and database and username and password_secret, \
-            "ExternalDatabase '${name}' needs service, database, username and password_secret: they are how forge db query reaches it"
+        database and username and bool(service) != bool(host), \
+            "ExternalDatabase '${name}' needs database, username and exactly one of service (the Service in front of it) or host (an address outside the cluster): they are how forge db query reaches it"
+        bool(password_secret) != bool(credential), \
+            "ExternalDatabase '${name}' needs exactly one of password_secret (a Secret in the namespace) or credential = forge.StoreCredential {...} (the password by name in a secret store)"
+        not credential or password_key == "password", \
+            "ExternalDatabase '${name}': password_key names a key of your password_secret; a credential syncs its Secret under `password`, so drop password_key"
+        not host or (len(host) <= 253 and regex.match(host, r"^[A-Za-z0-9]([-A-Za-z0-9.:]*[A-Za-z0-9])?$")), \
+            "ExternalDatabase '${name}'.host '${host}' must be a DNS name or an address, with no scheme, port or path (the port is `port`)"
         sslmode in _EXTERNAL_DATABASE_SSLMODES, \
             "ExternalDatabase '${name}'.sslmode '${sslmode}' is not one of ${_EXTERNAL_DATABASE_SSLMODES}"
         (sslmode == "verify-full" and bool(ca_secret) != bool(ca_configmap) and ca_key) or (sslmode != "verify-full" and not ca_secret and not ca_configmap and not ca_key and not tls_server_name), \
@@ -9109,6 +9142,95 @@ _delivery_enforced_verifiers = lambda flux_verify, admission_verify: Control, si
 
 _DB_QUERY_POLICIES = ["open", "audited", "deny"]
 
+schema StoreCredential:
+    """A database password held in a secret store, named: forge renders the
+    ExternalSecret that syncs it, so no value is written in the project and
+    nobody handles it.
+
+        credential = forge.StoreCredential {
+            store = forge.OpenBaoStore {}
+            password = "LEDGER_RO_PASSWORD"
+            pin = 1
+        }
+
+    `password` is the name in the store. `pin` is the version to read; unset
+    reads the latest. `refresh` is how often ESO re-reads it."""
+    store: HostedStore | OpenBaoStore | GCPSecretManagerStore
+    password: str
+    pin?: int
+    refresh: str = "1h"
+
+    check:
+        password, "StoreCredential.password names the password in the store, never holds it"
+        pin == Undefined or pin == None or pin >= 1, "StoreCredential.pin ${pin} must be a version, 1 or higher"
+
+# A member names a ServiceAccount dbquery-<member>, so it is a label that
+# leaves room for the prefix.
+_QUERY_MEMBER_RE = r"^[a-z0-9]([-a-z0-9]{0,53}[a-z0-9])?$"
+
+schema KubeSubject:
+    """A Kubernetes identity, as a RoleBinding names one.
+
+        forge.KubeSubject {kind = "User", name = "ana@acme.test"}
+        forge.KubeSubject {kind = "ServiceAccount", name = "triage", namespace = "bots"}
+    """
+    kind: "User" | "Group" | "ServiceAccount"
+    name: str
+    namespace: str = ""
+
+    check:
+        name, "KubeSubject.name must not be empty"
+        (kind == "ServiceAccount") == bool(namespace), \
+            "KubeSubject '${name}': a ServiceAccount needs its namespace, and a User or Group has none"
+
+schema QueryComponent:
+    """The forge query component: a small Deployment in the env's cluster that
+    holds the database credentials and runs `forge db query` statements, so no
+    caller needs a Secret or a port-forward. Set on
+    `Bundle.data_access.component`.
+
+        data_access = forge.DataAccess {
+            component = forge.QueryComponent {
+                members = {
+                    ana = forge.KubeSubject {kind = "User", name = "ana@acme.test"}
+                }
+            }
+        }
+
+    It serves every ManagedDatabase and ExternalDatabase of the env that runs
+    on a cluster, and runs in their namespace (a pod mounts Secrets from its
+    own), so they must share one. It enforces the env's db_query policy,
+    signs in only as a role that cannot write, and logs who asked what.
+
+    WHO MAY QUERY is Kubernetes RBAC, the verb `dbquery` on
+    environments.query.forge.dev named after the env, which forge renders for:
+
+      * `members`, in an env with NO control_plane: each gets a ServiceAccount
+        dbquery-<member> and permission to mint a short-lived token for it and
+        to reach the component through the API server, nothing else. The audit
+        line names the ServiceAccount and who it stands for.
+      * `delegates`: identities that query on others' behalf and name the
+        person in the audit line (a control plane's ServiceAccount).
+
+    With a control_plane, its db:query grant decides for people, and the
+    control plane is a delegate.
+
+    `image` defaults to the one this forge release pins."""
+    members: {str:KubeSubject} = {}
+    delegates: [KubeSubject] = []
+    image: str = FORGE_QUERY_IMAGE
+    replicas: int = 1
+    resources: {str:any} = {
+        requests = {cpu = "25m", memory = "64Mi"}
+        limits = {memory = "256Mi"}
+    }
+
+    check:
+        all m, _ in members { regex.match(m, _QUERY_MEMBER_RE) }, \
+            "QueryComponent.members ${[m for m, _ in members if not regex.match(m, _QUERY_MEMBER_RE)]}: a member's name becomes the ServiceAccount dbquery-<member>, so it is lowercase letters, digits and hyphens, at most 55 characters"
+        replicas >= 1, "QueryComponent.replicas ${replicas} must be at least 1"
+        not image or not image.startswith("http"), "QueryComponent.image '${image}' is an image reference, not a URL"
+
 schema DataAccess:
     """How an env's data may be read from outside the application. Set on
     `Bundle.data_access`.
@@ -9146,6 +9268,10 @@ schema DataAccess:
     """
     db_query?: str
     storage?: str
+    # Run `forge db query` through a component in the env's cluster that holds
+    # the database credentials (forge.QueryComponent). Unset, the query runs
+    # as it always has.
+    component?: QueryComponent
 
     check:
         not db_query or db_query in _DB_QUERY_POLICIES, \
@@ -13270,6 +13396,14 @@ schema Bundle:
             "Bundle: two databases declare the same migrations dir ${_duplicates([_repo_rel_path(d.migrations.dir) for d in _schema_databases(databases, external_databases, schema_only_databases)])}: each database's migrations live in a directory of their own"
         len(_duplicates([_repo_rel_path(d.orm.package) for d in _schema_databases(databases, external_databases, schema_only_databases) if d.orm])) == 0, \
             "Bundle: two databases declare the same ORM package ${_duplicates([_repo_rel_path(d.orm.package) for d in _schema_databases(databases, external_databases, schema_only_databases) if d.orm])}: each database's generated data layer lands in a package of its own"
+        (data_access and data_access.component) or all x in external_databases { not x.host }, \
+            "ExternalDatabase ${[x.name for x in external_databases if x.host]} declares host: only the forge query component dials an address. Declare data_access.component = forge.QueryComponent {...}, or name the Service in front of it with `service`"
+        not (data_access and data_access.component) or all x in external_databases { x.query_via != "port_forward" }, \
+            "ExternalDatabase ${[x.name for x in external_databases if x.query_via == 'port_forward']}.query_via = \"port_forward\" beside data_access.component: the component holds the credential, so nobody port-forwards with their own. Drop query_via"
+        not (data_access and data_access.component and control_plane and data_access.component.members), \
+            "data_access.component.members is for an env with no control_plane: here the control plane's db:query grant decides who may query. Drop members, and name the control plane's identity in `delegates`"
+        not (data_access and data_access.component) or control_plane or data_access.component.members or data_access.component.delegates, \
+            "data_access.component lets nobody query: declare members (who may run `forge db query`)"
         control_plane or all x in external_databases { x.query_via != "control_plane" }, \
             "ExternalDatabase ${[x.name for x in external_databases if x.query_via == 'control_plane']}.query_via = \"control_plane\" needs control_plane = forge.ControlPlane {} on the Bundle: it is the server `forge db query` asks"
         all x in external_databases { x.runtime or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \

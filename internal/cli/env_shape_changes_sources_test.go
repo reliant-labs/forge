@@ -22,10 +22,11 @@ import (
 // docs/proposals/changes-from-sources.md: a frontend built from a pinned
 // source carries that source's changes.yaml into the env's shape.
 
-const sourceChangesYAML = `version: 1
+const sourceChangesYAML = `version: 2
 changes:
   pending-provider-copy:
     description: The banner's copy
+    public: true
     type: bool
     default: current
     variants:
@@ -434,7 +435,7 @@ func TestRenderEnvShape_CarriesAPinnedSourcesChanges(t *testing.T) {
 		}
 		var summary strings.Builder
 		writeShapeSummary(&summary, doc)
-		if !strings.Contains(summary.String(), "pending-provider-copy [bool]: 2 variant(s), default current (from github.com/acme/shop (local override))") {
+		if !strings.Contains(summary.String(), "pending-provider-copy [bool]: 2 variant(s), default current, public (from github.com/acme/shop (local override))") {
 			t.Errorf("the summary does not name the change's source:\n%s", summary.String())
 		}
 	}
@@ -457,5 +458,62 @@ func TestChangeDifferenceComparesPromptFiles(t *testing.T) {
 	}
 	if why := changeDifference(a, b); !strings.Contains(why, "prompt file prompts/a.md differs") {
 		t.Fatalf("different prompt bytes: %q", why)
+	}
+}
+
+// A key public in one declaration and private in another is refused even
+// while changes-source-conflict only warns: keeping either one publishes what
+// the other keeps private, or takes a change from a browser that reads it.
+func TestMergeShapeChanges_VisibilityConflictAlwaysRefuses(t *testing.T) {
+	no, yes := false, true
+	decl := func(public *bool, def string) release.ShapeChange {
+		c := shapeChange(def, map[string]string{"off": "false", "on": "true"})
+		c.Public = public
+		return c
+	}
+	source := reliantRepo + "@" + pinSHA[:12]
+	warning := lint.RuleGrade{Rule: lint.RuleChangesSourceConflict, IntroducedIn: "v1.12.0", GatesFrom: "v1.13.0"}
+	merge := func(root, other release.ShapeChange) (map[string]release.ShapeChange, string, error) {
+		var warn strings.Builder
+		got, _, err := mergeShapeChanges(&warn, warning, []changesDeclaration{
+			{Origin: changesdecl.FileName, Changes: map[string]release.ShapeChange{"k": root}},
+			{Origin: source, Changes: map[string]release.ShapeChange{"k": other}},
+		})
+		return got, warn.String(), err
+	}
+
+	for name, tc := range map[string]struct {
+		root, other     release.ShapeChange
+		public, private string
+	}{
+		"private root, public source":         {decl(&no, "off"), decl(&yes, "off"), source, changesdecl.FileName},
+		"public root, private source":         {decl(&yes, "off"), decl(&no, "off"), changesdecl.FileName, source},
+		"unmarked root, private source":       {decl(nil, "off"), decl(&no, "off"), changesdecl.FileName, source},
+		"private root, unmarked source":       {decl(&no, "off"), decl(nil, "off"), source, changesdecl.FileName},
+		"behind a difference that only warns": {decl(&yes, "off"), decl(&no, "on"), changesdecl.FileName, source},
+	} {
+		got, warn, err := merge(tc.root, tc.other)
+		if err == nil || got != nil {
+			t.Errorf("%s: shipped %+v (warned %q), want the release refused", name, got, warn)
+			continue
+		}
+		for _, want := range []string{
+			`change "k" is public in ` + tc.public + " and private in " + tc.private,
+			"write `public: false` under it in " + tc.public,
+			"write `public: true` under it in " + tc.private,
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: the refusal does not say %q:\n%v", name, want, err)
+			}
+		}
+	}
+
+	// An unmarked declaration and `public: true` are the same change, and the
+	// older differences keep the rule's grade.
+	if _, warn, err := merge(decl(nil, "off"), decl(&yes, "off")); err != nil || warn != "" {
+		t.Errorf("unmarked and public: true: err %v, warned %q", err, warn)
+	}
+	if got, warn, err := merge(decl(&no, "off"), decl(&no, "on")); err != nil || got["k"].Default != "off" || !strings.Contains(warn, "default off vs on") {
+		t.Errorf("a different default: got %+v, warned %q, err %v; want the first kept and warned", got, warn, err)
 	}
 }

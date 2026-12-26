@@ -11,6 +11,10 @@
 // `/_forge/changes.json`, where loadChanges() looks for it: the snapshot a
 // browser reads is public, the token that fetches it is not.
 //
+// SERVE A BROWSER WITH `publicOnly: true`. Without it the snapshot holds every
+// change, the private ones included (changes.yaml `public`), with their values
+// and audiences: right for the server's own evaluation, not for a page.
+//
 //   import { fetchChangesSnapshot } from "@reliantlabs/forge-web-runtime/changes-server";
 //
 //   // e.g. an Express route; any server framework works the same way
@@ -19,6 +23,7 @@
 //       baseUrl: process.env.FORGE_CHANGES_URL!,
 //       environmentId: process.env.FORGE_CHANGES_ENVIRONMENT_ID!,
 //       token: process.env.FORGE_CHANGES_TOKEN!,
+//       publicOnly: true, // this response goes to a browser
 //     });
 //     res.set("Cache-Control", "no-cache").type("application/json").send(snap.snapshotJson);
 //   });
@@ -53,6 +58,14 @@ export interface FetchChangesSnapshotOptions {
    * a bearer token; never put it in anything a browser loads.
    */
   token: string;
+  /**
+   * Fetch only the public changes: what a browser may read. Set it for
+   * anything you send to a page. The fetch rejects when the control plane
+   * does not confirm it applied it (one that predates it returns every
+   * change), so a private change is never forwarded by mistake. Default
+   * false, which is every change, for the server's own evaluation.
+   */
+  publicOnly?: boolean;
   /** The fetch to use (tests, a custom agent). Default the global one. */
   fetch?: typeof fetch;
   /** Abort after this long. Default 10s. */
@@ -87,13 +100,15 @@ interface WireResponse {
   revision?: unknown;
   etag?: unknown;
   problems?: unknown;
+  publicOnly?: unknown;
 }
 
 /**
  * Fetch the environment's snapshot from the control plane
  * (ChangesService.GetChangesSnapshot, a Connect unary call over JSON).
- * Rejects on a refused token, an unreachable control plane, a timeout or a
- * malformed response; the error never carries the token. Server only: see
+ * Rejects on a refused token, an unreachable control plane, a timeout, a
+ * malformed response, or a `publicOnly` the control plane did not apply; the
+ * error never carries the token. Server only: see
  * the module header.
  */
 export async function fetchChangesSnapshot(
@@ -127,7 +142,10 @@ export async function fetchChangesSnapshot(
         "Connect-Protocol-Version": "1",
         Authorization: `Bearer ${options.token.trim()}`,
       },
-      body: JSON.stringify({ environmentId: options.environmentId.trim() }),
+      body: JSON.stringify({
+        environmentId: options.environmentId.trim(),
+        ...(options.publicOnly ? { publicOnly: true } : {}),
+      }),
       signal: controller.signal,
     });
     const text = await res.text();
@@ -136,7 +154,7 @@ export async function fetchChangesSnapshot(
         `fetchChangesSnapshot: the control plane answered ${statusLine(res.status, text)}`,
       );
     }
-    return decode(text);
+    return decode(text, options.publicOnly === true);
   } finally {
     clearTimeout(timer);
   }
@@ -159,10 +177,16 @@ function statusLine(status: number, body: string): string {
   return `HTTP ${status}`;
 }
 
-function decode(text: string): ChangesSnapshotResponse {
+function decode(text: string, publicOnly: boolean): ChangesSnapshotResponse {
   const w = JSON.parse(text) as WireResponse;
   if (w === null || typeof w !== "object") {
     throw new Error("fetchChangesSnapshot: the response is not an object");
+  }
+  // Fail closed: a control plane that ignored publicOnly sent every change.
+  if (publicOnly && w.publicOnly !== true) {
+    throw new Error(
+      "fetchChangesSnapshot: the control plane did not apply publicOnly, so this snapshot may hold private changes; upgrade the control plane",
+    );
   }
   // protojson writes an int64 as a string.
   const revision =

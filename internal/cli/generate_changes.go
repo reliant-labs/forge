@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/reliant-labs/forge/internal/changesdecl"
 	"github.com/reliant-labs/forge/internal/checksums"
@@ -19,6 +20,10 @@ import (
 // nothing and retires the files an earlier declaration produced, unless the
 // user disowned or edited them.
 //
+// A private change (changes.yaml `public`) gets a Go accessor and no
+// TypeScript one, so frontend code that names it fails to type-check rather
+// than silently getting the default in a browser.
+//
 // An invalid changes.yaml fails the run with every problem's line: the same
 // file ships in every env's release, so a declaration generate accepted and
 // the release refused would only move the error to the deploy.
@@ -26,6 +31,9 @@ func stepChangesAccessors(ctx *pipelineContext) error {
 	decl, err := changesdecl.Load(ctx.ProjectDir)
 	if err != nil {
 		return err
+	}
+	if warning := changesdecl.UnmarkedWarning(decl.Unmarked()); warning != "" {
+		fmt.Printf("  ⚠️  %s\n", warning)
 	}
 	return generateChangesAccessors(ctx.ProjectDir, ctx.Cfg, decl, ctx.Checksums)
 }
@@ -50,8 +58,10 @@ func generateChangesAccessors(projectDir string, cfg *config.ProjectConfig, decl
 	if cfg == nil {
 		return nil
 	}
+	// Frontends get a file only for changes a browser can see.
+	visible := declared && slices.ContainsFunc(decl.Changes, func(c changesdecl.Change) bool { return !c.Private() })
 	var ts []byte
-	if declared {
+	if visible {
 		var err error
 		if ts, err = codegen.GenerateChangesTS(decl); err != nil {
 			return err
@@ -66,7 +76,7 @@ func generateChangesAccessors(projectDir string, cfg *config.ProjectConfig, decl
 			continue // a cross-repo source pin: no directory here
 		}
 		rel := filepath.Join(feDir, filepath.FromSlash(codegen.ChangesTSFile))
-		if !declared {
+		if !visible {
 			codegen.RetireGenerated(projectDir, rel, cs)
 			continue
 		}

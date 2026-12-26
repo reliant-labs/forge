@@ -100,13 +100,24 @@ evaluation code before the change is launched.
 
 ```yaml
 # changes.yaml
-version: 1
+version: 2
 changes:
   new-checkout:
+    public: true # only for a change a browser reads; private without it
     type: bool # bool | string | number | json
     default: control
     variants: { control: false, treatment: true }
 ```
+
+**A change is private unless it says `public: true`.** A private change reaches
+backends only. It is left out of `/_forge/changes.json` and gets no TypeScript
+accessor. Everything about a public one is readable by anyone who can open the
+site: name, versions, values and the audience list. So mark `public: true` only
+on a change a browser reads, and never put secrets, customer ids or emails in
+one. A `version: 1` file is deprecated: there an unmarked change is public
+(warned). Making a change private takes effect on the next page load after a
+deploy, but what was public has been public. Details: forge `docs/changes.md`,
+"Private by default".
 
 A change whose variants render on a page may add
 `preview_url: "https://example.com/?checkout={variant}"`: the console's
@@ -181,7 +192,10 @@ control plane on 443, and open the store with
 `FORGE_CHANGES_FILE` when set (hosting), else fetches every 15s, keeping the
 last good snapshot and backing off on errors. The browser never holds the
 token: serve `/_forge/changes.json` from your server with
-`fetchChangesSnapshot` (`@reliantlabs/forge-web-runtime/changes-server`).
+`fetchChangesSnapshot({..., publicOnly: true})`
+(`@reliantlabs/forge-web-runtime/changes-server`). Without `publicOnly` the fetch
+returns every change, private ones included, which is right for the server's own
+evaluation and wrong for a page.
 Details: forge `docs/changes.md`, "Apps not on Reliant Cloud".
 
 Prefer the OpenFeature API? Register the provider and keep call sites
@@ -243,7 +257,9 @@ A frontend with `source = forge.GitSource {...}` takes its accessors from that
 repository's `changes.yaml`, so forge carries that file into the release (v1.12.0
 and later): read at the source repo's root, at the pinned commit, merged with this
 project's, each file validated alone with errors naming its origin. The same key
-declared twice is kept once when type, default and variants match; otherwise the
+declared public in one and private in another is always refused (write the same
+`public:` in both). Otherwise the same key declared twice is kept once when type,
+default and variants match, and when they differ the
 `changes-source-conflict` lint rule warns first and gates from v1.13.0. Keep a
 source's changes out with `changes_from_source = False` on the frontend. Details:
 `docs/changes.md`.

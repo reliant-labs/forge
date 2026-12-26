@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -74,8 +75,9 @@ var (
 // every variant's value has. It carries no delivery state — who gets which
 // variant is the control plane's, and changes without a deploy.
 //
-// The values are the author's declared configuration, committed to the repo
-// and served to browsers in the env's snapshot. They are never secrets.
+// The values are the author's declared configuration, committed to the repo.
+// They are never secrets, and only a change that is public ([ShapeChange.Public])
+// is in the snapshot a browser reads.
 type ShapeChange struct {
 	// Type is the value type of every variant: one of the ChangeType*
 	// values.
@@ -106,6 +108,65 @@ type ShapeChange struct {
 	// the deployed release does not carry, exactly as for Variants. The
 	// files' text is never in the shape. It is [BundleFeatureChangePrompts].
 	Prompts map[string]ShapeChangePrompt `json:"prompts,omitempty"`
+	// Public says whether the change is in the snapshot a browser reads
+	// (changes.yaml `public`), where its key, variants, values and audience
+	// are readable by anyone who can open the site. False keeps it to
+	// backends. ABSENT MEANS PUBLIC: every release recorded before the
+	// field, and a version 1 changes.yaml that does not say, so a control
+	// plane that starts filtering takes nothing away from them. It is
+	// [BundleFeatureChangePublic].
+	Public *bool `json:"public,omitempty"`
+}
+
+// IsPublic reports whether the change is in the snapshot a browser reads:
+// every change but one declared private.
+func (c ShapeChange) IsPublic() bool { return c.Public == nil || *c.Public }
+
+// CheckPrivateChanges refuses publication unless the reader both decodes and
+// filters private changes. Call before recording or deploying, before LimitShape
+// can strip the privacy declaration. Legacy unmarked changes and the nil reader
+// (forge's local ledger) always pass.
+func (r *BundleReader) CheckPrivateChanges(s Shape) error {
+	if r.Supports(BundleFeatureChangePublic) && r.Supports(CapabilityFiltersPrivateChanges) {
+		return nil
+	}
+	var private []string
+	for key, c := range s.Changes {
+		if !c.IsPublic() {
+			private = append(private, key)
+		}
+	}
+	if len(private) == 0 {
+		return nil
+	}
+	slices.Sort(private)
+	return fmt.Errorf("this env declares private changes (%s), but this control plane does not advertise %q and %q; upgrade the control plane before publishing private changes", strings.Join(private, ", "), BundleFeatureChangePublic, CapabilityFiltersPrivateChanges)
+}
+
+// PrivateChangesWarning is what a deploy of env prints when s declares private
+// changes and this reader would publish them all the same: one that does not
+// decode the field ([BundleFeatureChangePublic]) is sent the changes without
+// it, and one that does not advertise [CapabilityFiltersPrivateChanges] does
+// not act on it. "" when there is nothing to say.
+// Deprecated: producers must use CheckPrivateChanges to refuse publication.
+func (r *BundleReader) PrivateChangesWarning(env string, s Shape) string {
+	if r.Supports(BundleFeatureChangePublic) && r.Supports(CapabilityFiltersPrivateChanges) {
+		return ""
+	}
+	var private []string
+	for key, c := range s.Changes {
+		if !c.IsPublic() {
+			private = append(private, key)
+		}
+	}
+	if len(private) == 0 {
+		return ""
+	}
+	slices.Sort(private)
+	return fmt.Sprintf("env %s declares private changes (%s), and this control plane does not keep them out of the browser snapshot yet "+
+		"(it does not advertise %q): a static site of this env still serves their variants, values and audience at "+
+		"/_forge/changes.json. Upgrade the control plane, or keep sensitive values out of them until it is",
+		env, strings.Join(private, ", "), CapabilityFiltersPrivateChanges)
 }
 
 // ShapeChangePrompt is one variant's prompt file, content-addressed.

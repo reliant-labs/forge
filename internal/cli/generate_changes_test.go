@@ -180,3 +180,37 @@ func TestChangesAccessorsWithoutAGoModule(t *testing.T) {
 		t.Errorf("an invalid declaration: got %v, want a refusal naming changes.yaml:5", err)
 	}
 }
+
+// A private change gets a Go accessor and no TypeScript one: a browser never
+// receives it, so frontend code naming it must not type-check. A declaration
+// with nothing public leaves the frontend no file.
+func TestChangesAccessorsOmitPrivateChangesFromTypeScript(t *testing.T) {
+	dir, cfg := changesProject(t, true)
+	webTS := filepath.Join(dir, "frontends/web", codegen.ChangesTSFile)
+	const declared = "version: 2\nchanges:\n" +
+		"  hero-copy: {type: bool, default: a, variants: {a: true}, public: true}\n" +
+		"  search-ranker: {type: bool, default: a, variants: {a: true}}\n"
+	writeChangesYAML(t, dir, declared)
+	if err := runChangesStep(t, dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	goSrc, err := os.ReadFile(filepath.Join(dir, codegen.ChangesGoFile))
+	if err != nil || !strings.Contains(string(goSrc), "func SearchRanker(") {
+		t.Fatalf("the Go accessors lack the private change (%v):\n%s", err, goSrc)
+	}
+	tsSrc, err := os.ReadFile(webTS)
+	if err != nil || !strings.Contains(string(tsSrc), "export function heroCopy(") {
+		t.Fatalf("changes_gen.ts lacks the public change (%v):\n%s", err, tsSrc)
+	}
+	if strings.Contains(string(tsSrc), "search-ranker") {
+		t.Errorf("changes_gen.ts names a private change:\n%s", tsSrc)
+	}
+
+	writeChangesYAML(t, dir, strings.Replace(declared, ", public: true", "", 1))
+	if err := runChangesStep(t, dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if fileThere(t, webTS) {
+		t.Error("with no public change left, the frontend kept changes_gen.ts")
+	}
+}

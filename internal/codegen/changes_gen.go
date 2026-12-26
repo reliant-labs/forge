@@ -117,7 +117,9 @@ func writeGoDoc(b *strings.Builder, name string, c changesdecl.Change) {
 }
 
 // GenerateChangesTS renders a frontend's src/lib/changes_gen.ts: a key
-// constant and a typed accessor per declared change, over
+// constant and a typed accessor per change a browser can see (every declared
+// one that is not private: a private change is never in the browser's
+// snapshot, so an accessor for it could only ever return its default), over
 // @reliantlabs/forge-web-runtime's ChangesStore, with the declared default
 // variant's value as its default. Like the Go file, each change is its own
 // forge:section after a preamble that does not depend on which changes exist:
@@ -139,6 +141,9 @@ import * as forge from "@reliantlabs/forge-web-runtime";
 
 `)
 	for _, c := range d.Changes {
+		if c.Private() {
+			continue
+		}
 		name := changesdecl.TSName(c.Key)
 		fmt.Fprintf(&b, "// forge:section %s\n\n", c.Key)
 		decl := fmt.Sprintf("export const %sKey = %s;", name, jsString(c.Key))

@@ -64,6 +64,10 @@ func secretCopyDocument(c SecretCopy, secretType string, data map[string]string)
 // install, naming it: an install that went on would leave the copy's reader
 // (a registry pull) failing later with an unrelated-looking auth error.
 func applySecretCopies(ctx context.Context, kctx string, copies []SecretCopy) error {
+	if reason, fenced := SecretReadsFenced(ctx); fenced && len(copies) > 0 {
+		return fmt.Errorf("%w (%s): copy secret %s reads the source's values; declare the copy as a forge.ExternalSecret with a source in %s instead",
+			ErrSecretReadFenced, reason, copies[0], copies[0].ToNamespace)
+	}
 	for _, c := range copies {
 		secretType, data, err := readSecretForCopy(ctx, kctx, c.FromNamespace, c.FromName)
 		if err != nil {

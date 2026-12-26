@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -13,8 +12,6 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/packages"
-
-	"github.com/reliant-labs/forge/internal/goexec"
 )
 
 // Rule names, used as the first column of every Finding and as the stable key
@@ -83,14 +80,14 @@ var scanGOOS = []string{"linux", "darwin", "windows"}
 
 // scanWith loads, extracts and DROPS one target OS at a time.
 //
-// Each load is a whole program — the module from source, its dependencies
-// from export data — and holding all of them at once is what
+// Each load is a whole program, and holding all of them at once is what
 // made this guard the largest allocation in the test suite: three live
 // whole-program loads peaked at ~23 GB RSS under -race, and on a 16 GB CI
 // runner that took the whole Test job down ("The runner has received a
 // shutdown signal", exit 143). Nothing below retains a reference into a
 // load — the scan keeps only positions and strings — so a load is garbage
-// the moment its iteration ends, and the peak is one load rather than the sum.
+// the moment its iteration ends. It is collected there, before the next load
+// allocates, so the peak is one load rather than the sum.
 //
 // The merge stays exact without the loads coexisting. A use is recorded
 // whether or not its field's declaration has been seen yet (a field declared
@@ -102,7 +99,8 @@ func scanWith(root, judgePrefix string, extraEnv []string) ([]Finding, error) {
 	var stubs []stub
 	implemented := map[string]bool{}
 	for _, goos := range scanTargets() {
-		pkgs, err := loadForScan(root, scanEnv(extraEnv, goos))
+		runtime.GC()
+		pkgs, err := loadForScan(root, judgePrefix, scanEnv(extraEnv, goos))
 		if err != nil {
 			return nil, err
 		}
@@ -159,43 +157,6 @@ func scanEnv(extraEnv []string, goos string) []string {
 		env = append(env, "GOOS="+goos, "CGO_ENABLED=0")
 	}
 	return env
-}
-
-func loadForScan(root string, extraEnv []string) ([]*packages.Package, error) {
-	cfg := &packages.Config{
-		// No NeedDeps: only ./... can name a judged field, so dependencies
-		// load from export data (the build cache), not source.
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
-			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
-		Dir: root,
-		Env: goexec.Env(),
-		// Tests must be loaded: "written only by tests" is half the
-		// phantom-field verdict, and a scan that cannot see test files
-		// would report a legitimately test-driven field identically to
-		// a dead one.
-		Tests: true,
-	}
-	if len(extraEnv) > 0 {
-		cfg.Env = append(os.Environ(), extraEnv...)
-	}
-	pkgs, err := packages.Load(cfg, "./...")
-	if err != nil {
-		return nil, fmt.Errorf("load %s: %w", root, err)
-	}
-	if len(pkgs) == 0 {
-		return nil, fmt.Errorf("loaded 0 packages from %s — a scan that sees nothing passes everything", root)
-	}
-	var loadErrs []string
-	packages.Visit(pkgs, nil, func(p *packages.Package) {
-		for _, e := range p.Errors {
-			loadErrs = append(loadErrs, fmt.Sprintf("%s: %v", p.PkgPath, e))
-		}
-	})
-	if len(loadErrs) > 0 {
-		return nil, fmt.Errorf("package load (%s) reported %d error(s); the analysis would be unsound:\n  %s",
-			strings.Join(extraEnv, " "), len(loadErrs), strings.Join(loadErrs[:min(len(loadErrs), 10)], "\n  "))
-	}
-	return pkgs, nil
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -506,7 +467,7 @@ func (s *scan) recordSelector(p *packages.Package, e *ast.SelectorExpr, isTest, 
 		write = false
 		if fn, _ := sel.Obj().(*types.Func); fn != nil {
 			if sig, _ := fn.Type().(*types.Signature); sig != nil && sig.Recv() != nil {
-				_, write = sig.Recv().Type().(*types.Pointer)
+				_, write = types.Unalias(sig.Recv().Type()).(*types.Pointer)
 			}
 		}
 		for _, k := range embeddedPath(sel) {
@@ -591,9 +552,7 @@ func embeddedPath(sel *types.Selection) []fieldKey {
 	var out []fieldKey
 	t := sel.Recv()
 	for _, i := range idx[:len(idx)-1] {
-		if ptr, ok := t.(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
+		t = deref(t)
 		st, name, pkgPath := structOf(t)
 		if st == nil {
 			// An unnamed struct has no key to judge; keep walking its type.
@@ -857,7 +816,7 @@ func writtenExprs(f *ast.File, info *types.Info) map[ast.Expr]bool {
 			// `c.cache.mu.Lock()` mutates mu in place, and with it the
 			// cache that holds it: mark the whole chain, as an assignment
 			// through it would.
-			if _, isPtr := sig.Recv().Type().(*types.Pointer); isPtr {
+			if _, isPtr := types.Unalias(sig.Recv().Type()).(*types.Pointer); isPtr {
 				markWriteChain(s.X, out)
 			}
 		}
@@ -907,9 +866,7 @@ func ownerKey(recv types.Type, fv *types.Var) (fieldKey, bool) {
 		if depth > 8 {
 			return fieldKey{}, false
 		}
-		if ptr, ok := t.(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
+		t = deref(t)
 		named, _ := t.(*types.Named)
 		var st *types.Struct
 		if named != nil {
@@ -942,14 +899,21 @@ func ownerKey(recv types.Type, fv *types.Var) (fieldKey, bool) {
 	return find(recv, 0)
 }
 
+// deref is t without one pointer, looking through aliases on both sides:
+// `type Row = record` and `type RowPtr = *record` both name record's fields.
+func deref(t types.Type) types.Type {
+	t = types.Unalias(t)
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	return t
+}
+
 func structOf(t types.Type) (*types.Struct, string, string) {
 	if t == nil {
 		return nil, "", ""
 	}
-	if ptr, ok := t.(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	named, ok := t.(*types.Named)
+	named, ok := deref(t).(*types.Named)
 	if !ok || named.Obj().Pkg() == nil {
 		return nil, "", ""
 	}

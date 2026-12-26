@@ -77,6 +77,8 @@ type connectRBAC struct {
 	// DeliverySecrets are the Secrets the control plane may write and renew
 	// (see cluster_connect_delivery.go). Empty grants nothing.
 	DeliverySecrets []deliverySecret
+	// DeliveryConfigMaps are public delivery objects, granted independently of Secrets.
+	DeliveryConfigMaps []deliveryObject
 	// DeliverySubject is an optional dedicated delivery identity, bound
 	// alongside the connect identity.
 	DeliverySubject *deliverySubject

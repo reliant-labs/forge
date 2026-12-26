@@ -430,13 +430,20 @@ func TestStatus_ReportsLanes(t *testing.T) {
 func TestWaitingLine_NamesTheLane(t *testing.T) {
 	c := Capacity{Class: Heavy, Slots: 8, Express: 2, Source: "test"}
 	bulk := waitingLine(c, LaneBulk, nil, 3, 1, time.Minute)
-	for _, want := range []string{"waiting for a heavy slot (bulk lane", "all 6 bulk slots held", "3 queued ahead", "1 express waiter(s) go first", "2 reserved for express", EnvLane + "=express"} {
+	for _, want := range []string{"waiting for a heavy slot (bulk lane", "all 6 bulk slots held", "3 queued ahead", "1 express waiter(s) go first", "2 reserved for express", "express lane is for commands under 5 minutes"} {
 		if !strings.Contains(bulk, want) {
 			t.Errorf("bulk waiting line lacks %q:\n%s", want, bulk)
 		}
 	}
+	// Told to every waiter, the variable was set for hour-long commands too.
+	held := pressureLine(admission{}, reading{}, time.Minute)
+	for _, line := range []string{bulk, held} {
+		if strings.Contains(line, EnvLane) || !strings.Contains(line, "under 5 minutes") {
+			t.Errorf("a waiting line must give the rule and not name %s:\n%s", EnvLane, line)
+		}
+	}
 	express := waitingLine(c, LaneExpress, nil, 0, 0, time.Second)
-	if !strings.Contains(express, "(express lane") || !strings.Contains(express, "all 8 slots held") || strings.Contains(express, EnvLane) {
+	if !strings.Contains(express, "(express lane") || !strings.Contains(express, "all 8 slots held") || strings.Contains(express, "under 5 minutes") {
 		t.Errorf("express waiting line:\n%s", express)
 	}
 }

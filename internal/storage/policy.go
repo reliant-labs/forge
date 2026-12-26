@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ const GiB = uint64(1 << 30)
 type Policy struct {
 	Projects       []string `json:"projects,omitempty"`
 	LogBudgetGiB   uint64   `json:"log_budget_gib"`
-	HostReserveGiB uint64   `json:"host_reserve_gib"`
+	HostReserveGiB uint64   `json:"host_reserve_gib"` // 0 turns the admission check off
 	HostPaths      []string `json:"host_paths,omitempty"`
 	// BuildCacheGiB is the size each registered builder's BuildKit cache is
 	// pruned down to, least recently used first. It is enforced by size
@@ -293,7 +294,8 @@ func warnUnknownPolicyKeys(path string, doc []byte) {
 
 // Validate rejects unbounded budgets and unscoped registry targets.
 func (p Policy) Validate() error {
-	if p.LogBudgetGiB == 0 || p.HostReserveGiB == 0 || p.BuildCacheGiB == 0 || p.GoCacheGiB == 0 || p.GolangciCacheGiB == 0 || p.SourceCacheGiB == 0 || p.RegistryDays < 1 || p.RegistryKeep < 2 {
+	// HostReserveGiB may be 0: that turns the admission check off.
+	if p.LogBudgetGiB == 0 || p.BuildCacheGiB == 0 || p.GoCacheGiB == 0 || p.GolangciCacheGiB == 0 || p.SourceCacheGiB == 0 || p.RegistryDays < 1 || p.RegistryKeep < 2 {
 		return fmt.Errorf("storage: positive budgets and retention, and at least two registry versions are required")
 	}
 	if p.SourceCacheKeep < 1 {
@@ -480,6 +482,9 @@ type Disk struct {
 	// FSType names the measured filesystem (tmpfs, ext4, apfs, ...) where the
 	// platform reports one.
 	FSType string `json:"fs_type,omitempty"`
+	// FilesystemID identifies the underlying volume, including through bind
+	// mounts and symlinks. It is local to this host, not a diagnostic field.
+	FilesystemID string `json:"-"`
 	// Unreadable is why no reading of Path could be taken. Available and
 	// Capacity are then zero and mean nothing, and CheckSpace does not judge
 	// Path against the reserve.
@@ -487,13 +492,17 @@ type Disk struct {
 }
 
 // ReserveError is a MEASURED shortfall: the filesystem under Path was read and
-// holds less than the policy's host reserve. It is a distinct type because
+// holds less than the build may start on. It is a distinct type because
 // it is the one CheckSpace outcome a caller may knowingly accept — an
 // ephemeral CI runner, whose disk is discarded with the job.
 type ReserveError struct {
-	Path       string
-	Available  uint64
+	Path      string
+	Available uint64
+	// ReserveGiB is the reserve Path was held to, when a reserve refused.
 	ReserveGiB uint64
+	// NeedBytes is what the build is estimated to write under Path, when
+	// CheckNeeds refused: the build would not fit.
+	NeedBytes uint64
 	// Capacity, Measured and FSType describe the filesystem that was read,
 	// so a refusal shows WHICH filesystem is short: a 32 MiB tmpfs masking a
 	// sandboxed home directory is not a full disk, and the message must let a
@@ -503,8 +512,28 @@ type ReserveError struct {
 	FSType   string
 }
 
+// TempDirEnv is the variable that moves os.TempDir on this platform.
+var TempDirEnv = func() string {
+	if runtime.GOOS == "windows" {
+		return "TMP"
+	}
+	return "TMPDIR"
+}()
+
+// Error names the path, the free space, the need and the setting that gets
+// past it.
 func (e *ReserveError) Error() string {
-	return fmt.Sprintf("host disk %s has %s free%s, below the %d GiB reserve; run 'forge storage status' and 'forge storage gc --apply' before building (persistent volumes are never automatically deleted), or set %s=<GiB> to build under a smaller reserve for this run only", e.Path, reserveSize(e.Available), e.filesystem(), e.ReserveGiB, ReserveOverrideEnv)
+	head := fmt.Sprintf("host disk %s has %s free%s", e.Path, reserveSize(e.Available), e.filesystem())
+	var elsewhere string
+	if samePath(e.Path, os.TempDir()) {
+		elsewhere = "point " + TempDirEnv + " at a filesystem with more room, "
+	}
+	if e.NeedBytes > 0 {
+		return fmt.Sprintf("%s; this build needs about %s there. Free space ('forge storage gc --apply'), %sor set %s=0 to build anyway",
+			head, reserveSize(e.NeedBytes), elsewhere, ReserveOverrideEnv)
+	}
+	return fmt.Sprintf("%s, below the %d GiB reserve; run 'forge storage status' and 'forge storage gc --apply' before building (persistent volumes are never automatically deleted), %sor set %s=<GiB> to build under a smaller reserve for this run only (%s=0 turns it off, as does \"host_reserve_gib\": 0 in storage.json)",
+		head, e.ReserveGiB, elsewhere, ReserveOverrideEnv, ReserveOverrideEnv)
 }
 
 // filesystem describes the measured filesystem for the message:
@@ -537,7 +566,7 @@ func reserveSize(n uint64) string {
 // ReserveOverrideEnv overrides the host reserve for ONE run: every admission
 // check in the process (and in the processes it starts — air's rebuild runs
 // `forge storage check`) refuses below this many GiB instead of below the
-// policy's reserve, whatever the build. The policy is machine-wide and often
+// policy's reserve, whatever the build, and 0 turns the check off. The policy is machine-wide and often
 // set by whoever administers a shared box; a developer whose build needs
 // megabytes on a disk with 40 GiB free had no way to proceed short of
 // rewriting that file for everyone (Ranger friction #1). The override is never
@@ -545,17 +574,16 @@ func reserveSize(n uint64) string {
 const ReserveOverrideEnv = "FORGE_STORAGE_RESERVE_GIB"
 
 // ReserveOverride reads ReserveOverrideEnv through getenv: the reserve in GiB
-// and true when it is set, an error when it is set to anything but a positive
-// whole number of GiB. A zero reserve is refused on purpose: the check exists
-// so a build never starts on a disk it would fill.
+// and true when it is set, an error when it is set to anything but a whole
+// number of GiB. Zero turns the check off.
 func ReserveOverride(getenv func(string) string) (uint64, bool, error) {
 	v := strings.TrimSpace(getenv(ReserveOverrideEnv))
 	if v == "" {
 		return 0, false, nil
 	}
 	n, err := strconv.ParseUint(v, 10, 64)
-	if err != nil || n == 0 {
-		return 0, false, fmt.Errorf("%s=%q: want a positive whole number of GiB (the free space a build may not start below)", ReserveOverrideEnv, v)
+	if err != nil {
+		return 0, false, fmt.Errorf("%s=%q: want a whole number of GiB (the free space a build may not start below; 0 turns the check off)", ReserveOverrideEnv, v)
 	}
 	return n, true, nil
 }
@@ -578,28 +606,34 @@ func (p Policy) HostBuild() Policy {
 	return p
 }
 
-// LightBuildReserveGiB caps the host reserve for a LIGHT build: one that runs
-// no go build and no image build (a static site's `npm run build`, which
-// writes megabytes). The policy's HostReserveGiB is sized for the heavy
-// lanes, which fill the Go build cache and docker's layer store; holding a
-// static-site deploy to it refused a release that needed megabytes on a
-// shared host with 58 GiB free (obs 4dea8e9e). A light build still needs room
-// for node_modules and its output, so the floor is not zero.
-const LightBuildReserveGiB = 5
+// MemoryScratchFloorGiB caps the reserve a memory filesystem (tmpfs, ramfs)
+// is held to. The host reserve guards a disk that accumulates images and
+// caches; a tmpfs /tmp holds a running build's scratch and is often smaller
+// than that reserve however empty it is (an agent sandbox, or any distro that
+// mounts /tmp at half the RAM), which refused every build there.
+const MemoryScratchFloorGiB = 2
 
-// LightBuild is the policy a light build is admitted under: HostReserveGiB
-// lowered to LightBuildReserveGiB when it is larger, everything else as is.
-func (p Policy) LightBuild() Policy {
-	if p.HostReserveGiB > LightBuildReserveGiB {
-		p.HostReserveGiB = LightBuildReserveGiB
+// memoryFS reports a filesystem held in memory.
+func memoryFS(fsType string) bool { return fsType == "tmpfs" || fsType == "ramfs" }
+
+// ReserveFor is the free space, in GiB, a filesystem of type fsType is held
+// to: the host reserve, capped at MemoryScratchFloorGiB for one held in
+// memory.
+func (p Policy) ReserveFor(fsType string) uint64 {
+	if memoryFS(fsType) {
+		return min(p.HostReserveGiB, MemoryScratchFloorGiB)
 	}
-	return p
+	return p.HostReserveGiB
 }
+
+// MemoryBacked reports a shortfall on a memory filesystem rather than a disk.
+func (e *ReserveError) MemoryBacked() bool { return memoryFS(e.FSType) }
 
 // CheckSpace refuses builds that would start below the physical host reserve.
 // It measures paths, the policy's HostPaths and the user-level caches a build
 // fills (userWritePaths), and returns a *ReserveError for the first measured
-// shortfall.
+// shortfall, a disk's before a memory filesystem's. A memory filesystem is
+// held to at most MemoryScratchFloorGiB. A reserve of 0 refuses nothing.
 //
 // A path whose free space cannot be read — statfs fails, or the filesystem
 // reports zero size — is returned as a Disk with Unreadable set and is not
@@ -610,6 +644,7 @@ func CheckSpace(p Policy, paths ...string) ([]Disk, error) {
 	paths = append(paths, p.HostPaths...)
 	paths = append(paths, userWritePaths()...)
 	var disks []Disk
+	var onDisk, inMemory *ReserveError
 	seen := map[string]bool{}
 	for _, path := range paths {
 		if path == "" || seen[path] {
@@ -621,8 +656,84 @@ func CheckSpace(p Policy, paths ...string) ([]Disk, error) {
 		if d.Unreadable != "" {
 			continue
 		}
-		if d.Available < p.HostReserveGiB*GiB {
-			return disks, &ReserveError{Path: path, Available: d.Available, ReserveGiB: p.HostReserveGiB, Capacity: d.Capacity, Measured: d.Measured, FSType: d.FSType}
+		reserve := p.ReserveFor(d.FSType)
+		if d.Available >= reserve*GiB {
+			continue
+		}
+		short := &ReserveError{Path: path, Available: d.Available, ReserveGiB: reserve, Capacity: d.Capacity, Measured: d.Measured, FSType: d.FSType}
+		switch {
+		case short.MemoryBacked() && inMemory == nil:
+			inMemory = short
+		case !short.MemoryBacked() && onDisk == nil:
+			onDisk = short
+		}
+	}
+	switch {
+	case onDisk != nil:
+		return disks, onDisk
+	case inMemory != nil:
+		return disks, inMemory
+	}
+	return disks, nil
+}
+
+// Need is what one build is estimated to write under Path.
+type Need struct {
+	Path  string
+	Bytes uint64
+}
+
+// CheckNeeds refuses a build that would not fit: it returns a *ReserveError
+// for the first filesystem with less free than the build is estimated to
+// write there, naming its first destination. No reserve is applied; this is
+// the admission of a build small enough to estimate. Needs sharing a
+// filesystem are added up, and an unreadable path is not judged (CheckSpace).
+func CheckNeeds(needs []Need) ([]Disk, error) {
+	total := map[string]uint64{}
+	var paths []string
+	for _, n := range needs {
+		if n.Path == "" {
+			continue
+		}
+		// A refusal names the whole path, not "." or "frontends/web".
+		path, err := filepath.Abs(n.Path)
+		if err != nil {
+			path = n.Path
+		}
+		if _, ok := total[path]; !ok {
+			paths = append(paths, path)
+		}
+		total[path] += n.Bytes
+	}
+	var disks []Disk
+	type filesystemNeed struct {
+		disk  Disk
+		bytes uint64
+	}
+	var filesystems []filesystemNeed
+	byID := map[string]int{}
+	for _, path := range paths {
+		d := measureDisk(path)
+		disks = append(disks, d)
+		if d.Unreadable != "" {
+			continue
+		}
+		i, ok := byID[d.FilesystemID]
+		if !ok || d.FilesystemID == "" {
+			i = len(filesystems)
+			filesystems = append(filesystems, filesystemNeed{disk: d})
+			byID[d.FilesystemID] = i
+		}
+		f := &filesystems[i]
+		f.bytes += total[path]
+		// Measurements of the same volume can differ as other processes
+		// write. Use the lowest available reading, keeping the first path.
+		f.disk.Available = min(f.disk.Available, d.Available)
+	}
+	for _, f := range filesystems {
+		d := f.disk
+		if d.Available < f.bytes {
+			return disks, &ReserveError{Path: d.Path, Available: d.Available, NeedBytes: f.bytes, Capacity: d.Capacity, Measured: d.Measured, FSType: d.FSType}
 		}
 	}
 	return disks, nil
@@ -631,6 +742,15 @@ func CheckSpace(p Policy, paths ...string) ([]Disk, error) {
 // diskSpaceFn is DiskSpace; tests replace it to present a zero-size, an
 // unreadable, a nearly full or a healthy filesystem.
 var diskSpaceFn = DiskSpace
+
+// SetDiskSpaceForTest replaces the filesystem reading every admission check
+// takes, so another package's test can present a nearly full disk or a small
+// tmpfs on any host. It returns the restore.
+func SetDiskSpaceForTest(fn func(path string) (Disk, error)) (restore func()) {
+	prev := diskSpaceFn
+	diskSpaceFn = fn
+	return func() { diskSpaceFn = prev }
+}
 
 // measureDisk reads the filesystem path will be written to: path itself, or
 // its nearest existing parent.

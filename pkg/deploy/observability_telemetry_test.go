@@ -513,7 +513,7 @@ func TestAgentConfigWithTelemetryValidatesInThePinnedCollector(t *testing.T) {
 			if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), otelcoltest.ValidateTimeout)
 			defer cancel()
 			args := append([]string{"validate"}, spec.CollectorArgs(path)...)
 			// What the DaemonSet's downward API and Secret env supply.

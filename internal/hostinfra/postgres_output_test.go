@@ -2,6 +2,7 @@ package hostinfra
 
 import (
 	"context"
+	"crypto/rand"
 	"io"
 	"net"
 	"os"
@@ -30,7 +31,7 @@ func TestStartPostgres_KeepsInitdbOutputOutOfTheTerminal(t *testing.T) {
 	_ = ln.Close()
 
 	projectDir := t.TempDir()
-	spec := Spec{Name: "postgres", Env: "dev", Engine: EnginePostgres, Port: port, Database: "app", User: "postgres", Password: "postgres"}
+	spec := Spec{Name: "postgres", Env: "dev", Engine: EnginePostgres, Port: port, Database: "app", User: "postgres", Password: rand.Text()}
 	t.Cleanup(func() { _ = Stop(projectDir, spec) })
 
 	// Start writes to the process's stdout; capture it.

@@ -227,8 +227,8 @@ func TestQueryComponentRefusals(t *testing.T) {
 			want: "exactly one of password_secret",
 		},
 		"no image pinned": {
-			old: "            image = \"registry.example/forge-query@sha256:0000000000000000000000000000000000000000000000000000000000000000\"\n",
-			// Holds only until the release pins one.
+			old:  "            image = \"registry.example/forge-query@sha256:0000000000000000000000000000000000000000000000000000000000000000\"\n",
+			new:  "            image = \"\"\n",
 			want: "pins no forge-query image",
 		},
 	} {

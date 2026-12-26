@@ -13,7 +13,8 @@ package releasehealth
 //     CrashFreeSessionsMin;
 //   - crash_free_users: the share of its users with no crash is below
 //     CrashFreeUsersMin (when set and the telemetry names users);
-//   - crash_free_exits: MetricKit's share of exits that were no crash is below
+//   - crash_free_exits: the share of process exits (MetricKit on iOS,
+//     ApplicationExitInfo on Android) that were no crash is below
 //     CrashFreeSessionsMin (judged beside the sessions, each with its own
 //     min_sessions);
 //   - crash_free_drop: its crash-free sessions, or its crash-free exits, are
@@ -22,7 +23,7 @@ package releasehealth
 //
 // Too few sessions is INCONCLUSIVE with ReasonLowAdoption, which unlike a
 // server's low_traffic is NOT final: adoption grows, and a later check reads
-// more of it. No session telemetry and no MetricKit exits at all is
+// more of it. No session telemetry and no process exits at all is
 // ReasonNoClientTelemetry.
 
 import (
@@ -37,18 +38,21 @@ const (
 	ClientCrashFreeUsers    = "crash_free_users"
 	ClientCrashFreeExits    = "crash_free_exits"
 	ClientCrashFreeDrop     = "crash_free_drop"
+	// ClientNewCrashIssue is a crash issue no earlier build had: a crash
+	// site this build introduced (JudgeClientNewCrashes).
+	ClientNewCrashIssue = "new_crash_issue"
 )
 
 // ClientFindings is every client finding code, in a stable order.
-var ClientFindings = []string{ClientCrashFreeSessions, ClientCrashFreeUsers, ClientCrashFreeExits, ClientCrashFreeDrop}
+var ClientFindings = []string{ClientCrashFreeSessions, ClientCrashFreeUsers, ClientCrashFreeExits, ClientCrashFreeDrop, ClientNewCrashIssue}
 
 // Why a client check is INCONCLUSIVE.
 const (
 	// ReasonLowAdoption: the build has fewer than MinSessions sessions (or
-	// MetricKit exits) in the range. Check again later: adoption grows.
+	// process exits) in the range. Check again later: adoption grows.
 	ReasonLowAdoption = "low_adoption"
 	// ReasonNoClientTelemetry: the app sent no session telemetry and no
-	// MetricKit exits for the build: nothing to judge it by.
+	// process exits for the build: nothing to judge it by.
 	ReasonNoClientTelemetry = "no_client_telemetry"
 	// ReasonBuildNotSeen: the build asked for has no telemetry in the range.
 	ReasonBuildNotSeen = "build_not_seen"
@@ -67,6 +71,10 @@ type ClientPolicy struct {
 	// MaxDrop is how far, as a fraction, a build's crash-free rate may fall
 	// below the previous build's. Default 0.01 (one point); 0 compares none.
 	MaxDrop float64 `json:"max_drop"`
+	// NewCrashIssueMinEvents is how many events a crash issue the build
+	// introduced needs to fail it. 0 (the default) reports every new crash
+	// issue as a warning and fails none.
+	NewCrashIssueMinEvents int `json:"new_crash_issue_min_events,omitempty"`
 }
 
 // DefaultClientPolicy is a forge.ClientApp's release_health when it declares
@@ -90,6 +98,9 @@ func (p ClientPolicy) Validate() error {
 	if p.MinSessions < 1 {
 		return fmt.Errorf("min_sessions %d must be at least 1", p.MinSessions)
 	}
+	if p.NewCrashIssueMinEvents < 0 {
+		return fmt.Errorf("new_crash_issue_min_events %d must not be negative", p.NewCrashIssueMinEvents)
+	}
 	return nil
 }
 
@@ -102,7 +113,7 @@ type ClientFigures struct {
 }
 
 // rates are the build's crash-free rates by source: from sessions, and from
-// MetricKit's exits, each with the count it is over (0 when it has none).
+// its process exits, each with the count it is over (0 when it has none).
 func (f ClientFigures) rates() (sessions, sessionsOver, exits, exitsOver float64) {
 	if f.Sessions > 0 {
 		sessionsOver = float64(f.Sessions)
@@ -137,11 +148,11 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 	switch {
 	case sessionsOver == 0 && exitsOver == 0:
 		r.Verdict, r.ReasonCode = Inconclusive, ReasonNoClientTelemetry
-		r.Reason = fmt.Sprintf("build %s sent no session telemetry (session.id) and no MetricKit exits: nothing to judge it by", build.Build)
+		r.Reason = fmt.Sprintf("build %s sent no session telemetry (session.id) and no process exits (MetricKit, ApplicationExitInfo): nothing to judge it by", build.Build)
 		return r
 	case sessionsOver < need && exitsOver < need:
 		r.Verdict, r.ReasonCode = Inconclusive, ReasonLowAdoption
-		r.Reason = fmt.Sprintf("build %s has %.0f sessions and %.0f MetricKit exits, below min_sessions %d: check again as adoption grows", build.Build, sessionsOver, exitsOver, p.MinSessions)
+		r.Reason = fmt.Sprintf("build %s has %.0f sessions and %.0f process exits, below min_sessions %d: check again as adoption grows", build.Build, sessionsOver, exitsOver, p.MinSessions)
 		return r
 	}
 	fail := func(code string, value, threshold float64, msg string) {
@@ -152,7 +163,7 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 			build.Build, clientPct(sessions), build.Sessions, clientPct(p.CrashFreeSessionsMin)))
 	}
 	if exitsOver >= need && exits < p.CrashFreeSessionsMin {
-		fail(ClientCrashFreeExits, exits, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %.0f MetricKit exits were no crash, below %s",
+		fail(ClientCrashFreeExits, exits, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %.0f process exits were no crash, below %s",
 			build.Build, clientPct(exits), build.Exits, clientPct(p.CrashFreeSessionsMin)))
 	}
 	if p.CrashFreeUsersMin > 0 && build.Users >= uint64(p.MinSessions) {
@@ -188,3 +199,35 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 }
 
 func clientPct(f float64) string { return fmt.Sprintf("%.2f%%", f*100) }
+
+// ClientNewCrash is a crash issue a build introduced: its records are of the
+// judged build and of no build first seen before it.
+type ClientNewCrash struct {
+	// ID is the issue's id where the backend has one to give (a local
+	// issue's); Fingerprint its grouping key.
+	ID, Fingerprint string
+	Title           string
+	// Events are its crash records in the judged build.
+	Events int64
+}
+
+// JudgeClientNewCrashes adds a new_crash_issue finding to r for each crash
+// issue the build introduced: a warning, or, with NewCrashIssueMinEvents set
+// and reached, a failure. A failure fails the build whatever its adoption: a
+// crash it introduced is evidence, not a rate that needs a cohort.
+func JudgeClientNewCrashes(p ClientPolicy, build string, crashes []ClientNewCrash, r *ClientReport) {
+	for _, c := range crashes {
+		ref := c.ID
+		if ref == "" {
+			ref = c.Fingerprint
+		}
+		f := Finding{Code: ClientNewCrashIssue, Ref: ref, Value: float64(c.Events), Threshold: float64(p.NewCrashIssueMinEvents), Policy: PolicyWarn,
+			Message: fmt.Sprintf("build %s: new crash issue %s (%d events): %s", build, ref, c.Events, c.Title)}
+		if p.NewCrashIssueMinEvents > 0 && c.Events >= int64(p.NewCrashIssueMinEvents) {
+			f.Policy = PolicyFail
+			f.Message += fmt.Sprintf(", at least new_crash_issue_min_events %d", p.NewCrashIssueMinEvents)
+			r.Verdict, r.ReasonCode, r.Reason = Fail, "", ""
+		}
+		r.Findings = append(r.Findings, f)
+	}
+}

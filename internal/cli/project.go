@@ -30,6 +30,8 @@ func newProjectCmd() *cobra.Command {
 	cmd.AddCommand(newScaffoldedCmd())
 	cmd.AddCommand(newPruneCmd())
 	cmd.AddCommand(newMigrateCmd())
+	// `import` moves another platform's project in (project_import_supabase.go).
+	cmd.AddCommand(newProjectImportCmd())
 	cmd.AddCommand(newUpgradeCmd())
 	cmd.AddCommand(newMapCmd())
 	cmd.AddCommand(newShapesCmd())

@@ -48,7 +48,8 @@ var obsIssueSchema = obsout.Schema{
 		"events", "events.time", "events.trace_id", "events.span_id", "events.version", "events.message", "events.attributes.*",
 		"bug_reports", "bug_reports.id", "bug_reports.time", "bug_reports.product", "bug_reports.severity", "bug_reports.title",
 		"bug_reports.summary", "bug_reports.expected", "bug_reports.actual", "bug_reports.evidence",
-		"frames", "frames.function", "frames.file", "frames.line", "frames.in_app",
+		"frames", "frames.function", "frames.file", "frames.line", "frames.in_app", "frames.module", "frames.symbolicated", "frames.inlined",
+		"symbolication", "symbolication.build", "symbolication.symbolicated", "symbolication.missing",
 		"by_version", "by_version.version", "by_version.events", "by_version.affected", "by_version.affected_unit", "by_version.first_seen", "by_version.last_seen",
 		"co_occurring_issue_ids", "incident_issue_ids",
 		"release", "release.version", "release.promotion_id", "release.promoted_at", "release.unsettled",
@@ -128,6 +129,20 @@ type obsIssueFrameDoc struct {
 	File     string `json:"file,omitempty"`
 	Line     int    `json:"line,omitempty"`
 	InApp    bool   `json:"in_app,omitempty"`
+	// Module, Symbolicated and Inlined are a mobile app's frame's: its binary
+	// or bundle, whether a debug file of its build resolved it, and whether it
+	// was inlined into the frame after it.
+	Module       string `json:"module,omitempty"`
+	Symbolicated bool   `json:"symbolicated,omitempty"`
+	Inlined      bool   `json:"inlined,omitempty"`
+}
+
+// obsIssueSymbolicationDoc says how a mobile app's issue was read through
+// its build's debug files.
+type obsIssueSymbolicationDoc struct {
+	Build        string   `json:"build"`
+	Symbolicated bool     `json:"symbolicated"`
+	Missing      []string `json:"missing,omitempty"`
 }
 
 type obsIssueVersionDoc struct {
@@ -163,10 +178,13 @@ type obsIssueDoc struct {
 	LatestEvent *obsIssueEventDoc  `json:"latest_event,omitempty"`
 	Events      []obsIssueEventDoc `json:"events,omitempty"`
 	// BugReports are the bodies of the bug reports the shown events carry.
-	BugReports  []obsBugReportDoc    `json:"bug_reports,omitempty"`
-	Frames      []obsIssueFrameDoc   `json:"frames,omitempty"`
-	ByVersion   []obsIssueVersionDoc `json:"by_version,omitempty"`
-	CoOccurring []string             `json:"co_occurring_issue_ids,omitempty"`
+	BugReports []obsBugReportDoc  `json:"bug_reports,omitempty"`
+	Frames     []obsIssueFrameDoc `json:"frames,omitempty"`
+	// Symbolication is set for a mobile app's issue whose build has debug
+	// files filed (forge obs client-symbols).
+	Symbolication *obsIssueSymbolicationDoc `json:"symbolication,omitempty"`
+	ByVersion     []obsIssueVersionDoc      `json:"by_version,omitempty"`
+	CoOccurring   []string                  `json:"co_occurring_issue_ids,omitempty"`
 	// Incident are the other issues of this issue's incident: the same cause,
 	// first seen close in time, in any service.
 	Incident []string `json:"incident_issue_ids,omitempty"`
@@ -297,7 +315,11 @@ func runObsIssue(ctx context.Context, d obsDeps, id, env string, o obsIssueOpts)
 		doc.LatestEvent = &e
 	}
 	for _, f := range res.Frames {
-		doc.Frames = append(doc.Frames, obsIssueFrameDoc{Function: f.Function, File: f.File, Line: f.Line, InApp: f.InApp})
+		doc.Frames = append(doc.Frames, obsIssueFrameDoc{Function: f.Function, File: f.File, Line: f.Line, InApp: f.InApp,
+			Module: f.Module, Symbolicated: f.Symbolicated, Inlined: f.Inlined})
+	}
+	if s := res.Symbolication; s != nil {
+		doc.Symbolication = &obsIssueSymbolicationDoc{Build: s.Build, Symbolicated: s.Symbolicated, Missing: s.Missing}
 	}
 	for _, v := range res.ByVersion {
 		doc.ByVersion = append(doc.ByVersion, obsIssueVersionDoc{Version: v.Version, Events: v.Events, Affected: v.Affected, AffectedUnit: v.AffectedUnit, FirstSeen: v.FirstSeen, LastSeen: v.LastSeen})
@@ -403,12 +425,29 @@ func suspectCommits(ctx context.Context, errOut io.Writer, res obsbackend.GetIss
 	return out, ""
 }
 
+// renderIssueFrame prints one frame: a resolved one as function and source
+// position, an unresolved one of a mobile app as it was reported.
+func renderIssueFrame(w io.Writer, f obsIssueFrameDoc) {
+	mark := ""
+	if f.Inlined {
+		mark = " (inlined)"
+	}
+	switch {
+	case f.File != "" && f.Line > 0:
+		fmt.Fprintf(w, "  %s  %s:%d%s\n", f.Function, f.File, f.Line, mark)
+	case f.File != "":
+		fmt.Fprintf(w, "  %s  %s%s\n", f.Function, f.File, mark)
+	default:
+		fmt.Fprintf(w, "  %s%s\n", f.Function, mark)
+	}
+}
+
 func issueSuggestions(env string, res obsbackend.GetIssueResult) []string {
 	var cmds []string
 	if t := res.Issue.LatestTraceID; t != "" {
 		cmds = append(cmds, obsout.Command("forge", "obs", "trace", t, env), obsout.Command("forge", "obs", "logs", env, "--trace", t))
 	}
-	if res.Issue.Status != obsbackend.IssueResolved && !strings.HasPrefix(res.Issue.ID, obsquery.LocalIssuePrefix) {
+	if res.Issue.Status != obsbackend.IssueResolved && !obsquery.IsLocalIssueID(res.Issue.ID) {
 		cmds = append(cmds, obsout.Command("forge", "obs", "issue", "resolve", res.Issue.ID, env, "--in", "next"))
 	}
 	return obsout.Suggest(cmds...)
@@ -459,8 +498,19 @@ func renderIssue(w io.Writer, doc obsIssueDoc) {
 	}
 	if len(doc.Frames) > 0 {
 		fmt.Fprintln(w, "\nframes:")
+		if s := doc.Symbolication; s != nil {
+			switch {
+			case s.Symbolicated:
+				fmt.Fprintf(w, "  (symbolicated with build %s's debug files)\n", s.Build)
+			default:
+				fmt.Fprintf(w, "  (unsymbolicated: build %s)\n", s.Build)
+			}
+		}
 		for _, f := range doc.Frames {
-			fmt.Fprintf(w, "  %s  %s:%d\n", f.Function, f.File, f.Line)
+			renderIssueFrame(w, f)
+		}
+		if s := doc.Symbolication; s != nil && len(s.Missing) > 0 {
+			fmt.Fprintf(w, "  missing: %s (%s obs client-symbols upload <env> <app> --build %s <files>)\n", strings.Join(s.Missing, "; "), Name(), s.Build)
 		}
 	}
 	if len(doc.ByVersion) > 0 {

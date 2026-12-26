@@ -44,10 +44,10 @@ func TestVisitorDayAndCrossAppFirstTouch(t *testing.T) {
 	start := time.Date(2026, 3, 16, 0, 0, 0, 0, time.UTC)
 	end := start.Add(24 * time.Hour)
 	clause := BrowserAttributionCTEs(nil)
-	if got := ch.run(clause+` SELECT channel, count() FROM visitor_first GROUP BY channel ORDER BY channel`, start, end); got != "Direct\t2\nOrganic search\t1" {
+	if got := ch.run(clause+` SELECT channel, count() FROM visitor_first GROUP BY channel ORDER BY channel`, start, end, "e1", "e2"); got != "Direct\t2\nOrganic search\t1" {
 		t.Fatalf("cross-app first touches = %q", got)
 	}
-	if got := ch.run(AttributionCTEs(nil)+` SELECT h, count() FROM first GROUP BY h ORDER BY h`, start, end); got != "midnight-batch\t1\nshared\t2\nyesterday\t1" {
+	if got := ch.run(AttributionCTEs(nil)+` SELECT h, count() FROM first GROUP BY h ORDER BY h`, start, end, "e1", "e2"); got != "midnight-batch\t1\nshared\t2\nyesterday\t1" {
 		t.Fatalf("raw-hash attribution = %q", got)
 	}
 }
@@ -61,10 +61,10 @@ func TestTrafficSameDayComparisonLinkEvidence(t *testing.T) {
 	ch := newClickHouse(t, "forge_obsbuiltin_comparison", seed)
 	start := time.Date(2026, 3, 16, 10, 0, 0, 0, time.UTC)
 	p := panel(t, Traffic(Input{Web: true}), TrafficVisitorsPanel)
-	if got := ch.filtered(p.SQL, start, start.Add(time.Hour), nil, 3600); got != "2\t1" {
+	if got := ch.filtered(p.SQL, start, start.Add(time.Hour), nil, 3600, "e1"); got != "2\t1" {
 		t.Fatalf("headline = %q", got)
 	}
-	if got := ch.filtered(p.TrendSQL, start, start.Add(time.Hour), nil, 3600); got != "2026-03-16 10:00:00\t2" {
+	if got := ch.filtered(p.TrendSQL, start, start.Add(time.Hour), nil, 3600, "e1"); got != "2026-03-16 10:00:00\t2" {
 		t.Fatalf("trend = %q", got)
 	}
 }

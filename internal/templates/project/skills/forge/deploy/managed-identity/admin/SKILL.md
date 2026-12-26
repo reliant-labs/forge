@@ -35,7 +35,7 @@ A hosted env that declares `forge.ManagedIdentity` gets one line in `forge env s
 
 ### Who may call it
 
-The endpoint comes from that env's `ControlPlane` KCL. Credentials use the usual precedence: `--token`, the declared token env var, the stored `forge login`, then the host session helper (under Reliant, no extra login is needed). The org comes from the authenticated control plane and the env id is looked up by exact project/name; there is no org override.
+The endpoint comes from that env's `ControlPlane` KCL. Credentials resolve as for every verb: `--token`, the declared token env var, then this machine's sign-in (the host's credential helper when one is set, so under Reliant no extra login is needed; else the stored `forge login`). The org comes from the authenticated control plane and the env id is looked up by exact project/name; there is no org override.
 
 | what | needs |
 |---|---|

@@ -173,6 +173,65 @@ func (i issuer) token(t *testing.T, aud, sub string) string {
 	return s
 }
 
+// Policy expiry must remove authority independently of token expiry, including
+// tokens issued by the still-present role after the policy's lifetime.
+func TestSmoke_PolicyExpiration(t *testing.T) {
+	b := startOpenBao(t)
+	iss := newIssuer(t)
+	layout := pinLayout()
+	const subject = "system:serviceaccount:platform:controller"
+	grant, err := (ReadRequest{Org: pinOrg, Env: pinEnv, Names: []string{"API_TOKEN"}}).Grant(layout, Reader{
+		Purpose: "deployer", Subject: subject, TokenTTL: "10m", Expires: "5s",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount := Mount{Cluster: "local", Trust: Trust{PublicKeys: []string{iss.pem}, BoundIssuer: "https://kubernetes.default.svc"}}
+	b.mustRoot(http.MethodPut, mount.EnablePath(), mount.EnablePayload())
+	b.mustRoot(http.MethodPut, mount.ConfigPath(), mount.ConfigPayload())
+	path := pinDir + "/API_TOKEN"
+	b.mustRoot(http.MethodPut, path, map[string]any{"data": map[string]any{"value": "expiry-test"}})
+	b.mustRoot(http.MethodPut, grant.Policy.Path(), grant.Policy.Payload())
+	b.mustRoot(http.MethodPut, grant.RolePath, grant.RoleData)
+	login := func() string {
+		t.Helper()
+		code, out := b.do("", http.MethodPut, "auth/"+layout.ReaderMount+"/login", map[string]any{
+			"role": grant.Policy.Name, "jwt": iss.token(t, layout.ReaderAudience, subject),
+		})
+		if code != 200 {
+			t.Fatalf("login = %d: %v", code, out)
+		}
+		return out["auth"].(map[string]any)["client_token"].(string)
+	}
+	token := login()
+	if code, out := b.do(token, http.MethodGet, path, nil); code != 200 {
+		t.Fatalf("read before policy expiry = %d: %v", code, out)
+	}
+	// Allow the server's expiry worker time to run, but never delete the policy
+	// ourselves: this must fail if OpenBao ignores Payload's ttl field.
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		code, out := b.do(token, http.MethodGet, path, nil)
+		if code == 403 {
+			break
+		}
+		if code != 200 || time.Now().After(deadline) {
+			t.Fatalf("read after policy expiry = %d: %v; want 403", code, out)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	// The old token is still alive; denial must come from policy expiration.
+	if code, out := b.do(token, http.MethodGet, "auth/token/lookup-self", nil); code != 200 {
+		t.Fatalf("existing token expired before policy: %d: %v", code, out)
+	}
+	fresh := login()
+	for _, tok := range []string{token, fresh} {
+		if code, out := b.do(tok, http.MethodGet, path, nil); code != 403 {
+			t.Errorf("read after policy expiry = %d: %v; want 403", code, out)
+		}
+	}
+}
+
 func TestSmoke_JWTRoleBatchTokenAndExactPaths(t *testing.T) {
 	b := startOpenBao(t)
 	iss := newIssuer(t)

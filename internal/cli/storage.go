@@ -240,17 +240,17 @@ func newStorageCheckCmd(load func() (storage.Policy, string, error)) *cobra.Comm
 		if err != nil {
 			return err
 		}
-		override, err := reserveOverride(checkReserve)
+		override, err := reserveOverride(checkReserve, cmd.Flags().Changed("reserve"))
 		if err != nil {
 			return err
 		}
 		if len(paths) == 0 {
 			paths = []string{"."}
 		}
-		return admitBuild(p, lane, override, cmd.ErrOrStderr(), paths...)
+		return admitBuild(p, lane, override, cmd.ErrOrStderr(), nil, paths...)
 	}}
-	check.Flags().Uint64Var(&checkReserve, "reserve", 0, "refuse below this many GiB free for this run only, instead of the policy's reserve (default: $"+storage.ReserveOverrideEnv+", else the policy)")
-	check.Flags().StringVar(&checkLane, "lane", "heavy", "what the build writes: heavy (images, whole-project builds: the policy reserve), host (one binary for a host process: refused below "+fmt.Sprint(storage.HostBuildReserveGiB)+" GiB, warned below the policy reserve) or light (no go or image build: "+fmt.Sprint(storage.LightBuildReserveGiB)+" GiB); default $"+storageLaneEnv+", which forge env up sets to host for its host processes")
+	check.Flags().Uint64Var(&checkReserve, "reserve", 0, "refuse below this many GiB free for this run only, instead of the policy's reserve; 0 turns the check off (default: $"+storage.ReserveOverrideEnv+", else the policy)")
+	check.Flags().StringVar(&checkLane, "lane", "heavy", "what the build writes: heavy (images, whole-project builds: the policy reserve), host (one binary for a host process: refused below "+fmt.Sprint(storage.HostBuildReserveGiB)+" GiB, warned below the policy reserve) or light (no go or image build, such as a static site: refused only when its estimated writes do not fit, warned below the policy reserve); default $"+storageLaneEnv+", which forge env up sets to host for its host processes")
 	return check
 }
 
@@ -281,10 +281,10 @@ var checkBuildStorageFn = func(project string) error {
 }
 
 // checkLightBuildStorageFn is checkBuildStorageFn for a LIGHT build lane (no
-// go build, no image build): admitted under storage.LightBuildReserveGiB
-// rather than the heavy-build reserve.
-var checkLightBuildStorageFn = func(project string) error {
-	return checkBuildStorageLane(project, os.Stderr, laneLight)
+// go build, no image build): refused only when what the sites are estimated to
+// write does not fit. With no sites, project is the one being built.
+var checkLightBuildStorageFn = func(project string, sites ...siteBuild) error {
+	return checkBuildStorageLane(project, os.Stderr, laneLight, sites...)
 }
 
 // checkHostBuildStorageFn is checkBuildStorageFn for the HOST lane: the go
@@ -296,16 +296,28 @@ var checkHostBuildStorageFn = func(project string) error {
 	return checkBuildStorageLane(project, os.Stderr, laneHost)
 }
 
+// checkEnvUpStorage is `forge env up`'s check before it renders or starts
+// anything. A project with no Go module at its root (a static site) has no
+// host binary to build, only node_modules and its output, so it is light. A
+// host workload is still checked under the host lane when it launches.
+func checkEnvUpStorage(project string) error {
+	if _, err := os.Stat(filepath.Join(project, "go.mod")); os.IsNotExist(err) {
+		return checkLightBuildStorageFn(project)
+	}
+	return checkHostBuildStorageFn(project)
+}
+
 // buildLane is how much disk a build may write, which decides the reserve it
 // is admitted under. The policy's host_reserve_gib is sized for the heavy lane
 // (image builds, cluster nodes, whole-project go builds); a lighter lane is
-// held to a smaller floor (storage.Policy.HostBuild / LightBuild).
+// held to a smaller floor (storage.Policy.HostBuild), and a light one only to
+// what it writes (siteNeeds).
 type buildLane string
 
 const (
 	laneHeavy buildLane = "heavy" // image, external and release builds: the full policy reserve
 	laneHost  buildLane = "host"  // one binary for a host process: storage.HostBuildReserveGiB
-	laneLight buildLane = "light" // no go build, no image build: storage.LightBuildReserveGiB
+	laneLight buildLane = "light" // no go build, no image build: its estimated writes
 )
 
 // storageLaneEnv names the lane a bare `forge storage check` admits under
@@ -327,33 +339,42 @@ func parseBuildLane(s string) (buildLane, error) {
 	}
 }
 
-// floor is the policy a build in lane l is REFUSED under.
+// floor is the policy a build in lane l is REFUSED under; a light build is
+// refused by what it writes instead (storage.CheckNeeds).
 func (l buildLane) floor(p storage.Policy) storage.Policy {
-	switch l {
-	case laneHost:
+	if l == laneHost {
 		return p.HostBuild()
-	case laneLight:
-		return p.LightBuild()
-	default:
-		return p
 	}
+	return p
 }
 
 // admitBuild is the admission decision every lane shares. With an override
-// (--reserve, or storage.ReserveOverrideEnv) the build is refused below
-// exactly that many GiB, whatever the lane: someone chose it for this run.
-// Otherwise the lane's floor refuses, and a lighter lane that starts between
-// its floor and the policy's reserve proceeds with one warning line, so the
-// machine's shortfall is never silent.
+// (--reserve, or storage.ReserveOverrideEnv) the build is refused below that
+// many GiB, whatever the lane: someone chose it for this run. A memory
+// filesystem is still held to at most storage.MemoryScratchFloorGiB.
+// Otherwise the lane refuses — below its floor, or, for a light build, when
+// its estimated writes do not fit — and a lighter lane that starts below the
+// policy's reserve proceeds with one warning line, so the machine's shortfall
+// is never silent. A reserve of 0, from either, refuses nothing.
+//
+// sites are what a light build writes; nil means one site at each of paths.
 //
 // A disk whose free space could not be read is not judged (storage.CheckSpace)
 // and gets one warning line naming the path and why, so the gap is visible.
-func admitBuild(p storage.Policy, lane buildLane, override uint64, warn io.Writer, paths ...string) error {
-	if override > 0 {
-		p.HostReserveGiB = override
+func admitBuild(p storage.Policy, lane buildLane, override reserveSetting, warn io.Writer, sites []siteBuild, paths ...string) error {
+	if override.set {
+		p.HostReserveGiB = override.gib
+	}
+	if p.HostReserveGiB == 0 {
+		return nil
+	}
+	if override.set {
 		disks, err := buildSpaceFn(p, paths...)
 		warnUnreadableDisks(warn, disks)
 		return err
+	}
+	if lane == laneLight {
+		return admitLightBuild(p, warn, sites, paths...)
 	}
 	floor := lane.floor(p)
 	disks, err := buildSpaceFn(floor, paths...)
@@ -365,11 +386,40 @@ func admitBuild(p storage.Policy, lane buildLane, override uint64, warn io.Write
 		return nil
 	}
 	var short *storage.ReserveError
-	if _, err := buildSpaceFn(p, paths...); errors.As(err, &short) {
-		fmt.Fprintf(warn, "warning: host disk %s has %.1f GiB free, below the machine's %d GiB storage reserve; building anyway: a %s build is refused only below %d GiB ('forge storage gc --apply' frees space)\n",
-			short.Path, float64(short.Available)/float64(storage.GiB), short.ReserveGiB, lane, floor.HostReserveGiB)
+	if _, err := buildSpaceFn(p, paths...); errors.As(err, &short) && !short.MemoryBacked() {
+		warnShortDisk(warn, short, fmt.Sprintf("a %s build is refused only below %d GiB", lane, floor.HostReserveGiB))
 	}
 	return nil
+}
+
+// admitLightBuild admits a build small enough to estimate: refused when its
+// writes do not fit, warned when a disk is below the policy's reserve.
+func admitLightBuild(p storage.Policy, warn io.Writer, sites []siteBuild, paths ...string) error {
+	if len(sites) == 0 {
+		for _, path := range paths {
+			sites = append(sites, siteBuild{dir: path})
+		}
+	}
+	if _, err := storage.CheckNeeds(siteNeeds(sites)); err != nil {
+		return err
+	}
+	disks, err := buildSpaceFn(p, paths...)
+	warnUnreadableDisks(warn, disks)
+	var short *storage.ReserveError
+	if !errors.As(err, &short) {
+		return err
+	}
+	// A small memory filesystem that holds the build's writes is not low.
+	if !short.MemoryBacked() {
+		warnShortDisk(warn, short, "a light build is refused only when it would not fit")
+	}
+	return nil
+}
+
+// warnShortDisk is the line a build admitted below the reserve leaves.
+func warnShortDisk(warn io.Writer, short *storage.ReserveError, why string) {
+	fmt.Fprintf(warn, "warning: host disk %s has %.1f GiB free, below the machine's %d GiB storage reserve; building anyway: %s ('forge storage gc --apply' frees space)\n",
+		short.Path, float64(short.Available)/float64(storage.GiB), short.ReserveGiB, why)
 }
 
 // warnUnreadableDisks prints one line per disk storage.CheckSpace could not
@@ -386,14 +436,21 @@ func warnUnreadableDisks(warn io.Writer, disks []storage.Disk) {
 // admitBuild's lanes are testable on any host's real free space.
 var buildSpaceFn = storage.CheckBuildSpace
 
-// reserveOverride is the per-run reserve: the flag when it is set, else
-// storage.ReserveOverrideEnv, else 0 (the policy decides).
-func reserveOverride(flagGiB uint64) (uint64, error) {
-	if flagGiB > 0 {
-		return flagGiB, nil
+// reserveSetting is a reserve chosen for one run; unset leaves it to the
+// policy, and a set 0 turns the check off.
+type reserveSetting struct {
+	gib uint64
+	set bool
+}
+
+// reserveOverride is the per-run reserve: the flag when it was given, else
+// storage.ReserveOverrideEnv.
+func reserveOverride(flagGiB uint64, flagSet bool) (reserveSetting, error) {
+	if flagSet {
+		return reserveSetting{gib: flagGiB, set: true}, nil
 	}
-	n, _, err := storage.ReserveOverride(os.Getenv)
-	return n, err
+	n, set, err := storage.ReserveOverride(os.Getenv)
+	return reserveSetting{gib: n, set: set}, err
 }
 
 // enforceReserveEnv turns the host reserve back into a refusal on a CI
@@ -425,9 +482,9 @@ func checkBuildStorage(project string, warn io.Writer) error {
 	return checkBuildStorageLane(project, warn, laneHeavy)
 }
 
-// checkBuildStorageLane is checkBuildStorage, admitted under lane's floor
-// (admitBuild) and the per-run override.
-func checkBuildStorageLane(project string, warn io.Writer, lane buildLane) error {
+// checkBuildStorageLane is checkBuildStorage, admitted as lane is (admitBuild)
+// under the per-run override.
+func checkBuildStorageLane(project string, warn io.Writer, lane buildLane, sites ...siteBuild) error {
 	path, err := storage.DefaultPath()
 	if err != nil {
 		return err
@@ -436,11 +493,11 @@ func checkBuildStorageLane(project string, warn io.Writer, lane buildLane) error
 	if err != nil {
 		return err
 	}
-	override, err := reserveOverride(0)
+	override, err := reserveOverride(0, false)
 	if err != nil {
 		return err
 	}
-	err = admitBuild(p, lane, override, warn, project)
+	err = admitBuild(p, lane, override, warn, sites, project)
 	var short *storage.ReserveError
 	if !errors.As(err, &short) || !buildinfo.IsCI() || os.Getenv(enforceReserveEnv) != "" {
 		return err

@@ -504,6 +504,79 @@ verified and pinned exactly as the executor's image above is, by
 `gh workflow run release-query-image.yml -f version=vX.Y.Z`. Local check:
 `task image:query:check`.
 
+#### First publication and recovery
+
+Before merging the first default-pin request (and on later image updates),
+verify the release attachment against the registry and the release tag's commit.
+Run these in a checkout with that release tag fetched, replacing `vX.Y.Z`:
+
+```sh
+version=vX.Y.Z
+commit=$(git rev-parse "$version^{commit}")
+gh release download "$version" --repo reliant-labs/forge --pattern forge-query.digest
+ref=$(cat forge-query.digest)
+digest=${ref##*@}
+test "$ref" = "ghcr.io/reliant-labs/forge-query:$version@$digest"
+test "$(docker buildx imagetools inspect "ghcr.io/reliant-labs/forge-query:$version" --format '{{.Manifest.Digest}}')" = "$digest"
+cosign verify "$ref" \
+  --certificate-identity "https://github.com/reliant-labs/forge/.github/workflows/release-query-image.yml@refs/tags/$version" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$commit"
+gh attestation verify "oci://$ref" --repo reliant-labs/forge \
+  --signer-workflow reliant-labs/forge/.github/workflows/release-query-image.yml \
+  --source-ref "refs/tags/$version" --source-digest "$commit" --deny-self-hosted-runners
+docker pull --platform linux/amd64 "$ref"
+docker pull --platform linux/arm64 "$ref"
+```
+
+Confirm the proposed `FORGE_QUERY_IMAGE` equals the verified attachment. Pull
+with the credentials available to the adopting environment (including an
+unauthenticated pull if public access is required); registry metadata alone
+is not proof of pullability. After adoption in a test environment, confirm the
+query pod is Ready, run an authorized read-only `forge db query`, and confirm
+an unauthorized identity is denied. A successful local image check does not
+prove these external publication or adoption steps.
+
+If publication stops after pushing the tag but before signing or attesting,
+a retry deliberately refuses the unverified existing image. Do not sign it by
+hand, bypass verification, or merge its pin. If it is an **unattached,
+unadopted** partial publication, remove that version's image tag/version from
+GHCR using the registry's package controls, confirm it is absent, then rerun
+the release-tag workflow so it builds, signs and attests its own image. A
+manual dispatch signs from its dispatch ref, not the release tag; an image
+from that run is not sufficient for the strict tag-identity check above. If
+the tag already has valid release-tag evidence, retrying can reuse it and
+finish the attachment and pin request without rebuilding. Attachments are
+not overwritten: investigate any mismatch rather than replacing evidence.
+For an already attached or adopted bad image, retain the immutable evidence
+and publish a corrected release instead of mutating that release's digest.
+
+If adoption fails, stop promotion and revert the default-pin request in
+`kcl/base.k` to the previous known-good `FORGE_QUERY_IMAGE`. For deployments
+already using the new image, restore the previous verified digest in their
+owned deployment manifest and redeploy; reverting the source pin alone does
+not change running pods. Repeat the Ready, authorized-query and denial
+checks on the rollback. This PR publishes the component, not a KCL deployment
+block: the pin is for subsequent renderer adoption. On the first publication
+there is no previous default image: restore the empty default pin and stop
+adoption. For a manually deployed trial with no previous verified image,
+remove the trial component deployment. This disables that component's query
+path; it does not alter database data or credentials.
+
+### The forge-dbdrill image
+
+`ghcr.io/reliant-labs/forge-dbdrill` (`cmd/forge-dbdrill`) restores a
+CloudNativePG database's newest backup into a throwaway cluster, checks it,
+reports, and deletes it. It is published, verified and pinned as the two images
+above are, by `.github/workflows/release-dbdrill-image.yml` running
+`scripts/release-component-image.sh` with `COMPONENT=forge-dbdrill`: the pin is
+`FORGE_DBDRILL_IMAGE` in `kcl/base.k`, the pin pull request
+`fix(db): pin the forge-dbdrill image of vX.Y.Z`, and the attached file
+`forge-dbdrill.digest`. Backfill or retry:
+`gh workflow run release-dbdrill-image.yml -f version=vX.Y.Z`. Local check:
+`task image:dbdrill:check`. Nothing renders it yet; its configuration file and
+the permissions it needs are documented in `internal/dbdrill`.
+
 ## 2. Bump the consumers
 
 Pre-launch, reliant and control-plane pin forge by **commit**, not by tag

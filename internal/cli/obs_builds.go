@@ -83,8 +83,8 @@ func newObsBuildsCmd() *cobra.Command {
 		Short: "A mobile app's crash-free sessions, users and exits per build",
 		Long: `Read a mobile app's (forge.ClientApp's) release health per build, newest first:
 its sessions and how many were crash-free, its users and how many were
-crash-free, its crash and error records, and, from MetricKit (iOS), its exits
-and how many were no crash. [env] defaults to dev; --since defaults to 7d.
+crash-free, its crash and error records, and its process exits and how many
+were no crash: MetricKit's on iOS, ApplicationExitInfo's on Android. [env] defaults to dev; --since defaults to 7d.
 
   ` + Name() + ` obs builds prod --client corewake-ios
   ` + Name() + ` obs builds prod --client corewake-android --since 30d --json
@@ -97,7 +97,10 @@ A session is crashed when one of its log records is a crash: FATAL, or no
 severity with exception.type, or the app.crash / device.crash event. MetricKit's
 daily payloads count exits per build with no identity at all: crash exits are
 abnormal, bad-access, illegal-instruction and watchdog exits; memory-pressure
-and resource-limit kills are the system's and are not crashes.
+and resource-limit kills are the system's and are not crashes. On Android,
+each ApplicationExitInfo the app logs as an app.exit event is an exit of the
+build in its app.exit.build: crash, crash_native, anr and
+initialization_failure exits are crashes, the user's and the system's are not.
 
 Newest first is by marketing version, then build, compared as numbers (10
 after 9, 1.4.10 after 1.4.9). The marketing version is the version's part
@@ -112,8 +115,9 @@ end, which is first_seen (--json); a numbered build is newer than an
 unnumbered one. The counts are the range's.
 
 A rate is shown only when there is something to divide (CRASH-FREE "-" means
-no sessions, no user identity or no MetricKit exit for that build). Crashes
-are counted whatever their stack: forge does not symbolicate.
+no sessions, no user identity or no process exit for that build). Crashes
+are counted whatever their stack; obs client-symbols upload makes their
+issues group by symbolicated frames.
 
 ` + obsBuildsSchema.Help(),
 		Args: cobra.RangeArgs(0, 1),

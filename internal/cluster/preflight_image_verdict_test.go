@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,6 +174,9 @@ func TestRegistryImageChecker_VerdictIsTheStatusCode(t *testing.T) {
 // release: a registry 500 whose message mentions "not found".
 func TestRegistryVerdict_5xxMentioningNotFoundIsInconclusive(t *testing.T) {
 	resp := &errcode.ErrorResponse{
+		// Never nil: Error dereferences it, and that fault can end the test
+		// program on Windows (golang/go#81238, #4008).
+		URL:    &url.URL{Scheme: "https", Host: "registry-1.docker.io"},
 		Method: http.MethodHead, StatusCode: http.StatusInternalServerError,
 		Errors: errcode.Errors{{Code: "UNKNOWN", Message: "received unexpected HTTP status: 500 Internal Server Error; manifest not found"}},
 	}

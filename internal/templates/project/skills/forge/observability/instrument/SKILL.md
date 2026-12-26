@@ -34,7 +34,7 @@ contract.
 | Tier | The app sends | `forge obs` gains | Typical cost |
 |---|---|---|---|
 | 0 Traces | the SDK, auto-instrumentation, the variables | `obs status`, `obs traces`, request rate, errors and p95 per endpoint, dashboards | 10-30 min per runtime |
-| 1 Issues | logs over OTLP; failures at ERROR with `exception.*` and a stable grouping key | `obs issues`, new and regressed issues, issue alerts | +10-20 min |
+| 1 Issues | logs over OTLP; failures at ERROR with `exception.*` and a stable grouping key | `obs issues`, new and regressed issues; issue alerts on Reliant Cloud hosting | +10-20 min |
 | 2 Release health | `service.version` = what was deployed, from CI; optionally `forge release record` | `obs check` verdicts per version, "first seen in", `obs issues --since-release` | +5-15 min |
 | 3 Events | product events as INFO log records | funnels, counts, retention over `product_events` | per event |
 

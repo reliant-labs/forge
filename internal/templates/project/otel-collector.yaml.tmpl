@@ -67,6 +67,22 @@ receivers:
         field: attributes["log.file.path"]
       # Declared log parsing: keeps a declared target's raw line (see above).
       - ${file:/var/log/forge/.telemetry/logs-preserve.yaml}
+      # Air lists the directories it watches before starting the app. Mark
+      # these plain-text lines as info before ClickStack infers a severity
+      # from the path (for example, "watching docs/runbooks/alerts").
+      - type: regex_parser
+        id: forge_air_watch
+        if: 'body matches "^watching .+$"'
+        regex: "^(?P<air_watch>watching) .+$"
+        on_error: send_quiet
+        severity:
+          parse_from: attributes.air_watch
+          mapping:
+            info: [watching]
+      - type: remove
+        id: forge_air_watch_cleanup
+        if: "attributes.air_watch != nil"
+        field: attributes.air_watch
       - type: json_parser
         if: 'body matches "^\\s*\\{"'
         parse_from: body

@@ -119,6 +119,9 @@ type kubectlRun func(ctx context.Context, args []string, stdin []byte) (stdout, 
 
 func contextKubectl(kctx string) kubectlRun {
 	return func(ctx context.Context, args []string, stdin []byte) ([]byte, []byte, error) {
+		if err := refuseSecretStream(ctx, args, stdin); err != nil {
+			return nil, nil, err
+		}
 		cmd := kubectlCmd(ctx, kctx, args...)
 		cmd.Stdin = bytes.NewReader(stdin)
 		var out, errb bytes.Buffer

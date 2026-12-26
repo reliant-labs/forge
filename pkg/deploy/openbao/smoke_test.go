@@ -131,6 +131,11 @@ type smoke struct {
 	// dockerArgs are extra `docker run` arguments for the converge container
 	// (mounts, hosts).
 	dockerArgs []string
+	// sealEnv is the server's BAO_STATIC_* environment; nil = the one key.
+	sealEnv []string
+	// dataFrom, when set, is a container whose /openbao/data volume the server
+	// mounts, so data outlives a restart; otherwise it is a tmpfs.
+	dataFrom string
 }
 
 func b64u(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -529,13 +534,25 @@ func (s *smoke) badToken() string { return "" }
 
 func (s *smoke) start() {
 	s.t.Helper()
-	out, err := exec.Command("docker", append(append(append([]string{"run", "-d", "--name", s.server, "--network", s.net},
-		testdocker.Labels(smokeDockerOwner)...), testdocker.Publish(8200)...),
-		"--tmpfs", "/openbao/data:uid=100,gid=1000", "--tmpfs", "/openbao/audit:uid=100,gid=1000",
+	data := []string{"--tmpfs", "/openbao/data:uid=100,gid=1000"}
+	if s.dataFrom != "" {
+		data = []string{"--volumes-from", s.dataFrom}
+	}
+	seal := s.sealEnv
+	if seal == nil {
+		seal = []string{"BAO_STATIC_KEY=" + s.hexKey}
+	}
+	args := append([]string{"run", "-d", "--name", s.server, "--network", s.net}, testdocker.Labels(smokeDockerOwner)...)
+	args = append(append(args, testdocker.Publish(8200)...), data...)
+	for _, e := range seal {
+		args = append(args, "-e", e)
+	}
+	args = append(args, "--tmpfs", "/openbao/audit:uid=100,gid=1000",
 		"-v", s.tlsDir+":/openbao/tls:ro", "-v", filepath.Join(s.dir, "config.hcl")+":/etc/bao/config.hcl:ro",
-		"-e", "BAO_STATIC_KEY="+s.hexKey, "-e", "BAO_API_ADDR=https://"+s.server+":8200",
+		"-e", "BAO_API_ADDR=https://"+s.server+":8200",
 		"-e", "BAO_CLUSTER_ADDR=https://127.0.0.1:8201", "-e", "BAO_RAFT_NODE_ID=n0",
-		smokeOpenBaoImage, "server", "-config=/etc/bao/config.hcl")...).CombinedOutput()
+		smokeOpenBaoImage, "server", "-config=/etc/bao/config.hcl")
+	out, err := exec.Command("docker", args...).CombinedOutput()
 	if err != nil {
 		s.t.Fatalf("docker run openbao: %v\n%s", err, out)
 	}

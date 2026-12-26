@@ -36,6 +36,18 @@ func PolicyRules(databases ...string) []rbacv1.PolicyRule {
 // query` cannot read forge_dash's. Give an identity that needs both the union
 // of the two calls' rules.
 func PolicyRulesFor(role Role, databases ...string) []rbacv1.PolicyRule {
+	dbs := make([]Database, len(databases))
+	for i, name := range databases {
+		dbs[i] = Database{Name: name}
+	}
+	return PolicyRulesForDatabases(role, dbs...)
+}
+
+// PolicyRulesForDatabases is [PolicyRulesFor] for databases that may set
+// ServerCASecret: the secrets rule names the Secret each one's CA is read from.
+// A certificate's Secret also holds the server's private key, which a get on it
+// reveals, as a get on <db>-ca reveals that CA's key.
+func PolicyRulesForDatabases(role Role, databases ...Database) []rbacv1.PolicyRule {
 	secretName := role.spec().secretName
 	rules := []rbacv1.PolicyRule{
 		{
@@ -55,7 +67,7 @@ func PolicyRulesFor(role Role, databases ...string) []rbacv1.PolicyRule {
 	seen := map[string]bool{}
 	var names []string
 	for _, db := range databases {
-		for _, n := range []string{secretName(db), CASecretName(db)} {
+		for _, n := range []string{secretName(db.Name), db.caSecret()} {
 			if !seen[n] {
 				seen[n] = true
 				names = append(names, n)

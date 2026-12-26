@@ -35,7 +35,8 @@ var ConvergeScript string
 // Names of what the component expects from, and hands to, its neighbours.
 const (
 	// StaticKeyKey is the key, in the Secret [Spec.UnsealSecret], holding the
-	// static seal key (hex or base64 of 32 bytes).
+	// static seal key (hex or base64 of 32 bytes). While Seal.PreviousKeyID
+	// is set, the Secret also holds both keys under [staticKeyFor] their ids.
 	StaticKeyKey = "static-key"
 	// ConnectionURLKey is the key, in [Spec.StorageSecret], holding the
 	// Postgres DSN.
@@ -72,7 +73,42 @@ func (s Spec) WithDefaults() Spec {
 }
 
 // UnsealSecret is the in-cluster Secret the static seal key is read from.
-func (s Spec) UnsealSecret() string { return s.Name + "-unseal" }
+// Managed rotations use a separate Secret for each pair of ids, stable across
+// the swap. ESO orphans it when previous is dropped, so restarting pods from
+// the preceding rollout can still resolve both keys until they are replaced.
+func (s Spec) UnsealSecret() string {
+	if s.Bootstrap != nil && s.Seal.PreviousKeyID != "" {
+		ids := []string{s.Seal.KeyID, s.Seal.PreviousKeyID}
+		sort.Strings(ids)
+		h := sha256.Sum256([]byte(strings.Join(ids, "\x00")))
+		return s.Name + "-unseal-" + hex.EncodeToString(h[:8])
+	}
+	return s.Name + "-unseal"
+}
+
+// staticKeyFor is the key of [Spec.UnsealSecret] holding the seal key with
+// this id, during a rotation.
+func staticKeyFor(keyID string) string { return StaticKeyKey + "-" + keyID }
+
+// sealEnv is what a pod reads its seal key or keys from.
+//
+// Outside a rotation the key id is in config.hcl and the key in BAO_STATIC_KEY.
+// During one, both ids are in the pod's own environment too, where they
+// override config.hcl (BAO_STATIC_SEAL_*): the ConfigMap is not versioned, so
+// a pod of the previous rollout that restarts reads the NEW config.hcl with its
+// OLD environment, and would pair the new id with the old key.
+func (s Spec) sealEnv() []corev1.EnvVar {
+	p := s.Seal.PreviousKeyID
+	if p == "" {
+		return []corev1.EnvVar{{Name: "BAO_STATIC_KEY", ValueFrom: secretKey(s.UnsealSecret(), StaticKeyKey)}}
+	}
+	return []corev1.EnvVar{
+		{Name: "BAO_STATIC_KEY", ValueFrom: secretKey(s.UnsealSecret(), staticKeyFor(s.Seal.KeyID))},
+		{Name: "BAO_STATIC_SEAL_CURRENT_KEY_ID", Value: s.Seal.KeyID},
+		{Name: "BAO_STATIC_SEAL_PREVIOUS_KEY", ValueFrom: secretKey(s.UnsealSecret(), staticKeyFor(p))},
+		{Name: "BAO_STATIC_SEAL_PREVIOUS_KEY_ID", Value: p},
+	}
+}
 
 // StorageSecret is the in-cluster Secret the Postgres DSN is read from.
 func (s Spec) StorageSecret() string { return s.Name + "-storage" }
@@ -379,6 +415,9 @@ func (s Spec) serverConfig() (string, error) {
 	}
 
 	w("%s", s.publicListener())
+	if s.Seal.PreviousKeyID != "" {
+		w("# Seal-key rotation: each pod's key ids and previous key come from its\n# environment (BAO_STATIC_SEAL_*), which overrides this block.\n")
+	}
 	w("seal \"static\" {\n  current_key_id = %q\n  current_key = \"env://BAO_STATIC_KEY\"\n}\n\n", s.Seal.KeyID)
 	w("telemetry {\n  disable_hostname = true\n  prometheus_retention_time = \"24h\"\n}\n")
 	if s.Audit.Stdout {
@@ -408,8 +447,8 @@ func (s Spec) podTemplate(cfg string) corev1.PodTemplateSpec {
 		{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}}},
 		{Name: "BAO_API_ADDR", Value: apiURL},
 		{Name: "BAO_CLUSTER_ADDR", Value: "https://$(POD_IP):" + strconv.Itoa(ClusterPort)},
-		{Name: "BAO_STATIC_KEY", ValueFrom: secretKey(s.UnsealSecret(), StaticKeyKey)},
 	}
+	env = append(env, s.sealEnv()...)
 	if s.raft() {
 		env = append(env, corev1.EnvVar{Name: "BAO_RAFT_NODE_ID", Value: "$(POD_NAME)"})
 	} else {

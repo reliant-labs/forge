@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // Slot count file: the class directory's slot-count file sets a class's slot
@@ -26,6 +29,38 @@ import (
 // SlotCountFile is the class directory's file that sets the slot count.
 const SlotCountFile = "slot-count"
 
+// refused reports whether an error is Windows refusing a file only while
+// another handle has it open; always false elsewhere. A seam for the tests.
+var refused = atomicfile.Transient
+
+// refusedRetryBudget outlasts the reads and replaces of the other processes,
+// each of a few bytes.
+const refusedRetryBudget = 2 * time.Second
+
+// retryRefused runs op until it succeeds, fails for another reason than
+// refused, or refusedRetryBudget is over. Waiters read the slot-count file all
+// the time, so on Windows a replace meets a reader and a reader a replace.
+func retryRefused(op func() error) error {
+	deadline := time.Now().Add(refusedRetryBudget)
+	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
+		err := op()
+		if err == nil || !refused(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(delay)
+	}
+}
+
+// readSlotCount reads the slot-count file at path. A reader that gave up at
+// the first refusal would count the machine's default slots for that attempt.
+func readSlotCount(path string) (data []byte, err error) {
+	err = retryRefused(func() error {
+		data, err = os.ReadFile(path)
+		return err
+	})
+	return data, err
+}
+
 // recount resolves c's slots from the class directory's SlotCountFile, else
 // from the machine. A capacity set by SlotsEnv or Options.Slots is returned as
 // it is.
@@ -36,7 +71,7 @@ func (c Capacity) recount(dir string, env []string) (Capacity, error) {
 	c.Slots, c.Source = DefaultSlots(c.Machine), c.defaultSource()
 	bulk := 0
 	path := filepath.Join(dir, SlotCountFile)
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := readSlotCount(path); err == nil {
 		line, _, _ := strings.Cut(string(data), "\n")
 		if n, b, ok := parseSlotCount(line); ok {
 			c.Slots, c.Source, bulk = n, path, b
@@ -89,7 +124,7 @@ func SetSlotCount(class string, opt Options, slots, bulk int) error {
 	}
 	path := filepath.Join(dir, SlotCountFile)
 	if slots == 0 {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := retryRefused(func() error { return os.Remove(path) }); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		return nil
@@ -113,5 +148,5 @@ func SetSlotCount(class string, opt Options, slots, bulk int) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return retryRefused(func() error { return os.Rename(tmp.Name(), path) })
 }

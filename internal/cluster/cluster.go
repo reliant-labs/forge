@@ -2309,6 +2309,16 @@ func KubectlApplyNamespaced(ctx context.Context, kctx, namespace, manifests stri
 // rollout-strategy recovery, and the apply-completeness verification every
 // forge apply is gated on.
 func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests string) error {
+	// secret_checks = "declared": the convergence, the annotation drop and the
+	// apply below all read the objects they write, so Secrets leave the stream
+	// here and are written without a read (secret_fence.go).
+	if _, fenced := SecretReadsFenced(ctx); fenced {
+		rest, err := writeSecretsWithoutReading(ctx, kctx, namespace, manifests)
+		if err != nil || strings.TrimSpace(rest) == "" {
+			return err
+		}
+		manifests = rest
+	}
 	// A Secret that was once `kubectl apply`d holds a copy of its values in an
 	// annotation, which this apply could refresh (secret_last_applied.go).
 	if err := dropSecretLastApplied(ctx, contextKubectl(kctx), namespace, manifests); err != nil {
@@ -2540,6 +2550,9 @@ func applyOnce(ctx context.Context, kctx, namespace, manifests string) (applyStd
 			return "", "", err
 		}
 		args = append(args, "-o", "json")
+	}
+	if err := refuseSecretStream(ctx, args, []byte(manifests)); err != nil {
+		return "", "", err
 	}
 	cmd := kubectlCmd(ctx, kctx, args...)
 	cmd.Stdin = strings.NewReader(manifests)
@@ -3588,6 +3601,9 @@ func ApplySecrets(ctx context.Context, kctx, namespace, fieldManager, manifests 
 		return fmt.Errorf("refusing to apply Secrets without a field manager")
 	}
 	args := []string{"apply", "--server-side", "--field-manager", fieldManager, "--force-conflicts", "-n", namespace, "-f", "-"}
+	if err := refuseSecretStream(ctx, args, []byte(manifests)); err != nil {
+		return err
+	}
 	cmd := kubectlCmd(ctx, kctx, args...)
 	cmd.Stdin = strings.NewReader(manifests)
 	var errBuf bytes.Buffer

@@ -120,6 +120,11 @@ func (s Spec) validateBootstrap() []error {
 		bad("esoNamespace %q must be an RFC-1123 label", b.ESONamespace)
 	}
 	ids := map[string]string{"sealSecretID": b.SealSecretID, "escrowSecretID": b.EscrowSecretID}
+	if (s.Seal.PreviousKeyID == "") != (b.PreviousSealSecretID == "") {
+		bad("previousSealSecretID and seal.previousKeyID are declared together: a previous key needs both its id and the secret holding it")
+	} else if b.PreviousSealSecretID != "" {
+		ids["previousSealSecretID"] = b.PreviousSealSecretID
+	}
 	if s.Storage.Type == "postgres" {
 		ids["passwordSecretID"] = b.PasswordSecretID
 	} else if b.PasswordSecretID != "" {
@@ -206,7 +211,7 @@ func (s Spec) bootstrapObjects() []any {
 		}}},
 	}
 
-	externalSecret := func(name string, target map[string]any, data map[string]any) map[string]any {
+	externalSecret := func(name string, target map[string]any, data ...any) map[string]any {
 		target["name"], target["creationPolicy"], target["deletionPolicy"] = name, "Orphan", "Retain"
 		return map[string]any{
 			"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret", "metadata": meta(name),
@@ -214,16 +219,30 @@ func (s Spec) bootstrapObjects() []any {
 				"refreshInterval": BootstrapRefresh,
 				"secretStoreRef":  map[string]any{"name": s.BootstrapStore(), "kind": "SecretStore"},
 				"target":          target,
-				"data":            []any{data},
+				"data":            data,
 			},
 		}
 	}
+	sealKey := func(secretKey, id string) any {
+		return map[string]any{
+			"secretKey": secretKey,
+			"remoteRef": map[string]any{"key": id, "version": SealSecretVersion},
+		}
+	}
+	// StaticKeyKey is always the current key. During a rotation each key is
+	// there under its own id as well, which is what the pods read: bytes
+	// under an id never change, so a pod starting before or after a sync
+	// pairs every id with its own key. UnsealSecret isolates the rotation's
+	// target from the final single-key target. Its Orphan policy retains both
+	// entries for old containers restarting during that final rollout; clean
+	// up the orphan only after every old pod has been replaced.
+	seal := []any{sealKey(StaticKeyKey, b.SealSecretID)}
+	if p := s.Seal.PreviousKeyID; p != "" {
+		seal = append(seal, sealKey(staticKeyFor(s.Seal.KeyID), b.SealSecretID), sealKey(staticKeyFor(p), b.PreviousSealSecretID))
+	}
 	objs := []any{
 		reader, role, binding, store,
-		externalSecret(s.UnsealSecret(), map[string]any{}, map[string]any{
-			"secretKey": StaticKeyKey,
-			"remoteRef": map[string]any{"key": b.SealSecretID, "version": SealSecretVersion},
-		}),
+		externalSecret(s.UnsealSecret(), map[string]any{}, seal...),
 	}
 	if s.Storage.Type == "postgres" {
 		objs = append(objs, externalSecret(s.StorageSecret(),

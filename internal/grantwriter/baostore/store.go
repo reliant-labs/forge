@@ -27,6 +27,7 @@ const (
 	storeBackoff  = 50 * time.Millisecond
 )
 
+// ErrUnreachable indicates that the store could not be reached.
 var ErrUnreachable = errors.New("the store is unreachable")
 
 type storeError struct {
@@ -38,6 +39,7 @@ func (e *storeError) Error() string {
 	return fmt.Sprintf("the store answered %d to %s %s", e.status, e.method, e.path)
 }
 
+// Status returns the store's HTTP error status, or zero for other errors.
 func Status(err error) int {
 	var se *storeError
 	if errors.As(err, &se) {
@@ -80,6 +82,7 @@ func New(deps Deps) (Service, error) {
 	}, nil
 }
 
+// LoginAuth holds the token and lease returned by a store login.
 type LoginAuth struct {
 	ClientToken   string `json:"client_token"`
 	LeaseDuration int64  `json:"lease_duration"`

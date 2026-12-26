@@ -1400,6 +1400,10 @@ schema ManagedDatabase(Database):
     `forge.OnHosted {}` the control plane must advertise the feature, and a
     cluster deploy refuses what forge does not yet render there.
 
+    ON A CLUSTER YOU RUN, `server` says how the instances run: image,
+    resources, storage class, placement, locale, failover quorum and Postgres
+    settings (DatabaseServer).
+
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).
     """
@@ -1413,6 +1417,10 @@ schema ManagedDatabase(Database):
     # Live dashboard panels over this database's data (DatabaseDashboards).
     # Absent means disabled.
     dashboards?: DatabaseDashboards
+    # How the instances run on a cluster you run (DatabaseServer): image,
+    # resources, storage class, placement, locale, failover quorum and
+    # Postgres settings. Refused when hosted.
+    server?: DatabaseServer
     # How the database itself is watched. Unset, it gets
     # forge.managed_database_telemetry(name) (kcl/database_telemetry.k): its
     # instances' metrics with a bounded allow list, its Postgres logs, a
@@ -1434,6 +1442,10 @@ schema ManagedDatabase(Database):
             "ManagedDatabase '${name}': forge.OnHosted.protection gates a hosted workload's or frontend's URL, and a database has none: drop `protection` from its runtime"
         not telemetry or _tel_targets_self(telemetry), \
             "ManagedDatabase '${name}': telemetry targets this database's instances itself, so selector, namespaces, cluster and address are refused"
+        not (server and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `server` describes a cluster you run, and the platform runs a hosted database: drop `server`, or bind it with forge.OnCluster"
+        not server or not server.failover_quorum or spec.synchronous not in [Undefined, None], \
+            "ManagedDatabase '${name}': server.failover_quorum is a check on synchronous replication: declare `spec.synchronous`, or drop failover_quorum"
         not (dashboards and spec.dashboards), \
             "ManagedDatabase '${name}' declares dashboards twice: set `dashboards = forge.DatabaseDashboards {...}` on the ManagedDatabase, not on `spec`"
         regex.match(name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
@@ -7441,6 +7453,29 @@ schema OpenBaoPostgres:
         database and role, "OpenBaoPostgres.database and role are required"
         max_parallel >= 1, "OpenBaoPostgres.max_parallel must be at least 1"
 
+schema StaticSealKey:
+    """A second static seal key and its id (StaticSeal.previous).
+
+        previous = forge.StaticSealKey {
+            key_id = "prod-2"
+            key = forge.BootstrapSecret {name = "openbao-unseal-prod-2", generate = forge.GeneratedSecret {bytes = 32, encoding = "hex"}}
+        }"""
+    key_id: str
+    key: BootstrapSecret
+
+    check:
+        regex.match(key_id, _SEAL_KEY_ID_RE), \
+            "StaticSealKey.key_id '${key_id}' must be letters, digits, '.', '_' and '-'"
+        not key.generate or _seal_key_shape(key.generate), \
+            "StaticSealKey.key.generate must be {kind = \"random\", bytes = 32, encoding = \"hex\"} with no prefix: a static seal key is exactly 32 bytes. Drop `generate` to provision the key out of band instead"
+
+_SEAL_KEY_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
+
+# A static seal key is exactly 32 random bytes, hex, with nothing around them.
+_seal_key_shape = lambda g: GeneratedSecret -> bool {
+    g.kind == "random" and g.bytes == 32 and g.encoding == "hex" and not g.prefix
+}
+
 schema StaticSeal:
     """Auto-unseal with a static AES-256 key: a restarted pod comes back
     unsealed with nobody present. The key is a BootstrapSecret, escrowed in
@@ -7448,18 +7483,40 @@ schema StaticSeal:
     makes the store's backups readable.
 
     Both defaults are derived from `-D env`, so two envs sharing a bootstrap
-    source never share a key. The generated key is 32 random bytes, hex."""
+    source never share a key. The generated key is 32 random bytes, hex.
+
+    ROTATING THE KEY takes `previous`, a second key the store can decrypt
+    with, and three releases. A store sealed under one key is re-encrypted to
+    `key` by its active node at unseal; nothing else moves it.
+
+      1. `key` = old, `previous` = NEW. Every pod learns both keys before any
+         pod writes under the new one.
+      2. Swap them: `key` = new, `previous` = old. The active node
+         re-encrypts the root and recovery keys to the new one ("upgrading
+         stored keys" in its log).
+      3. Drop `previous`. The store opens with the new key alone.
+
+    Wait for each release's rollout to finish before the next. Roll back step 2
+    only to step 1 (never past it): a pod without the new key cannot open a
+    store already re-encrypted to it. Keep the old key escrowed for as long as
+    a backup or export taken under it must stay readable."""
     type: "static" = "static"
     key_id: str = "1" if not _ENV_SUFFIX else _ENV_SUFFIX[1:] + "-1"
     key: BootstrapSecret = BootstrapSecret {
         name = "openbao-unseal" + _ENV_SUFFIX
         generate = GeneratedSecret {bytes = 32, encoding = "hex"}
     }
+    # The other key of a rotation, accepted for decryption only (see above).
+    previous?: StaticSealKey
 
     check:
-        regex.match(key_id, r"^[A-Za-z0-9][A-Za-z0-9._-]*$"), \
+        regex.match(key_id, _SEAL_KEY_ID_RE), \
             "StaticSeal.key_id '${key_id}' must be letters, digits, '.', '_' and '-'"
-        not key.generate or (key.generate.kind == "random" and key.generate.bytes == 32 and key.generate.encoding == "hex" and not key.generate.prefix), \
+        not previous or previous.key_id != key_id, \
+            "StaticSeal.previous.key_id is also the current key_id '${key_id}': the store picks a key by its id, so the two keys of a rotation need different ids"
+        not previous or previous.key.name != key.name, \
+            "StaticSeal.previous.key is the same BootstrapSecret as key ('${key.name}'): a rotation needs a second secret, because the current one is read at its first version forever. Name a new one, e.g. '${key.name}-2'"
+        not key.generate or _seal_key_shape(key.generate), \
             "StaticSeal.key.generate must be {kind = \"random\", bytes = 32, encoding = \"hex\"} with no prefix: a static seal key is exactly 32 bytes. Drop `generate` to provision the key out of band instead"
 
 schema OpenBaoRecovery:

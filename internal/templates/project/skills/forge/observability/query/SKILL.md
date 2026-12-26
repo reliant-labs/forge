@@ -15,16 +15,9 @@ keywords:
 
 # Querying the running system: `forge obs`
 
-After a change, four questions decide what to do next:
+Did it work, what broke, what is slow? `forge obs` reads the env's telemetry; `forge env releases` says what was live when. For database rows, use `forge db query` (`db/query`).
 
-- Did it work?
-- What broke?
-- What is slow?
-- What is in the database?
-
-`forge obs` answers the first three against an env's telemetry. `forge env releases` says which release was live when. `forge db query` answers the fourth (`db/query`).
-
-How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env> --class human` reads it, bots left out (`observability/site-speed`, including the raw `forge obs query` fallback). Use it rather than Lighthouse.
+For real-user page speed (Core Web Vitals: LCP, INP, CLS p75 per page), use `forge obs vitals <env> --class human`, not Lighthouse. It reads browser SDK telemetry, excluding bots (`observability/site-speed`, including the raw `forge obs query` fallback).
 
 ## The loop
 
@@ -122,18 +115,7 @@ Each section is read on its own and concurrently. A section the backend cannot a
 
 ## What was live when: `forge env releases`
 
-```bash
-forge env releases list prod --since 7d      # promotions, rollbacks, failed deploys: version, when, who, commits, gates, health
-forge env releases show prod v1.4.2          # commits and PRs, the shape diff vs the previous release, migrations, gates, health
-forge env releases show prod prom-7f3a     # the same, by promotion id
-forge env releases at prod 2026-10-21T14:05:00Z   # the release live then, and the ones bracketing it
-forge env releases at prod 0af7651916cd43dd8448eb211c80319c   # …at that trace's start (control-plane envs)
-forge env releases at prod 2h                # …two hours ago (or `now`)
-```
-
-`list` and `show` take `--json`, `--fields` and `--limit` like the `forge obs` verbs. `list` reads health for the newest 5 promotions by default: each verdict costs many telemetry queries on the hourly limit your alert rules share, so use `--health=false` for inexpensive polling. Each promotion's `health_lookup` is `read`, `not_read` or `failed`; no verdict is not a healthy one. The verdict needs `obs:read`; without it the release is listed with no verdict and a warning, never refused.
-
-`forge obs issue`, `forge obs trace` and `forge db query` documents carry the live `release` (`version`, `promotion_id`, `promoted_at`, `unsettled`), so an agent can go from an error to the change that shipped it. An unreadable ledger leaves `release` out with a warning on stderr; it never fails the verb.
+List promotions, inspect a release or find the release live at a timestamp or trace: `observability/query/releases` covers the commands, health lookups and live-release fields.
 
 ## The JSON contract
 

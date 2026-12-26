@@ -29,11 +29,32 @@ files on a host is the part that is hard to retrofit later:
   the API is its own forge project, and the site reaches it by URL (see
   "Growing a backend").
 
-If none of that matters — a one-off page that will never have a second env —
-a plain `index.html` is fine, and forge is the wrong shape for it.
+A single finished HTML file is a site too: see "Publish one HTML file".
 
 A PWA is a static site too: forge builds, hosts and ships it like any other.
 The service worker and web manifest are yours to add; forge scaffolds neither.
+
+## Publish one HTML file
+
+Someone has a finished page (a report, a mock-up) and wants a link to it. Give
+it a new folder of its own, as `index.html`:
+
+```bash
+mkdir my-page && cp report.html my-page/index.html && cd my-page
+forge project new --in-place --kind site --name my-page   # a name no other project in the org uses
+git init && git add -A && git commit -m "Publish one page"
+forge env deploy prod --yes                               # prints "url web: https://…"
+```
+
+That declares a `type = "static"` frontend with `public_dir = "."`: nothing is
+installed or built (`deploy/static-site/adopt`). `forge env delete prod --yes`
+takes it down. Say two things when you hand over the link:
+
+- **The URL is public.** Anyone who has it can open the page. Do not count on a
+  protection setting to restrict it.
+- **The whole folder is published**, except hidden files (`.well-known/` is
+  served), `deploy/`, `secrets/`, `forge.yaml`, `node_modules/` and agent
+  instruction files. Keep only the page and what it loads there.
 
 ## 1. Start a new site
 

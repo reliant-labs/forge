@@ -52,6 +52,7 @@ const (
 	hostedVulnFeatureSBOMUpload    = "vuln-sbom-upload"
 	hostedVulnFeatureFindings      = "vuln-findings"
 	hostedVulnFeatureEnforcesGate  = "enforces-vuln-gate"
+	hostedVulnFeaturePublishedSite = "vuln-published-site-sbom"
 	hostedVulnFindingsNotServedMsg = "this control plane does not serve findings yet"
 )
 
@@ -72,6 +73,10 @@ type hostedVulnFeatures struct {
 	// EnforcesGate: "enforces-vuln-gate". Promote judges the release's
 	// vuln_gate itself.
 	EnforcesGate bool
+	// PublishedSiteSBOM: "vuln-published-site-sbom". RecordReleaseSBOM
+	// records the calling org's SBOM of a static site's published files.
+	// Gates making one at a cut (planHostedSiteSBOM).
+	PublishedSiteSBOM bool
 }
 
 // acceptsUploads reports whether RecordReleaseSBOM is live. "vuln-findings"
@@ -99,6 +104,7 @@ func readHostedVulnFeatures(ctx context.Context, client cloudCaller) (hostedVuln
 		out.SBOMUpload = out.SBOMUpload || f == hostedVulnFeatureSBOMUpload
 		out.Findings = out.Findings || f == hostedVulnFeatureFindings
 		out.EnforcesGate = out.EnforcesGate || f == hostedVulnFeatureEnforcesGate
+		out.PublishedSiteSBOM = out.PublishedSiteSBOM || f == hostedVulnFeaturePublishedSite
 	}
 	return out, nil
 }
@@ -128,6 +134,23 @@ func (s *hostedStore) vulnFeatures(ctx context.Context) (hostedVulnFeatures, err
 	s.vulnCaps = &f
 	s.mu.Unlock()
 	return f, nil
+}
+
+// publishedSiteSBOMs is sbomCut.PublishedSites for ledger: whether its control
+// plane records the calling org's SBOMs of a site's published files. nil for a
+// ledger with no control plane to ask.
+func publishedSiteSBOMs(ledger envLedger) func(context.Context) (bool, error) {
+	hs, ok := ledger.Bindings.(*hostedStore)
+	if !ok {
+		return nil
+	}
+	return func(ctx context.Context) (bool, error) {
+		f, err := hs.vulnFeatures(ctx)
+		if err != nil {
+			return false, fmt.Errorf("ask %s whether it records an SBOM of a site's published files: %w", hs.endpoint, err)
+		}
+		return f.PublishedSiteSBOM, nil
+	}
 }
 
 // promotePlanVulns is the deploy plan's lines about the env's control plane

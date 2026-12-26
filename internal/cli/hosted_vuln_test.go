@@ -246,6 +246,38 @@ func hostedSBOMCut(t *testing.T, fake *fakeVulnService, names ...string) (*hoste
 	return hs, r, &warn
 }
 
+// A cut makes a published-site SBOM only where the control plane names the
+// feature for the calling org; a ledger with no control plane is never asked,
+// and one that could not answer is an error, not a no.
+func TestPublishedSiteSBOMsFollowTheCapability(t *testing.T) {
+	t.Parallel()
+	if hostedVulnFeaturePublishedSite != "vuln-published-site-sbom" {
+		t.Fatalf("feature spelling changed: %q", hostedVulnFeaturePublishedSite)
+	}
+	if publishedSiteSBOMs(envLedger{Bindings: memBindingStoreForVulnPlan{}}) != nil {
+		t.Error("a machine-ledger env has a control plane to ask")
+	}
+	for name, tc := range map[string]struct {
+		fake *fakeVulnService
+		want bool
+	}{
+		"named":           {&fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload, hostedVulnFeaturePublishedSite}}, true},
+		"not named":       {&fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload, hostedVulnFeatureFindings, hostedVulnFeatureEnforcesGate}}, false},
+		"no capabilities": {&fakeVulnService{noCapabilities: true}, false},
+	} {
+		hs, _, _ := hostedSBOMCut(t, tc.fake)
+		if got, err := publishedSiteSBOMs(envLedger{Bindings: hs})(context.Background()); err != nil || got != tc.want {
+			t.Errorf("%s: records = %v, %v, want %v", name, got, err, tc.want)
+		}
+	}
+	hs, _, _ := hostedSBOMCut(t, &fakeVulnService{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := publishedSiteSBOMs(envLedger{Bindings: hs})(ctx); err == nil {
+		t.Error("a control plane that could not be asked answered no")
+	}
+}
+
 func TestHostedCutUploadsEachSBOM(t *testing.T) {
 	t.Parallel()
 	// vuln-sbom-upload alone: a control plane that takes SBOMs before it

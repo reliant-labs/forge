@@ -20,7 +20,7 @@ type SBOMRef struct {
 	Digest    string `json:"digest,omitempty"`    // sha256 of the SBOM bytes
 	Format    string `json:"format,omitempty"`    // "cyclonedx-json@1.6"
 	Generator string `json:"generator,omitempty"` // "syft@v1.x.y"
-	Source    string `json:"source,omitempty"`    // image | registry | binary | lockfile | ci-provided
+	Source    string `json:"source,omitempty"`    // image | registry | binary | lockfile | published-site | ci-provided
 	Referrer  string `json:"referrer,omitempty"`  // repo@sha256:… of the referrer manifest, when attached
 	Status    string `json:"status,omitempty"`    // ok | unavailable | not_applicable
 	Reason    string `json:"reason,omitempty"`
@@ -47,6 +47,9 @@ const (
 	// SBOMSourceLockfile is the lockfiles of a source tree (a static site,
 	// a version-only record).
 	SBOMSourceLockfile = "lockfile"
+	// SBOMSourcePublishedSite is the published files of a static site that
+	// is a folder forge does not build and that has no lockfile.
+	SBOMSourcePublishedSite = "published-site"
 	// SBOMSourceCIProvided is an SBOM an outside pipeline produced and
 	// handed to `forge release record --sbom`.
 	SBOMSourceCIProvided = "ci-provided"

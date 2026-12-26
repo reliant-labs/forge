@@ -31,6 +31,12 @@ func TestGenerate_RealSyft(t *testing.T) {
 		"node_modules/vite":{"version":"5.0.0","dev":true,"resolved":"https://registry.npmjs.org/vite/-/vite-5.0.0.tgz"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	site := t.TempDir()
+	for rel, body := range map[string]string{"index.html": "<h1>hi</h1>", "jquery.min.js": "/*! jQuery v1.8.0 | jquery.org/license */"} {
+		if err := os.WriteFile(filepath.Join(site, rel), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +45,7 @@ func TestGenerate_RealSyft(t *testing.T) {
 	results := g.Generate(context.Background(), []Target{
 		{Name: "site", Kind: KindLockfile, Ref: lock},
 		{Name: "sbom.test", Kind: KindBinary, Ref: self},
+		{Name: "page", Kind: KindDir, Ref: site},
 	})
 	for _, r := range results {
 		if !r.Ref.HasSBOM() {
@@ -60,6 +67,11 @@ func TestGenerate_RealSyft(t *testing.T) {
 		}
 		if doc.SpecVersion != "1.6" || doc.Metadata.Component.Name != r.Target.Name || r.Ref.Format != release.SBOMFormatCycloneDXJSON {
 			t.Errorf("%s: spec %q, subject %q, format %q", r.Target.Name, doc.SpecVersion, doc.Metadata.Component.Name, r.Ref.Format)
+		}
+		// Packages it does not have are not invented, and the copied
+		// library is not found: the caller has to say so.
+		if r.Target.Kind == KindDir && len(doc.Components) != 0 {
+			t.Errorf("a site with no lockfile lists %+v, want no component", doc.Components)
 		}
 		if r.Target.Kind == KindLockfile {
 			names := map[string]bool{}

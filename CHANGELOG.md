@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.59.0] - 2026-12-26
+
+### Added
+
+- **alerting:** a deployment can be told how each rule evaluation ended ([#4083](https://github.com/reliant-labs/forge/pull/4083))
+
+### Fixed
+
+- **cli:** a project reached through a link is the same project to every command, and a failed generate restores files outside it ([#4080](https://github.com/reliant-labs/forge/pull/4080))
+
 ## [v1.58.3] - 2026-12-26
 
 ### Fixed
@@ -11281,7 +11291,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.58.3...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.59.0...HEAD
+[v1.59.0]: https://github.com/reliant-labs/forge/compare/v1.58.3...v1.59.0
 [v1.58.3]: https://github.com/reliant-labs/forge/compare/v1.58.2...v1.58.3
 [v1.58.2]: https://github.com/reliant-labs/forge/compare/v1.58.1...v1.58.2
 [v1.58.1]: https://github.com/reliant-labs/forge/compare/v1.58.0...v1.58.1

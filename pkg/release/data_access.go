@@ -60,6 +60,21 @@ type ShapeDataAccess struct {
 	// a control plane that predates it refuses the whole shape, so it is a
 	// bundle-document feature ([BundleFeatureStorage]).
 	Storage StoragePolicy `json:"storage,omitempty"`
+	// Component is where the env's forge query component runs, when it runs
+	// one: a control plane sends its queries there instead of signing in to
+	// the database itself. A control plane that predates it refuses the whole
+	// shape, so it is a bundle-document feature
+	// ([BundleFeatureQueryComponent]).
+	Component *ShapeQueryComponent `json:"component,omitempty"`
+}
+
+// ShapeQueryComponent is the Service of an env's forge query component
+// (pkg/queryapi).
+type ShapeQueryComponent struct {
+	// Cluster is the kube context it runs on.
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace"`
+	Service   string `json:"service"`
 }
 
 // DefaultDataAccess is what an env with a real database declares nothing
@@ -71,11 +86,11 @@ func DefaultDataAccess() ShapeDataAccess {
 	return ShapeDataAccess{DBQuery: DBQueryAudited, Storage: StorageAudited}
 }
 
-// IsDefault reports whether d is nil or resolves to the default: the shape
-// then omits it, so every shape recorded before the field encodes and hashes
-// as it did.
+// IsDefault reports whether d is nil or says nothing but the default: the
+// shape then omits it, so every shape recorded before the field encodes and
+// hashes as it did.
 func (d *ShapeDataAccess) IsDefault() bool {
-	return d == nil || d.Resolved() == DefaultDataAccess()
+	return d == nil || (d.Component == nil && d.Resolved() == DefaultDataAccess())
 }
 
 // Resolved returns the data access in force: the default for nil, and an
@@ -102,6 +117,9 @@ func (d ShapeDataAccess) canonical() ShapeDataAccess {
 }
 
 func (d ShapeDataAccess) validate() error {
+	if c := d.Component; c != nil && (c.Cluster == "" || !externalDatabaseLabelRE.MatchString(c.Namespace) || !externalDatabaseLabelRE.MatchString(c.Service)) {
+		return fmt.Errorf("%w: shape data_access.component needs a cluster, a namespace and a service", ErrInvalid)
+	}
 	known := false
 	for _, p := range DBQueryPolicies {
 		if d.DBQuery == p {

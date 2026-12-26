@@ -188,6 +188,11 @@ command does not exist). It needs `create`, `get` and `delete` on pods. `--plan`
 warn instead. The arch gate cannot read a refused image and warns, so log the deploying machine into the registry to
 keep it.
 
+Before promotion, follow [the real-kubelet post-deploy check and rollback](pull-probes/SKILL.md)
+(`reliant forge agent skill load deploy/external-secrets/pull-probes`): verify successful
+and denied pulls with actual registry credentials, restricted admission and probe
+cleanup. Envtest has no kubelet and cannot prove those outcomes.
+
 ## Secret types
 
 `source.secret_type` sets the Kubernetes type of the synced Secret. The default

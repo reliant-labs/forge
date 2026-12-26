@@ -20,10 +20,24 @@ func prepareCompositionCheckout(ctx context.Context, projectDir, env string) (ch
 	if err != nil && !errors.Is(err, release.ErrUnhashed) {
 		return checkoutLedger{}, release.Provenance{}, err
 	}
-	if provenance.Dirty || provenance.Repo == "" || !release.ValidObjectID(provenance.Commit) {
-		return checkoutLedger{}, release.Provenance{}, fmt.Errorf("snapshot composition requires a clean resolved source checkout")
+	if why := unresolvedCheckout(provenance); why != "" {
+		return checkoutLedger{}, release.Provenance{}, fmt.Errorf("snapshot composition requires a clean resolved source checkout: %s", why)
 	}
 	return held, provenance, nil
+}
+
+// unresolvedCheckout says what keeps a release from naming the commit it is
+// cut from, "" when nothing does.
+func unresolvedCheckout(p release.Provenance) string {
+	switch {
+	case !release.ValidObjectID(p.Commit):
+		return "it is not a git checkout with a commit"
+	case p.Dirty:
+		return "it has uncommitted or untracked changes (`git status` lists them)"
+	case p.Repo == "":
+		return "it has no origin remote, so the release cannot name its repository (`git remote add origin <url>`)"
+	}
+	return ""
 }
 
 // An empty checkout needs no remote containment query, as in ledgerForRendered.

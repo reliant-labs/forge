@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the image of a forge component that runs in a user's cluster, from
-# cmd/<component>/Dockerfile: forge-ml-remediator or forge-query.
+# cmd/<component>/Dockerfile: forge-ml-remediator, forge-query or
+# forge-dbdrill.
 #
 #   scripts/build-component-image.sh <component> --check
 #       build for this machine's architecture and load it as
@@ -24,8 +25,8 @@ usage() { sed -n '2,21p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 component="$1"; mode="$2"; shift 2
 case "$component" in
-forge-ml-remediator | forge-query) ;;
-*) echo "unknown component '$component': forge-ml-remediator or forge-query" >&2; exit 2 ;;
+forge-ml-remediator | forge-query | forge-dbdrill) ;;
+*) echo "unknown component '$component': forge-ml-remediator, forge-query or forge-dbdrill" >&2; exit 2 ;;
 esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 command -v docker >/dev/null || { echo "docker is not installed: the image is built with docker buildx" >&2; exit 1; }

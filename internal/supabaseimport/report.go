@@ -99,11 +99,12 @@ type OutputFile struct {
 var hostOS = runtime.GOOS
 
 // PrivateNote is what keeps a private file private on this host: the one
-// wording of the command's help, its summary and the report. Windows has no mode bits: 0600 restricts
-// nothing there, and the file gets the access rights of its folder.
+// wording of the command's help, its summary and the report. Windows has no
+// mode bits; internal/atomicfile limits the file with access rights there, on
+// a drive that has them.
 func PrivateNote() string {
 	if hostOS == "windows" {
-		return "gitignored; on Windows, readable by everyone who can read its folder"
+		return "gitignored; limited to your account, SYSTEM and Administrators where the drive allows it"
 	}
 	return "gitignored, 0600"
 }

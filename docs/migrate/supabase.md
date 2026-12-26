@@ -59,8 +59,9 @@ container that matches the server, so docker is required past `--plan`.
 
 The files under `.forge/import/supabase/` hold customer rows and password
 hashes. `.forge/` is gitignored and they are written with mode 0600; delete
-them once the cut-over is done. Windows has no such mode: there, everyone who
-can read the project folder can read them, so import into a folder of your own.
+them once the cut-over is done. On Windows they are limited to your account,
+SYSTEM and Administrators instead. A drive that holds no access rights (FAT,
+some network shares) cannot do that, and the command says so.
 
 User ids do not change. The identity import creates every account with its
 Supabase id, which becomes the `sub` of its tokens, so every `user_id` column

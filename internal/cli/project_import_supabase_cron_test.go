@@ -32,8 +32,8 @@ func TestSupabaseCronSQLIsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// POSIX mode bits only: Windows reports 0666 for any writable file and
-	// gives it the access rights of its folder, which PrivateNote says.
+	// POSIX mode bits only: Windows reports 0666 for any writable file.
+	// internal/atomicfile's own tests read its access rights.
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("private artifact mode = %o", info.Mode().Perm())
 	}

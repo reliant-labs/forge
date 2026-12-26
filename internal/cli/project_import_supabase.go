@@ -572,16 +572,11 @@ func copyStorage(ctx context.Context, w io.Writer, root string, opts supabaseImp
 		if err := os.MkdirAll(filepath.Dir(local), 0o700); err != nil {
 			return err
 		}
-		fh, err := os.OpenFile(local, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-		if err != nil {
+		if err := atomicfile.WriteFunc(local, 0o600, func(dst io.Writer) error {
+			_, err := supabaseimport.DownloadObject(ctx, client, opts.APIURL, opts.ServiceKey, o.Bucket, o.Name, dst)
 			return err
-		}
-		_, derr := supabaseimport.DownloadObject(ctx, client, opts.APIURL, opts.ServiceKey, o.Bucket, o.Name, fh)
-		if cerr := fh.Close(); derr == nil {
-			derr = cerr
-		}
-		if derr != nil {
-			return derr
+		}); err != nil {
+			return err
 		}
 		rep.Storage.Downloaded++
 		store := stores[o.Bucket]
@@ -753,7 +748,8 @@ func markWritten(rep *supabaseimport.Report, path string) {
 }
 
 // writeSupabaseImportFile writes body atomically; a private file is 0600 in a 0700
-// directory, which restricts nothing on Windows (supabaseimport.PrivateNote).
+// directory. On Windows the file is limited, the directory is not
+// (supabaseimport.PrivateNote).
 func writeSupabaseImportFile(path string, body []byte, private bool) error {
 	dirMode, mode := os.FileMode(0o755), os.FileMode(0o644)
 	if private {

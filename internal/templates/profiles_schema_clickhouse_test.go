@@ -32,7 +32,7 @@ func pgoClickHouse(t *testing.T) (ch func(stdin, query string) string, db string
 	container := obstest.Container(t)
 	ch = func(stdin, query string) string {
 		t.Helper()
-		args := []string{"exec", "-i", container, "clickhouse-client", "--multiquery", "--password", "pw"}
+		args := []string{"exec", "-i", container, "clickhouse-client", "--multiquery", "--password", obstest.Password}
 		if query != "" {
 			args = append(args, "-q", query)
 		}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/dashspec"
 )
@@ -99,7 +100,7 @@ func TestAIAlertsOnClickHouse(t *testing.T) {
 	// newClickHouse skips outside the integration lane, and creates db's tenant tables.
 	container := newClickHouse(t, db, "").container
 	client := func(args ...string) *exec.Cmd {
-		return exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", "pw"}, args...)...)
+		return exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", obstest.Password}, args...)...)
 	}
 	// spans inserts n spans of svc in env, spread over [fromSec, toSec) ago.
 	spans := func(svc, env string, n, fromSec, toSec int, ms int, status string, attrs map[string]string) string {

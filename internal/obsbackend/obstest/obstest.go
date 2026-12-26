@@ -8,6 +8,7 @@ package obstest
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"fmt"
 	"os/exec"
@@ -46,10 +47,10 @@ func Start(t *testing.T) (obsbackend.DockerRunner, Writer) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker unavailable: " + err.Error())
 	}
-	name := fmt.Sprintf("forge-obsbackend-%d", time.Now().UnixNano())
+	name, password := fmt.Sprintf("forge-obsbackend-%d", time.Now().UnixNano()), rand.Text()
 	args := append([]string{"run", "-d", "--rm", "--name", name}, testdocker.Labels("obsbackend")...)
 	if out, err := exec.Command("docker", append(args,
-		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD=pw", clickHouseImage)...).CombinedOutput(); err != nil {
+		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD="+password, clickHouseImage)...).CombinedOutput(); err != nil {
 		t.Skipf("cannot start %s: %v\n%s", clickHouseImage, err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
@@ -74,7 +75,7 @@ func Start(t *testing.T) (obsbackend.DockerRunner, Writer) {
 	}
 	write := func(t *testing.T, sql string) {
 		t.Helper()
-		cmd := exec.Command("docker", "exec", "-i", name, "clickhouse-client", "--password", "pw", "--multiquery")
+		cmd := exec.Command("docker", "exec", "-i", name, "clickhouse-client", "--password", password, "--multiquery")
 		cmd.Stdin = strings.NewReader(sql)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("clickhouse setup: %v\n%s\n--- sql ---\n%s", err, out, sql)

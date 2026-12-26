@@ -25,7 +25,7 @@ func (q dockerQuerier) Query(ctx context.Context, _ string, query string, opts a
 	if err := alerting.ValidateExpr(query); err != nil {
 		return nil, err
 	}
-	args := []string{"exec", "-i", q.container, "clickhouse-client", "--password", "pw", "--format", "JSONEachRow",
+	args := []string{"exec", "-i", q.container, "clickhouse-client", "--password", obstest.Password, "--format", "JSONEachRow",
 		"--output_format_json_quote_64bit_integers=0", "--query", query}
 	for k, v := range opts.Settings() {
 		args = append(args, fmt.Sprintf("--%s=%v", k, v))
@@ -56,7 +56,7 @@ func (nopNotifier) Notify(context.Context, []alerting.Alert) error { return nil 
 // derives from the result columns are the ones the rules promise.
 func TestDefaultAlertsThroughTheEvaluator(t *testing.T) {
 	container := obstest.Container(t)
-	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--joined_subquery_requires_alias=0", "--multiquery")
+	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--joined_subquery_requires_alias=0", "--multiquery")
 	seed, err := os.ReadFile("testdata/clickhouse-seed.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestMetadataAlertsThroughTheEvaluator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--joined_subquery_requires_alias=0", "--multiquery")
+	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--joined_subquery_requires_alias=0", "--multiquery")
 	cmd.Stdin = bytes.NewReader(seed)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("seed: %v\n%s", err, out)
@@ -182,7 +182,7 @@ func TestCronAlertsThroughTheEvaluator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery")
+	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--multiquery")
 	cmd.Stdin = bytes.NewReader(seed)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("seed: %v\n%s", err, out)

@@ -2,6 +2,7 @@ package openbao
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"os/exec"
@@ -35,11 +36,11 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 	pgTLS.writeCerts()
 	otherTLS := &smoke{t: t, server: "unrelated", tlsDir: filepath.Join(s.dir, "other-tls")}
 	otherTLS.writeCerts()
-	pgName := s.server + "-pg"
+	pgName, pgPassword := s.server+"-pg", rand.Text()
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", pgName).Run() })
 	args := append([]string{"run", "-d", "--name", pgName, "--network", s.net,
 		"--network-alias", "pg-good", "--network-alias", "pg-wrong"}, testdocker.Labels(smokeDockerOwner)...)
-	args = append(args, "-e", "POSTGRES_USER=openbao", "-e", "POSTGRES_PASSWORD=password",
+	args = append(args, "-e", "POSTGRES_USER=openbao", "-e", "POSTGRES_PASSWORD="+pgPassword,
 		"-e", "POSTGRES_DB=openbao", "-v", pgTLS.tlsDir+":/fixtures:ro",
 		"--entrypoint", "sh", pgImage, "-ec",
 		// PostgreSQL requires a private server key. Copy the fixture so its
@@ -91,14 +92,14 @@ func TestSmoke_PostgresCA_ServerAuthentication(t *testing.T) {
 			cfg := find(t, objs, "ConfigMap", "openbao-config").Object["data"].(map[string]any)["config.hcl"].(string)
 			cfgPath := filepath.Join(t.TempDir(), "config.hcl")
 			mustWrite(t, cfgPath, cfg, 0o644)
-			dsn := fmt.Sprintf("postgres://openbao:password@%s:5432/openbao", tc.host)
+			dsn := fmt.Sprintf("postgres://openbao:%s@%s:5432/openbao", pgPassword, tc.host)
 			if tc.existing {
 				if tc.options != "" {
 					dsn += "?" + tc.options
 				}
 			} else {
 				dsn, _ = renderedDSNAndServer(t, spec)
-				dsn = strings.ReplaceAll(dsn, "{{ .password | urlquery }}", "password")
+				dsn = strings.ReplaceAll(dsn, "{{ .password | urlquery }}", pgPassword)
 			}
 			caDir := pgTLS.tlsDir
 			if tc.unrelated {

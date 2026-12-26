@@ -39,9 +39,11 @@ import (
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
+// rootToken is this run's own: OpenBao listens on the host's loopback.
+var rootToken = rand.Text()
+
 const (
 	openbaoImage = "quay.io/openbao/openbao:2.6.2"
-	rootToken    = "smoke-root"
 
 	issuerURL = "https://kubernetes.default.svc"
 	base      = "https://bao.example.com"

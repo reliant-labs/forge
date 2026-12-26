@@ -143,7 +143,7 @@ func TestCronAlertSQLOnClickHouse(t *testing.T) {
 	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
-		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "TSV")
+		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--multiquery", "--format", "TSV")
 		cmd.Stdin = strings.NewReader(sql)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

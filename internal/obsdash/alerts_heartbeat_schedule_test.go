@@ -114,7 +114,7 @@ func TestHeartbeatScheduleSQLOnClickHouse(t *testing.T) {
 			t.Fatal(err)
 		}
 		grace := 25 * time.Minute
-		out, err := exec.Command("docker", "exec", container, "clickhouse-client", "--password", "pw", "--format", "TSV",
+		out, err := exec.Command("docker", "exec", container, "clickhouse-client", "--password", obstest.Password, "--format", "TSV",
 			"-q", "SELECT toUnixTimestamp(now()), "+s.dueBudgetSQL(grace)).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: clickhouse: %v\n%s", tc.spec, err, out)

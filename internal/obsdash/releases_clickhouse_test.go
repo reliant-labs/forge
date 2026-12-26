@@ -133,7 +133,7 @@ func TestReleasesSQLOnClickHouse(t *testing.T) {
 	container := obstest.Container(t)
 	exec1 := func(sql string, args ...string) string {
 		t.Helper()
-		cmd := exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", "pw",
+		cmd := exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", obstest.Password,
 			"--database", "forge_releases_test", "--multiquery", "--format", "TSV"}, args...)...)
 		cmd.Stdin = strings.NewReader(sql)
 		out, err := cmd.CombinedOutput()
@@ -142,7 +142,7 @@ func TestReleasesSQLOnClickHouse(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	seed := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery")
+	seed := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--multiquery")
 	seed.Stdin = strings.NewReader(releasesSeed)
 	if out, err := seed.CombinedOutput(); err != nil {
 		t.Fatalf("seed: %v\n%s", err, out)

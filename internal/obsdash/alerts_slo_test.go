@@ -110,7 +110,7 @@ func TestSloBurnSQLOnClickHouse(t *testing.T) {
 	const db = "forge_slo_burn_test"
 	run := func(sql string) string {
 		t.Helper()
-		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--database", db, "--multiquery", "--format", "TSV")
+		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--database", db, "--multiquery", "--format", "TSV")
 		cmd.Stdin = strings.NewReader(sql)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -118,7 +118,7 @@ func TestSloBurnSQLOnClickHouse(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	setup := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery")
+	setup := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--multiquery")
 	setup.Stdin = strings.NewReader(sloSeed(db))
 	if out, err := setup.CombinedOutput(); err != nil {
 		t.Fatalf("seed: %v\n%s", err, out)

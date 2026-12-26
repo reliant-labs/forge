@@ -13,7 +13,9 @@ package cli
 // TestBuildRedactsEverySecretValue (internal/bundle). A deterministic rewrite
 // of the in-cluster half is still owed.
 //
-// commitFluxE2EFixture stays: the k3d ML serving e2e builds on it.
+// commitFluxE2EFixture stays: the k3d ML serving e2e builds on it. It shares
+// that test's tags, so the ordinary e2e build (e2e alone) does not compile it
+// as dead code, which golangci-lint's unused reports.
 
 import (
 	"strings"

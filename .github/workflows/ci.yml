@@ -400,6 +400,22 @@ jobs:
           # whole-file, and a rule that only sees changed lines lets a
           # violation ride in on an untouched line of an edited file.
           only-new-issues: false
+      # The code behind a build tag (e2e, integration), which the two steps
+      # above load no tags to see: scripts/golangci-tag-passes.sh lists one
+      # pass per tag set, each run from the root or pkg/ as above, with the
+      # golangci-lint install-release-tool put on PATH.
+      - name: golangci-lint (build-tagged code)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          # Assigned first: a loop over <(...) hides the script's failure and lints nothing.
+          passes=$(scripts/golangci-tag-passes.sh)
+          rc=0
+          while read -ra p; do
+            ((${#p[@]})) || continue
+            (cd "${p[0]}" && golangci-lint run --build-tags="${p[1]}" "${p[@]:2}") || rc=1
+          done <<<"$passes"
+          exit "$rc"
       # The pre-commit config's go-vet-mod hook, run here where the module is
       # already compiled; checks runs the other hooks with it skipped.
       - name: go vet ./...
@@ -413,8 +429,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci-gofmt.sh
       # The e2e files compile. They are behind `//go:build e2e`, so
-      # golangci-lint (configured with no build tags) and every plain `go test`
-      # never see them; the suite that runs them (e2e-suite.yml) is
+      # every plain `go test` never sees them (only the build-tagged
+      # golangci-lint step above does); the suite that runs them (e2e-suite.yml) is
       # push-to-main and nightly. The cheapest and commonest breakage in a
       # tagged file is that it stopped compiling, so that much is checked on
       # every pull request: `go vet` type-checks the test files, which

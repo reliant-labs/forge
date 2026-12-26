@@ -275,7 +275,8 @@ func TestCIToolsPinsMatchTheWorkflows(t *testing.T) {
 }
 
 // TestGateLintIsMainsLintJob: `gate.sh lint` runs what ci.yml's Lint job runs
-// (golangci-lint over the root and pkg/, go vet, go vet -tags
+// (golangci-lint over the root and pkg/, then once per build-tag pass
+// scripts/golangci-tag-passes.sh lists, go vet, go vet -tags
 // e2e,ml_serving_e2e, scripts/ci-gofmt.sh), plus `forge lint` over forge
 // itself unless GATE_FORGE_LINT=0: forge gates its own lint as it asks every
 // project to.
@@ -288,6 +289,8 @@ func TestGateLintIsMainsLintJob(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"golangci-lint run || rc=1", "uses: golangci/golangci-lint-action@"},
 		{"(cd pkg && golangci-lint run) || rc=1", "working-directory: pkg"},
+		{"scripts/golangci-tag-passes.sh", "scripts/golangci-tag-passes.sh"},
+		{`(cd "${p[0]}" && golangci-lint run --build-tags="${p[1]}" "${p[@]:2}") || rc=1`, `(cd "${p[0]}" && golangci-lint run --build-tags="${p[1]}" "${p[@]:2}") || rc=1`},
 		{"vet() { go vet ./...; }", "run: go vet ./..."},
 		{"gofmt_clean() { scripts/ci-gofmt.sh; }", "run: scripts/ci-gofmt.sh"},
 		{`go vet -tags e2e,ml_serving_e2e "${p[@]}"`, `go vet -tags e2e,ml_serving_e2e "${pkgs[@]}"`},

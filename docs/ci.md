@@ -108,8 +108,9 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 - **golangci-lint (changed packages)** (owner, 2026-11-08; #1947) — its own job, beside
   Test and Checks so it is never on their critical path:
   `scripts/ci-golangci-changed.sh HEAD^1`, the pinned golangci-lint (`install-release-tool`)
-  over the packages the entry changed, root `.golangci.yml` and, under `pkg/`, `pkg/.golangci.yml`, reporting the
-  findings in the files it changed (`--new-from-rev --whole-files`). A typical diff lints in
+  over the packages the entry changed, root `.golangci.yml` and, under `pkg/`, `pkg/.golangci.yml`, then again under
+  `--build-tags` for each changed directory holding build-tagged files (`scripts/golangci-tag-passes.sh`: e2e,
+  integration), reporting the findings in the files it changed (`--new-from-rev --whole-files`). A typical diff lints in
   well under the tier's other jobs; `internal/cli` is the slow case. Run it locally with
   `scripts/ci-golangci-changed.sh` (base: the merge base with `origin/main`; `--plan` lists
   the packages). Packages the diff did not touch stay with **Lint** on main.
@@ -136,7 +137,8 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 - **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
   `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
   through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus but `TestE2ENightly*`, then main's Lint job exactly
-  (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`), `forge lint` over forge itself
+  (golangci-lint over the root and `pkg/`, untagged and then once per build-tag set `scripts/golangci-tag-passes.sh`
+  lists, `go vet`, `go vet -tags e2e`), `forge lint` over forge itself
   (`GATE_FORGE_LINT=0` skips it; that lane alone, which every contributor runs before a PR, is `task lint:forge`:
   `scripts/forge-lint.sh`, which provisions the pinned golangci-lint itself and passes `-- <lint args>` through), and
   the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
@@ -194,7 +196,9 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
 - **internal/cli** — `ci.yml` Test (internal/cli): the package alone, `-race -count=1`. Its
   subpackages stay in Unit.
 - **Lint** — golangci-lint over the whole root and the whole of `pkg/` (under
-  `pkg/.golangci.yml`), `go vet ./...`, and `go vet -tags e2e` over the e2e-tagged packages.
+  `pkg/.golangci.yml`), then over the build-tagged packages under their tags (one pass per tag set
+  `scripts/golangci-tag-passes.sh` lists: `e2e,ml_serving_e2e`, `integration`), `go vet ./...`, and
+  `go vet -tags e2e` over the e2e-tagged packages.
   The merge tier lints only the changed packages; this finds what a change broke elsewhere.
 - **Test (-short whole tier, then guards)** — the merge tier's tests in one job, which saves
   the `go-build-short` and `go-mod` caches the merge-tier jobs restore

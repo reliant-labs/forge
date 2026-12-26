@@ -103,6 +103,7 @@ func newCIToolsFixture(t *testing.T) ciToolsFixture {
 	for src, dst := range map[string]string{
 		ciToolsScript:         "scripts/ci-tools.sh",
 		golangciChangedScript: "scripts/ci-golangci-changed.sh",
+		golangciTagPasses:     "scripts/golangci-tag-passes.sh",
 		filepath.Join(installReleaseToolDir, "action.yml"):             ".github/actions/install-release-tool/action.yml",
 		filepath.Join(installReleaseToolDir, "fetch-release-asset.sh"): ".github/actions/install-release-tool/fetch-release-asset.sh",
 		filepath.Join("..", "..", ".pre-commit-config.yaml"):           ".pre-commit-config.yaml",

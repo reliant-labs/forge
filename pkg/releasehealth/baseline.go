@@ -143,8 +143,9 @@ func withNotEvaluated(have, add []string) []string {
 
 // Compared reports whether s's request figures were compared under r's
 // thresholds: min_requests requests in the after window and, unless
-// require_baseline is none, in the before window.
-func (r Report) Compared(s ServiceHealth) bool { return gaugeOf(r.Thresholds).comparable(s) }
+// require_baseline is none, in the before window. With health evidence, the
+// requests our own checks may have sent do not count (health.go).
+func (r Report) Compared(s ServiceHealth) bool { return r.trafficProves(gaugeOf(r.Thresholds), s) }
 
 // BrowserCompared is Compared for s's browser figures, by page views.
 func (r Report) BrowserCompared(s ServiceHealth) bool {
@@ -178,7 +179,7 @@ func (r Report) Judgeable(s ServiceHealth) (requests, browser bool) {
 func WithThinBaselines(r Report) Report {
 	out := r
 	out.NotEvaluated = withNotEvaluated(r.NotEvaluated, gaugeOf(r.Thresholds).entries(r.Services))
-	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs))
+	out.setVerdict(worse(r.Verdict, out.verdict()))
 	return out
 }
 

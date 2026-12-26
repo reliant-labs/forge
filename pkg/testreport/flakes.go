@@ -63,7 +63,8 @@ const (
 // Regexp is the host's fault, not the test's.
 type HostRule struct {
 	// Name is the cause reported as host health: "network", "rate_limit",
-	// "disk", "port", "docker", "file_descriptors", "memory", "timeout".
+	// "disk", "port", "docker", "file_descriptors", "memory", "postgres",
+	// "timeout".
 	Name   string
 	Regexp *regexp.Regexp
 }
@@ -73,20 +74,25 @@ var defaultHostRules = []HostRule{
 	{Name: "rate_limit", Regexp: regexp.MustCompile(`(?i)toomanyrequests|429 too many requests|rate limit exceeded|api rate limit|error from registry: rate exceeded`)},
 	{Name: "disk", Regexp: regexp.MustCompile(`(?i)no space left on device|enospc|disk quota exceeded|edquot`)},
 	{Name: "port", Regexp: regexp.MustCompile(`(?i)address already in use|eaddrinuse`)},
-	{Name: "docker", Regexp: regexp.MustCompile(`(?i)cannot connect to the docker daemon|error response from daemon|docker[^\n]{0,200}(?:timeout|timed out|deadline exceeded)`)},
+	{Name: "docker", Regexp: regexp.MustCompile(`(?i)cannot connect to the docker daemon|error response from daemon|docker[^\n]{0,200}(?:timeout|timed out|deadline exceeded)|failed to extract layer[^\n]{0,600}no such file or directory`)},
 	{Name: "file_descriptors", Regexp: regexp.MustCompile(`(?i)too many open files|emfile|inotify`)},
 	// Not `signal: killed`: a test's own time limit kills its commands with the same words.
 	{Name: "memory", Regexp: regexp.MustCompile(`(?i)cannot allocate memory|fatal error: runtime: out of memory`)},
+	// The shared test server is gone. Not a bare `sql: database is closed` or
+	// SQLSTATE 57P01: a test that closes its pool or ends a backend itself
+	// fails with the same words.
+	{Name: "postgres", Regexp: regexp.MustCompile(`(?i)the database system is (?:shutting down|starting up|in recovery mode)|test database \(template [^\n)]*\):[^\n]*(?:sql: database is closed|SQLSTATE 57P01)`)},
 	{Name: "timeout", Regexp: regexp.MustCompile(`panic: test timed out after`)},
 }
 
 // DefaultHostRules is the host signature list: network and download errors,
 // registry rate limits (`toomanyrequests`, or docker 29's `error from
 // registry: Rate exceeded` with no code), ENOSPC and quota, address already
-// in use, docker CLI failures and timeouts, exhausted file descriptors or
-// inotify watches, memory, and `panic: test timed out` (on a loaded host the
-// common cause; a deadlocked test is still caught when it times out again on
-// a quiet one). The slice is a copy.
+// in use, docker CLI failures and timeouts, an image layer containerd lost to
+// a concurrent pull, exhausted file descriptors or inotify watches, memory, a
+// test Postgres that went away, and `panic: test timed out` (on a loaded host
+// the common cause; a deadlocked test is still caught when it times out again
+// on a quiet one). The slice is a copy.
 func DefaultHostRules() []HostRule { return append([]HostRule(nil), defaultHostRules...) }
 
 // MatchHost names the first host rule output matches. rules nil means

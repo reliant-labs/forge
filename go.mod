@@ -127,7 +127,9 @@ require (
 	kcl-lang.io/lib v0.13.4
 	mvdan.cc/sh/v3 v3.15.0
 	oras.land/oras-go/v2 v2.7.1
-	sigs.k8s.io/controller-runtime v0.25.3
+	// Pin upstream main's Kubernetes 0.38 support: v0.25.3 still uses
+	// structured-merge-diff v6 and its fake client cannot build with client-go 0.38.
+	sigs.k8s.io/controller-runtime v0.25.1-0.20261218201948-2d47743cb31c
 	sigs.k8s.io/controller-tools v0.23.0
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2
 	sigs.k8s.io/yaml v1.6.0

@@ -1,0 +1,11 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/integration-clickhouse.log
+=== FAIL go TestAIPanelsOnClickHouse (integration-clickhouse.log)
+--- FAIL: TestAIPanelsOnClickHouse (203.85s)
+    ai_clickhouse_test.go:234: ai-models/models (trend false) =
+        openai	gpt-5	5	0	1000	3400	\N	51.2	760	205	0.1316	\N
+        anthropic	claude-sonnet-5-20261001	1	0	2000	2000	500	100	1000	200	0.6	0.01
+        anthropic	claude-sonnet-5	1	1	500	500	\N	\N	300	0	0	\N
+        want
+        openai	gpt-5	5	0	1000	3400	\N	51.2	760	205	0.1316	\N
+        anthropic	claude-sonnet-5	1	1	500	500	\N	\N	300	0	0	\N
+        anthropic	claude-sonnet-5-20261001	1	0	2000	2000	500	100	1000	200	0.6	0.01

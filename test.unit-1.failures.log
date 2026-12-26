@@ -1,0 +1,406 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestAttach_ABrokenSharedServerIsReplaced (unit-1.json)
+=== RUN   TestAttach_ABrokenSharedServerIsReplaced
+    health_internal_test.go:50: boot the shared server: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt2901409441/forge-pgtest/43917/bin/initdb -A password -U forge -D /tmp/pgt2901409441/forge-pgtest/43917/data --pwfile=/tmp/pgt2901409441/forge-pgtest/43917/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt2901409441/forge-pgtest/43917/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 50
+        selecting default "shared_buffers" ... 4000kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:45:57.241 UTC [736175] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:45:57.241 UTC [736175] DETAIL:  Failed system call was shmget(key=11153499, size=56, 03600).
+        2026-12-25 23:45:57.241 UTC [736175] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt2901409441/forge-pgtest/43917/data"
+--- FAIL: TestAttach_ABrokenSharedServerIsReplaced (47.52s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNew_SucceedsAfterTheSharedServerLosesItsData (unit-1.json)
+=== RUN   TestNew_SucceedsAfterTheSharedServerLosesItsData
+    health_internal_test.go:104: New after the shared server lost template1: pgtest: start embedded postgres 18.3.0: could not start postgres using /tmp/pgt130895779/forge-pgtest/41189/bin/pg_ctl start -w -D /tmp/pgt130895779/forge-pgtest/41189/data -o -p 41189 -c fsync="off" -c synchronous_commit="off" -c full_page_writes="off" -c dynamic_shared_memory_type="mmap" -c shared_memory_type="mmap" -c shared_buffers="32MB" -c max_connections="200":
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt130895779/forge-pgtest/41189/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 100
+        selecting default "shared_buffers" ... 128MB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... ok
+        performing post-bootstrap initialization ... ok
+        syncing data to disk ... ok
+        
+        Success. You can now start the database server using:
+        
+            /tmp/pgt130895779/forge-pgtest/41189/bin/pg_ctl -D /tmp/pgt130895779/forge-pgtest/41189/data -l logfile start
+        
+        waiting for server to start....2026-12-25 23:47:26.438 UTC [798589] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:47:26.438 UTC [798589] DETAIL:  Failed system call was shmget(key=10358856, size=56, 03600).
+        2026-12-25 23:47:26.438 UTC [798589] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        2026-12-25 23:47:26.438 UTC [798589] LOG:  database system is shut down
+         stopped waiting
+        pg_ctl: could not start server
+        Examine the log output.
+--- FAIL: TestNew_SucceedsAfterTheSharedServerLosesItsData (89.98s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNew_SucceedsWhenTheSharedServerStopsAtTheFirstPing (unit-1.json)
+=== RUN   TestNew_SucceedsWhenTheSharedServerStopsAtTheFirstPing
+    health_internal_test.go:156: New when the shared server stopped at the first ping: pgtest: start embedded postgres 18.3.0: could not start postgres using /tmp/pgt398751466/forge-pgtest/45931/bin/pg_ctl start -w -D /tmp/pgt398751466/forge-pgtest/45931/data -o -p 45931 -c shared_memory_type="mmap" -c shared_buffers="32MB" -c max_connections="200" -c fsync="off" -c synchronous_commit="off" -c full_page_writes="off" -c dynamic_shared_memory_type="mmap":
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt398751466/forge-pgtest/45931/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 100
+        selecting default "shared_buffers" ... 128MB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... ok
+        performing post-bootstrap initialization ... ok
+        syncing data to disk ... ok
+        
+        Success. You can now start the database server using:
+        
+            /tmp/pgt398751466/forge-pgtest/45931/bin/pg_ctl -D /tmp/pgt398751466/forge-pgtest/45931/data -l logfile start
+        
+        waiting for server to start....2026-12-25 23:49:11.962 UTC [961178] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:49:11.962 UTC [961178] DETAIL:  Failed system call was shmget(key=10361150, size=56, 03600).
+        2026-12-25 23:49:11.962 UTC [961178] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        2026-12-25 23:49:11.962 UTC [961178] LOG:  database system is shut down
+         stopped waiting
+        pg_ctl: could not start server
+        Examine the log output.
+--- FAIL: TestNew_SucceedsWhenTheSharedServerStopsAtTheFirstPing (105.30s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestReap_NeverRemovesALiveServersDir (unit-1.json)
+=== RUN   TestReap_NeverRemovesALiveServersDir
+    health_internal_test.go:203: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt2625682401/forge-pgtest/37291/bin/initdb -A password -U forge -D /tmp/pgt2625682401/forge-pgtest/37291/data --pwfile=/tmp/pgt2625682401/forge-pgtest/37291/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt2625682401/forge-pgtest/37291/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:49:51.482 UTC [1002264] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:49:51.482 UTC [1002264] DETAIL:  Failed system call was shmget(key=10359393, size=56, 03600).
+        2026-12-25 23:49:51.482 UTC [1002264] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt2625682401/forge-pgtest/37291/data"
+        
+--- FAIL: TestReap_NeverRemovesALiveServersDir (39.12s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestNew_ReplacesASharedServerStuckShuttingDown (unit-1.json)
+=== RUN   TestNew_ReplacesASharedServerStuckShuttingDown
+    health_internal_test.go:370: boot the shared server: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt1314407171/forge-pgtest/34785/bin/initdb -A password -U forge -D /tmp/pgt1314407171/forge-pgtest/34785/data --pwfile=/tmp/pgt1314407171/forge-pgtest/34785/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt1314407171/forge-pgtest/34785/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:50:27.283 UTC [1039779] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:50:27.283 UTC [1039779] DETAIL:  Failed system call was shmget(key=10359040, size=56, 03600).
+        2026-12-25 23:50:27.283 UTC [1039779] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt1314407171/forge-pgtest/34785/data"
+--- FAIL: TestNew_ReplacesASharedServerStuckShuttingDown (35.67s)
+=== FAIL go github.com/reliant-labs/forge/internal/ocirepo TestPush_WhichFailuresOpenANewSession/session_gone (unit-1.json)
+=== RUN   TestPush_WhichFailuresOpenANewSession/session_gone
+=== PAUSE TestPush_WhichFailuresOpenANewSession/session_gone
+=== CONT  TestPush_WhichFailuresOpenANewSession/session_gone
+    ocirepo_test.go:90: 1 sessions opened and 0 uploads sent, want 4 and 4
+--- FAIL: TestPush_WhichFailuresOpenANewSession/session_gone (0.01s)
+=== FAIL go github.com/reliant-labs/forge/internal/ocirepo TestPush_WhichFailuresOpenANewSession (unit-1.json)
+=== RUN   TestPush_WhichFailuresOpenANewSession
+=== PAUSE TestPush_WhichFailuresOpenANewSession
+=== CONT  TestPush_WhichFailuresOpenANewSession
+--- FAIL: TestPush_WhichFailuresOpenANewSession (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/ocirepo (unit-1.json)
+FAIL
+coverage: 79.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/ocirepo	0.062s
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEmbeddedPasswordIsTheServersOwn (unit-1.json)
+=== RUN   TestEmbeddedPasswordIsTheServersOwn
+    password_internal_test.go:19: boot the shared server: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt847499950/forge-pgtest/35255/bin/initdb -A password -U forge -D /tmp/pgt847499950/forge-pgtest/35255/data --pwfile=/tmp/pgt847499950/forge-pgtest/35255/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt847499950/forge-pgtest/35255/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:51:05.554 UTC [1072075] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:51:05.554 UTC [1072075] DETAIL:  Failed system call was shmget(key=10359043, size=56, 03600).
+        2026-12-25 23:51:05.554 UTC [1072075] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt847499950/forge-pgtest/35255/data"
+--- FAIL: TestEmbeddedPasswordIsTheServersOwn (31.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestAttachWithoutALeaseRunsAnOwnerLockedStandaloneServer (unit-1.json)
+=== RUN   TestAttachWithoutALeaseRunsAnOwnerLockedStandaloneServer
+    pool_owner_lock_internal_test.go:81: attach without a lease: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt3651402313/forge-pgtest/41829/bin/initdb -A password -U forge -D /tmp/pgt3651402313/forge-pgtest/41829/data --pwfile=/tmp/pgt3651402313/forge-pgtest/41829/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt3651402313/forge-pgtest/41829/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:51:30.817 UTC [1090136] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:51:30.817 UTC [1090136] DETAIL:  Failed system call was shmget(key=9044591, size=56, 03600).
+        2026-12-25 23:51:30.817 UTC [1090136] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt3651402313/forge-pgtest/41829/data"
+--- FAIL: TestAttachWithoutALeaseRunsAnOwnerLockedStandaloneServer (24.85s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestPool_AUserInAnotherPidNamespaceLeavesThisOnesServerAlone (unit-1.json)
+=== RUN   TestPool_AUserInAnotherPidNamespaceLeavesThisOnesServerAlone
+    pool_pidns_internal_test.go:106: boot the shared server: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt1896148430/forge-pgtest/34659/bin/initdb -A password -U forge -D /tmp/pgt1896148430/forge-pgtest/34659/data --pwfile=/tmp/pgt1896148430/forge-pgtest/34659/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt1896148430/forge-pgtest/34659/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:51:56.680 UTC [1120668] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:51:56.680 UTC [1120668] DETAIL:  Failed system call was shmget(key=9044603, size=56, 03600).
+        2026-12-25 23:51:56.680 UTC [1120668] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt1896148430/forge-pgtest/34659/data"
+--- FAIL: TestPool_AUserInAnotherPidNamespaceLeavesThisOnesServerAlone (26.05s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestPool_AServerInAnotherPidNamespaceIsNotShared (unit-1.json)
+=== RUN   TestPool_AServerInAnotherPidNamespaceIsNotShared
+    pool_pidns_internal_test.go:162: attach beside the other namespace's server: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt1644968940/forge-pgtest/35341/bin/initdb -A password -U forge -D /tmp/pgt1644968940/forge-pgtest/35341/data --pwfile=/tmp/pgt1644968940/forge-pgtest/35341/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt1644968940/forge-pgtest/35341/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:53:04.299 UTC [1178944] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:53:04.299 UTC [1178944] DETAIL:  Failed system call was shmget(key=9181261, size=56, 03600).
+        2026-12-25 23:53:04.299 UTC [1178944] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt1644968940/forge-pgtest/35341/data"
+--- FAIL: TestPool_AServerInAnotherPidNamespaceIsNotShared (68.35s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestAttach_ABusySharedServerIsNeverStopped (unit-1.json)
+=== RUN   TestAttach_ABusySharedServerIsNeverStopped
+    pool_stall_internal_test.go:126: boot the shared server: pgtest: start embedded postgres 18.3.0: could not start postgres using /tmp/pgt421608256/forge-pgtest/39579/bin/pg_ctl start -w -D /tmp/pgt421608256/forge-pgtest/39579/data -o -p 39579 -c shared_buffers="32MB" -c max_connections="200" -c fsync="off" -c synchronous_commit="off" -c full_page_writes="off" -c dynamic_shared_memory_type="mmap" -c shared_memory_type="mmap":
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt421608256/forge-pgtest/39579/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 100
+        selecting default "shared_buffers" ... 128MB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... ok
+        performing post-bootstrap initialization ... ok
+        syncing data to disk ... ok
+        
+        Success. You can now start the database server using:
+        
+            /tmp/pgt421608256/forge-pgtest/39579/bin/pg_ctl -D /tmp/pgt421608256/forge-pgtest/39579/data -l logfile start
+        
+        waiting for server to start....2026-12-25 23:55:40.665 UTC [1250930] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:55:40.665 UTC [1250930] DETAIL:  Failed system call was shmget(key=10359234, size=56, 03600).
+        2026-12-25 23:55:40.665 UTC [1250930] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        2026-12-25 23:55:40.665 UTC [1250930] LOG:  database system is shut down
+         stopped waiting
+        pg_ctl: could not start server
+        Examine the log output.
+--- FAIL: TestAttach_ABusySharedServerIsNeverStopped (83.67s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestReap_SparesOldServersStillInUse (unit-1.json)
+=== RUN   TestReap_SparesOldServersStillInUse
+    pool_stall_internal_test.go:169: boot the shared server: pgtest: start embedded postgres 18.3.0: unable to init database using '/tmp/pgt3687853731/forge-pgtest/46233/bin/initdb -A password -U forge -D /tmp/pgt3687853731/forge-pgtest/46233/data --pwfile=/tmp/pgt3687853731/forge-pgtest/46233/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgt3687853731/forge-pgtest/46233/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:56:10.626 UTC [1258746] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:56:10.626 UTC [1258746] DETAIL:  Failed system call was shmget(key=11023810, size=56, 03600).
+        2026-12-25 23:56:10.626 UTC [1258746] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgt3687853731/forge-pgtest/46233/data"
+--- FAIL: TestReap_SparesOldServersStillInUse (27.22s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestEmbeddedServerRunsTheDeclaredMajor (unit-1.json)
+=== RUN   TestEmbeddedServerRunsTheDeclaredMajor
+    version_internal_test.go:131: helper: exit status 1
+        === RUN   TestVersionHelperProcess
+            version_internal_test.go:147: New: pgtest: start embedded postgres 16.9.0: unable to init database using '/var/tmp/gate-pgtest/main-forge.246007-319925367/forge-pgtest-16.9.0/36947/bin/initdb -A password -U forge -D /var/tmp/gate-pgtest/main-forge.246007-319925367/forge-pgtest-16.9.0/36947/data --pwfile=/var/tmp/gate-pgtest/main-forge.246007-319925367/forge-pgtest-16.9.0/36947/pwfile --locale=C --encoding=UTF8': exit status 1
+                The files belonging to this database system will be owned by user "reliant".
+                This user must also own the server process.
+                
+                The database cluster will be initialized with locale "C".
+                The default text search configuration will be set to "english".
+                
+                Data page checksums are disabled.
+                
+                creating directory /var/tmp/gate-pgtest/main-forge.246007-319925367/forge-pgtest-16.9.0/36947/data ... ok
+                creating subdirectories ... ok
+                selecting dynamic shared memory implementation ... posix
+                selecting default max_connections ... 20
+                selecting default shared_buffers ... 400kB
+                selecting default time zone ... Etc/UTC
+                creating configuration files ... ok
+                running bootstrap script ... 2026-12-25 23:56:31.297 UTC [1265937] FATAL:  could not create shared memory segment: No space left on device
+                2026-12-25 23:56:31.297 UTC [1265937] DETAIL:  Failed system call was shmget(key=206373026, size=56, 03600).
+                2026-12-25 23:56:31.297 UTC [1265937] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+                	The PostgreSQL documentation contains more information about shared memory configuration.
+                child process exited with exit code 1
+                initdb: removing data directory "/var/tmp/gate-pgtest/main-forge.246007-319925367/forge-pgtest-16.9.0/36947/data"
+        --- FAIL: TestVersionHelperProcess (18.26s)
+        FAIL
+        coverage: 20.3% of statements
+--- FAIL: TestEmbeddedServerRunsTheDeclaredMajor (18.32s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestStartEmbedded_ConcurrentInstancesInOneProcess (unit-1.json)
+=== RUN   TestStartEmbedded_ConcurrentInstancesInOneProcess
+    embedded_concurrent_test.go:149: instance A: Start: unable to init database using '/tmp/pgl157051189/rt/a/bin/initdb -A password -U postgres -D /tmp/pgl157051189/rt/a/data --pwfile=/tmp/pgl157051189/rt/a/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgl157051189/rt/a/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:56:54.639 UTC [1274749] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:56:54.639 UTC [1274749] DETAIL:  Failed system call was shmget(key=11302217, size=56, 03600).
+        2026-12-25 23:56:54.639 UTC [1274749] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgl157051189/rt/a/data"
+--- FAIL: TestStartEmbedded_ConcurrentInstancesInOneProcess (47.28s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest TestStartEmbedded_ConcurrentInstancesAcrossProcesses (unit-1.json)
+=== RUN   TestStartEmbedded_ConcurrentInstancesAcrossProcesses
+    embedded_concurrent_test.go:242: parent: Start: unable to init database using '/tmp/pgl1558904637/rt/parent/bin/initdb -A password -U postgres -D /tmp/pgl1558904637/rt/parent/data --pwfile=/tmp/pgl1558904637/rt/parent/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/pgl1558904637/rt/parent/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:57:54.966 UTC [1297453] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:57:54.966 UTC [1297453] DETAIL:  Failed system call was shmget(key=11404097, size=56, 03600).
+        2026-12-25 23:57:54.966 UTC [1297453] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/pgl1558904637/rt/parent/data"
+--- FAIL: TestStartEmbedded_ConcurrentInstancesAcrossProcesses (36.12s)
+=== FAIL go github.com/reliant-labs/forge/pkg/pgtest (unit-1.json)
+FAIL
+coverage: 82.1% of statements
+FAIL	github.com/reliant-labs/forge/pkg/pgtest	867.008s

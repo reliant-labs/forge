@@ -1,0 +1,459 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/e2e.log
+=== FAIL go TestE2EMobileOnlyEnvUpServesTheLoginBroker (e2e.log)
+--- FAIL: TestE2EMobileOnlyEnvUpServesTheLoginBroker (386.81s)
+    mobile_consumer_conformance_e2e_test.go:87: running /tmp/forge-e2e-bin-3457110715/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002
+    mobile_consumer_conformance_e2e_test.go:87: /tmp/forge-e2e-bin-3457110715/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools]: 🔗 this forge (v0.0.0-20261225232531-3696cde1e91c) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'mobileonly' at mobileonly
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+        ⏳ forge project new: project files — still running (15s elapsed)
+          ✓ project files (34s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✓ generate code — 52 files written; compile check skipped (--verify runs it) (34s)
+          ✓ git repository — initial commit skipped (0.2s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: mobileonly/.forge/logs/project-new.log
+        
+        ✅ Project 'mobileonly' created successfully!
+        
+        Next steps:
+          cd mobileonly
+          forge scaffold service item
+              ↳ name it after a DOMAIN ENTITY (item, order, user) — not after the binary
+          forge env up dev
+              ↳ boots the stack; /healthz serves even before any service exists
+    mobile_consumer_conformance_e2e_test.go:90: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:90: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:91: running /tmp/forge-e2e-bin-3457110715/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:91: /tmp/forge-e2e-bin-3457110715/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/dev/main.k (the API, which hosts the login broker, bound: _on_host(_api))
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +989
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 989, reused 989, downloaded 0, added 989, done
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-gesture-handler 3.3.0
+        + react-native-reanimated 4.7.1
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + react-native-worklets 0.13.3
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @react-native/metro-config 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 3.1s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:92: running /tmp/forge-e2e-bin-3457110715/forge [generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+### /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/e2e.log: its last bytes
+--- FAIL: TestE2EMobileOnlyEnvUpServesTheLoginBroker (386.81s)
+    mobile_consumer_conformance_e2e_test.go:87: running /tmp/forge-e2e-bin-3457110715/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002
+    mobile_consumer_conformance_e2e_test.go:87: /tmp/forge-e2e-bin-3457110715/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools]: 🔗 this forge (v0.0.0-20261225232531-3696cde1e91c) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'mobileonly' at mobileonly
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+        ⏳ forge project new: project files — still running (15s elapsed)
+          ✓ project files (34s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✓ generate code — 52 files written; compile check skipped (--verify runs it) (34s)
+          ✓ git repository — initial commit skipped (0.2s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: mobileonly/.forge/logs/project-new.log
+        
+        ✅ Project 'mobileonly' created successfully!
+        
+        Next steps:
+          cd mobileonly
+          forge scaffold service item
+              ↳ name it after a DOMAIN ENTITY (item, order, user) — not after the binary
+          forge env up dev
+              ↳ boots the stack; /healthz serves even before any service exists
+    mobile_consumer_conformance_e2e_test.go:90: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:90: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:91: running /tmp/forge-e2e-bin-3457110715/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:91: /tmp/forge-e2e-bin-3457110715/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/dev/main.k (the API, which hosts the login broker, bound: _on_host(_api))
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +989
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 989, reused 989, downloaded 0, added 989, done
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-gesture-handler 3.3.0
+        + react-native-reanimated 4.7.1
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + react-native-worklets 0.13.3
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @react-native/metro-config 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 3.1s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:92: running /tmp/forge-e2e-bin-3457110715/forge [generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+2026/12/25 23:57:43 WARN the issuer returned no refresh token, so sessions end when their access token expires; request the offline_access scope (oidc_scopes) to keep people signed in
+    mobile_consumer_conformance_e2e_test.go:92: /tmp/forge-e2e-bin-3457110715/forge [generate]: 📦 Generating code for project: mobileonly
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs for mobile...
+          ✅ TypeScript stubs generated for mobile
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261225235734_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 3 observability file(s) under deploy/observability/
+          ✅ Generated 5 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/mobileonly/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 43 file(s) written, 31 changed (14 new, 17 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      docs/runbooks/dependencies/postgres_gen.md
+           new      frontends/mobile/src/gen/forge/v1/forge_pb.ts
+           new      frontends/mobile/src/gen/mobileonly/config/v1/config_pb.ts
+           new      frontends/mobile/src/gen/mobileonly/config/v1/mobile_config_pb.ts
+           new      frontends/mobile/src/lib/config_schema_gen.json
+           new      gen/mobileonly/config/v1/mobile_config.pb.go
+           new      internal/app/login_broker.go
+           updated  cmd/mobileonly/cmd/roots_gen.go
+           updated  db/source_gen.go
+           updated  deploy/kcl/config_gen.k
+           updated  deploy/kcl/dev/config.k
+           updated  deploy/observability/spec/project_gen.json
+           updated  frontends/mobile/src/lib/apiurl_gen.ts
+           updated  gen/forge_service_catalog.json
+           updated  gen/go.mod
+           … and 8 more changed file(s) (--verbose lists every one)
+           + 3 forge state file(s) under .forge/
+           + 1 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261225235734_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:114: running /tmp/forge-e2e-bin-3457110715/forge [env up dev --background --no-seed --no-install --target api] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:114: /tmp/forge-e2e-bin-3457110715/forge [env up dev --background --no-seed --no-install --target api] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly: exit status 1
+        [up] env=dev
+        [up] session recording: unavailable without an enabled local collector; capture is off
+        
+        [up] shared infra for --target api:
+        [up]   starting: postgres (host process), idp (host process), mail (host process)
+        [up]   not starting: clickstack, otel-profiles, alertmanager (optional, and no target selects or requires it; add --target <name> to include one)
+        [up]   effect: local telemetry (clickstack, HyperDX) is off for this run
+        [build]   Host (skip docker):        api
+        [up] frontend mobile: ephemeral dev port 37501
+        
+        [up] build phase
+        
+        [up] infra phase (concurrent with build)
+        [build] Building project: mobileonly
+        [build]   Output:   bin
+        [build]   Target:   all
+        [build]   Docker:   true
+        [build]   Env:      dev
+        [build]   Tag:      latest (env "dev" image_tag (deploy ref))
+        [build]   Host (skip docker):        api
+        [build]   pgo:      off for cmd/mobileonly
+        
+        [build]   Skipping 1 frontend(s): forge env up dev-serves frontends
+        [build]   Memory:   memory limit 125.7GiB (system); parallel build
+        [build] mobileonly: go build ./cmd/mobileonly -> bin/mobileonly
+        [build] metrics schema: bin/observability/metrics-schema.json
+        
+        --------------------------------------------------
+        [build] Summary (3.754s)
+        --------------------------------------------------
+          OK   mobileonly           service  (3.094s)
+        [render] wrote nothing: 49475 path(s) unchanged across the render
+        [bundle] Note: deploy/observability/dashboards/mobileonly-overview.json is a HyperDX dashboard: it stays in the local stack and is not shipped to the console
+        [bundle] Note: the service catalog was not uploaded: this control plane does not accept it yet, so the RPC explorer will lack env dev's declared routes. The deploy is unaffected.
+        [bundle] env dev: sha256:3c8efa00a2f6 (2 object(s)), locally, recorded
+        [bundle]   oci-layout:/tmp/forge-test-ledger-2435036009/mobileonly/oci@sha256:3c8efa00a2f6090d7d1b5ed5999d75b8be0df4bb5c5c7d5a2e09a8e12e64291b
+        
+        [build] All 1 builds succeeded.
+        [build] Binaries available in bin/
+          mail: mailpit v1.33.0 starting on :1025 (host process, data .forge/hostinfra/mail)
+          mail: ready on :1025 (pid 1311079)
+          mail: mail UI at http://localhost:8025
+        [up] infra pre-warm: postgres, idp, mail: host-infra postgres: start postgres on :5432: unable to init database using '/tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/runtime/bin/initdb -A password -U postgres -D /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/data --pwfile=/tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/runtime/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:57:57.198 UTC [1301639] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:57:57.198 UTC [1301639] DETAIL:  Failed system call was shmget(key=9586281, size=56, 03600).
+        2026-12-25 23:57:57.198 UTC [1301639] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/data"
+         (initdb/pg_ctl output: .forge/logs/dev/postgres.log)
+        host-infra idp: prepare the IdP's database: connect to postgres: dial tcp 127.0.0.1:5432: connect: connection refused
+          the dev IdP stores its state in postgres, which this environment declares as its own
+          host-infra instance — so a postgres that did not come up takes the IdP with it (deploy phase will retry)
+          mail: already ready on :1025 (host process)
+          mail: mail UI at http://localhost:8025
+        [up] infra: postgres, idp, mail: host-infra postgres: start postgres on :5432: unable to init database using '/tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/runtime/bin/initdb -A password -U postgres -D /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/data --pwfile=/tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/runtime/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:58:11.650 UTC [1317325] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:58:11.650 UTC [1317325] DETAIL:  Failed system call was shmget(key=9586228, size=56, 03600).
+        2026-12-25 23:58:11.650 UTC [1317325] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/.forge/hostinfra/postgres/data"
+         (initdb/pg_ctl output: .forge/logs/dev/postgres.log)
+        host-infra idp: prepare the IdP's database: connect to postgres: dial tcp 127.0.0.1:5432: connect: connection refused
+          the dev IdP stores its state in postgres, which this environment declares as its own
+          host-infra instance — so a postgres that did not come up takes the IdP with it (continuing; host services may fail to connect)
+        
+        [up] timings — failed in 45.2s (record: .forge/logs/dev/up-timings.jsonl)
+          render            @   0.0s      1.5s
+          secrets           @   2.0s      0.0s
+          preflight         @   2.0s      0.1s
+            go-mod-tidy     @   2.0s      0.1s
+            air             @   2.1s      0.0s
+            host-runners    @   2.1s      0.0s
+          build             @   2.1s     11.9s
+            generate        @   2.1s      0.0s
+            render          @   2.1s      1.0s
+            go              @   3.5s      3.1s
+              mobileonly    @   3.5s      3.1s
+            metrics-schema  @   6.6s      0.7s
+            record          @   7.2s      6.8s
+              static-sites  @   7.2s      0.0s
+              bundle        @   7.2s      6.8s
+          infra             @   2.1s     13.9s  failed
+          replace-stack     @  16.0s      0.1s
+          host              @  16.0s     29.2s  failed
+            infra           @  16.0s     13.2s  failed
+            database        @  29.2s     16.0s  failed
+        Error: ensure dev database "mobileonly": pgtest: connect to postgres://[redacted]@localhost:5432/postgres?sslmode=disable: failed to connect to `user=postgres database=postgres`: 127.0.0.1:5432 (localhost): dial error: dial tcp 127.0.0.1:5432: connect: connection refused
+        RESULT: failed stage=infra env=dev reason="ensure dev database \"mobileonly\": pgtest: connect to postgres://[redacted]@localhost:5432/postgres?sslmode=disable: failed to connect to `user=postgres dat…" next: fix the error above, then forge env up dev
+    mobile_consumer_conformance_e2e_test.go:110: running /tmp/forge-e2e-bin-3457110715/forge [env down dev] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-3457110715
+cli: kept fixture tree /tmp/npmoverlay-160024210
+cli: kept fixture tree /tmp/forge-e2e-shared-project-3132352491
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1430640898
+cli: kept fixture tree /tmp/forge-runtime-fixture-3197111466
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1652893124
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1598447449
+FAIL	github.com/reliant-labs/forge/internal/cli	1860.302s
+skipped: 3 tests. Add -v to see which and why.
+forge test capture: lane e2e: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/runs/e2e/e2e)
+

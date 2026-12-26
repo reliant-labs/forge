@@ -1,0 +1,44 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze TestAdviseSlowQueryFromPgStatStatements (unit-2.json)
+=== RUN   TestAdviseSlowQueryFromPgStatStatements
+=== PAUSE TestAdviseSlowQueryFromPgStatStatements
+=== CONT  TestAdviseSlowQueryFromPgStatStatements
+    runtime_test.go:397: start postgres with pg_stat_statements: unable to init database using '/tmp/TestAdviseSlowQueryFromPgStatStatements2952742073/001/pg/bin/initdb -A password -U forge -D /tmp/TestAdviseSlowQueryFromPgStatStatements2952742073/001/pg/data --pwfile=/tmp/TestAdviseSlowQueryFromPgStatStatements2952742073/001/pg/pwfile --locale=C --encoding=UTF8': exit status 1
+        The files belonging to this database system will be owned by user "reliant".
+        This user must also own the server process.
+        
+        The database cluster will be initialized with locale "C".
+        The default text search configuration will be set to "english".
+        
+        Data page checksums are enabled.
+        
+        creating directory /tmp/TestAdviseSlowQueryFromPgStatStatements2952742073/001/pg/data ... ok
+        creating subdirectories ... ok
+        selecting dynamic shared memory implementation ... posix
+        selecting default "max_connections" ... 20
+        selecting default "shared_buffers" ... 400kB
+        selecting default time zone ... Etc/UTC
+        creating configuration files ... ok
+        running bootstrap script ... 2026-12-25 23:51:32.433 UTC [1090819] FATAL:  could not create shared memory segment: No space left on device
+        2026-12-25 23:51:32.433 UTC [1090819] DETAIL:  Failed system call was shmget(key=9046269, size=56, 03600).
+        2026-12-25 23:51:32.433 UTC [1090819] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+        	The PostgreSQL documentation contains more information about shared memory configuration.
+        child process exited with exit code 1
+        initdb: removing data directory "/tmp/TestAdviseSlowQueryFromPgStatStatements2952742073/001/pg/data"
+--- FAIL: TestAdviseSlowQueryFromPgStatStatements (24.90s)
+=== FAIL go github.com/reliant-labs/forge/pkg/dbanalyze (unit-2.json)
+FAIL
+coverage: 89.6% of statements
+FAIL	github.com/reliant-labs/forge/pkg/dbanalyze	26.440s
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_SealKeyRotationRehearsal (unit-2.json)
+=== RUN   TestSmoke_SealKeyRotationRehearsal
+    seal_rotation_smoke_test.go:201: converge converge exited 64, want 0:
+        [openbao-converge:converge] published the CA to ConfigMap openbao/openbao-ca
+        [openbao-converge:converge] store is not initialised: initialising
+        [openbao-converge:converge] initialised; recovery keys and initial root token persisted to Secret openbao-recovery
+        [openbao-converge:converge] REFUSED: no usable credential. The converge role openbao-converge on jwt-local does not accept this Job's token, and the root token in Secret openbao-recovery is absent or already revoked. If the self mount's config was lost, mint a root token from the recovery keys and supply it as OPENBAO_BREAK_GLASS_TOKEN (a Secret named by the Job's optional secretKeyRef), then rerun. Do not wipe storage based on this message
+--- FAIL: TestSmoke_SealKeyRotationRehearsal (202.71s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao (unit-2.json)
+FAIL
+coverage: 94.3% of statements
+FAIL	github.com/reliant-labs/forge/pkg/deploy/openbao	1337.211s

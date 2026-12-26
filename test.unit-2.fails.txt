@@ -1,0 +1,4 @@
+--- FAIL: TestAdviseSlowQueryFromPgStatStatements
+--- FAIL: TestSmoke_SealKeyRotationRehearsal
+FAIL github.com/reliant-labs/forge/pkg/dbanalyze
+FAIL github.com/reliant-labs/forge/pkg/deploy/openbao

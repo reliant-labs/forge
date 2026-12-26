@@ -1,0 +1,123 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/3696cde1e91c-246007/lanes/forge-gate.4Ve79R/e2e.log
+=== FAIL go TestE2EMobileOnlyEnvUpServesTheLoginBroker (e2e.log)
+--- FAIL: TestE2EMobileOnlyEnvUpServesTheLoginBroker (386.81s)
+    mobile_consumer_conformance_e2e_test.go:87: running /tmp/forge-e2e-bin-3457110715/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002
+    mobile_consumer_conformance_e2e_test.go:87: /tmp/forge-e2e-bin-3457110715/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools]: 🔗 this forge (v0.0.0-20261225232531-3696cde1e91c) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'mobileonly' at mobileonly
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+        ⏳ forge project new: project files — still running (15s elapsed)
+          ✓ project files (34s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+        ⏳ forge project new: generate code — still running (15s elapsed)
+          ✓ generate code — 52 files written; compile check skipped (--verify runs it) (34s)
+          ✓ git repository — initial commit skipped (0.2s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.2s)
+          full output of each step: mobileonly/.forge/logs/project-new.log
+        
+        ✅ Project 'mobileonly' created successfully!
+        
+        Next steps:
+          cd mobileonly
+          forge scaffold service item
+              ↳ name it after a DOMAIN ENTITY (item, order, user) — not after the binary
+          forge env up dev
+              ↳ boots the stack; /healthz serves even before any service exists
+    mobile_consumer_conformance_e2e_test.go:90: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:90: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:91: running /tmp/forge-e2e-bin-3457110715/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:91: /tmp/forge-e2e-bin-3457110715/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/dev/main.k (the API, which hosts the login broker, bound: _on_host(_api))
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Packages: +989
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 989, reused 989, downloaded 0, added 989, done
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.10
+        + @tanstack/react-query 5.108.9
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-gesture-handler 3.3.0
+        + react-native-reanimated 4.7.1
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + react-native-worklets 0.13.3
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @react-native/metro-config 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 3.1s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:92: running /tmp/forge-e2e-bin-3457110715/forge [generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker1070018725/002/mobileonly

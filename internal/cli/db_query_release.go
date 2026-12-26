@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -25,6 +26,10 @@ type liveRelease struct {
 // rows, never a reason to withhold them.
 const liveReleaseTimeout = 10 * time.Second
 
+// dbQueryReleaseTimeout is `forge db query`'s own bound: the rows are already
+// read and wait for it.
+const dbQueryReleaseTimeout = 3 * time.Second
+
 // liveReleaseAt reads env's release ledger (the machine ledger or the
 // control plane, as `forge env releases` does) and returns the release live at
 // at. A nil release with a nil error means nothing was promoted yet (a dev
@@ -36,7 +41,7 @@ var liveReleaseAt = func(ctx context.Context, env string, at time.Time) (*liveRe
 	if err != nil {
 		return nil, err
 	}
-	d, err := b.Source.Load(ctx, env, time.Time{})
+	d, err := b.Source.LoadLive(ctx, env, at)
 	if err != nil {
 		return nil, err
 	}
@@ -52,12 +57,30 @@ func releaseFromAt(r releasetimeline.AtResult) *liveRelease {
 }
 
 // stampRelease looks the live release up with lookup, warning on errOut
-// (never failing the verb) when the ledger cannot be read.
+// (never failing the verb) when the ledger cannot be read. It returns when ctx
+// ends even if lookup does not: a render or a credential helper may not heed it.
 func stampRelease(ctx context.Context, lookup func(context.Context, string, time.Time) (*liveRelease, error), errOut io.Writer, env string, at time.Time) *liveRelease {
-	rel, err := lookup(ctx, env, at)
-	if err != nil {
-		fmt.Fprintf(errOut, "warning: the release live in %s is unknown: %v\n", env, err)
+	type answer struct {
+		rel *liveRelease
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		rel, err := lookup(ctx, env, at)
+		done <- answer{rel, err}
+	}()
+	var a answer
+	select {
+	case a = <-done:
+	case <-ctx.Done():
+		a.err = ctx.Err()
+	}
+	if errors.Is(a.err, context.DeadlineExceeded) {
+		a.err = errors.New("its release ledger did not answer in time")
+	}
+	if a.err != nil {
+		fmt.Fprintf(errOut, "warning: the release live in %s is unknown: %v\n", env, a.err)
 		return nil
 	}
-	return rel
+	return a.rel
 }

@@ -15,7 +15,7 @@ import (
 )
 
 // forge:section MockSource
-// forge:hash=26f216edea2fa48856018a419bdf76097c4c28c417825be30a71da5e64035832
+// forge:hash=db31272b8b282b42bab1d698d534c66ee74d61fa8cdadb21fd7a2acc0952b459
 
 // MockSource is a test mock for the Source interface.
 //
@@ -26,7 +26,8 @@ import (
 // canonical "MockSource.<Method>Func not set" error.
 type MockSource struct {
 	contractkit.Recorder
-	LoadFunc func(context.Context, string, time.Time) (Data, error)
+	LoadFunc     func(context.Context, string, time.Time) (Data, error)
+	LoadLiveFunc func(context.Context, string, time.Time) (Data, error)
 }
 
 // Load records the call and delegates to LoadFunc when set.
@@ -36,6 +37,15 @@ func (m *MockSource) Load(ctx context.Context, env string, since time.Time) (Dat
 		return m.LoadFunc(ctx, env, since)
 	}
 	return Data{}, contractkit.MockNotSet("MockSource", "Load")
+}
+
+// LoadLive records the call and delegates to LoadLiveFunc when set.
+func (m *MockSource) LoadLive(ctx context.Context, env string, at time.Time) (Data, error) {
+	m.Recorder.Record("LoadLive", ctx, env, at)
+	if m.LoadLiveFunc != nil {
+		return m.LoadLiveFunc(ctx, env, at)
+	}
+	return Data{}, contractkit.MockNotSet("MockSource", "LoadLive")
 }
 
 // MockSourceLoadCall is one recorded call of MockSource.Load, one
@@ -55,6 +65,28 @@ func (m *MockSource) LoadCalls() []MockSourceLoadCall {
 		r.Ctx, _ = c.Args[0].(context.Context)
 		r.Env, _ = c.Args[1].(string)
 		r.Since, _ = c.Args[2].(time.Time)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockSourceLoadLiveCall is one recorded call of MockSource.LoadLive, one
+// field per parameter.
+type MockSourceLoadLiveCall struct {
+	Ctx context.Context
+	Env string
+	At  time.Time
+}
+
+// LoadLiveCalls returns every recorded LoadLive call, oldest first, with
+// its arguments typed. It reads the same log as Calls("LoadLive").
+func (m *MockSource) LoadLiveCalls() []MockSourceLoadLiveCall {
+	var out []MockSourceLoadLiveCall
+	for _, c := range m.Recorder.Calls("LoadLive") {
+		var r MockSourceLoadLiveCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Env, _ = c.Args[1].(string)
+		r.At, _ = c.Args[2].(time.Time)
 		out = append(out, r)
 	}
 	return out

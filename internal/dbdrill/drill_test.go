@@ -21,6 +21,9 @@ import (
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
+// Set once for every test: they run in parallel.
+func init() { pollInterval = time.Millisecond }
+
 const testConfig = `{
   "schema": "forge.dbdrill.config/v1",
   "name": "orders",
@@ -79,7 +82,7 @@ func TestDrill_RestoresChecksAndRemoves(t *testing.T) {
 	kube := fake.NewClientset()
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	d := &Drill{
-		Config: testDrillConfig(t), Dynamic: dyn, Kube: kube, Poll: time.Millisecond,
+		Config: testDrillConfig(t), Dynamic: dyn, Kube: kube,
 		Now: func() time.Time { return start },
 		Inspect: func(_ context.Context, password string, reference time.Time, r *Report) error {
 			if len(password) < 32 || !reference.Equal(start.Add(-10*time.Minute)) {
@@ -131,7 +134,7 @@ func TestDrill_FailedChecksStillRemove(t *testing.T) {
 	t.Parallel()
 	dyn, _ := fakeCluster(t, true)
 	d := &Drill{
-		Config: testDrillConfig(t), Dynamic: dyn, Kube: fake.NewClientset(), Poll: time.Millisecond,
+		Config: testDrillConfig(t), Dynamic: dyn, Kube: fake.NewClientset(),
 		Inspect: func(context.Context, string, time.Time, *Report) error { return errors.New("1 of 1 checks failed") },
 	}
 	r := d.Run(context.Background())
@@ -146,7 +149,7 @@ func TestDrill_ARestoreThatNeverFinishesFailsAndIsRemoved(t *testing.T) {
 	dyn, _ := fakeCluster(t, false)
 	cfg := testDrillConfig(t)
 	cfg.timeout = 20 * time.Millisecond
-	r := (&Drill{Config: cfg, Dynamic: dyn, Kube: fake.NewClientset(), Poll: time.Millisecond}).Run(context.Background())
+	r := (&Drill{Config: cfg, Dynamic: dyn, Kube: fake.NewClientset()}).Run(context.Background())
 	if r.Success || !strings.Contains(r.Error, "did not finish") || r.CleanupError != "" {
 		t.Fatalf("report: %+v", r)
 	}
@@ -161,7 +164,7 @@ func TestDrill_RefusesAClusterItDidNotCreate(t *testing.T) {
 	theirs.SetName("orders-drill")
 	theirs.SetNamespace("db-drill")
 	dyn, created := fakeCluster(t, true, theirs)
-	r := (&Drill{Config: testDrillConfig(t), Dynamic: dyn, Kube: fake.NewClientset(), Poll: time.Millisecond}).Run(context.Background())
+	r := (&Drill{Config: testDrillConfig(t), Dynamic: dyn, Kube: fake.NewClientset()}).Run(context.Background())
 	if r.Success || !strings.Contains(r.Error, "deletes only what it created") {
 		t.Fatalf("report: %+v", r)
 	}

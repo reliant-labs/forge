@@ -74,7 +74,7 @@ func TestInspectConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := strings.TrimSpace(string(out))
-	d := &Drill{Config: Config{Owner: "postgres", Database: "postgres", Namespace: "test", Cluster: ClusterShape{Name: "drill"}}, Poll: time.Millisecond}
+	d := &Drill{Config: Config{Owner: "postgres", Database: "postgres", Namespace: "test", Cluster: ClusterShape{Name: "drill"}}}
 	cfg, err := inspectionConfig(d.Config, "run-password")
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestInspectConnection(t *testing.T) {
 	}
 	// A TLS server that accepts trust authentication cannot prove possession
 	// of the run password and must be rejected, even though login would work.
-	out, err = exec.CommandContext(ctx, "docker", "exec", name, "sh", "-ec", `printf 'host all all all trust\n' > "$PGDATA/pg_hba.conf"; su-exec postgres pg_ctl reload -D "$PGDATA"`).CombinedOutput()
+	out, err = exec.CommandContext(ctx, "docker", "exec", "-u", "postgres", name, "sh", "-ec", `printf 'host all all all trust\n' > "$PGDATA/pg_hba.conf"; pg_ctl reload -D "$PGDATA"`).CombinedOutput()
 	if err != nil {
 		t.Fatalf("reload: %v\n%s", err, out)
 	}

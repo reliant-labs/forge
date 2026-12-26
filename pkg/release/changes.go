@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -74,8 +75,9 @@ var (
 // every variant's value has. It carries no delivery state — who gets which
 // variant is the control plane's, and changes without a deploy.
 //
-// The values are the author's declared configuration, committed to the repo
-// and served to browsers in the env's snapshot. They are never secrets.
+// The values are the author's declared configuration, committed to the repo.
+// They are never secrets, and only a change that is public ([ShapeChange.Public])
+// is in the snapshot a browser reads.
 type ShapeChange struct {
 	// Type is the value type of every variant: one of the ChangeType*
 	// values.
@@ -106,6 +108,45 @@ type ShapeChange struct {
 	// the deployed release does not carry, exactly as for Variants. The
 	// files' text is never in the shape. It is [BundleFeatureChangePrompts].
 	Prompts map[string]ShapeChangePrompt `json:"prompts,omitempty"`
+	// Public says whether the change is in the snapshot a browser reads
+	// (changes.yaml `public`), where its key, variants, values and audience
+	// are readable by anyone who can open the site. False keeps it to
+	// backends. ABSENT MEANS PUBLIC: every release recorded before the
+	// field, and a version 1 changes.yaml that does not say, so a control
+	// plane that starts filtering takes nothing away from them. It is
+	// [BundleFeatureChangePublic].
+	Public *bool `json:"public,omitempty"`
+}
+
+// IsPublic reports whether the change is in the snapshot a browser reads:
+// every change but one declared private.
+func (c ShapeChange) IsPublic() bool { return c.Public == nil || *c.Public }
+
+// PrivateChangesWarning is what a deploy of env prints when s declares private
+// changes and this reader would publish them all the same: one that does not
+// decode the field ([BundleFeatureChangePublic]) is sent the changes without
+// it, and one that does not advertise [CapabilityFiltersPrivateChanges] does
+// not act on it. "" when there is nothing to say. A warning and not a refusal:
+// such a control plane publishes every change today, so refusing would stop a
+// deploy over nothing the deploy changes.
+func (r *BundleReader) PrivateChangesWarning(env string, s Shape) string {
+	if r.Supports(BundleFeatureChangePublic) && r.Supports(CapabilityFiltersPrivateChanges) {
+		return ""
+	}
+	var private []string
+	for key, c := range s.Changes {
+		if !c.IsPublic() {
+			private = append(private, key)
+		}
+	}
+	if len(private) == 0 {
+		return ""
+	}
+	slices.Sort(private)
+	return fmt.Sprintf("env %s declares private changes (%s), and this control plane does not keep them out of the browser snapshot yet "+
+		"(it does not advertise %q): a static site of this env still serves their variants, values and audience at "+
+		"/_forge/changes.json. Upgrade the control plane, or keep sensitive values out of them until it is",
+		env, strings.Join(private, ", "), CapabilityFiltersPrivateChanges)
 }
 
 // ShapeChangePrompt is one variant's prompt file, content-addressed.

@@ -21,8 +21,9 @@ package cli
 //   - Validation: each file on its own, its errors naming its origin
 //     (repo@commit:changes.yaml:<line>), then the merged set: one definition
 //     per key and at most release.MaxShapeChanges in all.
-//   - One key, two declarations: identical ones (type, default, variants;
-//     the description and preview_url aside) are kept once. Different ones are the rule
+//   - One key, two declarations: identical ones (type, default, variants,
+//     public or private; the description and preview_url aside) are kept
+//     once. Different ones are the rule
 //     changes-source-conflict, warn-first (lint.GradeRule): while it warns,
 //     the first declaration ships (the root's, else the first source by
 //     frontend name) and the conflict is printed; when it gates, the shape
@@ -40,8 +41,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -107,6 +110,7 @@ func envShapeChanges(ctx context.Context, errOut io.Writer, projectDir string, e
 	}
 	sourced := sourcedChangeFrontends(frontends)
 	if len(sourced) == 0 {
+		noteUnmarkedChanges(errOut, root.Shape())
 		return root.Shape(), nil, nil
 	}
 	resolver, err := newChangeSourceResolver(projectDir, errOut)
@@ -135,7 +139,22 @@ func envShapeChanges(ctx context.Context, errOut io.Writer, projectDir string, e
 	if len(origins) == 0 {
 		origins = nil
 	}
+	noteUnmarkedChanges(errOut, merged)
 	return merged, origins, nil
+}
+
+// noteUnmarkedChanges warns about the declared changes, of every file, that do
+// not say whether they are public.
+func noteUnmarkedChanges(errOut io.Writer, declared map[string]release.ShapeChange) {
+	var unmarked []string
+	for _, key := range slices.Sorted(maps.Keys(declared)) {
+		if declared[key].Public == nil {
+			unmarked = append(unmarked, key)
+		}
+	}
+	if warning := changesdecl.UnmarkedWarning(unmarked); warning != "" {
+		fmt.Fprintf(errOut, "warning: %s\n", warning)
+	}
 }
 
 // sourcedChangeFrontends are the frontends whose source's changes the env
@@ -295,6 +314,10 @@ func changeDifference(a, b release.ShapeChange) string {
 	switch {
 	case a.Type != b.Type:
 		return fmt.Sprintf("type %s vs %s", a.Type, b.Type)
+	case a.IsPublic() != b.IsPublic():
+		// Kept-first would publish what one repository keeps private, or
+		// drop from the browser what the other reads there.
+		return fmt.Sprintf("%s vs %s", changeVisibility(a), changeVisibility(b))
 	case a.Default != b.Default:
 		return fmt.Sprintf("default %s vs %s", a.Default, b.Default)
 	case len(a.Variants) != len(b.Variants):
@@ -320,6 +343,14 @@ func changeDifference(a, b release.ShapeChange) string {
 		}
 	}
 	return ""
+}
+
+// changeVisibility is a change's visibility in words.
+func changeVisibility(c release.ShapeChange) string {
+	if c.IsPublic() {
+		return "public"
+	}
+	return "private"
 }
 
 func sameJSON(a, b json.RawMessage) bool {

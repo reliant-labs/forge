@@ -54,6 +54,32 @@ describe("fetchChangesSnapshot", () => {
     expect(init?.body).toBe('{"environmentId":"env-1"}');
   });
 
+  it("asks for the public snapshot, and rejects one not confirmed", async () => {
+    const applied = respond(
+      JSON.stringify({ snapshotJson: SNAPSHOT, publicOnly: true }),
+    );
+    const snap = await fetchChangesSnapshot({
+      ...cfg,
+      publicOnly: true,
+      fetch: applied as unknown as typeof fetch,
+    });
+    expect(snap.snapshotJson).toBe(SNAPSHOT);
+    expect(applied.mock.calls[0]![1]?.body).toBe(
+      '{"environmentId":"env-1","publicOnly":true}',
+    );
+
+    // A control plane that predates the field ignores it and sends every
+    // change: that must never reach a browser.
+    const ignored = respond(JSON.stringify({ snapshotJson: SNAPSHOT }));
+    await expect(
+      fetchChangesSnapshot({
+        ...cfg,
+        publicOnly: true,
+        fetch: ignored as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow("did not apply publicOnly");
+  });
+
   it("rejects a refusal with the server's code, never the token", async () => {
     const fetchImpl = respond(
       '{"code":"permission_denied","message":"missing scope changes:read"}',

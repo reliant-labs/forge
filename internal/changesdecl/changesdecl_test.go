@@ -88,7 +88,7 @@ func TestParseRefusesWithFileAndLine(t *testing.T) {
 		want []string
 	}{
 		"no version":              {"changes: {}\n", []string{"changes.yaml:1: version is missing"}},
-		"wrong version":           {"version: 2\n", []string{`changes.yaml:1: version "2" is not supported`}},
+		"wrong version":           {"version: 3\n", []string{`changes.yaml:1: version "3" is not supported`}},
 		"unknown top-level field": {"version: 1\nflags: {}\n", []string{`changes.yaml:2: unknown field "flags"`}},
 		"bad key": {"version: 1\nchanges:\n  New_Checkout:\n    type: bool\n    default: a\n    variants: {a: true}\n",
 			[]string{`changes.yaml:3: change key "New_Checkout" is invalid`}},
@@ -257,7 +257,7 @@ func TestParseRefusesABadPreviewURL(t *testing.T) {
 		}
 	}
 	if _, err := Parse(FileName, []byte(doc("https://example.com/?v={variant}\n    url: x"))); err == nil ||
-		!strings.Contains(err.Error(), `unknown field "url" (expected description, type, default, variants, preview_url, prompts)`) {
+		!strings.Contains(err.Error(), `unknown field "url" (expected description, type, default, variants, public, preview_url, prompts)`) {
 		t.Errorf("an unknown field does not list preview_url: %v", err)
 	}
 }

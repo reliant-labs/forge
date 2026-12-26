@@ -1557,7 +1557,7 @@ func writeShapeSummary(w io.Writer, doc envShapeDoc) {
 			if o := doc.changeOrigins[k]; o != "" {
 				from = " (from " + o + ")"
 			}
-			fmt.Fprintf(w, "    %s [%s]: %d variant(s), default %s%s\n", k, c.Type, len(c.Variants), c.Default, from)
+			fmt.Fprintf(w, "    %s [%s]: %d variant(s), default %s, %s%s\n", k, c.Type, len(c.Variants), c.Default, changeVisibility(c), from)
 		}
 	}
 	fmt.Fprintf(w, "  objects:   %d\n", len(doc.Shape.Objects))

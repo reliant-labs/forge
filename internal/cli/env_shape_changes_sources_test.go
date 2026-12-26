@@ -22,10 +22,11 @@ import (
 // docs/proposals/changes-from-sources.md: a frontend built from a pinned
 // source carries that source's changes.yaml into the env's shape.
 
-const sourceChangesYAML = `version: 1
+const sourceChangesYAML = `version: 2
 changes:
   pending-provider-copy:
     description: The banner's copy
+    public: true
     type: bool
     default: current
     variants:
@@ -434,7 +435,7 @@ func TestRenderEnvShape_CarriesAPinnedSourcesChanges(t *testing.T) {
 		}
 		var summary strings.Builder
 		writeShapeSummary(&summary, doc)
-		if !strings.Contains(summary.String(), "pending-provider-copy [bool]: 2 variant(s), default current (from github.com/acme/shop (local override))") {
+		if !strings.Contains(summary.String(), "pending-provider-copy [bool]: 2 variant(s), default current, public (from github.com/acme/shop (local override))") {
 			t.Errorf("the summary does not name the change's source:\n%s", summary.String())
 		}
 	}
@@ -457,5 +458,21 @@ func TestChangeDifferenceComparesPromptFiles(t *testing.T) {
 	}
 	if why := changeDifference(a, b); !strings.Contains(why, "prompt file prompts/a.md differs") {
 		t.Fatalf("different prompt bytes: %q", why)
+	}
+}
+
+// One key public in one repository and private in another is a conflict:
+// keeping the first would publish what the other keeps private. An unmarked
+// declaration and `public: true` are the same change.
+func TestChangeDifferenceComparesVisibility(t *testing.T) {
+	no, yes := false, true
+	unmarked := shapeChange("off", map[string]string{"off": "false"})
+	private, public := unmarked, unmarked
+	private.Public, public.Public = &no, &yes
+	if got := changeDifference(public, private); got != "public vs private" {
+		t.Errorf("difference = %q, want public vs private", got)
+	}
+	if got := changeDifference(unmarked, public); got != "" {
+		t.Errorf("unmarked and public: true differ: %q", got)
 	}
 }

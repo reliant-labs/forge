@@ -507,6 +507,22 @@ const (
 	// the reader. A change that is not a prompt change carries no key.
 	BundleFeatureChangePrompts = "shape-change-prompts"
 
+	// BundleFeatureChangePublic is ShapeChange.Public: whether a change is
+	// in the snapshot a browser reads (changes.yaml `public`). A control
+	// plane that predates it strict-decodes the shape and would refuse it
+	// whole, so it is sent the changes without it, and publishes every one
+	// of them as it always has. [BundleReader.PrivateChangesWarning] says so
+	// to whoever deploys a private one there.
+	BundleFeatureChangePublic = "shape-change-public"
+
+	// CapabilityFiltersPrivateChanges is advertised beside the bundle
+	// features by a control plane that keeps a private change out of the
+	// snapshot it serves to browsers. It is deliberately not in
+	// [BundleDocFeatures]: that list means "decodes" and is advertised
+	// verbatim on every pin bump, which would claim a filter the proxy does
+	// not run. A control plane adds it by hand, in the change that filters.
+	CapabilityFiltersPrivateChanges = "filters-private-changes"
+
 	// BundleFeatureAccessTokenSecrets is ShapeGeneratedSecret.Scopes and
 	// .TTLDays, and the secretgen.KindAccessToken entries that carry them: a
 	// control-plane token the control plane mints into a HostedStore on an
@@ -947,7 +963,7 @@ const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject, BundleFeatureChangePublic}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1228,6 +1244,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		}
 		if !r.Supports(BundleFeatureChangePrompts) {
 			s.Changes = withoutChangePrompts(s.Changes)
+		}
+		if !r.Supports(BundleFeatureChangePublic) {
+			s.Changes = withoutChangePublic(s.Changes)
 		}
 	}
 	if !r.Supports(BundleFeatureEvaluators) {
@@ -1861,6 +1880,26 @@ func withoutChangePreviewURLs(cs map[string]ShapeChange) map[string]ShapeChange 
 			out = maps.Clone(cs)
 		}
 		c.PreviewURL = ""
+		out[key] = c
+	}
+	if out == nil {
+		return cs
+	}
+	return out
+}
+
+// withoutChangePublic is cs with every change's Public dropped, cloned only
+// when one says.
+func withoutChangePublic(cs map[string]ShapeChange) map[string]ShapeChange {
+	var out map[string]ShapeChange
+	for key, c := range cs {
+		if c.Public == nil {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(cs)
+		}
+		c.Public = nil
 		out[key] = c
 	}
 	if out == nil {

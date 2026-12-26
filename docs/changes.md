@@ -4,7 +4,8 @@ A **change** is one piece of app behavior that can differ between users without 
 deploy: remote config, a gradual rollout, or an A/B test. Every change has a default
 and one or more named variants. The control plane decides who gets which variant
 (Everyone, a stable percentage, or a split between variants). This repo decides what
-a change _can_ be: its key, its value type, its variants and its default.
+a change _can_ be: its key, its value type, its variants, its default, and whether a
+browser may read it. A change is [private unless it says `public: true`](#public).
 
 The platform delivers each environment's policy as a versioned snapshot: a static
 site serves it at `/_forge/changes.json`, a hosted backend reads it from a mounted
@@ -21,16 +22,24 @@ environment's release and generates typed accessors for your code. The design is
 ## The file
 
 ```yaml
-version: 1
+version: 2
 changes:
   new-checkout:
     description: Shorter checkout flow
+    public: true # the browser reads it; leave the line out for a backend change
     type: bool # bool | string | number | json
     default: control # a variant name
     variants:
       control: false
       treatment: true
+  search.ranker: # no `public`: private, so only backends can read it
+    type: string
+    default: bm25
+    variants:
+      bm25: bm25
+      learned: learned
   hero.copy:
+    public: true
     type: string
     default: a
     preview_url: "https://example.com/?hero={variant}" # optional
@@ -39,15 +48,16 @@ changes:
       b: Deploy in one command
 ```
 
-| Field         | Rule                                                                                                                 |
-| ------------- | -------------------------------------------------------------------------------------------------------------------- |
-| change key    | `^[a-z][a-z0-9_.-]{0,63}$`, unique. It is the key the platform and the snapshot use.                                 |
-| `type`        | `bool`, `string`, `number` (a finite float64) or `json` (any value but `null`). Every variant's value has this type. |
-| `variants`    | 1 to 32 entries, each named `^[a-z][a-z0-9_-]{0,31}$`. A value is at most 8 KiB of JSON.                             |
-| `default`     | One of the variants. It applies when the change is off, and to every caller its delivery does not select.            |
-| `description` | Optional, at most 500 bytes. It is shown in the console and becomes the accessor's doc comment.                      |
-| `preview_url` | Optional. Where the variants render, with `{variant}` where each variant's name goes ([below](#preview-url)).        |
-| `prompts`     | Optional, `true` for a prompt change: each json variant names a prompt file the release carries ([below](#prompts)). |
+| Field         | Rule                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| change key    | `^[a-z][a-z0-9_.-]{0,63}$`, unique. It is the key the platform and the snapshot use.                                   |
+| `type`        | `bool`, `string`, `number` (a finite float64) or `json` (any value but `null`). Every variant's value has this type.   |
+| `variants`    | 1 to 32 entries, each named `^[a-z][a-z0-9_-]{0,31}$`. A value is at most 8 KiB of JSON.                               |
+| `default`     | One of the variants. It applies when the change is off, and to every caller its delivery does not select.              |
+| `public`      | Optional, `true` or `false`; `false` when left out. `true` puts the change in the browser snapshot ([below](#public)). |
+| `description` | Optional, at most 500 bytes. It is shown in the console and becomes the accessor's doc comment.                        |
+| `preview_url` | Optional. Where the variants render, with `{variant}` where each variant's name goes ([below](#preview-url)).          |
+| `prompts`     | Optional, `true` for a prompt change: each json variant names a prompt file the release carries ([below](#prompts)).   |
 
 A project can declare at most 200 changes. The file is optional. Without it, forge
 generates nothing and the release carries no `changes` key, so the release is exactly
@@ -63,6 +73,49 @@ changes.yaml is invalid:
 
 Two keys whose accessor names would collide (`new-checkout` and `new_checkout` both
 become `NewCheckout`) are refused too.
+
+<a id="public"></a>
+
+### Private by default: `public`
+
+A change is **private** unless it says `public: true`.
+
+|                                              | Private (default)   | `public: true` |
+| -------------------------------------------- | ------------------- | -------------- |
+| Backend snapshot (mounted file, token fetch) | included            | included       |
+| `/_forge/changes.json` on a static site      | left out completely | included       |
+| Go accessor                                  | generated           | generated      |
+| TypeScript accessor                          | none                | generated      |
+
+**Everything about a public change is readable by anyone who can open your site:** its
+name, its versions and their values, and the audience list it targets, exactly as
+typed. Don't put secrets, customer ids or email addresses in a public change. Mark a
+change public only when code in a browser reads it. A private change has no
+TypeScript accessor, so frontend code that names one stops type-checking instead of
+silently getting the default.
+
+**Version 1 files (deprecated).** `version: 1` keeps what it always meant: a change
+that does not say `public` **is public**, and `forge generate` and every release
+build warn, naming it. `public: false` makes one private there. To move a file to
+`version: 2`, first add `public: true` to each change a browser reads; every change
+left unmarked then becomes private.
+
+A release recorded before this field existed publishes every change, so changing
+nothing changes nothing for your users, and rolling back to such a release publishes
+its changes again.
+
+**Making a public change private.** Deploy a release that declares it private. The
+platform rewrites a static site's snapshot without it, normally within seconds of the
+deploy and at the latest at the next five-minute resync. The file is served
+`no-cache`, so neither the CDN nor a browser serves an older copy without checking
+with the origin: the next page load gets the new one. A page already open keeps what
+it loaded until it is reloaded. **What was public has been public:** anyone may have
+kept a copy, so treat any value or audience list that was published as disclosed,
+and rotate or remove what must not be.
+
+**Who does the filtering.** The control plane. One that predates the field publishes
+every change as before, and `forge env deploy` warns when the release declares a
+private change there.
 
 <a id="preview-url"></a>
 
@@ -167,13 +220,14 @@ keyed by change key:
     "type": "bool",
     "default": "control",
     "variants": { "control": false, "treatment": true },
-    "description": "Shorter checkout flow"
+    "description": "Shorter checkout flow",
+    "public": true
   },
-  "hero.copy": {
+  "search.ranker": {
     "type": "string",
-    "default": "a",
-    "variants": { "a": "Ship faster", "b": "Deploy in one command" },
-    "preview_url": "https://example.com/?hero={variant}"
+    "default": "bm25",
+    "variants": { "bm25": "bm25", "learned": "learned" },
+    "public": false
   }
 }
 ```
@@ -183,8 +237,10 @@ current release does not declare. The field is the `shape-changes` bundle featur
 forge sends it only to a control plane that decodes it. A change's `preview_url` is
 written only when the change declares one, and is the `shape-change-preview-url`
 feature: a control plane that predates it is sent the changes without it, so the View
-links are missing until it updates, and the deploy goes ahead. `forge env shape <env>`
-lists the declared changes. A deploy whose release no longer declares a variant a running
+links are missing until it updates, and the deploy goes ahead. `public` is written as
+you declared it (absent only for an unmarked change of a `version: 1` file, which is
+public) and is the `shape-change-public` feature. `forge env shape <env>`
+lists the declared changes and says which are public. A deploy whose release no longer declares a variant a running
 change uses stops that change; `forge env deploy`'s plan says so first.
 
 **Frontends built from another repository.** A frontend declared with
@@ -200,7 +256,8 @@ from one. This project generates no accessors for those changes: they belong to 
 source repository's code.
 
 The same key declared twice is kept once when both declarations are the same change
-(type, default and variants; the description and `preview_url` are not compared).
+(type, default, variants and whether it is public; the description and `preview_url`
+are not compared).
 Two different declarations are the rule `changes-source-conflict`. It warns first: in forge
 v1.12.0 the first declaration ships (this project's, else the first source by
 frontend name) and the conflict is printed. From v1.13.0 the shape and the build are
@@ -241,7 +298,7 @@ if appchanges.NewCheckout(ctx, store, changes.EvalContext{TargetingKey: userID})
 
 **TypeScript**: every Next.js or Vite frontend that depends on
 `@reliantlabs/forge-web-runtime` gets `src/lib/changes_gen.ts`, with one key constant
-and one accessor per change:
+and one accessor per [public](#public) change:
 
 ```ts
 export const newCheckoutKey = "new-checkout";
@@ -343,7 +400,16 @@ keep it if you narrow that list.
 reads `/_forge/changes.json` from its own origin. Serve that path from your server,
 which fetches the snapshot with `fetchChangesSnapshot` from
 `@reliantlabs/forge-web-runtime/changes-server`. The snapshot a browser reads is
-public; the token is not. Cache it for a few seconds rather than fetching per request:
+public; the token is not. Cache it for a few seconds rather than fetching per request.
+
+**Pass `publicOnly: true` for anything a browser gets.** Without it the token fetch
+returns **every** change, private ones included, with their values and audiences,
+because that is what your server evaluates. `publicOnly` asks the control plane for
+the [public](#public) changes only, and the call rejects if the control plane does
+not confirm it (one that predates the field returns everything). The same holds for
+calling `ChangesService/GetChangesSnapshot` yourself: set `public_only` and check the
+response echoes it. A proxy written before this option forwards every change until
+you add it:
 
 ```ts
 import { fetchChangesSnapshot } from "@reliantlabs/forge-web-runtime/changes-server";
@@ -353,6 +419,7 @@ app.get("/_forge/changes.json", async (_req, res) => {
     baseUrl: process.env.FORGE_CHANGES_URL!,
     environmentId: process.env.FORGE_CHANGES_ENVIRONMENT_ID!,
     token: process.env.FORGE_CHANGES_TOKEN!,
+    publicOnly: true, // this response goes to a browser
   });
   res
     .set("Cache-Control", "no-cache")
@@ -361,5 +428,6 @@ app.get("/_forge/changes.json", async (_req, res) => {
 });
 ```
 
-Server rendering can evaluate from the same fetch:
+Server rendering can evaluate from the same fetch, without `publicOnly`:
 `loadChanges({ source: async () => (await fetchChangesSnapshot(cfg)).snapshotJson })`.
+Don't send that store's snapshot, or a private change's value, to the page.

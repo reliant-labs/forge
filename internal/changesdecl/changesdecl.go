@@ -6,7 +6,7 @@
 // The file is optional. A project without one declares no change: nothing is
 // generated for it and its release shape carries no changes key.
 //
-//	version: 1
+//	version: 2
 //	changes:
 //	  new-checkout:
 //	    description: Shorter checkout flow
@@ -16,6 +16,13 @@
 //	    variants:
 //	      control: false
 //	      treatment: true
+//	    public: true          # optional; see below
+//
+// A change is PRIVATE unless it says `public: true`: only a public change is
+// in the snapshot a browser reads, where anyone who can open the site sees its
+// key, variants, values and audience. Version 1 files are deprecated: there an
+// unmarked change stays public, as every change was before the field, and
+// `public: false` makes it private.
 //
 // preview_url says where the variants render, so the console can link each
 // one to its page; a change with no page to show (a backend change) leaves
@@ -69,8 +76,14 @@ import (
 // FileName is the declaration's path, relative to the project root.
 const FileName = "changes.yaml"
 
-// Version is the only schema version this package reads.
-const Version = 1
+// The schema versions this package reads.
+const (
+	// Version1 is deprecated: a change that does not say `public` is public.
+	Version1 = 1
+	// Version is the current one: a change is private unless it says
+	// `public: true`.
+	Version = 2
+)
 
 // Decl is a parsed, validated changes.yaml.
 type Decl struct {
@@ -101,6 +114,10 @@ type Change struct {
 	// [Decl.ResolvePrompts] has read them; nil before, and for a change
 	// that is not a prompt change.
 	PromptFiles map[string]release.ShapeChangePrompt
+	// Public says whether the change is in the snapshot a browser reads
+	// (release.ShapeChange.Public): as written, else false in a version 2
+	// file. nil is a version 1 change that does not say, which stays public.
+	Public *bool
 	// Line is where the change's key is in the file.
 	Line int
 }
@@ -119,6 +136,44 @@ func (c Change) DefaultValue() json.RawMessage {
 		}
 	}
 	return nil
+}
+
+// Private reports whether the change is kept out of the snapshot a browser
+// reads.
+func (c Change) Private() bool { return c.Public != nil && !*c.Public }
+
+// Unmarked are the keys of the changes that do not say whether they are public
+// (only a version 1 file has any), in file order.
+func (d *Decl) Unmarked() []string {
+	if d == nil {
+		return nil
+	}
+	var out []string
+	for _, c := range d.Changes {
+		if c.Public == nil {
+			out = append(out, c.Key)
+		}
+	}
+	return out
+}
+
+// maxNamedUnmarked is the most keys UnmarkedWarning spells out.
+const maxNamedUnmarked = 10
+
+// UnmarkedWarning is what `forge generate` and every release build print for
+// the changes keys, which do not say whether they are public; "" for none.
+func UnmarkedWarning(keys []string) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	named := strings.Join(keys, ", ")
+	if len(keys) > maxNamedUnmarked {
+		named = fmt.Sprintf("%s and %d more", strings.Join(keys[:maxNamedUnmarked], ", "), len(keys)-maxNamedUnmarked)
+	}
+	return fmt.Sprintf("%d Forge Change(s) do not say whether they are public, so they are: anyone who can open a static site of this "+
+		"project can read each one's name, versions, values and audience list (the ids or emails it targets): %s. Add "+
+		"`public: true` or `public: false` to each, or move %s to `version: %d`, where a change is private unless it says "+
+		"`public: true`", len(keys), named, FileName, Version)
 }
 
 // Load reads and validates projectDir/changes.yaml. A project without the
@@ -233,7 +288,7 @@ func (d *Decl) Shape() map[string]release.ShapeChange {
 		for _, v := range c.Variants {
 			vs[v.Name] = v.Value
 		}
-		sc := release.ShapeChange{Type: c.Type, Default: c.Default, Variants: vs, Description: c.Description, PreviewURL: c.PreviewURL}
+		sc := release.ShapeChange{Type: c.Type, Default: c.Default, Variants: vs, Description: c.Description, PreviewURL: c.PreviewURL, Public: c.Public}
 		if len(c.PromptFiles) > 0 {
 			sc.Prompts = c.PromptFiles
 		}
@@ -340,14 +395,17 @@ func (p *parser) parse(data []byte) *Decl {
 	}
 	d := &Decl{}
 	var haveVersion bool
+	version := Version1
 	p.fields(root, "the file", func(key, value *yaml.Node) {
 		switch key.Value {
 		case "version":
 			haveVersion = true
 			var v int
-			if value.Kind != yaml.ScalarNode || value.Decode(&v) != nil || v != Version {
-				p.errorf(value.Line, "version %q is not supported (this forge reads version %d)", value.Value, Version)
+			if value.Kind != yaml.ScalarNode || value.Decode(&v) != nil || (v != Version1 && v != Version) {
+				p.errorf(value.Line, "version %q is not supported (this forge reads versions %d and %d)", value.Value, Version1, Version)
+				return
 			}
+			version = v
 		case "changes":
 			d.Changes = p.changes(value)
 		default:
@@ -356,6 +414,15 @@ func (p *parser) parse(data []byte) *Decl {
 	})
 	if !haveVersion {
 		p.errorf(root.Line, "version is missing (declare `version: %d`)", Version)
+	}
+	// After the walk: `version` may follow `changes` in the file.
+	if version >= Version {
+		for i := range d.Changes {
+			if d.Changes[i].Public == nil {
+				private := false
+				d.Changes[i].Public = &private
+			}
+		}
 	}
 	return d
 }
@@ -427,6 +494,15 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 			if value.Kind != yaml.ScalarNode || value.Decode(&c.Prompts) != nil {
 				p.errorf(value.Line, "change %q: prompts must be true or false", c.Key)
 			}
+		case "public":
+			// true or false only: yaml.v3 also decodes "yes" and "on"
+			// into a bool, and publishing is not a place to guess.
+			var public bool
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!bool" || value.Decode(&public) != nil {
+				p.errorf(value.Line, "change %q: public must be true or false", c.Key)
+				return
+			}
+			c.Public = &public
 		case "preview_url":
 			reported := len(p.errs)
 			c.PreviewURL = p.str(c.Key, key.Value, value)
@@ -436,7 +512,7 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 				}
 			}
 		default:
-			p.errorf(key.Line, "change %q: unknown field %q (expected description, type, default, variants, preview_url, prompts)", c.Key, key.Value)
+			p.errorf(key.Line, "change %q: unknown field %q (expected description, type, default, variants, public, preview_url, prompts)", c.Key, key.Value)
 		}
 	})
 	switch {

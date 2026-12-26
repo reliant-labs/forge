@@ -16,6 +16,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 const (
@@ -127,10 +128,8 @@ func TestE2ENightlyDBQueryThroughTheQueryComponent(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the forge-query image: %v\n%s", err, out)
 	}
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", queryK3dPGImg).Run(); err != nil {
-		if out, err := exec.CommandContext(ctx, "docker", "pull", queryK3dPGImg).CombinedOutput(); err != nil {
-			t.Skipf("host: cannot pull %s: %v\n%s", queryK3dPGImg, err, out)
-		}
+	if err := testhost.PullDockerImage(ctx, queryK3dPGImg); err != nil {
+		t.Skipf("host: cannot pull %s: %v", queryK3dPGImg, err)
 	}
 
 	createArgs, err := k3dkmsg.AddArgs(append([]string{"cluster", "create", name, "--no-lb", "--wait", "--timeout", "150s",

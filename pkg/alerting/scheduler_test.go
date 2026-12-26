@@ -5,6 +5,7 @@ package alerting
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"sort"
 	"strings"
@@ -358,6 +359,66 @@ func TestDroppedRuleIsNotRetired(t *testing.T) {
 	}
 	if !firing {
 		t.Fatalf("the dropped rule's firing instance must be left as it was: %+v", stored)
+	}
+}
+
+type failingApply struct{ *MemoryStore }
+
+func (failingApply) Apply(context.Context, Changes) error { return errors.New("store down") }
+
+// Every way an evaluation can end reaches OnEvaluated, the refusals that arise
+// after the Querier returned without an error included.
+func TestOnEvaluatedIsToldHowEachEvaluationEnded(t *testing.T) {
+	tests := []struct {
+		name  string
+		rows  []Row
+		qErr  error
+		store StateStore
+		check func(error) bool
+	}{
+		{"no rows is a success", nil, nil, NewMemoryStore(), func(err error) bool { return err == nil }},
+		{"a firing rule is a success", []Row{{"s": "a"}}, nil, NewMemoryStore(), func(err error) bool { return err == nil }},
+		{"the query fails", nil, errors.New("quota spent"), NewMemoryStore(), func(err error) bool { return err != nil && strings.Contains(err.Error(), "quota spent") }},
+		{"two rows with the same labels", []Row{{"s": "a", "value": 1.0}, {"s": "a", "value": 2.0}}, nil, NewMemoryStore(), func(err error) bool { return errors.Is(err, ErrBadResult) }},
+		{"more rows than the cap", []Row{{"s": "a"}, {"s": "b"}, {"s": "c"}}, nil, NewMemoryStore(), func(err error) bool { return errors.Is(err, ErrBadResult) }},
+		{"the state is not stored", []Row{{"s": "a"}}, nil, failingApply{NewMemoryStore()}, func(err error) bool { var se *StoreError; return errors.As(err, &se) }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &fakeQuerier{rows: map[string][]Row{"org-a": tc.rows}, err: tc.qErr}
+			ev, err := NewEvaluator(EvaluatorDeps{Querier: q, Notifier: &fakeNotifier{}, Store: tc.store, Limits: Limits{MinInterval: time.Millisecond, MaxInstancesPerRule: 2}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := &fakeRules{}
+			rules.set("org-a", ruleFor("org-a", "r"))
+			var keys []RuleKey
+			var ends []error
+			s, err := NewScheduler(SchedulerDeps{Rules: rules, Store: tc.store, Eval: ev, Shards: 1, OnEvaluated: func(_ context.Context, r Rule, err error) {
+				keys, ends = append(keys, r.RuleKey), append(ends, err)
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			due := func() map[string]*ownerState {
+				return map[string]*ownerState{"org-a": {due: map[RuleKey]time.Time{{"org-a", "prod", "r"}: time.Now()}}}
+			}
+
+			s.tick(context.Background(), 0, due())
+			if len(ends) != 1 || keys[0] != (RuleKey{"org-a", "prod", "r"}) || !tc.check(ends[0]) {
+				t.Fatalf("OnEvaluated got rules %v with outcomes %v", keys, ends)
+			}
+
+			notDue := due()
+			notDue["org-a"].due[RuleKey{"org-a", "prod", "r"}] = time.Now().Add(time.Hour)
+			s.tick(context.Background(), 0, notDue)
+			stopped, cancel := context.WithCancel(context.Background())
+			cancel()
+			s.tick(stopped, 0, due())
+			if len(ends) != 1 {
+				t.Fatalf("a rule that is not due, or a stopping scheduler, was reported: %v", ends)
+			}
+		})
 	}
 }
 

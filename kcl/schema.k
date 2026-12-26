@@ -1382,9 +1382,13 @@ schema ManagedDatabase(Database):
             synchronous = {}                      # dataDurability preferred
         }
 
-      * `backup` and `storageAutogrow` apply to Reliant Cloud only: on a
-        cluster you run forge renders no backups and runs no controller to
-        grow a volume, so a cluster deploy refuses them.
+      * `backup` is how long backups are kept. On a cluster you run it needs
+        `backups` (DatabaseBackups), which says where they go and turns on
+        WAL archiving, scheduled base backups and `spec.restore`; without it
+        a cluster deploy refuses `backup`.
+      * `storageAutogrow` applies to Reliant Cloud only: on a cluster you run
+        forge runs no controller to grow a volume, so a cluster deploy
+        refuses it.
       * `pooler` runs PgBouncer in front of the database (a CloudNativePG
         Pooler, Service `<name>-pooler-rw`, on every binding); a workload
         reads it with `forge.DatabaseRef {name = ..., pooled = True}`
@@ -1436,6 +1440,10 @@ schema ManagedDatabase(Database):
     # the CloudNativePG operator's (a cluster's operator is watched while any
     # database on it keeps the default). A declared `telemetry` still renders.
     default_telemetry: bool = True
+    # Where the database archives to on a cluster you run (DatabaseBackups).
+    # Absent means no backups there. Refused when hosted, which backs every
+    # database up itself.
+    backups?: DatabaseBackups
 
     check:
         not _declares_protection(runtime), \
@@ -1452,6 +1460,8 @@ schema ManagedDatabase(Database):
             "ManagedDatabase.name '${name}' must be an RFC-1123 label of at most 40 characters: it becomes the Cluster name and, hyphens folded, the Postgres database name, which Postgres would silently truncate past 63 bytes"
         not (runtime and runtime.type == "hosted" and namespace), \
             "ManagedDatabase.namespace must NOT be set on the hosted runtime ('${name}'): the control plane allocates it. Remove it"
+        not (backups and runtime and runtime.type == "hosted"), \
+            "ManagedDatabase '${name}': `backups` names a store for a cluster you run, and the platform backs a hosted database up itself: drop `backups`, or set how long it keeps them with `spec.backup.retentionDays`"
 
 _EXTERNAL_DATABASE_SSLMODES = ["require", "disable", "verify-full"]
 _EXTERNAL_DATABASE_REACHES = ["port_forward", "direct"]

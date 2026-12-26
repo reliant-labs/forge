@@ -14,3 +14,4 @@ codemod dockerfile-apk-upgrade v1.57.0
 codemod native-expo-peer-pins v1.57.0
 codemod native-telemetry-opt-in v1.57.0
 codemod otel-collector-air-watch v1.57.0
+codemod dockerignore-nested v1.58.0

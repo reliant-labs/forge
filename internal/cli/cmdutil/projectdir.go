@@ -152,15 +152,20 @@ func UseRealProjectDir() error {
 		return err
 	}
 	real := throughProjectLink(dir)
-	if real == dir || FindProjectRootFrom(dir) == "" {
+	if FindProjectRootFrom(dir) == "" {
+		real = dir
+	}
+	// Set even when they are equal: an embedder runs several commands in one
+	// process, and an earlier one's link is not this one's.
+	projectDirMu.Lock()
+	typedWorkingDir, realWorkingDir = dir, real
+	projectDirMu.Unlock()
+	if real == dir {
 		return nil
 	}
 	if err := os.Chdir(real); err != nil {
 		return err
 	}
-	projectDirMu.Lock()
-	typedWorkingDir, realWorkingDir = dir, real
-	projectDirMu.Unlock()
 	return os.Setenv("PWD", real)
 }
 

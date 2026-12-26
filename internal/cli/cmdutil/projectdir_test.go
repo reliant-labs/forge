@@ -115,6 +115,15 @@ func TestUseRealProjectDir(t *testing.T) {
 			if want := tc.want != tc.dir; ok != want || (ok && got != link) {
 				t.Errorf("ProjectLink = %q, %v; want the link: %v", got, ok, want)
 			}
+
+			// The next command in this process, at the project's own path.
+			t.Chdir(root)
+			if err := UseRealProjectDir(); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := ProjectLink(root); ok {
+				t.Errorf("ProjectLink at the real path = %q, left over from the command before", got)
+			}
 		})
 	}
 }

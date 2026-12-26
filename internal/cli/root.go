@@ -192,12 +192,6 @@ path from an empty directory to authored protos, in one call.`,
 				return err
 			}
 
-			// In a project entered through a symlink, everything below
-			// works on the real directory.
-			if err := cmdutil.UseRealProjectDir(); err != nil {
-				return fmt.Errorf("resolve the project's directory: %w", err)
-			}
-
 			// Usage-dump suppression for RUNTIME errors only. This
 			// hook runs after flag parsing and arg validation succeed,
 			// so genuine usage mistakes (unknown flag, wrong arg
@@ -253,6 +247,12 @@ path from an empty directory to authored protos, in one call.`,
 			allow, _ := cmd.Flags().GetBool(allowVersionSkewFlag)
 			if err := checkForgePinSkew(cmd, rootCmd, cmd.ErrOrStderr(), allow); err != nil {
 				return err
+			}
+			// In a project entered through a symlink, the command works
+			// on the real directory. After the skew check: a command handed
+			// to the pinned forge gets the directory as typed.
+			if err := cmdutil.UseRealProjectDir(); err != nil {
+				return fmt.Errorf("resolve the project's directory: %w", err)
 			}
 			// An old spelling of a moved command says so, once, on stderr
 			// (phase 2 of deprecated_aliases.go; silent until then). After

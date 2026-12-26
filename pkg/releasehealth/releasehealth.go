@@ -35,6 +35,10 @@
 //     (WithRuns): a failed run is a job_run_failed finding that fails the
 //     release, a succeeded one proves it, and none is INCONCLUSIVE
 //     (no_runs).
+//   - Health checks (health.go): given the env's rollout, restart and uptime
+//     evidence (Input.Health), a service with too little traffic to compare
+//     is judged by it, and the report says so (judged_by). Traffic that
+//     disappeared is never a pass. Without evidence nothing changes.
 //   - Findings: error_rate, latency, new_issue, regressed_issue, alert_firing,
 //     workload_restarts, browser_errors, browser_failed_requests,
 //     browser_page_load, probe_failed, probe_latency, changed_op_errors,
@@ -589,6 +593,10 @@ type ServiceHealth struct {
 	// service that sent no server span in either window), or SignalBrowser
 	// (none: a frontend judged on Browser alone). See [Combine].
 	Signal string `json:"signal,omitempty"`
+	// JudgedBy is what a PASS rests on for this service, when the release was
+	// judged with health evidence (health.go): JudgedByRequests or
+	// JudgedByHealthChecks. Set by the rule, "" otherwise.
+	JudgedBy string `json:"judged_by,omitempty"`
 	// Browser is a frontend's own browser telemetry over both windows, judged
 	// beside the server figures. Nil when the service sent none.
 	Browser *BrowserHealth `json:"browser,omitempty"`
@@ -835,12 +843,16 @@ type Input struct {
 	// no alert state or workload restarts), so a PASS is not read as covering
 	// them.
 	NotEvaluated []string
+	// Health is the env's rollout, restart and uptime evidence (health.go),
+	// read by the caller; nil judges on traffic and runs alone.
+	Health *HealthEvidence
 }
 
 // Finding is one thing a release did.
 type Finding struct {
 	// Code is one of release.HealthFindings, or of ClientFindings for a
-	// mobile app's build (JudgeClient).
+	// mobile app's build (JudgeClient), or one of the codes that always
+	// fail: job_run_failed, health_check_failed, workload_unhealthy.
 	Code string `json:"code"`
 	// Service is empty for a finding that is not about one service.
 	Service string `json:"service,omitempty"`
@@ -965,6 +977,18 @@ type Report struct {
 	// an env judged by them because it serves no requests ([WithRuns],
 	// runs.go); nil for every other env.
 	Runs *RunHealth `json:"runs,omitempty"`
+	// JudgedBy says what a PASS rests on: JudgedByRequests,
+	// JudgedByHealthChecks, JudgedByRuns or JudgedByMixed. "" on any other
+	// verdict, and on a report judged without health evidence.
+	JudgedBy string `json:"judged_by,omitempty"`
+	// HealthChecks are the env's uptime checks over the two windows, and
+	// Health what the health evidence said of each target (health.go); nil on
+	// a report judged without it.
+	HealthChecks []HealthCheckReport `json:"health_checks,omitempty"`
+	Health       *HealthJudgement    `json:"health,omitempty"`
+	// NotCompared are the findings a PASS on health checks did not judge,
+	// because there was too little traffic to compare.
+	NotCompared []string `json:"not_compared,omitempty"`
 }
 
 // ── evaluation ──────────────────────────────────────────────────────────
@@ -1098,6 +1122,10 @@ func Evaluate(in Input) Report {
 			Message: fmt.Sprintf("%s restarted %d time(s) after the promotion%s", w.Workload, w.Restarts, why)})
 	}
 
+	if in.Health != nil {
+		judgeHealth(&r, in, add) // health.go
+	}
+
 	// An alert that was already flapping before the promotion is the env's,
 	// not the release's (alert_baseline.go).
 	r = discountBaselineAlerts(r, in.AlertHistory, nil, t.AlertBaselineMinFirings, t.BaselineWindow)
@@ -1106,16 +1134,17 @@ func Evaluate(in Input) Report {
 	r = discountPreExistingAlerts(r, in.AlertIssues, nil, t.NewIssueMinEvents)
 
 	sortFindings(r.Findings)
-	r.Verdict = verdictOf(r.Findings, r.AfterComplete, r.Services, t.gauge(), r.unproven(), r.Runs)
+	r.setVerdict(r.verdictWith(t.gauge()))
 	return Attribute(r)
 }
 
 // unproven reports whether something outside the findings keeps a PASS from
 // being proven: a standing critical alert, alert state that was not read,
 // unevaluated AI calls, or an after window that is not the live release's or
-// that it barely served.
+// that it barely served, or traffic that disappeared.
 func (r Report) unproven() bool {
 	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != "" ||
+		r.trafficDropped() ||
 		slices.ContainsFunc(r.NotEvaluated, AIHolds) || slices.ContainsFunc(r.NotEvaluated, InferenceHolds) ||
 		slices.ContainsFunc(r.NotEvaluated, SourceHolds)
 }
@@ -1124,7 +1153,7 @@ func (r Report) unproven() bool {
 // no fail finding, would prove the release good: what tells an INCONCLUSIVE
 // held by its AI evidence from one held by too little traffic.
 func (r Report) requestsProve() bool {
-	return verdictOf(r.Findings, r.AfterComplete, r.Services, gaugeOf(r.Thresholds), false, r.Runs) == Pass
+	return !r.trafficDropped() && verdictOf(r, gaugeOf(r.Thresholds), false) == Pass
 }
 
 // WithStandingAlerts applies the critical-alert rule to a judged report from
@@ -1162,7 +1191,7 @@ func WithStandingAlerts(r Report, firing []Alert) Report {
 		}
 	}
 	sortFindings(out.Findings)
-	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs))
+	out.setVerdict(worse(r.Verdict, out.verdict()))
 	return out
 }
 
@@ -1272,7 +1301,7 @@ func WithoutExcludedAlerts(r Report, live []Alert) Report {
 		}
 		return out
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
+	out.setVerdict(out.verdict())
 	return out
 }
 
@@ -1282,7 +1311,7 @@ func WithoutExcludedAlerts(r Report, live []Alert) Report {
 func WithAlertStateUnread(r Report, why string) Report {
 	out := r
 	out.AlertStateUnread = why
-	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs))
+	out.setVerdict(worse(r.Verdict, out.verdict()))
 	return out
 }
 
@@ -1321,10 +1350,12 @@ func criticalRules(alerts []Alert, p, end time.Time) map[string]bool {
 	return out
 }
 
-// findingPolicy is policyOf, except that a critical alert and a failed run
-// of an env judged by its runs (runs.go) always fail.
+// findingPolicy is policyOf, except that a critical alert, a failed run of an
+// env judged by its runs (runs.go) and the health findings (health.go) always
+// fail.
 func findingPolicy(f Finding, failOn []string, critical map[string]bool) string {
-	if (f.Code == release.HealthAlertFiring && critical[f.Ref]) || f.Code == FindingJobRunFailed {
+	if (f.Code == release.HealthAlertFiring && critical[f.Ref]) || f.Code == FindingJobRunFailed ||
+		f.Code == FindingHealthCheckFailed || f.Code == FindingWorkloadUnhealthy {
 		return PolicyFail
 	}
 	return policyOf(f.Code, failOn)
@@ -1356,7 +1387,7 @@ func Rejudge(r Report, failOn []string) Report {
 	if !set {
 		out.Thresholds = append(out.Thresholds, Threshold{ThresholdFailOn, strings.Join(failOn, ","), SourceRequest})
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
+	out.setVerdict(out.verdict())
 	return out
 }
 
@@ -1409,13 +1440,19 @@ func policyOf(code string, failOn []string) string {
 	return PolicyWarn
 }
 
-func verdictOf(findings []Finding, afterComplete bool, services []ServiceHealth, g gauge, unproven bool, runs *RunHealth) Verdict {
-	for _, f := range findings {
+// verdict is r's verdict as its findings, evidence and holds stand, under the
+// gauge its thresholds list; verdictWith, under a gauge of the caller's.
+func (r Report) verdict() Verdict { return r.verdictWith(gaugeOf(r.Thresholds)) }
+
+func (r Report) verdictWith(g gauge) Verdict { return verdictOf(r, g, r.unproven()) }
+
+func verdictOf(r Report, g gauge, unproven bool) Verdict {
+	for _, f := range r.Findings {
 		if f.Policy == PolicyFail {
 			return Fail
 		}
 	}
-	if !afterComplete || unproven || g.holds(services) {
+	if !r.AfterComplete || unproven || g.holds(r.Services) {
 		return Inconclusive
 	}
 	// Requests prove a release good: any service with min_requests of them in
@@ -1425,8 +1462,8 @@ func verdictOf(findings []Finding, afterComplete bool, services []ServiceHealth,
 	// with no ingress or span figures): a busy frontend never stands in for a
 	// backend that saw requests but too few to judge.
 	var browserJudged, requestsSeen bool
-	for _, s := range services {
-		if g.comparable(s) {
+	for _, s := range r.Services {
+		if r.trafficProves(g, s) {
 			return Pass
 		}
 		requestsSeen = requestsSeen || s.After.Requests > 0
@@ -1437,7 +1474,13 @@ func verdictOf(findings []Finding, afterComplete bool, services []ServiceHealth,
 	}
 	// An env judged by its runs (runs.go) has no requests at all: a run of
 	// the release that succeeded, with none failed, proves it.
-	if !requestsSeen && runs.proves() {
+	// With health evidence, runs prove only an env that pins no long-running
+	// workload: crons never prove the services beside them.
+	if !requestsSeen && r.Runs.proves() && (r.Health == nil || len(r.Health.Targets) == 0) {
+		return Pass
+	}
+	// Targets too quiet to compare are proven by their health (health.go).
+	if r.healthProves(g) {
 		return Pass
 	}
 	return Inconclusive
@@ -1510,6 +1553,8 @@ func InconclusiveCode(r Report) string {
 		return ReasonInferenceNotEvaluated
 	case len(r.SourceHeld()) > 0 && r.requestsProve():
 		return ReasonSourceNotEvaluated
+	case r.healthCode() != "":
+		return r.healthCode()
 	case r.Runs != nil && r.NoRequestTelemetry():
 		return ReasonNoRuns
 	case r.NoRequestTelemetry():
@@ -1521,7 +1566,9 @@ func InconclusiveCode(r Report) string {
 }
 
 // InconclusiveWhy says why a report is INCONCLUSIVE, in one line.
-func InconclusiveWhy(r Report) string {
+func InconclusiveWhy(r Report) string { return inconclusiveWhy(r) + r.cutNote() }
+
+func inconclusiveWhy(r Report) string {
 	if r.WindowNotLive != "" {
 		return r.WindowNotLive
 	}
@@ -1548,21 +1595,24 @@ func InconclusiveWhy(r Report) string {
 		for i, e := range held {
 			notes[i] = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(e, NotEvaluatedAI), NotEvaluatedAIScores))
 		}
-		return "the requests would pass the release, but its AI calls could not be judged: " + strings.Join(notes, "; ")
+		return r.prover() + " would pass the release, but its AI calls could not be judged: " + strings.Join(notes, "; ")
 	}
 	if held := r.InferenceHeld(); len(held) > 0 && r.requestsProve() {
 		notes := make([]string, len(held))
 		for i, e := range held {
 			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedInference))
 		}
-		return "the requests would pass the release, but its inference figures could not be judged: " + strings.Join(notes, "; ")
+		return r.prover() + " would pass the release, but its inference figures could not be judged: " + strings.Join(notes, "; ")
 	}
 	if held := r.SourceHeld(); len(held) > 0 && r.requestsProve() {
 		notes := make([]string, len(held))
 		for i, e := range held {
 			notes[i] = strings.TrimSuffix(e, sourceGated)
 		}
-		return "the requests would pass the release, but fail_on names findings the telemetry source cannot judge: " + strings.Join(notes, "; ")
+		return r.prover() + " would pass the release, but fail_on names findings the telemetry source cannot judge: " + strings.Join(notes, "; ")
+	}
+	if code := r.healthCode(); code != "" {
+		return r.healthWhy(code)
 	}
 	if r.Runs != nil && r.NoRequestTelemetry() {
 		return noRunsWhy(r)

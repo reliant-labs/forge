@@ -27,11 +27,12 @@ import (
 // Unjudgeable reports whether r's traffic can never decide its verdict: the
 // policy is require_baseline any, r is not judged by its runs, and no service
 // reached min_requests requests or page views in the before window. An empty
-// report (no service at all) is unjudgeable too. Under none or every the
+// report (no service at all) is unjudgeable too. A report with health
+// evidence (health.go) never is. Under none or every the
 // after window alone can still matter (Judgeable), so it is never true there.
 func (r Report) Unjudgeable() bool {
-	if r.Runs != nil {
-		return false
+	if r.Runs != nil || r.Health != nil {
+		return false // judged by its runs, or able to be by its health checks
 	}
 	if gaugeOf(r.Thresholds).policy != release.BaselineAny {
 		return false

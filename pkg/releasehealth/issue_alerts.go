@@ -137,7 +137,7 @@ func WithIssueThresholds(r Report, overrides map[string]string) Report {
 		out.FiringAlerts, out.IssueAlerts = r.FiringAlerts, r.IssueAlerts
 		return out // nothing the rule removes: the report as judged, with the threshold listed
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
+	out.setVerdict(out.verdict())
 	return out
 }
 

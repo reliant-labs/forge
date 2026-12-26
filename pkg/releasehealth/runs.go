@@ -148,7 +148,7 @@ func WithRuns(r Report, workloads []string, runs []Run) Report {
 			Message: fmt.Sprintf("%s: %d run(s) after the promotion failed%s", name, len(fs), why)})
 	}
 	sortFindings(out.Findings)
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
+	out.setVerdict(out.verdict())
 	return out
 }
 

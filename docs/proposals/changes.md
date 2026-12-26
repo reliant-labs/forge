@@ -226,7 +226,7 @@ lookup consulted before step 7 of the spec, with the hash as the fallback.
 ```
 
 **Declaration (implemented: `changes.yaml`, see [../changes.md](../changes.md)).** A change's key, value type, default, variant names
-and values, unit and surface (`web`, `server`) live in the repo and ship in the
+and values, unit and whether a browser may read it (`public`) live in the repo and ship in the
 release shape. The platform refuses to launch a variant the deployed release
 does not know, and codegen can later give typed accessors. The shape precedent is
 Funnels and Retention (`pkg/release/bundle.go`, `ShapeRetention` and
@@ -246,7 +246,7 @@ changes:
     unit: user
     default: control
     variants: { control: false, treatment: true }
-    surfaces: [web, server]
+    public: true # in the browser snapshot; private without it
 ```
 
 **Delivery (proposed).** The platform writes the snapshot where the app already
@@ -266,8 +266,10 @@ must have the snapshot before it evaluates, or it returns the default and record
 `unknown`. The runtime preloads it at startup and evaluates only once it has
 loaded or failed; an unloaded evaluation never enrolls, so a slow fetch costs a
 default render and no corrupted experiment. The browser snapshot contains only
-changes declared for the `web` surface, and its variant values and audience lists
-are public.
+changes declared `public: true`, and their variant values and audience lists are
+public. (The sketch first named a `surfaces: [web, server]` list; a backend needs
+every change, so one boolean says all it could. [../changes.md](../changes.md#public)
+is what shipped.)
 
 For backends the choice is: a **mounted file** refreshes within about a minute
 with no new credential and no new egress rule (the operator already manages

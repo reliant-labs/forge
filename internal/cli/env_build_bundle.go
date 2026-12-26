@@ -325,6 +325,10 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 	// (LimitShape drops them otherwise), but only one that converges them
 	// narrows anything: say so rather than let the declaration look live.
 	noteAgentEventsUnconverged(in.errWriter(), env, doc.Shape, reader)
+	// Refuse before a private declaration can be stripped or recorded.
+	if err := checkPrivateChanges(doc.Shape, reader); err != nil {
+		return bundleWriteOutcome{}, err
+	}
 
 	placements, err := bundlePlacementDeclarations(doc.entities)
 	if err != nil {

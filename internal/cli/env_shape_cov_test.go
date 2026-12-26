@@ -302,7 +302,7 @@ func TestCovDWriteShapeSummary_RendersEverySection(t *testing.T) {
 		"assets [hosted] → bkt (public read)",
 		"private [host]",
 		"changes:   1 declared in " + "changes.yaml" + " and the pinned sources",
-		"flag [bool]: 0 variant(s), default off (from pkg@v1)",
+		"flag [bool]: 0 variant(s), default off, public (from pkg@v1)",
 		"objects:   3",
 		"rendered from: 0123456789ab on main (forge v1)",
 	} {

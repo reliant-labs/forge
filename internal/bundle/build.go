@@ -852,6 +852,9 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //   - a backend that does not serve admin actions, or deliver their keys,
 //     would record an env's admin actions as on while nobody could run one.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
+	if err := r.CheckPrivateChanges(shape); err != nil {
+		return err
+	}
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
 	}

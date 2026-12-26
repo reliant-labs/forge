@@ -94,7 +94,7 @@ func newClickHouse(t *testing.T, db, seed string) *clickhouse {
 	t.Helper()
 	container := obstest.Container(t)
 	c := &clickhouse{t: t, container: container, db: db}
-	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery")
+	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--multiquery")
 	cmd.Stdin = strings.NewReader(tenantTables(db) + seed)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("seed: %v\n%s", err, out)
@@ -141,7 +141,7 @@ func (c *clickhouse) tryScoped(sql string, sc obsquery.Scope, step int64, envs .
 	if err != nil {
 		c.t.Fatalf("compile: %v\n%s", err, sql)
 	}
-	args := []string{"exec", "-i", c.container, "clickhouse-client", "--password", "pw",
+	args := []string{"exec", "-i", c.container, "clickhouse-client", "--password", obstest.Password,
 		"--database", c.db, "--format", "TSV"}
 	args = append(args, c.settings...)
 	for k, v := range st.Params {

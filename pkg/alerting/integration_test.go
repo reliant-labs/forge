@@ -12,6 +12,7 @@ package alerting_test
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -54,6 +55,9 @@ func scratchPostgresURL(t *testing.T) (dsn string, drop func()) {
 	return dsn, drop
 }
 
+// chPassword is this run's own: its ClickHouse listens on the host's loopback.
+var chPassword = rand.Text()
+
 func startClickHouse(t *testing.T) (addr string) {
 	t.Helper()
 	if testing.Short() {
@@ -69,7 +73,7 @@ func startClickHouse(t *testing.T) (addr string) {
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
 	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("alerting")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
-		"-e", "CLICKHOUSE_USER=alerts", "-e", "CLICKHOUSE_PASSWORD=pw", "-e", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1", chImage)...).CombinedOutput(); err != nil {
+		"-e", "CLICKHOUSE_USER=alerts", "-e", "CLICKHOUSE_PASSWORD="+chPassword, "-e", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1", chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}
 	addr = fmt.Sprintf("127.0.0.1:%d", testdocker.PublishedPort(t, name, 9000))
@@ -92,7 +96,7 @@ func startClickHouse(t *testing.T) (addr string) {
 }
 
 func openCH(addr, database string) (clickhouse.Conn, error) {
-	return clickhouse.Open(&clickhouse.Options{Addr: []string{addr}, Auth: clickhouse.Auth{Database: database, Username: "alerts", Password: "pw"}, DialTimeout: 5 * time.Second})
+	return clickhouse.Open(&clickhouse.Options{Addr: []string{addr}, Auth: clickhouse.Auth{Database: database, Username: "alerts", Password: chPassword}, DialTimeout: 5 * time.Second})
 }
 
 // perOwner maps the opaque owner key to a connection on that owner's own

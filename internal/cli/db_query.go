@@ -284,6 +284,9 @@ type dbQueryTarget struct {
 	// kubeContext is the identity a port-forward transport dials with, for
 	// the audit record; empty on the others.
 	kubeContext string
+	// rendered is the env's declaration as resolving the target read it, so
+	// the release lookup does not render it again.
+	rendered *KCLEntities
 }
 
 // connect opens the connection, named application (application_name) so the
@@ -308,10 +311,11 @@ func (t dbQueryTarget) connect(ctx context.Context, application string) (*pgx.Co
 func runDBQuery(ctx context.Context, stdin io.Reader, out, errOut io.Writer, o dbQueryOptions) error {
 	o.progress = errOut
 	var (
-		scope   *dbQueryScope
-		ranAt   time.Time
-		release *liveRelease
-		audit   *dbQueryAudit
+		scope    *dbQueryScope
+		ranAt    time.Time
+		release  *liveRelease
+		audit    *dbQueryAudit
+		rendered *KCLEntities
 	)
 	res, err := func() (*dbquery.Result, error) {
 		if err := validateDBQueryFlags(o); err != nil {
@@ -328,7 +332,7 @@ func runDBQuery(ctx context.Context, stdin io.Reader, out, errOut io.Writer, o d
 		if target.close != nil {
 			defer target.close()
 		}
-		scope = &target.scope
+		scope, rendered = &target.scope, target.rendered
 		if target.remote != nil {
 			// The control plane was reached at resolve; the remote is the
 			// call itself.
@@ -389,7 +393,9 @@ func runDBQuery(ctx context.Context, stdin io.Reader, out, errOut io.Writer, o d
 	}()
 
 	if !ranAt.IsZero() {
-		release = stampRelease(ctx, liveReleaseAt, errOut, o.env, ranAt)
+		rctx, cancel := context.WithTimeout(withRenderedEnv(ctx, o.env, rendered), dbQueryReleaseTimeout)
+		release = stampRelease(rctx, liveReleaseAt, errOut, o.env, ranAt)
+		cancel()
 	}
 	if o.format == "json" {
 		doc := dbQueryDocument{Schema: dbQuerySchema, Scope: scope, Release: release, Audit: audit, Result: res}
@@ -458,7 +464,7 @@ func resolveDBQueryTarget(ctx context.Context, o dbQueryOptions) (dbQueryTarget,
 	if err != nil {
 		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: err.Error()}
 	}
-	t, err := resolveDBQueryTransport(ctx, o, projectDir, e)
+	t, err := resolveDBQueryTransport(withRenderedEnv(ctx, o.env, e), o, projectDir, e)
 	// A direct read of a linked worktree whose stack never started would
 	// read the PRIMARY checkout's database: its DATABASE_URL names a port
 	// only a preview produced. There is nothing of this worktree's to look
@@ -466,6 +472,7 @@ func resolveDBQueryTarget(ctx context.Context, o dbQueryOptions) (dbQueryTarget,
 	if err == nil && t.scope.Transport == "direct" && unstarted.previewsDSN(t.dsn) {
 		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: unstarted.refusal("its database", "pass --addr to name the server explicitly").Error()}
 	}
+	t.rendered = e
 	t.scratch = e != nil && (e.Lifecycle == lifecycleLocal || e.Lifecycle == lifecycleEphemeral)
 	return t, err
 }

@@ -16,6 +16,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"os/exec"
@@ -108,12 +109,12 @@ func TestDBSquash_FromDSN_AdoptsTheGooseDatabaseItWasCutFrom(t *testing.T) {
 	// The header names goose's table and \restrict (as excluded and
 	// stripped); the body, after its first blank line, carries neither.
 	body := baseline[strings.Index(baseline, "\n\n")+2:]
-	for _, banned := range []string{"goose_db_version", "set_config('search_path'", "\\restrict", "s3cret", "127.0.0.1"} {
+	for _, banned := range []string{"goose_db_version", "set_config('search_path'", "\\restrict", containerPassword, "127.0.0.1"} {
 		if strings.Contains(body, banned) {
 			t.Errorf("baseline body carries %q:\n%s", banned, body)
 		}
 	}
-	for _, banned := range []string{"s3cret", "127.0.0.1", server.port} {
+	for _, banned := range []string{containerPassword, "127.0.0.1", server.port} {
 		if strings.Contains(baseline[:len(baseline)-len(body)], banned) {
 			t.Errorf("baseline header carries %q", banned)
 		}
@@ -149,7 +150,9 @@ type postgresContainer struct {
 	name, port string
 }
 
-const containerPassword = "s3cret"
+// containerPassword is this run's own: the container listens on the host's
+// loopback.
+var containerPassword = rand.Text()
 
 func startPostgresContainer(t *testing.T) *postgresContainer {
 	t.Helper()

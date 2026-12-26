@@ -77,7 +77,7 @@ func TestCollectSerializedRetainedFields(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: meta("default", "retention"), Spec: corev1.PodSpec{
 		Containers: []corev1.Container{{Name: "main", Image: "vllm:latest"}},
 		Volumes: []corev1.Volume{{Name: "disk", VolumeSource: corev1.VolumeSource{
-			AzureDisk: &corev1.AzureDiskVolumeSource{DiskName: "disk", DataDiskURI: sas},
+			AzureDisk: &corev1.AzureDiskVolumeSource{DiskName: "disk", DataDiskURI: sas}, //nolint:staticcheck // deprecated, but a pod can still carry it
 		}}},
 	}, Status: corev1.PodStatus{Message: "pod-diagnostic-secret", Conditions: []corev1.PodCondition{{Message: "pod-condition-secret"}},
 		ContainerStatuses: []corev1.ContainerStatus{{Name: "main", State: corev1.ContainerState{

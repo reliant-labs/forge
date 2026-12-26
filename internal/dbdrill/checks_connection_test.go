@@ -57,7 +57,7 @@ func TestInspectConnection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	name := "forge-drill-auth-" + randomHex(6)
+	name, password := "forge-drill-auth-"+randomHex(6), rand.Text()
 	cutOff := false
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -72,7 +72,7 @@ func TestInspectConnection(t *testing.T) {
 		}
 	})
 	args := append([]string{"run", "-d", "--name", name}, testdocker.Labels("dbdrill-auth")...)
-	args = append(args, "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=run-password", "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256", "-v", dir+":/fixtures:ro", "--entrypoint", "sh", image, "-ec", "cp /fixtures/tls.* /tmp/; chown postgres:postgres /tmp/tls.*; chmod 600 /tmp/tls.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/tls.crt -c ssl_key_file=/tmp/tls.key")
+	args = append(args, "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD="+password, "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256", "-v", dir+":/fixtures:ro", "--entrypoint", "sh", image, "-ec", "cp /fixtures/tls.* /tmp/; chown postgres:postgres /tmp/tls.*; chmod 600 /tmp/tls.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/tls.crt -c ssl_key_file=/tmp/tls.key")
 	out, err := exec.CommandContext(startCtx, "docker", args...).CombinedOutput()
 	if cutOff = err != nil && startCtx.Err() != nil; cutOff {
 		t.Fatalf("docker did not start the container within %s; the drill was not tested: %v\n%s", startLimit, err, out)
@@ -94,7 +94,7 @@ func TestInspectConnection(t *testing.T) {
 	}
 	address := strings.TrimSpace(string(out))
 	d := &Drill{Config: Config{Owner: "postgres", Database: "postgres", Namespace: "test", Cluster: ClusterShape{Name: "drill"}}}
-	cfg, err := inspectionConfig(d.Config, "run-password")
+	cfg, err := inspectionConfig(d.Config, password)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -130,7 +130,7 @@ func TestUptimeAlertsOnClickHouse(t *testing.T) {
 	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
-		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "JSONEachRow", "--output_format_json_quote_64bit_integers=0")
+		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", obstest.Password, "--multiquery", "--format", "JSONEachRow", "--output_format_json_quote_64bit_integers=0")
 		cmd.Stdin = strings.NewReader(sql)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

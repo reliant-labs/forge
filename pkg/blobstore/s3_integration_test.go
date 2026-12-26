@@ -16,6 +16,7 @@ package blobstore_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -41,10 +42,12 @@ import (
 const minioImage = "cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597"
 
 const (
-	minioUser   = "forge"
-	minioSecret = "forge-integration-secret"
-	bucket      = "uploads"
+	minioUser = "forge"
+	bucket    = "uploads"
 )
+
+// minioSecret is this run's own: MinIO listens on the host's loopback.
+var minioSecret = rand.Text()
 
 // startMinIO runs MinIO with one empty bucket and returns its port.
 func startMinIO(t *testing.T) int {

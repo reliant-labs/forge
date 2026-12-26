@@ -47,7 +47,9 @@ import (
 )
 
 const smokeOpenBaoImage = "quay.io/openbao/openbao:2.6.2"
-const smokeRootToken = "smoke-root"
+
+// smokeRootToken is this run's own: OpenBao listens on the host's loopback.
+var smokeRootToken = rand.Text()
 
 type smokeBao struct {
 	t    *testing.T

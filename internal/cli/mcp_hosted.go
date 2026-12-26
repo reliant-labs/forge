@@ -752,7 +752,7 @@ func (h *hostedTools) obsDeps(c hostedCall, stdout, stderr io.Writer) obsDeps {
 		Release: func(ctx context.Context, env string, at time.Time) (*liveRelease, error) {
 			ctx, cancel := context.WithTimeout(ctx, liveReleaseTimeout)
 			defer cancel()
-			d, err := timeline.Load(ctx, env, time.Time{})
+			d, err := timeline.LoadLive(ctx, env, at)
 			if err != nil {
 				return nil, err
 			}

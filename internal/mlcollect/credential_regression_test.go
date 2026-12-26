@@ -73,10 +73,10 @@ func TestCollectSerializedCoreCredentials(t *testing.T) {
 			}}},
 			SecurityContext: &corev1.PodSecurityContext{WindowsOptions: &corev1.WindowsSecurityContextOptions{GMSACredentialSpec: &gmsa}},
 			Volumes: []corev1.Volume{
-				{Name: "repo", VolumeSource: corev1.VolumeSource{GitRepo: &corev1.GitRepoVolumeSource{Repository: "https://user:repository-password@host/repo"}}},
-				{Name: "disk", VolumeSource: corev1.VolumeSource{AzureDisk: &corev1.AzureDiskVolumeSource{DataDiskURI: "https://host/disk?signature=disk-signature-secret"}}},
+				{Name: "repo", VolumeSource: corev1.VolumeSource{GitRepo: &corev1.GitRepoVolumeSource{Repository: "https://user:repository-password@host/repo"}}},             //nolint:staticcheck // deprecated, but a pod can still carry it
+				{Name: "disk", VolumeSource: corev1.VolumeSource{AzureDisk: &corev1.AzureDiskVolumeSource{DataDiskURI: "https://host/disk?signature=disk-signature-secret"}}}, //nolint:staticcheck // deprecated, but a pod can still carry it
 				{Name: "csi", VolumeSource: corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{Driver: "driver", VolumeAttributes: map[string]string{"password": "csi-password", "endpoint": "https://user:csi-url-password@host"}}}},
-				{Name: "flex", VolumeSource: corev1.VolumeSource{FlexVolume: &corev1.FlexVolumeSource{Driver: "driver", Options: map[string]string{"token": "flex-token"}}}},
+				{Name: "flex", VolumeSource: corev1.VolumeSource{FlexVolume: &corev1.FlexVolumeSource{Driver: "driver", Options: map[string]string{"token": "flex-token"}}}}, //nolint:staticcheck // deprecated, but a pod can still carry it
 				{Name: "ephemeral", VolumeSource: corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{VolumeClaimTemplate: &corev1.PersistentVolumeClaimTemplate{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"config": "claim-annotation-secret"}}}}}},
 			},
 		},
@@ -124,7 +124,7 @@ func TestCollectSerializedCoreCredentials(t *testing.T) {
 	if s.Pods[0].Spec.Containers[0].Image != "example.com/model:1" || s.Pods[0].Status.Phase != corev1.PodRunning || s.Nodes[0].Status.Conditions[0].Status != corev1.ConditionTrue {
 		t.Error("redaction lost inventory or scheduling state")
 	}
-	if got := s.Pods[0].Spec.Volumes[0].GitRepo.Repository; got != "https://host/repo" {
+	if got := s.Pods[0].Spec.Volumes[0].GitRepo.Repository; got != "https://host/repo" { //nolint:staticcheck // deprecated, but a pod can still carry it
 		t.Errorf("repository = %q", got)
 	}
 }

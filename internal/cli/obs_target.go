@@ -362,6 +362,11 @@ func resolveObsTargetOf(ctx context.Context, dir string, cfg *config.ProjectConf
 			return t, nil
 		}
 	}
+	// Not stamped: this command's render may carry options of its own (a dev
+	// stack's), which the fingerprint does not name.
+	if e := renderedEnvFrom(ctx, env); e != nil {
+		return obsTargetFromEntities(env, e), nil
+	}
 	e, err := RenderKCL(ctx, projectDir, env)
 	if err != nil {
 		return obsTarget{}, err
@@ -372,6 +377,23 @@ func resolveObsTargetOf(ctx context.Context, dir string, cfg *config.ProjectConf
 		remember(key, t)
 	}
 	return t, nil
+}
+
+type renderedEnvKey struct{ env string }
+
+// withRenderedEnv returns ctx carrying the project's env as this command has
+// already rendered it, for resolveObsTarget to read instead of rendering it
+// again.
+func withRenderedEnv(ctx context.Context, env string, e *KCLEntities) context.Context {
+	if e == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, renderedEnvKey{env}, e)
+}
+
+func renderedEnvFrom(ctx context.Context, env string) *KCLEntities {
+	e, _ := ctx.Value(renderedEnvKey{env}).(*KCLEntities)
+	return e
 }
 
 func remember(key string, t obsTarget) {

@@ -23,13 +23,16 @@ const retryTestToken = "s.client-token-that-must-never-be-quoted"
 
 // flakyStore serves a store that is healthy except for one behavior: requests
 // whose "METHOD path" is in drop are closed without a reply for the first
-// dropFor[key] times, and requests in forbid answer 403.
+// dropFor[key] times, requests in upgradeFor answer the 400 of a kv mount that
+// is still upgrading that many times, and requests in forbid answer 403.
 type flakyStore struct {
 	mu      sync.Mutex
 	seen    []string
 	dropFor map[string]int
 	forbid  map[string]bool
 	mounts  string
+
+	upgradeFor map[string]int
 }
 
 func (f *flakyStore) count(key string) int {
@@ -53,6 +56,10 @@ func (f *flakyStore) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		f.dropFor[key]--
 	}
 	forbid := f.forbid[key]
+	upgrading := f.upgradeFor[key] > 0
+	if upgrading {
+		f.upgradeFor[key]--
+	}
 	mounts := f.mounts
 	f.mu.Unlock()
 
@@ -61,6 +68,10 @@ func (f *flakyStore) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if err == nil {
 			_ = conn.Close()
 		}
+		return
+	}
+	if upgrading {
+		http.Error(w, `{"errors":["Upgrading from non-versioned to versioned data. This backend will be unavailable for a brief period and will resume service shortly."]}`, http.StatusBadRequest)
 		return
 	}
 	if forbid {
@@ -113,6 +124,35 @@ func TestConverge_RetriesADroppedConnection(t *testing.T) {
 	}
 	if !strings.Contains(got.out, "retry 1/6") {
 		t.Errorf("a retry must be logged:\n%s", got.out)
+	}
+}
+
+// A kv mount that was just enabled upgrades to v2 before it takes its config,
+// and answers 400 meanwhile. The Job waits for it, but not for ever.
+//
+// Mutation that fails it: write the config with must() in ensure_kv.
+func TestConverge_WaitsForANewKVMountToUpgrade(t *testing.T) {
+	testkit.Slow(t, "execs curl and bash")
+	const config = "POST /v1/secret/config"
+	store := &flakyStore{mounts: `{}`, upgradeFor: map[string]int{config: 2}}
+	got := runAgainst(t, store)
+	if got.code != 0 {
+		t.Fatalf("a kv mount that is still upgrading must not fail the Job, exit %d:\n%s", got.code, got.out)
+	}
+	if n := store.count(config); n != 3 {
+		t.Errorf("the kv config write should have been attempted 3 times (2 while upgrading), got %d", n)
+	}
+	if n := store.count("POST /v1/sys/mounts/secret"); n != 1 {
+		t.Errorf("the mount must be enabled once, got %d", n)
+	}
+
+	stuck := &flakyStore{mounts: `{}`, upgradeFor: map[string]int{config: 100}}
+	got = runAgainst(t, stuck)
+	if got.code != 1 || !strings.Contains(got.out, "answered 400") {
+		t.Fatalf("a mount that never finishes upgrading must fail the Job with its answer, exit %d:\n%s", got.code, got.out)
+	}
+	if n := stuck.count(config); n != 7 {
+		t.Errorf("the wait is bounded by the retries (6), the store saw %d attempts", n)
 	}
 }
 

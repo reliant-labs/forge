@@ -129,6 +129,15 @@ func TestLocal_ReadsAMachineLedgerFixture(t *testing.T) {
 	if f := failed[0]; f.Version != "v2" || f.Rollout.DurationSeconds != 90 || f.Rollout.Reason != "rollout failed" {
 		t.Errorf("failed row = %+v / %+v", f, f.Rollout)
 	}
+
+	at := time.Now().Add(time.Minute)
+	d, err = Local{Ledger: store}.LoadLive(context.Background(), "prod", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live := Assemble(d, time.Time{}, 0).At(at); live.Live == nil || live.Live.PromotionID != p3.ID || live.Unsettled {
+		t.Errorf("live = %+v, want p3, settled", live)
+	}
 }
 
 func TestLocal_AnEnvNeverPromotedIsEmptyNotAnError(t *testing.T) {
@@ -378,6 +387,70 @@ func TestCloud_StopsPagingOncePastSince(t *testing.T) {
 	// Page one ends at p2 (12:40), already before since: no second page.
 	if !d.Truncated || len(d.Promotions) != 2 {
 		t.Errorf("truncated=%v promotions=%d", d.Truncated, len(d.Promotions))
+	}
+}
+
+// LoadLive answers At as the whole history does, reading no releases and no
+// activity: a release list per `forge db query` was most of our control plane's
+// ListReleases traffic (2026-12-26).
+func TestCloud_LoadLiveAnswersAtWithoutTheReleaseList(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		at    time.Time
+		live  string
+		pages int
+	}{
+		{"now", time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), "p3", 1},
+		{"while the live one was still rolling out", time.Date(2026, 10, 1, 13, 0, 30, 0, time.UTC), "p3", 1},
+		{"exactly at a promotion", time.Date(2026, 10, 1, 12, 40, 0, 0, time.UTC), "p2", 2},
+		{"in the past", time.Date(2026, 10, 1, 12, 35, 0, 0, time.UTC), "p1", 3},
+		{"before the first promotion", time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), "", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			all, err := NewCloud(cloudFake(), "app").Load(context.Background(), "prod", time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Assemble(all, time.Time{}, 0).At(tc.at)
+
+			cp := cloudFake()
+			rows := []map[string]any{
+				{"id": "p3", "releaseVersion": "v1", "createdAt": "2026-10-01T13:00:00Z"},
+				{"id": "p2", "releaseVersion": "v2", "createdAt": "2026-10-01T12:40:00Z"},
+				{"id": "p1", "releaseVersion": "v1", "createdAt": "2026-10-01T12:30:00Z"},
+			}
+			cp.respond[procListPromotions] = func(req map[string]any) (any, error) {
+				from := map[any]int{nil: 0, "p3": 1, "p2": 2}[req["beforePromotionId"]]
+				next := ""
+				if from < len(rows)-1 {
+					next = rows[from]["id"].(string)
+				}
+				return map[string]any{"promotions": rows[from : from+1], "nextBeforePromotionId": next}, nil
+			}
+			d, err := NewCloud(cp, "app").LoadLive(context.Background(), "prod", tc.at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Assemble(d, time.Time{}, 0).At(tc.at)
+			if (got.Live == nil) != (tc.live == "") || got.Live != nil && got.Live.PromotionID != tc.live {
+				t.Fatalf("live = %+v, want %q", got.Live, tc.live)
+			}
+			if got.Live != nil && (got.Live.Version != want.Live.Version || !got.Live.At.Equal(want.Live.At)) {
+				t.Errorf("live = %+v, the whole history says %+v", got.Live, want.Live)
+			}
+			if got.Unsettled != want.Unsettled || got.BeforeHistory != want.BeforeHistory {
+				t.Errorf("unsettled %v, before history %v; the whole history says %v, %v", got.Unsettled, got.BeforeHistory, want.Unsettled, want.BeforeHistory)
+			}
+			var others []string
+			for _, proc := range cp.calls {
+				if proc != procListPromotions {
+					others = append(others, proc)
+				}
+			}
+			if !reflect.DeepEqual(others, []string{procListEnvironments, procListConvergences}) || len(cp.calls)-len(others) != tc.pages {
+				t.Errorf("calls = %v, want %d promotion page(s), the environment and its convergences", cp.calls, tc.pages)
+			}
+		})
 	}
 }
 

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.58.1] - 2026-12-26
+
+### Changed
+
+- **deps:** bump github.com/chromedp/cdproto ([#4059](https://github.com/reliant-labs/forge/pull/4059))
+- **deps:** bump the go-minor group across 1 directory with 2 updates ([#4061](https://github.com/reliant-labs/forge/pull/4061))
+- **agents:** the preflight is required before every push to an open PR ([#4062](https://github.com/reliant-labs/forge/pull/4062))
+- **deps:** bump the go-k8s group across 1 directory with 5 updates ([#4060](https://github.com/reliant-labs/forge/pull/4060))
+- **lint:** golangci-lint also lints build-tagged code on main and in changed-package lint ([#3722](https://github.com/reliant-labs/forge/pull/3722))
+- Revert "chore(deps): bump the go-k8s group across 1 directory with 5 updates (#4060)" ([#4065](https://github.com/reliant-labs/forge/pull/4065))
+- chore(deps): bump the go-k8s group across 1 directory with 5 updates (#4060) ([#4066](https://github.com/reliant-labs/forge/pull/4066))
+- each run's containers get a password of their own ([#4072](https://github.com/reliant-labs/forge/pull/4072))
+
+### Fixed
+
+- **ci:** verify-generated no longer reports files whose permissions differ only by umask ([#4064](https://github.com/reliant-labs/forge/pull/4064))
+- **testreport:** a lost test Postgres or image layer is the host's failure, not a flaky test ([#4067](https://github.com/reliant-labs/forge/pull/4067))
+- **deploy:** a release that adds a followed Secret no longer rolls its readers a second time ([#4069](https://github.com/reliant-labs/forge/pull/4069))
+- **lint:** main's lint passes with Kubernetes 0.38 ([#4070](https://github.com/reliant-labs/forge/pull/4070))
+- **deploy:** the OpenBao converge Job waits while a new kv mount upgrades ([#4071](https://github.com/reliant-labs/forge/pull/4071))
+
 ## [v1.58.0] - 2026-12-26
 
 ### Added
@@ -11243,7 +11264,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.58.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.58.1...HEAD
+[v1.58.1]: https://github.com/reliant-labs/forge/compare/v1.58.0...v1.58.1
 [v1.58.0]: https://github.com/reliant-labs/forge/compare/v1.57.0...v1.58.0
 [v1.57.0]: https://github.com/reliant-labs/forge/compare/v1.56.0...v1.57.0
 [v1.56.0]: https://github.com/reliant-labs/forge/compare/v1.55.0...v1.56.0

@@ -208,21 +208,87 @@ func (c Cloud) Load(ctx context.Context, env string, since time.Time) (Data, err
 		d.Warnings = append(d.Warnings, fmt.Sprintf("releases unreadable, directions fall back to unknown: %v", err))
 	}
 
-	var convs struct {
-		Convergences []wireConvergence `json:"convergences"`
-	}
-	if err := c.Client.Call(ctx, procListConvergences, map[string]any{"environmentId": id, "limit": 200}, &convs); err != nil {
-		d.Warnings = append(d.Warnings, fmt.Sprintf("convergences unreadable, rollouts and failed deploys are not shown: %v", err))
-	}
-	for _, v := range convs.Convergences {
-		d.Attempts = append(d.Attempts, attemptFromWire(v))
-	}
+	c.attempts(ctx, id, &d)
 
 	d.Activity, err = c.activity(ctx, id, since)
 	if err != nil {
 		d.Warnings = append(d.Warnings, fmt.Sprintf("activity unreadable, who/via comes from the ledger only: %v", err))
 	}
 	return d, nil
+}
+
+// LoadLive reads only what Timeline.At needs to name the release live in env at
+// at: the newest promotion made by then (after any made since) and the deploy
+// outcomes that say whether it had settled. It reads no releases and no
+// activity, so its rows carry no direction, commits or component versions, and
+// AtResult.Previous is unknown.
+//
+// `forge db query` and `forge obs trace` stamp that release on every answer.
+// Load's whole history cost them about nine ListReleases pages a call, which
+// was most of the ListReleases traffic of our own control plane (2026-12-26).
+func (c Cloud) LoadLive(ctx context.Context, env string, at time.Time) (Data, error) {
+	d := Data{Env: env}
+	id, err := c.envID(ctx, env)
+	if err != nil {
+		return d, err
+	}
+	if id == "" {
+		d.Warnings = append(d.Warnings, fmt.Sprintf("the control plane has no environment named %q", env))
+		return d, nil
+	}
+
+	var newestFirst []wirePromotion
+	// The newest promotion answers for the present; the past takes pages.
+	limit, before := 1, ""
+	for {
+		req := map[string]any{"environmentId": id, "limit": limit}
+		if before != "" {
+			req["beforePromotionId"] = before
+		}
+		var resp struct {
+			Promotions []wirePromotion `json:"promotions"`
+			Next       string          `json:"nextBeforePromotionId"`
+		}
+		if err := c.Client.Call(ctx, procListPromotions, req, &resp); err != nil {
+			return d, fmt.Errorf("list promotions of %s: %w", env, err)
+		}
+		found := false
+		for _, p := range resp.Promotions {
+			newestFirst = append(newestFirst, p)
+			if found = !p.CreatedAt.After(at); found {
+				break
+			}
+		}
+		if found || resp.Next == "" || len(resp.Promotions) == 0 {
+			break
+		}
+		if len(newestFirst) >= maxPromotions {
+			d.Truncated = true
+			break
+		}
+		limit, before = pageLimit, resp.Next
+	}
+	for i := len(newestFirst) - 1; i >= 0; i-- {
+		d.Promotions = append(d.Promotions, promotionFromWire(env, newestFirst[i]))
+	}
+	if len(d.Promotions) > 0 {
+		c.attempts(ctx, id, &d)
+	}
+	return d, nil
+}
+
+// attempts adds the environment's newest deploy outcomes to d. Unreadable, they
+// cost the rollouts, not the timeline.
+func (c Cloud) attempts(ctx context.Context, envID string, d *Data) {
+	var convs struct {
+		Convergences []wireConvergence `json:"convergences"`
+	}
+	if err := c.Client.Call(ctx, procListConvergences, map[string]any{"environmentId": envID, "limit": 200}, &convs); err != nil {
+		d.Warnings = append(d.Warnings, fmt.Sprintf("convergences unreadable, rollouts and failed deploys are not shown: %v", err))
+	}
+	for _, v := range convs.Convergences {
+		d.Attempts = append(d.Attempts, attemptFromWire(v))
+	}
 }
 
 // releases reads the project's newest maxReleases releases, a page at a time.

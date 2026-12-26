@@ -10,6 +10,7 @@ package obsquery_test
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -62,17 +63,17 @@ func startClickHouse(t *testing.T) clickhouse.Conn {
 	t.Parallel()
 	clickHouseSlots <- struct{}{}
 	t.Cleanup(func() { <-clickHouseSlots })
-	name := fmt.Sprintf("obsquery-sfp1-ch-%d-%d", time.Now().UnixNano(), clickHouseSeq.Add(1))
+	name, password := fmt.Sprintf("obsquery-sfp1-ch-%d-%d", time.Now().UnixNano(), clickHouseSeq.Add(1)), rand.Text()
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
 	args := append(append([]string{"run", "-d", "--name", name}, testdocker.Labels("obsquery")...), testdocker.Publish(9000)...)
 	if out, err := exec.Command("docker", append(args,
-		"-e", "CLICKHOUSE_USER=fp", "-e", "CLICKHOUSE_PASSWORD=pw", chImage)...).CombinedOutput(); err != nil {
+		"-e", "CLICKHOUSE_USER=fp", "-e", "CLICKHOUSE_PASSWORD="+password, chImage)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", testdocker.PublishedPort(t, name, 9000))
 	deadline := time.Now().Add(90 * time.Second)
 	for {
-		c, err := clickhouse.Open(&clickhouse.Options{Addr: []string{addr}, Auth: clickhouse.Auth{Database: "default", Username: "fp", Password: "pw"}, DialTimeout: 5 * time.Second})
+		c, err := clickhouse.Open(&clickhouse.Options{Addr: []string{addr}, Auth: clickhouse.Auth{Database: "default", Username: "fp", Password: password}, DialTimeout: 5 * time.Second})
 		if err == nil {
 			if err = c.Ping(context.Background()); err == nil {
 				t.Cleanup(func() { _ = c.Close() })

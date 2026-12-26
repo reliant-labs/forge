@@ -110,6 +110,7 @@ import (
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/shadowdb"
 	"github.com/reliant-labs/forge/pkg/hostslot"
 )
@@ -540,7 +541,7 @@ func (fp *generateFingerprint) addProtoModule(root, dir string) error {
 		fp.files[dir+"/"] = "absent"
 		return nil
 	}
-	return filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+	return dirpath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -649,7 +650,7 @@ func (fp *generateFingerprint) addExternalFiles(dir string, goModule bool) error
 	}
 	if !ok {
 		files = nil
-		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		err := dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}

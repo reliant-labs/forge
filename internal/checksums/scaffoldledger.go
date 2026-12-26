@@ -77,6 +77,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // ScaffoldedDir holds the birth ledger, ONE FILE PER PATH: the record of
@@ -199,10 +201,7 @@ func IsLocalOnlyScaffold(relPath string) bool {
 func PersistLedgerMigrations(root string) {
 	scaffoldMu.Lock()
 	defer scaffoldMu.Unlock()
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		abs = root
-	}
+	abs := ledgerRoot(root)
 	led, _ := readScaffoldLedger(abs)
 	dirty := false
 	if _, serr := os.Stat(filepath.Join(abs, filepath.FromSlash(LegacyScaffoldedFile))); serr == nil {
@@ -263,10 +262,7 @@ func ResetScaffoldLedgerCache() {
 // mode of an unreadable ledger must be forge's historical behavior
 // (scaffold it), never a refusal to scaffold a project that has no ledger.
 func loadScaffoldLedgerLocked(root string) map[string]ScaffoldEntry {
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		abs = root
-	}
+	abs := ledgerRoot(root)
 	if led, ok := scaffoldLedgers[abs]; ok {
 		return led
 	}
@@ -353,10 +349,7 @@ func readScaffoldLedger(abs string) (led map[string]ScaffoldEntry, onDisk map[st
 // Save applies to the other state). Best-effort by the same discipline as the load: a
 // ledger we cannot write must not abort a write that already succeeded.
 func saveScaffoldLedgerLocked(root string) {
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		abs = root
-	}
+	abs := ledgerRoot(root)
 	if scaffoldDeferred[abs] > 0 {
 		scaffoldDeferredDirty[abs] = true
 		return
@@ -430,6 +423,36 @@ func saveScaffoldLedgerLocked(root string) {
 	}
 }
 
+// ledgerRoot reuses the first spelling of a directory for both cached ledgers
+// and deferred batches. Comparing directory identity also covers ancestor links
+// and Windows aliases without respelling paths or changing the working root.
+// The caller must hold scaffoldMu.
+func ledgerRoot(root string) string {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return root
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return abs
+	}
+	same := func(candidate string) bool {
+		other, err := os.Stat(candidate)
+		return err == nil && os.SameFile(info, other)
+	}
+	for candidate := range scaffoldLedgers {
+		if same(candidate) {
+			return candidate
+		}
+	}
+	for candidate := range scaffoldDeferred {
+		if same(candidate) {
+			return candidate
+		}
+	}
+	return abs
+}
+
 // scaffoldDeferred counts the open DeferScaffoldLedger batches per root, and
 // scaffoldDeferredDirty marks roots whose ledger changed while one was open.
 // Guarded by scaffoldMu.
@@ -451,11 +474,8 @@ var (
 //
 // Batches nest. Safe to call from any goroutine.
 func DeferScaffoldLedger(root string) (flush func()) {
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		abs = root
-	}
 	scaffoldMu.Lock()
+	abs := ledgerRoot(root)
 	scaffoldDeferred[abs]++
 	scaffoldMu.Unlock()
 	return func() {
@@ -734,10 +754,7 @@ func ScaffoldLedgerPaths(root string) []string {
 func AbsentScaffolds(root string) []string {
 	scaffoldMu.Lock()
 	defer scaffoldMu.Unlock()
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		abs = root
-	}
+	abs := ledgerRoot(root)
 	var out []string
 	for p, e := range loadScaffoldLedgerLocked(abs) {
 		if e.Declined != "" {
@@ -776,8 +793,7 @@ func SplitScaffoldPath(path string) (root, relPath string, ok bool) {
 		return "", "", false
 	}
 	if rollbackRoot != "" {
-		if rel, rerr := filepath.Rel(rollbackRoot, abs); rerr == nil &&
-			rel != "." && !filepath.IsAbs(rel) && !hasDotDotPrefix(rel) {
+		if rel, inside := dirpath.Rel(rollbackRoot, abs); inside && rel != "." {
 			return rollbackRoot, filepath.ToSlash(rel), true
 		}
 	}

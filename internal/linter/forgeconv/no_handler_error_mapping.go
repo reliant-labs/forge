@@ -60,6 +60,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/connectmajor"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // LintHandlerErrorMapping walks rootDir for Go files under handlers/
@@ -87,7 +88,7 @@ import (
 // tests sometimes legitimately construct connect errors for assertions.
 func LintHandlerErrorMapping(rootDir string) (Result, error) {
 	var goFiles []string
-	walkErr := filepath.WalkDir(rootDir, func(path string, d os.DirEntry, err error) error {
+	walkErr := dirpath.WalkDir(rootDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

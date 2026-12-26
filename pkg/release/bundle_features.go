@@ -510,9 +510,8 @@ const (
 	// BundleFeatureChangePublic is ShapeChange.Public: whether a change is
 	// in the snapshot a browser reads (changes.yaml `public`). A control
 	// plane that predates it strict-decodes the shape and would refuse it
-	// whole, so it is sent the changes without it, and publishes every one
-	// of them as it always has. [BundleReader.PrivateChangesWarning] says so
-	// to whoever deploys a private one there.
+	// whole, so public changes are sent without it. Private declarations
+	// are refused by [BundleReader.CheckPrivateChanges] before limiting.
 	BundleFeatureChangePublic = "shape-change-public"
 
 	// CapabilityFiltersPrivateChanges is advertised beside the bundle

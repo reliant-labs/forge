@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // sourceFile is one JS/TS source of the frontend, read once.
@@ -64,7 +66,7 @@ var skippedRootDirs = map[string]bool{
 // collectSources reads every shipping source file under dir.
 func collectSources(dir string) ([]*sourceFile, error) {
 	var out []*sourceFile
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable subtree is simply not scanned
 		}

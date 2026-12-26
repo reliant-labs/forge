@@ -25,7 +25,7 @@ func judgeRepositoryContext(ctx context.Context, projectDir, svcName string, d *
 		return "", nil
 	}
 	declared := strings.TrimSpace(d.Context)
-	contextDir := filepath.Join(projectDir, declared)
+	contextDir := besideTheLink(filepath.Join(projectDir, declared))
 	sent, err := buildtarget.ReadSentContext(ctx, contextDir, resolveProjectPath(projectDir, serviceDockerfile(d)))
 	if err != nil {
 		return "", fmt.Errorf("service %q: %w", svcName, err)

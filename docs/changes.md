@@ -122,9 +122,10 @@ and a token fetch without `publicOnly` include private ones, because the backend
 evaluates them. Never serve either to a browser. A server that hands its pages a
 snapshot fetches one with [`publicOnly`](#apps-not-on-reliant-hosting).
 
-**Who does the filtering.** The control plane. One that predates the field publishes
-every change as before, and `forge env deploy` warns when the release declares a
-private change there.
+**Who does the filtering.** The control plane. Publishing private declarations
+requires both `shape-change-public` and `filters-private-changes`; forge refuses
+recording or deploying them until the control plane advertises both. Legacy
+unmarked version 1 declarations remain public and continue working.
 
 <a id="preview-url"></a>
 

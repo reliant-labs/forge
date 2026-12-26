@@ -68,7 +68,27 @@ func resolveBuildContext(value, projectRoot string) string {
 	if projectRoot == "" {
 		projectRoot = "."
 	}
-	return filepath.Join(projectRoot, value)
+	return besideTheLink(filepath.Join(projectRoot, value))
+}
+
+// besideTheLink is path, or its absolute form when the two are different
+// directories. In a project reached through a link, docker takes "../lib" as
+// beside the directory the link leads to; everything else in the project (a
+// go.mod replace, a ShellBuild's cwd) means the one beside the link. A path that
+// exists only where docker looks is left to it.
+func besideTheLink(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	named, err := os.Stat(abs)
+	if err != nil {
+		return path
+	}
+	if docker, err := os.Stat(path); err == nil && os.SameFile(named, docker) {
+		return path
+	}
+	return abs
 }
 
 // appendBuildContexts extends dockerArgs with one `--build-context
@@ -3256,6 +3276,7 @@ func k3dMirrorRepositories(repository string) []string {
 // dockerBuildProject, including release-scoped tags (see imageTagSet).
 func dockerBuild(ctx context.Context, cfg *config.ProjectConfig, name, path string, tags dockerImageTags, crossArch string) buildResult {
 	start := time.Now()
+	path = besideTheLink(path)
 	dockerfile := filepath.Join(path, "Dockerfile")
 
 	if _, err := os.Stat(dockerfile); os.IsNotExist(err) {
@@ -3960,7 +3981,8 @@ func serviceDockerPlatform(d *DockerBuild, opts buildOptions, cfgArchForDocker s
 
 // serviceDockerContext is the MAIN `docker build` context directory for a
 // DockerBuild: its declared context, else the project root. The build runs
-// with the project root as its cwd, so a relative context is used verbatim.
+// with the project root as its cwd, so a relative context is used verbatim
+// wherever docker reads it as forge does (besideTheLink).
 //
 // A Dockerfile written to be run from its own directory (`COPY package.json
 // ./`) needs this; one that COPYs repo-root paths wants the default. Keeping
@@ -3970,7 +3992,7 @@ func serviceDockerContext(d *DockerBuild) string {
 		return d.ContextDir // a GitSource context, resolved (build_docker_source.go)
 	}
 	if d != nil && strings.TrimSpace(d.Context) != "" {
-		return strings.TrimSpace(d.Context)
+		return besideTheLink(strings.TrimSpace(d.Context))
 	}
 	return "."
 }

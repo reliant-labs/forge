@@ -53,6 +53,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/linter/finding"
 )
 
@@ -269,7 +270,7 @@ var skippedDirs = map[string]bool{
 // A file that does not parse is skipped: the compiler reports it better.
 func loadOwnedGo(root string) ([]*goFile, error) {
 	var out []*goFile
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

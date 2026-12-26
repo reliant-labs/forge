@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // forge projects do not use .env files.
@@ -57,7 +59,7 @@ type dotenvFinding struct {
 func findDotenvFiles(root string) ([]dotenvFinding, error) {
 	var found []dotenvFinding
 
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// An unreadable subtree is not a lint failure; skip it.
 			if d != nil && d.IsDir() {

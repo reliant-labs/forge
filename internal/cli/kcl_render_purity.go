@@ -78,6 +78,7 @@ import (
 	"sync"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // dirtyTrackedFiles returns the project-relative paths of TRACKED files git
@@ -450,7 +451,7 @@ var kclStringLiteralRE = regexp.MustCompile(`"([^"\\\n]*)"|'([^'\\\n]*)'`)
 func kclFileWriteTargets(projectDir string) map[string]bool {
 	writes := false
 	targets := map[string]bool{}
-	_ = filepath.WalkDir(projectDir, func(p string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(projectDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
 				return filepath.SkipDir

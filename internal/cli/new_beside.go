@@ -9,6 +9,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
@@ -75,17 +76,14 @@ func detectBeside(targetPath, beside, project string) (*besideDetection, error) 
 	if filepath.IsAbs(beside) {
 		abs = filepath.Clean(beside)
 	}
-	rel, err := filepath.Rel(targetPath, abs)
-	if err != nil {
-		return nil, err
-	}
+	rel, inside := dirpath.Rel(targetPath, abs)
 	rel = filepath.ToSlash(rel)
 	switch {
 	case rel == ".":
 		return nil, cliutil.UserErr("forge project new --beside",
 			"--beside names the project root itself: the Go project's image builds from ./Dockerfile, so the legacy app cannot be at its root", "",
 			besideLayoutHint())
-	case rel == ".." || strings.HasPrefix(rel, "../"):
+	case !inside:
 		return nil, cliutil.UserErr("forge project new --beside",
 			fmt.Sprintf("--beside %s is outside the project: the legacy app must be a directory inside the project root", beside), "",
 			besideLayoutHint())

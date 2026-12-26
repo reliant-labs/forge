@@ -21,6 +21,7 @@ import (
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
 	projconfig "github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // internalpackages.go — `forge fix internal-packages`, the opt-in move of a
@@ -605,7 +606,7 @@ func (r *ipRun) planWalk() error {
 		c.content = out
 	}
 
-	return filepath.WalkDir(r.dir, func(abs string, d fs.DirEntry, err error) error {
+	return dirpath.WalkDir(r.dir, func(abs string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
 				return nil

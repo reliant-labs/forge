@@ -14,6 +14,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/configproto"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // configproto.go — `forge fix config-proto-package`, the v1.0.0 move of a
@@ -369,7 +370,7 @@ func forgeOwned(src []byte) bool {
 // match accepts, skipping what skipDir skips (generated gen/ trees,
 // dependencies, fixtures, dot directories) and nested modules.
 func walkProjectFiles(dir string, match func(rel string) bool, fn func(rel string, src []byte) error) error {
-	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	return dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
 				return nil
@@ -410,7 +411,7 @@ func walkProjectFiles(dir string, match func(rel string) bool, fn func(rel strin
 // a person wrote is left alone.
 func staleConfigGenDirs(dir string) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
 				return nil

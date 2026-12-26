@@ -50,6 +50,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 const (
@@ -82,7 +84,7 @@ var bunDirectExec = map[string]bool{"ExecContext": true, "QueryContext": true, "
 // are skipped. Findings are in deterministic order.
 func LintBunPlaceholders(rootDir string) (Result, error) {
 	var files []string
-	err := filepath.WalkDir(rootDir, func(p string, d os.DirEntry, err error) error {
+	err := dirpath.WalkDir(rootDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

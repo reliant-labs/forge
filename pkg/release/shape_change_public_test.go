@@ -54,6 +54,30 @@ func TestChangePublicIsAFeature(t *testing.T) {
 	}
 }
 
+func TestCheckPrivateChanges(t *testing.T) {
+	for name, reader := range map[string]*BundleReader{
+		"old":         {},
+		"decode only": {Features: BundleDocFeatures()},
+		"filter only": {Features: []string{CapabilityFiltersPrivateChanges}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := reader.CheckPrivateChanges(visibilityShape()); err == nil || !strings.Contains(err.Error(), "ranker") {
+				t.Fatalf("private declaration accepted: %v", err)
+			}
+			s := visibilityShape()
+			delete(s.Changes, "ranker")
+			if err := reader.CheckPrivateChanges(s); err != nil {
+				t.Fatalf("public and legacy declarations refused: %v", err)
+			}
+		})
+	}
+	for _, reader := range []*BundleReader{nil, {Features: append(BundleDocFeatures(), CapabilityFiltersPrivateChanges)}} {
+		if err := reader.CheckPrivateChanges(visibilityShape()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestPrivateChangesWarning(t *testing.T) {
 	s := visibilityShape()
 	for name, r := range map[string]*BundleReader{

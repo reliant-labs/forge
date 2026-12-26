@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Op kinds.
@@ -269,7 +270,7 @@ func (ix *Index) warnf(format string, args ...any) {
 // (or are generated), and are skipped.
 func componentDirs(root string) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == root {
 				return err

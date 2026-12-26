@@ -108,6 +108,11 @@ tasks:
     cmds:
       - ./scripts/build-query-image.sh --check
 
+  image:dbdrill:check:
+    desc: "Prove forge-dbdrill's Dockerfile builds: cross-compiles cmd/forge-dbdrill, builds the image for this machine's architecture and runs it (pushes nothing)"
+    cmds:
+      - ./scripts/build-dbdrill-image.sh --check
+
   release:web-runtime:
     desc: "Publish @reliantlabs/forge-web-runtime for a commit if what it ships changed (version computed): task release:web-runtime -- [--plan|--dry-run] [--commit <sha>]"
     cmds:

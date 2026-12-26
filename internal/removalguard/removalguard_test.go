@@ -2244,8 +2244,8 @@ var removals = []removal{
 				Name:    "component image release script and Docker buildx",
 				Reason:  "This standalone image-release script takes a version and repository; it does not invoke forge build. Docker buildx's boolean --push is followed by its build context, not a forge registry override.",
 				Token:   regexp.MustCompile(`--push\s+["<]`),
-				Context: regexp.MustCompile(`scripts/build-(ml-remediator|query|component)-image\.sh( <component>)? --push|--metadata-file "\$meta" --push "\$ctx"|"\$build" --push "\$tag" "\$IMAGE"`),
-				Paths:   []string{"scripts/build-component-image.sh", "scripts/release-component-image.sh", ".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml"},
+				Context: regexp.MustCompile(`scripts/build-(ml-remediator|query|dbdrill|component)-image\.sh( <component>)? --push|--metadata-file "\$meta" --push "\$ctx"|"\$build" --push "\$tag" "\$IMAGE"`),
+				Paths:   []string{"scripts/build-component-image.sh", "scripts/release-component-image.sh", ".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml", ".github/workflows/release-dbdrill-image.yml"},
 			},
 			{
 				Name:    "component image release script's test",

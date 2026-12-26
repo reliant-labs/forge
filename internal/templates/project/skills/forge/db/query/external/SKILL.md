@@ -101,6 +101,7 @@ external_databases = [forge.ExternalDatabase {
 - `credential` renders an ExternalSecret, so the value is only in the store and the component's pod. `host` needs the component.
 - The component enforces the env's `db_query` policy, refuses a role that can write, and logs a start and an end line per query with the caller.
 - Who may query is Kubernetes access: verb `dbquery` on `environments.query.forge.dev`. forge renders it per member (a ServiceAccount `dbquery-<member>`) and per `delegates` entry. With a `control_plane`, its `db:query` grant decides and `forge cloud cluster connect` grants the control plane's identity.
-- Applying the component needs a cluster admin once: it binds `system:auth-delegator`.
+- A `ManagedDatabase` needs nothing declared: unless the env declares `<db>-forge-ro`, a post-rollout Job (`forge-query ensure-reader`) creates it, under an identity that may only create that Secret. If you delete the Secret, delete the Job and redeploy.
+- Applying the component needs a cluster admin once (Kubernetes 1.30+): it binds `system:auth-delegator` and adds an admission policy.
 - **Known limit:** whoever can create a Deployment in that namespace can mount any Secret in it. Give agents no workload writes there.
 - The API server does not verify the component's certificate on the proxy path; the short-lived token is the gate.

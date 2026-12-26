@@ -19,7 +19,7 @@ import (
 
 func TestDBQueryComponentCommand(t *testing.T) {
 	testkit.Slow(t, "execs git")
-	for _, kind := range []string{"host", "service", "managed"} {
+	for _, kind := range []string{"host", "service", "managed", "denied"} {
 		t.Run(kind, func(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +48,11 @@ func TestDBQueryComponentCommand(t *testing.T) {
 					if req.SQL != "select 1" || req.ConfirmEnv != "prod" || req.Reason != "ISS-1" {
 						t.Errorf("query: %+v", req)
 					}
+					if kind == "denied" {
+						w.WriteHeader(http.StatusForbidden)
+						fmt.Fprint(w, `{"code":"permission_denied","message":"query denied"}`)
+						return
+					}
 					fmt.Fprint(w, serverRouteReply)
 				default:
 					t.Errorf("unexpected kube request (must not read Secrets or port-forward): %s", r.URL.Path)
@@ -57,7 +62,7 @@ func TestDBQueryComponentCommand(t *testing.T) {
 			defer server.Close()
 			prev := dbQueryComponentClient
 			dbQueryComponentClient = func(string) (kubernetes.Interface, error) {
-				return kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+				return kubernetes.NewForConfig(&rest.Config{Host: server.URL, ContentConfig: rest.ContentConfig{ContentType: "application/json"}})
 			}
 			t.Cleanup(func() { dbQueryComponentClient = prev })
 			database := `"external_databases":[{"name":"ledger","host":"db.example"}]`
@@ -69,7 +74,11 @@ func TestDBQueryComponentCommand(t *testing.T) {
 			}
 			withKCLFixture(t, `{"output":{"project":"shop","data_access":{"db_query":"audited","component":{"cluster":"ctx","namespace":"prod","service":"forge-query"}},"query_component":{"members":{"ana":{"kind":"User","name":"ana"}}},`+database+`}}`)
 			out, _, err := runDBQueryCmdStderr(t, "prod", "select 1", "--json", "--confirm-env", "prod", "--reason", "ISS-1")
-			if err != nil || calls != 1 || !strings.Contains(out, `"transport": "component"`) {
+			if kind == "denied" {
+				if err == nil || calls != 1 {
+					t.Fatalf("denied query: calls=%d error=%v", calls, err)
+				}
+			} else if err != nil || calls != 1 || !strings.Contains(out, `"transport": "component"`) {
 				t.Fatalf("calls=%d error=%v output=%s", calls, err, out)
 			}
 			_, _, err = runDBQueryCmdStderr(t, "prod", "select 1", "--addr", "localhost:5432")

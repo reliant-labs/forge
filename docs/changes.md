@@ -113,6 +113,10 @@ it loaded until it is reloaded. **What was public has been public:** anyone may 
 kept a copy, so treat any value or audience list that was published as disclosed,
 and rotate or remove what must not be.
 
+**Making a private change public** publishes everything it holds at that moment: its
+audience and a running experiment's values, which may date from when it was private.
+Check them in the console before you deploy.
+
 **A backend's snapshot holds every change.** The mounted file (`FORGE_CHANGES_FILE`)
 and a token fetch without `publicOnly` include private ones, because the backend
 evaluates them. Never serve either to a browser. A server that hands its pages a

@@ -9,6 +9,8 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
+	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -225,5 +227,79 @@ func TestLinkedProjectKeepsItsSiblings(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "bin", "api")); err != nil {
 		t.Errorf("the Go build must write bin/api: %v", err)
+	}
+}
+
+// A frontend in another repository (path = "../reliant/web") is that
+// repository's to generate into. Here every frontend step meets it beside one
+// of the project's own: the run passes and the sibling is left as it was.
+func TestGenerate_FrontendOutsideTheProjectIsLeftAlone(t *testing.T) {
+	testkit.Slow(t, "execs git")
+	tmp := t.TempDir()
+	root, sibling := filepath.Join(tmp, "real", "shop"), filepath.Join(tmp, "repos", "reliant")
+	writeTreeFileT(t, filepath.Join(root, "forge.yaml"), "name: shop\nmodule_path: example.com/shop\nfeatures:\n  frontend: true\n")
+	writeTreeFileT(t, filepath.Join(root, "deploy", "kcl", "dev", "main.k"), "")
+	writeTreeFileT(t, filepath.Join(root, "proto", "services", "users", "v1", "users.proto"), "syntax = \"proto3\";\npackage users.v1;\n")
+	for _, web := range []string{filepath.Join(root, "frontends", "web"), filepath.Join(sibling, "web")} {
+		writeTreeFileT(t, filepath.Join(web, "package.json"), "{\"name\": \"web\"}\n")
+		writeTreeFileT(t, filepath.Join(web, "tsconfig.json"), "{}\n")
+		writeTreeFileT(t, filepath.Join(web, "vite.config.ts"), "export default {}\n")
+	}
+	mustMkdirAllT(t, filepath.Join(tmp, "group"))
+	link := filepath.Join(tmp, "group", "shop")
+	links := map[string]string{filepath.Join(tmp, "real", "reliant"): sibling, filepath.Join(tmp, "group", "reliant"): sibling, link: root}
+	for name, target := range links {
+		if err := os.Symlink(target, name); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+	}
+	fixture := filepath.Join(tmp, "render.json")
+	writeTreeFileT(t, fixture, `{"output": {"frontends": [{"name": "reliant-web", "type": "vite", "path": "../reliant/web", "runtime": {"type": "host"}}]}}`)
+	t.Setenv("FORGE_KCL_RENDER_FIXTURE", fixture)
+
+	var journalErr error
+	steps := []GenStep{
+		productionStep(t, "load project config"),
+		productionStep(t, "derive frontend inventory"),
+		productionStep(t, "load checksums"),
+		{Name: "a service, and the outside frontend for every step", Gate: always, Tag: "codegen", Run: func(ctx *pipelineContext) error {
+			ctx.HasServices = true
+			ctx.Services = []codegen.ServiceDef{fakeService("UserService", "proto/services/users/v1/users.proto")}
+			ctx.Cfg.Frontends = append(ctx.Cfg.Frontends, config.FrontendConfig{Name: "reliant-web", Type: "vite-spa"}.WithDir("../reliant/web"))
+			return nil
+		}},
+	}
+	for _, name := range []string{
+		"ensure frontend components", "frontend CRUD pages", "frontend nav + dashboard", "frontend hooks",
+		"frontend typed config", "changes accessors (changes.yaml)", "frontend mocks + transport", "repoint renamed *_gen frontend imports",
+	} {
+		steps = append(steps, productionStep(t, name))
+	}
+	steps = append(steps, GenStep{Name: "read the journal", Gate: always, Tag: "codegen", Run: func(*pipelineContext) error {
+		journalErr = checksums.JournalError()
+		return nil
+	}})
+
+	for _, dir := range []string{root, link} {
+		t.Run(filepath.Base(filepath.Dir(dir)), func(t *testing.T) {
+			withPipelineSteps(t, steps)
+			before := snapshotTree(t, sibling)
+			t.Chdir(dir)
+			var err error
+			stdout, stderr := captureStdoutAndStderr(t, func() {
+				cmd := newTestRootCmd(t)
+				cmd.SetArgs([]string{"generate", "--no-cache", "--strict"})
+				err = cmd.Execute()
+			})
+			if err != nil || journalErr != nil {
+				t.Fatalf("generate = %v, JournalError() = %v\n%s%s", err, journalErr, stdout, stderr)
+			}
+			if diffs := diffTrees(before, snapshotTree(t, sibling)); len(diffs) > 0 {
+				t.Errorf("generate changed the sibling:\n  %s", strings.Join(diffs, "\n  "))
+			}
+			if _, err := os.Stat(filepath.Join(root, "frontends", "web", "src", "hooks", "user-service-hooks_gen.ts")); err != nil {
+				t.Errorf("the project's own frontend must get its hooks: %v", err)
+			}
+		})
 	}
 }

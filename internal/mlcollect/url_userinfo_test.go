@@ -21,7 +21,7 @@ func TestCollectSerializedURLUserinfo(t *testing.T) {
 			endpoint := "https://" + userinfo + "@git.example/repo"
 			pod := &corev1.Pod{ObjectMeta: meta("default", "url-userinfo"), Spec: corev1.PodSpec{
 				Containers: []corev1.Container{{Name: "fetch", Image: "git:1", Command: []string{"git"}, Args: []string{"clone", endpoint}}},
-				Volumes:    []corev1.Volume{{Name: "repo", VolumeSource: corev1.VolumeSource{GitRepo: &corev1.GitRepoVolumeSource{Repository: endpoint}}}},
+				Volumes:    []corev1.Volume{{Name: "repo", VolumeSource: corev1.VolumeSource{GitRepo: &corev1.GitRepoVolumeSource{Repository: endpoint}}}}, //nolint:staticcheck // deprecated, but a pod can still carry it
 			}}
 			if _, err := f.kube.CoreV1().Pods("default").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 				t.Fatal(err)
@@ -54,7 +54,7 @@ func TestCollectSerializedURLUserinfo(t *testing.T) {
 				if got := p.Spec.Containers[0].Args[1]; got != "https://git.example/repo" {
 					t.Errorf("argv URL = %q", got)
 				}
-				if got := p.Spec.Volumes[0].GitRepo.Repository; got != "https://git.example/repo" {
+				if got := p.Spec.Volumes[0].GitRepo.Repository; got != "https://git.example/repo" { //nolint:staticcheck // deprecated, but a pod can still carry it
 					t.Errorf("repository URL = %q", got)
 				}
 			}

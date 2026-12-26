@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apiext "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
 )
 
 func writeProjectFiles(t *testing.T, files map[string]string) string {

@@ -423,15 +423,34 @@ func saveScaffoldLedgerLocked(root string) {
 	}
 }
 
-// ledgerRoot is the one spelling of root the in-memory ledgers are keyed by. A
-// project whose directory is a symlink is reached as the link and as the real
-// directory; with a ledger for each, one save would not know the other's births.
+// ledgerRoot reuses the first spelling of a directory for both cached ledgers
+// and deferred batches. Comparing directory identity also covers ancestor links
+// and Windows aliases without respelling paths or changing the working root.
+// The caller must hold scaffoldMu.
 func ledgerRoot(root string) string {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return root
 	}
-	return dirpath.Real(abs)
+	info, err := os.Stat(abs)
+	if err != nil {
+		return abs
+	}
+	same := func(candidate string) bool {
+		other, err := os.Stat(candidate)
+		return err == nil && os.SameFile(info, other)
+	}
+	for candidate := range scaffoldLedgers {
+		if same(candidate) {
+			return candidate
+		}
+	}
+	for candidate := range scaffoldDeferred {
+		if same(candidate) {
+			return candidate
+		}
+	}
+	return abs
 }
 
 // scaffoldDeferred counts the open DeferScaffoldLedger batches per root, and
@@ -455,8 +474,8 @@ var (
 //
 // Batches nest. Safe to call from any goroutine.
 func DeferScaffoldLedger(root string) (flush func()) {
-	abs := ledgerRoot(root)
 	scaffoldMu.Lock()
+	abs := ledgerRoot(root)
 	scaffoldDeferred[abs]++
 	scaffoldMu.Unlock()
 	return func() {

@@ -129,6 +129,15 @@ func TestLocal_ReadsAMachineLedgerFixture(t *testing.T) {
 	if f := failed[0]; f.Version != "v2" || f.Rollout.DurationSeconds != 90 || f.Rollout.Reason != "rollout failed" {
 		t.Errorf("failed row = %+v / %+v", f, f.Rollout)
 	}
+
+	at := time.Now().Add(time.Minute)
+	d, err = Local{Ledger: store}.LoadLive(context.Background(), "prod", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live := Assemble(d, time.Time{}, 0).At(at); live.Live == nil || live.Live.PromotionID != p3.ID || live.Unsettled {
+		t.Errorf("live = %+v, want p3, settled", live)
+	}
 }
 
 func TestLocal_AnEnvNeverPromotedIsEmptyNotAnError(t *testing.T) {

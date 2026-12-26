@@ -88,6 +88,10 @@ func (s covALedgerSource) Load(context.Context, string, time.Time) (releasetimel
 	return s.data, s.err
 }
 
+func (s covALedgerSource) LoadLive(context.Context, string, time.Time) (releasetimeline.Data, error) {
+	return s.data, s.err
+}
+
 func covASingleOp(t *testing.T, ch opChanges) changedOp {
 	t.Helper()
 	if !ch.Read || len(ch.Ops) != 1 {

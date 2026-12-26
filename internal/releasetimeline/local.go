@@ -30,6 +30,12 @@ type Local struct {
 	Ledger LedgerReader
 }
 
+// LoadLive is Load: the ledger is a local file, so its whole history costs
+// nothing worth saving.
+func (l Local) LoadLive(ctx context.Context, env string, _ time.Time) (Data, error) {
+	return l.Load(ctx, env, time.Time{})
+}
+
 // Load reads env's whole local history. A file ledger writes post-promote
 // gates to a side file, so they are joined to their promotion here.
 func (l Local) Load(_ context.Context, env string, _ time.Time) (Data, error) {

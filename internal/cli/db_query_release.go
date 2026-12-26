@@ -41,13 +41,7 @@ var liveReleaseAt = func(ctx context.Context, env string, at time.Time) (*liveRe
 	if err != nil {
 		return nil, err
 	}
-	// A control plane's ledger is read only as far as the promotion in force;
-	// the machine ledger is a local file.
-	load := func() (releasetimeline.Data, error) { return b.Source.Load(ctx, env, time.Time{}) }
-	if b.Cloud != nil {
-		load = func() (releasetimeline.Data, error) { return b.Cloud.LoadLive(ctx, env, at) }
-	}
-	d, err := load()
+	d, err := b.Source.LoadLive(ctx, env, at)
 	if err != nil {
 		return nil, err
 	}

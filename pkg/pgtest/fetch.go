@@ -18,7 +18,6 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 
-	"github.com/reliant-labs/forge/internal/sysvshm"
 	"github.com/reliant-labs/forge/pkg/observe"
 )
 
@@ -511,10 +510,6 @@ func StartEmbedded(cfg embeddedpostgres.Config) (*Embedded, error) {
 
 	tempRoot := os.TempDir()
 	before, beforeErr := ownEmbeddedLogs(tempRoot, ownOpenPaths)
-
-	// Segments killed servers leaked would otherwise fill SHMMNI until
-	// initdb fails (see sysvshm).
-	sysvshm.ReclaimOrphans()
 
 	ep := embeddedpostgres.NewDatabase(cfg.BinaryRepositoryURL(relay.baseURL()))
 	startErr := ep.Start()

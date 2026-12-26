@@ -73,8 +73,10 @@ schema DatabaseRole:
       * `member_of`: roles this one is a member of.
       * `connection_limit`: the most sessions it may hold at once.
 
-    Removing a role from the list leaves it in the database: drop it in a
-    migration."""
+    Removing a role from the list leaves it in the database as it was. To
+    stop it logging in, first remove its `credential` and deploy; to drop it,
+    run DROP ROLE as the superuser on the primary instance (the owner role
+    cannot: it has no CREATEROLE)."""
     name: str
     credential?: StoreCredential
     namespaces: [str] = []

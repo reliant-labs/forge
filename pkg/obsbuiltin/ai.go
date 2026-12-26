@@ -324,7 +324,7 @@ FROM calls GROUP BY day, model ORDER BY day, model`, bars(true, nil), 12, 8)),
        round(sum(`+aiCacheRead+`) / nullIf(sum(`+aiIn+`), 0), 4) AS "Cache hit",
        round(sum(`+aiCost+`), 4) AS "Reported cost (USD)"
 FROM otel_traces WHERE `+aiScope+` AND `+aiCall+`
-GROUP BY "Provider", "Model" ORDER BY "Calls" DESC LIMIT 50`, 24, 9),
+GROUP BY "Provider", "Model" ORDER BY "Calls" DESC, "Provider", "Model" LIMIT 50`, 24, 9),
 		table("models", "fallbacks", "Served by another model",
 			"Calls a provider or gateway answered with a model other than the one asked for (gen_ai.request.model against gen_ai.response.model): a fallback, or an alias resolved to a dated model.",
 			`SELECT `+attr(genai.AttrRequestModel)+` AS "Asked for", `+attr(genai.AttrResponseModel)+` AS "Served by", count() AS "Calls"

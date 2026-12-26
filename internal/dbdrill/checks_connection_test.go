@@ -30,11 +30,13 @@ func TestInspectConnection(t *testing.T) {
 	if exec.Command("docker", "version").Run() != nil {
 		t.Skip("docker is not available")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	const image = "postgres:17-alpine"
-	if err := testhost.PullDockerImage(ctx, image); err != nil {
-		t.Fatal(err)
+	// Docker's own work has a limit of its own, so a busy docker does not use
+	// up the time of the checks and is not read as a fault of the drill.
+	const image, startLimit = "postgres:17-alpine", 5 * time.Minute
+	startCtx, cancelStart := context.WithTimeout(context.Background(), startLimit)
+	defer cancelStart()
+	if err := testhost.PullDockerImage(startCtx, image); err != nil {
+		t.Fatalf("docker did not provide the image (limit %s): %v", startLimit, err)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -56,13 +58,30 @@ func TestInspectConnection(t *testing.T) {
 		}
 	}
 	name := "forge-drill-auth-" + randomHex(6)
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
+	cutOff := false
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		for {
+			out, _ := exec.CommandContext(ctx, "docker", "rm", "-fv", name).Output()
+			// Docker can still create the container of a run that was cut off.
+			if !cutOff || strings.TrimSpace(string(out)) == name || ctx.Err() != nil {
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	})
 	args := append([]string{"run", "-d", "--name", name}, testdocker.Labels("dbdrill-auth")...)
 	args = append(args, "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=run-password", "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256", "-v", dir+":/fixtures:ro", "--entrypoint", "sh", image, "-ec", "cp /fixtures/tls.* /tmp/; chown postgres:postgres /tmp/tls.*; chmod 600 /tmp/tls.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/tls.crt -c ssl_key_file=/tmp/tls.key")
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := exec.CommandContext(startCtx, "docker", args...).CombinedOutput()
+	if cutOff = err != nil && startCtx.Err() != nil; cutOff {
+		t.Fatalf("docker did not start the container within %s; the drill was not tested: %v\n%s", startLimit, err, out)
+	}
 	if err != nil {
 		t.Fatalf("start: %v\n%s", err, out)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
 	for exec.CommandContext(ctx, "docker", "exec", name, "pg_isready", "-h", "127.0.0.1").Run() != nil {
 		if ctx.Err() != nil {
 			t.Fatal(ctx.Err())

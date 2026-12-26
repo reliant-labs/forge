@@ -239,10 +239,13 @@ ESO re-reads the store every `refresh`. forge renders a `forge-secret-roller`
 CronJob in each namespace with a followed Secret (namespace-scoped: get on those
 Secrets, get/list/patch on Deployments, StatefulSets and DaemonSets), and marks
 each consumer's pod template with `forge.dev/secret-follow`. Each run compares
-the followed Secrets' versions (ESO's data hash) with the workload's
-`forge.dev/secret-seen`, and on a change sets `forge.dev/secret-rolled` on the
-pod template, which rolls it. The first pass only records, so a deploy never
-rolls twice, and the patches use the field manager `forge-secret-roller`, which
+the followed Secrets' versions (ESO's data hash) with those it last saw
+(`forge.dev/secret-seen` and `forge.dev/secret-versions` on the workload), and
+when one has changed sets `forge.dev/secret-rolled` on the pod template, which
+rolls it. The first pass only records, and so does one that finds a Secret newly
+followed or no longer followed, so a deploy never rolls twice. A value that
+changes after the pods started and before that pass reaches them only at their
+next start. The patches use the field manager `forge-secret-roller`, which
 neither a forge apply nor Flux takes back. A followed name is never pinned nor
 `immutable` (the schema refuses both). Not rendered for a local or ephemeral
 lifecycle.

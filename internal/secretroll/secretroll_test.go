@@ -1,10 +1,14 @@
 package secretroll
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -74,6 +78,7 @@ case "$verb $1" in
 "get deployments"|"get statefulsets"|"get daemonsets")
   cat "$d/$1.json" 2>/dev/null || echo '{"items":[]}'; exit 0 ;;
 "get secret")
+  if [ -f "$d/secrets/$2.denied" ]; then echo "Error from server (Forbidden): secrets \"$2\" is forbidden" >&2; exit 1; fi
   if [ -f "$d/secrets/$2.json" ]; then cat "$d/secrets/$2.json"; exit 0; fi
   echo "Error from server (NotFound): secrets \"$2\" not found" >&2; exit 1 ;;
 "patch deployments"|"patch statefulsets"|"patch daemonsets")
@@ -135,7 +140,7 @@ func (w *rollerWorld) write(name string, v any) {
 }
 
 func (w *rollerWorld) secret(name, dataHash string) {
-	md := map[string]any{"name": name, "resourceVersion": "7"}
+	md := map[string]any{"name": name, "resourceVersion": "7", "uid": "uid-" + name}
 	if dataHash != "" {
 		md["annotations"] = map[string]any{"reconcile.external-secrets.io/data-hash": dataHash}
 	}
@@ -259,5 +264,201 @@ func TestScript_AbsentSecretThenSyncedRolls(t *testing.T) {
 	w.secret("cp-read", "")
 	if out, err := w.run(); err != nil || annotation(w.list("deployments")["api"], AnnotationRolled, "spec", "template") == "" {
 		t.Fatalf("want a roll once the Secret exists: %v\n%s", err, out)
+	}
+}
+
+// oldSeen is AnnotationSeen as a forge without AnnotationVersions writes it.
+func oldSeen(state string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(state)))[:16]
+}
+
+// release applies a release to the Deployment api: its followed Secrets change,
+// the roller's annotations stay.
+func (w *rollerWorld) release(follow string) {
+	w.t.Helper()
+	api := w.list("deployments")["api"]
+	tpl := api["spec"].(map[string]any)["template"].(map[string]any)
+	tpl["metadata"].(map[string]any)["annotations"].(map[string]any)["forge.dev/secret-follow"] = follow
+	w.write("deployments.json", map[string]any{"items": []any{api}})
+}
+
+// pass runs the roller once and returns what it did to the Deployment api:
+// "" (no patch), "recorded" or "rolled".
+func (w *rollerWorld) pass() string {
+	w.t.Helper()
+	patches := w.patches()
+	rolled := annotation(w.list("deployments")["api"], AnnotationRolled, "spec", "template")
+	if out, err := w.run(); err != nil {
+		w.t.Fatalf("run: %v\n%s", err, out)
+	}
+	switch {
+	case annotation(w.list("deployments")["api"], AnnotationRolled, "spec", "template") != rolled:
+		return "rolled"
+	case w.patches() != patches:
+		return "recorded"
+	}
+	return ""
+}
+
+func TestScript_RollsForAChangedVersionNotForAChangedList(t *testing.T) {
+	// Every case starts from a, b and gone (which does not exist) at version 1,
+	// followed and seen.
+	for name, tc := range map[string]struct {
+		follow string            // the release's list; "" is no release
+		change map[string]string // the Secrets that change before the pass
+		want   string
+	}{
+		"nothing":                               {},
+		"one added":                             {follow: "a,b,c,gone", want: "recorded"},
+		"one added that does not exist":         {follow: "a,absent,b,gone", want: "recorded"},
+		"one removed":                           {follow: "a,gone", want: "recorded"},
+		"one swapped for another":               {follow: "a,c,gone", want: "recorded"},
+		"one changed":                           {change: map[string]string{"b": "b2"}, want: "rolled"},
+		"a missing one appears":                 {change: map[string]string{"gone": "g1"}, want: "rolled"},
+		"one added while another changed":       {follow: "a,b,c,gone", change: map[string]string{"a": "a2"}, want: "rolled"},
+		"one removed while another changed":     {follow: "a,gone", change: map[string]string{"a": "a2"}, want: "rolled"},
+		"one removed that changed":              {follow: "a,gone", change: map[string]string{"b": "b2"}, want: "recorded"},
+		"one added whose name ends like a's":    {follow: "a,b,gone,x-a", want: "recorded"},
+		"one added while a missing one appears": {follow: "a,b,c,gone", change: map[string]string{"gone": "g1"}, want: "rolled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newRollerWorld(t)
+			for _, s := range []string{"a", "b", "c", "x-a"} {
+				w.secret(s, s+"1")
+			}
+			w.write("deployments.json", map[string]any{"items": []any{workload("api", "a,b,gone")}})
+			if got := w.pass(); got != "recorded" {
+				t.Fatalf("the first pass %q, want recorded", got)
+			}
+			if tc.follow != "" {
+				w.release(tc.follow)
+			}
+			for s, v := range tc.change {
+				w.secret(s, v)
+			}
+			if got := w.pass(); got != tc.want {
+				t.Errorf("got %q, want %q\n%s", got, tc.want, w.patches())
+			}
+			if got := w.pass(); got != "" {
+				t.Errorf("the pass after it did it again: %q\n%s", got, w.patches())
+			}
+		})
+	}
+}
+
+func TestScript_AnAddedSecretIsFollowedFromThenOn(t *testing.T) {
+	w := newRollerWorld(t)
+	w.secret("a", "a1")
+	w.secret("b", "b1")
+	w.write("deployments.json", map[string]any{"items": []any{workload("api", "a")}})
+	w.pass()
+	w.release("a,b")
+	w.pass()
+	w.secret("b", "b2")
+	if got := w.pass(); got != "rolled" {
+		t.Errorf("a change of the added Secret: %q, want rolled", got)
+	}
+}
+
+// A change that leads back to the versions of the last roll still has to roll.
+func TestScript_RollsBackToTheVersionsOfTheLastRoll(t *testing.T) {
+	w := newRollerWorld(t)
+	w.secret("a", "a1")
+	w.secret("b", "b0")
+	w.write("deployments.json", map[string]any{"items": []any{workload("api", "a,b")}})
+	w.pass()
+	w.secret("b", "b1")
+	if got := w.pass(); got != "rolled" {
+		t.Fatalf("the first change: %q, want rolled", got)
+	}
+	w.release("a")
+	w.pass()
+	w.secret("b", "b2")
+	w.release("a,b")
+	if got := w.pass(); got != "recorded" {
+		t.Fatalf("b followed again: %q, want recorded", got)
+	}
+	w.secret("b", "b1")
+	if got := w.pass(); got != "rolled" {
+		t.Errorf("b back at the version of the last roll: %q, want rolled", got)
+	}
+}
+
+func TestScript_TheOldFormat(t *testing.T) {
+	const state = "a=a1;b=b1;gone=absent;"
+	for name, tc := range map[string]struct {
+		seen, versions, want string
+	}{
+		"matches":                                {seen: oldSeen(state), want: "recorded"},
+		"differs":                                {seen: oldSeen("a=a0;b=b1;gone=absent;"), want: "rolled"},
+		"matches, beside versions of a former":   {seen: oldSeen(state), versions: "0123456789abcdef;a=0123456789abcdef;", want: "recorded"},
+		"differs, beside versions of a former":   {seen: oldSeen("a=a0;"), versions: "0123456789abcdef;c=0123456789abcdef;", want: "rolled"},
+		"an emptied annotation is as never seen": {seen: "", want: "recorded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newRollerWorld(t)
+			w.secret("a", "a1")
+			w.secret("b", "b1")
+			api := workload("api", "a,b,gone")
+			ann := map[string]any{AnnotationSeen: tc.seen}
+			if tc.versions != "" {
+				ann[AnnotationVersions] = tc.versions
+			}
+			api["metadata"].(map[string]any)["annotations"] = ann
+			w.write("deployments.json", map[string]any{"items": []any{api}})
+			if got := w.pass(); got != tc.want {
+				t.Errorf("got %q, want %q\n%s", got, tc.want, w.patches())
+			}
+			// An older forge's script compares exactly this, so a return to it
+			// rolls nothing.
+			if got := annotation(w.list("deployments")["api"], AnnotationSeen); got != oldSeen(state) {
+				t.Errorf("%s = %q, want what an older forge writes, %q", AnnotationSeen, got, oldSeen(state))
+			}
+			if got := w.pass(); got != "" {
+				t.Errorf("the pass after it did it again: %q\n%s", got, w.patches())
+			}
+		})
+	}
+}
+
+func TestScript_AnUnreadableSecretChangesNothing(t *testing.T) {
+	w := newRollerWorld(t)
+	w.secret("a", "a1")
+	w.secret("b", "b1")
+	w.write("deployments.json", map[string]any{"items": []any{workload("api", "a,b"), workload("other", "a")}})
+	if out, err := w.run(); err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	before := w.list("deployments")["api"]
+	w.secret("a", "a2")
+	w.write("secrets/b.denied", true)
+	out, err := w.run()
+	if err == nil || !strings.Contains(out, "deployments/api: could not read") {
+		t.Fatalf("want a failed run that names the workload: %v\n%s", err, out)
+	}
+	if after := w.list("deployments"); !reflect.DeepEqual(after["api"], before) || annotation(after["other"], AnnotationRolled, "spec", "template") == "" {
+		t.Errorf("only the workload that reads it waits: %v", after)
+	}
+	if err := os.Remove(filepath.Join(w.dir, "secrets", "b.denied")); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.pass(); got != "rolled" {
+		t.Errorf("once it is readable, the change is still found: %q, want rolled", got)
+	}
+}
+
+func TestScript_TheVersionsShowNoDataHash(t *testing.T) {
+	w := newRollerWorld(t)
+	w.secret("a", "data-hash-of-a")
+	w.write("deployments.json", map[string]any{"items": []any{workload("api", "a")}})
+	w.pass()
+	api := w.list("deployments")["api"]
+	if got := annotation(api, AnnotationVersions); !regexp.MustCompile(`^[0-9a-f]{16};a=[0-9a-f]{16};$`).MatchString(got) {
+		t.Errorf("%s = %q", AnnotationVersions, got)
+	}
+	if strings.Contains(w.patches(), "data-hash-of-a") || strings.Contains(annotation(api, AnnotationVersions), oldSeen("a=data-hash-of-a")) {
+		t.Errorf("neither the data hash nor a hash over name and data hash alone: %s", w.patches())
 	}
 }

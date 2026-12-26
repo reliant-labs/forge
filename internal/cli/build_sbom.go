@@ -113,6 +113,10 @@ type sbomCut struct {
 	// the lockfile its site's SBOM is read from. nil builds forge's
 	// resolver (the same cache the build and the release's pin used).
 	Sources pinResolver
+	// PublishedSites reports whether the env's control plane records an SBOM
+	// of a static site's published files (publishedSiteSBOMs), asked only for
+	// a site that would get one. nil is no: such a site has no SBOM.
+	PublishedSites func(context.Context) (bool, error)
 }
 
 // generateReleaseSBOMs sets Artifact.SBOM on every artifact it can describe
@@ -161,6 +165,13 @@ func generateReleaseSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 	}
 
 	targets, refused := planReleaseSBOMTargets(ctx, in, artifacts)
+	defer func() {
+		for _, t := range targets {
+			if t.tempDir != "" {
+				_ = os.RemoveAll(t.tempDir)
+			}
+		}
+	}()
 	for name, ref := range refused {
 		setArtifactSBOM(artifacts, name, ref)
 	}
@@ -290,8 +301,11 @@ type plannedSBOM struct {
 	provided *providedSBOM
 	// coverage is what the generated SBOM will not list
 	// (release.SBOMRef.Coverage): Deno source with unlocked imports in the
-	// directory a declared file output was built from.
+	// directory a declared file output was built from, or a site's scripts.
 	coverage string
+	// source replaces the generator's SBOMRef.Source when set, and tempDir is
+	// removed once the SBOM is made (planPublishedSiteSBOM).
+	source, tempDir string
 }
 
 // recordGeneratedSBOMs runs syft over targets, stores each SBOM in the
@@ -344,6 +358,9 @@ func recordGeneratedSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 		targets[i].cached = r.Cached
 		name := targets[i].name
 		ref := r.Ref
+		if s := targets[i].source; s != "" {
+			ref.Source = s
+		}
 		if !r.Ref.HasSBOM() {
 			setArtifactSBOM(artifacts, name, ref)
 			continue
@@ -509,28 +526,12 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 		switch art.Kind {
 		case release.KindOCI:
 			if site, ok := sites[name]; ok {
-				// A static site: its bundle carries no package metadata, so
-				// the SBOM is of the frontend's lockfile (amendment 5), in
-				// the checkout the site was built from: this one, or a
-				// git-sourced frontend's source at the pinned commit.
-				if site.unresolved != "" {
-					unavailable(name, release.SBOMSourceLockfile, site.unresolved)
+				plan, refusal := planHostedSiteSBOM(ctx, in, name, site, art)
+				if refusal != nil {
+					refused[name] = *refusal
 					continue
 				}
-				if site.dir == "" {
-					unavailable(name, release.SBOMSourceLockfile, fmt.Sprintf("frontend %s has no directory in this checkout to read a lockfile from", site.name))
-					continue
-				}
-				lock := findLockfile(site.dir, site.root, jsLockfiles)
-				if lock == "" {
-					where := relOrAbs(in.ProjectDir, site.dir)
-					if site.source != "" {
-						where = fmt.Sprintf("its source %s (%s), up to that checkout's root", site.source, site.dir)
-					}
-					unavailable(name, release.SBOMSourceLockfile, fmt.Sprintf("frontend %s has no lockfile (%s) in %s or above it", site.name, strings.Join(jsLockfiles, ", "), where))
-					continue
-				}
-				add(name, sbom.Target{Kind: sbom.KindLockfile, Ref: lock})
+				out = append(out, plan)
 				continue
 			}
 			if repo, digest, ok := release.ModelcarImage(name, art); ok {
@@ -668,6 +669,8 @@ func findLockfile(dir, stop string, names []string) string {
 
 type hostedSite struct {
 	name, dir string
+	// fe is the frontend as the render declares it.
+	fe FrontendEntity
 	// root is where the lockfile walk stops: the project for a frontend in
 	// this checkout, the source checkout's root for a git-sourced one.
 	root string
@@ -708,6 +711,7 @@ func hostedSiteDirs(ctx context.Context, in sbomCut, artifacts map[string]releas
 		} else if site.dir != "" && !filepath.IsAbs(site.dir) {
 			site.dir = filepath.Join(in.ProjectDir, site.dir)
 		}
+		site.fe = fe
 		out[key] = site
 	}
 	return out

@@ -274,20 +274,7 @@ func pushHostedStaticSite(ctx context.Context, projectDir string, entities *KCLE
 	// The preparation every frontend build shares: its forge.FrontendURL
 	// references are facts of the env this release is built for.
 	f = frontendForBuild(ctx, os.Stdout, opts.env, entities, f)
-	fe := frontendToStaticSite(f)
-	// Environment-agnostic by construction: no document written, and
-	// any travelling in the built bundle removed.
-	fe.RuntimeConfigJS = ""
-	fe.StripRuntimeConfig = true
-	// The same for the association files: they are this env's spec
-	// (StaticSite.spec.wellKnown), never part of an artifact that is promoted.
-	fe.WellKnown = nil
-	// The release marker `forge env status` reads back from the live site
-	// (deploytarget.StaticSiteReleaseMarkerPath). It names the release, which
-	// every env this artifact is promoted to shares, so the artifact stays
-	// environment-agnostic.
-	fe.Release = opts.release
-	fe.Env = opts.env
+	fe := hostedSiteRelease(f, opts.env, opts.release)
 	// A record left by an earlier build must not be mistaken for this one's.
 	if err := deploytarget.ClearSourcemapsState(projectDir, opts.env, f.Name); err != nil {
 		return "", "", fmt.Errorf("hosted static site %s: %w", f.Name, err)
@@ -319,6 +306,27 @@ func pushHostedStaticSite(ctx context.Context, projectDir string, entities *KCLE
 		return "", "", fmt.Errorf("hosted static site %s: %w%s", f.Name, err, deniedPushHint(err, "", repository))
 	}
 	return repository, digest, nil
+}
+
+// hostedSiteRelease is hosted frontend f as the site release of version holds
+// it: what decides the published files, for the push and for the
+// SBOM that describes them (planPublishedSiteSBOM).
+func hostedSiteRelease(f FrontendEntity, env, version string) deploytarget.StaticSiteFrontend {
+	fe := frontendToStaticSite(f)
+	// Environment-agnostic by construction: no document written, and
+	// any travelling in the built bundle removed.
+	fe.RuntimeConfigJS = ""
+	fe.StripRuntimeConfig = true
+	// The same for the association files: they are this env's spec
+	// (StaticSite.spec.wellKnown), never part of an artifact that is promoted.
+	fe.WellKnown = nil
+	// The release marker `forge env status` reads back from the live site
+	// (deploytarget.StaticSiteReleaseMarkerPath). It names the release, which
+	// every env this artifact is promoted to shares, so the artifact stays
+	// environment-agnostic.
+	fe.Release = version
+	fe.Env = env
+	return fe
 }
 
 // hostedSiteRepository is where a build pushes hosted frontend f's site

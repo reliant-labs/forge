@@ -35,6 +35,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/linter/finding"
 )
 
@@ -132,7 +133,7 @@ const sourceHeader = "// Source:"
 func LintRoot(root string) (Result, error) {
 	var result Result
 
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path != root && errors.Is(err, fs.ErrNotExist) {
 				// Removed by a concurrent writer between listing and visiting.

@@ -25,6 +25,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/commitpolicy"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/doctor"
 	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/linter/migrationlint"
@@ -685,7 +686,7 @@ func discoverGoModules(root string, rootOnly bool) (modules, empty []string, err
 	moduleOf := map[string]string{} // dir → the rel path of the module it is in ("" when none)
 	hasGo := map[string]bool{}
 	var order []string
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, werr error) error {
+	err = dirpath.WalkDir(root, func(path string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			// Fail closed: a subtree the walk cannot read may hold a module, or
 			// packages of one, and a scan that skipped it would pass without

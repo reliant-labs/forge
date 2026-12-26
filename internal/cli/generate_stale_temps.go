@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Every file forge generates is written through a sibling temp file and
@@ -82,7 +83,7 @@ func listAtomicTemps(root string) []string {
 // under root, skipping the directories no project owns.
 func walkAtomicTemps(root string) []string {
 	var out []string
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // an unreadable corner holds nothing we can remove
 		}

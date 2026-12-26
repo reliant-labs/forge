@@ -28,6 +28,7 @@ import (
 	"github.com/reliant-labs/forge/internal/benefits"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cliutil"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // benefitsReport is `forge project benefits --json`.
@@ -276,7 +277,7 @@ var repoStackMarkers = map[string]benefits.Stack{
 // not read.
 func repoStacks(dir string) map[benefits.Stack]bool {
 	found := map[benefits.Stack]bool{}
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() && path != dir {
 				return fs.SkipDir

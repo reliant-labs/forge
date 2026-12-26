@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/cli/audittype"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // jsLockfiles maps each lockfile name to the package manager that writes
@@ -63,7 +64,7 @@ func auditLockfiles(projectDir string) audittype.Category {
 	byManager := map[string][]string{}
 	byDir := map[string]map[string][]string{} // dir -> manager -> lockfiles
 
-	if err := filepath.WalkDir(projectDir, func(p string, d fs.DirEntry, err error) error {
+	if err := dirpath.WalkDir(projectDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

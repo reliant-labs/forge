@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // ResolvesCallerDirective declares that calling a function resolves the
@@ -81,7 +83,7 @@ func DeclaredCallerResolvers(projectDir string) ([]CallerResolver, []IgnoredReso
 		needle  = []byte(ResolvesCallerDirective)
 		fset    = token.NewFileSet()
 	)
-	_ = filepath.WalkDir(projectDir, func(p string, d os.DirEntry, walkErr error) error {
+	_ = dirpath.WalkDir(projectDir, func(p string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil //nolint:nilerr // an unreadable subtree declares nothing
 		}

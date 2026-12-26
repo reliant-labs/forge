@@ -108,6 +108,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // timeBucketRuleID is the stable rule id, reported in text mode and in
@@ -405,7 +407,7 @@ func positionIn(fragment string, off, lineBase, colBase int) (line, col int) {
 func timeBucketsInGoLiterals(root string, types map[string]columnTimestampKind) ([]timeBucketFinding, error) {
 	var findings []timeBucketFinding
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

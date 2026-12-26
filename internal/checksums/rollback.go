@@ -69,13 +69,16 @@ package checksums
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // rollbackEntry is one journaled path's pre-run state. existed=false
@@ -160,6 +163,9 @@ var rollbackJournal map[string]rollbackEntry
 // BeginRollbackJournal; cleared with the journal.
 var rollbackRoot string
 
+// rollbackUnrecorded are the paths this run was told it cannot record.
+var rollbackUnrecorded map[string]bool
+
 // rollbackTrees are the declared external-tool output paths captured this
 // run (project-relative, slash form). Every regular file that existed under
 // one when it was captured is in the journal, so on restore a file under a
@@ -201,6 +207,7 @@ func BeginRollbackJournal(root string) {
 	rollbackDirty = map[string]bool{}
 	rollbackDirtyTrees = map[string]bool{}
 	rollbackCreated = map[string][sha256.Size]byte{}
+	rollbackUnrecorded = map[string]bool{}
 	if abs, err := filepath.Abs(root); err == nil {
 		rollbackRoot = abs
 	} else {
@@ -226,6 +233,7 @@ func clearRollbackState() {
 	rollbackDirtyTrees = nil
 	rollbackCreated = nil
 	rollbackRoot = ""
+	rollbackUnrecorded = nil
 }
 
 // RollbackEnabled reports whether journaling is currently ON. Exposed so
@@ -525,9 +533,10 @@ func RecordPreWrite(root, relPath string) { recordPreWrite(root, relPath) }
 // joined destination path (the scaffold-once raw writers in
 // internal/codegen address files as filepath.Join(projectDir, rel) and
 // never thread the pair through). The path is resolved against the
-// journal's armed root; a path outside that root is not captured — the
-// journal restores relative to the root, so an outside path is not ours
-// to rewind.
+// journal's armed root, whichever way it spells it (dirpath.Rel). One
+// outside that root (k8s.kcl_dir may be ../infra/kcl) is recorded as ../…
+// and restored like any other. One with no relative form (another Windows
+// volume) cannot be recorded, and a notice says so.
 //
 // This closes the defect where a failed generate run reverted the Tier-1
 // files it wrote but left the scaffold-once files written THE SAME RUN
@@ -538,15 +547,24 @@ func RecordPreWriteAbs(path string) {
 	if rollbackJournal == nil {
 		return
 	}
+	if rel, ok := journalRel(path); ok {
+		recordPreWrite(rollbackRoot, rel)
+	} else if !rollbackUnrecorded[path] {
+		rollbackUnrecorded[path] = true
+		fmt.Fprintf(os.Stderr, "⚠️  %s cannot be recorded relative to the project, so a failed run does not put it back.\n", path)
+	}
+}
+
+func journalRel(path string) (string, bool) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return
+		return "", false
 	}
-	rel, err := filepath.Rel(rollbackRoot, abs)
-	if err != nil || rel == "." || filepath.IsAbs(rel) || hasDotDotPrefix(rel) {
-		return
+	rel, inside := dirpath.Rel(rollbackRoot, abs)
+	if !inside {
+		rel, err = filepath.Rel(rollbackRoot, abs)
 	}
-	recordPreWrite(rollbackRoot, rel)
+	return rel, err == nil && rel != "."
 }
 
 // RemoveJournaled deletes a forge-owned path after capturing its pre-run
@@ -571,8 +589,7 @@ func RecordPreWriteAbs(path string) {
 //
 // Capture-then-delete fixes both halves at once, because recordPreWrite is
 // first-write-wins: the capture here holds the TRUE pre-run bytes, and a
-// later rewrite's capture is a no-op. A missing file is not an error, and
-// journaling never itself fails a delete.
+// later rewrite's capture is a no-op. A missing file is not an error.
 func RemoveJournaled(path string) error {
 	RecordPreWriteAbs(path)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -583,9 +600,10 @@ func RemoveJournaled(path string) error {
 
 // SnapshotJournalTargets copies the CURRENT on-disk content of every
 // journaled path — i.e. the failed run's output — into preserveDir,
-// mirroring each file's project-relative path. Called BEFORE
-// RestoreRollback on the failure path so the revert (which is the right
-// default: the user's tree must come back clean) does not also destroy
+// mirroring each file's project-relative path (preservedName for one
+// outside the project). Called BEFORE RestoreRollback on the failure path so
+// the revert (which is the right default: the user's tree must come back
+// clean) does not also destroy
 // the only evidence of WHY the run failed: a `go build` validate error
 // cites file:line coordinates in generated sources, and pre-fix the
 // revert deleted those sources, leaving the user to debug a compiler
@@ -614,7 +632,7 @@ func SnapshotJournalTargets(root, preserveDir string) []string {
 		if entry.existed && bytes.Equal(current, entry.content) {
 			continue // byte-identical to pre-run — the revert won't touch it
 		}
-		dest := filepath.Join(preserveDir, relPath)
+		dest := filepath.Join(preserveDir, filepath.FromSlash(preservedName(relPath)))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			continue
 		}
@@ -628,6 +646,23 @@ func SnapshotJournalTargets(root, preserveDir string) []string {
 	}
 	sort.Strings(preserved)
 	return preserved
+}
+
+// PreservedOutsideDir holds, in the preserve directory, the files from outside
+// the project: ../infra/x is at outside-project/1-up/infra/x.
+const PreservedOutsideDir = "outside-project"
+
+// preservedName is where relPath goes in the preserve directory. It never
+// leads out of it.
+func preservedName(relPath string) string {
+	rest, up := path.Clean(relPath), 0
+	for strings.HasPrefix(rest, "../") {
+		rest, up = rest[len("../"):], up+1
+	}
+	if up == 0 {
+		return rest
+	}
+	return path.Join(PreservedOutsideDir, fmt.Sprintf("%d-up", up), rest)
 }
 
 // WriteSummary is the run's write ledger: what forge's writers actually
@@ -811,9 +846,9 @@ type RestoreResult struct {
 	// work (forge#2267). They are neither the pre-run nor forge's state.
 	Spared []string
 	// Unverified were left alone because their state could not be
-	// verified — unreadable now or before the run, or with no readable
-	// record of what forge left. A restore fails closed: could not verify,
-	// left as is.
+	// verified — unreadable now or before the run, with no readable record
+	// of what forge left, or outside the project below a link. A restore
+	// fails closed: could not verify, left as is.
 	Unverified []string
 }
 
@@ -854,6 +889,13 @@ func RestoreRollbackDetailed(root string) RestoreResult {
 		kind, data := observe(full)
 		parentsIntact, parentMissing := parentChain(root, relPath)
 		switch {
+		case !parentsIntact && strings.HasPrefix(relPath, "../"):
+			// ../infra can be a link from the start, and the journal does not
+			// know what it led to then. Nobody else need have touched the file.
+			if entry.unverifiable || !atPreRunState(entry, kind, data) {
+				res.Unverified = append(res.Unverified, relPath)
+			}
+			continue
 		case !parentsIntact:
 			res.Spared = append(res.Spared, relPath)
 			continue
@@ -1035,10 +1077,11 @@ func throughRealDirs(root, rel string) bool {
 
 // parentChain walks the parents of rel under root without following a
 // symlink: intact when every one that exists is a real directory, missing
-// when one of them does not exist.
+// when one of them does not exist. The directories above root are not
+// checked, for a path outside it (../infra) either.
 func parentChain(root, rel string) (intact, missing bool) {
 	dir := filepath.Dir(filepath.FromSlash(rel))
-	for dir != "." && dir != string(filepath.Separator) && dir != "" {
+	for dir != "." && dir != string(filepath.Separator) && dir != "" && filepath.Base(dir) != ".." {
 		info, err := os.Lstat(filepath.Join(root, dir))
 		switch {
 		case os.IsNotExist(err):

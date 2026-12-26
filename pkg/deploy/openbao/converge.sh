@@ -414,7 +414,19 @@ ensure_kv() {
     log "mounting kv-v2 at $KV_MOUNT/"
     must POST "sys/mounts/$KV_MOUNT" '{"type":"kv","options":{"version":"2"}}'
   fi
-  must POST "$KV_MOUNT/config" "$(jq -n --argjson v "$KV_MAX_VERSIONS" '{max_versions: $v}')"
+  # A mount just enabled upgrades itself to v2 first, and answers 400 until it has.
+  local attempt=0 delay=$RETRY_BASE_SECONDS
+  while :; do
+    api POST "$KV_MOUNT/config" "$(jq -n --argjson v "$KV_MAX_VERSIONS" '{max_versions: $v}')"
+    case "$API_CODE" in 2??) return 0 ;; esac
+    attempt=$((attempt + 1))
+    [ "$API_CODE" = 400 ] && [ "$attempt" -le "$API_RETRIES" ] &&
+      grep -q 'Upgrading from non-versioned to versioned data' "$TMP/resp" || die "POST $KV_MOUNT/config $(api_failure)"
+    log "$KV_MOUNT/ is still upgrading to kv-v2; retry $attempt/$API_RETRIES in ${delay}s"
+    sleep "$delay"
+    delay=$((delay * 2))
+    [ "$delay" -le 15 ] || delay=15
+  done
 }
 
 # ensure_transit: enable each transit mount the document lists, if missing.

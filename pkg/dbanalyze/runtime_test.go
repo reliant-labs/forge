@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -336,15 +338,17 @@ func preloadedServer(t *testing.T) string {
 	}
 	var ep *pgtest.Embedded
 	var port int
+	var dir string
 	for range 5 {
 		port, err = pgtest.ReserveLoopbackPort()
 		if err != nil {
 			t.Fatal(err)
 		}
+		dir = filepath.Join(t.TempDir(), "pg")
 		cfg := embeddedpostgres.DefaultConfig().
 			Version(embeddedpostgres.PostgresVersion(version)).
 			Port(uint32(port)).
-			RuntimePath(filepath.Join(t.TempDir(), "pg")).
+			RuntimePath(dir).
 			Username("forge").Password("forge").Database("postgres").
 			Locale("C").Encoding("UTF8").
 			StartParameters(map[string]string{
@@ -368,7 +372,29 @@ func preloadedServer(t *testing.T) string {
 		t.Fatalf("start postgres with pg_stat_statements: %v", err)
 	}
 	t.Cleanup(func() { _ = ep.Stop() })
+	markShmSegment(t, filepath.Join(dir, "data", "postmaster.pid"))
 	return "postgres://forge:forge@localhost:" + strconv.Itoa(port) + "/postgres?sslmode=disable"
+}
+
+// markShmSegment removes the SysV segment postmaster.pid names (line 7: key and
+// id) while its server runs, as pgtest does for its own servers: Linux frees it
+// once the server is gone, also when this test is killed before its cleanup.
+func markShmSegment(t *testing.T, pidFile string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	if len(lines) < 7 || len(strings.Fields(lines[6])) != 2 {
+		t.Fatalf("postmaster.pid names no segment:\n%s", b)
+	}
+	if out, err := exec.Command("ipcrm", "-m", strings.Fields(lines[6])[1]).CombinedOutput(); err != nil {
+		t.Logf("the server's segment stays if this test is killed: %v: %s", err, out)
+	}
 }
 
 // portTaken reports whether a start failed because another process on this

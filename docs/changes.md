@@ -113,6 +113,11 @@ it loaded until it is reloaded. **What was public has been public:** anyone may 
 kept a copy, so treat any value or audience list that was published as disclosed,
 and rotate or remove what must not be.
 
+**A backend's snapshot holds every change.** The mounted file (`FORGE_CHANGES_FILE`)
+and a token fetch without `publicOnly` include private ones, because the backend
+evaluates them. Never serve either to a browser. A server that hands its pages a
+snapshot fetches one with [`publicOnly`](#apps-not-on-reliant-hosting).
+
 **Who does the filtering.** The control plane. One that predates the field publishes
 every change as before, and `forge env deploy` warns when the release declares a
 private change there.

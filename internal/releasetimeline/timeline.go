@@ -138,6 +138,15 @@ type Health struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
+// What became of a promotion row's health verdict in a list
+// (Entry.HealthLookup). A row with no verdict is never a healthy one, and
+// these say which kind of "no verdict" it is.
+const (
+	HealthRead         = "read"
+	HealthNotRead      = "not_read"
+	HealthLookupFailed = "failed"
+)
+
 // Entry is one row of the timeline.
 type Entry struct {
 	Kind        EntryKind `json:"kind"`
@@ -178,6 +187,9 @@ type Entry struct {
 	// skipped; empty when no gate was recorded.
 	GateVerdict string  `json:"gate_verdict,omitempty"`
 	Health      *Health `json:"health,omitempty"`
+	// HealthLookup is HealthRead, HealthNotRead or HealthLookupFailed on a
+	// list's promotion rows; empty elsewhere.
+	HealthLookup string `json:"health_lookup,omitempty"`
 }
 
 // Timeline is an environment's assembled history.

@@ -111,10 +111,11 @@ marker.
 A store build has no promotion: it reaches users over days, beside the build
 before it. `forge obs check <env> --client <app> [--build B]` judges a build
 by its **adoption** over `--window` (default 7d): its crash-free sessions
-(and, on iOS, MetricKit's crash-free exits) and users against the app's
+(and its crash-free exits: MetricKit's on iOS, ApplicationExitInfo's on
+Android) and users against the app's
 `release_health = forge.ClientAppReleaseHealth {...}` (crash-free sessions
 0.99 by default) and against the previous build (at most one point lower),
-each of sessions and MetricKit exits on its own. Builds are ordered by marketing
+each of sessions and exits on its own. Builds are ordered by marketing
 version (the version before any `+`, so `2.4.0+412` and MetricKit's `2.4.0`
 match), then build (`app.build`, else the part after `+`), compared as
 numbers (`CFBundleShortVersionString`/`CFBundleVersion`,
@@ -122,7 +123,10 @@ numbers (`CFBundleShortVersionString`/`CFBundleVersion`,
 (`2.4.0+412.<update id>`) makes it newer than build 412 and older than 413;
 updates of one build, and identifiers with no number, are ordered by when each
 was first seen (up to 90 days back, whatever `--window`). With no `--build`,
-the newest is judged. Keep build numbers increasing.
+the newest is judged. Keep build numbers increasing. It also reports each
+crash issue the build introduced (`new_crash_issue`: none of the builds older
+than it by that order had it), failing the build from
+`new_crash_issue_min_events`.
 Same exit codes as any check: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Fewer than
 `min_sessions` sessions is `low_adoption`, which is **not final**: check
 again later, or `--wait --timeout 24h`. `forge obs builds <env> --client
@@ -142,7 +146,9 @@ A TestFlight upload can be forge's: the app is a workload whose
 (`deploy/external`, "Platform presets"). `forge env deploy ios` cuts the
 release and uploads exactly its `.ipa`; an env with no image deploys this
 way. Review, external testing and the store release stay in App Store
-Connect, and a build cannot be un-shipped. Run it on the macOS machine that
+Connect, and a build cannot be taken back: the preset is `irreversible`, so
+rolling the env back to an earlier release is refused for the app (the rest of
+the env rolls back with `--target`). Run it on the macOS machine that
 builds. A Google Play upload is the same shape: the `.aab` declared with its
 versionCode as `version_cmd`, bound to `forge.platforms.googleplay.Upload`,
 which uploads exactly the release's bundle with `fastlane supply` to the
@@ -185,7 +191,9 @@ release or OTA update; a vulnerability gate before upload.
 releases, and its server spans give real `obs check` verdicts for the half of
 each release that forge can judge.
 
-**What staying here costs:** forge does not symbolicate (a crash groups by
-exception type and message); without an app key the relay is one more
+**What staying here costs:** a crash groups by exception type and message
+until CI files each build's dSYMs, R8 mapping (and unstripped NDK
+libraries) or source map (`forge obs client-symbols upload`, in the platform
+guides); without an app key the relay is one more
 service to run; forge records store releases and judges their builds but
 cannot refuse one.

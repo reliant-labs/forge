@@ -528,8 +528,8 @@ func TestRunPromote_AppendsThroughTheDeclaredStore(t *testing.T) {
 
 // A promote to an OLDER release is an ordinary promote — no special kind, no
 // "must have run it before" rule — end to end through the command's run
-// function. Recovery is roll forward; moving backwards is possible and is
-// labelled BEHIND by the plan, never recorded as a rollback.
+// function. Moving backwards is how an env rolls back: it is labelled BEHIND
+// by the plan and recorded as an ordinary promotion.
 func TestRunPromote_BackwardsIsAPlainPromote(t *testing.T) {
 	if testing.Short() {
 		t.Skip("writes the on-disk release ledger for real; runs in task test")

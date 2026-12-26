@@ -13,12 +13,13 @@ import (
 // declaration can move between bindings; this is where a cluster deploy
 // refuses what it would otherwise drop without a word.
 //
-// Two are hosted-only by design: forge renders no backups and runs no
-// controller on a cluster you run. Pooling and synchronous replication are
-// rendered directly through CloudNativePG.
+// Storage autogrow is hosted-only by design: forge runs no controller on a
+// cluster you run. Backup retention needs a store to keep backups in, which the
+// database declares for a cluster you run. Pooling and synchronous replication
+// are rendered directly through CloudNativePG.
 var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
-	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays applies to Reliant Cloud; on a cluster you run, forge renders no backups. " +
-		"Remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
+	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays is how long backups are kept, and on a cluster you run this database declares no backup store, so none are taken. " +
+		"Declare `backups = forge.DatabaseBackups {...}` on it, remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureStorageAutogrow: "storageAutogrow applies to Reliant Cloud; on a cluster you run, forge runs no controller that could grow the volume. " +
 		"Remove `storageAutogrow` and size storageGiB yourself, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureBranchFrom: "branchFrom applies to Reliant Cloud for now; on a cluster you run, forge does not yet copy another env's data. " +
@@ -28,11 +29,15 @@ var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
 }
 
 // refuseSelfManagedDatabaseFeatures refuses each optional feature of a
-// cluster-bound ManagedDatabase record that a cluster you run cannot apply.
-func refuseSelfManagedDatabaseFeatures(name string, spec deployv1alpha1.ManagedDatabaseSpec) error {
+// cluster-bound ManagedDatabase record that a cluster you run cannot apply,
+// given what the record declares about that cluster.
+func refuseSelfManagedDatabaseFeatures(name string, spec deployv1alpha1.ManagedDatabaseSpec, settings deploy.DatabaseClusterSettings) error {
 	var errs []error
 	for _, f := range spec.Features() {
 		why, refused := selfManagedDatabaseRefusals[f]
+		if f == deployv1alpha1.DatabaseFeatureBackupRetention && settings.Backup != nil {
+			refused = false
+		}
 		if !refused {
 			continue
 		}

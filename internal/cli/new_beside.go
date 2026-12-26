@@ -87,7 +87,7 @@ func detectBeside(targetPath, beside, project string) (*besideDetection, error) 
 			besideLayoutHint())
 	case rel == ".." || strings.HasPrefix(rel, "../"):
 		return nil, cliutil.UserErr("forge project new --beside",
-			fmt.Sprintf("--beside %s is outside the project: forge builds an image only from a context inside the project root", beside), "",
+			fmt.Sprintf("--beside %s is outside the project: the legacy app must be a directory inside the project root", beside), "",
 			besideLayoutHint())
 	}
 	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {

@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/reliant-labs/forge/pkg/stsresize"
+	"github.com/reliant-labs/forge/internal/stsresize"
 )
 
 // ConvergeScript is the script the converge Jobs run. It is embedded so the
@@ -35,7 +35,8 @@ var ConvergeScript string
 // Names of what the component expects from, and hands to, its neighbours.
 const (
 	// StaticKeyKey is the key, in the Secret [Spec.UnsealSecret], holding the
-	// static seal key (hex or base64 of 32 bytes).
+	// static seal key (hex or base64 of 32 bytes). While Seal.PreviousKeyID
+	// is set, the Secret also holds both keys under [staticKeyFor] their ids.
 	StaticKeyKey = "static-key"
 	// ConnectionURLKey is the key, in [Spec.StorageSecret], holding the
 	// Postgres DSN.
@@ -72,7 +73,42 @@ func (s Spec) WithDefaults() Spec {
 }
 
 // UnsealSecret is the in-cluster Secret the static seal key is read from.
-func (s Spec) UnsealSecret() string { return s.Name + "-unseal" }
+// Managed rotations use a separate Secret for each pair of ids, stable across
+// the swap. ESO orphans it when previous is dropped, so restarting pods from
+// the preceding rollout can still resolve both keys until they are replaced.
+func (s Spec) UnsealSecret() string {
+	if s.Bootstrap != nil && s.Seal.PreviousKeyID != "" {
+		ids := []string{s.Seal.KeyID, s.Seal.PreviousKeyID}
+		sort.Strings(ids)
+		h := sha256.Sum256([]byte(strings.Join(ids, "\x00")))
+		return s.Name + "-unseal-" + hex.EncodeToString(h[:8])
+	}
+	return s.Name + "-unseal"
+}
+
+// staticKeyFor is the key of [Spec.UnsealSecret] holding the seal key with
+// this id, during a rotation.
+func staticKeyFor(keyID string) string { return StaticKeyKey + "-" + keyID }
+
+// sealEnv is what a pod reads its seal key or keys from.
+//
+// Outside a rotation the key id is in config.hcl and the key in BAO_STATIC_KEY.
+// During one, both ids are in the pod's own environment too, where they
+// override config.hcl (BAO_STATIC_SEAL_*): the ConfigMap is not versioned, so
+// a pod of the previous rollout that restarts reads the NEW config.hcl with its
+// OLD environment, and would pair the new id with the old key.
+func (s Spec) sealEnv() []corev1.EnvVar {
+	p := s.Seal.PreviousKeyID
+	if p == "" {
+		return []corev1.EnvVar{{Name: "BAO_STATIC_KEY", ValueFrom: secretKey(s.UnsealSecret(), StaticKeyKey)}}
+	}
+	return []corev1.EnvVar{
+		{Name: "BAO_STATIC_KEY", ValueFrom: secretKey(s.UnsealSecret(), staticKeyFor(s.Seal.KeyID))},
+		{Name: "BAO_STATIC_SEAL_CURRENT_KEY_ID", Value: s.Seal.KeyID},
+		{Name: "BAO_STATIC_SEAL_PREVIOUS_KEY", ValueFrom: secretKey(s.UnsealSecret(), staticKeyFor(p))},
+		{Name: "BAO_STATIC_SEAL_PREVIOUS_KEY_ID", Value: p},
+	}
+}
 
 // StorageSecret is the in-cluster Secret the Postgres DSN is read from.
 func (s Spec) StorageSecret() string { return s.Name + "-storage" }
@@ -336,6 +372,10 @@ const (
 	tlsDir   = "/openbao/tls"
 	dataDir  = "/openbao/data"
 	auditDir = "/openbao/audit"
+	// postgresCAFile is where the CA of a Postgres host's certificate is
+	// mounted, when the storage declaration names one.
+	postgresCADir  = "/openbao/pg-ca"
+	postgresCAFile = postgresCADir + "/ca.crt"
 )
 
 func (s Spec) serverConfig() (string, error) {
@@ -375,6 +415,9 @@ func (s Spec) serverConfig() (string, error) {
 	}
 
 	w("%s", s.publicListener())
+	if s.Seal.PreviousKeyID != "" {
+		w("# Seal-key rotation: each pod's key ids and previous key come from its\n# environment (BAO_STATIC_SEAL_*), which overrides this block.\n")
+	}
 	w("seal \"static\" {\n  current_key_id = %q\n  current_key = \"env://BAO_STATIC_KEY\"\n}\n\n", s.Seal.KeyID)
 	w("telemetry {\n  disable_hostname = true\n  prometheus_retention_time = \"24h\"\n}\n")
 	if s.Audit.Stdout {
@@ -404,8 +447,8 @@ func (s Spec) podTemplate(cfg string) corev1.PodTemplateSpec {
 		{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}}},
 		{Name: "BAO_API_ADDR", Value: apiURL},
 		{Name: "BAO_CLUSTER_ADDR", Value: "https://$(POD_IP):" + strconv.Itoa(ClusterPort)},
-		{Name: "BAO_STATIC_KEY", ValueFrom: secretKey(s.UnsealSecret(), StaticKeyKey)},
 	}
+	env = append(env, s.sealEnv()...)
 	if s.raft() {
 		env = append(env, corev1.EnvVar{Name: "BAO_RAFT_NODE_ID", Value: "$(POD_NAME)"})
 	} else {
@@ -439,6 +482,16 @@ func (s Spec) podTemplate(cfg string) corev1.PodTemplateSpec {
 	}
 	if s.raft() {
 		mounts = append(mounts, corev1.VolumeMount{Name: "data", MountPath: dataDir})
+	}
+	if p := s.Storage.Postgres; p.verifiesServer() {
+		// OpenBao's driver (pgx) reads these as libpq does. A DSN forge did
+		// not compose may still say sslmode=require; with a root certificate
+		// that checks the chain too, though not the host name.
+		env = append(env,
+			corev1.EnvVar{Name: "PGSSLMODE", Value: "verify-full"},
+			corev1.EnvVar{Name: "PGSSLROOTCERT", Value: postgresCAFile})
+		mounts = append(mounts, corev1.VolumeMount{Name: "pg-ca", MountPath: postgresCADir, ReadOnly: true})
+		vols = append(vols, corev1.Volume{Name: "pg-ca", VolumeSource: p.caVolumeSource()})
 	}
 
 	// A sealed or uninitialised node must not be routed to, and an
@@ -534,6 +587,21 @@ func (s Spec) podTemplate(cfg string) corev1.PodTemplateSpec {
 		},
 		Spec: pod,
 	}
+}
+
+// caVolumeSource mounts the one key holding the Postgres server's CA, and
+// nothing else in the object: a CA Secret usually carries the CA's private key
+// beside its certificate.
+func (p *Postgres) caVolumeSource() corev1.VolumeSource {
+	key := p.CAKey
+	if key == "" {
+		key = "ca.crt"
+	}
+	items := []corev1.KeyToPath{{Key: key, Path: "ca.crt"}}
+	if p.CASecret != "" {
+		return corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: p.CASecret, Items: items}}
+	}
+	return corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: p.CAConfigMap}, Items: items}}
 }
 
 // tlsVolumeSource projects the server certificate and the CA that signed it

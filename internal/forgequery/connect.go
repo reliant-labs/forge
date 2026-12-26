@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -28,9 +27,8 @@ func connConfig(d Database, application string) (*pgx.ConnConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A trailing newline is how a value written by hand usually arrives, and
-	// is never part of a password a store generated.
-	pass := strings.TrimRight(string(password), "\r\n")
+	// Mounted Secret values are opaque credentials, including trailing CR/LF.
+	pass := string(password)
 	if pass == "" {
 		return nil, fmt.Errorf("%w: %s is empty", errCredentialMissing, d.PasswordFile)
 	}

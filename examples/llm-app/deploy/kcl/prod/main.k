@@ -9,7 +9,7 @@ organization; `forge env deploy` prints the link when it is missing.
 ANONYMOUS, AS SCAFFOLDED (--claimable): `forge env deploy prod --claimable`
 publishes with no account and prints a claim link for a human. An unclaimed
 deploy is one service with its migration job and one database, each sized
-to the plan (125m / 128 MiB), takes no secret values, and has NO outbound
+to the plan (125m / 256 MiB), takes no secret values, and has NO outbound
 internet: DNS and its own Postgres only. Once it is claimed, delete
 `claimable = True`, the `resources` line and the database's `spec`.
 """
@@ -21,8 +21,8 @@ import ..workloads as wl
 _claimable_resources = fw.Resources {
     cpuRequestMillicores = 125
     cpuLimitMillicores = 125
-    memoryRequestBytes = forge.mib(128)
-    memoryLimitBytes = forge.mib(128)
+    memoryRequestBytes = forge.mib(256)
+    memoryLimitBytes = forge.mib(256)
 }
 
 _hosted = lambda w: fw.Workload -> fw.Workload {

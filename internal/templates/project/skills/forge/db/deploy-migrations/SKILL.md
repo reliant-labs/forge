@@ -109,14 +109,16 @@ against the Deployments at all.
   `<binary> db migrate force <version>` (same `DATABASE_URL`, run as a one-off
   — the only route to a hosted database), or
   `forge db migrate force <version> --dsn ...` from a checkout of that
-  release. Both are `Migrator.Force`. Forcing runs no SQL; it records the
-  version and keeps `schema_migrations_applied` in step, so the next `up`
-  proceeds. The versions a failed run applied before the one that failed are
-  recorded as it fails. A binary scaffolded before `force` existed lacks the
-  subcommand; copy it from a fresh scaffold's `cmd/<binary>/cmd/db.go`.
+  release. Both call `Migrator.Force`: no SQL runs; the version and
+  `schema_migrations_applied` are updated so `up` can proceed. To rerun, use
+  `forge db migrate force <previous> --stopped-at <stopped>`: requires the
+  schema still dirty there (`db/recovery`). Each completed version is recorded,
+  even if the process is killed. If an older binary lacks `force`, copy it from
+  a fresh scaffold's `cmd/<binary>/cmd/db.go`.
 - **A migration's lock is busy.** It fails fast, is retried, and if the blocker
   outlasts the attempts the run fails with the schema unchanged. See
-  `db/migration-timeouts`.
+  `db/migration-timeouts`, also for how to write an index migration that the
+  next run finishes when a pod is killed in it.
 - **Every pod start re-runs it** (scale-up, node eviction). Intended, and
   cheap: a no-op is one connection, one lock, one version read.
 - **The schema is AHEAD of the binary** — the previous release, mid-deploy.
@@ -236,8 +238,8 @@ table is created, from the schema's own version — so an existing database
 adopts the check without refusing. Those rows carry no filename: which file an
 old database ran under a given number is the one thing it cannot vouch for.
 
-There is no stepping a schema back, and no rollback of a release either — see
-"Roll forward only" below.
+There is no stepping a schema back. A release can be rolled back (deploy an
+earlier one), but its schema stays — see "Roll forward only" below.
 
 ## Adopting a database another tool migrated
 
@@ -414,12 +416,14 @@ What to do instead:
   backfill; switch readers and writers in a release; drop the old shape in a
   LATER release. At every step the previous release still works against the
   new schema.
-- **Roll the app forward too.** There is no release rollback: a bad release is
-  fixed by a new one, cut and promoted like any other. Binding an env to an
-  OLDER release is possible (an ordinary `forge env deploy`, labelled
-  `direction BEHIND`), but it undoes nothing — the older code then runs on the
-  newer schema, which is safe only if every migration since was
-  expand-only and marked `-- forge:backward-compatible`.
+- **Roll the app back, or forward.** Rolling back is deploying an earlier
+  release (an ordinary `forge env deploy`, labelled `direction BEHIND`), allowed
+  down to the env's rollback floor. It undoes no migration — the older code then
+  runs on the newer schema, which is safe only if every migration since was
+  expand-only and marked `-- forge:backward-compatible`. A migration that is not
+  declares `-- forge:breaks-rollback`: promoting it raises a floor, so the
+  rollback past it is refused rather than attempted (`deploy/rollback-floor`).
+  Otherwise fix forward with a new release.
 
 ### Existing down files
 

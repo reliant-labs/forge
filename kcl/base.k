@@ -135,6 +135,11 @@ ML_REMEDIATOR_IMAGE: str = ""
 # has to name an image itself, never a reference that cannot pull.
 FORGE_QUERY_IMAGE: str = ""
 
+# The restore drill (cmd/forge-dbdrill): forge's own image, published as the
+# one above is (.github/workflows/release-dbdrill-image.yml; docs/releasing.md,
+# "The forge-dbdrill image"). EMPTY until the first release publishes it.
+FORGE_DBDRILL_IMAGE: str = ""
+
 # The node-local Service the agent DaemonSet is reached through
 # (internalTrafficPolicy: Local), in `Observability.agent.namespace`.
 OTEL_AGENT_SERVICE: str = "otel-agent"

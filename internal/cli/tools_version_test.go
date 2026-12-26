@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/testkit"
@@ -41,5 +42,37 @@ func TestResolveToolVersion_FromGoMod(t *testing.T) {
 	// An explicit --version wins.
 	if got := resolveToolVersion(ctx, dir, protocGenGo, "v1.30.0"); got != "v1.30.0" {
 		t.Errorf("--version was ignored: got %q", got)
+	}
+}
+
+// project new installs tools before entering the target directory.
+func TestToolsInstallUsesTargetProjectConnectVersion(t *testing.T) {
+	testkit.Slow(t, "execs go")
+	project := t.TempDir()
+	goMod := "module example.com/newproject\n\ngo 1.27\n\nrequire connectrpc.com/connect/v2 v2.2.0\n"
+	if err := os.WriteFile(filepath.Join(project, "go.mod"), []byte(goMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Make installation fail before it can download anything.
+	gobin := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(gobin, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOBIN", gobin)
+	prev := goListModuleVersion
+	t.Cleanup(func() { goListModuleVersion = prev })
+	goListModuleVersion = func(_ context.Context, dir, module string) (string, error) {
+		if dir != project || module != "connectrpc.com/connect/v2" {
+			t.Errorf("resolved version of %s in %s, want Connect v2 in %s", module, dir, project)
+		}
+		return "v2.2.0", nil
+	}
+
+	var err error
+	out := captureStdout(t, func() {
+		err = runToolsInstall(context.Background(), project, "", true, "protoc-gen-connect-go")
+	})
+	if err == nil || !strings.Contains(out, "go install connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.2.0") {
+		t.Fatalf("install returned %v, output:\n%s", err, out)
 	}
 }

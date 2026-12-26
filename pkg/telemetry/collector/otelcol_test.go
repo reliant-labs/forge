@@ -95,7 +95,7 @@ func TestFragmentsValidateInThePinnedCollector(t *testing.T) {
 			}
 			path := filepath.Join(dir, "config.yaml")
 			writeYAML(t, path, cfg)
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), otelcoltest.ValidateTimeout)
 			defer cancel()
 			out, err := otelcoltest.Command(ctx, col, dir, fmt.Sprintf("forge-telemetry-validate-%d", time.Now().UnixNano()), nil,
 				"validate", "--config="+path, "--feature-gates=service.profilesSupport").CombinedOutput()

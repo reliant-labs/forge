@@ -648,6 +648,7 @@ func releaseCoverageGaps(entities *KCLEntities, artifacts map[string]release.Art
 			missing = append(missing, fmt.Sprintf("%s (frontend)", fe.Name))
 		}
 	}
+	missing = append(missing, declaredImageGaps(entities, artifacts)...)
 	for _, name := range fromCommitWorkloads(entities) {
 		if a, ok := artifacts[name]; !ok || a.Kind != release.KindGit {
 			missing = append(missing, fmt.Sprintf("%s (commit pin: OnExternal.from_commit)", name))

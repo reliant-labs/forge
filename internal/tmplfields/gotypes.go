@@ -218,7 +218,7 @@ func (s *scanner) importsOf(gf *goFile) map[string]string {
 		if !inModule {
 			continue
 		}
-		name := ""
+		var name string
 		if is.Name != nil {
 			name = is.Name.Name
 		} else {

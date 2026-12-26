@@ -290,6 +290,40 @@ func TestAdminJWKSSecretNeedsAdminActions(t *testing.T) {
 	}
 }
 
+// A ConfigMap delivery is for the public operator keys alone, and only a
+// control plane that writes one is sent it: one that would write a Secret
+// instead leaves the app with no keys.
+func TestAdminJWKSConfigMapDelivery(t *testing.T) {
+	secret := ShapeControlPlaneSecret{Name: AdminJWKSSecretName, Namespace: "app", Cluster: "ctx", ConnectedCluster: "c", Kind: ControlPlaneSecretAdminJWKS, Object: ControlPlaneSecretObjectConfigMap}
+	s := Shape{AdminActions: adminPolicy(), ControlPlaneSecrets: []ShapeControlPlaneSecret{secret}}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("an admin_jwks ConfigMap: %v", err)
+	}
+	older := append(BundleDocFeatures(), CapabilityServesAdminActions, CapabilityDeliversAdminKeys)
+	err := (&BundleReader{Features: older}).CheckAdminActions(s)
+	if err == nil || !strings.Contains(err.Error(), CapabilityDeliversAdminKeysConfigMap) || !strings.Contains(err.Error(), "keys_object") {
+		t.Fatalf("a control plane that writes Secrets only: %v", err)
+	}
+	if err := (&BundleReader{Features: append(older, CapabilityDeliversAdminKeysConfigMap)}).CheckAdminActions(s); err != nil {
+		t.Fatalf("a control plane that writes the ConfigMap: %v", err)
+	}
+	undecoded := &BundleReader{Features: []string{BundleFeatureAdminActions}}
+	if got := undecoded.LimitShape(s).ControlPlaneSecrets; len(got) != 0 {
+		t.Fatalf("a reader that does not decode the object is sent %+v, which it would write as a Secret", got)
+	}
+
+	bad := s
+	bad.ControlPlaneSecrets = []ShapeControlPlaneSecret{secret}
+	bad.ControlPlaneSecrets[0].Object = "volume"
+	if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "object") {
+		t.Fatalf("an unknown object: %v", err)
+	}
+	bad.ControlPlaneSecrets[0] = ShapeControlPlaneSecret{Name: "otel", Namespace: "app", Cluster: "ctx", ConnectedCluster: "c", Kind: ControlPlaneSecretTelemetryToken, Object: ControlPlaneSecretObjectConfigMap}
+	if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "ConfigMap is delivered") {
+		t.Fatalf("a credential as a ConfigMap: %v", err)
+	}
+}
+
 // THE SAFETY PROPERTY. Admin actions enabled on a control plane that does
 // not serve them, or does not deliver their keys, would be recorded as on
 // while nobody could run one: refused, naming what is missing, never

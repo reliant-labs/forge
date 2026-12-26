@@ -312,9 +312,8 @@ func projectEnvShape(ctx context.Context, errOut io.Writer, envName string) (env
 	// worse than no record.
 	unpin()
 	if changes := scan.changes(); len(changes) > 0 {
-		return envShapeDoc{}, fmt.Errorf("refusing to project env %q: the render wrote %d file(s) (see the report on stderr), so this declaration is not reproducible.\n"+
-			"  KCL evaluates file.write during evaluation and forge cannot suppress a project's own writes.\n"+
-			"  fix: move the generated file out of the render (forge's fp.write_file is materialized by `forge env up`, not by a render)",
+		return envShapeDoc{}, fmt.Errorf("refusing to project env %q: the checkout changed in %d scanned file(s) during the render (see stderr).\n"+
+			"  If another process wrote the files, retry after it finishes. If KCL wrote them, use fp.write_file to materialize them during forge env up",
 			envName, len(changes))
 	}
 	return doc, nil
@@ -755,6 +754,7 @@ func shapeControlPlaneSecretsOf(e *KCLEntities) []release.ShapeControlPlaneSecre
 			Keys:             c.Keys,
 			Delivery:         c.Delivery,
 			Required:         c.Required,
+			Object:           c.Object,
 		})
 	}
 	return out
@@ -1497,7 +1497,11 @@ func writeShapeSummary(w io.Writer, doc envShapeDoc) {
 	if len(doc.Shape.ControlPlaneSecrets) > 0 {
 		fmt.Fprintf(w, "  delivered by the control plane: %d (names only; the control plane mints and renews them)\n", len(doc.Shape.ControlPlaneSecrets))
 		for _, c := range doc.Shape.ControlPlaneSecrets {
-			fmt.Fprintf(w, "    %s/%s [%s] on %s via %s\n", c.Namespace, c.Name, c.Kind, c.Cluster, c.ConnectedCluster)
+			object := ""
+			if c.Object == release.ControlPlaneSecretObjectConfigMap {
+				object = " as a ConfigMap"
+			}
+			fmt.Fprintf(w, "    %s/%s [%s]%s on %s via %s\n", c.Namespace, c.Name, c.Kind, object, c.Cluster, c.ConnectedCluster)
 		}
 	}
 	for _, id := range doc.Shape.AllIdentities() {

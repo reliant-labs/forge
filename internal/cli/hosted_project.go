@@ -23,7 +23,10 @@ const hostedProjectBindingFile = ".forge/hosted-projects.json"
 // prepareHostedProjectForWrite is the common write-path bootstrap, before
 // capacity/ledger/build operations can resolve an unbound project implicitly.
 func prepareHostedProjectForWrite(ctx context.Context, projectDir, env string, f *deployCmdFlags) error {
-	if f.dryRun || f.explain || f.promote.plan || f.promote.planOnly || f.claimable || f.offlineLedger {
+	// A checkout plan cuts a release, so it needs the same first-project
+	// registration as a checkout deploy. Planning an already-cut release
+	// has no build or release writes and must stay a read.
+	if f.dryRun || f.explain || f.promote.plan || (f.promote.planOnly && f.promote.requestedRelease()) || f.claimable || f.offlineLedger {
 		return nil
 	}
 	entities, err := RenderKCL(ctx, projectDir, env)

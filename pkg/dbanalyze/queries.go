@@ -2,12 +2,14 @@ package dbanalyze
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/sqllex"
+	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 	"github.com/reliant-labs/forge/pkg/querycapture"
 )
 
@@ -190,21 +192,17 @@ func (c *catalog) lookup(ctx context.Context, schema, name string) (*relInfo, er
 	if err != nil {
 		return nil, fmt.Errorf("look up %s in the catalog: %w", strings.TrimPrefix(schema+"."+name, "."), err)
 	}
-	rows, err := c.s.conn.QueryContext(ctx, relationIndexesQuery, oid)
-	if err != nil {
-		return nil, fmt.Errorf("read the indexes of %s: %w", ri.table, err)
-	}
-	for rows.Next() {
+	err = sqlrows.Each(ctx, c.s.conn, relationIndexesQuery, []any{oid}, func(rows *sql.Rows) error {
 		var ix string
 		var info indexInfo
 		if err := rows.Scan(&ix, &info.partial); err != nil {
-			_ = rows.Close()
-			return nil, err
+			return err
 		}
 		ri.indexes[ix] = info
-	}
-	if err := closeRows(rows); err != nil {
-		return nil, err
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the indexes of %s: %w", ri.table, err)
 	}
 	c.rels[key] = ri
 	return ri, nil

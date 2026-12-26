@@ -584,8 +584,11 @@ schema OnExternal:
                              its path)
       FORGE_ARTIFACT_URI     its URI (BuildOutput.uri_cmd's); "" when none
       FORGE_ARTIFACT_INTEGRITY  sha256:<hex> of its bytes
-      FORGE_ARTIFACT_FILE    the file in this checkout, only when its bytes
-                             hash to FORGE_ARTIFACT_INTEGRITY; else ""
+      FORGE_ARTIFACT_FILE    a file holding exactly those bytes: the one in
+                             this checkout when it hashes to
+                             FORGE_ARTIFACT_INTEGRITY, else the copy the cut
+                             kept (BuildOutput.keep_copy), fetched and
+                             verified; "" when neither exists
       FORGE_PREVIOUS_VERSION the `version` `status` reported before this
                              deploy
 
@@ -594,6 +597,16 @@ schema OnExternal:
     name (a secret it cannot resolve is named on stderr, never passed
     empty). Off by default: deploy tooling rarely needs the app's env, and
     secrets should not reach a process that did not ask for them.
+
+    ROLLING BACK is deploying an earlier release (`forge env deploy <env>
+    <older-release>`, labelled `direction: BEHIND` in the plan and bounded by
+    the env's rollback floors, like every runtime): `deploy` runs again with
+    that release's image (FORGE_IMAGE) or file artifact (FORGE_ARTIFACT_*).
+    A workload whose platform can never take a shipped artifact back (an app
+    store keeps every build it accepts) sets `irreversible` to say why: a
+    deploy that would move it to an earlier release's artifact is then
+    refused with that reason before anything is written, and the rest of the
+    env can still roll back without it (`--target`).
 
     It is a runtime BINDING, like OnCluster: the workload stays declared
     once in workloads.k, and staging may bind it OnCluster while prod binds
@@ -618,6 +631,12 @@ schema OnExternal:
     # when it builds the image (the same fact as OnHosted.platform): an arm64
     # laptop building for an amd64 Cloud Run must still produce amd64.
     platform: str = "amd64"
+    # Why an artifact this workload shipped can never be taken back (an app
+    # store refuses a build number it has seen). Set: a deploy that moves it
+    # to an EARLIER release's artifact (direction BEHIND) is refused with
+    # this reason. "" (the default): rolling back runs `deploy` again with
+    # the earlier release's artifact.
+    irreversible: str = ""
     # The platform builds this workload from git, not from an image or a
     # file forge built (a Git-backed Render service, a git-push PaaS). The
     # release then pins the commit it was cut from as the workload's

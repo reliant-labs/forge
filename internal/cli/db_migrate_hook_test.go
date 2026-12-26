@@ -84,7 +84,7 @@ func TestDBMigrateRunsTheMigrationHook(t *testing.T) {
 func TestDBMigrationVerbsRefuseUnderTheMigrationHook(t *testing.T) {
 	_, _ = hookedDBProject(t)
 	dir, _ := requireMigrationsDir("")
-	if err := runMigrateForce(&bytes.Buffer{}, "postgres://x/app", dir, "1"); err == nil || !strings.Contains(err.Error(), "custom applies this project's migrations") {
+	if err := runMigrateForce(&bytes.Buffer{}, "postgres://x/app", dir, "1", nil); err == nil || !strings.Contains(err.Error(), "custom applies this project's migrations") {
 		t.Errorf("migrate force = %v; want a refusal naming the tool", err)
 	}
 	for _, args := range [][]string{

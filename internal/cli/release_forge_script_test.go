@@ -936,7 +936,8 @@ func TestSemverNextScript(t *testing.T) {
 func TestReleaseComponentImageScript(t *testing.T) {
 	testkit.Slow(t, "runs bash, jq and git against a throwaway remote",
 		testkit.Inputs("scripts/release-component-image.sh", "scripts/test-release-component-image.sh",
-			".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml"))
+			".github/workflows/release-ml-remediator.yml", ".github/workflows/release-query-image.yml",
+			".github/workflows/release-dbdrill-image.yml"))
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not on PATH")
 	}

@@ -248,4 +248,14 @@ config.server = {
   },
 };
 
+// Optional native OTLP logs relay. No client uses this automatically: an app
+// must explicitly send logs to /__forge/otel/v1/logs on this dev server.
+// Forge supplies the server-only upstream only for a local ClickStack.
+if (process.env.FORGE_NATIVE_OTEL_RELAY === "1" && process.env.FORGE_NATIVE_OTEL_UPSTREAM) {
+  const { nativeOtelRelay } = require("./forge-native-otel-relay.cjs");
+  const enhance = config.server.enhanceMiddleware;
+  config.server.enhanceMiddleware = (metro, server) =>
+    nativeOtelRelay(process.env.FORGE_NATIVE_OTEL_UPSTREAM, enhance(metro, server));
+}
+
 module.exports = config;

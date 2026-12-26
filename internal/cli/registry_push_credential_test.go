@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +35,7 @@ func TestIsolatedLoginIsWhatTheOrasPushesPresent(t *testing.T) {
 
 	dst := t.TempDir()
 	// keepCredentials: a deploy that builds a Dockerfile, as the eval's did.
-	if err := populateIsolatedDockerConfig(user, dst, true, host); err != nil {
+	if _, err := populateIsolatedDockerConfig(user, dst, true, host); err != nil {
 		t.Fatal(err)
 	}
 	// What `docker login` writes for a host pinned to the file.
@@ -57,9 +58,12 @@ func TestIsolatedLoginIsWhatTheOrasPushesPresent(t *testing.T) {
 	}
 }
 
+// The URL is set because ErrorResponse.Error dereferences it. fmt recovers from
+// a nil one, but on some Windows machines the fault itself ends the test
+// program (golang/go#81238, #4008).
 func refusedPush(repository string) error {
 	return &hostedimage.PushError{Repository: repository, Err: &errcode.ErrorResponse{
-		Method: "POST", StatusCode: 401,
+		Method: "POST", URL: &url.URL{Scheme: "https", Host: "registry.example.com"}, StatusCode: 401,
 		Errors: errcode.Errors{{Code: "UNAUTHORIZED", Message: "the supplied credential is not valid"}},
 	}}
 }

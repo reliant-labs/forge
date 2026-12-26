@@ -150,6 +150,62 @@ A hub-reconciled env (`ControlPlane`) is not refused for a Secret the operator
 delivers; for one nothing delivers, the refusal names `source = forge.StoreSource`
 first, then `forge env secrets sync`. `--skip-preflight` bypasses all of it.
 
+## Checks without reading a Secret
+
+By default the preflight and `--plan` read each referenced Secret, so the deploying identity needs `get secrets`, and
+Kubernetes has no keys-only read. `secret_checks = "declared"` on the Bundle asks the objects around a Secret instead
+and never gets, lists or patches one:
+
+```python
+forge.Bundle {secret_checks = "declared"}
+```
+
+| What writes the Secret | Proven when |
+|---|---|
+| ExternalSecret | Ready for its current spec, and the spec lists the key (ESO's status lists none) |
+| cert-manager Certificate | Ready |
+| CloudNativePG Cluster (`-app`, `-superuser`, `-ca`, `-server` it generated) | Ready |
+| anything else | a Ready pod already uses the same key |
+
+An owner that does not write the key is a refusal. What nothing proves is `unverified`: a warning when a live pod or
+controller already references the key, a refusal when this release is the first to (deploy that one with `"live"`, or
+give the Secret an owner). A `value_group` is compared by store name and pinned version, so pin its members. The
+deploying identity needs `get` and `list` on pods, deployments, statefulsets, daemonsets, cronjobs, jobs,
+externalsecrets, certificates and clusters.postgresql.cnpg.io.
+
+The apply reads none either. It `create`s each Secret it renders; one that exists is replaced whole (`update`; a key or
+annotation another writer added is dropped), and one the manifest declares with no data is left as it is. Grant
+`create` and `update` on secrets, not `get`, `list` or `patch`; forge's kubectl and client-go refuse those itself.
+Refused, naming the fix: a minted `KubeconfigSecret`, a chart secret copy (`flux_delivery.pull_secret_from`), and a
+Secret annotated `forge.dev/field-ownership: shared` that carries values. Kubernetes lets an identity create a Role
+only with permissions it holds (or `escalate`/`bind`), so deploying a chart or component whose Role reads Secrets
+(the External Secrets Operator, OpenBao) needs that, or a separate deploy by an identity that has it.
+
+## Secret types
+
+`source.secret_type` sets the Kubernetes type of the synced Secret. The default
+is `Opaque`; two others are accepted, and the render refuses a source that does
+not produce the keys Kubernetes demands of them:
+
+| `secret_type` | Needs keys | For |
+|---|---|---|
+| `kubernetes.io/basic-auth` | `username`, `password` | a CloudNativePG managed role's `passwordSecret` |
+| `kubernetes.io/dockerconfigjson` | `.dockerconfigjson` | a workload's `image_pull_secrets` |
+
+```kcl
+forge.ExternalSecret {
+    name = "ghcr-pull", namespace = "app", keys = [".dockerconfigjson"]
+    source = forge.StoreSource {
+        store = forge.OpenBaoStore {}
+        data = {".dockerconfigjson" = "GHCR_DOCKERCONFIGJSON"}
+        secret_type = "kubernetes.io/dockerconfigjson"
+    }
+}
+```
+
+Kubernetes does not allow a Secret's type to change. To adopt a live Secret,
+declare the type it already has.
+
 ## Rotation without a PR: followed names
 
 A pinned store name rotates by a reviewed pin bump, and the deploy that ships it

@@ -197,6 +197,9 @@ func (o *ConfirmOptions) defaults() {
 type confirmer struct {
 	o   ConfirmOptions
 	doc *Confirm
+	// foreign says the run has failing tests this confirm only names: they
+	// failed on Windows or macOS.
+	foreign bool
 }
 
 func (c *confirmer) say(format string, a ...any) {
@@ -227,6 +230,10 @@ func runConfirm(ctx context.Context, o ConfirmOptions) *Confirm {
 	where := doc.Source.URL
 	if where == "" {
 		where = doc.Source.Ref
+	}
+	if len(failures) == 0 && c.foreign {
+		c.say("no other failing Go test in %s: nothing to rerun", where)
+		return doc
 	}
 	if len(failures) == 0 {
 		c.say("no failing Go test in %s (a build, lint or non-Go failure): nothing to rerun", where)
@@ -465,7 +472,7 @@ func (c *confirmer) readRun(ctx context.Context, module string) ([]testreport.Ca
 	art, err := os.MkdirTemp("", "forge-flakes-confirm-*")
 	if err != nil {
 		c.say("cannot make a directory for the run's artifacts: %v", err)
-		return logFailures(readRunLogs(failed, ""), module), true
+		return c.runFailures(readRunLogs(failed, ""), module), true
 	}
 	defer func() { _ = os.RemoveAll(art) }()
 	names, _ := o.GH(ctx, "api", fmt.Sprintf("repos/%s/actions/runs/%s/artifacts", repo, o.RunID), "-q", ".artifacts[] | select(.expired == false) | .name")
@@ -477,7 +484,25 @@ func (c *confirmer) readRun(ctx context.Context, module string) ([]testreport.Ca
 			c.say("could not download artifact %s", name)
 		}
 	}
-	return logFailures(readRunLogs(failed, art), module), true
+	return c.runFailures(readRunLogs(failed, art), module), true
+}
+
+// runFailures are the failures of a run's logs to judge here. The failing
+// tests of its Windows and macOS jobs are named, so that a run only they
+// turned red never reads as one with no failing test.
+func (c *confirmer) runFailures(rl runLogs, module string) []testreport.Case {
+	for _, job := range rl.foreign {
+		tests := runLogs{records: job.records}.failing(module)
+		if len(tests) == 0 {
+			continue
+		}
+		c.foreign = true
+		c.say("%d failing test(s) in job %s, not rerun (a pass here proves nothing about that platform):", len(tests), job.name)
+		for _, id := range tests {
+			c.say("  %s %s", id.Package, id.Name)
+		}
+	}
+	return logFailures(rl, module)
 }
 
 func (c *confirmer) treeOf(ctx context.Context, commit string) string {

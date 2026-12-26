@@ -118,6 +118,17 @@ _cluster_id = lambda b: any, pt: any, ctx: str -> str {
     _from_map or _from_pt or (_from_wl[0] if _from_wl else "") or (_from_eso[0] if _from_eso else "") or (_from_cps[0] if _from_cps else "") or ctx
 }
 
+# The cluster a source is delivered to, as forge.OpenBao needs to know it
+# against the cluster it runs on (kubectl context `store_ctx`, store id
+# `store_id`): "" when it is the store's own cluster (the same context, the
+# same id under another context, or no cluster named), else the other
+# cluster's id. A grant lands on the cluster that logs in and on no other.
+remote_cluster_id = lambda b: any, pt: any, src: any, store_ctx: str, store_id: str -> str {
+    _ctx = _context(src, pt)
+    _id = _cluster_id(b, pt, _ctx)
+    "" if (_ctx in ["", store_ctx] or _id == store_id) else _id
+}
+
 # The ESO install a context's SecretStores are served by, declared in this
 # Bundle or not.
 _eso_for = lambda b: any, ctx: str -> [any] {

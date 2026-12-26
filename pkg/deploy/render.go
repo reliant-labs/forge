@@ -57,6 +57,11 @@ type Context struct {
 	// egress here, while the hosted control plane passes nil and layers its
 	// own per-customer egress rules on the namespace it owns.
 	Network *EnvNetworkPolicy
+
+	// Databases are the ManagedDatabases rendered into this namespace. Only
+	// the Network bundle reads them: its default-deny selects their instance
+	// pods too, so it admits what they need. Empty adds nothing.
+	Databases []string
 	// ImagePullSecrets are names of EXISTING image-pull Secrets in Namespace
 	// (a private registry's credentials, e.g. ghcr-creds). An environment
 	// fact, not a workload one: the same workload pulls anonymously from a
@@ -97,6 +102,11 @@ type Context struct {
 	// cluster wants.
 	DatabasePlacement *DatabasePlacement
 
+	// DatabaseServer is how a ManagedDatabase's instances run: image,
+	// resources, locale, failover quorum and Postgres settings. Nil leaves
+	// each at CloudNativePG's default.
+	DatabaseServer *DatabaseServer
+
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
 	// the workloads being rendered and the collector that pulls it: each
 	// Workload target that admits its collector (Target.AdmitCollector) adds
@@ -120,7 +130,7 @@ type Context struct {
 // Workload attachments are read, matched by Source "workload:<name>") and
 // the collector their pulls come from.
 type WorkloadTelemetry struct {
-	Collector collector.CollectorRef
+	Collector collector.Ref
 	Targets   []telemetry.Target
 }
 
@@ -175,6 +185,27 @@ type DatabaseBackup struct {
 	// timestamp) and pass it here. forge cannot derive it: the number of
 	// times this database has been restored is not in the spec.
 	ServerName string `json:"serverName,omitempty"`
+<<<<<<< HEAD
+=======
+
+	// RestoreServerName overrides the WAL stream spec.restore READS. Empty
+	// reads the stream named after the source database, which is wrong once
+	// the source archives under a ServerName of its own, as a database that
+	// was itself restored in place does.
+	RestoreServerName string `json:"restoreServerName,omitempty"`
+
+	// Schedule, when set, renders a ScheduledBackup that takes a base backup
+	// on it, and one at once: a six-field cron expression, seconds first.
+	// Empty renders none, for an executor that schedules base backups itself.
+	// WAL is archived either way, and without a base backup it restores
+	// nothing.
+	Schedule string `json:"schedule,omitempty"`
+
+	// ServiceAccountAnnotations are put on the ServiceAccount the instances
+	// run as (CNPG names it after the Cluster): where a cloud's workload
+	// identity reads which account the instances may act as.
+	ServiceAccountAnnotations map[string]string `json:"serviceAccountAnnotations,omitempty"`
+>>>>>>> refs/remotes/origin/main
 }
 
 // DatabasePlacement is where a database's instances may run. A data tier's
@@ -238,6 +269,10 @@ type EnvNetworkPolicy struct {
 	// IngressNamespace runs the Gateway / ingress controller. Empty omits
 	// the policy.
 	IngressNamespace string
+	// DatabaseOperatorNamespace runs the CloudNativePG operator, which
+	// reaches the instances of a namespace's ManagedDatabases
+	// (Context.Databases). Empty omits the policy.
+	DatabaseOperatorNamespace string
 }
 
 func (c Context) validate() error {
@@ -624,8 +659,16 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if y := spec.Synchronous; y != nil {
 		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
 	}
+	// Before spec.restore, which replaces the initdb bootstrap the locale
+	// is written into: a restored database keeps its source's locale.
+	if s := ctx.DatabaseServer; s != nil {
+		if err := applyDatabaseServer(clusterSpec, spec, *s); err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+	}
 
 	objs := []*unstructured.Unstructured{}
+	var scheduled *unstructured.Unstructured
 	if b := ctx.DatabaseBackup; b != nil {
 		store, err := renderObjectStore(name, ctx, *b, spec.Backup)
 		if err != nil {
@@ -644,6 +687,16 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 				"serverName":       databaseServerName(name, spec.Restore, b.ServerName),
 			},
 		}}
+		if len(b.ServiceAccountAnnotations) > 0 {
+			annotations := map[string]any{}
+			for k, v := range b.ServiceAccountAnnotations {
+				annotations[k] = v
+			}
+			clusterSpec["serviceAccountTemplate"] = map[string]any{"metadata": map[string]any{"annotations": annotations}}
+		}
+		if b.Schedule != "" {
+			scheduled = renderScheduledBackup(name, b.Schedule, ctx)
+		}
 	}
 
 	if r := spec.Restore; r != nil {
@@ -687,7 +740,7 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 				"parameters": map[string]any{
 					"barmanObjectName": sourceStore,
 					// The SOURCE's stream, which is what makes this a restore.
-					"serverName": r.SourceDatabase,
+					"serverName": restoreServerName(r.SourceDatabase, ctx.DatabaseBackup.RestoreServerName),
 				},
 			},
 		}}
@@ -710,10 +763,22 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 		"spec": clusterSpec,
 	}}
 	objs = append(objs, cluster)
+	if scheduled != nil {
+		objs = append(objs, scheduled)
+	}
 	// A declared pooler renders beside its Cluster on every binding; a
 	// database that declares none renders exactly as before.
 	if p := spec.Pooler; p != nil {
 		objs = append(objs, renderDatabasePooler(name, *p, ctx))
+	}
+	// Sets spec.certificates on the Cluster above and adds the Certificate
+	// it names.
+	if s := ctx.DatabaseServer; s != nil && s.Certificate != nil {
+		certificate, err := databaseCertificate(name, clusterSpec, *s.Certificate, ctx)
+		if err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+		objs = append(objs, certificate)
 	}
 	stampEnv(objs, ctx.Env)
 	return objs, nil

@@ -24,8 +24,10 @@
 // the same pin does no network work at all, and two pins of the same repo
 // coexist rather than fighting over one directory. A materialized checkout
 // records what produced it in .forge-source.json; the presence of that file
-// is what makes a directory a cache HIT, so a fetch interrupted halfway
-// leaves no directory that a later build would mistake for complete.
+// is what makes a directory a cache HIT. A fetch writes to a sibling directory
+// that is renamed to its key once complete, so one interrupted halfway leaves
+// nothing a later build would mistake for complete, and processes resolving the
+// same pin at once share one fetch (lock.go).
 //
 // Immutability is the caller's to choose. A full commit sha, or a tag under
 // a project that does not move tags, gives a cache that can never be stale.
@@ -66,6 +68,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -223,8 +226,8 @@ func (s Source) CacheKey() string {
 }
 
 // Metadata is the record a materialized cache entry carries. Its presence
-// is what marks the entry COMPLETE: a fetch writes it last, so an
-// interrupted fetch leaves a directory no later build treats as a hit.
+// is what marks the entry COMPLETE: a fetch writes it last, before the
+// directory is renamed to its cache key.
 type Metadata struct {
 	Repo string `json:"repo"`
 	Ref  string `json:"ref"`
@@ -253,6 +256,8 @@ type Resolver struct {
 	projectDir string
 	// log receives one line per resolution. nil discards.
 	log func(string)
+	// lockNoticeAfter is how long to wait for another process before saying so.
+	lockNoticeAfter time.Duration
 }
 
 // Option configures a Resolver.
@@ -273,7 +278,8 @@ func WithOverrides(m map[string]string) Option {
 	return func(r *Resolver) { r.overrides = m }
 }
 
-// WithLogger routes the resolver's one-line-per-source reporting.
+// WithLogger routes the resolver's one-line-per-source reporting. Without it
+// only a long wait for another process is reported, on stderr.
 func WithLogger(fn func(string)) Option { return func(r *Resolver) { r.log = fn } }
 
 // NewResolver builds a resolver for a project rooted at projectDir.
@@ -284,7 +290,7 @@ func WithLogger(fn func(string)) Option { return func(r *Resolver) { r.log = fn 
 // override file is not an error — the overwhelmingly common case is that
 // there is none.
 func NewResolver(projectDir string, opts ...Option) (*Resolver, error) {
-	r := &Resolver{projectDir: projectDir, fetcher: GitFetcher{}}
+	r := &Resolver{projectDir: projectDir, fetcher: GitFetcher{}, lockNoticeAfter: lockNoticeAfter}
 	for _, opt := range opts {
 		opt(r)
 	}
@@ -340,6 +346,9 @@ type Resolution struct {
 // saying "build what is in front of me" — and it is reported, never
 // silent, because a build that quietly stopped honoring its pin is
 // exactly the failure this package removes.
+//
+// Any number of processes and goroutines may resolve one source at once: one
+// fetches and the others wait for it, until ctx ends.
 func (r *Resolver) Resolve(ctx context.Context, src Source) (Resolution, error) {
 	if err := src.Validate(); err != nil {
 		return Resolution{}, err
@@ -360,41 +369,11 @@ func (r *Resolver) Resolve(ctx context.Context, src Source) (Resolution, error) 
 	}
 
 	entry := filepath.Join(r.cacheRoot, src.CacheKey())
-	meta, hit := readMetadata(entry)
-	if !hit {
-		// A directory without the completion marker is the debris of an
-		// interrupted fetch. Clear it rather than fetching into it.
-		if err := os.RemoveAll(entry); err != nil {
-			return Resolution{}, fmt.Errorf("clear incomplete source cache entry %s: %w", entry, err)
-		}
-		if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
-			return Resolution{}, fmt.Errorf("create source cache root: %w", err)
-		}
-		r.logf("  source %s → fetching into %s", src, entry)
-		commit, err := r.fetcher.Fetch(ctx, src, entry)
-		if err != nil {
-			_ = os.RemoveAll(entry)
-			return Resolution{}, fmt.Errorf("fetch %s: %w", src, err)
-		}
-		meta = Metadata{Repo: src.Repo, Ref: src.Ref, Commit: commit}
-		if err := writeMetadata(entry, meta); err != nil {
-			_ = os.RemoveAll(entry)
-			return Resolution{}, err
-		}
-	} else {
-		r.logf("  source %s → %s (cached)", src, entry)
-		// Record the hit so machine-wide maintenance can tell a pin that
-		// is still in rotation from one abandoned two bumps ago. A fetch
-		// needs no touch: writeMetadata just set the mtime to now.
-		// Failure is logged, never returned — see touchUsed.
-		if err := touchUsed(entry, time.Now()); err != nil {
-			r.logf("  source %s: could not record cache use (%v) — entry may be evicted earlier than intended", src, err)
-		}
+	meta, hit, err := r.resolveCached(ctx, src, entry)
+	if err == nil && !hit {
+		meta, hit, err = r.resolveMiss(ctx, src, entry)
 	}
-
-	// Also runs on older cache hits: the resolver's marker is not source
-	// dirt. Never touch an override checkout's excludes (returned above).
-	if err := excludeCacheMetadata(entry); err != nil {
+	if err != nil {
 		return Resolution{}, err
 	}
 	full := entry
@@ -409,14 +388,131 @@ func (r *Resolver) Resolve(ctx context.Context, src Source) (Resolution, error) 
 	return Resolution{Dir: full, Cached: hit, Commit: meta.Commit}, nil
 }
 
+// resolveCached answers from the cache, waiting while another process is
+// fetching or dropping the entry.
+func (r *Resolver) resolveCached(ctx context.Context, src Source, entry string) (Metadata, bool, error) {
+	unlock, err := r.lockEntry(ctx, src, shared)
+	if err != nil {
+		// A cache this user cannot write to (a read-only mount) still serves
+		// its complete entries.
+		if _, ok := readMetadata(entry); !ok || ctx.Err() != nil {
+			return Metadata{}, false, err
+		}
+		r.logf("  source %s: reading the cache without its lock (%v)", src, err)
+	} else {
+		defer unlock()
+	}
+	return r.useEntry(src, entry)
+}
+
+// useEntry reads a complete entry and records its use. The caller holds the
+// entry's lock.
+func (r *Resolver) useEntry(src Source, entry string) (Metadata, bool, error) {
+	meta, ok := readMetadata(entry)
+	if !ok {
+		return Metadata{}, false, nil
+	}
+	r.logf("  source %s → %s (cached)", src, entry)
+	// Record the hit so machine-wide maintenance can tell a pin that
+	// is still in rotation from one abandoned two bumps ago. A fetch
+	// needs no touch: writeMetadata just set the mtime to now.
+	// Failure is logged, never returned — see touchUsed.
+	if err := touchUsed(entry, time.Now()); err != nil {
+		r.logf("  source %s: could not record cache use (%v) — entry may be evicted earlier than intended", src, err)
+	}
+	// Also runs on older cache hits: the resolver's marker is not source
+	// dirt. Never touch an override checkout's excludes.
+	if err := excludeCacheMetadata(entry); err != nil {
+		return Metadata{}, false, err
+	}
+	return meta, true, nil
+}
+
+// resolveMiss fetches the source into the cache, or uses what another process
+// fetched while this one waited for the lock (hit is then true).
+//
+// The fetch writes to a sibling directory that is renamed to the cache key once
+// it is complete, so the key never names a partial checkout. The clone survives
+// the rename: GitFetcher's .git is a plain directory, with no linked worktree or
+// submodule, and git records no path to it.
+func (r *Resolver) resolveMiss(ctx context.Context, src Source, entry string) (meta Metadata, hit bool, err error) {
+	unlock, err := r.lockEntry(ctx, src, exclusive)
+	if err != nil {
+		return Metadata{}, false, err
+	}
+	defer unlock()
+	if meta, hit, err = r.useEntry(src, entry); hit || err != nil {
+		return meta, hit, err
+	}
+
+	// A directory without the completion marker is an interrupted fetch of a
+	// forge that fetched straight into the entry. Clear it.
+	key := src.CacheKey()
+	debris, err := moveOut(r.cacheRoot, entry, key, time.Now())
+	if err != nil {
+		return Metadata{}, false, fmt.Errorf("clear incomplete source cache entry %s: %w", entry, err)
+	}
+	r.deleteMovedOut(debris)
+	r.clearInterruptedFetches(key)
+
+	r.logf("  source %s → fetching into %s", src, entry)
+	staging := filepath.Join(r.cacheRoot, fmt.Sprintf("%s%s-%d", fetchingPrefix, key, time.Now().UnixNano()))
+	defer func() {
+		if err != nil {
+			_ = removeAllWritable(staging)
+		}
+	}()
+	commit, err := r.fetcher.Fetch(ctx, src, staging)
+	if err != nil {
+		return Metadata{}, false, fmt.Errorf("fetch %s: %w", src, err)
+	}
+	if err := excludeCacheMetadata(staging); err != nil {
+		return Metadata{}, false, err
+	}
+	meta = Metadata{Repo: src.Repo, Ref: src.Ref, Commit: commit}
+	if err := writeMetadata(staging, meta); err != nil {
+		return Metadata{}, false, err
+	}
+	if err := atomicfile.Replace(staging, entry); err != nil {
+		return Metadata{}, false, fmt.Errorf("move the fetched source into the cache: %w", err)
+	}
+	return meta, false, nil
+}
+
+// deleteMovedOut deletes what moveOut renamed. A failure is logged: the tree is
+// out of the cache already, and the next Evict finishes it.
+func (r *Resolver) deleteMovedOut(trash string) {
+	if trash == "" {
+		return
+	}
+	if err := removeAllWritable(trash); err != nil {
+		r.logf("  source cache: could not delete %s yet: %v", trash, err)
+	}
+}
+
 // Refresh drops the cache entry for a source so the next Resolve
 // re-fetches it — the supported way to pick up a moved branch or tag.
-// A source that was never fetched is a no-op.
-func (r *Resolver) Refresh(src Source) error {
+// A source that was never fetched is a no-op. It waits for a fetch of the
+// same source that is under way, until ctx ends.
+func (r *Resolver) Refresh(ctx context.Context, src Source) error {
 	if err := src.Validate(); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(r.cacheRoot, src.CacheKey()))
+	if _, err := os.Stat(r.cacheRoot); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	unlock, err := r.lockEntry(ctx, src, exclusive)
+	if err != nil {
+		return err
+	}
+	key := src.CacheKey()
+	trash, err := moveOut(r.cacheRoot, filepath.Join(r.cacheRoot, key), key, time.Now())
+	unlock()
+	if err != nil {
+		return fmt.Errorf("drop source cache entry %s: %w", key, err)
+	}
+	r.deleteMovedOut(trash)
+	return nil
 }
 
 // overrideFor returns the local directory standing in for this source's

@@ -92,7 +92,7 @@ spec:
 // provided by the release, in the provider's namespace only; a lookalike kind
 // from another API group provides nothing.
 //
-// Mutation that fails it: drop the operatorProvidedSecret branch in
+// Mutation that fails it: drop the operatorProvidedSecrets branch in
 // dropSelfProvided.
 func TestPreflight_OperatorIssuedSecretsAreProvidedByTheRelease(t *testing.T) {
 	const hub = "gke_prod"

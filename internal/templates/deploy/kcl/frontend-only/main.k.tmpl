@@ -20,7 +20,7 @@ _on_bucket = lambda f: forge.Frontend -> forge.Frontend {
 _on_host_frontend = lambda f: forge.Frontend -> forge.Frontend {
     f | {runtime = forge.OnHost {}}
 }
-{{if .HasFrontend}}
+{{if .HasFrontend}}{{if ne .FrontendType "static"}}
 # Masked session recording for this environment. It sets the frontend's
 # `telemetry.replay` (forge.BrowserTelemetry), which renders its OTEL_REPLAY
 # and opts the env in to replay ingestion; False stops both. DNT/GPC and the
@@ -28,14 +28,22 @@ _on_host_frontend = lambda f: forge.Frontend -> forge.Frontend {
 # Dev uses hosted telemetry when signed in; offline, supply a collector to
 # record sessions (observability.local_port), or leave capture unavailable.
 _session_replay = {{if .SessionReplay}}True{{else}}False{{end}}
-_{{.FrontendIdent}}_frontend = forge.Frontend {
+{{else}}
+# A static site: forge runs build_cmd (or `npm run build`) in path and
+# publishes public_dir. It sets no framework variables and runs no browser SDK.
+{{end}}{{if and (eq .EnvName "dev") .FrontendDevCmd}}# The dev server's port: `forge env up dev` passes it to dev_cmd below.
+_{{.FrontendIdent}}_port = plugin.resolve_port("{{.ProjectName}}-dev-{{.FrontendName}}", 3000)
+{{end}}_{{.FrontendIdent}}_frontend = forge.Frontend {
     name = "{{.FrontendName}}"
 {{if .FrontendType}}    type = "{{.FrontendType}}"
 {{end}}    path = "{{.FrontendPath}}"
 {{if .FrontendRoutes}}    routes = [{{range .FrontendRoutes}}{{printf "%q" .}}, {{end}}]
 {{end}}    public_dir = "{{.FrontendPublicDir}}"
-    telemetry = forge.BrowserTelemetry {replay = _session_replay}
-{{if .SiteURL}}    # SITE_URL is the site's public origin, written into its HTML at build
+{{if .FrontendBuildCmd}}    # The production build, run in path with NODE_ENV=production.
+    build_cmd = {{.FrontendBuildCmd}}
+{{end}}{{if and (eq .EnvName "dev") .FrontendDevCmd}}    dev_cmd = {{.FrontendDevCmd}}
+{{end}}{{if ne .FrontendType "static"}}    telemetry = forge.BrowserTelemetry {replay = _session_replay}
+{{end}}{{if .SiteURL}}    # SITE_URL is the site's public origin, written into its HTML at build
     # time (canonical link, og:url, robots.txt, sitemap): crawlers read the
     # HTML as served. Resolved per env: the dev server's URL in dev, the
     # hosted site's live hostname (custom domain first) when forge builds a
@@ -48,6 +56,7 @@ _{{.FrontendIdent}}_frontend = forge.Frontend {
     # in vite.config and change this line to
     # `port = plugin.resolve_port("{{.ProjectName}}-dev-{{.FrontendName}}", {{.FrontendDevPort}})`.
     port = {{.FrontendDevPort}}
+{{else if .FrontendDevCmd}}    port = _{{.FrontendIdent}}_port
 {{else}}    port = plugin.resolve_port("{{.ProjectName}}-dev-{{.FrontendName}}", 3000)
 {{end}}{{end}}}
 {{end}}
@@ -61,8 +70,13 @@ _bundle = forge.Bundle {
 {{else}}        _hosted_frontend(_{{.FrontendIdent}}_frontend)
 {{end}}    ]
 {{end}}{{if eq .EnvName "prod"}}    # What counts as a failed change in this env's delivery (DORA) figures:
-    # a rollback, or a release `forge obs check` judges FAIL, within 24h. It
-    # blocks nothing (forge skill load deploy/delivery-policy/dora).
+    # a rollback, or a release `forge obs check` judges FAIL, within 24h
+    # (forge skill load deploy/delivery-policy/dora). `dora` blocks nothing,
+    # but this block also turns on the checks every delivery policy has by
+    # default: a release with a known-exploited or a fixable critical
+    # vulnerability, or with an artifact that has no SBOM, is refused here.
+    # To accept one finding until a date: forge vuln exempt prod <advisory-id>
+    # --reason "<why>" --expires YYYY-MM-DD (forge skill load vuln).
     delivery_policy = forge.DeliveryPolicy {
         dora = forge.DoraPolicy {count_as_failure = ["rollback", "obs_check_regressed"]}
     }

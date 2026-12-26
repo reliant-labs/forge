@@ -129,8 +129,11 @@ After the build forge records every matched file in the release as a `file`
 artifact keyed `<workload>/<path>`: sha256, size and the declared platform.
 `forge env releases show <env> <v>` lists them under `files`, and a compare
 reports a file only when its bytes change. A `--release` build refuses an
-output that matched no file; a plain build warns. forge hashes the files and
-never uploads them: publishing stays the build's (or CI's) job. Any GoBuild,
+output that matched no file; a plain build warns. forge does not publish the
+files (that stays the build's, or CI's, job), but the cut keeps a copy of each
+by hash so a later deploy of the release (a rollback) gets the same bytes:
+in the platform registry for a control-plane env, else in this machine's
+ledger (`keep_copy = False` opts an output out; `deploy/external/rollback`). Any GoBuild,
 DockerBuild or ShellBuild may declare outputs (an image build that also writes
 an SBOM keeps its image); a RemoteBuild cannot.
 
@@ -168,6 +171,24 @@ recorded even under `provenance_sbom = forge.Control {mode = "off"}`, which
 turns off only what forge generates. An unreadable `sbom_from` records the
 SBOM unavailable with the reason and warns; it does not fail the cut. Without
 `sbom_from`, forge describes the file where the build wrote it.
+
+A mobile app's DEBUG files (dSYMs, the R8 mapping, unstripped NDK libraries,
+a source map) are outputs too, with a `kind` (`dsym`, `mapping`, `elf`,
+`sourcemap`) and the `client_app` (a `forge.ClientApp` the env declares)
+whose build they are; name the same `client_app` on the shipped output:
+
+```
+outputs = [
+    forge.BuildOutput {path = "build/Acme.ipa", client_app = "acme-ios", version_cmd = ["agvtool", "what-version", "-terse"]}
+    forge.BuildOutput {path = "build/Acme.xcarchive/dSYMs", kind = "dsym", client_app = "acme-ios"}
+]
+```
+
+The cut files them, never records them as release artifacts, under the build
+the debug output's own `version_cmd` prints, else the shipped output's version
+(`forge obs client-symbols upload` files them the same way). A debug output
+that cannot be filed (no file, not its kind, no build, the registry refused
+it) refuses the cut.
 
 ## The hosted registry takes your control-plane credential
 

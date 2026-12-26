@@ -915,8 +915,9 @@ func newDBMigrateVersionCommand() *cobra.Command {
 
 func newDBMigrateForceCommand() *cobra.Command {
 	var (
-		dsn    string
-		migDir string
+		dsn       string
+		migDir    string
+		stoppedAt uint
 	)
 
 	forceCmd := &cobra.Command{
@@ -940,10 +941,24 @@ The applied record (schema_migrations_applied) follows the version: the
 versions a force asserts are recorded as this directory's files, and rows above
 the forced version are dropped, so the next 'up' accepts the database.
 
+To step a stopped migration BACK so the next 'up' runs it again, pass
+--stopped-at with the version 'forge db migrate status' showed dirty. The state
+is then read again under the migration run lock that every 'up' holds, and the
+force is refused, writing nothing, unless the schema is still dirty at exactly
+that version and <version> is a migration in this directory below it. A
+repair that has gone stale (another repair already cleared the state, and an
+'up' may have run since) changes nothing, and neither does one whose database
+session is lost before it writes. Without --stopped-at the force is
+unconditional, as it always was: the way to assert a migration you finished by
+hand.
+
 Examples:
   forge db introspect                    # see what actually landed
   forge db migrate force 20240102150405  # then clear the flag
-  forge db migrate up                    # and catch up`,
+  forge db migrate up                    # and catch up
+
+  # undo what 20240102150405 left, then step back so 'up' reruns it:
+  forge db migrate force 20240101090000 --stopped-at 20240102150405`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			resolved, err := resolveDSN(dsn)
@@ -954,12 +969,17 @@ Examples:
 			if err != nil {
 				return err
 			}
-			return runMigrateForce(cmd.OutOrStdout(), resolved, dir, args[0])
+			var stopped *uint
+			if cmd.Flags().Changed("stopped-at") {
+				stopped = &stoppedAt
+			}
+			return runMigrateForce(cmd.OutOrStdout(), resolved, dir, args[0], stopped)
 		},
 	}
 
 	forceCmd.Flags().StringVar(&dsn, "dsn", "", "Database connection string (falls back to $DATABASE_URL)")
 	forceCmd.Flags().StringVar(&migDir, "dir", "", migrationsDirFlagUsage)
+	forceCmd.Flags().UintVar(&stoppedAt, "stopped-at", 0, "the version 'forge db migrate status' showed dirty: step back from it only if the schema is still dirty there, checked under the migration run lock")
 
 	return forceCmd
 }

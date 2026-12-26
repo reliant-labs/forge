@@ -155,6 +155,10 @@ forge then applies, per namespace, a Role limited by resourceNames to get,
 update, patch and delete on the named Secrets, plus create — which RBAC cannot
 limit by name, so a ValidatingAdmissionPolicy admits only the named
 namespace/name pairs, only as type Opaque, for the delivery identities only.
+For public delivery objects such as admin keys with keys_object="config_map",
+use --delivery-config-map <namespace>/forge-admin-jwks (repeat per namespace).
+ConfigMap permissions are independent of Secret permissions, with the same
+name-scoped Role and admission guard for create, but no Secret type check.
 --delivery-subject (user:<name> or serviceaccount:<ns>/<name>) binds a second,
 dedicated delivery identity alongside the binding's identity.
 
@@ -192,6 +196,7 @@ func newClusterConnectCmd() *cobra.Command {
 		applyScope  string
 		liveFrom    string
 		delivery    []string
+		configMaps  []string
 		deliverySub string
 		issuerFlag  string
 	)
@@ -202,6 +207,10 @@ func newClusterConnectCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			secrets, err := parseDeliverySecrets(delivery)
+			if err != nil {
+				return err
+			}
+			maps, err := parseDeliveryConfigMaps(configMaps)
 			if err != nil {
 				return err
 			}
@@ -218,20 +227,21 @@ func newClusterConnectCmd() *cobra.Command {
 				return err
 			}
 			return runClusterConnect(cmd.Context(), clusterConnectOptions{
-				Name:            args[0],
-				KubeContext:     kubeContext,
-				Address:         address,
-				CAFile:          caFile,
-				Env:             envName,
-				Token:           token,
-				DryRun:          dryRun,
-				Scope:           scope,
-				LiveFrom:        liveFrom,
-				DeliverySecrets: secrets,
-				DeliverySubject: subject,
-				Issuer:          issuerMode,
-				Out:             cmd.OutOrStdout(),
-				ErrOut:          cmd.ErrOrStderr(),
+				Name:               args[0],
+				KubeContext:        kubeContext,
+				Address:            address,
+				CAFile:             caFile,
+				Env:                envName,
+				Token:              token,
+				DryRun:             dryRun,
+				Scope:              scope,
+				LiveFrom:           liveFrom,
+				DeliverySecrets:    secrets,
+				DeliveryConfigMaps: maps,
+				DeliverySubject:    subject,
+				Issuer:             issuerMode,
+				Out:                cmd.OutOrStdout(),
+				ErrOut:             cmd.ErrOrStderr(),
 			})
 		},
 	}
@@ -245,6 +255,8 @@ func newClusterConnectCmd() *cobra.Command {
 	cmd.Flags().StringVar(&liveFrom, "live-from", "", "With --dry-run: diff against this kubectl capture instead of reading the cluster")
 	cmd.Flags().StringArrayVar(&delivery, "delivery-secret", nil,
 		"<namespace>/<name> of a Secret the control plane may write and renew (repeatable)")
+	cmd.Flags().StringArrayVar(&configMaps, "delivery-config-map", nil,
+		"<namespace>/<name> of a ConfigMap the control plane may write and renew (repeatable)")
 	cmd.Flags().StringVar(&issuerFlag, "issuer", issuerAuto, "Register the cluster's service-account issuer with the secret store: auto, discover, upload, skip or withdraw")
 	cmd.Flags().StringVar(&deliverySub, "delivery-subject", "",
 		"Also bind the delivery grant to this dedicated identity: user:<name> or serviceaccount:<namespace>/<name>")
@@ -299,9 +311,10 @@ type clusterConnectOptions struct {
 	Scope       applyScope
 	// LiveFrom is a `--dry-run` capture of the binding's live RBAC.
 	LiveFrom string
-	// DeliverySecrets / DeliverySubject: see connectRBAC.
-	DeliverySecrets []deliverySecret
-	DeliverySubject *deliverySubject
+	// DeliverySecrets / DeliveryConfigMaps / DeliverySubject: see connectRBAC.
+	DeliverySecrets    []deliverySecret
+	DeliveryConfigMaps []deliveryObject
+	DeliverySubject    *deliverySubject
 	// Issuer is the --issuer mode; empty is auto.
 	Issuer string
 	Out    io.Writer
@@ -406,12 +419,13 @@ func runClusterConnect(ctx context.Context, opts clusterConnectOptions) error {
 		return err
 	}
 	rbac := connectRBAC{
-		ClusterName:     name,
-		Env:             opts.Env,
-		KubeContext:     target.Context,
-		TokenNamespace:  connectTokenNamespace,
-		DeliverySecrets: opts.DeliverySecrets,
-		DeliverySubject: opts.DeliverySubject,
+		ClusterName:        name,
+		Env:                opts.Env,
+		KubeContext:        target.Context,
+		TokenNamespace:     connectTokenNamespace,
+		DeliverySecrets:    opts.DeliverySecrets,
+		DeliveryConfigMaps: opts.DeliveryConfigMaps,
+		DeliverySubject:    opts.DeliverySubject,
 	}
 	if err := rbac.validateDelivery(); err != nil {
 		return err
@@ -469,7 +483,7 @@ func runClusterConnect(ctx context.Context, opts clusterConnectOptions) error {
 		if err := connectApply(ctx, target.Context, stage); err != nil {
 			hint := ""
 			if rbac.deliveryEnabled() {
-				hint = "\nThe delivery grant needs each --delivery-secret namespace to exist and the cluster to " +
+				hint = "\nThe delivery grant needs each --delivery-secret / --delivery-config-map namespace to exist and the cluster to " +
 					"support ValidatingAdmissionPolicy (Kubernetes 1.30+); nothing past the failed stage was applied"
 			}
 			return fmt.Errorf("apply the grant to context %q: %w\n"+
@@ -536,7 +550,7 @@ func writeEmptyApplyNote(out io.Writer, r connectRBAC) {
 	}
 	fmt.Fprintf(out, "the hub applies nothing on this cluster for env %s: forge applies it (`forge env deploy`).\n"+
 		"The binding can only read the cluster's service-account key set (when an issuer is registered)\n"+
-		"and write the Secrets named by --delivery-secret. Declare bundle.hub_converges and re-run connect\n"+
+		"and write objects named by --delivery-secret / --delivery-config-map. Declare bundle.hub_converges and re-run connect\n"+
 		"to grant the units the hub converges.\n", r.Env)
 }
 

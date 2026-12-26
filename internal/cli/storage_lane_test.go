@@ -59,7 +59,8 @@ func TestAdmitBuildJudgesEachLaneAgainstItsOwnFloor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeFreeSpace(t, tc.free)
 			var warn bytes.Buffer
-			err := admitBuild(policyWithReserve(tc.reserve), tc.lane, tc.override, &warn, "/project")
+			override := reserveSetting{gib: tc.override, set: tc.override > 0}
+			err := admitBuild(policyWithReserve(tc.reserve), tc.lane, override, &warn, nil, "/project")
 			var short *storage.ReserveError
 			if tc.refused != errors.As(err, &short) {
 				t.Fatalf("admitBuild = %v, refused want %v", err, tc.refused)
@@ -91,7 +92,8 @@ func TestAdmitBuildWarnsOnceAboutAnUnreadableDisk(t *testing.T) {
 		override uint64
 	}{{lane: laneHeavy}, {lane: laneHost}, {lane: laneLight}, {lane: laneHost, override: 30}} {
 		var warn bytes.Buffer
-		if err := admitBuild(policyWithReserve(60), tc.lane, tc.override, &warn, "/project"); err != nil {
+		override := reserveSetting{gib: tc.override, set: tc.override > 0}
+		if err := admitBuild(policyWithReserve(60), tc.lane, override, &warn, nil, "/project"); err != nil {
 			t.Fatalf("%s lane: an unreadable disk refused the build: %v", tc.lane, err)
 		}
 		if got := warn.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "/masked") || !strings.Contains(got, "permission denied") || !strings.Contains(got, "could not obtain a free-space reading") {

@@ -247,3 +247,53 @@ func TestDBMigrate_DirtyRecoveryRunsThroughForceAndUp(t *testing.T) {
 		t.Errorf("status after the recovery: err=%v\n%s", err, out)
 	}
 }
+
+// The step back, through the CLI: `force <earlier> --stopped-at <dirty>`
+// refuses a stopped version that is not the one the schema is dirty at, and
+// steps back from the one it is, so `up` runs it again. Run again once the
+// repair is done and the schema has moved on, the same command is stale and
+// changes nothing.
+func TestDBMigrate_ForceStoppedAtStepsBackOnlyFromTheDirtyVersion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs a real postgres server")
+	}
+	dsn := scratchDatabase(t)
+	db := openScratch(t, dsn)
+	proj := migrateTestProject(t, map[string]string{
+		"20260101000000_accounts.up.sql": "CREATE TABLE accounts (id INT PRIMARY KEY);",
+		"20260102000000_ledger.up.sql":   "CREATE TABLE ledger (id INT PRIMARY KEY);\nINSERT INTO no_such_table VALUES (1);",
+	})
+	run := func(args ...string) (string, error) {
+		return runForgeDB(t, append([]string{"-C", proj, "db", "migrate"}, append(args, "--dsn", dsn)...)...)
+	}
+	if out, err := run("up"); err == nil {
+		t.Fatalf("up over a broken migration succeeded:\n%s", out)
+	}
+
+	if _, err := run("force", "20260101000000", "--stopped-at", "20260103000000"); err == nil || !strings.Contains(err.Error(), "the schema is stopped at 20260102000000, not at 20260103000000") {
+		t.Fatalf("force with the wrong --stopped-at: %v; want a refusal naming where it is stopped", err)
+	}
+	if out, err := run("version"); err != nil || strings.TrimSpace(out) != "20260102000000 (dirty)" {
+		t.Fatalf("version after the refusal = %q, %v; want still dirty", out, err)
+	}
+
+	out, err := run("force", "20260101000000", "--stopped-at", "20260102000000")
+	if err != nil || !strings.Contains(out, "forced version 20260101000000: migration 20260102000000 had stopped part-way") {
+		t.Fatalf("force --stopped-at: %v\n%s", err, out)
+	}
+	// The repaired migration, run again by up.
+	addMigrations(t, proj, map[string]string{"20260102000000_ledger.up.sql": "CREATE TABLE ledger (id INT PRIMARY KEY);"})
+	if out, err := run("up"); err != nil || !strings.Contains(out, "migrations applied: 20260101000000 -> 20260102000000") {
+		t.Fatalf("up after the step back: %v\n%s", err, out)
+	}
+	if n := countRows(t, db, "SELECT count(*) FROM ledger"); n != 0 {
+		t.Errorf("ledger has %d rows; want the table the rerun created, empty", n)
+	}
+
+	if _, err := run("force", "20260101000000", "--stopped-at", "20260102000000"); err == nil || !strings.Contains(err.Error(), "the schema is clean at version 20260102000000") {
+		t.Fatalf("the same force once repaired: %v; want a stale refusal", err)
+	}
+	if out, err := run("version"); err != nil || strings.TrimSpace(out) != "20260102000000" {
+		t.Errorf("version after the stale force = %q, %v; want 20260102000000, untouched", out, err)
+	}
+}

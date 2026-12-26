@@ -131,6 +131,11 @@ type smoke struct {
 	// dockerArgs are extra `docker run` arguments for the converge container
 	// (mounts, hosts).
 	dockerArgs []string
+	// sealEnv is the server's BAO_STATIC_* environment; nil = the one key.
+	sealEnv []string
+	// dataFrom, when set, is a container whose /openbao/data volume the server
+	// mounts, so data outlives a restart; otherwise it is a tmpfs.
+	dataFrom string
 }
 
 func b64u(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -176,6 +181,20 @@ func TestSmoke_ConvergeAgainstARealOpenBao(t *testing.T) {
 	// A second init must be impossible: the store, not a lock object, is the lock.
 	if code, _ := s.api("", http.MethodPut, "sys/init", map[string]any{"recovery_shares": 1, "recovery_threshold": 1}); code != 400 {
 		t.Errorf("re-initialising an initialised store answered %d, want 400", code)
+	}
+
+	// ---- 2b. with the recovery Secret deleted, the initialised store still
+	// converges: the Job logs in as itself and needs nothing from it
+	recoveryDir := filepath.Join(s.stateDi, "openbao", "secret-openbao-recovery")
+	held := filepath.Join(s.dir, "recovery-held")
+	if err := os.Rename(recoveryDir, held); err != nil {
+		t.Fatal(err)
+	}
+	out = s.converge(PhaseConverge, 0)
+	mustContain(t, out, "logged in as openbao-converge")
+	mustContain(t, out, "done")
+	if err := os.Rename(held, recoveryDir); err != nil {
+		t.Fatal(err)
 	}
 
 	// ---- 3. values go in through the consumer that was granted write
@@ -226,6 +245,26 @@ func TestSmoke_ConvergeAgainstARealOpenBao(t *testing.T) {
 	if code, _ := s.api(adm, http.MethodPost, "sys/auth/jwt-delegated-x/../../sys/mounts/evil", map[string]any{"type": "kv"}); code/100 == 2 {
 		t.Errorf("a delegated principal mounted a secrets engine: %d", code)
 	}
+	// Its own login mount: roles yes; config, tune and disable no.
+	for _, c := range []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{http.MethodPost, "auth/jwt-local/config", map[string]any{"jwt_validation_pubkeys": []string{}}},
+		{http.MethodGet, "auth/jwt-local/config", nil},
+		{http.MethodPost, "sys/auth/jwt-local/tune", map[string]any{"default_lease_ttl": "1h"}},
+		{http.MethodPost, "sys/auth/jwt-local", map[string]any{"type": "jwt"}},
+		{http.MethodDelete, "sys/auth/jwt-local", nil},
+	} {
+		if code, _ := s.api(adm, c.method, c.path, c.body); code != 403 {
+			t.Errorf("a delegated principal reached %s %s on the store's own mount: %d, want 403", c.method, c.path, code)
+		}
+	}
+	s.must(adm, http.MethodPut, "auth/jwt-local/role/env-added", map[string]any{
+		"role_type": "jwt", "user_claim": "sub", "bound_audiences": []string{s.audience()},
+		"bound_subject": "system:serviceaccount:env:reliant-secrets", "token_policies": []string{"env-x"},
+	})
+	s.must(adm, http.MethodPost, "sys/auth/jwt-delegated-x/tune", map[string]any{"default_lease_ttl": "1h"})
 
 	// ---- 6. a rerun converges as the Job's own token, and changes nothing
 	out = s.converge(PhaseConverge, 0)
@@ -265,12 +304,25 @@ func TestSmoke_ConvergeAgainstARealOpenBao(t *testing.T) {
 	}
 
 	// ---- 9. a store that lost its volume is refused, never re-initialised
+	recovery := filepath.Join(s.stateDi, "openbao", "secret-openbao-recovery")
+	aside := filepath.Join(s.dir, "recovery-aside")
 	s.stop()
 	s.start()
 	out = s.converge(PhaseConverge, exitRefused)
 	mustContain(t, out, "Initialising would strand the recovery material")
 	if code, _ := s.api("", http.MethodGet, "sys/init", nil); code != 200 {
 		t.Fatal(code)
+	}
+
+	// ---- 10. and stays refused once the recovery Secret is deleted: the
+	// applied document still says the store was set up
+	if err := os.Rename(recovery, aside); err != nil {
+		t.Fatal(err)
+	}
+	out = s.converge(PhaseConverge, exitRefused)
+	mustContain(t, out, "records that it was set up before")
+	if _, err := os.Stat(recovery); !os.IsNotExist(err) {
+		t.Errorf("a refused run wrote a recovery Secret: %v", err)
 	}
 }
 
@@ -482,13 +534,25 @@ func (s *smoke) badToken() string { return "" }
 
 func (s *smoke) start() {
 	s.t.Helper()
-	out, err := exec.Command("docker", append(append(append([]string{"run", "-d", "--name", s.server, "--network", s.net},
-		testdocker.Labels(smokeDockerOwner)...), testdocker.Publish(8200)...),
-		"--tmpfs", "/openbao/data:uid=100,gid=1000", "--tmpfs", "/openbao/audit:uid=100,gid=1000",
+	data := []string{"--tmpfs", "/openbao/data:uid=100,gid=1000"}
+	if s.dataFrom != "" {
+		data = []string{"--volumes-from", s.dataFrom}
+	}
+	seal := s.sealEnv
+	if seal == nil {
+		seal = []string{"BAO_STATIC_KEY=" + s.hexKey}
+	}
+	args := append([]string{"run", "-d", "--name", s.server, "--network", s.net}, testdocker.Labels(smokeDockerOwner)...)
+	args = append(append(args, testdocker.Publish(8200)...), data...)
+	for _, e := range seal {
+		args = append(args, "-e", e)
+	}
+	args = append(args, "--tmpfs", "/openbao/audit:uid=100,gid=1000",
 		"-v", s.tlsDir+":/openbao/tls:ro", "-v", filepath.Join(s.dir, "config.hcl")+":/etc/bao/config.hcl:ro",
-		"-e", "BAO_STATIC_KEY="+s.hexKey, "-e", "BAO_API_ADDR=https://"+s.server+":8200",
+		"-e", "BAO_API_ADDR=https://"+s.server+":8200",
 		"-e", "BAO_CLUSTER_ADDR=https://127.0.0.1:8201", "-e", "BAO_RAFT_NODE_ID=n0",
-		smokeOpenBaoImage, "server", "-config=/etc/bao/config.hcl")...).CombinedOutput()
+		smokeOpenBaoImage, "server", "-config=/etc/bao/config.hcl")
+	out, err := exec.Command("docker", args...).CombinedOutput()
 	if err != nil {
 		s.t.Fatalf("docker run openbao: %v\n%s", err, out)
 	}

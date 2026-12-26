@@ -243,6 +243,11 @@ func TestJournal_ProjectSpelledTwoWays(t *testing.T) {
 			BeginRollbackJournal(tc.journal)
 			t.Cleanup(CommitRollback)
 
+			for _, root := range []string{tc.journal, tc.step} { // both have read the ledger before the birth
+				if ScaffoldRecorded(root, "yours.go") {
+					t.Fatal("recorded before its birth")
+				}
+			}
 			path := filepath.Join(tc.step, "yours.go")
 			RecordPreWriteAbs(path)
 			if err := JournalError(); err != nil {

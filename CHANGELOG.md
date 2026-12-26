@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.58.0] - 2026-12-26
+
+### Added
+
+- **migratekit:** step a stopped migration back only if it is still stopped (Migrator.ForceStopped, force --stopped-at) ([#3916](https://github.com/reliant-labs/forge/pull/3916))
+- **deploy:** Bundle.secret_checks = "declared" checks Secrets by their owner and reads none ([#3943](https://github.com/reliant-labs/forge/pull/3943))
+- **slots:** FORGE_SLOT_ORDER lets a pipeline's gates and checks go first in the express lane ([#4012](https://github.com/reliant-labs/forge/pull/4012))
+- **build:** a build context may reach up to the root of the project's git repository ([#3986](https://github.com/reliant-labs/forge/pull/3986))
+- **deploy:** publish, sign and digest-pin the forge-query image ([#3942](https://github.com/reliant-labs/forge/pull/3942))
+- **admin-actions:** deliver an env's operator keys as a ConfigMap when keys_object = "config_map" ([#3964](https://github.com/reliant-labs/forge/pull/3964))
+- **cli:** forge project import supabase moves a Supabase project into forge (G8; also fixes migration-safety false warnings on pg_dump baselines) ([#3704](https://github.com/reliant-labs/forge/pull/3704))
+- **obs:** mobile apps' crashes group by symbolicated frames (dSYMs, R8 mappings, source maps, NDK libraries), debug outputs are filed at the release cut, Android exits count as crash-free exits, and obs check --client reports new crash issues ([#3701](https://github.com/reliant-labs/forge/pull/3701))
+- **pin:** a host that embeds forge can take only the published build of forge_version ([#4024](https://github.com/reliant-labs/forge/pull/4024))
+- **secretaccess:** typed grant requests whose policies, roles and names are derived, never supplied ([#3970](https://github.com/reliant-labs/forge/pull/3970))
+- **slots:** forge machine slot count sets a machine's heavy slots without a restart ([#4019](https://github.com/reliant-labs/forge/pull/4019))
+- **release:** forge release list reads release health only with --health, and says when it did not ([#3995](https://github.com/reliant-labs/forge/pull/3995))
+- **deploy:** secret_checks = "declared" applies without reading or patching a Secret ([#3951](https://github.com/reliant-labs/forge/pull/3951))
+- **deploy:** an OpenBao static seal key can be rotated ([#3936](https://github.com/reliant-labs/forge/pull/3936))
+- **deploy:** a database on your own cluster takes an image, resources, storage, locale and placement ([#3979](https://github.com/reliant-labs/forge/pull/3979))
+- **db:** forge-dbdrill restores the newest backup, checks it and reports ([#3977](https://github.com/reliant-labs/forge/pull/3977))
+- **deploy:** forge.QueryComponent renders the in-cluster component that runs db query ([#3948](https://github.com/reliant-labs/forge/pull/3948))
+- **deploy:** backups for a database on your own cluster ([#3980](https://github.com/reliant-labs/forge/pull/3980))
+- **grant-writer:** forge-grant-writer writes OpenBao access from typed requests ([#3972](https://github.com/reliant-labs/forge/pull/3972))
+- **deploy:** secret_checks = "declared" has the cluster pull an image the deployer's login was refused ([#3952](https://github.com/reliant-labs/forge/pull/3952))
+- **deploy:** workloads in other clusters can read a self-run OpenBao (trusted_clusters) ([#3950](https://github.com/reliant-labs/forge/pull/3950))
+- **deploy:** the query component creates a CloudNativePG database's read-only password itself ([#3949](https://github.com/reliant-labs/forge/pull/3949))
+- **db:** db query runs through the env's query component without Reliant Cloud ([#3953](https://github.com/reliant-labs/forge/pull/3953))
+- **deploy:** declare a database's owner and roles, with passwords from your secret store ([#3981](https://github.com/reliant-labs/forge/pull/3981))
+
+### Changed
+
+- ci-tools.sh takes its pinned tools from the shared root only ([#4027](https://github.com/reliant-labs/forge/pull/4027))
+- each test's own Postgres and MinIO has a password of its own ([#4029](https://github.com/reliant-labs/forge/pull/4029))
+- Fix greenfield bootstrap and backend container defaults ([#3932](https://github.com/reliant-labs/forge/pull/3932))
+- **openbao:** the TLS denial cases read the container state and its port in one answer ([#4037](https://github.com/reliant-labs/forge/pull/4037))
+- **obsdash:** run the default alerts' SQL on a real ClickHouse in main's gate ([#4030](https://github.com/reliant-labs/forge/pull/4030))
+- **deadcodeguard:** the dead-claims scan takes the same time whatever is in the build cache ([#4039](https://github.com/reliant-labs/forge/pull/4039))
+- **deploy:** delete the flaky TestForwarderExportsValidateInThePinnedCollector ([#4041](https://github.com/reliant-labs/forge/pull/4041))
+- **mobile:** plan for building production mobile apps with forge ([#3773](https://github.com/reliant-labs/forge/pull/3773))
+- **deploy:** bring back the collector check of the exports, with one 10-minute limit for every validate ([#4043](https://github.com/reliant-labs/forge/pull/4043))
+- **deploy:** per-database cluster settings reach the renderer ([#3978](https://github.com/reliant-labs/forge/pull/3978))
+- **dbanalyze:** the pg_stat_statements server retries a port taken while pg_ctl binds it ([#4044](https://github.com/reliant-labs/forge/pull/4044))
+- **symbolicate:** tests close the debug files they open, and a read is shown to close its own ([#4047](https://github.com/reliant-labs/forge/pull/4047))
+- **dbanalyze:** a killed test Postgres leaves no shared memory segment behind on Linux ([#4055](https://github.com/reliant-labs/forge/pull/4055))
+- **skills:** deploy/static-site says how to publish one HTML file ([#3982](https://github.com/reliant-labs/forge/pull/3982))
+- **dbdrill:** docker's start of the test server has a time limit of its own ([#4058](https://github.com/reliant-labs/forge/pull/4058))
+
+### Fixed
+
+- **test:** a test whose command was killed at its own time limit is rerun ([#4026](https://github.com/reliant-labs/forge/pull/4026))
+- **uptime:** a derived workload check is up at any answer below 500 ([#4018](https://github.com/reliant-labs/forge/pull/4018))
+- **cli:** a project reached through a symlink is walked, not skipped ([#4013](https://github.com/reliant-labs/forge/pull/4013))
+- **obs:** `obs check --wait` reads the release's health only when the answer can have changed ([#4017](https://github.com/reliant-labs/forge/pull/4017))
+- **obs:** obs check --early-pass does not wait for a service with a thin baseline that runs the new version ([#4014](https://github.com/reliant-labs/forge/pull/4014))
+- **cli:** parseDeliveryObjects builds a deliveryObject, not its deliverySecret alias ([#4036](https://github.com/reliant-labs/forge/pull/4036))
+- **pin:** a pinned forge names itself as the command was typed ([#4035](https://github.com/reliant-labs/forge/pull/4035))
+- **selfupdate:** put back the previous binary only as it was saved ([#4031](https://github.com/reliant-labs/forge/pull/4031))
+- **new:** a Go app deployed without a Dockerfile is built with a Go version that still gets security fixes ([#4003](https://github.com/reliant-labs/forge/pull/4003))
+- **hostslot:** the waiting lines say who the express lane is for, not which variable to set ([#4038](https://github.com/reliant-labs/forge/pull/4038))
+- **generate:** a failed run undoes its changes in a project entered through a symlink ([#4032](https://github.com/reliant-labs/forge/pull/4032))
+- **cli:** first deploys are no longer refused for disk space or lost docker contexts ([#4040](https://github.com/reliant-labs/forge/pull/4040))
+- **alerting:** an org's first autopilot receiver no longer changes its alerts' group keys ([#4046](https://github.com/reliant-labs/forge/pull/4046))
+- **import:** forge project import supabase no longer promises mode 0600 on Windows ([#4048](https://github.com/reliant-labs/forge/pull/4048))
+- **hostslot:** waiters of one process that file at the same instant each get a ticket ([#4050](https://github.com/reliant-labs/forge/pull/4050))
+- **slots:** forge machine slot count works on Windows while other commands wait for a slot ([#4049](https://github.com/reliant-labs/forge/pull/4049))
+- **pgtest:** a killed test Postgres leaves no shared memory segment behind on Linux ([#4051](https://github.com/reliant-labs/forge/pull/4051))
+- **obs:** the AI models table lists models with equal calls in a fixed order ([#4052](https://github.com/reliant-labs/forge/pull/4052))
+- private files are limited to their owner on Windows too ([#4056](https://github.com/reliant-labs/forge/pull/4056))
+- **vuln:** a static site forge does not build gets an SBOM of its published files ([#3998](https://github.com/reliant-labs/forge/pull/3998))
+- **dbdrill:** the connection test reloads Postgres as its user, and the poll interval is no field only tests set ([#4057](https://github.com/reliant-labs/forge/pull/4057))
+
 ## [v1.57.0] - 2026-12-25
 
 ### Added
@@ -11172,7 +11243,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.57.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.58.0...HEAD
+[v1.58.0]: https://github.com/reliant-labs/forge/compare/v1.57.0...v1.58.0
 [v1.57.0]: https://github.com/reliant-labs/forge/compare/v1.56.0...v1.57.0
 [v1.56.0]: https://github.com/reliant-labs/forge/compare/v1.55.0...v1.56.0
 [v1.55.0]: https://github.com/reliant-labs/forge/compare/v1.54.0...v1.55.0

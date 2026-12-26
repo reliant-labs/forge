@@ -256,8 +256,13 @@ from one. This project generates no accessors for those changes: they belong to 
 source repository's code.
 
 The same key declared twice is kept once when both declarations are the same change
-(type, default, variants and whether it is public; the description and `preview_url`
-are not compared).
+(type, default and variants; the description and `preview_url` are not compared).
+
+**Public in one and private in the other is always refused**, from the first release
+that has [`public`](#public): shipping either would publish what one repository keeps
+private, or take a change from a browser that reads it. An unmarked change of a
+`version: 1` file is public, so it conflicts with a private one. Make both say the
+same.
 Two different declarations are the rule `changes-source-conflict`. It warns first: in forge
 v1.12.0 the first declaration ships (this project's, else the first source by
 frontend name) and the conflict is printed. From v1.13.0 the shape and the build are

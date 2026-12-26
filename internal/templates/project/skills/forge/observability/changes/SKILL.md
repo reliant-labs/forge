@@ -257,7 +257,9 @@ A frontend with `source = forge.GitSource {...}` takes its accessors from that
 repository's `changes.yaml`, so forge carries that file into the release (v1.12.0
 and later): read at the source repo's root, at the pinned commit, merged with this
 project's, each file validated alone with errors naming its origin. The same key
-declared twice is kept once when type, default, variants and public/private match; otherwise the
+declared public in one and private in another is always refused (write the same
+`public:` in both). Otherwise the same key declared twice is kept once when type,
+default and variants match, and when they differ the
 `changes-source-conflict` lint rule warns first and gates from v1.13.0. Keep a
 source's changes out with `changes_from_source = False` on the frontend. Details:
 `docs/changes.md`.

@@ -11913,7 +11913,8 @@ schema SecretRoller:
     one it last saw for each workload whose pod template reads it, and on a
     change patches the pod template's `forge.dev/secret-rolled` annotation,
     which rolls the workload the way `kubectl rollout restart` does. The first
-    pass only records the versions: a deploy never rolls twice. It writes
+    pass only records the versions, and so does one that finds a name newly
+    followed or no longer followed: a deploy never rolls twice. It writes
     under its own field manager, so neither `forge env deploy` nor Flux takes the
     annotation back. Nothing watches Secrets cluster-wide.
 

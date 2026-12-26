@@ -22,14 +22,24 @@
 // # What a run does
 //
 // For each workload whose pod template carries release.AnnotationSecretFollow,
-// the Script fingerprints the followed Secrets' versions (the data hash ESO
-// stamps on a Secret it writes, else the resourceVersion) and compares the
-// fingerprint with the workload's [AnnotationSeen]. The first time it only
-// records it, on the workload's metadata, so a deploy never rolls twice. On a
-// change it records it and sets [AnnotationRolled] on the pod template, which
-// rolls the workload as `kubectl rollout restart` does. It patches under its own
-// field manager ([FieldManager]), so a forge apply (which takes back the fields
-// of kubectl's managers) and Flux both leave the annotation alone.
+// the Script compares the followed Secrets' versions (the data hash ESO stamps
+// on a Secret it writes, else the resourceVersion) with those it last saw, kept
+// on the workload's metadata: one fingerprint over all of them ([AnnotationSeen])
+// and a hash for each ([AnnotationVersions]). The first time it only records
+// them, so a deploy never rolls twice. When a Secret the workload followed before
+// and still follows has another version, it records them and sets
+// [AnnotationRolled] on the pod template. When Secrets were only added to or
+// removed from the followed ones it records, and does not roll: the release that
+// changed the list started new pods. A Secret that changes between that start and
+// the roller's first look at it is therefore not rolled for.
+//
+// [AnnotationSeen] is what a forge without [AnnotationVersions] wrote, unchanged,
+// so neither an upgrade nor a return to an older forge rolls anything by itself.
+//
+// Setting [AnnotationRolled] rolls the workload as `kubectl rollout restart`
+// does. The Script patches under its own field manager ([FieldManager]), so a
+// forge apply (which takes back the fields of kubectl's managers) and Flux both
+// leave the annotations alone.
 //
 //forge:exclude-contract: a manifest builder over the Kubernetes API types, one implementation
 package secretroll
@@ -80,8 +90,14 @@ const (
 	// AnnotationSeen is on a workload's metadata: the fingerprint of the
 	// followed Secrets' versions the roller last saw.
 	AnnotationSeen = "forge.dev/secret-seen"
+	// AnnotationVersions is on a workload's metadata: the [AnnotationSeen] it
+	// was written with, then NAME=HASH for each followed Secret, every part
+	// ended by a semicolon. HASH is 16 hex digits over the Secret's name,
+	// version and uid.
+	AnnotationVersions = "forge.dev/secret-versions"
 	// AnnotationRolled is on a workload's pod template: the fingerprint that
-	// last rolled it. Changing it is what rolls the workload.
+	// last rolled it, with "-again" when that is the one before too. Changing
+	// it is what rolls the workload.
 	AnnotationRolled = "forge.dev/secret-rolled"
 
 	runAsUser = 65532

@@ -9,5 +9,5 @@
 # declares none of it has no `clusterSettings` key.
 
 _database_cluster_settings = lambda db: any, bundle: Bundle -> {str:} {
-    _database_server_settings(db) | _database_backup_settings(db, bundle)
+    _database_server_settings(db) | _database_backup_settings(db, bundle) | _database_role_settings(db)
 }

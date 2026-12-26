@@ -1,16 +1,23 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"github.com/reliant-labs/forge/internal/forgequery"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -201,6 +208,81 @@ func TestQueryComponentRenders(t *testing.T) {
 	}
 	if x := shapeExternalDatabasesOf(e); len(x) != 0 {
 		t.Errorf("a database with no Service has no route a control plane can dial: %+v", x)
+	}
+}
+
+// Every ManagedDatabase the component serves gets the create-only reader
+// provisioning, one with a declared owner and roles included, and a password
+// already there stays.
+func TestQueryComponentProvisionsEveryManagedDatabaseReader(t *testing.T) {
+	const old = `databases = [forge.ManagedDatabase {name = "app", spec = {engine = "postgres", instances = 2, storageGiB = 10}}]`
+	if !strings.Contains(queryComponentMain, old) {
+		t.Fatalf("fixture lost %q", old)
+	}
+	out, err := renderQueryComponent(t, strings.Replace(queryComponentMain, old, `databases = [
+        forge.ManagedDatabase {name = "app", spec = {engine = "postgres", instances = 2, storageGiB = 10}}
+        forge.ManagedDatabase {
+            name = "orders"
+            owner = forge.DatabaseOwner {role = "orders", credential = forge.StoreCredential {store = forge.OpenBaoStore {}, password = "ORDERS_DB_PASSWORD"}}
+            roles = [forge.DatabaseRole {name = "reporting", credential = forge.StoreCredential {store = forge.OpenBaoStore {}, password = "REPORTING_DB_PASSWORD"}}]
+        }
+    ]`, 1))
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	objs := queryObjects(t, out)
+	for _, want := range []string{"ExternalSecret/orders-app", "ExternalSecret/orders-role-reporting"} {
+		if _, ok := objs[want]; !ok {
+			t.Errorf("no %s", want)
+		}
+	}
+
+	var args []string
+	for key, o := range objs {
+		if !strings.HasPrefix(key, "Job/forge-query-ensure-reader-") {
+			continue
+		}
+		var job struct {
+			Spec struct {
+				Template struct {
+					Spec struct {
+						Containers []struct {
+							Args []string `json:"args"`
+						} `json:"containers"`
+					} `json:"spec"`
+				} `json:"template"`
+			} `json:"spec"`
+		}
+		if err := json.Unmarshal([]byte(o.raw), &job); err != nil || len(job.Spec.Template.Spec.Containers) != 1 {
+			t.Fatalf("ensure-reader Job: %v %s", err, o.raw)
+		}
+		args = job.Spec.Template.Spec.Containers[0].Args
+	}
+	want := []string{"ensure-reader", "--namespace", "shop-prod", "--env", "prod", "--part-of", "shop", "app", "orders"}
+	if !slices.Equal(args, want) {
+		t.Fatalf("ensure-reader args = %v, want %v", args, want)
+	}
+	if policy := objs["ValidatingAdmissionPolicy/forge-query-ensure-reader-shop-prod"].raw; !strings.Contains(policy, "['app-forge-ro', 'orders-forge-ro']") {
+		t.Errorf("admission policy %s", policy)
+	}
+
+	// What that Job runs, where one database already has its password.
+	cs := fake.NewClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "orders-forge-ro", Namespace: "shop-prod"},
+		Data:       map[string][]byte{"password": []byte("kept")},
+	})
+	dc := deploy.Context{Namespace: "shop-prod", Env: "prod", PartOf: "shop"}
+	if err := forgequery.EnsureReader(context.Background(), cs, dc, args[7:], io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	secrets := cs.CoreV1().Secrets("shop-prod")
+	kept, err := secrets.Get(context.Background(), "orders-forge-ro", metav1.GetOptions{})
+	if err != nil || string(kept.Data["password"]) != "kept" {
+		t.Errorf("existing reader password changed: %v", err)
+	}
+	made, err := secrets.Get(context.Background(), "app-forge-ro", metav1.GetOptions{})
+	if err != nil || made.StringData["username"] != "forge_ro" || made.StringData["password"] == "" {
+		t.Errorf("no reader password for app: %v", err)
 	}
 }
 

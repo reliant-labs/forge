@@ -45,3 +45,26 @@ func TestExpandTierDeclarationsRefusesAnUnknownDatabaseClusterSetting(t *testing
 		t.Fatalf("expand = %v, want the unknown field refused", err)
 	}
 }
+
+// A declared owner and roles reach the Cluster.
+func TestExpandTierDeclarationsAppliesDatabaseRoles(t *testing.T) {
+	rec := databaseRecord("orders", "shop-data")
+	rec["clusterSettings"] = map[string]any{
+		"owner": map[string]any{"role": "shop", "credentialSecret": "orders-app"},
+		"roles": []any{map[string]any{"name": "reporting", "passwordSecret": "orders-role-reporting"}},
+	}
+	out, err := expandTierDeclarations([]any{rec}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := out[0].(map[string]any)["spec"].(map[string]any)
+	bootstrap, _ := spec["bootstrap"].(map[string]any)
+	initdb, _ := bootstrap["initdb"].(map[string]any)
+	if initdb["owner"] != "shop" || initdb["secret"] == nil {
+		t.Errorf("initdb = %v, want the declared owner and its Secret", initdb)
+	}
+	managed, _ := spec["managed"].(map[string]any)
+	if roles, _ := managed["roles"].([]any); len(roles) != 3 {
+		t.Errorf("managed roles = %v, want the declared one beside forge's two", roles)
+	}
+}

@@ -222,6 +222,25 @@ func TestQueue_ReapsDeadWaiters(t *testing.T) {
 	}
 }
 
+// Waiters of one process that file at the same instant, as Windows' coarse
+// clock lets them, each get a ticket, in the order they came.
+func TestQueue_TicketsFiledAtOneInstant(t *testing.T) {
+	at := time.Now()
+	ticketClock = func() time.Time { return at }
+	t.Cleanup(func() { ticketClock = time.Now })
+	q := queue{dir: t.TempDir()}
+	for i := range 12 {
+		tk, err := q.enqueue(record{}, orderNone)
+		if err != nil {
+			t.Fatalf("waiter %d: %v", i, err)
+		}
+		t.Cleanup(tk.remove)
+		if n := q.ahead(tk.name); n != i {
+			t.Errorf("waiter %d has %d ahead of it, want %d", i, n, i)
+		}
+	}
+}
+
 func TestStatus_ListsHolders(t *testing.T) {
 	opt := testOpts(t, 2)
 	opt.Label = "go test ./..."

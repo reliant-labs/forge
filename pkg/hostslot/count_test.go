@@ -2,6 +2,7 @@ package hostslot
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -163,7 +164,7 @@ func TestSetSlotCount_ConcurrentWriters(t *testing.T) {
 	close(start)
 read:
 	for {
-		data, err := os.ReadFile(path)
+		data, err := readSlotCount(path)
 		if err != nil {
 			t.Errorf("read slot count: %v", err)
 			break
@@ -192,6 +193,32 @@ read:
 	}
 	if len(temps) != 0 {
 		t.Errorf("temporary files left after concurrent writes: %v", temps)
+	}
+}
+
+func TestRetryRefused(t *testing.T) {
+	errRefused, errOther := errors.New("another handle has it open"), errors.New("no such file")
+	was := refused
+	refused = func(err error) bool { return errors.Is(err, errRefused) }
+	t.Cleanup(func() { refused = was })
+	for _, tc := range []struct {
+		name  string
+		errs  []error // what each attempt returns
+		calls int
+		want  error
+	}{
+		{"at once", []error{nil}, 1, nil},
+		{"after two refusals", []error{errRefused, errRefused, nil}, 3, nil},
+		{"another error is final", []error{errOther, nil}, 1, errOther},
+		{"another error after a refusal", []error{errRefused, errOther, nil}, 2, errOther},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			err := retryRefused(func() error { calls++; return tc.errs[calls-1] })
+			if !errors.Is(err, tc.want) || calls != tc.calls {
+				t.Errorf("%v after %d attempt(s), want %v after %d", err, calls, tc.want, tc.calls)
+			}
+		})
 	}
 }
 

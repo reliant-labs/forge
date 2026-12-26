@@ -141,3 +141,33 @@ func TestPinnedStoreReads(t *testing.T) {
 		t.Errorf("reads = %v", got)
 	}
 }
+
+// The pre-record preflight of a real deploy may probe image pulls; a preview's
+// may not.
+func TestPreflightBeforeRecordProbesPullsOnlyForARealDeploy(t *testing.T) {
+	real := runPromoteClientDeploy
+	t.Cleanup(func() { runPromoteClientDeploy = real })
+	var probed bool
+	runPromoteClientDeploy = func(_ context.Context, _ string, o deployOptions) error {
+		probed = o.probePulls
+		return nil
+	}
+	preview := cluster.WithWritesFenced(context.Background(), "--plan writes nothing to any cluster")
+	for _, tc := range []struct {
+		name       string
+		ctx        context.Context
+		nonBinding bool
+		want       bool
+	}{
+		{"real deploy", context.Background(), false, true},
+		{"plan only", context.Background(), true, false},
+		{"fenced preview", preview, false, false},
+	} {
+		if _, err := preflightBeforeRecord(tc.ctx, "prod", "v1", envLedger{}, promoteFollowOptions{}, tc.nonBinding); err != nil {
+			t.Fatal(err)
+		}
+		if probed != tc.want {
+			t.Errorf("%s: probePulls = %v, want %v", tc.name, probed, tc.want)
+		}
+	}
+}

@@ -34,7 +34,7 @@ require (
 	github.com/MicahParks/keyfunc/v3 v3.9.2
 	github.com/XSAM/otelsql v0.44.0
 	github.com/brianvoe/gofakeit/v7 v7.19.0
-	github.com/chromedp/cdproto v0.162.1
+	github.com/chromedp/cdproto v0.162.5
 	github.com/chromedp/chromedp v0.24.8
 	github.com/ebitengine/purego v0.11.3
 	github.com/evanw/esbuild v0.28.2

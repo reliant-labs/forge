@@ -43,6 +43,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/contractsrc"
 	"github.com/reliant-labs/forge/internal/depsurface"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/pkg/hostslot"
 )
@@ -139,8 +140,8 @@ func normalizeGenerateScope(projectDir string, raw []string) (contractScope, err
 		}
 		p = strings.TrimSuffix(filepath.ToSlash(p), "/...")
 		if filepath.IsAbs(p) {
-			rel, relErr := filepath.Rel(absProject, p)
-			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			rel, inside := dirpath.Rel(absProject, p)
+			if !inside {
 				return nil, fmt.Errorf("--scope %q is outside the project", arg)
 			}
 			p = rel

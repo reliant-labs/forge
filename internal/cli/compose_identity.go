@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/devstack"
 )
@@ -15,6 +16,9 @@ func composeSpecFor(projectDir, env string, cm *ComposeRuntime) *deploytarget.Co
 		spec.Env[k] = v
 	}
 	if cm.Shared {
+		if link, ok := cmdutil.ProjectLink(projectDir); ok {
+			projectDir = link
+		}
 		spec.ProjectDirectory = devstack.SharedProjectDir(projectDir)
 	} else if spec.Env["COMPOSE_PROJECT_NAME"] == "" {
 		spec.Env["COMPOSE_PROJECT_NAME"] = "forge-" + projectIDForDir(projectDir) + "-" + env

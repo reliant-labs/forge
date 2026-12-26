@@ -944,6 +944,9 @@ func runPipelineSteps(ctx *pipelineContext, flags pipelineFlags, steps []GenStep
 		// a path only while it is still in this state, and spares one
 		// another writer changed after it (forge#2267).
 		checksums.SettleJournal(ctx.AbsPath)
+		if jerr := checksums.JournalError(); jerr != nil {
+			err = errors.Join(err, jerr)
+		}
 		if timer != nil {
 			timer.record(step.Name, time.Since(stepStart))
 		}

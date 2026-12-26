@@ -47,6 +47,7 @@ import (
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/configproto"
 	"github.com/reliant-labs/forge/internal/connectmajor"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/kclmigrate"
 	"github.com/reliant-labs/forge/internal/naming"
@@ -382,6 +383,11 @@ func newPipelineContextWithFlags(projectDir string, flags pipelineFlags) (*pipel
 	abs, err := filepath.Abs(projectDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve project dir: %w", err)
+	}
+	// Steps walk the project and write into it, and the rollback journal
+	// restores it, so all of them get the one real directory.
+	if real := dirpath.Real(abs); real != abs {
+		projectDir, abs = real, real
 	}
 	major := connectmajor.DetectOrDefault(projectDir)
 	// Codegen tool pinning (protoc-gen-connect-go's major) follows the

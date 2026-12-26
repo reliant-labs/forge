@@ -69,6 +69,7 @@ package checksums
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,6 +77,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // rollbackEntry is one journaled path's pre-run state. existed=false
@@ -160,6 +162,10 @@ var rollbackJournal map[string]rollbackEntry
 // BeginRollbackJournal; cleared with the journal.
 var rollbackRoot string
 
+// rollbackErr is the first write this run made that the journal could not
+// record because it is outside rollbackRoot. See JournalError.
+var rollbackErr error
+
 // rollbackTrees are the declared external-tool output paths captured this
 // run (project-relative, slash form). Every regular file that existed under
 // one when it was captured is in the journal, so on restore a file under a
@@ -201,6 +207,7 @@ func BeginRollbackJournal(root string) {
 	rollbackDirty = map[string]bool{}
 	rollbackDirtyTrees = map[string]bool{}
 	rollbackCreated = map[string][sha256.Size]byte{}
+	rollbackErr = nil
 	if abs, err := filepath.Abs(root); err == nil {
 		rollbackRoot = abs
 	} else {
@@ -226,6 +233,7 @@ func clearRollbackState() {
 	rollbackDirtyTrees = nil
 	rollbackCreated = nil
 	rollbackRoot = ""
+	rollbackErr = nil
 }
 
 // RollbackEnabled reports whether journaling is currently ON. Exposed so
@@ -525,9 +533,10 @@ func RecordPreWrite(root, relPath string) { recordPreWrite(root, relPath) }
 // joined destination path (the scaffold-once raw writers in
 // internal/codegen address files as filepath.Join(projectDir, rel) and
 // never thread the pair through). The path is resolved against the
-// journal's armed root; a path outside that root is not captured — the
-// journal restores relative to the root, so an outside path is not ours
-// to rewind.
+// journal's armed root, whichever way it spells it (dirpath.Rel). A path
+// outside that root cannot be captured, because the journal restores
+// relative to the root, and is an error: JournalError reports it, and the
+// pipeline stops on it after the step.
 //
 // This closes the defect where a failed generate run reverted the Tier-1
 // files it wrote but left the scaffold-once files written THE SAME RUN
@@ -535,19 +544,35 @@ func RecordPreWrite(root, relPath string) { recordPreWrite(root, relPath) }
 // dependency was rolled back), stranding the tree in a state that
 // compiles against neither the pre-run nor the post-run world.
 func RecordPreWriteAbs(path string) {
+	_ = recordPreWriteAbs(path)
+}
+
+func recordPreWriteAbs(path string) error {
 	if rollbackJournal == nil {
-		return
+		return nil
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return
+		return noteUnjournaled(fmt.Errorf("record %s before writing it: %w", path, err))
 	}
-	rel, err := filepath.Rel(rollbackRoot, abs)
-	if err != nil || rel == "." || filepath.IsAbs(rel) || hasDotDotPrefix(rel) {
-		return
+	rel, ok := dirpath.Rel(rollbackRoot, abs)
+	if !ok || rel == "." {
+		return noteUnjournaled(fmt.Errorf("%s is outside the project %s, so a failed run cannot restore it", abs, rollbackRoot))
 	}
 	recordPreWrite(rollbackRoot, rel)
+	return nil
 }
+
+func noteUnjournaled(err error) error {
+	if rollbackErr == nil {
+		rollbackErr = err
+	}
+	return err
+}
+
+// JournalError is the first write of this run the journal could not record,
+// or nil. A run with one must fail: it cannot promise to restore the tree.
+func JournalError() error { return rollbackErr }
 
 // RemoveJournaled deletes a forge-owned path after capturing its pre-run
 // bytes, so a `forge generate` that aborts later restores it. It is the
@@ -571,10 +596,12 @@ func RecordPreWriteAbs(path string) {
 //
 // Capture-then-delete fixes both halves at once, because recordPreWrite is
 // first-write-wins: the capture here holds the TRUE pre-run bytes, and a
-// later rewrite's capture is a no-op. A missing file is not an error, and
-// journaling never itself fails a delete.
+// later rewrite's capture is a no-op. A missing file is not an error; a path
+// the journal cannot record is, and is not deleted.
 func RemoveJournaled(path string) error {
-	RecordPreWriteAbs(path)
+	if err := recordPreWriteAbs(path); err != nil {
+		return err
+	}
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}

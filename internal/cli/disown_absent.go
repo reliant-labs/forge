@@ -42,6 +42,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/cliutil"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // runDisownAbsent is the --absent body, split out so tests can drive it.
@@ -85,7 +86,7 @@ func declineScaffolds(w io.Writer, root string, args []string, reason string, dr
 	for _, raw := range args {
 		p := filepath.ToSlash(filepath.Clean(normalizeProjectRelPath(strings.TrimSpace(raw))))
 		if filepath.IsAbs(raw) {
-			if rel, rerr := filepath.Rel(root, raw); rerr == nil {
+			if rel, inside := dirpath.Rel(root, raw); inside {
 				p = filepath.ToSlash(rel)
 			}
 		}

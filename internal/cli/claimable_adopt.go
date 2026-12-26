@@ -110,7 +110,12 @@ func adoptBeforeClaimableDeploy(ctx context.Context, out io.Writer) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	plan := planClaimableAdoption(dir, "")
+	// The project is named after the directory as the user has it.
+	typed, err := cmdutil.StartDir()
+	if err != nil {
+		return nil, err
+	}
+	plan := planClaimableAdoption(dir, adoptionName(typed, ""))
 	if plan.refusal != nil {
 		return nil, &claimableRefusal{exit: exitWrong, code: cloud.CodeInvalidArgument, msg: plan.refusal.msg, next: []string{plan.refusal.next}}
 	}

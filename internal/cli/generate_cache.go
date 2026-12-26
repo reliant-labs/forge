@@ -110,6 +110,7 @@ import (
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/shadowdb"
 	"github.com/reliant-labs/forge/pkg/hostslot"
 )
@@ -1528,6 +1529,7 @@ func generateCachedNoop(projectDir string, flags pipelineFlags) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	abs = dirpath.Real(abs) // as the pipeline spells it
 	if loadGenerateCacheManifest(abs) == nil {
 		return false, nil // nothing on record: no fingerprint worth taking
 	}

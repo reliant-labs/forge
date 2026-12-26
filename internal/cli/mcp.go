@@ -322,7 +322,7 @@ type mcpRunner struct {
 }
 
 func newMCPRunner(newRoot func() *cobra.Command) (*mcpRunner, error) {
-	dir, err := cmdutil.ResolutionRoot()
+	dir, err := cmdutil.StartDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve project directory: %w", err)
 	}

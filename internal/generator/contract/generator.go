@@ -282,8 +282,7 @@ func removeLegacyWrappers(dir string) error {
 // checkout, attributing the damage to a package that had nothing to do with
 // the failure. A missing file is not an error.
 func removeJournaled(path string) error {
-	checksums.RecordPreWriteAbs(path)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	if err := checksums.RemoveJournaled(path); err != nil {
 		return fmt.Errorf("remove %s: %w", path, err)
 	}
 	return nil

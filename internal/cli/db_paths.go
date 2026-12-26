@@ -31,6 +31,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // migrationsDirFlagUsage is the --dir help shared by every db subcommand, so
@@ -103,6 +104,11 @@ func resolveMigrationsDir(flagDir string) string {
 func selectMigrationsDir(flagDir string) (string, error) {
 	if flagDir != "" {
 		dir := dbProjectPath(flagDir)
+		// Spelled as the project's own path, which the databases' directories
+		// are compared with.
+		if rel, inside := dirpath.Rel(dbProjectRoot(), dir); inside {
+			dir = filepath.Join(dbProjectRoot(), rel)
+		}
 		if _, err := config.MigrationsDirDatabase(dbProjectRoot(), dir); err != nil {
 			return "", fmt.Errorf("forge db: --dir %s: %w", dir, err)
 		}

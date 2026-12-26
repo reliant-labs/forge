@@ -62,6 +62,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
@@ -498,8 +499,8 @@ func normalizeRescaffoldPaths(root string, raw []string) ([]string, error) {
 			continue
 		}
 		if filepath.IsAbs(p) {
-			rel, err := filepath.Rel(root, p)
-			if err != nil {
+			rel, inside := dirpath.Rel(root, p)
+			if !inside {
 				return nil, rescaffoldErr(raw, fmt.Sprintf("%s is not inside the project at %s", r, root), "pass a path relative to the project root")
 			}
 			p = rel

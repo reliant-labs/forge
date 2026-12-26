@@ -192,6 +192,12 @@ path from an empty directory to authored protos, in one call.`,
 				return err
 			}
 
+			// In a project entered through a symlink, everything below
+			// works on the real directory.
+			if err := cmdutil.UseRealProjectDir(); err != nil {
+				return fmt.Errorf("resolve the project's directory: %w", err)
+			}
+
 			// Usage-dump suppression for RUNTIME errors only. This
 			// hook runs after flag parsing and arg validation succeed,
 			// so genuine usage mistakes (unknown flag, wrong arg

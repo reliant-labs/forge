@@ -69,6 +69,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/projectstore"
 )
 
@@ -124,8 +125,8 @@ func parseLintScope(root string, raw []string) (*lintScope, error) {
 		if !filepath.IsAbs(abs) {
 			abs = filepath.Join(root, abs)
 		}
-		rel, err := filepath.Rel(root, abs)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		rel, inside := dirpath.Rel(root, abs)
+		if !inside {
 			return nil, cliutil.UserErr("forge lint --scope",
 				fmt.Sprintf("%q is outside the project root %s", r, root), "",
 				"pass a path inside the project, relative to its root")

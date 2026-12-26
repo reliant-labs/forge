@@ -18,6 +18,7 @@ package checksums
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -186,6 +187,9 @@ func TestRecordPreWriteAbs_OutsideRootNotCaptured(t *testing.T) {
 
 	outsideFile := filepath.Join(outside, "elsewhere.go")
 	RecordPreWriteAbs(outsideFile)
+	if err := JournalError(); err == nil || !strings.Contains(err.Error(), "elsewhere.go") {
+		t.Fatalf("JournalError() = %v, want an error naming the file outside the project", err)
+	}
 	if err := os.WriteFile(outsideFile, []byte("package elsewhere\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -195,5 +199,69 @@ func TestRecordPreWriteAbs_OutsideRootNotCaptured(t *testing.T) {
 	}
 	if _, err := os.Stat(outsideFile); err != nil {
 		t.Fatalf("outside-root file must be untouched by the restore: %v", err)
+	}
+}
+
+// A delete the journal cannot undo is refused, not made.
+func TestRemoveJournaled_OutsideRootKeepsTheFile(t *testing.T) {
+	outsideFile := filepath.Join(t.TempDir(), "elsewhere.go")
+	if err := os.WriteFile(outsideFile, []byte("package elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	BeginRollbackJournal(t.TempDir())
+	t.Cleanup(CommitRollback)
+
+	if err := RemoveJournaled(outsideFile); err == nil {
+		t.Error("RemoveJournaled of a file outside the project = nil, want an error")
+	}
+	if _, err := os.Stat(outsideFile); err != nil {
+		t.Errorf("the file must still be there: %v", err)
+	}
+}
+
+// Steps and journal can spell a project reached through a symlink differently.
+// It is one project: the write is restored, and the birth is in one ledger.
+func TestJournal_ProjectSpelledTwoWays(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "forge.yaml"), []byte("name: x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, journal, step string }{
+		{"journal real, step linked", real, link},
+		{"journal linked, step real", link, real},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ResetScaffoldLedgerCache()
+			t.Cleanup(ResetScaffoldLedgerCache)
+			BeginRollbackJournal(tc.journal)
+			t.Cleanup(CommitRollback)
+
+			path := filepath.Join(tc.step, "yours.go")
+			RecordPreWriteAbs(path)
+			if err := JournalError(); err != nil {
+				t.Fatalf("JournalError() = %v", err)
+			}
+			if err := os.WriteFile(path, []byte("package x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			RecordScaffold(tc.step, "yours.go")
+			if !ScaffoldRecorded(tc.journal, "yours.go") {
+				t.Error("a birth recorded under one spelling is unknown under the other")
+			}
+			SettleJournal(tc.journal)
+			if restored := RestoreRollback(tc.journal); len(restored) == 0 {
+				t.Error("nothing was restored")
+			}
+			if _, err := os.Stat(filepath.Join(real, "yours.go")); !os.IsNotExist(err) {
+				t.Errorf("the write must be reverted, stat err = %v", err)
+			}
+		})
 	}
 }

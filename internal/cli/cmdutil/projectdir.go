@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // The resolution root: the directory project lookup starts from.
@@ -41,6 +44,10 @@ import (
 var (
 	projectDirMu       sync.RWMutex
 	projectDirOverride string // absolute, or "" meaning "use os.Getwd()"
+
+	// typedWorkingDir is the working directory as the shell had it, and
+	// realWorkingDir the path UseRealProjectDir replaced it with.
+	typedWorkingDir, realWorkingDir string
 )
 
 // SetProjectDir installs dir as the resolution root for subsequent project
@@ -84,12 +91,89 @@ func ProjectDirOverride() (string, bool) {
 	return projectDirOverride, projectDirOverride != ""
 }
 
-// ResolutionRoot returns the directory project lookup should start from: the
-// --project-dir override when one is installed, otherwise os.Getwd(). This is
-// the single seam every project-locating helper goes through.
-func ResolutionRoot() (string, error) {
+// StartDir returns the directory a command was pointed at, spelled as the user
+// has it: the --project-dir override when one is installed, otherwise
+// os.Getwd(), which answers $PWD, so a shell that entered a directory through a
+// symlink is at the link. A name taken from the directory comes from here.
+func StartDir() (string, error) {
 	if dir, ok := ProjectDirOverride(); ok {
 		return dir, nil
 	}
-	return os.Getwd()
+	dir, err := os.Getwd()
+	projectDirMu.RLock()
+	defer projectDirMu.RUnlock()
+	if err == nil && dir == realWorkingDir {
+		return typedWorkingDir, nil
+	}
+	return dir, err
+}
+
+// ProjectLink returns the symlink the project was reached through, when its own
+// directory is one and leads to projectDir. docker compose names a project
+// after its directory, and prefixes its containers and volumes with the name,
+// so a compose command keeps the spelling the user's own `docker compose` sees.
+func ProjectLink(projectDir string) (link string, ok bool) {
+	dir, err := StartDir()
+	if err != nil {
+		return "", false
+	}
+	root := FindProjectRootFrom(dir)
+	if root == "" {
+		return "", false
+	}
+	real := dirpath.Real(root)
+	return root, real != root && real == projectDir
+}
+
+// ResolutionRoot returns the directory project lookup should start from:
+// StartDir, except in a project whose own directory is a symlink (or, outside
+// a project, at one), where it is the same place under the real directory.
+// This is the single seam every project-locating helper goes through.
+func ResolutionRoot() (string, error) {
+	dir, err := StartDir()
+	if err != nil {
+		return "", err
+	}
+	return throughProjectLink(dir), nil
+}
+
+// UseRealProjectDir makes os.Getwd() answer the real directory, as
+// ResolutionRoot does, when the working directory is in a project whose own
+// directory is a symlink. It covers this process and the tools it runs; the
+// process stays in the same directory. Without it the two disagree: `go list`
+// reports packages under $PWD, the link, and none of them is inside the root
+// forge resolved.
+//
+// Outside a project the path stays as typed: `project new` and `obs init` name
+// the project after it.
+func UseRealProjectDir() error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	real := throughProjectLink(dir)
+	if real == dir || FindProjectRootFrom(dir) == "" {
+		return nil
+	}
+	if err := os.Chdir(real); err != nil {
+		return err
+	}
+	projectDirMu.Lock()
+	typedWorkingDir, realWorkingDir = dir, real
+	projectDirMu.Unlock()
+	return os.Setenv("PWD", real)
+}
+
+// throughProjectLink is dir with the link its project's directory is, if it is
+// one, resolved. The project is looked up from dir as it is: a linked directory
+// inside a project belongs to that project, not to whatever holds its target.
+func throughProjectLink(dir string) string {
+	root := FindProjectRootFrom(dir)
+	if root == "" {
+		root = dir
+	}
+	if real := dirpath.Real(root); real != root {
+		return filepath.Join(real, strings.TrimPrefix(dir, root))
+	}
+	return dir
 }

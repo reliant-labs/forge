@@ -655,13 +655,14 @@ func (c HealthCheck) mostProbes(recorded CheckWindow, w Range) int {
 	return max(recorded.Probes, recorded.Samples, c.expectedProbes(w))
 }
 
-// expectedProbes is the probes c's interval fits in w.
+// expectedProbes rounds up: depending on the schedule's phase, a partial
+// interval can contain a probe too. This must bound even unrecorded probes.
 func (c HealthCheck) expectedProbes(w Range) int {
 	interval := c.Interval
 	if interval <= 0 {
 		interval = release.MinUptimeInterval
 	}
-	return max(0, int(w.To.Sub(w.From)/interval))
+	return max(0, int(math.Ceil(float64(w.To.Sub(w.From))/float64(interval))))
 }
 
 func checkReport(c HealthCheck, w Windows) HealthCheckReport {

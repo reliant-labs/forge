@@ -206,6 +206,9 @@ func (q Workloads) ContainerStates() (Stmt, error) {
 	ready := "MetricName = " + b.str(MetricContainerReady)
 	in := "TimeUnix >= " + start
 	current := "seen >= latest - " + b.u32(uint32(sameCollectionSkew.Seconds()))
+	// A last-terminated reason persists until the next restart. Count an OOM
+	// only when its restart sample exceeds the pre-window baseline, not when
+	// an unrelated restart grows the count later in the window.
 	return b.stmt("SELECT env, workload, toUInt64(toUnixTimestamp(max(counted))) AS last_seen,\n" +
 		"       toUInt64(sum(grew)) AS restarts, toUInt64(max(grew)) AS max_container_restarts, toUInt8(max(oom)) AS oom_killed,\n" +
 		"       multiIf(countIf(" + current + " AND reported AND NOT is_ready) > 0, " + b.str(ContainerNotReady) + ",\n" +
@@ -216,8 +219,9 @@ func (q Workloads) ContainerStates() (Stmt, error) {
 		"           maxIf(TimeUnix, " + in + ") AS seen,\n" +
 		"           maxIf(TimeUnix, " + restarts + " AND " + in + ") AS counted,\n" +
 		"           countIf(" + restarts + " AND " + in + ") > 0 AS measured,\n" +
-		"           greatest(maxIf(Value, " + restarts + " AND " + in + ") - argMaxIf(Value, TimeUnix, " + restarts + " AND TimeUnix < " + start + "), 0) AS grew,\n" +
-		"           grew > 0 AND countIf(" + in + " AND " + reason + " = " + b.str(reasonOOMKilled) + ") > 0 AS oom,\n" +
+		"           argMaxIf(Value, TimeUnix, " + restarts + " AND TimeUnix < " + start + ") AS baseline,\n" +
+		"           greatest(maxIf(Value, " + restarts + " AND " + in + ") - baseline, 0) AS grew,\n" +
+		"           maxIf(Value, " + restarts + " AND " + in + " AND " + reason + " = " + b.str(reasonOOMKilled) + ") > baseline AS oom,\n" +
 		"           countIf(" + ready + " AND " + in + ") > 0 AS reported,\n" +
 		"           reported AND argMaxIf(Value, TimeUnix, " + ready + " AND " + in + ") >= 1 AS is_ready\n" +
 		"    FROM " + b.table(q.Scope, MetricGauge.table()) + "\n    " + where(conds) + "\n" +

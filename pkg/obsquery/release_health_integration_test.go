@@ -98,6 +98,19 @@ func TestReleaseHealthEvidence(t *testing.T) {
 	restarts(jobs, at(-2), 5, "Error")
 	restarts(jobs, at(14), 6, "Error")
 	ready(jobs, at(14), 1)
+	// stale-oom: an old OOM reason persists until a new, non-OOM restart.
+	stale := pod("stale-oom", "stale-oom-1", "app")
+	restarts(stale, at(-2), 2, "OOMKilled")
+	restarts(stale, at(1), 2, "OOMKilled")
+	restarts(stale, at(14), 3, "Error")
+	ready(stale, at(14), 1)
+	// new-oom: an OOM restart in the window still counts when a later
+	// non-OOM restart replaces its termination reason.
+	newOOM := pod("new-oom", "new-oom-1", "app")
+	restarts(newOOM, at(-2), 2, "Error")
+	restarts(newOOM, at(1), 3, "OOMKilled")
+	restarts(newOOM, at(14), 4, "Error")
+	ready(newOOM, at(14), 1)
 	// platform: an agent that sends restarts and no readiness.
 	restarts(pod("platform", "platform-1", "app"), at(14), 0, "")
 	// trio: three replicas that each restart once.
@@ -153,13 +166,15 @@ func TestReleaseHealthEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]obsquery.ContainerFigures{
-		"api":      {LastSeen: at(14), Readiness: obsquery.ContainerReady},
-		"web":      {LastSeen: at(14), Restarts: 2, MaxContainerRestarts: 2, OOMKilled: true, Readiness: obsquery.ContainerNotReady},
-		"jobs":     {LastSeen: at(14), Restarts: 1, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
-		"platform": {LastSeen: at(14), Readiness: obsquery.ContainerReadinessUnreported},
-		"trio":     {LastSeen: at(14), Restarts: 3, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
-		"partly":   {LastSeen: at(14), Readiness: obsquery.ContainerReady},
-		"sidecar":  {LastSeen: at(14), Readiness: obsquery.ContainerNotReady},
+		"api":       {LastSeen: at(14), Readiness: obsquery.ContainerReady},
+		"web":       {LastSeen: at(14), Restarts: 2, MaxContainerRestarts: 2, OOMKilled: true, Readiness: obsquery.ContainerNotReady},
+		"jobs":      {LastSeen: at(14), Restarts: 1, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
+		"stale-oom": {LastSeen: at(14), Restarts: 1, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
+		"new-oom":   {LastSeen: at(14), Restarts: 2, MaxContainerRestarts: 2, OOMKilled: true, Readiness: obsquery.ContainerReady},
+		"platform":  {LastSeen: at(14), Readiness: obsquery.ContainerReadinessUnreported},
+		"trio":      {LastSeen: at(14), Restarts: 3, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
+		"partly":    {LastSeen: at(14), Readiness: obsquery.ContainerReady},
+		"sidecar":   {LastSeen: at(14), Readiness: obsquery.ContainerNotReady},
 	}
 	if len(states) != len(want) {
 		t.Errorf("states = %+v", states)

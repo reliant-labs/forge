@@ -442,6 +442,34 @@ func TestHealthComparedLeavesOurChecksOut(t *testing.T) {
 	}
 }
 
+// Missing probe records must not let a fractional interval's extra probe
+// count as the real request that reaches min_requests.
+func TestHealthPartialIntervalProbeBound(t *testing.T) {
+	for name, real := range map[string]int{"below minimum": 49, "at minimum": 50} {
+		t.Run(name, func(t *testing.T) {
+			in := quietInput(t)
+			in.Windows.Before.From = in.Windows.Before.From.Add(-30 * time.Second)
+			in.Windows.After.To = in.Windows.After.To.Add(30 * time.Second)
+			in.Thresholds.MinRequests = 50
+			in.Services = []ServiceHealth{svc("api", int64(real+16), int64(real+16), 0, 0, 50, 50)}
+			// Only fifteen of the sixteen possible probes were recorded;
+			// the check ends in a failure that traffic must not bypass.
+			in.Health.Checks[0].After = downWindow(1)
+			r := Evaluate(in)
+			if c := r.HealthChecks[0]; c.ProbesBefore != 16 || c.ProbesAfter != 16 {
+				t.Fatalf("probe bounds = %d, %d; want 16 each", c.ProbesBefore, c.ProbesAfter)
+			}
+			if real == 49 {
+				if r.Verdict != Inconclusive || InconclusiveCode(r) != ReasonChecksNotPassing || r.Compared(r.Services[0]) {
+					t.Fatalf("below min_requests = %s %s, compared=%v", r.Verdict, InconclusiveCode(r), r.Compared(r.Services[0]))
+				}
+			} else if r.Verdict != Pass || r.JudgedBy != JudgedByRequests || !r.Compared(r.Services[0]) {
+				t.Fatalf("at min_requests = %s %s, compared=%v", r.Verdict, r.JudgedBy, r.Compared(r.Services[0]))
+			}
+		})
+	}
+}
+
 // A service with traffic to compare is judged by it, whatever the health
 // evidence says: its figures, findings and verdict are the ones it has today.
 func TestHealthLeavesABusyServiceAlone(t *testing.T) {

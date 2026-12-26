@@ -1,0 +1,104 @@
+// forge:deps — consumer-declared interfaces for this package's Deps.
+// The interfaces below are this package's own declarations of what it
+// needs from its Deps; mock_gen.go mocks them. rowreads.Repo satisfies Repository.
+package question
+
+import (
+	"context"
+
+	"connectrpc.com/connect"
+
+	pb "github.com/reliant-labs/reliant/gen/reliant/v1"
+	"github.com/reliant-labs/reliant/internal/db"
+	"github.com/reliant-labs/reliant/internal/db/core"
+	"github.com/reliant-labs/reliant/internal/store"
+)
+
+// Questions lists a chat's or a user's questions. Each takes the chat or user
+// the handler already authorized, and fails closed on an empty one.
+// store.QuestionExtStore satisfies it.
+type Questions interface {
+	ListAnswerablePendingQuestionsByChat(ctx context.Context, chatID string) ([]*db.Question, error)
+	ListAnswerablePendingQuestionsByUser(ctx context.Context, userID string) ([]*db.Question, error)
+	ListAsyncQuestionsByChat(ctx context.Context, chatID string) ([]*db.Question, error)
+	PendingQuestionsByThread(ctx context.Context, chatID string) (map[string]*db.Question, error)
+}
+
+// ChatRows reads a chat's own row, for the access check. store.ChatExtStore
+// satisfies it.
+type ChatRows interface {
+	GetChatRow(ctx context.Context, id string) (*db.ChatRow, error)
+}
+
+// ChatViews reads a chat with its computed state (its main thread), for
+// answering an async question. store.ChatsWithActivityExtStore satisfies it.
+type ChatViews interface {
+	GetChat(ctx context.Context, id string) (*db.Chat, error)
+}
+
+// Repository is the slice of rowreads.Repo the question handlers use.
+type Repository interface {
+	GetQuestionByID(ctx context.Context, id string) (*db.Question, error)
+}
+
+// MessageWriter saves the user's reply after the question is authorized.
+// messagewrite.Service satisfies it.
+type MessageWriter interface {
+	SaveMessageToThread(ctx context.Context, chatID, thread string, role int32, content string, workflowID *string, attachmentIDs []string, displayStyle *int32) (*db.Message, error)
+}
+
+// Resolver resolves a question and announces the chat's activity; AnswerQuestion
+// also records who answered, and only a question still pending. The rest is
+// the claim an async question's answer holds while it is delivered
+// (async_answer.go): the question's answer lock, the claim's steps, and the
+// lookups of the messages a claimed answer left. *questions.Service satisfies
+// it.
+type Resolver interface {
+	ResolveQuestion(ctx context.Context, id string, responseData *string) error
+	AnswerQuestion(ctx context.Context, id string, responseData *string, answeredBy string) (bool, error)
+
+	LockAsyncAnswer(ctx context.Context, id string) (release func(), err error)
+	AsyncAnswerState(ctx context.Context, id string) (*store.AsyncAnswerState, error)
+	ClaimAsyncAnswer(ctx context.Context, id, claimedBy string, response *string) (string, error)
+	ResolveAsyncAnswerClaim(ctx context.Context, id, token string, responseData *string, answeredBy string) (bool, error)
+	SettleAsyncAnswerClaim(ctx context.Context, id, token, chatID string, ids []string, resolveIfLanded bool, responseData *string, answeredBy string) (store.AsyncAnswerSettlement, error)
+	AsyncAnswerLandedIDs(ctx context.Context, chatID string, ids []string) ([]string, error)
+	ClearUndeliveredAsyncAnswer(ctx context.Context, chatID string, ids []string) (int, error)
+	ReclaimRefusedAsyncAnswer(ctx context.Context, chatID, thread string, ids []string) (deleted int, delivered bool, err error)
+}
+
+// Signaler signals a workflow run, resetting an interrupted one so the
+// signal still lands. *workflow.PauseService implements it.
+type Signaler interface {
+	SignalWithRecovery(ctx context.Context, workflowID, signalName string, signalData interface{}, inputUpdate map[string]interface{}) error
+}
+
+// Messenger sends a user's message to a chat's thread: SendMessage for the
+// main thread, SendAgentMessage for a sub-agent's. *chat.Service implements
+// it.
+type Messenger interface {
+	SendMessage(ctx context.Context, req *connect.Request[pb.SendMessageRequest]) (*connect.Response[pb.SendMessageResponse], error)
+	SendAgentMessage(ctx context.Context, req *connect.Request[pb.SendAgentMessageRequest]) (*connect.Response[pb.SendAgentMessageResponse], error)
+}
+
+// Mailbox queues the answer given behind a blocking question and announces it
+// to the chat's open clients. *agentmailbox.Mailbox satisfies it.
+type Mailbox interface {
+	EnqueueAgentMessageOnce(ctx context.Context, msg *db.AgentMessage) (bool, error)
+}
+
+// UserRefetch tells a user's clients to re-read data of a given type (a
+// user_updates refetch). chatupdates.Service satisfies it.
+type UserRefetch interface {
+	EmitUserRefetch(ctx context.Context, userID string, refetchType core.RefetchType, opts core.RefetchOpts) error
+}
+
+// ReplyGate is what the question service asks the chat service about a
+// person answering in someone else's chat (control-plane
+// docs/design/chat-collaboration.md §5.3, §6.1): whether a member's answer is
+// refused, and who an answer's message is recorded as from. *chat.Service
+// satisfies it.
+type ReplyGate interface {
+	MemberReplyRefusal(ctx context.Context, chat *db.Chat, sender string) error
+	ReplyAuthor(ctx context.Context, chat *db.Chat, sender string) db.MessageAuthor
+}

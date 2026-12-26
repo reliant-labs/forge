@@ -160,6 +160,13 @@ func TestGenerateOutcome_GitignoredFilesAreNotChanges(t *testing.T) {
 		t.Errorf("a run that changed only ignored files:\n got %q\nwant %q", b.String(), want)
 	}
 
+	// A file outside the repository (k8s.kcl_dir) is a change, and does not
+	// keep git from answering for the rest.
+	shown, ignored, _ = withoutGitIgnored(root, checksums.WriteSummary{Created: []string{"../infra/config_gen.k", "secrets/dev.yaml"}}, nil)
+	if len(ignored) != 1 || !slices.Equal(shown.Created, []string{"../infra/config_gen.k"}) {
+		t.Errorf("with a file outside the repository: ignored %v, shown %v", ignored, shown.Created)
+	}
+
 	// Outside a git repository nothing is ignored, and nothing is hidden.
 	shown, ignored, _ = withoutGitIgnored(t.TempDir(), sum, nil)
 	if len(ignored) != 0 || shown.Changed() != sum.Changed() {

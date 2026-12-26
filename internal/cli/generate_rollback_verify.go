@@ -288,6 +288,12 @@ func verifyRestoredTree(root string, pre *workTreeSnapshot, journaled, failed []
 	return rollbackResidue{Checked: true, Changed: changed}
 }
 
+// withoutPaths is paths less those in named, which the report lists with their
+// own reason (writeUnverifiedFiles).
+func withoutPaths(paths, named []string) []string {
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(named, p) })
+}
+
 // residueListLimit caps the residue list so a pathological run does not bury
 // the root cause.
 const residueListLimit = 25

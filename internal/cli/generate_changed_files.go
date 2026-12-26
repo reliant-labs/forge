@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
@@ -132,6 +133,12 @@ func gitIgnoredSet(root string, paths []string) map[string]bool {
 	if err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+			// git answers for no path at all when one is outside the
+			// repository (k8s.kcl_dir can be).
+			inside := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return strings.HasPrefix(p, "../") })
+			if len(inside) < len(paths) {
+				return gitIgnoredSet(root, inside)
+			}
 			return nil
 		}
 	}

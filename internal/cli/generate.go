@@ -944,9 +944,6 @@ func runPipelineSteps(ctx *pipelineContext, flags pipelineFlags, steps []GenStep
 		// a path only while it is still in this state, and spares one
 		// another writer changed after it (forge#2267).
 		checksums.SettleJournal(ctx.AbsPath)
-		if jerr := checksums.JournalError(); jerr != nil {
-			err = errors.Join(err, jerr)
-		}
 		if timer != nil {
 			timer.record(step.Name, time.Since(stepStart))
 		}
@@ -1513,14 +1510,17 @@ func rollbackGeneratedTreeVerified(absPath string, stepErr error, onlyReadOnlyRa
 	}
 	residue := verifyRestoredTree(absPath, preRun, append(journaled, restored...), failed)
 	if len(restored) == 0 {
+		unexplained := withoutPaths(residue.Changed, unverified)
 		switch {
 		case onlyReadOnlyRan && len(failed) == 0:
 			fmt.Fprintln(os.Stderr, "↩️  generate stopped before any step that writes had run. No files were changed.")
 		case residue.Clean():
 			fmt.Fprintln(os.Stderr, "↩️  generate failed before changing any file — verified: the tree is unchanged.")
+		case residue.Checked && len(unexplained) == 0:
+			fmt.Fprintln(os.Stderr, "↩️  generate failed; no file was reverted, and not all are as they were before the run:")
 		case residue.Checked:
 			fmt.Fprintln(os.Stderr, "↩️  generate failed; nothing needed reverting, but these files differ from before the run:")
-			writeResidue(os.Stderr, residue.Changed)
+			writeResidue(os.Stderr, unexplained)
 		default:
 			fmt.Fprintln(os.Stderr, "↩️  generate failed; nothing needed reverting (no write this run was recorded). The rest of the "+
 				"tree could not be checked — run `git status` to confirm it is as you left it.")
@@ -1570,6 +1570,9 @@ func rollbackGeneratedTreeVerified(absPath string, stepErr error, onlyReadOnlyRa
 	if len(preserved) > 0 {
 		preservedAt = failedGenerateDir
 		fmt.Fprintf(os.Stderr, "\n🗂  The failing generated sources were preserved under %s/ (same relative paths, plus %s with the full error) so you can inspect the code the error points at. The next successful `forge generate` cleans that directory up.\n", failedGenerateDir, failedGenerateErrorFile)
+		if slices.ContainsFunc(preserved, func(p string) bool { return strings.HasPrefix(p, "../") }) {
+			fmt.Fprintf(os.Stderr, "   Those from outside the project are under %s/%s/.\n", failedGenerateDir, checksums.PreservedOutsideDir)
+		}
 	}
 	// Repeat the ROOT CAUSE output last as well. The report above can run
 	// long (71 reverted files in the observed run), so a `tail -n` must

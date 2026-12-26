@@ -19,6 +19,7 @@ const forgeModule = "github.com/reliant-labs/forge/"
 // or through one another. Each is light: none reaches internal/cli,
 // internal/codegen, pkg/deploy or a cloud SDK.
 var forgeImportsAllowed = []string{
+	"internal/atomicfile",
 	"internal/benefits",
 	"internal/buildinfo",
 	"internal/claimablecaps",

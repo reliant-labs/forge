@@ -92,6 +92,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/cliutil"
@@ -1184,7 +1185,7 @@ func parseDigitsLint(s string) int {
 // It runs the same never-fix invocation as text mode (golangciGateArgs):
 // under `forge lint --fix --quiet` / `--scope` this lane used to pass --fix
 // on, applying the staticcheck/gocritic rewrites #1041 took out of the text
-// driver. Files behind a project-defined build tag get a pass of their own
+// driver. Files behind project-defined build tags get passes of their own
 // (golangci_build_tags.go). A golangci-lint that cannot analyze the module gates as one
 // finding, the runbook.
 func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
@@ -1197,18 +1198,18 @@ func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
 	if runDefault {
 		passes = append(passes, golangciGateArgs(rc, pkgs))
 	}
-	// One more pass per build tag that gates files in the tree, over the
-	// packages holding them (golangci_build_tags.go).
-	inConfig := map[string]bool{}
-	for _, t := range configTags {
-		inConfig[t] = true
-	}
-	for _, set := range scopeBuildTags(discoverBuildTags(rc.moduleDir()), pkgPatterns) {
-		if inConfig[set.tag] {
-			continue
+	// Then the packages holding files behind a build tag, in as few passes as
+	// lint each under its own tag alone (golangci_build_tags.go).
+	tagged := constrainedFiles(rc.moduleDir())
+	sets := scopeBuildTags(discoverBuildTags(tagged), pkgPatterns)
+	for _, group := range groupBuildTags(sets, tagged, configTags) {
+		tags := append([]string{}, configTags...)
+		var dirs []string
+		for _, set := range group {
+			tags, dirs = append(tags, set.tag), append(dirs, set.dirs...)
 		}
-		tags := strings.Join(append(append([]string{}, configTags...), set.tag), ",")
-		passes = append(passes, golangciRunArgs([]string{"--build-tags=" + tags}, set.dirs))
+		slices.Sort(dirs)
+		passes = append(passes, golangciRunArgs([]string{"--build-tags=" + strings.Join(tags, ",")}, slices.Compact(dirs)))
 	}
 	// The passes are independent, so they run at once when the CPU share
 	// allows (golangci_passes.go); their findings merge in this order.

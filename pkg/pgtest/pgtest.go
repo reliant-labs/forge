@@ -40,6 +40,7 @@ package pgtest
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -281,10 +282,11 @@ func bootEmbedded() (baseURL string, port uint32, ep *Embedded, claim *bootClaim
 		return "", 0, nil, nil, choice.err
 	}
 
-	const (
-		user = "forge"
-		pass = "forge"
-	)
+	// A password of this server's own: the port is open to every process on
+	// the machine. The other processes of the pool read it with the URL
+	// (writePoolState).
+	const user = "forge"
+	pass := rand.Text()
 	cfg := embeddedpostgres.DefaultConfig().
 		// The project's postgres, not the library's default (version.go).
 		Version(embeddedpostgres.PostgresVersion(choice.version)).
@@ -335,6 +337,7 @@ func bootEmbedded() (baseURL string, port uint32, ep *Embedded, claim *bootClaim
 		return "", 0, nil, nil, fmt.Errorf("pgtest: connect to embedded postgres: %w", err)
 	}
 	_ = db.Close()
+	markShmSegment(port)
 	// Every database this server creates is copied from template1, so
 	// revoking there gives them all the Postgres 15+ public schema.
 	if tdb, err := open(replaceDBName(base, "template1")); err == nil {
@@ -609,6 +612,10 @@ func shmIDFromPidfile(content string) (int, bool) {
 // exhaust the kernel SHMMNI table (macOS default 32) until every initdb fails
 // with "could not create shared memory segment: No space left on device".
 // Windows postgres uses no SysV shm, so removeShmSegment is a no-op there.
+//
+// The segment may be gone already (markShmSegment). Its id then names nothing:
+// Linux counts a sequence number into every id, so the same id comes back only
+// after millions of new segments, and only this user's could be removed.
 func reclaimShmSegment(pidFile string) {
 	b, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -620,6 +627,23 @@ func reclaimShmSegment(pidFile string) {
 	}
 	// Best-effort: a missing ipcrm / already-gone id is ignored.
 	removeShmSegment(id)
+}
+
+// markShmSegment removes the SysV segment of the server on port while it runs.
+// On Linux a removed segment stays usable by the processes attached to it and
+// is freed when the last one is gone, however it died. Without this, a server
+// killed together with its runtime dir (a sandbox with a /tmp of its own ends)
+// leaves a segment nothing can name any more; 4096 of them, the kernel's
+// default limit, and no postgres starts on the machine (2026-12-26).
+//
+// A server that restarts itself after one of its processes crashed makes a new
+// segment, unmarked, and records it in postmaster.pid: that one is still
+// reclaimShmSegment's. Best-effort: a boot never fails over it.
+func markShmSegment(port uint32) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	reclaimShmSegment(filepath.Join(runtimeDir(port), "data", "postmaster.pid"))
 }
 
 // postmaster reads a postmaster.pid file and reports the server PID and

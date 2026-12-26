@@ -38,9 +38,6 @@ a named refusal or warning here rather than a silent omission):
   * the OIDC writer's role (a warning);
   * the Raft snapshot CronJob (a REFUSAL: a declared backup that does not run
     is worse than none);
-  * clusters other than the one the store runs on: the access document already
-    carries any number of mounts, but their issuers are registered by
-    `forge cloud cluster connect`, which the render does not read yet.
 
 THE THREE PREREQUISITES live here, for every adopter:
   * TLS is on for every listener but a `transitional_reason` one, which warns
@@ -211,6 +208,12 @@ _storage = lambda s: any -> any {
                 if s.gcp_service_account:
                     "gcpServiceAccount": s.gcp_service_account
                 "maxParallel": s.max_parallel
+                if s.ca_configmap:
+                    "caConfigMap": s.ca_configmap
+                if s.ca_secret:
+                    "caSecret": s.ca_secret
+                if s.ca_configmap or s.ca_secret:
+                    "caKey": s.ca_key
             }
     }
 }
@@ -247,6 +250,21 @@ _retired = lambda m: any -> any {
 
 _writer = lambda w: any -> any {
     {"type": w.type, "serviceAccount": w.service_account} if w.type == "service_account" else {"type": w.type, "role": w.role}
+}
+
+# One trusted cluster's entry in the access document: its mount's audience and
+# how the store verifies its tokens.
+_trusted_cluster = lambda ob: any, t: any -> any {
+    {
+        "id": t.id
+        "audience": audience(ob, t.id)
+        if t.issuer.type == "discovery":
+            "oidcDiscoveryURL": t.issuer.url
+            "boundIssuer": t.issuer.url
+        if t.issuer.type == "keys":
+            "jwks": t.issuer.jwks
+            "boundIssuer": t.issuer.issuer
+    }
 }
 
 # The ExternalSecrets that read from the store, grouped by namespace: the names
@@ -303,6 +321,8 @@ _bootstrap = lambda ob: any, src: any, eso_namespaces: [str], target: any -> any
         "escrowGSA": escrow_gsa(ob, src)
         "esoNamespace": _eso_ns(eso_namespaces)
         "sealSecretID": ob.seal.key.name
+        if ob.seal.previous:
+            "previousSealSecretID": ob.seal.previous.key.name
         "escrowSecretID": ob.recovery.escrow.name
         if ob.storage.type == "postgres":
             "passwordSecretID": ob.storage.password.name
@@ -324,10 +344,18 @@ _bootstrap_block = lambda ob: any, ctx: any -> any {
         "escrow_gsa": escrow_gsa(ob, ctx.bootstrap_source)
         "eso_namespace": _eso_ns(ctx.eso_namespaces)
         "seal_secret": ob.seal.key.name
+        if ob.seal.previous:
+            "previous_seal_secret": ob.seal.previous.key.name
         "escrow_secret": ob.recovery.escrow.name
         if ob.storage.type == "postgres":
             "password_secret": ob.storage.password.name
     }
+}
+
+# The BootstrapSecrets holding a seal key: the current one, and during a
+# rotation the previous one.
+_seal_keys = lambda ob: any -> [any] {
+    [ob.seal.key] + ([ob.seal.previous.key] if ob.seal.previous else [])
 }
 
 # The bootstrap values this declaration asks forge to MINT when absent, by
@@ -336,7 +364,7 @@ _bootstrap_block = lambda ob: any, ctx: any -> any {
 # (the recovery escrow is written by the converge Job, never minted).
 _bootstrap_generate = lambda ob: any, src: any -> any {
     _on = True if (src and src.type == "gcpsm") else False
-    _seal = [[ob.seal.key.name, ob.seal.key.generate]] if (_on and ob.seal.key.generate) else []
+    _seal = [[k.name, k.generate] for k in _seal_keys(ob) if k.generate] if _on else []
     _pw = [[ob.storage.password.name, ob.storage.password.generate]] if (_on and ob.storage.type == "postgres" and ob.storage.password.generate) else []
     {p[0]: _gen(p[1]) for p in _seal + _pw}
 }
@@ -355,12 +383,12 @@ _gen = lambda g: any -> any {
 # The prerequisites the store needs before it can start, while the bootstrap
 # source is out of band. Under a GCPSecretManager source the bootstrap
 # component delivers them, so they are not declared here.
-_prereq = lambda ob, name: str, key: str, reason: str -> any {
+_prereq = lambda ob, name: str, keys: [str], reason: str -> any {
     {
         "type": "secret"
         "name": name
         "namespace": ob.namespace
-        "keys": [key]
+        "keys": keys
         "reason": reason
         "value_group": None
     }
@@ -377,11 +405,16 @@ _escrow_warnings = lambda ob: any, ctx: any -> [str] {
     ["OpenBao '${ob.name}' keeps its seal key and `bao operator init` output inside the cluster they protect: bootstrap_source is out of band (the default), so forge neither delivers the key from, nor escrows the recovery output to, anywhere outside it. Losing the cluster loses the key, and with it every backup of the store. Set `bootstrap_source = forge.GCPSecretManager {project = \"...\"}` to deliver the key from Secret Manager and escrow the recovery output there, or declare the escrow you run yourself with `bootstrap_source = forge.OutOfBand {}` and keep this warning as its reminder"] if (not ctx.lifecycle and (not ctx.bootstrap_source or ctx.bootstrap_source.type == "out_of_band")) else []
 }
 
+# The keys of the unseal Secret, as pkg/deploy/openbao reads them.
+_unseal_keys = lambda ob: any -> [str] {
+    ["static-key"] + (["static-key-" + ob.seal.key_id, "static-key-" + ob.seal.previous.key_id] if ob.seal.previous else [])
+}
+
 _required = lambda ob, bootstrap_source: any -> [any] {
     ([
-        _prereq(ob, unseal_secret(ob), "static-key", "OpenBao's static seal key (32 bytes, hex), read as BAO_STATIC_KEY. Escrow it OUTSIDE the cluster: it is also what makes backups readable. Provision it with: kubectl -n ${ob.namespace} create secret generic ${unseal_secret(ob)} --from-literal=static-key=\"$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n')\". A bootstrap_source that generates and escrows it is the declarative alternative")
+        _prereq(ob, unseal_secret(ob), _unseal_keys(ob), "OpenBao's static seal key (32 bytes, hex), read as BAO_STATIC_KEY. Escrow it OUTSIDE the cluster: it is also what makes backups readable. Provision it with: kubectl -n ${ob.namespace} create secret generic ${unseal_secret(ob)} --from-literal=static-key=\"$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n')\". A bootstrap_source that generates and escrows it is the declarative alternative" + ("" if not ob.seal.previous else ". While seal.previous is declared the Secret holds each key under its own id too: static-key and static-key-${ob.seal.key_id} are the current key, static-key-${ob.seal.previous.key_id} the previous one"))
     ] + ([
-        _prereq(ob, storage_secret(ob), "connection-url", "OpenBao's PostgreSQL storage DSN (database ${ob.storage.database}, role ${ob.storage.role}), read as BAO_PG_CONNECTION_URL. Through the Cloud SQL proxy sidecar it dials 127.0.0.1:5432 with sslmode=disable")
+        _prereq(ob, storage_secret(ob), ["connection-url"], "OpenBao's PostgreSQL storage DSN (database ${ob.storage.database}, role ${ob.storage.role}), read as BAO_PG_CONNECTION_URL. " + ("Give it sslmode=verify-full: the pod sets PGSSLROOTCERT to the CA you named" if (ob.storage.ca_configmap or ob.storage.ca_secret) else "Through the Cloud SQL proxy sidecar it dials 127.0.0.1:5432 with sslmode=disable"))
     ] if ob.storage.type == "postgres" else [])) if (not bootstrap_source or bootstrap_source.type == "out_of_band") else []
 }
 
@@ -394,6 +427,7 @@ _required = lambda ob, bootstrap_source: any -> [any] {
 #   secrets            Bundle.required_secrets
 #   remote_cluster_of  a StoreSource -> the id of the cluster it lands on, or
 #                      "" when that is the store's own
+#   trusted            OpenBao.trusted_clusters as {id, context, issuer}
 #   eso_namespaces     namespaces of the ESO installs on the same cluster
 #   bootstrap_source   Bundle.bootstrap_source
 #   gateways           Bundle.gateways
@@ -423,7 +457,16 @@ render = lambda ob: any, ctx: any -> any {
     # A binding is (cluster, namespace): a source on another cluster is not this
     # cluster's namespace of the same name, and is granted nothing here.
     _bindings_ = _bindings([s for s in _sources if not ctx.remote_cluster_of(s.source)], _id)
-    _remote = [s for s in _sources if ctx.remote_cluster_of(s.source)]
+    # A trusted cluster is granted what is delivered to it, on its own mount.
+    _trusted_ids = [t.id for t in ctx.trusted]
+    assert not any t in ctx.trusted { t.context == _target.cluster or t.id == _id }, \
+        "OpenBao.trusted_clusters names the cluster the store itself runs on ('${_target.cluster}', id '${_id}'). That cluster is already trusted; declare only the others"
+    assert all t in ctx.trusted { _valid_id(t.id) }, \
+        "OpenBao.trusted_clusters: ${[t.id for t in ctx.trusted if not _valid_id(t.id)]} cannot name an auth mount (letters, digits, '_' and '-'). Give the cluster a plain name: `connected_cluster` on its forge.ClusterTarget"
+    assert len({t.id: 0 for t in ctx.trusted}) == len(ctx.trusted) and len({t.context: 0 for t in ctx.trusted}) == len(ctx.trusted), \
+        "OpenBao.trusted_clusters declares a cluster twice (${[t.id for t in ctx.trusted]}): one entry per cluster, each with its own connected_cluster name"
+    _trusted_bindings = [b for t in ctx.trusted for b in _bindings([s for s in _sources if ctx.remote_cluster_of(s.source) == t.id], t.id)]
+    _remote = [s for s in _sources if ctx.remote_cluster_of(s.source) and ctx.remote_cluster_of(s.source) not in _trusted_ids]
     _binding_ns = [b["namespace"] for b in _bindings_]
     _aud = audience(ob, _id)
     assert not any m in ob.retired_auth_mounts { m.name == mount_name(_id) }, \
@@ -446,7 +489,11 @@ render = lambda ob: any, ctx: any -> any {
             "caConfigMap": ca_configmap(ob)
             "duration": ob.tls.duration
         }
-        "seal": {"keyID": ob.seal.key_id}
+        "seal": {
+            "keyID": ob.seal.key_id
+            if ob.seal.previous:
+                "previousKeyID": ob.seal.previous.key_id
+        }
         "recoverySecret": ob.name + "-recovery"
         "kv": {"mount": ob.kv.mount, "maxVersions": ob.kv.max_versions}
         if ob.transit:
@@ -473,9 +520,9 @@ render = lambda ob: any, ctx: any -> any {
             "env": _env
             "serviceAccount": STORE_SERVICE_ACCOUNT
             "selfCluster": _id
-            "clusters": [{"id": _id, "audience": _aud}]
-            if _bindings_:
-                "bindings": _bindings_
+            "clusters": [{"id": _id, "audience": _aud}] + [_trusted_cluster(ob, t) for t in ctx.trusted]
+            if _bindings_ + _trusted_bindings:
+                "bindings": _bindings_ + _trusted_bindings
         }
         # Namespaces whose pods may reach the API: ESO's, and every namespace
         # that holds a SecretStore for this store. The converge Job publishes
@@ -492,7 +539,8 @@ render = lambda ob: any, ctx: any -> any {
     ] + [
         "OpenBao consumer '${c.name}' reads ${g.path} by glob: ${g.wildcard_read_reason}" for c in ob.consumers for g in c.grants if g.wildcard_read_reason
     ] \
-      + ["OpenBao '${ob.name}' is read from cluster '${c}' (ExternalSecrets: ${_joined(sorted([s.name for s in _remote if ctx.remote_cluster_of(s.source) == c]))}) and does not trust it: no auth mount, role or grant is derived for that cluster, so their SecretStore cannot log in on auth/${mount_name(c)} unless something else writes it (a `delegated` consumer can). Keep the source on the store's cluster, or write that mount yourself (forge.OpenBao.trusted_clusters, which declares the trust, is not in this release)" for c in sorted({ctx.remote_cluster_of(s.source): 0 for s in _remote})] \
+      + (["OpenBao '${ob.name}' is mid seal-key rotation: it decrypts with both key '${ob.seal.key_id}' (current) and '${ob.seal.previous.key_id}' (seal.previous). Once the new key is current and the store has re-encrypted to it, drop seal.previous"] if ob.seal.previous else []) \
+      + ["OpenBao '${ob.name}' is read from cluster '${c}' (ExternalSecrets: ${_joined(sorted([s.name for s in _remote if ctx.remote_cluster_of(s.source) == c]))}) and does not trust it: no auth mount, role or grant is derived for that cluster, so their SecretStore cannot log in on auth/${mount_name(c)} unless something else writes it (a `delegated` consumer can). Declare the cluster in forge.OpenBao.trusted_clusters, or keep the source on the store's cluster" for c in sorted({ctx.remote_cluster_of(s.source): 0 for s in _remote})] \
       + (["OpenBao '${ob.name}' spreads its replicas over nodes only as a preference (ha.node_spread = preferred): ${ob.ha.node_spread_reason}. Two replicas can land on one node and a single node loss then takes both"] if ob.replicas > 1 and ob.ha.node_spread == "preferred" else []) \
       + ["OpenBao retired auth mount '${m.name}' is FORCED (${m.reason}): the converge Job disables it even if it still has roles, revoking every token it issued" for m in ob.retired_auth_mounts if m.force] \
       + _escrow_warnings(ob, ctx) \
@@ -531,7 +579,7 @@ render = lambda ob: any, ctx: any -> any {
             # import (`forge secret import --to-bootstrap`): the seal key, the
             # Postgres password, and the recovery escrow the converge Job
             # writes (SF7). The CLI reads this as a typo guard.
-            "bootstrap_names": sorted([ob.seal.key.name, ob.recovery.escrow.name] + ([ob.storage.password.name] if ob.storage.type == "postgres" else []))
+            "bootstrap_names": sorted([k.name for k in _seal_keys(ob)] + [ob.recovery.escrow.name] + ([ob.storage.password.name] if ob.storage.type == "postgres" else []))
             # Which of those the bootstrap source MINTS when they are absent
             # (BootstrapSecret.generate): `forge env deploy` creates each, once,
             # with the deployer's credentials. A value the operator provides is

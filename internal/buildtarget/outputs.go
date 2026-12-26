@@ -83,6 +83,14 @@ func MatchOutputs(dir, pattern string) ([]string, error) {
 	return out, nil
 }
 
+// isAbsAnywhere reports whether raw is absolute on Unix or on Windows, so a
+// declaration is judged alike on both. filepath.IsAbs knows only its own
+// system: "/abs" is not absolute on Windows, nor is "C:/abs" on Linux.
+func isAbsAnywhere(raw string) bool {
+	s := filepath.ToSlash(strings.TrimSpace(raw))
+	return path.IsAbs(s) || filepath.IsAbs(raw) || (len(s) >= 2 && s[1] == ':')
+}
+
 // parseOutputPattern parses an output pattern with the inputs grammar and
 // refuses what an output may not name: an absolute path, a `..` segment, a
 // negation, or the whole working directory.
@@ -93,7 +101,7 @@ func parseOutputPattern(raw string) (inputPattern, error) {
 		return inputPattern{}, fmt.Errorf("output path is empty")
 	case strings.HasPrefix(s, "!"):
 		return inputPattern{}, fmt.Errorf("output %q: an output names files the build writes; it has no `!` exclusion", raw)
-	case path.IsAbs(s) || filepath.IsAbs(raw) || (len(s) >= 2 && s[1] == ':'):
+	case isAbsAnywhere(raw):
 		return inputPattern{}, fmt.Errorf("output %q is absolute; outputs are relative to the build's working directory", raw)
 	}
 	for _, seg := range strings.Split(s, "/") {

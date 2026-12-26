@@ -49,6 +49,13 @@ func WritesFenced(ctx context.Context) (string, bool) {
 	return reason, ok
 }
 
+// withoutWriteFence lifts the fence for the one write that changes no object
+// of the release: the pull probe's pod, which is created, read and deleted
+// (pull_probe.go).
+func withoutWriteFence(ctx context.Context) context.Context {
+	return context.WithValue(ctx, writeFenceKey{}, nil)
+}
+
 // KubectlCommand builds `kubectl <args>` (args as passed, `--context` and all)
 // honouring the write fence: under WithWritesFenced, a command whose verb can
 // change cluster state comes back with Cmd.Err set, so Run, Output and Start
@@ -62,6 +69,11 @@ func KubectlCommand(ctx context.Context, args ...string) *exec.Cmd {
 		ctx = context.Background()
 	}
 	cmd := exec.CommandContext(ctx, "kubectl", args...)
+	if reason, fenced := SecretReadsFenced(ctx); fenced {
+		if verb, reads := kubectlReadsSecret(args); reads {
+			cmd.Err = fmt.Errorf("%w (%s): kubectl %s was not run", ErrSecretReadFenced, reason, verb)
+		}
+	}
 	if reason, fenced := WritesFenced(ctx); fenced {
 		if verb, writes := kubectlWrites(args); writes {
 			cmd.Err = fmt.Errorf("%w (%s): kubectl %s was not run", ErrWritesFenced, reason, verb)

@@ -143,6 +143,47 @@ The Job's NetworkPolicy gains egress to the GKE metadata server
 source is declared; without it a default-deny policy leaves the Job unable to
 get a token.
 
+### Rotating the seal key
+
+`StaticSeal.previous` gives the store a second key it can decrypt with. A
+rotation is three releases; wait for each rollout to finish before the next.
+
+| Release | `seal.key` / `key_id` | `seal.previous` | What happens |
+|---|---|---|---|
+| 1 | old | **new** | every pod learns the new key; nothing is re-encrypted |
+| 2 | **new** | old | the active node re-encrypts the root and recovery keys as it unseals (`upgrading stored keys` in its log) |
+| 3 | new | removed | the store opens with the new key alone |
+
+```kcl
+# release 2
+seal = forge.StaticSeal {
+    key_id = "prod-2"
+    key = forge.BootstrapSecret {name = "openbao-unseal-prod-2", generate = forge.GeneratedSecret {bytes = 32, encoding = "hex"}}
+    previous = forge.StaticSealKey {key_id = "prod-1", key = forge.BootstrapSecret {name = "openbao-unseal-prod"}}
+}
+```
+
+- The new key is a **second** BootstrapSecret with its own `key_id`. Before
+  release 1, create its container and grant `reader_gsa` `secretAccessor` on it,
+  as for the first.
+- Take a backup first, and rehearse on a throwaway store.
+- Roll back release 2 only to release 1, never past it: a pod without the new
+  key cannot open a store already re-encrypted to it.
+- With a managed bootstrap source, releases 1 and 2 read a separate
+  `<name>-unseal-<pair-hash>` Secret (the same name across the swap). It holds
+  `static-key` and `static-key-<key_id>` for both keys. Release 3 returns to
+  `<name>-unseal` with the new key alone. ESO orphans the pair Secret when its
+  ExternalSecret is pruned: do not delete it until release 3 has fully rolled
+  out, no old pod template references it, and the rollback window to release 2
+  has closed. Then delete the orphan Secret as a separate cleanup; the new
+  pods do not reference it.
+- Under `OutOfBand`, all releases read `<name>-unseal`; you provide all three
+  entries while `previous` is declared. Before release 3, `static-key` must
+  hold the new key. Retain **both** ID-addressed entries until release 3 has
+  fully rolled out, including any restarting old containers, and the rollback
+  window to release 2 has closed, then remove them in a separate cleanup.
+- Keep the old key escrowed while a backup taken under it must stay readable.
+
 ### Removing the recovery Secret
 
 Once the recovery output is kept outside the cluster (the escrow, or your own
@@ -162,6 +203,28 @@ Two things to know before you delete it:
 
 Recreating access to a store whose own login is broken needs the recovery keys
 from your copy (`OPENBAO_BREAK_GLASS_TOKEN`, see the Job's refusal).
+
+## A Postgres you run: verify its certificate
+
+`OpenBaoPostgres {host = ...}` dials with `sslmode=require`: encrypted, not
+authenticated. Name the CA that signed the server certificate, in a ConfigMap
+or a Secret in the store's namespace (at `ca_key`, default `ca.crt`), and the
+connection is `sslmode=verify-full`:
+
+```python
+storage = forge.OpenBaoPostgres {
+    host = "openbao-pg-rw.db.svc"      # must be a SAN of the server certificate
+    ca_configmap = "openbao-pg-ca"     # or ca_secret; only ca_key is mounted
+    password = forge.BootstrapSecret {name = "openbao-pg-password-prod"}
+}
+```
+
+forge mounts that one key, sets `PGSSLMODE` / `PGSSLROOTCERT`, and writes both
+into the DSN it composes. A DSN you provide yourself (`OutOfBand`) should say
+`sslmode=verify-full`; one that still says `require` checks the certificate
+chain but not the host name. The pod that rolls out with the CA can read the
+previous DSN if it starts before the operator rewrites it: restart the store
+once after that deploy.
 
 ## `forge.OutOfBand` and the escrow warning
 

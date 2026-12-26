@@ -120,7 +120,8 @@ type ManagedDatabaseSpec struct {
 
 	// Backup tunes this database's backups on a target that backs it up
 	// (Reliant Cloud). Nil keeps the target's own retention. On a cluster
-	// you run forge renders no backups, so declaring it there is refused.
+	// you run it applies only beside a declared backup store, and is refused
+	// without one.
 	// +optional
 	Backup *DatabaseBackupSpec `json:"backup,omitempty"`
 

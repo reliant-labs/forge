@@ -12,6 +12,12 @@ human credential is stored separately from delegated automation and claimable
 capabilities. It carries no selected organization and no snapshot of org grants.
 There is no `forge org use`, and login/logout take no organization selector.
 
+`forge login` is for standalone forge. Under a host application that sets
+`$FORGE_CREDENTIAL_HELPER` (Reliant does), the host's sign-in is the only one:
+`forge login` is refused there, a login stored on the machine is not used, and
+`forge logout` removes it. For a one-off other identity, use `--token` or the
+env's token variable.
+
 ## First deployment
 
 ```sh

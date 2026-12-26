@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -142,6 +143,8 @@ type ManifestRefs struct {
 	// lint) reads this map. A reference marked `optional: true` is in
 	// OptionalSecrets instead.
 	Secrets map[ResourceRef]map[string]struct{}
+	// DataSecrets excludes image-pull references; a pull cannot prove data keys.
+	DataSecrets map[ResourceRef]map[string]struct{}
 	// OptionalSecrets is Secrets for references marked `optional: true`.
 	// Such a reference has two modes. While the Secret is ABSENT it demands
 	// nothing: kubelet starts the pod without it, so no gate may report it.
@@ -176,6 +179,7 @@ type ManifestRefs struct {
 func newManifestRefs() ManifestRefs {
 	return ManifestRefs{
 		Secrets:            map[ResourceRef]map[string]struct{}{},
+		DataSecrets:        map[ResourceRef]map[string]struct{}{},
 		OptionalSecrets:    map[ResourceRef]map[string]struct{}{},
 		ConfigMaps:         map[ResourceRef]map[string]struct{}{},
 		OptionalConfigMaps: map[ResourceRef]map[string]struct{}{},
@@ -236,7 +240,11 @@ func (s refSink) secret(name, key string, optional bool) {
 		into = s.refs.OptionalSecrets
 	}
 	for _, c := range s.contexts {
-		addRef(into, ResourceRef{Context: c, Namespace: s.namespace, Name: name}, key)
+		ref := ResourceRef{Context: c, Namespace: s.namespace, Name: name}
+		addRef(into, ref, key)
+		if !optional {
+			addRef(s.refs.DataSecrets, ref, key)
+		}
 	}
 }
 
@@ -251,8 +259,8 @@ func (s refSink) configMap(name, key string, optional bool) {
 }
 
 func (s refSink) pullSecret(name string) {
-	s.secret(name, "", false)
 	for _, c := range s.contexts {
+		addRef(s.refs.Secrets, ResourceRef{Context: c, Namespace: s.namespace, Name: name}, "")
 		s.refs.ImagePullSecrets[ResourceRef{Context: c, Namespace: s.namespace, Name: name}] = struct{}{}
 	}
 }
@@ -282,9 +290,10 @@ func (s refSink) pullSecret(name string) {
 // bare name let a Secret in one namespace hide a reference from another that
 // nothing provides.
 //
-// A cert-manager Certificate and an external-secrets.io ExternalSecret
-// PROVIDE their Secret the same way (operatorProvidedSecret): their operator
-// writes it when it reconciles the object this apply creates. The no-cluster
+// A cert-manager Certificate, an external-secrets.io ExternalSecret and a
+// CloudNativePG Cluster PROVIDE their Secrets the same way
+// (operatorProvidedSecrets): their operator writes them when it reconciles the
+// object this apply creates. The no-cluster
 // gate (CheckSecretSupply) already counted them; this live path did not, so a
 // release that added a Certificate and the pod mounting its Secret was refused
 // with "the Secret does not exist" and could ship only with --skip-preflight,
@@ -307,53 +316,93 @@ func dropSelfProvided(manifests string, place RefPlacement, refs *ManifestRefs) 
 		md, _ := mapAt(root, "metadata")
 		name := stringAt(md, "name")
 		var into []map[ResourceRef]map[string]struct{}
+		names := []string{name}
 		switch stringAt(root, "kind") {
 		case "Secret":
 			into = []map[ResourceRef]map[string]struct{}{refs.Secrets, refs.OptionalSecrets}
 		case "ConfigMap":
 			into = []map[ResourceRef]map[string]struct{}{refs.ConfigMaps, refs.OptionalConfigMaps}
 		default:
-			provided, ok := operatorProvidedSecret(root)
-			if !ok {
-				continue
-			}
-			name = provided
+			names = operatorProvidedSecrets(root)
 			into = []map[ResourceRef]map[string]struct{}{refs.Secrets, refs.OptionalSecrets}
 		}
-		if name == "" {
-			continue
-		}
 		namespace, contexts := place.place(doc, node)
-		for _, c := range contexts {
-			for _, m := range into {
-				delete(m, ResourceRef{Context: c, Namespace: namespace, Name: name})
+		for _, name := range names {
+			if name == "" {
+				continue
+			}
+			for _, c := range contexts {
+				for _, m := range into {
+					delete(m, ResourceRef{Context: c, Namespace: namespace, Name: name})
+				}
 			}
 		}
 	}
 }
 
-// operatorProvidedSecret is the Secret an operator writes for doc, the
-// document's root: a cert-manager.io Certificate's spec.secretName, or an
+// operatorProvidedSecrets are the Secrets an operator writes for doc, the
+// document's root: a cert-manager.io Certificate's spec.secretName; an
 // external-secrets.io ExternalSecret's spec.target.name, else its own name
 // (ESO names the Secret after the ExternalSecret when no target name is
-// given). The Secret lands in the document's own namespace. The same rules
-// as CollectCertManagerSecretNames and CollectExternalSecretsNames, which the
-// no-cluster gate reads.
-func operatorProvidedSecret(root map[string]any) (string, bool) {
+// given); or what CloudNativePG generates for a Cluster. The Secrets land in
+// the document's own namespace. The same rules as
+// CollectCertManagerSecretNames, CollectExternalSecretsNames and
+// CollectCloudNativePGSecretNames, which the no-cluster gate reads.
+func operatorProvidedSecrets(root map[string]any) []string {
 	group, _, _ := strings.Cut(strings.TrimSpace(stringAt(root, "apiVersion")), "/")
 	spec, _ := mapAt(root, "spec")
+	md, _ := mapAt(root, "metadata")
 	switch kind := stringAt(root, "kind"); {
 	case kind == "Certificate" && strings.EqualFold(group, "cert-manager.io"):
-		return stringAt(spec, "secretName"), true
+		return []string{stringAt(spec, "secretName")}
 	case kind == "ExternalSecret" && strings.EqualFold(group, "external-secrets.io"):
 		target, _ := mapAt(spec, "target")
 		if name := stringAt(target, "name"); name != "" {
-			return name, true
+			return []string{name}
 		}
-		md, _ := mapAt(root, "metadata")
-		return stringAt(md, "name"), true
+		return []string{stringAt(md, "name")}
+	case kind == "Cluster" && strings.EqualFold(group, "postgresql.cnpg.io"):
+		return cnpgGeneratedSecrets(stringAt(md, "name"), spec)
 	}
-	return "", false
+	return nil
+}
+
+// cnpgGeneratedSecrets are the Secrets CloudNativePG generates for the Cluster
+// named cluster: the application login "-app", "-superuser" when superuser
+// access is enabled, and its certificates. A Secret the Cluster was HANDED
+// (bootstrap.<method>.secret, superuserSecret, certificates.*) is not
+// generated, so whoever made it has to have made it.
+func cnpgGeneratedSecrets(cluster string, spec map[string]any) []string {
+	if cluster == "" {
+		return nil
+	}
+	handed := func(at map[string]any, key string) bool {
+		_, ok := at[key]
+		return ok
+	}
+	var out []string
+	add := func(suffix string, given bool) {
+		if !given {
+			out = append(out, cluster+"-"+suffix)
+		}
+	}
+
+	bootstrap, _ := mapAt(spec, "bootstrap")
+	login := false
+	for _, method := range []string{"initdb", "recovery", "pg_basebackup"} {
+		if m, ok := mapAt(bootstrap, method); ok && handed(m, "secret") {
+			login = true
+		}
+	}
+	add("app", login)
+	superuser, _ := spec["enableSuperuserAccess"].(bool)
+	add("superuser", !superuser || handed(spec, "superuserSecret"))
+
+	certificates, _ := mapAt(spec, "certificates")
+	add("ca", handed(certificates, "serverCASecret"))
+	add("server", handed(certificates, "serverTLSSecret"))
+	add("replication", handed(certificates, "replicationTLSSecret"))
+	return out
 }
 
 // CollectManifestGVKs walks a `---`-separated multi-doc YAML manifest stream
@@ -432,6 +481,23 @@ func collectRefs(node any, sink refSink) {
 // key it lacks is still worth saying. imagePullSecrets carry no `optional`
 // field and are unaffected.
 func collectSecretRefs(v map[string]any, sink refSink) {
+	// CNPG's supplied credentials and certificates are dependencies, not
+	// operator-generated supply. Match the API group so lookalike resources
+	// with these fields do not acquire CNPG's semantics.
+	group, _, _ := strings.Cut(strings.TrimSpace(stringAt(v, "apiVersion")), "/")
+	if stringAt(v, "kind") == "Cluster" && strings.EqualFold(group, "postgresql.cnpg.io") {
+		spec, _ := mapAt(v, "spec")
+		superuser, _ := mapAt(spec, "superuserSecret")
+		if name := stringAt(superuser, "name"); name != "" {
+			sink.secret(name, "", false)
+		}
+		certificates, _ := mapAt(spec, "certificates")
+		for _, key := range []string{"serverCASecret", "serverTLSSecret", "clientCASecret", "replicationTLSSecret"} {
+			if name := stringAt(certificates, key); name != "" {
+				sink.secret(name, "", false)
+			}
+		}
+	}
 	// secretKeyRef: {name, key} — a single (Secret, key) projection.
 	if skr, ok := mapAt(v, "secretKeyRef"); ok {
 		if name := stringAt(skr, "name"); name != "" {
@@ -874,6 +940,18 @@ type PreflightOpts struct {
 	// KEY SET; only the live byte equality needs cluster reads).
 	SecretValues SecretValueGetter
 
+	// Owners, when set, is Bundle.secret_checks = "declared": Secrets are
+	// judged by who writes them and never read (secret_owners.go). Secrets,
+	// SecretValues and PullCreds are then ignored.
+	Owners SecretOwnerReader
+
+	// PullProbe, in declared mode (Owners), asks the cluster to pull each
+	// image the registry refused this machine's login for and nothing
+	// running vouches for (pull_probe.go). It creates a pod, so a run that
+	// writes nothing leaves it nil, and those images are then warnings the
+	// deploy settles.
+	PullProbe ImagePullProber
+
 	// ProvisionedByDeploy are the Secrets THIS deploy creates AFTER the
 	// preflight runs, so the live existence check must not demand them
 	// up-front. Today that is exactly the forge.KubeconfigSecret declarations
@@ -948,6 +1026,9 @@ type RequiredSecret struct {
 	// prerequisites are checked in (RequiredSecretContexts, else Context), the
 	// conservative choice for a Secret nothing attributes to a cluster.
 	Contexts []string
+	// StoreReads names, per key, the store value and version a store-backed
+	// declaration reads. Declared mode compares a value_group by it.
+	StoreReads map[string]string
 }
 
 // ProvisionedSecret is one Secret THIS deploy creates after the preflight, so
@@ -1133,6 +1214,13 @@ type PreflightResult struct {
 	// no-cluster check that ALWAYS runs (incl. dry-run / local clusters) — it's
 	// the complement to the live Secret preflight. See CheckSecretSupply.
 	UndeclaredSecretMounts []UndeclaredSecretMount
+	// UnverifiedNewSecretKeys is declared mode's refusal, keyed like
+	// MissingSecretKeys: keys this release is the first to reference that
+	// nothing readable proves. These BLOCK.
+	UnverifiedNewSecretKeys map[string][]string
+	// SecretWarnings are declared mode's other unproven keys and value
+	// groups. They do NOT block.
+	SecretWarnings []string
 	// Store is the store-source preflight: gaps in how store-backed Secrets
 	// would be delivered (CRDs, operator owner, store readiness, values the
 	// store lacks). Its blocking findings BLOCK; Store.Warnings do not.
@@ -1152,6 +1240,7 @@ func (r PreflightResult) OK() bool {
 		len(r.MissingRequiredSecretKeys) == 0 &&
 		len(r.ByteMatchMismatches) == 0 &&
 		len(r.UndeclaredSecretMounts) == 0 &&
+		len(r.UnverifiedNewSecretKeys) == 0 &&
 		r.Store.Empty()
 }
 
@@ -1215,6 +1304,9 @@ func PreflightReport(ctx context.Context, opts PreflightOpts) (PreflightResult, 
 	for _, w := range result.OptionalKeyWarnings {
 		fmt.Printf("preflight: %s\n", w)
 	}
+	for _, w := range result.SecretWarnings {
+		fmt.Printf("preflight: %s\n", w)
+	}
 	for _, w := range result.Store.Warnings {
 		fmt.Printf("preflight: %s\n", w)
 	}
@@ -1270,7 +1362,10 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 		MissingSecretKeys:         map[string][]string{},
 		MissingConfigMapKeys:      map[string][]string{},
 		MissingRequiredSecretKeys: map[string][]string{},
+		UnverifiedNewSecretKeys:   map[string][]string{},
 	}
+
+	lookup := opts.useOwners()
 
 	hasContext := strings.TrimSpace(opts.Context) != ""
 
@@ -1290,7 +1385,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	// cluster-provided Secret the bundle deliberately doesn't render). Gating it
 	// to the no-cluster path keeps the two checks non-overlapping: live check
 	// when a cluster is present, render-time back-prop when it isn't.
-	if opts.Secrets == nil || !hasContext {
+	if (opts.Secrets == nil && lookup == nil) || !hasContext {
 		if misses := CheckSecretSupply(opts.Manifests, opts.SecretSupply); len(misses) > 0 {
 			result.UndeclaredSecretMounts = misses
 		}
@@ -1313,6 +1408,9 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	// bundled coordination primitives so the extracted per-check helpers stay
 	// under the argument limit.
 	sink := preflightSink{mu: &mu, result: &result, recordErr: recordErr, multiCluster: spansClusters(opts, refs)}
+	if lookup != nil && hasContext {
+		sink.denied = map[string]error{}
+	}
 
 	// Secret checks — one lookup per distinct Secret, each in the namespace
 	// and on the cluster of the object that references it, only when a
@@ -1418,6 +1516,9 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	if opts.Secrets != nil && len(opts.RequiredSecrets) > 0 && len(requiredSecretContexts(opts)) > 0 {
 		checkRequiredSecrets(ctx, opts, refs, &wg, sink)
 	}
+	if lookup != nil {
+		checkSecretsByOwner(ctx, lookup, opts, refs, &wg, sink)
+	}
 
 	// Store-backed Secrets (forge.StoreSource): the operator and its CRDs, the
 	// store's readiness and whether it holds the names read. Each expectation
@@ -1449,6 +1550,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	if firstErr != nil {
 		return PreflightResult{}, firstErr
 	}
+	settleDeniedImages(ctx, opts, sink.denied, &result)
 	for _, v := range result.MissingRequiredSecretKeys {
 		sort.Strings(v)
 	}
@@ -1462,6 +1564,7 @@ func runPreflightChecks(ctx context.Context, opts PreflightOpts) (PreflightResul
 	sort.Strings(result.VolumeResizeRefusals)
 	sort.Strings(result.VolumeResizeWarnings)
 	sort.Strings(result.OptionalKeyWarnings)
+	result.finishSecretWarnings(opts)
 	return result, nil
 }
 
@@ -1478,6 +1581,9 @@ type preflightSink struct {
 	// multiCluster qualifies every finding's subject with its cluster — see
 	// spansClusters.
 	multiCluster bool
+	// denied, when not nil (declared mode), collects the auth-denied images
+	// for settleDeniedImages instead of recording them as unverifiable.
+	denied map[string]error
 }
 
 // checkImages fans out one existence lookup per distinct image, skipping refs
@@ -1646,6 +1752,10 @@ func (s preflightSink) recordUnverifiable(ref string, err error, live *liveImage
 		s.result.ImageWarnings = append(s.result.ImageWarnings, fmt.Sprintf(
 			"the registry refused to confirm image %q (%v), but the live target is running it (%s); proceeding",
 			ref, err, where))
+		return
+	}
+	if s.denied != nil {
+		s.denied[ref] = err
 		return
 	}
 	s.result.UnverifiableImages = append(s.result.UnverifiableImages, fmt.Sprintf("%s (%v)", ref, err))
@@ -2383,8 +2493,7 @@ func FormatPreflightReport(r PreflightResult) string {
 	var b strings.Builder
 	b.WriteString("deploy preflight failed — the live target is missing dependencies the rendered manifests require:\n")
 
-	writeMissingKeyBlock(&b, "Secret", r.MissingSecretKeys)
-	writeMissingKeyBlock(&b, "ConfigMap", r.MissingConfigMapKeys)
+	writeReferencedKeyBlocks(&b, r)
 
 	if len(r.MissingImages) > 0 {
 		b.WriteString("\n  Images not found:\n")
@@ -2478,7 +2587,7 @@ func FormatPreflightReport(r PreflightResult) string {
 		b.WriteString("      local cluster alone — it would diverge dev from the cloud.\n")
 	}
 	writeVolumeResizeFix(&b, r)
-	writeUndeclaredSecretFix(&b, r)
+	writeSecretSupplyFixes(&b, r)
 	if len(r.MissingRequiredSecretKeys) > 0 {
 		b.WriteString("  - provision the DECLARED external Secret(s) above out-of-band in their\n")
 		b.WriteString("      namespace (e.g. the cert-manager `cloudflare-api-token`); forge does\n")
@@ -2495,6 +2604,41 @@ func FormatPreflightReport(r PreflightResult) string {
 	}
 	b.WriteString("  - or pass --skip-preflight to bypass this check (you accept the risk of a crash-on-apply).")
 	return b.String()
+}
+
+// writeReferencedKeyBlocks lists the referenced Secret and ConfigMap keys that
+// block: absent ones, then declared mode's unproven new ones.
+func writeReferencedKeyBlocks(b *strings.Builder, r PreflightResult) {
+	writeMissingKeyBlock(b, "Secret", r.MissingSecretKeys)
+	writeMissingKeyBlock(b, "ConfigMap", r.MissingConfigMapKeys)
+	writeUnverifiedSecretBlock(b, r)
+}
+
+// writeSecretSupplyFixes is the remedies for Secrets nothing provides or proves.
+func writeSecretSupplyFixes(b *strings.Builder, r PreflightResult) {
+	writeUndeclaredSecretFix(b, r)
+	writeUnverifiedSecretFix(b, r)
+}
+
+// writeUnverifiedSecretBlock lists declared mode's refusals.
+func writeUnverifiedSecretBlock(b *strings.Builder, r PreflightResult) {
+	if len(r.UnverifiedNewSecretKeys) == 0 {
+		return
+	}
+	b.WriteString("\n  Secret keys this release is the first to reference, which nothing but the Secret itself can prove (secret_checks = \"declared\" reads none):\n")
+	for _, name := range slices.Sorted(maps.Keys(r.UnverifiedNewSecretKeys)) {
+		fmt.Fprintf(b, "    - Secret %s: %s\n", name, strings.Join(r.UnverifiedNewSecretKeys[name], ", "))
+	}
+}
+
+// writeUnverifiedSecretFix is the remedy for [writeUnverifiedSecretBlock].
+func writeUnverifiedSecretFix(b *strings.Builder, r PreflightResult) {
+	if len(r.UnverifiedNewSecretKeys) == 0 {
+		return
+	}
+	b.WriteString("  - give each unproven Secret an owner forge can ask: a forge.ExternalSecret with a `source`, a\n")
+	b.WriteString("      cert-manager Certificate or a CloudNativePG Cluster. For one you provision by hand, deploy\n")
+	b.WriteString("      this release once with secret_checks = \"live\", as an identity that may read Secrets.\n")
 }
 
 // writeMissingKeyBlock renders one "<kind> <ns/name> missing keys: [...]"

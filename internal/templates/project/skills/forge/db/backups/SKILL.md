@@ -42,6 +42,28 @@ the app at the restored database.
 default) and warned about outside it. A copy restored in the web app is
 discarded 14 days after it is ready unless adopted.
 
+## A cluster you run
+
+Nothing is backed up until the database says where to. The cluster needs the
+CloudNativePG operator and its Barman Cloud plugin.
+
+```kcl
+forge.ManagedDatabase {
+    name = "shop"
+    spec = {backup = {retentionDays = 14}}      # default 7
+    backups = forge.DatabaseBackups {
+        destination = "gs://acme-db-backups/prod"
+    }
+}
+```
+
+A `gs://` destination signs in with the cluster's workload identity: grant the
+ServiceAccount named after the database write access to the bucket. An `s3://`
+one names a Secret (`credentials_secret`). Give each env its own destination.
+`forge db backups` and `forge db restore` read Reliant Cloud only: here, read
+`kubectl get backups.postgresql.cnpg.io`, and restore by declaring a database
+with `spec.restore` and the same `backups.destination`.
+
 A dev database is not restored this way: repair or reset it (`db/recovery`).
 Full detail, including the `--json` fields: the `db` skill, "Forge DB
 commands", and `forge db restore --help`.

@@ -15,6 +15,8 @@ import (
 // collected, here is how to ship it to the hosted store, here is how to opt
 // into a local store.
 func TestResolveContainerFreeLocalEnvHasNoStore(t *testing.T) {
+	// Standalone: under a host application the remedy is the host's sign-in.
+	t.Setenv("FORGE_CREDENTIAL_HELPER", "")
 	cp := "https://api.reliantapi.com"
 	f := Facts{
 		Env: "dev", Declared: true, Enabled: true, HasLocal: true, LocalLifecycle: true, NoLocalStore: true, ControlPlane: cp,
@@ -64,5 +66,20 @@ func TestResolveNoLocalStoreKeepsTheOtherPaths(t *testing.T) {
 	withStore := Facts{Env: "dev", Declared: true, Enabled: true, HasLocal: true, LocalLifecycle: true}
 	if dec, err := Resolve(withStore, ""); err != nil || dec.Backend != BackendLocal {
 		t.Errorf("an env with a ClickStack: got %+v, %v; want local", dec, err)
+	}
+}
+
+// Under a host application `forge login` is refused, so it is not suggested.
+func TestNoLocalStoreUnderAHostNamesTheHostsSignIn(t *testing.T) {
+	t.Setenv("FORGE_CREDENTIAL_HELPER", "/some/helper")
+	_, err := Resolve(Facts{
+		Env: "dev", Declared: true, Enabled: true, HasLocal: true, LocalLifecycle: true, NoLocalStore: true,
+		ControlPlane: "https://api.reliantapi.com",
+	}, "")
+	if err == nil || strings.Contains(err.Error(), "forge login") || !strings.Contains(err.Error(), "sign in to the application") {
+		t.Fatalf("err = %v, want the host's sign-in and no `forge login`", err)
+	}
+	if got := SuggestedOf(err); len(got) != 1 || got[0] != "forge env up dev" {
+		t.Errorf("suggested %v, want only the env up", got)
 	}
 }

@@ -30,8 +30,11 @@ const (
 	// teardownTimeout bounds the cleanup, which runs even when the drill's own
 	// time is up: a restored copy of the data does not stay behind.
 	teardownTimeout = 10 * time.Minute
-	defaultPoll     = 5 * time.Second
 )
+
+// pollInterval is how often a drill looks whether what it waits for has
+// happened. A var, so the tests need not wait seconds.
+var pollInterval = 5 * time.Second
 
 var (
 	clusterGVR = schema.GroupVersionResource{Group: "postgresql.cnpg.io", Version: "v1", Resource: "clusters"}
@@ -47,9 +50,8 @@ type Drill struct {
 	// Inspect runs the checks against the restored cluster as its owner, whose
 	// password it is given, adding to the report. Nil connects with pgx.
 	Inspect func(ctx context.Context, password string, reference time.Time, r *Report) error
-	// Now and Poll default to time.Now and five seconds.
-	Now  func() time.Time
-	Poll time.Duration
+	// Now defaults to time.Now.
+	Now func() time.Time
 }
 
 // Report is one drill's outcome. It holds counts, versions and times, never a
@@ -250,11 +252,7 @@ func (d *Drill) remove(ctx context.Context) error {
 
 // until polls done until it reports true, errors, or ctx ends.
 func (d *Drill) until(ctx context.Context, done func() (bool, error), waiting func() string) error {
-	poll := d.Poll
-	if poll <= 0 {
-		poll = defaultPoll
-	}
-	tick := time.NewTicker(poll)
+	tick := time.NewTicker(pollInterval)
 	defer tick.Stop()
 	for {
 		ok, err := done()

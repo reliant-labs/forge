@@ -13,7 +13,10 @@
 package atomicfile
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -29,10 +32,18 @@ import (
 const tempPrefix = ".forge-tmp-"
 
 // Seams for the tests: the rename and the fsync are the two steps a crash
-// consequence depends on.
+// consequence depends on; openPrivate is how a private file comes to be.
 var (
-	renameFile = replaceFile
-	syncFile   = func(f *os.File) error { return f.Sync() }
+	renameFile  = replaceFile
+	syncFile    = func(f *os.File) error { return f.Sync() }
+	openPrivate = createPrivate
+)
+
+// Where a private file that could not be made private is reported, and that
+// it is reported once: a drive without access rights refuses every file alike.
+var (
+	warnings        io.Writer = os.Stderr
+	unprotectedOnce sync.Once
 )
 
 // scratchRoots are directories whose contents are thrown away by the process
@@ -87,21 +98,46 @@ func isScratch(path string) bool {
 // through to its target. A path that exists but is not a regular file (a
 // device, a FIFO) cannot be replaced by rename and is written in place.
 //
+// A perm without group and other bits (0600, 0700) asks for a private file.
+// Windows has no mode bits, so there the file is limited to the current user,
+// SYSTEM and Administrators, before anything is written to it. Access rights
+// that someone set on an existing file itself are kept, as its mode is
+// elsewhere; those it only inherits from its folder are replaced. A file that
+// takes no rights from its folder keeps its own whatever perm says: Windows
+// reports 0666 for it, which a caller that keeps the mode passes on.
+//
+// A drive that holds no access rights (FAT, some network shares) does not fail
+// the write: the first such file is reported on stderr.
+//
 // On any error the target is untouched and the temp file is removed.
 func WriteFile(path string, data []byte, perm fs.FileMode) error {
+	return WriteFunc(path, perm, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// WriteFunc is WriteFile for content that fill writes piece by piece, such as
+// a download. An error of fill leaves the target untouched too.
+func WriteFunc(path string, perm fs.FileMode, fill func(io.Writer) error) error {
 	target, fi, err := resolveTarget(path)
 	if err != nil {
 		return err
 	}
-	existing := fi != nil
+	existing, private := fi != nil, perm&0o077 == 0
 	if existing {
 		if !fi.Mode().IsRegular() {
-			return os.WriteFile(target, data, perm)
+			var data bytes.Buffer
+			if err := fill(&data); err != nil {
+				return err
+			}
+			return os.WriteFile(target, data.Bytes(), perm)
 		}
 		perm = fi.Mode().Perm()
+		private = private || hasOwnRights(target)
 	}
 
-	tmp, err := createTemp(filepath.Dir(target), perm)
+	tmp, unprotected, err := createTemp(filepath.Dir(target), perm, private)
 	if err != nil {
 		return err
 	}
@@ -113,7 +149,11 @@ func WriteFile(path string, data []byte, perm fs.FileMode) error {
 		}
 	}()
 
-	if _, err := tmp.Write(data); err != nil {
+	var notKept error
+	if existing && private && unprotected == nil {
+		notKept = keepRights(tmpName, target)
+	}
+	if err := fill(tmp); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -138,6 +178,14 @@ func WriteFile(path string, data []byte, perm fs.FileMode) error {
 		return err
 	}
 	committed = true
+	if unprotected != nil {
+		unprotectedOnce.Do(func() {
+			_, _ = fmt.Fprintf(warnings, "Warning: %s could not be limited to your account (%v): everyone who can read its folder can read it. Other private files forge writes to the same drive are no better protected, and are not reported.\n", target, unprotected)
+		})
+	}
+	if notKept != nil {
+		_, _ = fmt.Fprintf(warnings, "Warning: the access rights set on %s could not be kept (%v): it is limited to your account now.\n", target, notKept)
+	}
 	return nil
 }
 
@@ -224,14 +272,20 @@ func RemoveStaleTemp(path string, minAge time.Duration, now time.Time) (bool, er
 	return true, nil
 }
 
-func createTemp(dir string, perm fs.FileMode) (*os.File, error) {
+// createTemp creates the sibling temp file. unprotected is why a private one
+// is not limited to the current user.
+func createTemp(dir string, perm fs.FileMode, private bool) (f *os.File, unprotected, err error) {
 	for range 100 {
 		name := filepath.Join(dir, tempPrefix+strconv.FormatUint(rand.Uint64(), 36))
-		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		if private {
+			f, unprotected, err = openPrivate(name, perm)
+		} else {
+			f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		}
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
-		return f, err
+		return f, unprotected, err
 	}
-	return nil, &fs.PathError{Op: "createtemp", Path: filepath.Join(dir, tempPrefix+"*"), Err: fs.ErrExist}
+	return nil, nil, &fs.PathError{Op: "createtemp", Path: filepath.Join(dir, tempPrefix+"*"), Err: fs.ErrExist}
 }

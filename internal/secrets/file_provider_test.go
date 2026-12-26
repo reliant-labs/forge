@@ -123,8 +123,8 @@ func TestWriteSecretFile_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	// POSIX mode bits only: Windows reports 0666 for any writable file and
-	// protects it with the directory's ACL instead.
+	// POSIX mode bits only: Windows reports 0666 for any writable file.
+	// internal/atomicfile limits it with access rights, and tests them.
 	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 		t.Errorf("mode = %v, want 0600", perm)
 	}

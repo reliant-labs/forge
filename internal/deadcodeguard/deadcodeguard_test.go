@@ -258,6 +258,7 @@ func TestRulesFireOnPlantedDefects(t *testing.T) {
 		"phantom-field|deadcodeguardfixture/internal/phantom.Cross.TestOnly",
 		"phantom-field|deadcodeguardfixture/internal/phantom.Outer.Inner",
 		"phantom-field|deadcodeguardfixture/internal/phantom.label.text",
+		"phantom-field|deadcodeguardfixture/internal/phantom.record.owner",
 	}
 	var gotKeys []string
 	for _, f := range got {
@@ -330,6 +331,9 @@ func TestExemptionsAreLoadBearing(t *testing.T) {
 		{"deadcodeguardfixture/internal/phantom.queryOpts.common", "embedded, and written by a promoted pointer-receiver method"},
 		{"deadcodeguardfixture/internal/phantom.ToolInput.wireArgs", "embeds a json-tagged struct; the decoder writes it through the promoted fields"},
 		{"deadcodeguardfixture/internal/phantom.Options.URL", "re-exported by alias from public package pub: the module's consumers write it"},
+		{"deadcodeguardfixture/internal/phantom.record.id", "written by a literal spelled with an alias of the struct"},
+		{"deadcodeguardfixture/internal/phantom.record.size", "written through an alias of a pointer to the struct"},
+		{"deadcodeguardfixture/internal/phantom.table.row", "embedded under an alias, and written through its promoted field"},
 		{"deadcodeguardfixture/internal/fakes.Row.Value", "test support: only test files import package fakes"},
 		{"deadcodeguardfixture/internal/fakes.Runner.Rows", "same test-support package"},
 		{"deadcodeguardfixture/internal/fakes.Echo", "a test-support package's no-op is test code"},

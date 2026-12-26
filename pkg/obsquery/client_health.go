@@ -15,10 +15,12 @@ package obsquery
 //     does too, and its KSCrash crash event carries the session it crashed
 //     in), and a session is crashed when one of its log records is a crash
 //     (ClientCrashSQL). Users are app.installation.id, else user.id.
-//   - ClientExitsSQL counts EXITS from MetricKit's daily payloads (iOS, the
+//   - ClientExitsSQL counts EXITS: MetricKit's daily payloads (iOS, the
 //     MXMetricPayload span opentelemetry-swift's MetricKitInstrumentation
-//     writes): pre-aggregated per device and day, so it needs no session or
-//     user identity at all, and reports a build's crash-free exits.
+//     writes), pre-aggregated per device and day, and Android's
+//     ApplicationExitInfo records (app.exit), one per process exit. Neither
+//     needs a session or user identity, and together they report a build's
+//     crash-free exits.
 //
 // A build is app.build (the resource attribute: CFBundleVersion, versionCode),
 // else service.version. Symbolication is not part of this: a crash counts
@@ -165,7 +167,7 @@ func ClientBuildsSQL() string {
 	return `WITH recs AS (
   SELECT ` + ClientBuildSQL + ` AS build, ResourceAttributes['service.version'] AS version,
          ` + session("LogAttributes") + ` AS session, ` + user("LogAttributes") + ` AS user,
-         ` + ClientCrashSQL + ` AS crash, SeverityNumber >= 17 AND NOT ` + ClientCrashSQL + ` AS error, Timestamp AS ts
+         ` + ClientCrashSQL + ` AS crash, SeverityNumber >= 17 AND NOT ` + ClientCrashSQL + ` AND NOT ` + sqlAppExit + ` AS error, Timestamp AS ts
   FROM otel_logs
   WHERE ` + clientWhere("Timestamp") + `
   UNION ALL
@@ -242,29 +244,87 @@ func metricKitSum(keys []string) string {
 // ClientExitsColumns names ClientExitsSQL's select list, in order.
 var ClientExitsColumns = []string{"build", "version", "exits", "crash_exits", "payloads", "first_seen"}
 
-// ClientExitsSQL is one row per build from MetricKit's daily payloads in the
-// range, newest first (CompareClientBuilds): its exits and the crash exits
-// among them, how many payloads (device-days) reported, and when its first
-// payload was seen (in the ClientChronologyDays before the range's end). The
-// build is the payload's own metadata (app_build_version, else
-// latest_application_version), not the resource's: a payload describes the
-// previous day and may arrive after an update.
+// Android's ApplicationExitInfo, as the app logs it (the
+// instrument/android/exits skill): one record per exit of the app's process,
+// read at the next launch, with event name app.exit and the reason in
+// app.exit.reason, by name (the REASON_ constant's suffix, lower case) or by
+// number. The process that exited may have run an older build than the one
+// that reports it, so the record names it in app.exit.build (from
+// setProcessStateSummary), and the reporting build stands in when it does not.
+const (
+	// EventAppExit is the event name of an ApplicationExitInfo record.
+	EventAppExit = "app.exit"
+	// AttrKeyAppExitReason is its reason.
+	AttrKeyAppExitReason = "app.exit.reason"
+	// AttrKeyAppExitBuild is the build of the process that exited.
+	AttrKeyAppExitBuild = "app.exit.build"
+)
+
+// androidCrashExitReasons are the ApplicationExitInfo reasons that are the
+// app's own failure: a Java crash (REASON_CRASH, 4), a native crash
+// (REASON_CRASH_NATIVE, 5), an ANR (REASON_ANR, 6) and a failed start
+// (REASON_INITIALIZATION_FAILURE, 7). Every other reason (the user, the
+// system reclaiming memory, an update, a permission change) is an exit, not
+// a crash.
+var androidCrashExitReasons = []string{"crash", "crash_native", "anr", "initialization_failure", "4", "5", "6", "7"}
+
+// sqlAppExit selects an ApplicationExitInfo record: an exit of an earlier
+// process, counted among the exits and never as an error of the build that
+// reports it.
+const sqlAppExit = `(EventName = '` + EventAppExit + `' OR LogAttributes['event.name'] = '` + EventAppExit + `')`
+
+func sqlStringList(vals []string) string {
+	q := make([]string, len(vals))
+	for i, v := range vals {
+		q[i] = "'" + v + "'"
+	}
+	return strings.Join(q, ", ")
+}
+
+// ClientExitsSQL is one row per build of the app's process exits in the
+// range, newest first (CompareClientBuilds), from both platforms' own exit
+// accounting:
+//
+//   - iOS: MetricKit's daily payloads, pre-aggregated per device and day (the
+//     MXMetricPayload span); payloads counts them. The build is the payload's
+//     own metadata (app_build_version, else latest_application_version), not
+//     the resource's: a payload describes the previous day and may arrive
+//     after an update.
+//   - Android: one ApplicationExitInfo record per exit (EventAppExit), by
+//     app.exit.build, else the reporting build.
+//
+// exits and crash_exits sum both; an app is one platform, and a React Native
+// app reporting from both counts the exits of both. first_seen is the build's
+// first exit record in the ClientChronologyDays before the range's end, and a
+// build with no exit record in the range is no row.
 func ClientExitsSQL() string {
+	reason := "lower(LogAttributes['" + AttrKeyAppExitReason + "'])"
 	return `SELECT build, anyIf(ver, in_range) AS version,
-       sumIf(crash + other, in_range) AS exits,
+       sumIf(ex, in_range) AS exits,
        sumIf(crash, in_range) AS crash_exits,
-       countIf(in_range) AS payloads,
+       sumIf(pl, in_range) AS payloads,
        min(Timestamp) AS first_seen
 FROM (
   SELECT if(SpanAttributes['metrickit.metadata.app_build_version'] != '', SpanAttributes['metrickit.metadata.app_build_version'], SpanAttributes['metrickit.latest_application_version']) AS build,
          SpanAttributes['metrickit.latest_application_version'] AS ver,
-         ` + metricKitSum(metricKitCrashExits) + ` AS crash, ` + metricKitSum(metricKitOtherExits) + ` AS other,
+         ` + metricKitSum(metricKitCrashExits) + ` + ` + metricKitSum(metricKitOtherExits) + ` AS ex,
+         ` + metricKitSum(metricKitCrashExits) + ` AS crash,
+         toUInt64(1) AS pl,
          Timestamp >= {from:DateTime64(9)} AS in_range, Timestamp
   FROM otel_traces
   WHERE ` + clientChronologyWhere("Timestamp") + ` AND SpanName = 'MXMetricPayload'
+  UNION ALL
+  SELECT if(LogAttributes['` + AttrKeyAppExitBuild + `'] != '', LogAttributes['` + AttrKeyAppExitBuild + `'], ` + ClientBuildSQL + `) AS build,
+         ResourceAttributes['service.version'] AS ver,
+         toFloat64(1) AS ex,
+         toFloat64(` + reason + ` IN (` + sqlStringList(androidCrashExitReasons) + `)) AS crash,
+         toUInt64(0) AS pl,
+         Timestamp >= {from:DateTime64(9)} AS in_range, Timestamp
+  FROM otel_logs
+  WHERE ` + clientChronologyWhere("Timestamp") + ` AND ` + sqlAppExit + `
 )
 GROUP BY build
-HAVING build != '' AND payloads > 0
+HAVING build != '' AND countIf(in_range) > 0
 ORDER BY ` + clientChronologyOrder
 }
 
@@ -281,8 +341,9 @@ type ClientBuild struct {
 	Errors          uint64    `json:"errors"`
 	FirstSeen       time.Time `json:"first_seen"`
 	LastSeen        time.Time `json:"last_seen"`
-	// Exits and CrashExits are MetricKit's, summed over Payloads device-days;
-	// zero when it reported none for the build.
+	// Exits and CrashExits are the build's process exits and the crashes
+	// among them: MetricKit's (iOS), summed over Payloads device-days, and
+	// ApplicationExitInfo's (Android); zero when neither reported any.
 	Exits      float64 `json:"exits,omitempty"`
 	CrashExits float64 `json:"crash_exits,omitempty"`
 	Payloads   uint64  `json:"payloads,omitempty"`
@@ -300,8 +361,9 @@ func (b ClientBuild) CrashFreeUsers() (rate float64, ok bool) {
 	return crashFree(float64(b.Users), float64(b.CrashedUsers))
 }
 
-// CrashFreeExits is the share of MetricKit's exits that were no crash; ok is
-// false when MetricKit reported no exit for the build.
+// CrashFreeExits is the share of the build's process exits (MetricKit,
+// ApplicationExitInfo) that were no crash; ok is false when none was
+// reported for the build.
 func (b ClientBuild) CrashFreeExits() (rate float64, ok bool) {
 	return crashFree(b.Exits, b.CrashExits)
 }
@@ -455,5 +517,84 @@ func clientNumbers(s string) []uint64 {
 			out[i] = n
 		}
 	}
+	return out
+}
+
+// ClientCrashIssuesColumns names ClientCrashIssuesSQL's select list, in order.
+var ClientCrashIssuesColumns = []string{"fingerprint", "build", "events", "first_seen", "title"}
+
+// ClientCrashIssuesSQL is one row per (crash issue, build) of the app's crash
+// records (ClientCrashSQL): how many of the issue's crashes each build had,
+// and when first. fingerprint is the issue's grouping key: ServerFingerprintSQL,
+// or IssueFingerprintSQL with the app's symbolicated stacks re-keyed (its
+// parameters are then bound beside the scope's).
+func ClientCrashIssuesSQL(fingerprint string) string {
+	return `SELECT ` + fingerprint + ` AS fingerprint, ` + ClientBuildSQL + ` AS build, count() AS events,
+       min(Timestamp) AS first_seen, argMax(` + ServerTitleSQL + `, Timestamp) AS title
+FROM otel_logs
+WHERE ` + clientWhere("Timestamp") + ` AND ` + ClientCrashSQL + ` AND NOT ` + sqlAppExit + `
+GROUP BY fingerprint, build
+HAVING build != ''
+ORDER BY events DESC, fingerprint, build`
+}
+
+// ClientCrashIssueBuild is one row of ClientCrashIssuesSQL.
+type ClientCrashIssueBuild struct {
+	Fingerprint, Build string
+	Events             uint64
+	FirstSeen          time.Time
+	Title              string
+}
+
+// ParseClientCrashIssues reads ClientCrashIssuesSQL's rows.
+func ParseClientCrashIssues(rows Rows) ([]ClientCrashIssueBuild, error) {
+	defer rows.Close()
+	var out []ClientCrashIssueBuild
+	for rows.Next() {
+		var c ClientCrashIssueBuild
+		if err := rows.Scan(&c.Fingerprint, &c.Build, &c.Events, &c.FirstSeen, &c.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// NewCrashIssues are the crash issues build introduced: issues with crashes
+// in build and in no build older than it, in the order every client read
+// uses (CompareClientBuilds: marketing version and build numbers, then first
+// sighting). builds is the app's builds over the same history (their Version
+// and FirstSeen key the order); a build it does not list is taken as older,
+// so an issue is called new only on evidence. The result is the build's rows,
+// most events first; nil when builds does not list build.
+func NewCrashIssues(rows []ClientCrashIssueBuild, builds []ClientBuild, build string) []ClientCrashIssueBuild {
+	known := make(map[string]ClientBuild, len(builds))
+	for _, b := range builds {
+		known[b.Build] = b
+	}
+	judged, ok := known[build]
+	if !ok {
+		return nil
+	}
+	older := map[string]bool{}
+	mine := map[string]ClientCrashIssueBuild{}
+	for _, r := range rows {
+		if r.Build == build {
+			mine[r.Fingerprint] = r
+			continue
+		}
+		if other, listed := known[r.Build]; !listed || CompareClientBuilds(other, judged) < 0 {
+			older[r.Fingerprint] = true
+		}
+	}
+	var out []ClientCrashIssueBuild
+	for fp, r := range mine {
+		if !older[fp] {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b ClientCrashIssueBuild) int {
+		return cmp.Or(cmp.Compare(b.Events, a.Events), cmp.Compare(a.Fingerprint, b.Fingerprint))
+	})
 	return out
 }

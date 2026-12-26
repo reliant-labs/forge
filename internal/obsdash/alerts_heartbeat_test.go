@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 	"github.com/reliant-labs/forge/pkg/alerting"
 )
 
@@ -92,13 +93,8 @@ func TestHeartbeatDefaultFollowsTheEnvsHeartbeats(t *testing.T) {
 }
 
 // TestHeartbeatSQLOnClickHouse pins what the SQL means on a real ClickHouse.
-// Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
-// (password "pw").
 func TestHeartbeatSQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "TSV")

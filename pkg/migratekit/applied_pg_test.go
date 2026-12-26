@@ -1,11 +1,14 @@
 package migratekit
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/golang-migrate/migrate/v4/database"
 )
 
 // branchThird is a feature branch's migration 3, applied to a shared dev
@@ -192,5 +195,76 @@ func TestAutoMigrateRefusesAVersionAppliedFromADifferentFile(t *testing.T) {
 	var mismatch *MigrationMismatchError
 	if !errors.As(err, &mismatch) {
 		t.Fatalf("main boot err = %v; want a *MigrationMismatchError", err)
+	}
+}
+
+// TestAVersionThatCannotBeRecordedAsItFinishesDoesNotFailTheRun: a migration
+// may leave the session in a role that cannot write the record. The run went
+// on before each version was recorded as it finished, and still does.
+func TestAVersionThatCannotBeRecordedAsItFinishesDoesNotFailTheRun(t *testing.T) {
+	dsn := requirePG(t)
+	mustUp(t, release(olderFiles), dsn)
+	conn, err := openRecordDB(t, dsn).Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	var logs bytes.Buffer
+	src, err := scanSource(release(olderFiles), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newLockGuard(conn, nil, src, RunOptions{Logger: logTo(&logs)}, true)
+	g.appliedAt = "no_such_schema." + appliedTable
+	g.recordOne(context.Background(), 2)
+	if !strings.Contains(logs.String(), "2_plans.up.sql") {
+		t.Errorf("the failed record is not logged: %q", logs.String())
+	}
+}
+
+// cleanHook is a database driver at version 1 that calls onClean when a
+// version is set clean.
+type cleanHook struct {
+	database.Driver
+	onClean func()
+}
+
+func (cleanHook) Version() (int, bool, error) { return 1, false, nil }
+
+func (d cleanHook) SetVersion(_ int, dirty bool) error {
+	if !dirty {
+		d.onClean()
+	}
+	return nil
+}
+
+// TestAVersionIsRecordedBeforeItIsSet: a process that dies between the two
+// must not leave a version the schema has passed and nothing recorded.
+func TestAVersionIsRecordedBeforeItIsSet(t *testing.T) {
+	dsn := requirePG(t)
+	mustUp(t, release(map[string]string{"1_accounts.up.sql": olderFiles["1_accounts.up.sql"]}), dsn)
+	conn, err := openRecordDB(t, dsn).Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	src, err := scanSource(release(olderFiles), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := false
+	g := newLockGuard(conn, cleanHook{onClean: func() {
+		set = true
+		if got := appliedVersions(t, dsn); got[2] != "plans" {
+			t.Errorf("record when version 2 is set = %v; want 2 in it", got)
+		}
+	}}, src, RunOptions{}, true)
+	for _, dirty := range []bool{true, false} {
+		if err := g.SetVersion(2, dirty); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !set {
+		t.Fatal("version 2 was never set clean")
 	}
 }

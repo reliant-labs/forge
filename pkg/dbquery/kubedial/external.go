@@ -144,34 +144,43 @@ func (c *Client) externalTLSConfig(ctx context.Context, x External) (*tls.Config
 			ca = binary
 		}
 	}
-	// Strict certificate-only PEM prevents partial acceptance of a bundle with
-	// malformed blocks or accidental private keys. Never log trust bytes.
-	pool := x509.NewCertPool()
-	count := 0
-	for rest := bytes.TrimSpace(ca); len(rest) > 0; {
-		if !bytes.HasPrefix(rest, []byte("-----BEGIN CERTIFICATE-----")) {
-			return nil, errors.New("kubedial: external database CA bundle is not certificate PEM")
-		}
-		block, tail := pem.Decode(rest)
-		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || bytes.Count(rest[:len(rest)-len(tail)], []byte("-----BEGIN ")) != 1 {
-			return nil, errors.New("kubedial: external database CA bundle is not certificate PEM")
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return nil, errors.New("kubedial: external database CA bundle contains an invalid certificate")
-		}
-		pool.AddCert(cert)
-		count++
-		rest = bytes.TrimSpace(tail)
-	}
-	if count == 0 {
-		return nil, errors.New("kubedial: external database CA bundle is empty or missing its selected key")
+	pool, err := ParseCABundle(ca)
+	if err != nil {
+		return nil, fmt.Errorf("kubedial: external database %w", err)
 	}
 	name := x.TLSServerName
 	if name == "" {
 		name = x.Target().Host()
 	}
 	return &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12}, nil
+}
+
+// ParseCABundle reads a PEM bundle of CA certificates and nothing else: a
+// malformed block or a private key refuses the whole bundle rather than being
+// skipped. Its errors never carry the bytes.
+func ParseCABundle(ca []byte) (*x509.CertPool, error) {
+	pool := x509.NewCertPool()
+	count := 0
+	for rest := bytes.TrimSpace(ca); len(rest) > 0; {
+		if !bytes.HasPrefix(rest, []byte("-----BEGIN CERTIFICATE-----")) {
+			return nil, errors.New("CA bundle is not certificate PEM")
+		}
+		block, tail := pem.Decode(rest)
+		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || bytes.Count(rest[:len(rest)-len(tail)], []byte("-----BEGIN ")) != 1 {
+			return nil, errors.New("CA bundle is not certificate PEM")
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, errors.New("CA bundle contains an invalid certificate")
+		}
+		pool.AddCert(cert)
+		count++
+		rest = bytes.TrimSpace(tail)
+	}
+	if count == 0 {
+		return nil, errors.New("CA bundle is empty or missing its selected key")
+	}
+	return pool, nil
 }
 
 func externalForbiddenHint(err error, x External) string {

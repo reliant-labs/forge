@@ -378,6 +378,7 @@ schema ConfigMapVolumeSource:
     """ConfigMapVolumeSource names a ConfigMap, and optionally which keys to project."""
     items?: [KeyToPath]
     name: str
+    optional?: bool
 
     check:
         items == Undefined or len(items) <= 64, "ConfigMapVolumeSource.items allows at most 64 entries"
@@ -388,6 +389,7 @@ config_map_volume_source_json = lambda v: ConfigMapVolumeSource -> {str:} {
     _d = {
         "items": [key_to_path_json(_i) for _i in v.items] if v.items else Undefined
         "name": v.name
+        "optional": v.optional
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }

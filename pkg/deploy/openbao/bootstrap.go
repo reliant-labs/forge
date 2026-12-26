@@ -72,6 +72,9 @@ func (s Spec) bootstrapStorageDSN() string {
 	if p.CloudSQLInstance == "" {
 		host, port, mode = p.Host, p.Port, "require"
 	}
+	if p.verifiesServer() {
+		mode = "verify-full&sslrootcert=" + postgresCAFile
+	}
 	return fmt.Sprintf("postgres://%s:{{ .password | urlquery }}@%s:%d/%s?sslmode=%s", p.Role, host, port, p.Database, mode)
 }
 
@@ -229,7 +232,10 @@ func (s Spec) bootstrapObjects() []any {
 	// StaticKeyKey is always the current key. During a rotation each key is
 	// there under its own id as well, which is what the pods read: bytes
 	// under an id never change, so a pod starting before or after a sync
-	// pairs every id with its own key.
+	// pairs every id with its own key. UnsealSecret isolates the rotation's
+	// target from the final single-key target. Its Orphan policy retains both
+	// entries for old containers restarting during that final rollout; clean
+	// up the orphan only after every old pod has been replaced.
 	seal := []any{sealKey(StaticKeyKey, b.SealSecretID)}
 	if p := s.Seal.PreviousKeyID; p != "" {
 		seal = append(seal, sealKey(staticKeyFor(s.Seal.KeyID), b.SealSecretID), sealKey(staticKeyFor(p), b.PreviousSealSecretID))

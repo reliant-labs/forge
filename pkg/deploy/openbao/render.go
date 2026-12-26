@@ -73,7 +73,18 @@ func (s Spec) WithDefaults() Spec {
 }
 
 // UnsealSecret is the in-cluster Secret the static seal key is read from.
-func (s Spec) UnsealSecret() string { return s.Name + "-unseal" }
+// Managed rotations use a separate Secret for each pair of ids, stable across
+// the swap. ESO orphans it when previous is dropped, so restarting pods from
+// the preceding rollout can still resolve both keys until they are replaced.
+func (s Spec) UnsealSecret() string {
+	if s.Bootstrap != nil && s.Seal.PreviousKeyID != "" {
+		ids := []string{s.Seal.KeyID, s.Seal.PreviousKeyID}
+		sort.Strings(ids)
+		h := sha256.Sum256([]byte(strings.Join(ids, "\x00")))
+		return s.Name + "-unseal-" + hex.EncodeToString(h[:8])
+	}
+	return s.Name + "-unseal"
+}
 
 // staticKeyFor is the key of [Spec.UnsealSecret] holding the seal key with
 // this id, during a rotation.
@@ -361,6 +372,10 @@ const (
 	tlsDir   = "/openbao/tls"
 	dataDir  = "/openbao/data"
 	auditDir = "/openbao/audit"
+	// postgresCAFile is where the CA of a Postgres host's certificate is
+	// mounted, when the storage declaration names one.
+	postgresCADir  = "/openbao/pg-ca"
+	postgresCAFile = postgresCADir + "/ca.crt"
 )
 
 func (s Spec) serverConfig() (string, error) {
@@ -468,6 +483,16 @@ func (s Spec) podTemplate(cfg string) corev1.PodTemplateSpec {
 	if s.raft() {
 		mounts = append(mounts, corev1.VolumeMount{Name: "data", MountPath: dataDir})
 	}
+	if p := s.Storage.Postgres; p.verifiesServer() {
+		// OpenBao's driver (pgx) reads these as libpq does. A DSN forge did
+		// not compose may still say sslmode=require; with a root certificate
+		// that checks the chain too, though not the host name.
+		env = append(env,
+			corev1.EnvVar{Name: "PGSSLMODE", Value: "verify-full"},
+			corev1.EnvVar{Name: "PGSSLROOTCERT", Value: postgresCAFile})
+		mounts = append(mounts, corev1.VolumeMount{Name: "pg-ca", MountPath: postgresCADir, ReadOnly: true})
+		vols = append(vols, corev1.Volume{Name: "pg-ca", VolumeSource: p.caVolumeSource()})
+	}
 
 	// A sealed or uninitialised node must not be routed to, and an
 	// uninitialised one must not block a first rollout: uninitcode=200 keeps a
@@ -562,6 +587,21 @@ func (s Spec) podTemplate(cfg string) corev1.PodTemplateSpec {
 		},
 		Spec: pod,
 	}
+}
+
+// caVolumeSource mounts the one key holding the Postgres server's CA, and
+// nothing else in the object: a CA Secret usually carries the CA's private key
+// beside its certificate.
+func (p *Postgres) caVolumeSource() corev1.VolumeSource {
+	key := p.CAKey
+	if key == "" {
+		key = "ca.crt"
+	}
+	items := []corev1.KeyToPath{{Key: key, Path: "ca.crt"}}
+	if p.CASecret != "" {
+		return corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: p.CASecret, Items: items}}
+	}
+	return corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: p.CAConfigMap}, Items: items}}
 }
 
 // tlsVolumeSource projects the server certificate and the CA that signed it

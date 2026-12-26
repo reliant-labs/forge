@@ -49,10 +49,13 @@ func nonLoopbackIPv4() string {
 	return ""
 }
 
+// minioTestPassword is this run's own: MinIO listens on the host's loopback.
+var minioTestPassword = rand.Text()
+
 func minioSpec(port int) Spec {
 	return Spec{
 		Name: "minio", Env: "dev", Engine: EngineMinIO, Port: port,
-		MinIORootUser: "forge-test-user", MinIORootPassword: "forge-test-password-0123456789",
+		MinIORootUser: "forge-test-user", MinIORootPassword: minioTestPassword,
 	}
 }
 
@@ -148,7 +151,7 @@ func TestMinIOEnvDropsInheritedMinIOVariables(t *testing.T) {
 	for _, want := range []string{
 		"PATH=/bin",
 		"MINIO_ROOT_USER=forge-test-user",
-		"MINIO_ROOT_PASSWORD=forge-test-password-0123456789",
+		"MINIO_ROOT_PASSWORD=" + minioTestPassword,
 		"MINIO_SITE_REGION=us-east-1",
 		"MINIO_API_CORS_ALLOW_ORIGIN=http://localhost:3000",
 		"MINIO_UPDATE=off",

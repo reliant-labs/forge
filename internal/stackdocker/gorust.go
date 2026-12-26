@@ -40,10 +40,17 @@ func buildGo(in *input) (any, error) {
 	if m := goDirectiveRE.FindStringSubmatch(gomod); m != nil {
 		major, _ := strconv.Atoi(m[1])
 		minor, _ := strconv.Atoi(m[2])
-		latest := 27
-		if major == 1 && minor <= latest {
+		switch {
+		case major == 1 && minor < goMinor(goOldestMinor):
+			// The go line is a minimum, and an older line gets no fixes: its
+			// standard library fails the vulnerability gate. The oldest supported
+			// line, not the newest: it is the smaller step, and 1.27 dropped
+			// GODEBUG settings that keep an older module's behavior.
+			d.GoVersion = goOldestMinor
+			in.assume("go.mod asks for Go %s.%s, which the Go project no longer supports: the image is built with Go %s, the oldest line that still gets fixes. go.mod still sets the language version and the GODEBUG defaults; to build with another Go, write a Dockerfile (forge project detect --write-dockerfile)", m[1], m[2], goOldestMinor)
+		case major == 1 && minor <= goMinor(goLatestMinor):
 			d.GoVersion = fmt.Sprintf("%d.%d", major, minor)
-		} else {
+		default:
 			in.assume("go.mod asks for Go %s.%s, newer than the golang image line forge pins (%s): the image is golang:%s-alpine with GOTOOLCHAIN=auto, which downloads the toolchain go.mod needs", m[1], m[2], goLatestMinor, goLatestMinor)
 		}
 	}
@@ -73,6 +80,12 @@ func buildGo(in *input) (any, error) {
 		in.assume("%s are copied beside the binary (the image's working directory) in case the program reads them at run time", strings.Join(d.RuntimeDirs, ", "))
 	}
 	return d, nil
+}
+
+// goMinor is the minor number of a "1.<minor>" Go line.
+func goMinor(line string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(line, "1."))
+	return n
 }
 
 // goMains lists the build targets of the module's main packages: "." for the

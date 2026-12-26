@@ -1415,6 +1415,8 @@ func deployFindingsFromPreflight(res cluster.PreflightResult) []deployJSONFindin
 		"the manifests reference these Secret keys and the live target does not provide them")
 	keyed("missing_configmap_key", res.MissingConfigMapKeys,
 		"the manifests reference these ConfigMap keys and the live target does not provide them")
+	keyed("unverified_new_secret_key", res.UnverifiedNewSecretKeys,
+		"this release is the first to reference these Secret keys and nothing but the Secret could prove them (secret_checks = \"declared\")")
 	keyed("missing_required_secret_key", res.MissingRequiredSecretKeys,
 		"a declared forge.ExternalSecret prerequisite is absent on the live target")
 
@@ -1459,6 +1461,8 @@ func deployFindingsFromPreflight(res cluster.PreflightResult) []deployJSONFindin
 		"the live volumes of a StatefulSet could not be read, so its declared sizes were not checked")
 	listed("arch_warning", res.ArchWarnings, false,
 		"the image's architecture could not be read, so no mismatch could be asserted")
+	listed("secret_unverified", res.SecretWarnings, false,
+		"secret_checks = \"declared\" could not prove this without reading a Secret")
 	listed("optional_key_warning", res.OptionalKeyWarnings, false,
 		"a Secret or ConfigMap an `optional: true` reference reads exists but lacks the key; the pod starts with the variable unset")
 

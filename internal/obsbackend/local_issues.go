@@ -39,17 +39,32 @@ func (l Local) ListIssues(ctx context.Context, req ListIssuesRequest) (ListIssue
 	for _, s := range req.ExcludeServices {
 		sc.Filters = append(sc.Filters, obsquery.AttrFilter{Key: "service.name", Op: "neq", Value: s})
 	}
-	q := obsquery.ServerIssues{Scope: sc, Source: req.Source, Limit: req.Limit, Sort: req.Sort}
+	// A mobile app's errors group by their symbolicated frames once its
+	// build's debug files are filed; source issues are reports and keep
+	// their grouping.
+	var cs clientStacks
+	var csStmts []Statement
+	if req.Source == "" && req.Platform != PlatformBrowser {
+		// Every app's stacks, not the listed services' alone: an incident
+		// spans services, and its members' ids must be the list's.
+		all := req.Narrow
+		all.Services = nil
+		var err error
+		if cs, csStmts, err = l.clientStacks(ctx, all, nil); err != nil {
+			return ListIssuesResult{Statements: csStmts}, err
+		}
+	}
+	q := obsquery.ServerIssues{Scope: sc, Source: req.Source, Limit: req.Limit, Sort: req.Sort, Rekey: cs.rekey}
 	st, err := q.Compile()
 	if err != nil {
 		return ListIssuesResult{}, compileErr(err)
 	}
-	res := ListIssuesResult{Statements: []Statement{stmt("issues", st)}}
+	res := ListIssuesResult{Statements: append(csStmts, stmt("issues", st))}
 	// Source issues are reports, not errors: they form no incident.
 	incidents := req.Source == ""
 	var inc obsquery.Stmt
 	if incidents {
-		if inc, err = l.incidentStmt(req.Narrow); err != nil {
+		if inc, err = l.incidentStmt(req.Narrow, cs.rekey); err != nil {
 			return ListIssuesResult{}, err
 		}
 		res.Statements = append(res.Statements, stmt("incidents", inc))
@@ -75,10 +90,12 @@ func (l Local) ListIssues(ctx context.Context, req ListIssuesRequest) (ListIssue
 			res.Truncated = true
 			break
 		}
-		res.Issues = append(res.Issues, localIssue(row))
+		issue := localIssue(row)
+		cs.applySymbolication(&issue)
+		res.Issues = append(res.Issues, issue)
 	}
 	if incidents && len(res.Issues) > 0 {
-		groups, err := l.incidents(ctx, inc, req.IncidentWindow)
+		groups, err := l.incidents(ctx, inc, req.IncidentWindow, cs)
 		if err != nil {
 			return res, err
 		}
@@ -96,9 +113,9 @@ func (l Local) ListIssues(ctx context.Context, req ListIssuesRequest) (ListIssue
 // sighting in the range. It ignores the request's service narrowing: an
 // incident spans services, and the member in the list you asked for may be
 // related to one you did not.
-func (l Local) incidentStmt(n Narrow) (obsquery.Stmt, error) {
+func (l Local) incidentStmt(n Narrow, rekey obsquery.ClientRekey) (obsquery.Stmt, error) {
 	n.Services = nil
-	st, err := obsquery.ServerIssueIncidents{Scope: l.scope(n)}.Compile()
+	st, err := obsquery.ServerIssueIncidents{Scope: l.scope(n), Rekey: rekey}.Compile()
 	if err != nil {
 		return obsquery.Stmt{}, compileErr(err)
 	}
@@ -106,7 +123,7 @@ func (l Local) incidentStmt(n Narrow) (obsquery.Stmt, error) {
 }
 
 // incidents runs the candidates statement and clusters its rows.
-func (l Local) incidents(ctx context.Context, st obsquery.Stmt, window time.Duration) ([]obsquery.IncidentGroup, error) {
+func (l Local) incidents(ctx context.Context, st obsquery.Stmt, window time.Duration, cs clientStacks) ([]obsquery.IncidentGroup, error) {
 	r, err := l.run(ctx, st, DefaultLimits())
 	if err != nil {
 		return nil, err
@@ -117,7 +134,7 @@ func (l Local) incidents(ctx context.Context, st obsquery.Stmt, window time.Dura
 			return nil, Undetermined("the local ClickStack returned %d columns for incidents, want %d", len(row), len(obsquery.ServerIssueIncidentColumns))
 		}
 		cands = append(cands, obsquery.IncidentCandidate{
-			ID: obsquery.LocalIssueID(AsString(row[0])), Cause: AsString(row[2]), FirstSeen: AsTime(row[3]),
+			ID: cs.id(AsString(row[0])), Cause: AsString(row[2]), FirstSeen: AsTime(row[3]),
 		})
 	}
 	return obsquery.GroupIncidents(cands, window), nil
@@ -156,30 +173,38 @@ func (l Local) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 		return GetIssueResult{}, compileErr(err)
 	}
 	scope := l.scope(req.Narrow)
-	one, err := obsquery.ServerIssues{Scope: scope, Fingerprint: fp, Limit: 1}.Compile()
+	// Every app's stacks, not the issue's service's alone: co-occurring and
+	// incident issues are any service's, and their ids must be the list's.
+	all := req.Narrow
+	all.Services = nil
+	cs, csStmts, err := l.clientStacks(ctx, all, nil)
+	if err != nil {
+		return GetIssueResult{Statements: csStmts}, err
+	}
+	one, err := obsquery.ServerIssues{Scope: scope, Fingerprint: fp, Limit: 1, Rekey: cs.rekey}.Compile()
 	if err != nil {
 		return GetIssueResult{}, compileErr(err)
 	}
-	latest, err := obsquery.ServerIssueEvents{Scope: scope, Fingerprint: fp, Limit: 1}.Compile()
+	latest, err := obsquery.ServerIssueEvents{Scope: scope, Fingerprint: fp, Limit: 1, Rekey: cs.rekey}.Compile()
 	if err != nil {
 		return GetIssueResult{}, compileErr(err)
 	}
-	versions, err := obsquery.ServerIssueVersions{Scope: scope, Fingerprint: fp}.Compile()
+	versions, err := obsquery.ServerIssueVersions{Scope: scope, Fingerprint: fp, Rekey: cs.rekey}.Compile()
 	if err != nil {
 		return GetIssueResult{}, compileErr(err)
 	}
-	co, err := obsquery.ServerIssueCoOccurring{Scope: scope, Fingerprint: fp}.Compile()
+	co, err := obsquery.ServerIssueCoOccurring{Scope: scope, Fingerprint: fp, Rekey: cs.rekey}.Compile()
 	if err != nil {
 		return GetIssueResult{}, compileErr(err)
 	}
-	inc, err := l.incidentStmt(req.Narrow)
+	inc, err := l.incidentStmt(req.Narrow, cs.rekey)
 	if err != nil {
 		return GetIssueResult{}, err
 	}
-	res := GetIssueResult{Statements: []Statement{
+	res := GetIssueResult{Statements: append(csStmts,
 		stmt("issue", one), stmt("latest event", latest), stmt("events per version", versions), stmt("issues sharing its traces", co),
 		stmt("incidents", inc),
-	}}
+	)}
 	if req.Explain {
 		return res, nil
 	}
@@ -195,6 +220,7 @@ func (l Local) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 		return res, Undetermined("the local ClickStack returned %d columns for an issue, want %d", len(r.Rows[0]), len(obsquery.ServerIssuesColumns))
 	}
 	res.Issue = localIssue(r.Rows[0])
+	cs.applySymbolication(&res.Issue)
 
 	if r, err = l.run(ctx, latest, lim); err != nil {
 		return res, err
@@ -205,6 +231,11 @@ func (l Local) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 		if f := localFrame(ev.Attributes); f != nil {
 			res.Frames = []IssueFrame{*f}
 		}
+	}
+	// A mobile app's issue shows its newest stack, read through its build's
+	// debug files when they are filed.
+	if frames, sym := cs.frames(fp); sym != nil {
+		res.Frames, res.Symbolication = frames, sym
 	}
 	if r, err = l.run(ctx, versions, lim); err != nil {
 		return res, err
@@ -223,10 +254,10 @@ func (l Local) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 	}
 	for _, row := range r.Rows {
 		if len(row) >= 1 {
-			res.CoOccurring = append(res.CoOccurring, obsquery.LocalIssueID(AsString(row[0])))
+			res.CoOccurring = append(res.CoOccurring, cs.id(AsString(row[0])))
 		}
 	}
-	groups, err := l.incidents(ctx, inc, 0)
+	groups, err := l.incidents(ctx, inc, 0, cs)
 	if err != nil {
 		return res, err
 	}
@@ -257,11 +288,17 @@ func (l Local) ListIssueEvents(ctx context.Context, req ListIssueEventsRequest) 
 	if err != nil {
 		return ListIssueEventsResult{}, compileErr(err)
 	}
-	st, err := obsquery.ServerIssueEvents{Scope: l.scope(req.Narrow), Fingerprint: fp, Limit: req.Limit}.Compile()
+	all := req.Narrow
+	all.Services = nil
+	cs, csStmts, err := l.clientStacks(ctx, all, nil)
+	if err != nil {
+		return ListIssueEventsResult{Statements: csStmts}, err
+	}
+	st, err := obsquery.ServerIssueEvents{Scope: l.scope(req.Narrow), Fingerprint: fp, Limit: req.Limit, Rekey: cs.rekey}.Compile()
 	if err != nil {
 		return ListIssueEventsResult{}, compileErr(err)
 	}
-	res := ListIssueEventsResult{Statements: []Statement{stmt("issue events", st)}}
+	res := ListIssueEventsResult{Statements: append(csStmts, stmt("issue events", st))}
 	if req.Explain {
 		return res, nil
 	}

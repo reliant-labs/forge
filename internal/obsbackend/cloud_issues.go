@@ -273,9 +273,12 @@ func (c Cloud) getIssue(ctx context.Context, id string, n Narrow) (GetIssueResul
 			FirstSeenAt  time.Time `json:"firstSeenAt"`
 			LastSeenAt   time.Time `json:"lastSeenAt"`
 		} `json:"byVersion"`
-		CoOccurring  []string `json:"coOccurringIssueIds"`
-		Incident     []string `json:"incidentIssueIds"`
-		FirstRelease *struct {
+		CoOccurring []string `json:"coOccurringIssueIds"`
+		Incident    []string `json:"incidentIssueIds"`
+		// SymbolicatedExceptionType is a mobile app's exception type as its
+		// build's debug files name it (an R8 mapping renames classes).
+		SymbolicatedExceptionType string `json:"symbolicatedExceptionType"`
+		FirstRelease              *struct {
 			Version     string    `json:"version"`
 			GitCommit   string    `json:"gitCommit"`
 			CommitRange string    `json:"commitRange"`
@@ -287,6 +290,12 @@ func (c Cloud) getIssue(ctx context.Context, id string, n Narrow) (GetIssueResul
 	}
 	res := GetIssueResult{Issue: out.Issue.issue(), CoOccurring: out.CoOccurring, Incident: out.Incident}
 	res.Issue.EnvID = out.Issue.EnvID
+	if t := out.SymbolicatedExceptionType; t != "" && t != res.Issue.ExceptionType {
+		if res.Issue.ExceptionType != "" {
+			res.Issue.Title = strings.Replace(res.Issue.Title, res.Issue.ExceptionType, t, 1)
+		}
+		res.Issue.ExceptionType = t
+	}
 	if out.LatestEvent != nil {
 		ev := out.LatestEvent.event()
 		res.LatestEvent = &ev

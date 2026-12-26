@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
@@ -199,6 +200,15 @@ const goodTarget = `target: {creationPolicy: Orphan, deletionPolicy: Retain}`
 func waitPoliciesActive(t *testing.T, admin, nonWriter client.Client) {
 	t.Helper()
 	ctx := context.Background()
+	// The probes live in "app": without it every create fails on the
+	// namespace, which says nothing about any policy.
+	app := &unstructured.Unstructured{Object: map[string]any{}}
+	app.SetAPIVersion("v1")
+	app.SetKind("Namespace")
+	app.SetName("app")
+	if err := admin.Create(ctx, app); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatal(err)
+	}
 	probes := map[string]func() *unstructured.Unstructured{
 		"eso-store-pin": func() *unstructured.Unstructured {
 			return esObj(gvkSS, "app", "warmup-pin", `provider: {fake: {data: [{key: a, value: b}]}}`)
@@ -222,12 +232,14 @@ func waitRefused(t *testing.T, policy string, try func() error, cleanup func()) 
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		if err := try(); err != nil {
+		// Only an admission denial proves the policy is in force.
+		err := try()
+		if err != nil && strings.Contains(err.Error(), "ValidatingAdmissionPolicy '") {
 			return
 		}
 		cleanup()
 		if time.Now().After(deadline) {
-			t.Fatalf("%s never became active", policy)
+			t.Fatalf("%s never became active: %v", policy, err)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}

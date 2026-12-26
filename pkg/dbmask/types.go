@@ -2,9 +2,11 @@ package dbmask
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
+	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 	"github.com/reliant-labs/forge/pkg/schemadef"
 )
 
@@ -70,7 +72,8 @@ func Inspect(ctx context.Context, q schemadef.Queryer) (Schema, error) {
 	}
 	// Read partition roots through their descendants, never each partition a
 	// second time. Policies and masking are resolved on the logical root.
-	parts, err := q.QueryContext(ctx, `
+	partitions := map[tableKey]tableKey{}
+	err = sqlrows.Each(ctx, q, `
 		WITH RECURSIVE ancestry AS (
 		    SELECT inhrelid AS leaf, inhparent AS parent FROM pg_inherits
 		    UNION ALL
@@ -83,23 +86,16 @@ func Inspect(ctx context.Context, q schemadef.Queryer) (Schema, error) {
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_class r ON r.oid = a.parent
 		JOIN pg_namespace rn ON rn.oid = r.relnamespace
-		WHERE c.relispartition AND NOT r.relispartition`)
-	if err != nil {
-		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
-	}
-	partitions := map[tableKey]tableKey{}
-	for parts.Next() {
+		WHERE c.relispartition AND NOT r.relispartition`, nil, func(rows *sql.Rows) error {
 		var k, root tableKey
-		if err := parts.Scan(&k.schema, &k.name, &root.schema, &root.name); err != nil {
-			_ = parts.Close()
-			return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
+		if err := rows.Scan(&k.schema, &k.name, &root.schema, &root.name); err != nil {
+			return err
 		}
 		partitions[k] = root
-	}
-	partErr := parts.Err()
-	_ = parts.Close()
-	if partErr != nil {
-		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", partErr)
+		return nil
+	})
+	if err != nil {
+		return Schema{}, fmt.Errorf("dbmask: read partitions: %w", err)
 	}
 	roots := make([]schemadef.Table, 0, len(tables))
 	var descendants []partition

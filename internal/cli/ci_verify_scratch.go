@@ -452,7 +452,7 @@ func (s *verifyScratch) listing(ctx context.Context) (map[string]string, error) 
 	ids := make([]string, len(files))
 	errs := make([]error, len(files))
 	parallelEach(len(files), func(i int) {
-		ids[i], errs[i] = pathIdentity(filepath.Join(s.top, filepath.FromSlash(files[i])))
+		ids[i], errs[i] = pathIdentityAs(filepath.Join(s.top, filepath.FromSlash(files[i])), gitMode)
 	})
 	got := make(map[string]string, len(files))
 	for i, rel := range files {
@@ -462,6 +462,20 @@ func (s *verifyScratch) listing(ctx context.Context) (map[string]string, error) 
 		got[rel] = ids[i]
 	}
 	return got, nil
+}
+
+// gitMode is mode with a regular file's permissions reduced to what git
+// records, its owner's exec bit. The rest is the umask's: a checkout made with
+// umask 0002 has 0664 files, and forge writes 0644.
+func gitMode(mode fs.FileMode) fs.FileMode {
+	switch {
+	case !mode.IsRegular():
+		return mode
+	case mode&0o100 != 0:
+		return 0o755
+	default:
+		return 0o644
+	}
 }
 
 // changes lists what the regenerate changed in the scratch, one

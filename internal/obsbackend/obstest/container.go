@@ -2,6 +2,7 @@ package obstest
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -21,12 +22,15 @@ const pinnedClickHouse = clickHouseImage + "@sha256:014258404c41d7fd6a891c72ffce
 // containerSlots bounds how many of one test binary's containers run at once.
 var containerSlots = make(chan struct{}, 2)
 
+// Password is the password of every Container server, this run's own.
+var Password = rand.Text()
+
 // containerSeq keeps the names of containers started in one nanosecond apart.
 var containerSeq atomic.Int64
 
 // Container boots a throwaway ClickHouse for one test and returns its name.
 // Its default database holds the exporter's tables, empty; the tests reach it
-// through `docker exec … clickhouse-client --password pw`.
+// through `docker exec … clickhouse-client --password` with Password.
 //
 // It runs in the integration lane alone (scripts/ci-test-integration.sh), and
 // skips in every other build:
@@ -60,11 +64,11 @@ func Container(t *testing.T) string {
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
 	args := append([]string{"run", "-d", "--name", name}, testdocker.Labels("obstest")...)
 	if out, err := exec.Command("docker", append(args,
-		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD=pw", pinnedClickHouse)...).CombinedOutput(); err != nil {
+		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD="+Password, pinnedClickHouse)...).CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}
 	client := func(sql string) ([]byte, error) {
-		cmd := exec.Command("docker", "exec", "-i", name, "clickhouse-client", "--password", "pw", "--multiquery")
+		cmd := exec.Command("docker", "exec", "-i", name, "clickhouse-client", "--password", Password, "--multiquery")
 		cmd.Stdin = strings.NewReader(sql)
 		return cmd.CombinedOutput()
 	}

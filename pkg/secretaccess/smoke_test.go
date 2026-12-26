@@ -43,7 +43,8 @@ import (
 // openbaoImage is the version control-plane runs in prod.
 const openbaoImage = "quay.io/openbao/openbao:2.6.2"
 
-const rootToken = "smoke-root"
+// rootToken is this run's own: OpenBao listens on the host's loopback.
+var rootToken = rand.Text()
 
 type bao struct {
 	t    *testing.T

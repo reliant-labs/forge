@@ -176,3 +176,9 @@ func TestBrowserViewsDoNotMaskAnUnderThresholdBackend(t *testing.T) {
 		t.Fatalf("a judged api beside the frontend = %s, want PASS", r.Verdict)
 	}
 }
+
+// The health reads convert to the rule's types field for field.
+var (
+	_ = CheckWindow(obsquery.CheckFigures{})
+	_ = ContainerState(obsquery.ContainerFigures{})
+)

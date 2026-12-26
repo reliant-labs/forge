@@ -5,6 +5,7 @@ package templates_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"net/http"
@@ -81,6 +82,8 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 	_ = l.Close()
 
 	project := "forge-minio-acl-" + strconv.Itoa(os.Getpid())
+	// This run's own: MinIO listens on the host's loopback.
+	password := rand.Text()
 	files := []string{"-f", filepath.Join(root, "docker-compose.yml")}
 	composeCmd := func(public string, args ...string) *exec.Cmd {
 		cmd := exec.Command("docker", append(append([]string{"compose", "-p", project}, files...), args...)...)
@@ -88,7 +91,7 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 		cmd.Env = append(os.Environ(),
 			"MINIO_PORT="+strconv.Itoa(port),
 			"MINIO_ROOT_USER=minioadmin",
-			"MINIO_ROOT_PASSWORD=minioadmin",
+			"MINIO_ROOT_PASSWORD="+password,
 			"MINIO_BUCKETS=uploads",
 			"MINIO_PUBLIC_BUCKETS="+public,
 		)
@@ -127,7 +130,7 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 
 	up("uploads")
 	admin, err := minio.New(fmt.Sprintf("127.0.0.1:%d", port), &minio.Options{
-		Creds:  credentials.NewStaticV4("minioadmin", "minioadmin", ""),
+		Creds:  credentials.NewStaticV4("minioadmin", password, ""),
 		Region: "us-east-1",
 	})
 	if err != nil {

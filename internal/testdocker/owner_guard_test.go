@@ -43,6 +43,25 @@ var ownerGuardExempt = map[string]string{
 // It reads test files, and the test-support packages beside them (a package
 // named *test, such as obsbackend/obstest), as text.
 func TestTestContainersCarryOwnerLabels(t *testing.T) {
+	var found []string
+	eachTestFile(t, func(rel, src string) { found = append(found, unlabelledContainers(rel, src)...) })
+	sort.Strings(found)
+	if len(found) > 0 {
+		t.Errorf("these tests start containers a reaper cannot trace to their owner process:\n\n  %s\n\n"+
+			"Label them (internal/testdocker):\n"+
+			"  docker run -d:        append(args, testdocker.Labels(\"<suite>\")...)\n"+
+			"  docker compose up:    -f testdocker.ComposeLabels(t, \"<suite>\", <services>...) after the project's own -f\n"+
+			"  k3d cluster create:   append(args, testdocker.K3dRuntimeLabels(\"<suite>\")...), after\n"+
+			"                        testdocker.ReapStaleK3d(t, \"<suite>\", \"<cluster name prefix>\")\n"+
+			"A test that only names such a command (a stubbed runner) goes in ownerGuardExempt with why.",
+			strings.Join(found, "\n  "))
+	}
+}
+
+// eachTestFile calls visit with every test file of the module and every file
+// of a test-support package, ownerGuardExempt's aside.
+func eachTestFile(t *testing.T, visit func(rel, src string)) {
+	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +69,6 @@ func TestTestContainersCarryOwnerLabels(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		t.Fatalf("module root %s: %v", root, err)
 	}
-	var found []string
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -77,22 +95,11 @@ func TestTestContainersCarryOwnerLabels(t *testing.T) {
 		if !strings.HasSuffix(path, "_test.go") && !testSupportPackage.Match(src) {
 			return nil
 		}
-		found = append(found, unlabelledContainers(rel, string(src))...)
+		visit(rel, string(src))
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	sort.Strings(found)
-	if len(found) > 0 {
-		t.Errorf("these tests start containers a reaper cannot trace to their owner process:\n\n  %s\n\n"+
-			"Label them (internal/testdocker):\n"+
-			"  docker run -d:        append(args, testdocker.Labels(\"<suite>\")...)\n"+
-			"  docker compose up:    -f testdocker.ComposeLabels(t, \"<suite>\", <services>...) after the project's own -f\n"+
-			"  k3d cluster create:   append(args, testdocker.K3dRuntimeLabels(\"<suite>\")...), after\n"+
-			"                        testdocker.ReapStaleK3d(t, \"<suite>\", \"<cluster name prefix>\")\n"+
-			"A test that only names such a command (a stubbed runner) goes in ownerGuardExempt with why.",
-			strings.Join(found, "\n  "))
 	}
 }
 

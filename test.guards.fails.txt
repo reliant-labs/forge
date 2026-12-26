@@ -1,0 +1,2 @@
+--- FAIL: TestNoDeadClaims
+FAIL github.com/reliant-labs/forge/internal/deadcodeguard

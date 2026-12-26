@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/reliant-labs/forge/internal/buildtarget"
@@ -171,7 +172,9 @@ func checkDockerReleaseInputs(ctx context.Context, cfg *config.ProjectConfig, w 
 func dockerReleaseInputsFingerprint(cfg *config.ProjectConfig, w WorkloadEntity, repository string, opts buildOptions,
 	cfgArchForDocker, projectDir string) (buildtarget.Fingerprint, error) {
 	d := w.Build.Docker
-	base, err := canonicalDir(dockerInputsBase(d, projectDir))
+	// Not resolved: beside a linked project, ../lib is the lib docker is given
+	// (besideTheLink), not the one beside the directory the link leads to.
+	base, err := filepath.Abs(dockerInputsBase(d, projectDir))
 	if err != nil {
 		return buildtarget.Fingerprint{}, err
 	}

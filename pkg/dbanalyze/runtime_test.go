@@ -360,7 +360,7 @@ func preloadedServer(t *testing.T) string {
 			cfg = cfg.CachePath(filepath.Join(c, "forge", "embedded-postgres"))
 		}
 		ep, err = pgtest.StartEmbedded(cfg)
-		if err == nil || !strings.Contains(err.Error(), "process already listening on port") {
+		if err == nil || !portTaken(err) {
 			break
 		}
 	}
@@ -369,6 +369,20 @@ func preloadedServer(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = ep.Stop() })
 	return "postgres://forge:forge@localhost:" + strconv.Itoa(port) + "/postgres?sslmode=disable"
+}
+
+// portTaken reports whether a start failed because another process on this
+// busy machine claimed the reserved port before postgres bound it: either at
+// embedded-postgres's own precheck, or later, when pg_ctl's postmaster binds
+// it ("could not bind IPv4 address ...: Address already in use"). Each try
+// boots into a fresh runtime directory, so retrying on a new port is safe.
+func portTaken(err error) bool {
+	text := err.Error()
+	if strings.Contains(text, "process already listening on port") {
+		return true
+	}
+	return strings.Contains(text, "FATAL:  could not create any TCP/IP sockets") &&
+		(strings.Contains(text, "Address already in use") || strings.Contains(text, "Only one usage of each socket address"))
 }
 
 // ofRule are the findings of one rule, in order.

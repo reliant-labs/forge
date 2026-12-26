@@ -170,7 +170,9 @@ type Artifact struct {
 	Platforms []string `json:"platforms,omitempty"`
 	// Source is set exactly for [ModeSource].
 	Source *Source `json:"source,omitempty"`
-	// Version is how a consumer ASKS for a non-OCI artifact.
+	// Version is how a consumer ASKS for a non-OCI artifact. On an image it is
+	// informational: a source map's build id, or, for a published image an env
+	// that builds nothing declares, the tag or digest it declared.
 	Version string `json:"version,omitempty"`
 	// Integrity is how a consumer KNOWS they got the right bytes, in the
 	// ecosystem's native hash format. Stored verbatim.

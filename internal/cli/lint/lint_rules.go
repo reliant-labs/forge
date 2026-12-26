@@ -121,7 +121,7 @@ func gradableRules() []string {
 		// component drift
 		"component-drift/orphan-entry", "component-drift/undeclared-component", ruleComponentDriftNoCommand,
 		// deploy
-		"hosted-image-base/host-bearing-image", pdbRuleID,
+		"hosted-image-base/host-bearing-image", pdbRuleID, ruleBuildContextOutsideProject,
 		release.RuleJobTTL, release.RuleJobUnhashed, release.RuleForceData,
 		"identity-share-with", "shellbuild-tokens/retired-token", "no-dotenv",
 		// delivery policy verdicts graded outside forge lint (rollout_grade.go)

@@ -16,10 +16,11 @@ coverage.out
 .air/
 .air-debug/
 
-# Local env files should not affect image builds.
-.env
-.env.*
-!.env.example
+# Local environment files and Forge's secret store do not belong in images.
+**/.env
+**/.env.*
+!**/.env.example
+secrets/
 
 # Build artifacts
 bin/
@@ -39,7 +40,9 @@ dist/
 Thumbs.db
 
 # Frontend
-node_modules/
-.next/
-.turbo/
+**/node_modules/
+**/.next/
+**/.turbo/
 out/
+frontends/*/out/
+**/.pnpm-store/

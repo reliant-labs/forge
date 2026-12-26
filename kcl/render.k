@@ -17,6 +17,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     applier                   "forge" for a real env forge applies by
                               declaration, until its units move (transitional),
                               else null
+    secret_checks             "declared" when the deploy checks Secrets by
+                              owner and reads none, present only then
     hub_converges             the delivery units the hub converges, present only
                               when declared (a list, possibly empty)
     clusters, cluster_target, kubeconfig_secrets, connected_clusters
@@ -1456,7 +1458,9 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
 #          ADMIN_DIR on a cluster (the admin_jwks Secret, re-read when the
 #          control plane re-delivers it), managed secrets on hosted
 #   keys   one admin_jwks ControlPlaneSecret per cluster namespace that runs
-#          one (_admin_cps), which the control plane delivers
+#          one (_admin_cps), which the control plane delivers. With
+#          AdminActions.keys_object = "config_map" the object delivered and
+#          mounted is a ConfigMap of the same name
 #
 # All three are optional to the pod: it starts before the first delivery, and
 # the admin listener answers Unavailable until the keys arrive. A disabled
@@ -1519,6 +1523,7 @@ _admin_cps = lambda workloads: [any], a: any -> [ControlPlaneSecret] {
         name = ADMIN_JWKS_SECRET_NAME
         cluster = t
         kind = ADMIN_JWKS_SECRET_KIND
+        object = a.keys_object
         keys = CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]
         reason = "admin actions: the env's operator-token signing keys, issuer and audience"
     } for _, t in _targets]
@@ -1552,19 +1557,20 @@ _admin_env = lambda w: any, rt: any, bundle: Bundle, env: {str:} -> {str:} {
     {k: v for d in [_base, _imp, _files, _managed] for k, v in d if not _env_set(env, k)}
 }
 
-# The admin_jwks Secret a cluster workload mounts at ADMIN_DIR: optional, so
+# The admin_jwks object a cluster workload mounts at ADMIN_DIR: optional, so
 # the pod starts before the control plane's first delivery.
 _admin_volumes = lambda w: any, rt: any, bundle: Bundle -> [tiers.Volume] {
     [tiers.Volume {
         name = ADMIN_PORT_NAME
         mountPath = ADMIN_DIR
         readOnly = True
-        source = tiers.VolumeSource {secret = tiers.SecretVolumeSource {
-            name = ADMIN_JWKS_SECRET_NAME
-            optional = True
-            items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
-        }}
+        source = _admin_keys_source(bundle.admin_actions.keys_object)
     }] if _admin_serves(w, rt, bundle) and rt.type == "cluster" else []
+}
+
+_admin_keys_source = lambda object: str -> tiers.VolumeSource {
+    _items = [tiers.KeyToPath {key = k, path = k} for k in CONTROL_PLANE_SECRET_KINDS[ADMIN_JWKS_SECRET_KIND]]
+    tiers.VolumeSource {configMap = tiers.ConfigMapVolumeSource {name = ADMIN_JWKS_SECRET_NAME, optional = True, items = _items}} if object == "config_map" else tiers.VolumeSource {secret = tiers.SecretVolumeSource {name = ADMIN_JWKS_SECRET_NAME, optional = True, items = _items}}
 }
 
 # The env w runs with on rt: its own, then the derived defaults. A blank
@@ -2688,6 +2694,13 @@ _lower = lambda w: any, bundle: Bundle -> any {
         "kind": w.kind
         "image": _artifact(w)
         "build_image": _build_image(w) or None
+        # The images this workload runs that forge does not build, AS
+        # DECLARED: spec.image has the env's tag appended to an untagged one,
+        # and a release of an env that builds nothing pins declarations.
+        # Emitted only when forge asks, so the contract of any other render
+        # is unchanged.
+        if option("forge_published_images") and ((w.image and not w.build) or w.sidecars):
+            "published_images": ([w.image] if w.image and not w.build else []) + [s.image for s in (w.sidecars or [])]
         "build": _render_build(w.build)
         if w.release_dependencies is not Undefined:
             "release_dependencies": w.release_dependencies
@@ -3531,6 +3544,10 @@ _uptime_default = lambda name: str -> any {
     }
 }
 
+# Up at any answer below 500: what a derived check expects of an address whose
+# own path may legitimately 404 or ask for a login.
+_uptime_below_500 = ["2xx", "3xx", "4xx"]
+
 # A hosted workload that exposes a port: the only workload with a public
 # hostname.
 _uptime_exposes = lambda w: any -> bool {
@@ -3562,15 +3579,18 @@ _uptime_backend = lambda r: any, b: Bundle -> str {
 # Every check forge derives, as {name: check}. A hosted frontend or a hosted
 # workload with an exposed port is checked at its platform hostname; a route
 # is checked at its public URL when some hostname names it, unless that
-# hostname is a wildcard.
+# hostname is a wildcard. A workload may serve nothing at `/` (an API answers
+# 404 there) or ask for a login, so like a route it is up at any answer below
+# 500. A frontend's `/` is its site: a 404 there is an outage.
 _uptime_derived = lambda b: Bundle -> {str: any} {
-    _targets = [f.name for f in b.frontends if f.runtime and f.runtime.type == "hosted"] \
-        + [w.name for w in b.workloads if _uptime_exposes(w)]
+    _frontends = [f.name for f in b.frontends if f.runtime and f.runtime.type == "hosted"]
+    _workloads = [w.name for w in b.workloads if _uptime_exposes(w)]
     _routes = [r for r in b.http_routes if wurl_lib.route_public_url(r, b) and not _uptime_wildcard(wurl_lib.route_public_url(r, b))]
-    ({n: _uptime_default(n) | {"target": n} for n in _targets} \
+    ({n: _uptime_default(n) | {"target": n} for n in _frontends} \
+        | {n: _uptime_default(n) | {"target": n, "expect_status": _uptime_below_500} for n in _workloads} \
         | {_uptime_route_name(r): _uptime_default(_uptime_route_name(r)) | {
             "url": wurl_lib.route_public_url(r, b)
-            "expect_status": ["2xx", "3xx", "4xx"]
+            "expect_status": _uptime_below_500
             "backend": _uptime_backend(r, b)
         } for r in _routes}) if _uptime_derives(b) else {}
 }
@@ -3743,11 +3763,14 @@ _all_client_apps = lambda b: Bundle -> [ClientApp] {
 _render_client_app = lambda a: ClientApp -> any {
     {
         "name": a.name, "platform": a.platform, "app_id": a.app_id
+        if a.attestation and a.attestation.mode != "off":
+            "attestation": _render_client_attestation(a)
         "release_health": {
             "crash_free_sessions_min": a.release_health.crash_free_sessions_min
             "crash_free_users_min": a.release_health.crash_free_users_min
             "min_sessions": a.release_health.min_sessions
             "max_drop": a.release_health.max_drop
+            "new_crash_issue_min_events": a.release_health.new_crash_issue_min_events
         }
         if a.sign_in:
             "sign_in": True
@@ -3767,6 +3790,29 @@ _render_client_app = lambda a: ClientApp -> any {
 }
 
 # The declaration, as the Go side (forge env up, the local forwarder) reads it.
+# _render_client_attestation is a forge.ClientApp's attestation, defaults
+# filled (bundle_id and package_name from the app's app_id).
+_render_client_attestation = lambda a: ClientApp -> any {
+    _t = a.attestation
+    {
+        "mode": _t.mode
+        if _t.ios:
+            "ios": {
+                "team_id": _t.ios.team_id
+                "bundle_id": _t.ios.bundle_id or a.app_id
+                "environment": _t.ios.environment
+            }
+        if _t.android:
+            "android": {
+                "package_name": _t.android.package_name or a.app_id
+                "cloud_project_number": _t.android.cloud_project_number
+                "credential_secret": _t.android.credential_secret
+                "certificate_sha256": _t.android.certificate_sha256
+                "device_integrity": _t.android.device_integrity
+            }
+    }
+}
+
 _render_observability = lambda b: Bundle -> any {
     _o = b.observability
     _tel_rules = _tel_alert_rules(b)
@@ -4375,6 +4421,13 @@ _render_database_schema = lambda db: any -> {str:} {
     } if db.migrations else {}
 }
 
+# The Secret whose ca.crt verifies a database that takes its server certificate
+# from an issuer (pkg/deploy.DatabaseServerCertificateSecret): what a reader of
+# the database trusts instead of CloudNativePG's own <name>-ca.
+_database_server_ca = lambda db: any -> {str:str} {
+    {"server_ca_secret": db.name + "-server-tls"} if db.server and db.server.certificate else {}
+}
+
 # A database's placement: its runtime, else the primary cluster target.
 _render_database = lambda db: any, bundle: Bundle -> any {
     _rt = _db_runtime(db)
@@ -4385,7 +4438,7 @@ _render_database = lambda db: any, bundle: Bundle -> any {
         "cluster": _target.cluster if _target else None
         "namespace": (db.namespace if db.namespace else _target.namespace) if _target else None
         "spec": tiers.managed_database_json(db.spec) | ({"dashboards": _dashboards_spec(db.dashboards)} if db.dashboards else {})
-    } | _render_database_schema(db)
+    } | _render_database_schema(db) | _database_server_ca(db)
 }
 
 # A schema-only database (Bundle.schema_only_databases): its name and its
@@ -5065,6 +5118,11 @@ render = lambda bundle: Bundle -> any {
         # platform's own env), "flux" for one an in-cluster Flux forge installs
         # reconciles, else null. See Bundle.applier.
         "applier": bundle.applier if bundle.applier else None
+        # "declared" keeps the deploy's checks off Secret objects
+        # (Bundle.secret_checks). Absent otherwise, so an env that never set
+        # it renders as before.
+        if bundle.secret_checks == "declared":
+            "secret_checks": bundle.secret_checks
         # The self-hosted delivery of an `applier = "flux"` env, resolved
         # (_render_flux_delivery). Absent for every other env.
         if bundle.applier == "flux":
@@ -5087,6 +5145,8 @@ render = lambda bundle: Bundle -> any {
             # follows it unless the author named another.
             "telemetry_namespace": bundle.network_policy.telemetry_namespace or (bundle.observability.agent.namespace if _obs_on(bundle) and bundle.observability.destination and len(_cluster_targets(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability))) > 0 else "")
             "ingress_namespace": bundle.network_policy.ingress_namespace
+            if bundle.network_policy.database_operator_namespace != Undefined:
+                "database_operator_namespace": bundle.network_policy.database_operator_namespace
         } if bundle.network_policy else None
         "workloads": _entities
         "release_manifest_consumers": [{
@@ -6018,6 +6078,8 @@ _render_build_outputs = lambda outputs: [BuildOutput] -> any {
         | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
         | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
         | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) \
+        | ({"kind": o.kind} if o.kind else {}) \
+        | ({"client_app": o.client_app} if o.client_app else {}) \
         | ({"keep_copy": False} if not o.keep_copy else {}) for o in outputs]
 }
 
@@ -6710,6 +6772,9 @@ _render_control_plane_secret = lambda s: ControlPlaneSecret, bundle: Bundle -> a
         "keys": s.keys if s.keys else CONTROL_PLANE_SECRET_KINDS[s.kind]
         "required": s.required if s.required else None
         "reason": s.reason if s.reason else None
+        # Absent for a Secret, which keeps every existing record as it was.
+        if s.object != "secret":
+            "object": s.object
         # A store-delivered Secret says so and carries the source ESO reads, so
         # the shape can derive the namespace's read policy. Absent for a push
         # Secret, which keeps every existing record as it was.

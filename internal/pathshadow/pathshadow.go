@@ -342,11 +342,11 @@ func (r Report) Warning(name, self string) string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "warning: PATH holds a forge whose version differs from this one (%s %s", name, r.Running)
+	fmt.Fprintf(&b, "warning: running %s %s", name, r.Running)
 	if self != "" {
 		fmt.Fprintf(&b, ", %s", self)
 	}
-	b.WriteString("):\n")
+	b.WriteString("; another forge on PATH reports a different version:\n")
 	width, vwidth := 0, 0
 	for _, bin := range r.Binaries {
 		width = max(width, len(bin.Path))

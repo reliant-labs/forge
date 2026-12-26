@@ -92,6 +92,17 @@ func TestName_UsesRecordedRouteElseBasenameHeuristic(t *testing.T) {
 			want: "reliant forge",
 		},
 		{
+			name: "no recording and the name a hand-off gives the pinned forge",
+			arg0: "reliant forge",
+			want: "reliant forge",
+		},
+		{
+			name:   "the name a hand-off gives, with the standalone route recorded",
+			arg0:   "reliant forge",
+			record: func() *cobra.Command { return &cobra.Command{Use: "forge"} },
+			want:   "reliant forge",
+		},
+		{
 			name:   "recorded standalone route reports the basename even when it is not 'forge'",
 			arg0:   "/tmp/forge-v2",
 			record: func() *cobra.Command { return &cobra.Command{Use: "forge"} },

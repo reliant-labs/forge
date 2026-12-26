@@ -220,6 +220,26 @@ func createKeyValueStoreSecrets(ctx context.Context, p secretPlacement, getter c
 	return nil
 }
 
+// createKeyValueStoreSecretsBlind is createKeyValueStoreSecrets for
+// secret_checks = "declared": it creates each credential and leaves one that
+// exists as it is. It cannot say that the existing value differs from the local
+// material, because it reads neither.
+func createKeyValueStoreSecretsBlind(ctx context.Context, p secretPlacement) error {
+	for _, m := range p.mans {
+		stream, err := marshalManifestStream([]map[string]any{m})
+		if err != nil {
+			return err
+		}
+		cmd := cluster.KubectlCommand(ctx, cluster.KubectlArgs(p.cluster, "create", "-n", p.namespace, "-f", "-")...)
+		cmd.Stdin = strings.NewReader(stream)
+		// Do not echo kubectl output: it may include the credential body.
+		if out, err := cmd.CombinedOutput(); err != nil && !strings.Contains(string(out), "(AlreadyExists)") {
+			return fmt.Errorf("create key-value store credential in %s/%s: %w", p.cluster, p.namespace, err)
+		}
+	}
+	return nil
+}
+
 func createSecretWithKubectl(ctx context.Context, p secretPlacement) error {
 	cmd := cluster.KubectlCommand(ctx, cluster.KubectlArgs(p.cluster, "create", "-n", p.namespace, "-f", "-")...)
 	cmd.Stdin = strings.NewReader(p.stream)

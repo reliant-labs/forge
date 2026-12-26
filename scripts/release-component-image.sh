@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# The steps of .github/workflows/release-ml-remediator.yml, which publishes the
-# ML remediation executor's image for a forge release. The workflow runs one
-# subcommand per step; scripts/test-release-ml-remediator.sh drives every one
-# with stub docker, cosign and gh and a throwaway git remote.
+# The steps of the workflows that publish a forge component's image for a forge
+# release, one component per workflow, chosen by COMPONENT:
+#
+#   forge-ml-remediator   .github/workflows/release-ml-remediator.yml
+#   forge-query           .github/workflows/release-query-image.yml
+#
+# A workflow runs one subcommand per step; scripts/test-release-component-image.sh
+# drives every one, for every component, with stub docker, cosign and gh and a
+# throwaway git remote.
 #
 #   tag <version>                   refuse anything but vX.Y.Z[-pre] (the v is
 #                                   optional); print tag= and prerelease=
@@ -17,33 +22,47 @@
 #   finish <tag> <ref> <prerelease> verify the signature, the build provenance and
 #                                   both platforms as a consumer would, THEN attach
 #                                   the digest to the release and, for a stable tag
-#                                   whose executor inputs changed since the tag
+#                                   whose image inputs changed since the tag
 #                                   kcl/base.k pins, open the pin pull request. A
 #                                   failed verification attaches and pins nothing.
 #
 # Outputs are appended to $GITHUB_OUTPUT (stdout outside Actions). Environment:
-#   IMAGE                 the repository (default ghcr.io/reliant-labs/forge-ml-remediator)
+#   COMPONENT             forge-ml-remediator (default) or forge-query
+#   IMAGE                 the repository (default ghcr.io/reliant-labs/$COMPONENT)
 #   SIGNER_IDENTITY       the cosign certificate identity regexp finish requires
 #   GITHUB_REPOSITORY     owner/repo (default reliant-labs/forge)
 #   GH_TOKEN              for gh, and for the pin's push through a credential
 #                         helper that reads it from the environment when git
 #                         asks: the token is never an argument of any command
 #   RUNNER_TEMP           where the digest file is written (default a temp dir)
-#   ML_REMEDIATOR_BUILD   the build command (default ./scripts/build-ml-remediator-image.sh,
-#                         in the checkout of the tag)
-#   ML_REMEDIATOR_REMOTE  the pin's push URL (default https://github.com/$GITHUB_REPOSITORY)
-#   ML_REMEDIATOR_INPUTS  the executor's inputs as git pathspecs (default: listed
-#                         from the tag's checkout by executor_inputs)
+#   IMAGE_BUILD           the build command (default the component's
+#                         scripts/build-*-image.sh, in the checkout of the tag)
+#   IMAGE_REMOTE          the pin's push URL (default https://github.com/$GITHUB_REPOSITORY)
+#   IMAGE_INPUTS          the image's inputs as git pathspecs (default: listed
+#                         from the tag's checkout by image_inputs)
 set -euo pipefail
 
-IMAGE="${IMAGE:-ghcr.io/reliant-labs/forge-ml-remediator}"
+COMPONENT="${COMPONENT:-forge-ml-remediator}"
+# What differs between the components: the workflow that signs, the build
+# script, the kcl/base.k constant the pin writes, the pin's branch and title
+# scope, and the docs/releasing.md section.
+case "$COMPONENT" in
+forge-ml-remediator)
+  workflow_file=release-ml-remediator.yml build_script=scripts/build-ml-remediator-image.sh
+  pin_var=ML_REMEDIATOR_IMAGE pin_branch=ml-remediator pin_scope=ml doc_section="The ML remediation executor image" ;;
+forge-query)
+  workflow_file=release-query-image.yml build_script=scripts/build-query-image.sh
+  pin_var=FORGE_QUERY_IMAGE pin_branch=query pin_scope=deploy doc_section="The forge-query image" ;;
+*) echo "::error::unknown COMPONENT '$COMPONENT': forge-ml-remediator or forge-query" >&2; exit 2 ;;
+esac
+IMAGE="${IMAGE:-ghcr.io/reliant-labs/$COMPONENT}"
 GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-reliant-labs/forge}"
-SIGNER_IDENTITY="${SIGNER_IDENTITY:-^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$}"
+SIGNER_IDENTITY="${SIGNER_IDENTITY:-^https://github\.com/reliant-labs/forge/\.github/workflows/${workflow_file//./\\.}@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$}"
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 digest_re='^sha256:[0-9a-f]{64}$'
 
-usage() { sed -n '2,36p' "$0" >&2; exit 2; }
+usage() { sed -n '2,42p' "$0" >&2; exit 2; }
 die() { echo "::error::$*" >&2; exit 1; }
 notice() { echo "::notice::$*" >&2; }
 
@@ -60,7 +79,7 @@ cmd_tag() {
 }
 
 cmd_push() {
-  local tag="$1" digest built build="${ML_REMEDIATOR_BUILD:-./scripts/build-ml-remediator-image.sh}"
+  local tag="$1" digest built build="${IMAGE_BUILD:-./$build_script}"
   check_tag "$tag"
   if docker buildx imagetools inspect "$IMAGE:$tag" > /dev/null 2>&1; then
     digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -r .digest)"
@@ -87,7 +106,7 @@ cmd_push() {
 # artifact of unknown origin is never certified by this run.
 verify_reused() {
   local tag="$1" digest="$2" commit
-  local workflow_path=".github/workflows/release-ml-remediator.yml"
+  local workflow_path=".github/workflows/$workflow_file"
   commit="$(git rev-parse --verify -q "refs/tags/$tag^{commit}")" \
     || die "the tag $tag is not in this checkout: cannot tie $IMAGE:$tag to its commit"
   cosign verify "$IMAGE@$digest" \
@@ -110,7 +129,7 @@ verify() {
   local ref="$1" manifest arch
   cosign verify "$ref" --certificate-identity-regexp "$SIGNER_IDENTITY" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null \
-    || die "$ref carries no signature from release-ml-remediator.yml: nothing is attached or pinned"
+    || die "$ref carries no signature from $workflow_file: nothing is attached or pinned"
   gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners > /dev/null \
     || die "$ref carries no verifiable build provenance: nothing is attached or pinned"
   manifest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}')" \
@@ -124,10 +143,10 @@ verify() {
 attach() {
   local tag="$1" ref="$2" dir="${RUNNER_TEMP:-}"
   [ -n "$dir" ] || dir="$(mktemp -d)"
-  echo "$ref" > "$dir/forge-ml-remediator.digest"
+  echo "$ref" > "$dir/$COMPONENT.digest"
   # No --clobber: a digest attached before is kept.
-  gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$dir/forge-ml-remediator.digest" \
-    || notice "the release already carries forge-ml-remediator.digest"
+  gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$dir/$COMPONENT.digest" \
+    || notice "the release already carries $COMPONENT.digest"
 }
 
 # The token reaches git only through this helper, which the shell git runs
@@ -135,21 +154,21 @@ attach() {
 # shellcheck disable=SC2016 # expanded by git's shell, from the environment
 credential_helper='!f() { test "$1" = get || return 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
 
-# executor_inputs prints, as git pathspecs, what the executor image is built
+# image_inputs prints, as git pathspecs, what the component's image is built
 # from: the Go sources of every package of this module the binary links
 # (go list, run in the tag's checkout), go.mod and go.sum, the Dockerfile and
-# the build script. kcl/base.k and internal/buildinfo/VERSION are not inputs:
+# the build scripts. kcl/base.k and internal/buildinfo/VERSION are not inputs:
 # the pin and the release's version stamp are what every release changes, so
 # counting them would make each pin's own release open the next pin.
-executor_inputs() {
-  if [ -n "${ML_REMEDIATOR_INPUTS:-}" ]; then
-    echo "$ML_REMEDIATOR_INPUTS"
+image_inputs() {
+  if [ -n "${IMAGE_INPUTS:-}" ]; then
+    echo "$IMAGE_INPUTS"
     return 0
   fi
-  local dirs dir out="go.mod go.sum cmd/forge-ml-remediator/Dockerfile scripts/build-ml-remediator-image.sh"
-  dirs="$(go list -deps -f '{{if and (not .Standard) .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}' ./cmd/forge-ml-remediator)" \
-    || die "cannot list the executor's packages"
-  [ -n "$dirs" ] || die "go list named no package of the executor"
+  local dirs dir out="go.mod go.sum cmd/$COMPONENT/Dockerfile $build_script scripts/build-component-image.sh"
+  dirs="$(go list -deps -f '{{if and (not .Standard) .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}' "./cmd/$COMPONENT")" \
+    || die "cannot list the packages of $COMPONENT"
+  [ -n "$dirs" ] || die "go list named no package of $COMPONENT"
   for dir in $dirs; do
     out="$out ${dir#"$PWD"/}/*.go"
   done
@@ -159,14 +178,14 @@ executor_inputs() {
 # pinned_tag prints the tag of the image kcl/base.k pins ("" when none).
 pinned_tag() {
   local ref tag
-  ref="$(sed -n -E 's|^ML_REMEDIATOR_IMAGE: str = "(.*)"$|\1|p' kcl/base.k)"
+  ref="$(sed -n -E "s|^$pin_var: str = \"(.*)\"\$|\1|p" kcl/base.k)"
   tag="${ref#"$IMAGE:"}"
   tag="${tag%@*}"
   if [ "$tag" != "$ref" ] && [[ "$tag" =~ $tag_re ]]; then echo "$tag"; fi
 }
 
 pin() {
-  local tag="$1" ref="$2" inputs="$3" branch="release/ml-remediator-$1" pinned specs
+  local tag="$1" ref="$2" inputs="$3" branch="release/$pin_branch-$1" pinned specs
   [ -n "${GH_TOKEN:-}" ] || die "GH_TOKEN is unset: the pin pull request needs it"
   git fetch --depth=1 origin main
   git checkout -B "$branch" FETCH_HEAD
@@ -178,22 +197,22 @@ pin() {
     && git fetch --depth=1 origin "refs/tags/$pinned:refs/tags/$pinned" "refs/tags/$tag:refs/tags/$tag"; then
     read -r -a specs <<< "$inputs" # split, never globbed: git matches the pathspecs
     if git diff --quiet "refs/tags/$pinned" "refs/tags/$tag" -- "${specs[@]}"; then
-      notice "$tag changes no executor input since $pinned, which kcl/base.k pins: no pin request"
+      notice "$tag changes no image input since $pinned, which kcl/base.k pins: no pin request"
       return 0
     fi
   fi
-  sed -i -E "s|^ML_REMEDIATOR_IMAGE: str = \".*\"$|ML_REMEDIATOR_IMAGE: str = \"$ref\"|" kcl/base.k
+  sed -i -E "s|^$pin_var: str = \".*\"$|$pin_var: str = \"$ref\"|" kcl/base.k
   if git diff --quiet; then
     notice "kcl/base.k already pins $ref"
     return 0
   fi
   git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
-    commit -am "fix(ml): pin the forge-ml-remediator image of $tag"
+    commit -am "fix($pin_scope): pin the $COMPONENT image of $tag"
   git -c credential.helper= -c credential.helper="$credential_helper" \
-    push "${ML_REMEDIATOR_REMOTE:-https://github.com/$GITHUB_REPOSITORY}" "HEAD:refs/heads/$branch"
+    push "${IMAGE_REMOTE:-https://github.com/$GITHUB_REPOSITORY}" "HEAD:refs/heads/$branch"
   gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-    --title "fix(ml): pin the forge-ml-remediator image of $tag" \
-    --body "Pins ML_REMEDIATOR_IMAGE in kcl/base.k to \`$ref\`, built from $tag, signed with cosign and attested by release-ml-remediator.yml (docs/releasing.md, \"The ML remediation executor image\")."
+    --title "fix($pin_scope): pin the $COMPONENT image of $tag" \
+    --body "Pins $pin_var in kcl/base.k to \`$ref\`, built from $tag, signed with cosign and attested by $workflow_file (docs/releasing.md, \"$doc_section\")."
 }
 
 cmd_finish() {
@@ -209,7 +228,7 @@ cmd_finish() {
     return 0
   fi
   local inputs
-  inputs="$(executor_inputs)"
+  inputs="$(image_inputs)"
   pin "$tag" "$ref" "$inputs"
 }
 

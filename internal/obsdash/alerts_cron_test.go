@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/obsbackend/obstest"
 )
 
 func cronInput() AlertInput {
@@ -138,10 +140,7 @@ func TestCronRunSuffixBoundaries(t *testing.T) {
 // a Job's own SuccessfulCreate are not the cron's; each env sees its own.
 // Same gate as the other default SQL tests.
 func TestCronAlertSQLOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obstest.Container(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "TSV")

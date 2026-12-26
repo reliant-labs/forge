@@ -5,9 +5,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -24,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/generator"
@@ -51,6 +54,20 @@ func TestE2EMobileConsumerConformance(t *testing.T) {
 			})
 		}
 	}
+}
+
+// withDevPostgresPassword is a scaffolded dev main.k whose host Postgres, the
+// IdP that logs in to it and the api's DATABASE_URL use password instead of the
+// scaffold's shared default.
+func withDevPostgresPassword(t *testing.T, dev, password string) string {
+	t.Helper()
+	const dsn = "postgres://postgres:postgres@"
+	infra := regexp.MustCompile(`(?m)^( *)name = "(?:postgres|idp)"$`)
+	if n, d := len(infra.FindAllString(dev, -1)), strings.Count(dev, dsn); n != 2 || d != 1 {
+		t.Fatalf("dev main.k declares %d of postgres and idp and %d %q; update this helper:\n%s", n, d, dsn, dev)
+	}
+	dev = strings.Replace(dev, dsn, "postgres://postgres:"+password+"@", 1)
+	return infra.ReplaceAllString(dev, "$0\n${1}password = \""+password+"\"")
 }
 
 // A project born with no frontend and no service that scaffolds an Expo app
@@ -86,7 +103,8 @@ func TestE2EMobileOnlyEnvUpServesTheLoginBroker(t *testing.T) {
 	if !apiPortOf.MatchString(dev) {
 		t.Fatalf("dev main.k no longer resolves the api port from 8085; update this test's port override:\n%s", dev)
 	}
-	writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortE2E(t))))
+	dev = apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortE2E(t)))
+	writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), withDevPostgresPassword(t, dev, rand.Text()))
 
 	t.Cleanup(func() {
 		if out, _, err := r.runExit(t, project, bin, "env", "down", "dev"); err != nil {
@@ -374,6 +392,7 @@ func mobileConsumerFixture(t *testing.T, bin, shape, source string) {
 	if source == "registry" && !strings.Contains(lock, "https://registry.npmjs.org/@reliantlabs/forge-web-runtime/-/") {
 		t.Fatal("lockfile does not prove public runtime tarball provenance")
 	}
+	assertNativeModulesMatchExpo(t, lock)
 	if strings.Contains(lock, ".forge-link") || strings.Contains(lock, "127.0.0.1") || strings.Contains(lock, "localhost:") {
 		t.Fatal("lockfile contains dev bridge/overlay resolution")
 	}
@@ -706,6 +725,72 @@ func (r mobileConsumerRunner) assertDevServerBundles(t *testing.T, dir string) {
 	}
 	if !sawHello || !sawForged {
 		t.Fatalf("dev log missing posted entries (hello=%v forged=%v):\n%s", sawHello, sawForged, devLog())
+	}
+}
+
+// assertNativeModulesMatchExpo holds every React Native module pnpm resolved,
+// declared or not, to the versions the scaffold's Expo SDK was built with. The
+// manifest test and `expo install --check` read only declared dependencies; a
+// peer nothing declares installs at its newest release, which is how
+// react-native-worklets 0.15 broke the native Android build. Expo's own
+// packages are left out: an Expo patch release may move them (control-plane#5845).
+func assertNativeModulesMatchExpo(t *testing.T, lock string) {
+	t.Helper()
+	var matrix map[string]string
+	path := filepath.Join(findRepoRoot(t), "internal", "templates", "testdata", "expo-sdk-58", "bundledNativeModules.json")
+	if err := json.Unmarshal([]byte(readFileE2E(t, path)), &matrix); err != nil {
+		t.Fatal(err)
+	}
+	// pnpm puts the pinned package manager's own lock in a first document, ahead
+	// of the project's, so read every one.
+	resolved := map[string]bool{}
+	for dec := yaml.NewDecoder(strings.NewReader(lock)); ; {
+		var doc struct {
+			Packages map[string]any `yaml:"packages"`
+		}
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		for key := range doc.Packages {
+			resolved[key] = true
+		}
+	}
+	checked := map[string]bool{}
+	for key := range resolved {
+		at := strings.LastIndex(key, "@")
+		if at <= 0 {
+			continue
+		}
+		name, version := key[:at], key[at+1:]
+		want, listed := matrix[name]
+		if !listed || !strings.Contains(name, "react-native") {
+			continue
+		}
+		checked[name] = true
+		if !satisfiesExpoRange("v"+version, want) {
+			t.Errorf("pnpm resolved %s@%s; the scaffold's Expo SDK wants %s. Declare it in react-native/package.json.tmpl", name, version, want)
+		}
+	}
+	if !checked["react-native-worklets"] {
+		t.Errorf("the lockfile check saw no react-native-worklets (checked %d modules): it is not reading the resolved tree", len(checked))
+	}
+}
+
+// satisfiesExpoRange reads the three range forms bundledNativeModules.json
+// uses: exact, ~ and ^.
+func satisfiesExpoRange(got, want string) bool {
+	low := "v" + strings.TrimLeft(want, "~^")
+	switch {
+	case semver.Compare(got, low) < 0:
+		return false
+	case strings.HasPrefix(want, "~"), strings.HasPrefix(want, "^") && semver.Major(low) == "v0":
+		return semver.MajorMinor(got) == semver.MajorMinor(low)
+	case strings.HasPrefix(want, "^"):
+		return semver.Major(got) == semver.Major(low)
+	default:
+		return got == low
 	}
 }
 

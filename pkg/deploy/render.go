@@ -57,6 +57,11 @@ type Context struct {
 	// egress here, while the hosted control plane passes nil and layers its
 	// own per-customer egress rules on the namespace it owns.
 	Network *EnvNetworkPolicy
+
+	// Databases are the ManagedDatabases rendered into this namespace. Only
+	// the Network bundle reads them: its default-deny selects their instance
+	// pods too, so it admits what they need. Empty adds nothing.
+	Databases []string
 	// ImagePullSecrets are names of EXISTING image-pull Secrets in Namespace
 	// (a private registry's credentials, e.g. ghcr-creds). An environment
 	// fact, not a workload one: the same workload pulls anonymously from a
@@ -88,6 +93,11 @@ type Context struct {
 	// StorageClass. Empty renders no placement, which is what a single-pool
 	// cluster wants.
 	DatabasePlacement *DatabasePlacement
+
+	// DatabaseServer is how a ManagedDatabase's instances run: image,
+	// resources, locale, failover quorum and Postgres settings. Nil leaves
+	// each at CloudNativePG's default.
+	DatabaseServer *DatabaseServer
 
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
 	// the workloads being rendered and the collector that pulls it: each
@@ -248,6 +258,10 @@ type EnvNetworkPolicy struct {
 	// IngressNamespace runs the Gateway / ingress controller. Empty omits
 	// the policy.
 	IngressNamespace string
+	// DatabaseOperatorNamespace runs the CloudNativePG operator, which
+	// reaches the instances of a namespace's ManagedDatabases
+	// (Context.Databases). Empty omits the policy.
+	DatabaseOperatorNamespace string
 }
 
 func (c Context) validate() error {
@@ -634,6 +648,13 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if y := spec.Synchronous; y != nil {
 		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
 	}
+	// Before spec.restore, which replaces the initdb bootstrap the locale
+	// is written into: a restored database keeps its source's locale.
+	if s := ctx.DatabaseServer; s != nil {
+		if err := applyDatabaseServer(clusterSpec, spec, *s); err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+	}
 
 	objs := []*unstructured.Unstructured{}
 	var scheduled *unstructured.Unstructured
@@ -733,6 +754,15 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	// database that declares none renders exactly as before.
 	if p := spec.Pooler; p != nil {
 		objs = append(objs, renderDatabasePooler(name, *p, ctx))
+	}
+	// Sets spec.certificates on the Cluster above and adds the Certificate
+	// it names.
+	if s := ctx.DatabaseServer; s != nil && s.Certificate != nil {
+		certificate, err := databaseCertificate(name, clusterSpec, *s.Certificate, ctx)
+		if err != nil {
+			return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
+		}
+		objs = append(objs, certificate)
 	}
 	stampEnv(objs, ctx.Env)
 	return objs, nil

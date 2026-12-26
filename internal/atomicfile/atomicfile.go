@@ -102,9 +102,12 @@ func isScratch(path string) bool {
 // Windows has no mode bits, so there the file is limited to the current user,
 // SYSTEM and Administrators, before anything is written to it. Access rights
 // that someone set on an existing file itself are kept, as its mode is
-// elsewhere; those it only inherits from its folder are replaced. A drive that
-// holds no access rights (FAT, some network shares) does not fail the write:
-// the first such file is reported on stderr.
+// elsewhere; those it only inherits from its folder are replaced. A file that
+// takes no rights from its folder keeps its own whatever perm says: Windows
+// reports 0666 for it, which a caller that keeps the mode passes on.
+//
+// A drive that holds no access rights (FAT, some network shares) does not fail
+// the write: the first such file is reported on stderr.
 //
 // On any error the target is untouched and the temp file is removed.
 func WriteFile(path string, data []byte, perm fs.FileMode) error {
@@ -131,6 +134,7 @@ func WriteFunc(path string, perm fs.FileMode, fill func(io.Writer) error) error 
 			return os.WriteFile(target, data.Bytes(), perm)
 		}
 		perm = fi.Mode().Perm()
+		private = private || hasOwnRights(target)
 	}
 
 	tmp, unprotected, err := createTemp(filepath.Dir(target), perm, private)

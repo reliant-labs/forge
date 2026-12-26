@@ -93,6 +93,13 @@ func entries(sd *windows.SECURITY_DESCRIPTOR) string {
 	return e
 }
 
+// hasOwnRights reports whether target takes no rights from its folder, as a
+// private file does. Rights that cannot be read are none.
+func hasOwnRights(target string) bool {
+	sd, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	return err == nil && protected(sd)
+}
+
 // keepRights gives tmp the access rights that were set on target itself: an
 // entry of its own, or a stop to inheritance. Rights that all come from the
 // folder are nobody's choice for this file, and tmp stays limited.

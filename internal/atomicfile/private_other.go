@@ -13,5 +13,8 @@ func createPrivate(name string, perm fs.FileMode) (f *os.File, unprotected, err 
 	return f, nil, err
 }
 
+// hasOwnRights is false: an existing file's mode is all it has, and it is kept.
+func hasOwnRights(string) bool { return false }
+
 // keepRights has nothing to do: WriteFunc copies an existing file's mode.
 func keepRights(string, string) error { return nil }

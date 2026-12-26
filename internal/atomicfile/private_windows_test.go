@@ -154,6 +154,76 @@ func TestPrivateRewriteOfAnExistingFile(t *testing.T) {
 	}
 }
 
+// A caller that keeps a file's mode passes 0666, which is what Windows reports
+// for a private file too (checksums' rollback, the codemods).
+func TestRewriteWithTheReportedModeKeepsAPrivateFilePrivate(t *testing.T) {
+	out := captureWarnings(t)
+	dir := sharedDir(t)
+	secret, chosen, shared := filepath.Join(dir, "secret"), filepath.Join(dir, "chosen"), filepath.Join(dir, "shared")
+	if err := WriteFile(secret, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{chosen, shared} {
+		if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user, err := currentUserOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	setRights(t, chosen, "D:P(A;;FR;;;WD)("+entries(user))
+	before := entries(rights(t, chosen))
+	for _, p := range []string{secret, chosen, shared} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm()&0o077 == 0 {
+			t.Fatalf("%s reports mode %v: this test needs one that asks for no private file", filepath.Base(p), fi.Mode())
+		}
+		if err := WriteFile(p, []byte("new"), fi.Mode().Perm()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(p); err != nil || string(got) != "new" {
+			t.Errorf("%s holds %q, %v", filepath.Base(p), got, err)
+		}
+	}
+	wantPrivate(t, secret)
+	if got := rights(t, chosen); !protected(got) || entries(got) != before {
+		t.Errorf("chosen has %s, want the rights it had: %s", got, before)
+	}
+	if got := rights(t, shared); protected(got) || !everyoneReads(t, shared) {
+		t.Errorf("shared has %s, want the rights of its folder", got)
+	}
+	if out.Len() != 0 {
+		t.Errorf("reported %q", out)
+	}
+}
+
+// windows.CreateFile gets the path as it is, without what os.OpenFile does for
+// a long one.
+func TestPrivateFileWithALongPath(t *testing.T) {
+	out := captureWarnings(t)
+	dir := filepath.Join(sharedDir(t), strings.Repeat("a", 120), strings.Repeat("b", 120))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, strings.Repeat("c", 120))
+	if len(p) <= 260 {
+		t.Fatalf("the path has only %d characters", len(p))
+	}
+	for _, perm := range []os.FileMode{0o600, 0o600, 0o666} { // new, rewritten, rewritten with the reported mode
+		if err := WriteFile(p, []byte("x"), perm); err != nil {
+			t.Fatal(err)
+		}
+		wantPrivate(t, p)
+	}
+	if out.Len() != 0 {
+		t.Errorf("reported %q", out)
+	}
+}
+
 // The two ways a drive refuses: with an error, and by ignoring the rights.
 func TestPrivateFileOnADriveWithoutRights(t *testing.T) {
 	wasRights, wasRead := privateRights, rightsOf

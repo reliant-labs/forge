@@ -54,6 +54,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/linter/finding"
 	"github.com/reliant-labs/forge/internal/linter/suppress"
 )
@@ -120,7 +121,7 @@ func goMarkerGrammarNote(g codegen.GoMarkerGrammar) string {
 // (file, line).
 func collectGoMarkerFindings(root string) ([]finding.Finding, error) {
 	var raw []goMarkerFinding
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

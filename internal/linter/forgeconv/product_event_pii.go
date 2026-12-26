@@ -31,6 +31,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 const ruleProductEventPII = "forgeconv-product-event-pii"
@@ -57,7 +59,7 @@ func LintProductEventPII(rootDir string, opts LintOptions) (Result, error) {
 	}
 	var result Result
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(rootDir, func(p string, d os.DirEntry, err error) error {
+	err := dirpath.WalkDir(rootDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

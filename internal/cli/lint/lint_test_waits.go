@@ -33,6 +33,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/linter/finding"
 	"github.com/reliant-labs/forge/internal/linter/suppress"
 	"github.com/reliant-labs/forge/internal/linter/testwait"
@@ -43,7 +44,7 @@ import (
 // line).
 func collectTestWaitFindings(root string) ([]finding.Finding, error) {
 	var raw []finding.Finding
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

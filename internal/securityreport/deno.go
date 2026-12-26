@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Deno imports a package by its specifier in the source (`npm:pkg@1.2.3`,
@@ -71,7 +73,7 @@ func DenoImportsOutsideOutput(root string) string {
 // they import.
 func denoImports(root string, locked func(dir string) bool) (files []string, specifiers int) {
 	seen := map[string]bool{}
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
 				return filepath.SkipDir

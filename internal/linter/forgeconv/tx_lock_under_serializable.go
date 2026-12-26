@@ -68,6 +68,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 const txLockUnderSerializableRule = "forgeconv-tx-lock-under-serializable"
@@ -125,7 +126,7 @@ const txOpenerForm = "//forge:tx-opener level-arg=<n> [body-arg=<n>]"
 // skipped. Findings are in deterministic order.
 func LintTxLockUnderSerializable(rootDir string, opts LintOptions) (Result, error) {
 	var files []string
-	err := filepath.WalkDir(rootDir, func(p string, d os.DirEntry, err error) error {
+	err := dirpath.WalkDir(rootDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

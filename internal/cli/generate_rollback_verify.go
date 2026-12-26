@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // "Your tree is back to its pre-run state" is a claim about the WHOLE tree,
@@ -186,7 +187,7 @@ func listWorkTree(root string) ([]string, bool) {
 		return paths, true
 	}
 	var out []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

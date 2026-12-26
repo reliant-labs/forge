@@ -49,6 +49,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Rule ids, stable for `forge lint --json` consumers.
@@ -214,7 +216,7 @@ func inWorkTree(dir string) bool {
 func ignoredGeneratedFiles(projectDir string) ([]Violation, error) {
 	var candidates []string
 	ownModule := modulePath(projectDir)
-	err := filepath.WalkDir(projectDir, func(p string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(projectDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
 				return filepath.SkipDir

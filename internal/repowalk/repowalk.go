@@ -44,7 +44,7 @@ import (
 // test cache's key (see the package doc). The callback sees the same calls in
 // the same lexical order: root, then each top-level entry, then its subtree.
 func WalkDir(root string, fn fs.WalkDirFunc) error {
-	info, err := os.Lstat(root)
+	info, err := os.Stat(root) // not Lstat: a checkout reached through a link is walked
 	if err != nil {
 		err = fn(root, nil, err)
 		if errors.Is(err, filepath.SkipDir) || errors.Is(err, filepath.SkipAll) {

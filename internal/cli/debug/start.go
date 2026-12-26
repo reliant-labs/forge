@@ -13,7 +13,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cli/factory"
 	"github.com/reliant-labs/forge/internal/codegen"
 	dbgsvc "github.com/reliant-labs/forge/internal/debug"
@@ -471,16 +470,9 @@ func runDebugStartDocker(ctx context.Context) error {
 }
 
 // composeArgs is `compose -f docker-compose.yml --project-directory .`
-// followed by args; the directory is the link in a project reached through one
-// (cmdutil.ProjectLink).
+// followed by args.
 func composeArgs(args ...string) []string {
-	dir := "."
-	if cwd, err := os.Getwd(); err == nil {
-		if link, ok := cmdutil.ProjectLink(cwd); ok {
-			dir = link
-		}
-	}
-	return append([]string{"compose", "-f", "docker-compose.yml", "--project-directory", dir}, args...)
+	return append([]string{"compose", "-f", "docker-compose.yml", "--project-directory", "."}, args...)
 }
 
 // waitForDockerDelve polls for app-debug's published Delve port and a

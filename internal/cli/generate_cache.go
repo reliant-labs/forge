@@ -541,7 +541,7 @@ func (fp *generateFingerprint) addProtoModule(root, dir string) error {
 		fp.files[dir+"/"] = "absent"
 		return nil
 	}
-	return filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+	return dirpath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -650,7 +650,7 @@ func (fp *generateFingerprint) addExternalFiles(dir string, goModule bool) error
 	}
 	if !ok {
 		files = nil
-		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		err := dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -1529,7 +1529,6 @@ func generateCachedNoop(projectDir string, flags pipelineFlags) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	abs = dirpath.Real(abs) // as the pipeline spells it
 	if loadGenerateCacheManifest(abs) == nil {
 		return false, nil // nothing on record: no fingerprint worth taking
 	}

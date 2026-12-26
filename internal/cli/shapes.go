@@ -15,6 +15,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/sqlident"
 	"github.com/reliant-labs/forge/kcl"
 )
@@ -346,7 +347,7 @@ func kindRank(k string) int {
 // Errors are skipped rather than reported: a shapes listing that fails because
 // one file is unreadable is less useful than a partial one.
 func eachLine(root, ext string, fn func(rel string, lineNo int, line string)) {
-	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+	_ = dirpath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil //nolint:nilerr // partial output beats no output
 		}

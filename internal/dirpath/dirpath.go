@@ -1,5 +1,5 @@
-// Package dirpath compares and resolves directories a project can be reached
-// by under more than one name: through a symlink or a junction, or by a
+// Package dirpath walks and compares directories a project can be reached by
+// under more than one name: through a symlink or a junction, or by a
 // Windows short name (RUNNER~1).
 package dirpath
 
@@ -10,14 +10,51 @@ import (
 	"strings"
 )
 
-// Real is dir, or the directory it leads to when dir itself is a symlink.
-// Resolve a directory before walking it: filepath.WalkDir does not follow a
-// root that is a symlink, so it visits the link alone and finds nothing, with
-// no error.
+// WalkDir is filepath.WalkDir, which does not follow a root that is a link: it
+// visits the link alone and finds nothing, with no error. This one walks the
+// directory the link leads to, and reports every path under root as it was
+// given. Use it wherever root can be the project's directory.
+func WalkDir(root string, fn fs.WalkDirFunc) error {
+	start := followed(root)
+	return filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+		if path == start {
+			path = root
+		}
+		return fn(path, d, err)
+	})
+}
+
+// Walk is filepath.Walk as WalkDir is filepath.WalkDir.
+func Walk(root string, fn filepath.WalkFunc) error {
+	start := followed(root)
+	return filepath.Walk(start, func(path string, info fs.FileInfo, err error) error {
+		if path == start {
+			path = root
+		}
+		return fn(path, info, err)
+	})
+}
+
+// followed is root, with a trailing separator when it is a link to a directory:
+// Lstat then answers for the directory, and the paths joined to it lose the
+// separator again.
+func followed(root string) string {
+	if info, err := os.Lstat(root); err != nil || info.IsDir() {
+		return root
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return root
+	}
+	return root + string(filepath.Separator)
+}
+
+// Real is dir, or the directory it leads to when dir itself is a symlink: one
+// name to key by. Not a directory to work in, because what lies beside the link
+// (../lib) does not lie beside its target.
 //
-// Any other path is left as it is. A link further up does not stop a walk, and
-// on Windows filepath.EvalSymlinks also respells a path that has no link at all
-// (RUNNER~1 becomes runneradmin) and fails on one below a junction.
+// Any other path is left as it is: on Windows filepath.EvalSymlinks also
+// respells a path that has no link at all (RUNNER~1 becomes runneradmin) and
+// fails on one below a junction.
 func Real(dir string) string {
 	info, err := os.Lstat(dir)
 	if err != nil || info.Mode()&fs.ModeSymlink == 0 {

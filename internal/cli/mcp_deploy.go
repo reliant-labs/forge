@@ -33,6 +33,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // claimableDefaultEnv is the env deploy_claimable and deploy_status act on
@@ -569,7 +571,7 @@ func findDirectLLMCalls(dir string) []string {
 		".go": true, ".py": true, ".vue": true, ".svelte": true, ".astro": true}
 	found := map[string]bool{}
 	files := 0
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}

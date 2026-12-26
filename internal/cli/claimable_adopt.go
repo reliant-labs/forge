@@ -24,6 +24,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // claimableAdoptionPlan is the verdict on a directory: nothing to do (it holds
@@ -110,12 +111,7 @@ func adoptBeforeClaimableDeploy(ctx context.Context, out io.Writer) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	// The project is named after the directory as the user has it.
-	typed, err := cmdutil.StartDir()
-	if err != nil {
-		return nil, err
-	}
-	plan := planClaimableAdoption(dir, adoptionName(typed, ""))
+	plan := planClaimableAdoption(dir, "")
 	if plan.refusal != nil {
 		return nil, &claimableRefusal{exit: exitWrong, code: cloud.CodeInvalidArgument, msg: plan.refusal.msg, next: []string{plan.refusal.next}}
 	}
@@ -182,7 +178,7 @@ var skipSnapshotDir = map[string]bool{".git": true, "node_modules": true, "dist"
 // snapshotAppFiles maps each file under dir to its size and mtime.
 func snapshotAppFiles(dir string) map[string]string {
 	snap := map[string]string{}
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}

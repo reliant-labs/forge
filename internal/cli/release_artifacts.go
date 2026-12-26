@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -67,7 +68,7 @@ var releaseScanSkipDirs = map[string]bool{
 // caller's next step is to run a tool in that directory.
 func scanForManifests(projectDir, manifest string) []string {
 	var dirs []string
-	_ = filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// An unreadable subtree is skipped, not fatal: harvesting is
 			// best-effort and a permissions error somewhere in the tree must

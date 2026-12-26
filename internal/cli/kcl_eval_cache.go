@@ -42,6 +42,8 @@ import (
 	"sync"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 type kclEvalCacheKey struct{}
@@ -152,7 +154,7 @@ func kclInputsFingerprint(root, source string) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err = dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

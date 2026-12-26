@@ -563,14 +563,6 @@ delete it yourself.`,
 				return err
 			}
 			project := filepath.Base(root)
-			if cmdutil.FindProjectRootFrom(root) == "" {
-				// Named after the directory as the user has it.
-				typed, err := cmdutil.StartDir()
-				if err != nil {
-					return err
-				}
-				project = filepath.Base(typed)
-			}
 			if cfg, err := loadProjectConfigFrom(filepath.Join(root, "forge.yaml")); err == nil && cfg.Name != "" {
 				project = cfg.Name
 			}

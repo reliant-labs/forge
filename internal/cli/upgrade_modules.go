@@ -13,6 +13,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // upgradeForgeModules moves the project's own requirements, not its workspace
@@ -104,7 +105,7 @@ type upgradeForgeModule struct{ dir, version string }
 // never follow symlinks or edit external go.work members, dependencies or fixtures.
 func projectForgeModules(root string) ([]upgradeForgeModule, error) {
 	var modules []upgradeForgeModule
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

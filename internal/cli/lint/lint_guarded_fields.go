@@ -74,6 +74,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/naming"
 )
 
@@ -261,7 +262,7 @@ func guardedMaskWritesIn(projectDir, feDir string, guards map[string]guardDecl) 
 		return nil, nil
 	}
 	var findings []guardedFieldFinding
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

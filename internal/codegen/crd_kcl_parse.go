@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-tools/pkg/genall"
 	"sigs.k8s.io/controller-tools/pkg/markers"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
@@ -90,13 +91,7 @@ func projectRegistersScheme(projectDir, pkg string) (bool, error) {
 	quoted := []byte(`"` + pkg + `"`)
 	defaultName := pkg[strings.LastIndex(pkg, "/")+1:]
 	found := false
-	// WalkDir does not follow a root that is a symlink: it would find no file,
-	// and every one of forge's CRDs would drop out of the manifest.
-	projectDir, err := filepath.EvalSymlinks(projectDir)
-	if err != nil {
-		return false, err
-	}
-	err = filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || found {
 			return err
 		}

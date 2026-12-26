@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +14,8 @@ import (
 
 // A project can be reached by its own path, below a symlink further up, and
 // through a symlink that is the project directory itself. Every command has to
-// see the same project from all three.
+// see the same project from all three, under the name it was entered by: what lies
+// beside a link (../lib) does not lie beside its target.
 
 type spelledDir struct{ name, dir string }
 
@@ -40,13 +40,9 @@ func linkedProject(t *testing.T) (root string, paths []spelledDir) {
 	}
 }
 
-// enterProject is what the root command does before any other.
 func enterProject(t *testing.T, dir string) string {
 	t.Helper()
 	t.Chdir(dir)
-	if err := cmdutil.UseRealProjectDir(); err != nil {
-		t.Fatal(err)
-	}
 	root, err := cmdutil.FindProjectRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -171,34 +167,63 @@ func TestTypedPathsThroughLinks(t *testing.T) {
 	}
 }
 
-// docker compose names a project after its directory. Resolving the link must
-// not rename what is already running under the link's name.
-func TestComposeKeepsTheLinksName(t *testing.T) {
-	root, paths := linkedProject(t)
-	for _, p := range paths {
-		t.Run(p.name, func(t *testing.T) {
-			project := enterProject(t, p.dir)
-			spec := composeSpecFor(project, "dev", &ComposeRuntime{Service: "db", Shared: true})
-			if got, want := filepath.Base(spec.ProjectDirectory), filepath.Base(p.dir); got != want {
-				t.Errorf("shared compose project directory is named %q, want %q", got, want)
-			}
-			own := composeSpecFor(project, "dev", &ComposeRuntime{Service: "db"})
-			if want := "forge-" + projectIDForDir(root) + "-dev"; own.Env["COMPOSE_PROJECT_NAME"] != want {
-				t.Errorf("COMPOSE_PROJECT_NAME = %q, want %q", own.Env["COMPOSE_PROJECT_NAME"], want)
+// siblingFixture is an env with a Go binary, and a build that runs in the
+// project's sibling.
+const siblingFixture = `{"output": {"workloads": [
+  {"name": "api", "kind": "tool", "build": {"type": "go", "cmd": "./cmd/api", "output_name": "api"},
+   "runtime": {"type": "build-only"}, "spec": {"kind": "tool"}},
+  {"name": "sib", "kind": "tool", "build": {"type": "shell", "cmd": "cp lib.go ran-here", "cwd": "../lib"},
+   "runtime": {"type": "build-only"}, "spec": {"kind": "tool"}}
+]}}`
+
+// A group folder links its projects side by side, wherever each one really is.
+// Whatever names a sibling (a go.mod replace, a build's cwd) means the one
+// beside the link.
+func TestLinkedProjectKeepsItsSiblings(t *testing.T) {
+	testkit.Slow(t, "execs go")
+	tmp := t.TempDir()
+	root, lib := filepath.Join(tmp, "real", "shop"), filepath.Join(tmp, "libs", "lib")
+	writeTreeFileT(t, filepath.Join(root, "forge.yaml"), "name: shop\nmodule_path: example.com/shop\n")
+	writeTreeFileT(t, filepath.Join(root, "go.mod"), "module example.com/shop\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n")
+	writeTreeFileT(t, filepath.Join(root, "cmd", "api", "main.go"), "package main\n\nimport \"example.com/lib\"\n\nfunc main() { println(lib.Name) }\n")
+	writeTreeFileT(t, filepath.Join(lib, "go.mod"), "module example.com/lib\n\ngo 1.24\n")
+	writeTreeFileT(t, filepath.Join(lib, "lib.go"), "package lib\n\nconst Name = \"lib\"\n")
+	mustMkdirAllT(t, filepath.Join(tmp, "group"))
+	link := filepath.Join(tmp, "group", "shop")
+	for name, target := range map[string]string{link: root, filepath.Join(tmp, "group", "lib"): lib} {
+		if err := os.Symlink(target, name); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+	}
+	fixture := filepath.Join(tmp, "render.json")
+	writeTreeFileT(t, fixture, siblingFixture)
+	t.Setenv("FORGE_KCL_RENDER_FIXTURE", fixture)
+	t.Setenv("FORGE_LEDGER_HOME", filepath.Join(tmp, "ledger"))
+	withPipelineSteps(t, []GenStep{laterWriter(), productionStep(t, goBuildValidateStep)})
+
+	for _, args := range [][]string{
+		{"generate", "--no-cache"},
+		{"lint", "--contract"},
+		{"build", "dev", "-t", "api", "--no-generate"},
+		{"build", "dev", "-t", "sib", "--no-generate", "--tag", "t1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Chdir(link)
+			var err error
+			stdout, stderr := captureStdoutAndStderr(t, func() {
+				cmd := newTestRootCmd(t)
+				cmd.SetArgs(args)
+				err = cmd.Execute()
+			})
+			if err != nil {
+				t.Fatalf("%v\n%s%s", err, stdout, stderr)
 			}
 		})
 	}
-}
-
-// An app adopted from a linked directory is named after the link.
-func TestClaimableAdoptionIsNamedAfterTheLink(t *testing.T) {
-	link := filepath.Join(t.TempDir(), "my-shop")
-	if err := os.Symlink(t.TempDir(), link); err != nil {
-		t.Skipf("no symlinks here: %v", err)
+	if _, err := os.Stat(filepath.Join(lib, "ran-here")); err != nil {
+		t.Errorf("the shell build must run in the lib beside the link: %v", err)
 	}
-	t.Chdir(link)
-	_, err := adoptBeforeClaimableDeploy(context.Background(), &strings.Builder{})
-	if err == nil || !strings.Contains(err.Error(), "project new my-shop ") {
-		t.Errorf("adopting an empty directory = %v, want a refusal that names my-shop", err)
+	if _, err := os.Stat(filepath.Join(root, "bin", "api")); err != nil {
+		t.Errorf("the Go build must write bin/api: %v", err)
 	}
 }

@@ -23,19 +23,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/doctor"
 )
 
 // doctorCompose is how the runtime checks reach `docker compose`. A seam so the
 // package's tests never ask the host's docker about the developer's own compose
 // stacks; TestMain installs the answer a host with no daemon gives.
-var doctorCompose doctor.ComposeRunner = func(ctx context.Context, projectDir string, args ...string) ([]byte, error) {
-	if link, ok := cmdutil.ProjectLink(projectDir); ok {
-		projectDir = link
-	}
-	return doctor.DockerCompose(ctx, projectDir, args...)
-}
+var doctorCompose doctor.ComposeRunner = doctor.DockerCompose
 
 // envStatusCheckTimeout bounds the whole runtime-check phase. `env status`
 // is a snapshot command a human waits on, so the probes get a short leash;

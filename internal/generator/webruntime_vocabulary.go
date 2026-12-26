@@ -41,6 +41,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/frontenddeps"
 )
 
@@ -133,7 +134,7 @@ func installedWebRuntimeDir(projectDir, feRelDir string) (string, bool) {
 // contents. Dependency, build-output and dot directories are skipped.
 func generatedFrontendFiles(feAbs string) map[string]string {
 	out := map[string]string{}
-	_ = filepath.WalkDir(feAbs, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(feAbs, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable entry is skipped, not fatal
 		}

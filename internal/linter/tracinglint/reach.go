@@ -47,6 +47,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 const (
@@ -184,7 +186,7 @@ func loadPkgGraph(root string) (map[string]*pkgNode, []string, error) {
 	notMain := map[string]bool{}
 	modRoots := map[string]string{} // module root dir → module path
 	var modules []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

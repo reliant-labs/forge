@@ -40,6 +40,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/pathglob"
 )
 
@@ -170,7 +171,7 @@ func (g *excludeGuard) walk(visit func(rel, glob, full string, fi fs.FileInfo)) 
 	seen := map[string]bool{}
 	for _, glob := range g.globs {
 		start := filepath.Join(g.root, filepath.FromSlash(pathglob.StaticPrefix(glob)))
-		_ = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
+		_ = dirpath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Source maps are build output a deploy must never serve by default.
@@ -155,7 +156,7 @@ func computeBuildID(frontendDir, versionVar string, env map[string]string) (stri
 // output directories, in sorted path order.
 func sourceTreeDigest(dir string) (string, error) {
 	var rels []string
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

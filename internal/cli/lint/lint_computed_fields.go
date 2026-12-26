@@ -98,6 +98,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/naming"
 )
 
@@ -345,7 +346,7 @@ func fieldWritten(written map[string]bool, protoField string) bool {
 func assignedGoFields(projectDir string) (map[string]bool, error) {
 	written := map[string]bool{}
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(projectDir, func(path string, d os.DirEntry, err error) error {
+	err := dirpath.WalkDir(projectDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

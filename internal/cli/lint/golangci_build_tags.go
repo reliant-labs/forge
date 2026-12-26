@@ -31,6 +31,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // buildTagPackages is one build tag and the package directories (relative to
@@ -96,7 +98,7 @@ type constrainedFile struct {
 // constraint names a project-defined tag.
 func constrainedFiles(root string) []constrainedFile {
 	var out []constrainedFile
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -419,7 +421,7 @@ func patternHasDefaultFile(ctx *build.Context, root, pattern string) bool {
 		return false // another module: not this run's packages
 	}
 	found := false
-	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable subtree is simply not counted
 		}

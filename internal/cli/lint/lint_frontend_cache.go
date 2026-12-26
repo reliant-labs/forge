@@ -80,6 +80,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/statefile"
 )
 
@@ -471,7 +472,7 @@ func fileStamp(p string) string {
 // dir (prefixed with label) and content, in lexical order.
 func hashTree(h io.Writer, label, dir string) (int, error) {
 	files := 0
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

@@ -248,12 +248,6 @@ path from an empty directory to authored protos, in one call.`,
 			if err := checkForgePinSkew(cmd, rootCmd, cmd.ErrOrStderr(), allow); err != nil {
 				return err
 			}
-			// In a project entered through a symlink, the command works
-			// on the real directory. After the skew check: a command handed
-			// to the pinned forge gets the directory as typed.
-			if err := cmdutil.UseRealProjectDir(); err != nil {
-				return fmt.Errorf("resolve the project's directory: %w", err)
-			}
 			// An old spelling of a moved command says so, once, on stderr
 			// (phase 2 of deprecated_aliases.go; silent until then). After
 			// the skew check: a command handed to the pinned forge is that

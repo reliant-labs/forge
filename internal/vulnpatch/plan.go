@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/vulnscan"
 )
 
@@ -129,7 +130,7 @@ func scan(dir string) (*index, []string, error) {
 	if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
 		idx.goWork = true
 	}
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

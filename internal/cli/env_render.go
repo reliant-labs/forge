@@ -63,6 +63,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/hostlaunch"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
@@ -1214,7 +1215,7 @@ func (s *renderWriteScan) report(w io.Writer, envName string) {
 // this project.
 func scanRenderTree(root string) (map[string]renderFileStamp, int, error) {
 	stamps := map[string]renderFileStamp{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// An unreadable subtree is not a reason to abandon the scan; the
 			// rest of the tree is still evidence.

@@ -54,6 +54,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/lint"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/forgecompat"
 	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/linter/forgeconv"
@@ -925,7 +926,7 @@ func findOrphanGenFiles(projectDir string, markers map[string]checksums.MarkerIn
 		// hold _gen.go files. Neither is an orphan in *this* tree.
 		".scratch": {}, "testdata": {},
 	}
-	_ = filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -1013,7 +1014,7 @@ func auditScaffoldMarkers(projectDir string) audittype.Category {
 	}
 	var files []string
 	total := 0
-	_ = filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -1091,7 +1092,7 @@ func auditCRUDStubs(projectDir string) audittype.Category {
 	var stubs []map[string]string
 	files := map[string]int{}
 	total := 0
-	_ = filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -1465,7 +1466,7 @@ func auditFileSizes(projectDir string) audittype.Category {
 	var bigFiles []bigFile
 	var bigTypes []bigType
 
-	_ = filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}

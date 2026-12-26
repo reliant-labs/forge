@@ -153,6 +153,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/linter/finding"
 	"github.com/reliant-labs/forge/internal/linter/suppress"
 )
@@ -288,7 +289,7 @@ func declaredConfigVars(feDir string) (map[string]bool, bool) {
 // filtered out.
 func frontendSourceFiles(feDir string) []string {
 	var all []string
-	_ = filepath.WalkDir(feDir, func(path string, d os.DirEntry, err error) error {
+	_ = dirpath.WalkDir(feDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable subtree is skipped, not fatal
 		}

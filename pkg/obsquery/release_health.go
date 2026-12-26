@@ -35,6 +35,18 @@ const (
 	reasonOOMKilled = "OOMKilled"
 )
 
+// The readiness of a workload's containers ([ContainerFigures.Readiness]):
+// pkg/releasehealth's Readiness* values.
+const (
+	// ContainerReadinessUnreported means no container still reporting at the
+	// end sent k8s.container.ready: an agent may send restarts without it.
+	ContainerReadinessUnreported = ""
+	// ContainerReady means every container that reported it was ready.
+	ContainerReady = "ready"
+	// ContainerNotReady means a container reported that it was not.
+	ContainerNotReady = "not_ready"
+)
+
 // UptimeProbes builds the statement over the prober's samples in the scope's
 // range: one row per probe of each check of the scope's environment. Run it
 // once per window. The scope must name exactly one environment, where a
@@ -168,9 +180,12 @@ func ScanUptimeProbes(rows Rows) (map[string]CheckFigures, error) {
 // of restarts alone, cannot say. Restarts counts, per pod and container, the
 // rise of k8s.container.restarts over the last count before the range (zero
 // for a pod born since), so a new pod's restarts before its first sample are
-// counted too. Ready says every container of the pods still reporting at the
-// end was ready. Columns: env, workload, last_seen (Unix seconds), restarts,
-// oom_killed, ready. Parse it with ScanContainerStates.
+// counted too; max_container_restarts is the most of them one container of one
+// pod had. Readiness is over the containers of the pods still reporting at the
+// end that sent k8s.container.ready: not_ready when one was not, ready when
+// all were, "" when none sent it. Columns: env, workload, last_seen (Unix
+// seconds), restarts, max_container_restarts, oom_killed, readiness. Parse it
+// with ScanContainerStates.
 func (q Workloads) ContainerStates() (Stmt, error) {
 	if err := q.validate(); err != nil {
 		return Stmt{}, err
@@ -190,9 +205,11 @@ func (q Workloads) ContainerStates() (Stmt, error) {
 	restarts := "MetricName = " + b.str(MetricRestarts)
 	ready := "MetricName = " + b.str(MetricContainerReady)
 	in := "TimeUnix >= " + start
+	current := "seen >= latest - " + b.u32(uint32(sameCollectionSkew.Seconds()))
 	return b.stmt("SELECT env, workload, toUInt64(toUnixTimestamp(max(counted))) AS last_seen,\n" +
-		"       toUInt64(sum(grew)) AS restarts, toUInt8(max(oom)) AS oom_killed,\n" +
-		"       toUInt8(countIf(seen >= latest - " + b.u32(uint32(sameCollectionSkew.Seconds())) + " AND NOT is_ready) = 0) AS ready\n" +
+		"       toUInt64(sum(grew)) AS restarts, toUInt64(max(grew)) AS max_container_restarts, toUInt8(max(oom)) AS oom_killed,\n" +
+		"       multiIf(countIf(" + current + " AND reported AND NOT is_ready) > 0, " + b.str(ContainerNotReady) + ",\n" +
+		"               countIf(" + current + " AND reported) > 0, " + b.str(ContainerReady) + ", " + b.str(ContainerReadinessUnreported) + ") AS readiness\n" +
 		"FROM (\n" +
 		"  SELECT *, max(seen) OVER (PARTITION BY env, workload) AS latest FROM (\n" +
 		"    SELECT " + wlEnv + " AS env, " + wlWorkload + " AS workload, " + wlContainer + " AS container, " + wlPod + " AS pod,\n" +
@@ -201,7 +218,8 @@ func (q Workloads) ContainerStates() (Stmt, error) {
 		"           countIf(" + restarts + " AND " + in + ") > 0 AS measured,\n" +
 		"           greatest(maxIf(Value, " + restarts + " AND " + in + ") - argMaxIf(Value, TimeUnix, " + restarts + " AND TimeUnix < " + start + "), 0) AS grew,\n" +
 		"           grew > 0 AND countIf(" + in + " AND " + reason + " = " + b.str(reasonOOMKilled) + ") > 0 AS oom,\n" +
-		"           countIf(" + ready + " AND " + in + ") > 0 AND argMaxIf(Value, TimeUnix, " + ready + " AND " + in + ") >= 1 AS is_ready\n" +
+		"           countIf(" + ready + " AND " + in + ") > 0 AS reported,\n" +
+		"           reported AND argMaxIf(Value, TimeUnix, " + ready + " AND " + in + ") >= 1 AS is_ready\n" +
 		"    FROM " + b.table(q.Scope, MetricGauge.table()) + "\n    " + where(conds) + "\n" +
 		"    GROUP BY env, workload, container, pod\n" +
 		"    HAVING countIf(" + in + ") > 0\n" +
@@ -213,10 +231,11 @@ func (q Workloads) ContainerStates() (Stmt, error) {
 // ContainerFigures are one workload's containers over a window: the fields of
 // pkg/releasehealth.ContainerState, in its order, so one converts to the other.
 type ContainerFigures struct {
-	LastSeen  time.Time
-	Restarts  int64
-	OOMKilled bool
-	Ready     bool
+	LastSeen             time.Time
+	Restarts             int64
+	MaxContainerRestarts int64
+	OOMKilled            bool
+	Readiness            string
 }
 
 // ScanContainerStates reads ContainerStates' rows by workload. A workload
@@ -226,18 +245,20 @@ func ScanContainerStates(rows Rows) (map[string]ContainerFigures, error) {
 	out := map[string]ContainerFigures{}
 	for rows.Next() {
 		var (
-			env, workload    string
-			lastSeen, n      uint64
-			oomKilled, ready uint8
+			env, workload, readiness string
+			lastSeen, n, most        uint64
+			oomKilled                uint8
 		)
-		if err := rows.Scan(&env, &workload, &lastSeen, &n, &oomKilled, &ready); err != nil {
+		if err := rows.Scan(&env, &workload, &lastSeen, &n, &most, &oomKilled, &readiness); err != nil {
 			return nil, err
 		}
-		f := ContainerFigures{LastSeen: time.Unix(int64(lastSeen), 0).UTC(), Restarts: int64(n), OOMKilled: oomKilled != 0, Ready: ready != 0}
+		f := ContainerFigures{LastSeen: time.Unix(int64(lastSeen), 0).UTC(), Restarts: int64(n),
+			MaxContainerRestarts: int64(most), OOMKilled: oomKilled != 0, Readiness: readiness}
 		if had, ok := out[workload]; ok {
 			f.Restarts += had.Restarts
+			f.MaxContainerRestarts = max(f.MaxContainerRestarts, had.MaxContainerRestarts)
 			f.OOMKilled = f.OOMKilled || had.OOMKilled
-			f.Ready = f.Ready && had.Ready
+			f.Readiness = worseReadiness(had.Readiness, f.Readiness)
 			if had.LastSeen.Before(f.LastSeen) {
 				f.LastSeen = had.LastSeen
 			}
@@ -245,4 +266,16 @@ func ScanContainerStates(rows Rows) (map[string]ContainerFigures, error) {
 		out[workload] = f
 	}
 	return out, rows.Err()
+}
+
+// worseReadiness is the readiness of two sets of containers: not ready if
+// either is, else ready if either reported it.
+func worseReadiness(a, b string) string {
+	switch {
+	case a == ContainerNotReady || b == ContainerNotReady:
+		return ContainerNotReady
+	case a == ContainerReady || b == ContainerReady:
+		return ContainerReady
+	}
+	return ContainerReadinessUnreported
 }

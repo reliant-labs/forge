@@ -38,7 +38,7 @@ func check(target string, before, after CheckWindow) HealthCheck {
 }
 
 func upContainers() *ContainerState {
-	return &ContainerState{LastSeen: t0.Add(14 * time.Minute), Ready: true}
+	return &ContainerState{LastSeen: t0.Add(14 * time.Minute), Readiness: ReadinessReady}
 }
 
 func target(name, kind string) HealthTarget {
@@ -182,7 +182,7 @@ func TestHealthVerdicts(t *testing.T) {
 
 		// Containers.
 		{name: "restart data that was not read never passes", verdict: Inconclusive, reason: ReasonChecksNotRun,
-			why:  "no restart and readiness data was read",
+			why:  "no restart data was read",
 			edit: func(in *Input) { in.Health.Targets[0].Containers = nil }},
 		{name: "a zero ContainerState never passes", verdict: Inconclusive, reason: ReasonChecksNotRun,
 			edit: func(in *Input) { in.Health.Targets[0].Containers = &ContainerState{} }},
@@ -190,14 +190,35 @@ func TestHealthVerdicts(t *testing.T) {
 			why:  "its restart data stops before the end of the after window",
 			edit: func(in *Input) { in.Health.Targets[0].Containers.LastSeen = t0.Add(8 * time.Minute) }},
 		{name: "a container not ready at the end", verdict: Inconclusive, reason: ReasonRolloutIncomplete,
-			edit: func(in *Input) { in.Health.Targets[0].Containers.Ready = false }},
+			why:  "a container was not ready at the end of the after window",
+			edit: func(in *Input) { in.Health.Targets[0].Containers.Readiness = ReadinessNotReady }},
+		{name: "a readiness value nobody knows holds it", verdict: Inconclusive, reason: ReasonRolloutIncomplete,
+			edit: func(in *Input) { in.Health.Targets[0].Containers.Readiness = "unsure" }},
+		{name: "readiness nothing reported is a warning", verdict: Pass, judgedBy: JudgedByHealthChecks,
+			warning: "api: its containers' readiness was not reported",
+			edit:    func(in *Input) { in.Health.Targets[0].Containers.Readiness = ReadinessUnreported }},
 		{name: "one restart is a warning", verdict: Pass, judgedBy: JudgedByHealthChecks, warning: "api restarted 1 time(s)",
-			edit: func(in *Input) { in.Health.Targets[0].Containers.Restarts = 1 }},
-		{name: "two restarts fail it", verdict: Fail, findings: []string{FindingWorkloadUnhealthy},
-			edit: func(in *Input) { in.Health.Targets[0].Containers.Restarts = 2 }},
+			edit: func(in *Input) {
+				in.Health.Targets[0].Containers.Restarts, in.Health.Targets[0].Containers.MaxContainerRestarts = 1, 1
+			}},
+		{name: "one container restarting twice fails it", verdict: Fail, findings: []string{FindingWorkloadUnhealthy},
+			why: "a container of api restarted 2 times",
+			edit: func(in *Input) {
+				in.Health.Targets[0].Containers.Restarts, in.Health.Targets[0].Containers.MaxContainerRestarts = 2, 2
+			}},
+		{name: "three replicas restarting once each hold it", verdict: Inconclusive, reason: ReasonChecksNotPassing,
+			why: "3 containers restarted once each", warning: "api restarted 3 time(s)",
+			edit: func(in *Input) {
+				in.Health.Targets[0].Containers.Restarts, in.Health.Targets[0].Containers.MaxContainerRestarts = 3, 1
+			}},
+		{name: "a listed total says nothing of any one container", verdict: Inconclusive, reason: ReasonChecksNotPassing,
+			findings: []string{release.HealthWorkloadRestarts},
+			why:      "4 restarts after the promotion, and no container is known to have restarted more than once",
+			edit:     func(in *Input) { in.Workloads = []Workload{{Workload: "api", Restarts: 4}} }},
 		{name: "one OOM kill fails it", verdict: Fail, findings: []string{FindingWorkloadUnhealthy}, why: "api was OOM killed",
 			edit: func(in *Input) {
-				in.Health.Targets[0].Containers.Restarts, in.Health.Targets[0].Containers.OOMKilled = 1, true
+				c := in.Health.Targets[0].Containers
+				c.Restarts, c.MaxContainerRestarts, c.OOMKilled = 1, 1, true
 			}},
 
 		{name: "an OOM kill the workload list names fails it", verdict: Fail, why: "api was OOM killed",
@@ -295,6 +316,11 @@ func TestHealthVerdicts(t *testing.T) {
 			in.Services = nil
 			in.Health.Targets = []HealthTarget{target("api", TargetStatic)}
 		}},
+		{name: "a static site does not pass an open window", verdict: Inconclusive, reason: ReasonWindowOpen, edit: func(in *Input) {
+			in.Services = nil
+			in.Health.Targets = []HealthTarget{target("api", TargetStatic)}
+			in.Windows.AfterComplete = false
+		}},
 		{name: "a static site with no check is not run", verdict: Inconclusive, reason: ReasonChecksNotRun, edit: func(in *Input) {
 			in.Health.Targets = []HealthTarget{target("api", TargetStatic)}
 			in.Health.Targets[0].Private = true
@@ -334,7 +360,7 @@ func TestHealthVerdicts(t *testing.T) {
 			if r.Verdict != tc.verdict {
 				t.Fatalf("verdict = %s (%s), want %s; findings %+v health %+v", r.Verdict, InconclusiveWhy(r), tc.verdict, r.Findings, r.Health)
 			}
-			if got := findingCodes(r.Findings); tc.findings != nil && !slices.Equal(got, tc.findings) || tc.verdict != Fail && len(got) > 0 {
+			if got := findingCodes(r.Findings); !slices.Equal(got, tc.findings) && (tc.findings != nil || tc.verdict != Fail) {
 				t.Errorf("findings = %v, want %v", got, tc.findings)
 			}
 			if r.JudgedBy != tc.judgedBy {
@@ -364,8 +390,8 @@ func TestHealthVerdicts(t *testing.T) {
 					}
 				}
 			}
-			if tc.warning != "" && !slices.ContainsFunc(r.Health.Warnings, func(w string) bool { return strings.Contains(w, tc.warning) }) {
-				t.Errorf("warnings = %q, want one saying %q", r.Health.Warnings, tc.warning)
+			if tc.warning != "" && (r.Health == nil || !slices.ContainsFunc(r.Health.Warnings, func(w string) bool { return strings.Contains(w, tc.warning) })) {
+				t.Errorf("health = %+v, want a warning saying %q", r.Health, tc.warning)
 			}
 		})
 	}
@@ -458,7 +484,7 @@ func TestHealthBesideAComparedService(t *testing.T) {
 		t.Fatalf("unmeasured worker = %s %q %+v", r.Verdict, r.JudgedBy, r.Health)
 	}
 	in.Health.Targets[1].Containers = upContainers()
-	in.Health.Targets[1].Containers.Restarts = 4
+	in.Health.Targets[1].Containers.Restarts, in.Health.Targets[1].Containers.MaxContainerRestarts = 4, 4
 	r = Evaluate(in)
 	if r.Verdict != Fail || !slices.Equal(findingCodes(r.Findings), []string{FindingWorkloadUnhealthy}) || r.JudgedBy != "" {
 		t.Fatalf("crash-looping worker = %s %v %q", r.Verdict, findingCodes(r.Findings), r.JudgedBy)

@@ -177,6 +177,19 @@ func TestBrowserViewsDoNotMaskAnUnderThresholdBackend(t *testing.T) {
 	}
 }
 
+// The rule names the same readiness values the query answers with.
+func TestReadinessValuesMatchTheQuery(t *testing.T) {
+	for rule, read := range map[string]string{
+		ReadinessUnreported: obsquery.ContainerReadinessUnreported,
+		ReadinessReady:      obsquery.ContainerReady,
+		ReadinessNotReady:   obsquery.ContainerNotReady,
+	} {
+		if rule != read {
+			t.Errorf("rule %q, query %q", rule, read)
+		}
+	}
+}
+
 // The health reads convert to the rule's types field for field.
 var (
 	_ = CheckWindow(obsquery.CheckFigures{})

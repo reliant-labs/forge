@@ -2,7 +2,8 @@
 
 package obsquery_test
 
-// UptimeProbes and ContainerStates against a real ClickHouse.
+// UptimeProbes and ContainerStates against a real ClickHouse, over a gauge
+// table whose TimeUnix is DateTime, as the hosted tenant schema's is.
 //
 //	go test -tags integration -run ReleaseHealthEvidence ./pkg/obsquery/
 
@@ -27,7 +28,7 @@ func TestReleaseHealthEvidence(t *testing.T) {
 	exec(`CREATE DATABASE ` + db)
 	exec(`CREATE TABLE ` + db + `.otel_metrics_gauge (
   ResourceAttributes Map(LowCardinality(String), String), ServiceName LowCardinality(String), MetricName LowCardinality(String),
-  Attributes Map(LowCardinality(String), String), TimeUnix DateTime64(9), Value Float64) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix)`)
+  Attributes Map(LowCardinality(String), String), TimeUnix DateTime, Value Float64) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix)`)
 
 	start := time.Date(2026, 3, 16, 10, 0, 0, 0, time.UTC)
 	at := func(minute int) time.Time { return start.Add(time.Duration(minute) * time.Minute) }
@@ -97,6 +98,22 @@ func TestReleaseHealthEvidence(t *testing.T) {
 	restarts(jobs, at(-2), 5, "Error")
 	restarts(jobs, at(14), 6, "Error")
 	ready(jobs, at(14), 1)
+	// platform: an agent that sends restarts and no readiness.
+	restarts(pod("platform", "platform-1", "app"), at(14), 0, "")
+	// trio: three replicas that each restart once.
+	for _, name := range []string{"trio-1", "trio-2", "trio-3"} {
+		p := pod("trio", name, "app")
+		restarts(p, at(-2), 0, "")
+		restarts(p, at(14), 1, "Error")
+		ready(p, at(14), 1)
+	}
+	// partly and sidecar: one container reports readiness, one does not.
+	ready(pod("partly", "partly-1", "app"), at(14), 1)
+	restarts(pod("partly", "partly-1", "app"), at(14), 0, "")
+	restarts(pod("partly", "partly-1", "agent"), at(14), 0, "")
+	ready(pod("sidecar", "sidecar-1", "app"), at(14), 0)
+	restarts(pod("sidecar", "sidecar-1", "app"), at(14), 0, "")
+	restarts(pod("sidecar", "sidecar-1", "agent"), at(14), 0, "")
 	// quiet: nothing in the window, so it was not measured.
 	restarts(pod("quiet", "quiet-1", "app"), at(-2), 0, "")
 
@@ -136,9 +153,13 @@ func TestReleaseHealthEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]obsquery.ContainerFigures{
-		"api":  {LastSeen: at(14), Ready: true},
-		"web":  {LastSeen: at(14), Restarts: 2, OOMKilled: true},
-		"jobs": {LastSeen: at(14), Restarts: 1, Ready: true},
+		"api":      {LastSeen: at(14), Readiness: obsquery.ContainerReady},
+		"web":      {LastSeen: at(14), Restarts: 2, MaxContainerRestarts: 2, OOMKilled: true, Readiness: obsquery.ContainerNotReady},
+		"jobs":     {LastSeen: at(14), Restarts: 1, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
+		"platform": {LastSeen: at(14), Readiness: obsquery.ContainerReadinessUnreported},
+		"trio":     {LastSeen: at(14), Restarts: 3, MaxContainerRestarts: 1, Readiness: obsquery.ContainerReady},
+		"partly":   {LastSeen: at(14), Readiness: obsquery.ContainerReady},
+		"sidecar":  {LastSeen: at(14), Readiness: obsquery.ContainerNotReady},
 	}
 	if len(states) != len(want) {
 		t.Errorf("states = %+v", states)

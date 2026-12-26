@@ -82,15 +82,23 @@ func TestScanUptimeProbesRefusesATruncatedRead(t *testing.T) {
 
 func TestScanContainerStatesFoldsEnvironmentsToTheWorst(t *testing.T) {
 	got, err := ScanContainerStates(&fakeRows{rows: [][]any{
-		{"e1", "api", uint64(900), uint64(0), uint8(0), uint8(1)},
-		{"e2", "api", uint64(600), uint64(2), uint8(1), uint8(0)},
+		{"e1", "api", uint64(900), uint64(1), uint64(1), uint8(0), ContainerReady},
+		{"e2", "api", uint64(600), uint64(3), uint64(2), uint8(1), ContainerNotReady},
+		{"e1", "web", uint64(900), uint64(0), uint64(0), uint8(0), ContainerReadinessUnreported},
+		{"e2", "web", uint64(900), uint64(0), uint64(0), uint8(0), ContainerReady},
+		{"e1", "jobs", uint64(900), uint64(0), uint64(0), uint8(0), ContainerReadinessUnreported},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ContainerFigures{LastSeen: time.Unix(600, 0).UTC(), Restarts: 2, OOMKilled: true}
-	if got["api"] != want {
-		t.Errorf("api = %+v, want %+v", got["api"], want)
+	for name, want := range map[string]ContainerFigures{
+		"api":  {LastSeen: time.Unix(600, 0).UTC(), Restarts: 4, MaxContainerRestarts: 2, OOMKilled: true, Readiness: ContainerNotReady},
+		"web":  {LastSeen: time.Unix(900, 0).UTC(), Readiness: ContainerReady},
+		"jobs": {LastSeen: time.Unix(900, 0).UTC(), Readiness: ContainerReadinessUnreported},
+	} {
+		if got[name] != want {
+			t.Errorf("%s = %+v, want %+v", name, got[name], want)
+		}
 	}
 }
 

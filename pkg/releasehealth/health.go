@@ -11,15 +11,19 @@ package releasehealth
 //     judged as before.
 //   - PASS needs, for every such target, measured over the after window: its
 //     rollout succeeded; its containers' restart data is current, with at most
-//     HealthMaxRestarts restarts, no OOM kill and ready at the end; and, when
-//     it has a public address, a check with enough samples whose newest
+//     HealthMaxRestarts restarts in all, no OOM kill and none reported not
+//     ready at the end (readiness nothing reports is a warning, not a hold:
+//     the rollout already says every replica served); and, when it has a
+//     public address, a check with enough samples whose newest
 //     HealthCheckRun passed. The env's alerts and issues must have been read.
 //     The report then says so: judged_by and not_compared.
 //   - health_check_failed: HealthCheckRun probes in a row failed on a check
 //     that was passing before the promotion, or one that answered 2xx or 3xx
 //     before answered 4xx that often. workload_unhealthy: the workload is
-//     degraded or on another digest when the window ends, restarted more than
-//     HealthMaxRestarts times, or was OOM killed. Both fail the release
+//     degraded or on another digest when the window ends, one of its
+//     containers restarted more than HealthMaxRestarts times, or one was OOM
+//     killed. Several containers that restarted within that limit are
+//     checks_not_passing: not proof of health, nor of a fault. Both findings fail the release
 //     whatever fail_on says and, like job_run_failed, are no fail_on code.
 //   - A check already failing before the promotion is not the release's:
 //     INCONCLUSIVE checks_failing_before.
@@ -39,7 +43,8 @@ package releasehealth
 //     That target's own health findings still fail it.
 //
 // Missing or unreadable evidence is never a pass: every zero value in
-// HealthEvidence reads as "not seen".
+// HealthEvidence reads as "not seen". Only readiness not seen does not hold a
+// target, since agents may send restarts without it.
 
 import (
 	"fmt"
@@ -66,17 +71,19 @@ const (
 	// are an outage (the uptime incident rule: one or two are noise), and that
 	// many passes end the window well.
 	HealthCheckRun = 3
-	// HealthMaxRestarts is the restarts a workload may have after the
-	// promotion and still pass, with a warning: one is often a dependency that
-	// was not up yet, two is a pattern.
+	// HealthMaxRestarts is the restarts after the promotion within which
+	// nothing is wrong: one is often a dependency that was not up yet, two of
+	// one container is a pattern. A container above it fails the release; a
+	// workload above it in all, but no container, only holds it.
 	HealthMaxRestarts = 1
 	// TrafficDroppedShare is the share of the before window's request rate
 	// below which traffic has disappeared rather than quietened: an order of
 	// magnitude is not the noise of a quiet service.
 	TrafficDroppedShare = 0.10
 	// RestartDataMaxAge is how old a workload's newest container sample may be
-	// at the end of the after window and still say it did not restart: a node
-	// agent reporting every 5m, and a margin.
+	// at the end of the after window and still say it did not restart. Node
+	// agents report every 60s (the control plane's collector) or every 5m
+	// (forge's dev agent): this covers both, with a margin.
 	RestartDataMaxAge = 6 * time.Minute
 )
 
@@ -111,6 +118,18 @@ const (
 	RolloutDegraded = "degraded"
 	// RolloutWrongDigest means it serves a digest other than the pinned one.
 	RolloutWrongDigest = "wrong_digest"
+)
+
+// Readiness of a workload's containers ([ContainerState.Readiness]). They are
+// pkg/obsquery's Container* values. Any other value holds the target, as
+// ReadinessNotReady does.
+const (
+	// ReadinessUnreported means nothing reported it.
+	ReadinessUnreported = ""
+	// ReadinessReady means every container that reported it was ready.
+	ReadinessReady = "ready"
+	// ReadinessNotReady means a container reported that it was not.
+	ReadinessNotReady = "not_ready"
 )
 
 // HealthEvidence is what the platform saw of a release besides its traffic.
@@ -157,12 +176,16 @@ type HealthTarget struct {
 type ContainerState struct {
 	// LastSeen is the newest restart sample of the after window.
 	LastSeen time.Time
-	// Restarts counts the restarts inside the after window.
+	// Restarts counts the restarts inside the after window, over every
+	// container of every replica.
 	Restarts int64
+	// MaxContainerRestarts is the most of them any one container had; 0 when
+	// that is not known.
+	MaxContainerRestarts int64
 	// OOMKilled says one of them was an out-of-memory kill.
 	OOMKilled bool
-	// Ready says every running container was ready at the end.
-	Ready bool
+	// Readiness is one of the Readiness* values, at the end of the window.
+	Readiness string
 }
 
 // HealthCheck is one uptime check over both windows.
@@ -366,12 +389,14 @@ func judgeHealth(r *Report, in Input, add func(Finding)) {
 			kind = TargetService
 		}
 		out := TargetHealth{Name: t.Name, Kind: kind, Digest: t.Digest, Replicas: t.Replicas}
+		listed := false // the total is higher than the containers' own count
 		if t.Containers != nil && kind != TargetStatic {
 			c := withWorkloads(*t.Containers, t.Name, in.Workloads)
+			listed = c.Restarts > t.Containers.Restarts
 			t.Containers, out.Restarts = &c, &c.Restarts
 		}
 		if !r.trafficJudged(g, t.Name) {
-			j := targetJudge{in: in, target: t, kind: kind, add: add, out: &out}
+			j := targetJudge{in: in, target: t, kind: kind, listed: listed, add: add, out: &out}
 			j.judge(h)
 		}
 		h.Targets = append(h.Targets, out)
@@ -386,7 +411,8 @@ func cutShort(w Windows, window time.Duration) bool {
 
 // withWorkloads is c with what Input.Workloads, the restarts the report
 // already lists, say of the same workload: whichever saw more. A termination
-// reason an agent delivers as an event reaches only those.
+// reason an agent delivers as an event reaches only those. They are totals, so
+// they say nothing of any one container: MaxContainerRestarts stands.
 func withWorkloads(c ContainerState, name string, workloads []Workload) ContainerState {
 	var n int64
 	for _, w := range workloads {
@@ -405,6 +431,7 @@ type targetJudge struct {
 	in     Input
 	target HealthTarget
 	kind   string
+	listed bool // Restarts is Input.Workloads' total, above the containers' own
 	add    func(Finding)
 	out    *TargetHealth
 }
@@ -472,7 +499,7 @@ func (j targetJudge) rollout() {
 func (j targetJudge) containers(h *HealthJudgement) {
 	name, c := j.target.Name, j.target.Containers
 	if c == nil {
-		j.hold(ReasonChecksNotRun, "no restart and readiness data was read, so a crash loop cannot be ruled out")
+		j.hold(ReasonChecksNotRun, "no restart data was read, so a crash loop cannot be ruled out")
 		return
 	}
 	switch {
@@ -480,20 +507,31 @@ func (j targetJudge) containers(h *HealthJudgement) {
 		j.fail(Finding{Code: FindingWorkloadUnhealthy, Ref: name, Value: float64(c.Restarts), Threshold: 1,
 			Message: fmt.Sprintf("%s was OOM killed after the promotion", name)})
 		return
-	case c.Restarts > HealthMaxRestarts:
-		j.fail(Finding{Code: FindingWorkloadUnhealthy, Ref: name, Value: float64(c.Restarts), Threshold: HealthMaxRestarts + 1,
-			Message: fmt.Sprintf("%s restarted %d times after the promotion", name, c.Restarts)})
+	case c.MaxContainerRestarts > HealthMaxRestarts:
+		j.fail(Finding{Code: FindingWorkloadUnhealthy, Ref: name, Value: float64(c.MaxContainerRestarts), Threshold: HealthMaxRestarts + 1,
+			Message: fmt.Sprintf("a container of %s restarted %d times after the promotion", name, c.MaxContainerRestarts)})
 		return
 	}
 	after := j.in.Windows.After
 	if c.Restarts > 0 {
 		h.Warnings = append(h.Warnings, fmt.Sprintf("%s restarted %d time(s) after the promotion", name, c.Restarts))
 	}
-	switch {
-	case c.LastSeen.Before(after.From) || c.LastSeen.Before(after.To.Add(-RestartDataMaxAge)):
+	if c.LastSeen.Before(after.From) || c.LastSeen.Before(after.To.Add(-RestartDataMaxAge)) {
 		j.hold(ReasonChecksNotRun, "its restart data stops before the end of the after window")
-	case !c.Ready:
-		j.hold(ReasonRolloutIncomplete, "a container was not reported ready at the end of the after window")
+	}
+	switch {
+	case c.Restarts <= HealthMaxRestarts:
+	case c.MaxContainerRestarts == 1 && !j.listed:
+		j.hold(ReasonChecksNotPassing, "%d containers restarted once each after the promotion: not proof of health, nor of a fault (a slow crash loop looks like this too)", c.Restarts)
+	default:
+		j.hold(ReasonChecksNotPassing, "%d restarts after the promotion, and no container is known to have restarted more than once: not proof of health, nor of a fault", c.Restarts)
+	}
+	switch c.Readiness {
+	case ReadinessReady:
+	case ReadinessUnreported:
+		h.Warnings = append(h.Warnings, name+": its containers' readiness was not reported")
+	default:
+		j.hold(ReasonRolloutIncomplete, "a container was not ready at the end of the after window")
 	}
 }
 

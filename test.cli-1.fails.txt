@@ -1,0 +1,5 @@
+--- FAIL: TestDBQueryComponentCommand/host
+--- FAIL: TestDBQueryComponentCommand/service
+--- FAIL: TestDBQueryComponentCommand/managed
+--- FAIL: TestDBQueryComponentCommand
+FAIL github.com/reliant-labs/forge/internal/cli

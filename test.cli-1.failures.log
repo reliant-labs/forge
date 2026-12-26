@@ -1,0 +1,24 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c75efae61a5a-782803/lanes/forge-gate.DxyvcH/cli-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBQueryComponentCommand/host (cli-1.json)
+=== RUN   TestDBQueryComponentCommand/host
+    db_query_component_test.go:33: invalid character 'k' looking for beginning of value
+    db_query_component_test.go:36: token request: {Audiences:[] ExpirationSeconds:<nil> BoundObjectRef:nil Attestations:map[]}
+--- FAIL: TestDBQueryComponentCommand/host (0.09s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBQueryComponentCommand/service (cli-1.json)
+=== RUN   TestDBQueryComponentCommand/service
+    db_query_component_test.go:33: invalid character 'k' looking for beginning of value
+    db_query_component_test.go:36: token request: {Audiences:[] ExpirationSeconds:<nil> BoundObjectRef:nil Attestations:map[]}
+--- FAIL: TestDBQueryComponentCommand/service (0.10s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBQueryComponentCommand/managed (cli-1.json)
+=== RUN   TestDBQueryComponentCommand/managed
+    db_query_component_test.go:33: invalid character 'k' looking for beginning of value
+    db_query_component_test.go:36: token request: {Audiences:[] ExpirationSeconds:<nil> BoundObjectRef:nil Attestations:map[]}
+--- FAIL: TestDBQueryComponentCommand/managed (0.08s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestDBQueryComponentCommand (cli-1.json)
+=== RUN   TestDBQueryComponentCommand
+--- FAIL: TestDBQueryComponentCommand (0.28s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-1.json)
+FAIL
+coverage: 56.7% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-1624845878
+FAIL	github.com/reliant-labs/forge/internal/cli	2233.158s

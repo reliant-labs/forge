@@ -1,0 +1,10 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/c75efae61a5a-782803/lanes/forge-gate.DxyvcH/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/dbdrill TestInspectConnection (unit-1.json)
+=== RUN   TestInspectConnection
+    checks_connection_test.go:136: reload: exit status 127
+        sh: line 0: su-exec: not found
+--- FAIL: TestInspectConnection (9.46s)
+=== FAIL go github.com/reliant-labs/forge/internal/dbdrill (unit-1.json)
+FAIL
+coverage: 69.1% of statements
+FAIL	github.com/reliant-labs/forge/internal/dbdrill	12.159s

@@ -74,6 +74,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
@@ -589,7 +590,7 @@ type goInputFile struct {
 // unsupported; a symlinked file is read through.
 func walkGoInputs(dir string, pruneModules bool) ([]goInputFile, error) {
 	var out []goInputFile
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == dir && errors.Is(err, fs.ErrNotExist) {
 				return filepath.SkipDir

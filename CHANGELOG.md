@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.58.3] - 2026-12-26
+
+### Fixed
+
+- **build:** docker takes ../ paths from beside a linked project ([#4079](https://github.com/reliant-labs/forge/pull/4079))
+
+## [v1.58.2] - 2026-12-26
+
+### Changed
+
+- the MinIO compose test makes its own password, and a guard keeps it so ([#4074](https://github.com/reliant-labs/forge/pull/4074))
+- **db:** db query reads only the live promotion, not the whole release history ([#4073](https://github.com/reliant-labs/forge/pull/4073))
+
+### Fixed
+
+- **release:** a refused snapshot composition says whether the checkout is dirty or has no origin remote ([#4077](https://github.com/reliant-labs/forge/pull/4077))
+
 ## [v1.58.1] - 2026-12-26
 
 ### Changed
@@ -11264,7 +11281,9 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.58.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.58.3...HEAD
+[v1.58.3]: https://github.com/reliant-labs/forge/compare/v1.58.2...v1.58.3
+[v1.58.2]: https://github.com/reliant-labs/forge/compare/v1.58.1...v1.58.2
 [v1.58.1]: https://github.com/reliant-labs/forge/compare/v1.58.0...v1.58.1
 [v1.58.0]: https://github.com/reliant-labs/forge/compare/v1.57.0...v1.58.0
 [v1.57.0]: https://github.com/reliant-labs/forge/compare/v1.56.0...v1.57.0

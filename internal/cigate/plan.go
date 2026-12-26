@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/frontenddeps"
 	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/internal/toolpin"
@@ -693,7 +694,7 @@ func (p planner) rootGoModule() bool {
 // calling it N/A without having looked.
 func hasGoModule(root string) bool {
 	found := false
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if found {
 			return filepath.SkipAll
 		}
@@ -1119,7 +1120,7 @@ var integrationTag = regexp.MustCompile(`(?m)^//go:build\s.*\bintegration\b`)
 // integration-test job runs at all.
 func HasIntegrationTests(root string) bool {
 	found := false
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || found {
 			return filepath.SkipDir
 		}

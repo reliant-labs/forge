@@ -33,6 +33,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/webruntimepeers"
 )
 
@@ -82,7 +83,7 @@ func wantTelemetryPeer(current, spec string) string {
 func frontendImportsTelemetry(feDir string) bool {
 	needle := []byte(webRuntimeTelemetryEntry)
 	found := false
-	_ = filepath.WalkDir(feDir, func(path string, d fs.DirEntry, err error) error {
+	_ = dirpath.WalkDir(feDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable: not a source this can judge
 		}

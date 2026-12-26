@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // ExtractGoExports returns the sorted list of public top-level
@@ -137,7 +139,7 @@ func ScanProjectGoExports(projectRoot string) map[string][]SymbolLocation {
 		"build":        true,
 		"testdata":     true,
 	}
-	_ = filepath.Walk(projectRoot, func(path string, info os.FileInfo, err error) error {
+	_ = dirpath.Walk(projectRoot, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
 		}

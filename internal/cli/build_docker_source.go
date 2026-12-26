@@ -201,7 +201,7 @@ func serviceDockerfile(d *DockerBuild) string {
 	case d.DockerfilePath != "":
 		return d.DockerfilePath
 	case d.Dockerfile != "":
-		return d.Dockerfile
+		return besideTheLink(d.Dockerfile)
 	}
 	return "Dockerfile"
 }

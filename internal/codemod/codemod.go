@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 	"github.com/reliant-labs/forge/internal/releasekey"
 )
 
@@ -288,7 +289,7 @@ func isGenerated(src []byte) bool {
 // dependency or fixture tree — calling fn with the path relative to dir and
 // the file's bytes. Paths are visited in lexical order.
 func ownedGoFiles(dir string, fn func(rel string, src []byte) error) error {
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	return dirpath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
 				return nil

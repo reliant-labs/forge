@@ -43,6 +43,14 @@ type SchedulerDeps struct {
 	// rule cap. Without one that alert is only logged and counted, so every
 	// real deployment sets it (the Evaluator's own Notifier is the one to pass).
 	Notifier Notifier
+	// OnEvaluated, when set, is told how each evaluation ended: err is what
+	// EvaluateRule returned, nil when it succeeded. It is how a deployment
+	// notices that ONE rule keeps failing. A Querier cannot: a result with two
+	// rows of the same labels, or too many rows, is refused after Query returned
+	// without an error. An evaluation cut short by the scheduler stopping is not
+	// reported. It runs between two rules of an owner, so a slow one delays that
+	// owner's rules, and calls for different owners run concurrently.
+	OnEvaluated func(ctx context.Context, rule Rule, err error)
 }
 
 // Scheduler evaluates every owner's rules on their intervals.
@@ -261,6 +269,9 @@ func (s *Scheduler) tickOwner(ctx context.Context, owner string, st *ownerState)
 		slot := due[r.RuleKey]
 		after, err := s.d.Eval.EvaluateRule(ctx, r, st.instances[r.RuleKey])
 		due[r.RuleKey] = nextDue(slot, interval, time.Now())
+		if s.d.OnEvaluated != nil && ctx.Err() == nil {
+			s.d.OnEvaluated(ctx, r, err)
+		}
 		var storeErr *StoreError
 		switch {
 		case errors.As(err, &storeErr):

@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // stepSnapshotTier1Exports captures the pre-codegen public-export set
@@ -241,7 +242,7 @@ func findStaleReferences(root, pkgName string, droppedNames []string, skipPath s
 		"build":        true,
 	}
 	skipPathAbs := filepath.Join(root, skipPath)
-	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+	_ = dirpath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
 		}

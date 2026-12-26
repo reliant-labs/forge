@@ -76,6 +76,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // On-disk state files, project-relative.
@@ -1165,7 +1166,7 @@ const markerProbeBytes = 4096
 func ScanMarkers(root string) map[string]MarkerInfo {
 	out := map[string]MarkerInfo{}
 	ownModule := goModulePath(root)
-	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+	_ = dirpath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
 		}

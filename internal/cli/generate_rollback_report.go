@@ -185,7 +185,7 @@ func writeUnverifiedFiles(w io.Writer, unverified []string) {
 	if len(unverified) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\n   ❔ %d file(s) could not be verified (unreadable, or forge could not record its own write), so they were left as is — check them by hand:\n", len(unverified))
+	fmt.Fprintf(w, "\n   ❔ %d file(s) could not be verified (unreadable, outside the project below a link, or forge could not record its own write), so they were left as is — check them by hand:\n", len(unverified))
 	shown := unverified
 	if len(shown) > residueListLimit {
 		shown = shown[:residueListLimit]
@@ -298,9 +298,9 @@ func writeRollbackReport(w io.Writer, rep rollbackReport) {
 	for _, p := range rep.Restored {
 		fmt.Fprintf(w, "   - %s\n", p)
 	}
-	if rep.Residue.Checked && len(rep.Residue.Changed) > 0 {
-		fmt.Fprintf(w, "\n   ⚠️  %d file(s) still differ from before the run:\n", len(rep.Residue.Changed))
-		writeResidue(w, rep.Residue.Changed)
+	if unexplained := withoutPaths(rep.Residue.Changed, rep.Unverified); rep.Residue.Checked && len(unexplained) > 0 {
+		fmt.Fprintf(w, "\n   ⚠️  %d file(s) still differ from before the run:\n", len(unexplained))
+		writeResidue(w, unexplained)
 	}
 	if rep.Consistency.Checked && !rep.Consistency.Builds {
 		writePreRunDoesNotCompileNote(w, rep.Residue.Clean())

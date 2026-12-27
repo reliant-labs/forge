@@ -15,6 +15,7 @@ import (
 // the project root, so every DockerBuild that existed before the field does
 // builds byte-identically.
 func TestServiceDockerBuildArgs_ContextDefaultsToProjectRoot(t *testing.T) {
+	t.Chdir(t.TempDir())
 	cfg := &config.ProjectConfig{Name: "control-plane"}
 
 	args, _ := serviceDockerBuildArgs(cfg, "svc", "Dockerfile", &DockerBuild{}, buildOptions{}, "", "")
@@ -33,6 +34,7 @@ func TestServiceDockerBuildArgs_ContextDefaultsToProjectRoot(t *testing.T) {
 // and fails with `failed to compute cache key: "/package.json": not found`.
 // A declared context must reach the docker argv as the main context.
 func TestServiceDockerBuildArgs_ContextIsSent(t *testing.T) {
+	t.Chdir(t.TempDir())
 	cfg := &config.ProjectConfig{Name: "control-plane"}
 	d := &DockerBuild{
 		Dockerfile: "frontends/internal-console/Dockerfile",
@@ -129,6 +131,7 @@ func TestCheckServiceDockerContext(t *testing.T) {
 // disagree with the build because it never showed the disputed argument.
 func TestPlanKCLDockerRemote_ShowsContext(t *testing.T) {
 	root := t.TempDir()
+	t.Chdir(root)
 	if err := os.MkdirAll(filepath.Join(root, "frontends", "internal-console"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +175,7 @@ func TestPlanKCLDockerRemote_ShowsContext(t *testing.T) {
 // `--plan`), not a surprise eleven minutes into a release cut.
 func TestPlanKCLDockerRemote_RefusesMissingContext(t *testing.T) {
 	root := t.TempDir()
+	t.Chdir(root)
 	if err := os.WriteFile(filepath.Join(root, "Dockerfile"), []byte("FROM scratch\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

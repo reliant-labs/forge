@@ -71,7 +71,7 @@ func TestReportBugSendsOnlyASignInForItsOwnControlPlane(t *testing.T) {
 
 func storeReportBugLogin(t *testing.T, path, endpoint string) {
 	t.Helper()
-	if err := credentials.Store(path, endpoint, cloud.HumanClientID, credentials.Credential{Token: "rlat_LOGIN", CreatedAt: time.Now()}); err != nil {
+	if err := credentials.Store(path, endpoint, cloud.HumanClientID, credentials.Credential{Kind: cloud.KindHuman, Token: "rlat_LOGIN", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 }

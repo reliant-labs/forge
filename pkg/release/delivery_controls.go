@@ -32,6 +32,8 @@ const (
 	// HealthGateRequireRan: the release was applied there and not judged
 	// FAIL. For a low-traffic hop whose verdict comes out INCONCLUSIVE.
 	HealthGateRequireRan = "ran"
+	// HealthGateRequireTraffic: the release passed on real requests there.
+	HealthGateRequireTraffic = "traffic"
 )
 
 // Who may promote through a freeze ([ShapeFreeze.Override]).
@@ -405,9 +407,16 @@ func (g ShapeHealthGate) RequiresRan() bool {
 	return g.Require == HealthGateRequireRan
 }
 
-// usesSoakRules reports whether the gate declares min_soak or require.
+// RequiresTraffic reports whether the gate asks that the release passed on
+// real requests in each env of After.
+func (g ShapeHealthGate) RequiresTraffic() bool {
+	return g.Require == HealthGateRequireTraffic
+}
+
+// usesSoakRules reports whether the gate declares min_soak or require = "ran":
+// what a control plane judges under [CapabilityEnforcesPromotionSoak].
 func (g ShapeHealthGate) usesSoakRules() bool {
-	return g.MinSoak != "" || (g.Require != "" && g.Require != HealthGateRequireHealthy)
+	return g.MinSoak != "" || g.RequiresRan()
 }
 
 // RequesterCountsToward reports whether the requester's own authorization
@@ -488,16 +497,16 @@ func boundedDuration(v string, max time.Duration) error {
 func (p ShapeDeliveryPolicy) validateDeliveryControls() error {
 	if g := p.HealthGate; g != nil {
 		switch g.Require {
-		case "", HealthGateRequireHealthy, HealthGateRequireRan:
+		case "", HealthGateRequireHealthy, HealthGateRequireRan, HealthGateRequireTraffic:
 		default:
-			return fmt.Errorf("health_gate require %q (expected %s or %s)", g.Require, HealthGateRequireHealthy, HealthGateRequireRan)
+			return fmt.Errorf("health_gate require %q (expected %s, %s or %s)", g.Require, HealthGateRequireHealthy, HealthGateRequireRan, HealthGateRequireTraffic)
 		}
 		if g.MinSoak != "" {
 			if err := boundedDuration(g.MinSoak, MaxPromotionSoak); err != nil {
 				return fmt.Errorf("health_gate min_soak %v", err)
 			}
 		}
-		if g.usesSoakRules() && len(g.After) == 0 {
+		if (g.usesSoakRules() || g.RequiresTraffic()) && len(g.After) == 0 {
 			return errors.New("health_gate declares min_soak or require but no env in after: the soak and the proof are measured in the envs this one follows")
 		}
 	}
@@ -569,9 +578,14 @@ func (r *BundleReader) limitDeliveryControls(p *ShapeDeliveryPolicy) *ShapeDeliv
 	if !r.Supports(BundleFeatureDeployFreeze) && pol.Freeze != nil {
 		pol.Freeze, changed = nil, true
 	}
-	if !r.Supports(BundleFeaturePromotionSoak) && pol.HealthGate != nil && (pol.HealthGate.MinSoak != "" || pol.HealthGate.Require != "") {
-		g := *pol.HealthGate
-		g.MinSoak, g.Require = "", ""
+	// require = "traffic" is never removed: CheckHealthGateTraffic refuses
+	// the reader first, and one that skipped it fails on the value.
+	if h := pol.HealthGate; !r.Supports(BundleFeaturePromotionSoak) && h != nil && (h.MinSoak != "" || (h.Require != "" && !h.RequiresTraffic())) {
+		g := *h
+		g.MinSoak = ""
+		if !g.RequiresTraffic() {
+			g.Require = ""
+		}
 		pol.HealthGate, changed = &g, true
 	}
 	if !r.Supports(BundleFeatureApprovalRules) && !reflect.DeepEqual(pol.Approvals, pol.Approvals.withoutRules()) {
@@ -591,14 +605,32 @@ func (r *BundleReader) limitDeliveryControls(p *ShapeDeliveryPolicy) *ShapeDeliv
 	return &pol
 }
 
+// CheckHealthGateTraffic refuses a health gate with require = "traffic" to a
+// reader that does not advertise [CapabilityEnforcesHealthGateTraffic], in
+// every mode: a control plane that does not know the value cannot read the
+// gate, and a gate sent without it is not the one the env declared. The
+// refusal is marked [ErrRefused]. The nil reader passes: forge judges its own
+// machine ledger.
+func (r *BundleReader) CheckHealthGateTraffic(s Shape) error {
+	p := s.DeliveryPolicy
+	if p == nil || p.HealthGate == nil || !p.HealthGate.RequiresTraffic() || r.Supports(CapabilityEnforcesHealthGateTraffic) {
+		return nil
+	}
+	return refusal{fmt.Errorf("this env declares delivery_policy.health_gate.require = %q, and this control plane does not judge it "+
+		"(it does not advertise %q). Use a control plane that does, or remove require from the gate",
+		HealthGateRequireTraffic, CapabilityEnforcesHealthGateTraffic)}
+}
+
 // CheckDeliveryControls refuses a shape whose delivery policy declares a
 // control of this file that the reader would not judge:
 //
 //   - an ENFORCING freeze, or an enforcing health gate with min_soak or
-//     require, to a reader that does not decode it and advertise
+//     require = "ran", to a reader that does not decode it and advertise
 //     [CapabilityEnforcesDeployFreeze] / [CapabilityEnforcesPromotionSoak]:
 //     it would admit every promotion the control refuses. In audit it is
 //     sent to a reader that decodes it, and stripped for one that does not.
+//   - a health gate with require = "traffic", as
+//     [BundleReader.CheckHealthGateTraffic] does.
 //   - any approvals rule ([ShapeApprovals.UsesRules]) to a reader that does
 //     not decode [BundleFeatureApprovalRules] (stripping it could leave a
 //     rule naming nobody), and an ENFORCING one to a reader that does not
@@ -612,6 +644,9 @@ func (r *BundleReader) CheckDeliveryControls(s Shape) error {
 	p := s.DeliveryPolicy
 	if p == nil || r == nil {
 		return nil
+	}
+	if err := r.CheckHealthGateTraffic(s); err != nil {
+		return err
 	}
 	judges := func(feature, capability string) bool { return r.Supports(feature) && r.Supports(capability) }
 	var unjudged, capabilities []string

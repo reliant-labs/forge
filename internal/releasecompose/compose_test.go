@@ -196,3 +196,38 @@ func TestFullBootstrapAndCanonicalIdentity(t *testing.T) {
 		t.Fatal("policy omitted from identity")
 	}
 }
+
+// A base sealed before release_health.quiet, which every render now writes,
+// still composes partially; a changed policy does not.
+func TestPartialCompositionOverABaseWithoutQuiet(t *testing.T) {
+	health := func(quiet string, window int) *release.ShapeReleaseHealth {
+		h := release.DefaultReleaseHealth()
+		h.Quiet, h.WindowSeconds = quiet, window
+		return &h
+	}
+	window := release.DefaultReleaseHealth().WindowSeconds
+	for _, tc := range []struct {
+		name            string
+		base, candidate *release.ShapeReleaseHealth
+		refused         bool
+	}{
+		{"no policy recorded", nil, health(release.QuietHealthChecks, window), false},
+		{"a policy without quiet", health("", 1800), health(release.QuietHealthChecks, 1800), false},
+		{"another window", nil, health(release.QuietHealthChecks, 1800), true},
+		{"quiet edited", health(release.QuietHealthChecks, window), health(release.QuietInconclusive, window), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := fixture(t)
+			b.Declaration.ReleaseHealth = tc.base
+			c := candidate(t, b)
+			c.Declaration.ReleaseHealth = tc.candidate
+			_, err := Compose(input(t, b, c, b.Consumers[1].Key))
+			switch {
+			case tc.refused && !errors.Is(err, release.ErrInvalid):
+				t.Fatalf("composed = %v, want a refusal", err)
+			case !tc.refused && err != nil:
+				t.Fatalf("refused: %v", err)
+			}
+		})
+	}
+}

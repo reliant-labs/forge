@@ -8770,21 +8770,25 @@ schema HealthGate:
         health_gate = forge.HealthGate {after = ["qa"], require = "ran"}
 
     `require` is what "proved" means in each `after` env: "healthy" (the
-    default, the PASS verdict above) or "ran" (R was applied there and not
+    default, the PASS verdict above), "ran" (R was applied there and not
     judged FAIL), for a low-traffic hop whose verdict comes out
-    INCONCLUSIVE. `min_soak` (a duration: "30m", "24h"; at most 720h) also
-    asks that R has been live in EVERY env in `after` for at least that long,
-    counted from its promotion there being applied; unset, the verdict
-    window is the only soak. Both are judged by a control plane that
-    advertises `enforces-promotion-soak`; forge refuses to declare either
-    in `enforce` to one that does not. For an env with no control plane,
-    forge judges both itself before it writes, from this machine's ledger
-    (the `after` envs must be promoted from it too) and on its clock.
+    INCONCLUSIVE, or "traffic" (R passed on real requests there). `min_soak`
+    (a duration: "30m", "24h"; at most 720h) also asks that R has been live
+    in EVERY env in `after` for at least that long, counted from its
+    promotion there being applied; unset, the verdict window is the only
+    soak. `min_soak` and "ran" are judged by a control plane that advertises
+    `enforces-promotion-soak`; forge refuses to declare either in `enforce`
+    to one that does not. For an env with no control plane, forge judges both
+    itself before it writes, from this machine's ledger (the `after` envs
+    must be promoted from it too) and on its clock. "traffic" is judged only
+    by a control plane that advertises `enforces-health-gate-traffic`: forge
+    refuses to declare it to one that does not, in every mode, and refuses
+    it in `enforce` on an env with no control plane.
     """
     mode: ControlMode = "enforce"
     after: [str] = []
     min_soak?: str
-    require: "healthy" | "ran" = "healthy"
+    require: "healthy" | "ran" | "traffic" = "healthy"
 
     check:
         len([e for e in after if not regex.match(e, _HEALTH_GATE_ENV_RE)]) == 0, \
@@ -9637,8 +9641,14 @@ schema ReleaseHealth:
     service's own figures can be skipped: error_rate, latency, the browser,
     changed-op, site-audit and AI findings.
 
-    Recorded in the release shape (`release_health`) when any value differs
-    from the default, so every reader judges by this one declaration.
+    `quiet` says what a release too quiet to judge on its requests comes to:
+    "health_checks" (the default), judged by the health checks run after the
+    deploy, or "inconclusive". It is recorded for the judge; no verdict reads
+    it yet. A control plane that does not read it is not sent it, and judges
+    such a release inconclusive.
+
+    Recorded in the release shape (`release_health`), so every reader judges
+    by this one declaration.
     """
     window: str = "15m"
     min_requests: int = 50
@@ -9655,6 +9665,7 @@ schema ReleaseHealth:
     warn_on: [str] = []
     require_baseline: str = "any"
     services: {str:ReleaseHealthService} = {}
+    quiet: str = "health_checks"
 
     check:
         60 <= _release_health_seconds(window) <= 21600, \
@@ -9685,6 +9696,8 @@ schema ReleaseHealth:
         require_baseline in ["any", "every", "none"], \
             "ReleaseHealth.require_baseline \"${require_baseline}\": use \"any\" (the default), \"every\" or \"none\""
         all name in services { name.strip() != "" }, "ReleaseHealth.services names an empty service"
+        quiet in ["health_checks", "inconclusive"], \
+            "ReleaseHealth.quiet \"${quiet}\": use \"health_checks\" (the default) or \"inconclusive\""
 
 schema ReleaseHealthService:
     """What one service's entry in ReleaseHealth.services declares: `skip`,
@@ -13568,6 +13581,8 @@ schema Bundle:
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
         not delivery_policy or control_plane or not delivery_policy.error_budget or delivery_policy.error_budget.mode != "enforce", \
             "Bundle.delivery_policy.error_budget is \"enforce\", but this env has no control_plane: nothing computes an error budget for an env forge promotes itself yet, so the control would refuse nothing. Use mode = \"audit\", or deliver through a control plane"
+        not delivery_policy or control_plane or not delivery_policy.health_gate or delivery_policy.health_gate.mode != "enforce" or delivery_policy.health_gate.require != "traffic", \
+            "Bundle.delivery_policy.health_gate.require = \"traffic\" is \"enforce\", but this env has no control_plane: nothing here judges a release's requests, so nothing could pass. Use mode = \"audit\", or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_approval_rules(delivery_policy)) == 0, \
             "Bundle.delivery_policy.approvals enforces ${', '.join(_delivery_approval_rules(delivery_policy))}, but this env has no control_plane: no server exists to hold a pending approval or decide who may approve. Ask your own approval system with approval_hook = forge.ApprovalHook {argv = [...]}, or deliver through a control plane"
         not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \

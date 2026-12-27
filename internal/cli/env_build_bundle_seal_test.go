@@ -97,6 +97,7 @@ func fullyDeclaredShape() release.Shape {
 		ReleaseHealth: &release.ShapeReleaseHealth{
 			WindowSeconds: 1800, MinRequests: 100, MaxErrorRateIncrease: 0.02, MaxP95Ratio: 2,
 			NewIssueMinEvents: 5, FailOn: []string{release.HealthErrorRate, release.HealthLatency},
+			Quiet: release.QuietHealthChecks,
 		},
 		Identity: &identity,
 		// The same identity in both keys: the one form in which a shape may

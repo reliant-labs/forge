@@ -61,14 +61,36 @@ func TestReleaseHealthDefaultsAgreeWithKCL(t *testing.T) {
 	if e.ReleaseHealth == nil {
 		t.Fatal("an env that declares release_health rendered none")
 	}
-	if want := release.DefaultReleaseHealth(); !reflect.DeepEqual(*e.ReleaseHealth, want) {
+	want := release.DefaultReleaseHealth()
+	want.Quiet = release.DeclaredQuietDefault
+	if !reflect.DeepEqual(*e.ReleaseHealth, want) {
 		t.Errorf("KCL and Go disagree on the defaults:\n kcl %+v\n go  %+v", *e.ReleaseHealth, want)
 	}
-	if got := shapeReleaseHealthOf(e); got != nil {
-		t.Errorf("an all-default policy must not be recorded in the shape, got %+v", got)
+}
+
+// quiet is written into every shape, so an env that declares no policy records
+// the declared default, and one that opts out records that.
+func TestQuietIsAlwaysWrittenToTheShape(t *testing.T) {
+	want := release.DefaultReleaseHealth()
+	want.Quiet = release.QuietHealthChecks
+	for name, e := range map[string]*KCLEntities{
+		"no render field": {},
+		"defaults":        {ReleaseHealth: &want},
+		// A hand-written env document need not state quiet.
+		"a policy without quiet": {ReleaseHealth: func() *release.ShapeReleaseHealth { h := release.DefaultReleaseHealth(); return &h }()},
+	} {
+		if got := shapeReleaseHealthOf(e); got == nil || !reflect.DeepEqual(*got, want) {
+			t.Errorf("%s: shape policy = %+v, want %+v", name, got, want)
+		}
 	}
-	if shapeReleaseHealthOf(renderReleaseHealth(t, "")) != nil {
-		t.Error("an env with no release_health recorded one")
+	for decl, quiet := range map[string]string{
+		"":                       release.QuietHealthChecks,
+		"forge.ReleaseHealth {}": release.QuietHealthChecks,
+		`forge.ReleaseHealth {quiet = "inconclusive"}`: release.QuietInconclusive,
+	} {
+		if got := shapeReleaseHealthOf(renderReleaseHealth(t, decl)); got == nil || got.Quiet != quiet {
+			t.Errorf("%q: shape policy = %+v, want quiet %q", decl, got, quiet)
+		}
 	}
 }
 
@@ -93,6 +115,7 @@ func TestReleaseHealthReachesTheShape(t *testing.T) {
 		t.Fatal("a non-default policy was not recorded")
 	}
 	want := release.DefaultReleaseHealth()
+	want.Quiet = release.QuietHealthChecks
 	want.WindowSeconds = 1800
 	want.MaxP95Ratio = 2
 	want.FailOn = []string{release.HealthErrorRate, release.HealthLatency, release.HealthNewIssue, release.HealthSEORegressed}

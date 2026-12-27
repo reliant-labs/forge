@@ -49,10 +49,14 @@ health_gate = forge.HealthGate {after = ["qa"], require = "ran"}          # R ap
   while it soaks is `promotion_soak_pending` (exit 4, `refusal.eligible_at`
   says when): waiting fixes it. R replaced there before it soaked is
   `health_gate_unproven`; judged FAIL there, `health_gate_regressed`.
-- `require`: `"healthy"` (the default, the PASS verdict above) or `"ran"` (R
+- `require`: `"healthy"` (the default, the PASS verdict above), `"ran"` (R
   was applied there and not judged FAIL), for a low-traffic hop whose verdict
-  comes out INCONCLUSIVE.
-- Both need `after`. `--override-health-gate "<why>"` overrides them too.
+  comes out INCONCLUSIVE, or `"traffic"` (R passed on real requests there).
+- `min_soak` and `require` need `after`. `--override-health-gate "<why>"`
+  overrides them too.
+- `"traffic"` needs a control plane that advertises
+  `enforces-health-gate-traffic`: forge refuses to declare it to one that does
+  not, in `audit` too. An env with no control plane cannot `enforce` it.
 
 **Where they are enforced.** On an env with **no control plane**, forge judges
 them before its write, from this machine's ledger: when each promotion of R in

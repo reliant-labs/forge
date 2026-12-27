@@ -332,8 +332,14 @@ func ParseOverrides(pairs []string) (map[string]string, error) {
 func Resolve(o Options) (Thresholds, error) {
 	base := release.DefaultReleaseHealth()
 	src := SourceDefault
-	if !o.Shape.IsDefault() {
-		base, src = *o.Shape, SourceReleaseShape
+	if o.Shape != nil {
+		// quiet sets no threshold, and every render writes it: a policy that
+		// states nothing else is still the defaults.
+		unquiet := *o.Shape
+		unquiet.Quiet = ""
+		if !unquiet.IsDefault() {
+			base, src = *o.Shape, SourceReleaseShape
+		}
 	}
 	t := Thresholds{
 		Window:               base.Window(),

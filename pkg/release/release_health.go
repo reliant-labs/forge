@@ -197,6 +197,27 @@ const (
 // BaselinePolicies are the RequireBaseline values, default first.
 var BaselinePolicies = []string{BaselineAny, BaselineEvery, BaselineNone}
 
+// What a release too quiet to judge on its requests comes to
+// (ShapeReleaseHealth.Quiet, forge.ReleaseHealth.quiet).
+const (
+	// QuietHealthChecks: it is judged by the health checks run after the
+	// deploy. What a render declares when the env says nothing
+	// (DeclaredQuietDefault).
+	QuietHealthChecks = "health_checks"
+	// QuietInconclusive: it stays inconclusive. How a shape without the field
+	// is judged.
+	QuietInconclusive = "inconclusive"
+)
+
+// DeclaredQuietDefault is forge.ReleaseHealth.quiet's default, which every
+// render writes into its shape. It is NOT what DefaultReleaseHealth holds:
+// that is how a shape recorded without a policy is judged, and such a shape
+// says nothing about quiet.
+const DeclaredQuietDefault = QuietHealthChecks
+
+// QuietPolicies are the Quiet values, the declared default first.
+var QuietPolicies = []string{QuietHealthChecks, QuietInconclusive}
+
 // Release-health window bounds.
 const (
 	MinHealthWindow = time.Minute
@@ -211,7 +232,8 @@ const (
 //
 // Shape.ReleaseHealth is nil when every value is the default
 // ([DefaultReleaseHealth]), so every shape recorded before the field encodes
-// and hashes as it did. A reader treats nil as the defaults.
+// and hashes as it did. A reader treats nil as the defaults. A render writes
+// Quiet, so the shape of one carries the block.
 type ShapeReleaseHealth struct {
 	// WindowSeconds is the length of each of the two windows compared: before
 	// the promotion and after it.
@@ -286,6 +308,12 @@ type ShapeReleaseHealth struct {
 	// reader that predates it is sent none: BundleFeatureReleaseHealthServices,
 	// and judges every service as before).
 	Services map[string]ShapeReleaseHealthService `json:"services,omitempty"`
+	// Quiet is what a release too quiet to judge on its requests comes to:
+	// QuietHealthChecks or QuietInconclusive (read it with QuietPolicy).
+	// Every render writes it; a shape without it is judged as
+	// QuietInconclusive, and a reader that predates it is sent none
+	// (BundleFeatureReleaseHealthQuiet).
+	Quiet string `json:"quiet,omitempty"`
 }
 
 // ShapeReleaseHealthService is one service's entry in
@@ -297,6 +325,15 @@ type ShapeReleaseHealthService struct {
 	// instead. Every other finding of the service, and every finding of
 	// every other service, is judged as before. Sorted, no duplicates.
 	Skip []string `json:"skip"`
+}
+
+// QuietPolicy is Quiet, an absent one read as QuietInconclusive: how every
+// shape recorded without the field is judged.
+func (h ShapeReleaseHealth) QuietPolicy() string {
+	if h.Quiet == "" {
+		return QuietInconclusive
+	}
+	return h.Quiet
 }
 
 // Skips reports whether finding code is not judged for service under h.
@@ -497,6 +534,9 @@ func (h ShapeReleaseHealth) validate() error {
 	}
 	if h.RequireBaseline != "" && !slices.Contains(BaselinePolicies, h.RequireBaseline) {
 		return fmt.Errorf("%w: shape release_health require_baseline %q (expected one of %v)", ErrInvalid, h.RequireBaseline, BaselinePolicies)
+	}
+	if h.Quiet != "" && !slices.Contains(QuietPolicies, h.Quiet) {
+		return fmt.Errorf("%w: shape release_health quiet %q (expected one of %v)", ErrInvalid, h.Quiet, QuietPolicies)
 	}
 	for _, c := range h.FailOn {
 		if !slices.Contains(HealthFindings, c) {

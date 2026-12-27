@@ -132,7 +132,7 @@ func ComposeSnapshot(in CompositionInput) (Snapshot, error) {
 			return Snapshot{}, bad("partial composition requires complete recorded declaration")
 		}
 		baseDecl := canonicalSnapshot(b).Declaration
-		candidateDecl := canonicalSnapshot(c).Declaration
+		candidateDecl := withoutNewQuiet(baseDecl, canonicalSnapshot(c).Declaration)
 		bd, _ := semanticDigest("forge.declaration/v1", baseDecl)
 		cd, _ := semanticDigest("forge.declaration/v1", candidateDecl)
 		if bd != cd || !reflect.DeepEqual(canonicalSnapshot(b).StatefulWorkloads, canonicalSnapshot(c).StatefulWorkloads) {
@@ -356,4 +356,21 @@ func compatible(base, candidate Snapshot, a, b ConsumerKey, contract string) boo
 		}
 	}
 	return false
+}
+
+// withoutNewQuiet is candidate without release_health.quiet when base records
+// none. Every render writes quiet, so a base sealed before the field (or for a
+// reader that was sent none) differs from any later candidate with nothing
+// edited, and quiet changes nothing that is delivered. A base that does record
+// it is compared as it is.
+func withoutNewQuiet(base, candidate *Shape) *Shape {
+	if candidate.ReleaseHealth == nil || (base.ReleaseHealth != nil && base.ReleaseHealth.Quiet != "") {
+		return candidate
+	}
+	h := *candidate.ReleaseHealth
+	h.Quiet = ""
+	out := *candidate
+	out.ReleaseHealth = &h
+	out = out.Canonical()
+	return &out
 }

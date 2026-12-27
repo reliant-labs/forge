@@ -361,6 +361,13 @@ func TestDeliveryControls_Soak(t *testing.T) {
 		{"require ran: never shipped there", "v0", "", soak(func(g *release.ShapeHealthGate) { g.MinSoak, g.Require = "", release.HealthGateRequireRan }), t0, reasonHealthGateUnproven, exitRefused, time.Time{}, ""},
 		{"overridden", "v2", "incident", soak(nil), t0.Add(30 * time.Minute), "", 0, time.Time{}, "overridden"},
 		{"audit", "v9", "", soak(func(g *release.ShapeHealthGate) { g.Mode = release.DeliveryAudit }), t0, "", 0, time.Time{}, "audit"},
+		// Nothing on a machine ledger shows real requests, however long the
+		// release ran there.
+		{"require traffic", "v2", "", soak(func(g *release.ShapeHealthGate) { g.MinSoak, g.Require = "", release.HealthGateRequireTraffic }), t0.Add(2 * time.Hour), reasonHealthGateUnproven, exitRefused, time.Time{}, ""},
+		{"require traffic, judged FAIL there", "v1", "", soak(func(g *release.ShapeHealthGate) { g.MinSoak, g.Require = "", release.HealthGateRequireTraffic }), t0, reasonHealthGateRegressed, exitWrong, time.Time{}, ""},
+		{"require traffic, audit", "v2", "", soak(func(g *release.ShapeHealthGate) {
+			g.MinSoak, g.Require, g.Mode = "", release.HealthGateRequireTraffic, release.DeliveryAudit
+		}), t0.Add(2 * time.Hour), "", 0, time.Time{}, "audit"},
 		{"a gate that asks no soak is not judged here", "v9", "", soak(func(g *release.ShapeHealthGate) { g.MinSoak = "" }), t0, "", 0, time.Time{}, ""},
 	} {
 		in := promotionCheckInput{Env: "prod", Version: tc.version, OverrideHealthGate: tc.override, getenv: noEnv}

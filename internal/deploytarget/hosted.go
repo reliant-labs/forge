@@ -659,6 +659,11 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// First, because it is marked release.ErrRefused and not every refusal
+	// below is: one that is not would be warned past at a promotion.
+	if err := reader.CheckHealthGateTraffic(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	if missing := reader.UnenforcedChecks(declared); len(missing) > 0 {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: delivery_policy.%s is \"enforce\", but this control plane "+
 			"does not enforce it yet (it does not advertise %q), so it would admit every promotion the policy refuses. "+

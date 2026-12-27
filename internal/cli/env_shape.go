@@ -1178,14 +1178,21 @@ func checkHostedTelemetry(envName string, base error, targets []telemetry.Target
 	return &telemetry.ValidationError{Env: envName, Problems: problems}
 }
 
-// shapeReleaseHealthOf projects the env's release-health policy. Nil when the
-// env declares none or only the defaults, so the shape encodes as it did
-// before the field.
+// shapeReleaseHealthOf projects the env's release-health policy. quiet is
+// always written, so the block is always there: an env that declares no
+// policy, and a document that leaves quiet out, take the declared default.
 func shapeReleaseHealthOf(e *KCLEntities) *release.ShapeReleaseHealth {
-	if e == nil || e.ReleaseHealth == nil || e.ReleaseHealth.IsDefault() {
+	if e == nil {
 		return nil
 	}
-	return e.ReleaseHealth
+	h := release.DefaultReleaseHealth()
+	if e.ReleaseHealth != nil {
+		h = *e.ReleaseHealth
+	}
+	if h.Quiet == "" {
+		h.Quiet = release.DeclaredQuietDefault
+	}
+	return &h
 }
 
 // shapeUptimeChecksOf projects the env's uptime checks, resolved by the render.

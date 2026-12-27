@@ -20,7 +20,7 @@ func newClosedSetMigration(ctx context.Context, constraint, name, dir, dsn strin
 	if err != nil {
 		return err
 	}
-	findings, err := closedset.Analyze(dir, closedset.NewResolver(cwd))
+	findings, err := closedset.AnalyzeProject(dir, cwd)
 	if err != nil {
 		return err
 	}

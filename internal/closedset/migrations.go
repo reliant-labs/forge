@@ -47,6 +47,25 @@ type Finding struct {
 // migration re-issues the COMMENT. That is reported too — silently losing
 // the declaration would silently end the check.
 func Analyze(dir string, resolve Resolver) ([]Finding, error) {
+	m, err := readModel(dir)
+	if err != nil {
+		return nil, err
+	}
+	return m.findings(resolve), nil
+}
+
+// AnalyzeProject is Analyze with the sets resolved for the project at
+// projectDir (NewResolver), the declared ones' packages loaded together.
+func AnalyzeProject(dir, projectDir string) ([]Finding, error) {
+	m, err := readModel(dir)
+	if err != nil {
+		return nil, err
+	}
+	return m.findings(NewResolver(projectDir, m.declared()...)), nil
+}
+
+// readModel is the state the migrations under dir leave the constraints in.
+func readModel(dir string) (*model, error) {
 	files, err := migrationFiles(dir)
 	if err != nil {
 		return nil, err
@@ -59,13 +78,30 @@ func Analyze(dir string, resolve Resolver) ([]Finding, error) {
 		}
 		m.apply(f, string(data))
 	}
+	return m, nil
+}
+
+// declared are the set names the constraints are checked against.
+func (m *model) declared() []string {
+	var out []string
+	for _, c := range m.ordered() {
+		for _, d := range []*declaration{c.decl, c.lost} {
+			if d != nil && d.set != "" {
+				out = append(out, d.set)
+			}
+		}
+	}
+	return out
+}
+
+func (m *model) findings(resolve Resolver) []Finding {
 	var out []Finding
 	for _, c := range m.ordered() {
 		if f, ok := c.check(resolve); ok {
 			out = append(out, f)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func migrationFiles(dir string) ([]string, error) {

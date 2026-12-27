@@ -120,6 +120,17 @@ func writeEnvBundles(ctx context.Context, projectDir string, envs []string, in b
 // skipUnprojectedBundle is writeEnvBundle's answer for an env that could not
 // be projected: a warning, unless forge refused what a publishing run declares.
 func skipUnprojectedBundle(ctx context.Context, projectDir, env string, in bundleBuildInputs, err error) (bundleWriteOutcome, error) {
+	// A private change the checkout declares is not skipped past with the
+	// rest of the bundle.
+	if in.Release != "" || in.Pushed {
+		entities, rerr := renderKCLForDeclaration(ctx, projectDir, env)
+		if rerr != nil {
+			entities = nil
+		}
+		if perr := preflightPrivateChanges(ctx, projectDir, env, entities, false); errors.Is(perr, release.ErrRefused) {
+			return bundleWriteOutcome{}, perr
+		}
+	}
 	if errors.Is(err, release.ErrRefused) && (in.Release != "" || in.Pushed) {
 		skipped := bundleWriteOutcome{Env: env, Skipped: true}
 		if in.Release != "" {

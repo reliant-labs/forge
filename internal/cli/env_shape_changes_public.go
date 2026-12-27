@@ -57,6 +57,36 @@ func preflightPrivateChanges(ctx context.Context, projectDir, env string, e *KCL
 	return nil
 }
 
+// answeredPrivateRefusal is the refusal of shape's private changes by the
+// control plane behind c. It is asked ahead of whatever a rollback goes on
+// past, or a failed projection leaves unsent, so neither carries a private
+// change through. A control plane that cannot be asked is left to the write
+// that follows.
+func answeredPrivateRefusal(ctx context.Context, c deploytarget.HostedCaller, shape release.Shape) error {
+	if checkPrivateChanges(shape, &release.BundleReader{}) == nil {
+		return nil
+	}
+	reader, err := deploytarget.HostedBundleReader(ctx, c)
+	if err != nil {
+		return nil
+	}
+	return checkPrivateChanges(shape, reader)
+}
+
+// checkoutPrivateRefusal is answeredPrivateRefusal of what the checkout
+// declares, for an env that could not be projected and so has no shape.
+func checkoutPrivateRefusal(ctx context.Context, c deploytarget.HostedCaller, e *KCLEntities) error {
+	// A LOCAL env's bundle is recorded on this machine, as in preflightPrivateChanges.
+	if hostedEnvKindOf(e) == deploytarget.HostedEnvLocal {
+		return nil
+	}
+	changes, _, err := envShapeChanges(ctx, io.Discard, projectDirForKCL(), e)
+	if err != nil {
+		return nil
+	}
+	return answeredPrivateRefusal(ctx, c, release.Shape{Changes: changes})
+}
+
 // checkImportedPrivateChanges is the same refusal for a ledger import, which
 // sends recorded shapes as they are.
 func checkImportedPrivateChanges(ctx context.Context, c deploytarget.HostedCaller, bundles []importBundle) error {

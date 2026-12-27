@@ -129,6 +129,11 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		// The promotion's own render of the release, pinned to it, is
 		// the declaration it applies.
 		doc, perr := projectEnvShapeFn(withReleaseOrder(withHostedPinRelease(ctx, version), ledger.Releases, version, entities, os.Stderr), os.Stderr, env)
+		if perr != nil {
+			if err := checkoutPrivateRefusal(ctx, client, entities); err != nil {
+				return ctx, promotionDeclarationFailed(ctx, promoted, err)
+			}
+		}
 		if errors.Is(perr, release.ErrRefused) {
 			return ctx, promotionDeclarationFailed(ctx, promoted, perr)
 		}

@@ -539,7 +539,7 @@ func FrontendDependencyNotices(projectDir, feRelDir string) []string {
 			}
 		}
 	}
-	out = append(out, telemetryDependencyNotices(feDir, text)...)
+	out = append(out, telemetryDependencyNotices(projectDir, feDir, text)...)
 	return append(out, eslintImportDependencyNotices(feDir, text)...)
 }
 

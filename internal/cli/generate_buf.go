@@ -12,6 +12,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/frontenddeps"
+	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/nodeengine"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
@@ -486,6 +487,7 @@ func ensureTSPluginInstalled(feName, projectDir, feDir string) error {
 	fmt.Printf("📦 %s: node_modules missing — running `%s` in %s so protoc-gen-es exists\n",
 		feName, install, feDir)
 
+	generator.CapturePackageManagerWrites(projectDir, feDir)
 	if err := frontenddeps.Install(context.Background(), absFeDir, "", true); err != nil {
 		return fmt.Errorf("%s: @bufbuild/protoc-gen-es is not installed and `%s` in %s failed: %w "+
 			"— run it manually to see the full output, then re-run generate "+

@@ -40,7 +40,7 @@ and deploy/kcl/, leaves the app's own files alone, then installs, builds and
 publishes it. No account, git repository or commit is needed: database
 migrations are applied from the working tree as they are.
 ` + "`forge env deploy prod --claimable --plan-only`" + ` checks all of it first. A deploy takes a few minutes; let it finish. An unclaimed service
-(not a static site) has no outbound internet until it is claimed.
+(not a static site) has no outbound internet until claimed and billing is set up.
 
 ## The directory is empty
 

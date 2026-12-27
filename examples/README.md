@@ -48,7 +48,7 @@ you alone, never for commits, issues or public places.
 | lifetime                 | offline after 72 hours, deleted 7 days later                            | yours until you delete it                                                    |
 | shape                    | one static site, or one service with its migration job and one Postgres | what your plan allows                                                        |
 | size                     | 125m CPU / 256 MiB per workload; Postgres 256 MiB of data               | billed sizes                                                                 |
-| outbound internet        | none: DNS and its own Postgres only (no LLM, payment or webhook calls)  | normal                                                                       |
+| outbound internet        | none: DNS and its own Postgres only (no LLM, payment or webhook calls)  | normal, once billing is set up                                               |
 | secrets                  | none can be set                                                         | `reliant forge secret set`                                                   |
 | logs, traces, dashboards | none until claimed                                                      | https://app.reliantlabs.io (signed in)                                       |
 | cost                     | free                                                                    | static sites free in one org per person; a backend or database needs billing |

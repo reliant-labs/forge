@@ -33,7 +33,7 @@ link. Whoever opens the claim link first owns the deploy, so the reader keeps
 it to themselves. An unclaimed deploy goes offline after 72 hours and is
 deleted 7 days later; it is limited to one service with its migration job, one
 Postgres database and one static site, sized 125m CPU / 256 MiB, with no secret
-values and no outbound internet until claimed. `--plan-only` checks a repo
+values and no outbound internet until it is claimed and billing is set up. `--plan-only` checks a repo
 against those limits without creating anything:
 
 ```bash

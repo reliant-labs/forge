@@ -19,7 +19,8 @@ Run it in your app's directory. No account is needed: it prints a live URL
 and a claim link. The deploy goes offline after 72 hours unless someone opens
 the link, which signs them up free and makes the deploy theirs. It is a
 one-time link for you: keep it out of commits, issues and public places.
-Until it is claimed, a service (not a static site) has no outbound internet.
+Until it is claimed and billing is set up, a service (not a static site) has no
+outbound internet.
 Watching the release afterwards, its traces, errors and `forge obs check`
 verdict, needs that free sign-in: there is no anonymous monitoring. The limits: [Deploying with no account](docs/mcp.md#deploying-with-no-account).
 

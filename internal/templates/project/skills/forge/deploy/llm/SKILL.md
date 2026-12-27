@@ -153,8 +153,8 @@ the gateway:
 | spend cap | **$1 per env, for the deploy's life**; 20 requests/min, 2 in flight | **$50 per env per 30 days** by default, and the org's credit |
 | billed to | the platform (free) | the org's wallet, like every other Reliant LLM call |
 
-Claiming the deploy replaces the key (the pods roll onto the claimed tier on
-the claim's first reconcile); you change nothing. Deleting the env revokes it.
+Once the deploy is claimed and billing is set up, the platform replaces the key
+(the pods roll onto the claimed tier); you change nothing. Deleting the env revokes it.
 
 ## 5. Unclaimed (`--claimable`) deploys
 
@@ -167,7 +167,7 @@ Until the platform's in-cluster route to the gateway is enabled for unclaimed
 compute, the variables of an unclaimed pod stay **blank** (the workload is not
 failed for it). Write the app so a missing key degrades (a "LLM unavailable"
 message, or the feature hidden), never a crash at startup. A claimed deploy
-gets its key on the normal hosted network.
+gets its key, on the normal hosted network, once billing is set up.
 
 For a direct third-party provider key, ask the user to claim the deploy and
 arrange backend billing first, then `forge login`, store the key as a managed

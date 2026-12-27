@@ -17,7 +17,7 @@ anyway and prints a live URL plus a claim link for your user (see
 `deploy/hosting`, "No account: `--claimable`"). That first deploy needs no
 `forge login`. An unclaimed backend has no outbound internet, and its LLM
 gateway credentials may be blank, so do not promise gateway access: degrade the
-feature, or have your user claim the deploy first (`deploy/llm`). Claiming signs
+feature, or have your user claim the deploy and set up billing first (`deploy/llm`). Claiming signs
 them in, and everything after it (setting managed secrets, redeploying) runs
 signed in.
 

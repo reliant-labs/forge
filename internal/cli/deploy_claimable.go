@@ -183,7 +183,8 @@ type deployClaimJSON struct {
 	AgentInstructions string `json:"agent_instructions"`
 	// NoOutboundInternet is true when the deploy runs a service: an unclaimed
 	// backend can serve requests and use its own database but cannot open a
-	// connection to, or resolve a name on, the internet until it is claimed.
+	// connection to, or resolve a name on, the internet until it is claimed and
+	// its organization has Reliant Cloud billing.
 	// Absent for a static site, which makes no outbound calls.
 	NoOutboundInternet bool `json:"no_outbound_internet,omitempty"`
 	// ConsoleURL is the project's page in the Reliant console: where the
@@ -222,7 +223,8 @@ const noOutboundNote = "An unclaimed backend has no outbound internet: it serves
 	"database, but any call out of it (a payment, an LLM, a webhook, a package or DNS lookup of an outside name) " +
 	"fails with a connection error or a name that does not resolve; only the cluster's own names, such as its " +
 	"database's, resolve. That is the platform, not a bug in the app. " +
-	"It ends when the deploy is claimed: the platform restarts the backend on the normal hosted network."
+	"It ends once the deploy is claimed and Reliant Cloud billing is set up, not with the claim alone: the platform " +
+	"then restarts the backend on the normal hosted network."
 
 // claimableRefusal is a refusal this path raises itself (or a throttle it
 // translated): an error that carries its exit code and the machine-readable
@@ -625,7 +627,7 @@ func previewClaimable(env string, e *KCLEntities, ep cloud.Endpoint, answer clai
 	fmt.Printf("  ✓ fits the claimable plan: one service (at most %s) with its migration job, one database, one static site\n",
 		limits.limits.WorkloadShape())
 	if needsCompute(e) {
-		fmt.Printf("  ! no outbound internet until claimed: the service serves requests and uses its database, but calls out of it fail (payments, LLMs, webhooks, outside DNS)\n")
+		fmt.Printf("  ! no outbound internet until claimed and billing is set up: the service serves requests and uses its database, but calls out of it fail (payments, LLMs, webhooks, outside DNS)\n")
 	}
 	switch {
 	case doc.Availability == nil:
@@ -1468,11 +1470,12 @@ func printClaimBlock(w io.Writer, env string, c *deployClaimJSON) {
 	fmt.Fprintf(w, "  it only to them, never in a commit, a log, an issue or anywhere public.\n")
 	fmt.Fprintf(w, "  To see it again: %s env status %s --claimable\n", Name(), env)
 	if c.NoOutboundInternet {
-		fmt.Fprintf(w, "\n  NO OUTBOUND INTERNET until claimed: this backend serves requests and uses its own\n")
-		fmt.Fprintf(w, "  database, but every call out of it (a payment, an LLM, a webhook, an outside DNS\n")
-		fmt.Fprintf(w, "  name) fails with a connection error or an unresolvable name. That is the platform,\n")
-		fmt.Fprintf(w, "  not a bug in the app. It ends when the deploy is claimed: the platform restarts\n")
-		fmt.Fprintf(w, "  the backend on the normal hosted network.\n")
+		fmt.Fprintf(w, "\n  NO OUTBOUND INTERNET until claimed and billing is set up: this backend serves\n")
+		fmt.Fprintf(w, "  requests and uses its own database, but every call out of it (a payment, an LLM, a\n")
+		fmt.Fprintf(w, "  webhook, an outside DNS name) fails with a connection error or an unresolvable\n")
+		fmt.Fprintf(w, "  name. That is the platform, not a bug in the app. Claiming alone does not end it:\n")
+		fmt.Fprintf(w, "  once Reliant Cloud billing is set up too, the platform restarts the backend on the\n")
+		fmt.Fprintf(w, "  normal hosted network.\n")
 	}
 	if claimableState(c.State) {
 		printAfterClaim(w, env, c.ConsoleURL)

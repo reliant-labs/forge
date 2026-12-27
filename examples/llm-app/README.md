@@ -36,8 +36,9 @@ This small example has one authorized caller class, not per-user accounts.
 An **unclaimed** `--claimable` deploy has **no outbound internet**, and the LLM
 variables of an unclaimed pod stay blank. So deployed anonymously, the service
 runs and `/` answers **503 "LLM unavailable"** (by design: it degrades rather
-than crash). Once the deploy is claimed, or deployed signed in, the platform
-fills in a per-environment key and `/` returns a haiku to authorized callers.
+than crash). Once the deploy is claimed, or deployed signed in, and the
+organization has Reliant Cloud billing, the platform fills in a per-environment
+key and `/` returns a haiku to authorized callers.
 The responses below assume a configured, valid application token; without one,
 no gateway call is possible.
 
@@ -66,7 +67,7 @@ curl -H "Authorization: Bearer $APP_API_TOKEN" 'localhost:<port>/?topic=postgres
 ```bash
 # signed in: the LLM works
 reliant forge env deploy prod --yes
-# no account: it deploys, and / answers 503 until claimed
+# no account: it deploys, and / answers 503 until claimed and billing is set up
 npx -y @reliantlabs/forge@latest env deploy prod --claimable
 ```
 

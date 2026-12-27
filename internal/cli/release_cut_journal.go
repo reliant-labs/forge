@@ -10,6 +10,11 @@ package cli
 // and records the release over the images already pushed. Anything else is
 // refused, naming why, because the tags belong to a cut this checkout cannot
 // prove it is.
+//
+// A cut with hosted static sites also writes a journal before it pushes them
+// (writeImagesCutJournal), so a site that fails does not burn the version
+// either. A resume from that one builds and pushes the sites first, and a
+// checkout that cannot resume it builds as if it were not there.
 
 import (
 	"context"
@@ -18,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -125,8 +131,9 @@ func envNameOrDefault(env string) string {
 var cutJournalOutputs = []string{MetricsSchemaArtifact}
 
 // snapshotCutJournal is the journal of the cut opts is making, from the build
-// state it just wrote.
-func snapshotCutJournal(ctx context.Context, projectDir string, opts buildOptions) (cutjournal.Journal, error) {
+// state it just wrote. pending are the hosted sites it has not pushed yet: any
+// state on disk for one is an earlier build's, so it is left out.
+func snapshotCutJournal(ctx context.Context, projectDir string, opts buildOptions, pending []string) (cutjournal.Journal, error) {
 	prov := captureReleaseProvenance(ctx, projectDir)
 	j := cutjournal.Journal{
 		Project:      hostedProjectName(),
@@ -136,6 +143,13 @@ func snapshotCutJournal(ctx context.Context, projectDir string, opts buildOption
 		Commit:       prov.Commit,
 		Tree:         prov.Tree,
 		Dirty:        prov.Dirty,
+		Pending:      pending,
+	}
+	stale := map[string]bool{}
+	for _, site := range pending {
+		stale[filepath.Base(buildtarget.StatePath(projectDir, opts.env, site))] = true
+		// Its push may be running beside this and rewriting its record.
+		stale["sourcemaps-"+statefile.SafeSegment(envNameOrDefault(opts.env))+"-"+statefile.SafeSegment(site)+".json"] = true
 	}
 	images := map[string]cutjournal.Image{}
 	stateDir := filepath.Join(projectDir, statefile.DirRel)
@@ -144,6 +158,9 @@ func snapshotCutJournal(ctx context.Context, projectDir string, opts buildOption
 	// images are carried in the state but are not this cut's to vouch for.
 	own := "build-" + statefile.SafeSegment(envNameOrDefault(opts.env))
 	for _, name := range cutJournalStateFiles(projectDir, opts.env) {
+		if stale[name] {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(stateDir, name))
 		if err != nil {
 			return cutjournal.Journal{}, err
@@ -249,16 +266,42 @@ func outputDirOrBin(dir string) string {
 // of them with a digest would let a resume check a subset of the cut and
 // record a release over the rest unverified, so none is written.
 func writeCutJournal(ctx context.Context, opts buildOptions, pushed []string) {
-	if opts.release == "" || opts.composition != nil {
+	pushCutJournal(ctx, opts, pushed, nil)
+}
+
+// writeImagesCutJournal is writeCutJournal for the moment every image is
+// pushed and the cut's hosted static sites may not be: the journal names them
+// as pending. A cut with no hosted site writes none.
+func writeImagesCutJournal(ctx context.Context, opts buildOptions, entities *KCLEntities, pushed []string) {
+	if sites := hostedStaticSiteNames(entities, opts); len(sites) > 0 {
+		pushCutJournal(ctx, opts, pushed, sites)
+	}
+}
+
+func hostedStaticSiteNames(entities *KCLEntities, opts buildOptions) []string {
+	var names []string
+	for _, f := range hostedStaticSites(entities, opts) {
+		names = append(names, f.Name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func pushCutJournal(ctx context.Context, opts buildOptions, pushed, pending []string) {
+	if opts.release == "" || opts.composition != nil || opts.plan {
 		return
 	}
 	repo := cutJournalRepository(opts.pushPlan)
-	tag, err := cutjournal.Tag(opts.release)
+	tagFor, until := cutjournal.Tag, "the release is recorded"
+	if len(pending) > 0 {
+		tagFor, until = cutjournal.ImagesTag, "its hosted static sites are pushed"
+	}
+	tag, err := tagFor(opts.release)
 	if repo == "" || err != nil {
 		return
 	}
 	projectDir := projectDirForKCL()
-	j, err := snapshotCutJournal(ctx, projectDir, opts)
+	j, err := snapshotCutJournal(ctx, projectDir, opts, pending)
 	if err == nil && !j.PushedUnder(opts.release) {
 		return // nothing was pushed under the version: a retry has nothing to adopt
 	}
@@ -278,8 +321,8 @@ func writeCutJournal(ctx context.Context, opts buildOptions, pushed []string) {
 	}
 	if err != nil {
 		fmt.Printf("[build]   Warning: the cut journal of %s was not written to %s:%s (%v).\n"+
-			"[build]   The cut continues; if it is interrupted before the release is recorded, %s cannot be resumed.\n",
-			opts.release, repo, tag, err, opts.release)
+			"[build]   The cut continues; if it is interrupted before %s, %s cannot be resumed.\n",
+			opts.release, repo, tag, err, until, opts.release)
 		return
 	}
 	fmt.Printf("[build] Cut journal: %s:%s@%s (%d image(s) from %s; a retry of %s from this commit resumes from it)\n",
@@ -318,6 +361,13 @@ func findInterruptedCut(ctx context.Context, projectDir string, entities *KCLEnt
 	defer cancel()
 	j, digest, err := cutjournal.Fetch(fctx, t, tag)
 	if errors.Is(err, cutjournal.ErrNotFound) {
+		// None from after the last push: the one from before the sites.
+		if early, terr := cutjournal.ImagesTag(opts.release); terr == nil {
+			tag = early
+			j, digest, err = cutjournal.Fetch(fctx, t, tag)
+		}
+	}
+	if errors.Is(err, cutjournal.ErrNotFound) {
 		return interruptedCut{}, nil
 	}
 	if err != nil {
@@ -339,6 +389,12 @@ func findInterruptedCut(ctx context.Context, projectDir string, entities *KCLEnt
 	for _, svc := range entities.WorkloadsOn(RuntimeBuildOnly) {
 		if svc.Runtime.BuildOnly != nil && len(svc.Runtime.BuildOnly.BuildVariants) > 0 {
 			found.Problems = append(found.Problems, fmt.Sprintf("workload %s declares build-only binaries, which a resume cannot recover from the registry", svc.Name))
+		}
+	}
+	building := hostedStaticSiteNames(entities, opts)
+	for _, site := range j.Pending {
+		if !slices.Contains(building, site) {
+			found.Problems = append(found.Problems, fmt.Sprintf("its hosted static site %s was not pushed, and this build does not publish it", site))
 		}
 	}
 	relocated, problems := relocateJournalSources(ctx, projectDir, entities, j)
@@ -436,17 +492,28 @@ func resumeInterruptedCut(ctx context.Context, entities *KCLEntities, opts build
 	if !found.Found {
 		return false, nil
 	}
+	if !found.resumable() && len(found.Journal.Pending) > 0 {
+		// The site may have failed on what this checkout fixes, and a
+		// registry whose tags can move takes the rebuild, so it is tried.
+		fmt.Printf("[build]   note: an earlier cut of %s pushed its images and not its hosted static site(s) (journal %s), and this build cannot resume it:\n"+
+			"[build]     - %s\n[build]   Building it all again. A registry with immutable tags refuses the images; cut the next version there.\n",
+			opts.release, found.Ref, strings.Join(found.Problems, "\n[build]     - "))
+		return false, nil
+	}
 	if !found.resumable() {
 		return false, errInterruptedCutRefused(opts, found)
 	}
 	fmt.Printf("\n[build] Resuming the interrupted cut of %s: its %d image(s) were pushed from %s by forge %s and never recorded.\n"+
-		"[build]   Journal: %s\n[build]   Nothing is rebuilt; the release is recorded over the images already pushed.\n",
+		"[build]   Journal: %s\n[build]   No image is rebuilt; the release is recorded over the images already pushed.\n",
 		opts.release, len(found.Journal.Images), shortCommit(found.Journal.Commit), found.Journal.ForgeVersion, found.Ref)
 	for _, img := range found.Journal.Images {
 		fmt.Printf("[build]   adopt %s\n", img.Ref())
 	}
 	if err := restoreCutJournal(projectDir, opts.outputDir, opts.env, found.Journal); err != nil {
 		return false, fmt.Errorf("--release %s: restore the interrupted cut's build state: %w", opts.release, err)
+	}
+	if err := pushPendingSites(ctx, projectDir, entities, opts, found.Journal); err != nil {
+		return false, err
 	}
 	if _, err := collectObservabilityFiles(projectDir, opts.outputDir); err != nil {
 		return false, fmt.Errorf("--release %s: %w", opts.release, err)
@@ -466,6 +533,26 @@ func resumeInterruptedCut(ctx context.Context, entities *KCLEntities, opts build
 	}
 	fmt.Printf("\n[build] Resumed %s: recorded over the images its interrupted cut pushed.\n", opts.release)
 	return true, nil
+}
+
+// pushPendingSites builds, pushes and records the hosted static sites the
+// interrupted cut had not pushed, then writes the journal of the now complete
+// cut. The sites come from this checkout, which the journal's checks have just
+// proved is the commit the images were built from.
+func pushPendingSites(ctx context.Context, projectDir string, entities *KCLEntities, opts buildOptions, j cutjournal.Journal) error {
+	if len(j.Pending) == 0 {
+		return nil
+	}
+	fmt.Printf("[build]   Its hosted static site(s) %s were not pushed: building them now.\n", strings.Join(j.Pending, ", "))
+	if err := buildHostedStaticSites(ctx, projectDir, entities, opts); err != nil {
+		return err
+	}
+	pushed := make([]string, 0, len(j.Images))
+	for _, img := range j.Images {
+		pushed = append(pushed, img.Repository)
+	}
+	writeCutJournal(ctx, opts, pushed)
+	return nil
 }
 
 // restoreCutJournal makes the build state the cut harvests exactly the

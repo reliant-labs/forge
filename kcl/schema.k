@@ -9061,10 +9061,11 @@ schema DeliveryPolicy:
     `license_gate` once it advertises `enforces-vuln-gate` and
     `enforces-license-gate`; every other control is recorded and blocks
     nothing yet. Reliant Cloud does not advertise `enforces-image-signing`,
-    `enforces-approvals` or `enforces-health-gate-traffic` yet. For an env with no control plane forge judges
-    `vuln_gate`, `provenance_sbom`, `license_gate`, image `signing` with your
-    own key, `required_gates`, `approval_hook`, `freeze` and the health gate's
-    `min_soak` / `require = "ran"` itself. Load `deploy/delivery-policy`.
+    `enforces-approvals` or `enforces-health-gate-traffic` yet. For an env
+    with no control plane forge judges `vuln_gate`, `provenance_sbom`,
+    `license_gate`, image `signing` with your own key, `required_gates`,
+    `approval_hook`, `freeze` and the health gate's `min_soak` /
+    `require = "ran"` itself. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane

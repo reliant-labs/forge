@@ -48,7 +48,8 @@ gate that blocks nothing is refused.
 **Warn first.** Both are graded through the lint rollout rows `vuln-gate` and
 `sbom-required` (new in v1.14.0, gating from v1.15.0, `ci/lint-rollout`): below
 v1.15.0, `enforce`, declared or default, is judged as `audit` and says `would block
-(new in v1.14.0; gates from v1.15.0)`. `lint.rules: {vuln-gate: error}` gates now.
+(new in v1.14.0; gates from v1.15.0)`. For an env with no control plane,
+`lint.rules: {vuln-gate: error}` gates now; a control plane does not read it.
 **To opt out**, set both to `mode = "audit"`. Upgrading, and the database the cut
 fetches: `migrations/v1.14.0/vuln-gate-default`, `vuln`.
 

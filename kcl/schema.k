@@ -6458,7 +6458,8 @@ schema Frontend:
     # pages have twins is read from the build; a page without one is served
     # as HTML, and a missing `.md` URL is a 404. Opt-in, and refused on every
     # other runtime: a bucket, Firebase or a dev server serves one file per
-    # URL and cannot vary on a header.
+    # URL and cannot vary on a header. NOT OFFERED BY RELIANT CLOUD YET (it
+    # does not advertise `serves-markdown-negotiation`).
     markdown_negotiation: bool = False
 
     # Which platform events about this frontend may reach Reliant
@@ -8359,7 +8360,8 @@ schema TrustedBuilder:
     `builders` names identities IN ADDITION to the platform's own builder for
     the org; empty means that builder only. Each is `<kind>:<id>`. Default
     mode `audit`: enforcing it refuses an artifact built anywhere else (a
-    laptop, an unlisted CI), so it can block a deploy.
+    laptop, an unlisted CI), so it can block a deploy. Recorded, not
+    enforced yet.
     """
     mode: ControlMode = "audit"
     builders: [str] = []
@@ -8443,6 +8445,9 @@ schema Signing:
     control-plane env is recorded and nothing signs or verifies it, as before
     the opt-in existed: that form is deprecated, and forge warns at render
     and at the cut.
+
+    Reliant Cloud does not do this yet: it does not advertise
+    `enforces-image-signing`.
 
     An env with no control plane: `signing` unset is `off` there. Its bundles
     are not signed, and `org_kms` (a key only a control plane holds) cannot
@@ -8671,7 +8676,7 @@ schema BundleKinds:
     scope admits). This narrows it for ONE env, and can never widen it.
     `allow` non-empty means ONLY those kinds; `deny` refuses these kinds. Each
     is `Kind` or `group/Kind` (`apps/Deployment`). Default mode `audit`;
-    with both lists empty it narrows nothing.
+    with both lists empty it narrows nothing. Recorded, not enforced yet.
     """
     mode: ControlMode = "audit"
     allow: [str] = []
@@ -8688,14 +8693,20 @@ schema BundleKinds:
 schema Approvals:
     """How many people must approve a promotion.
 
+    NOT ENFORCED ON PROMOTIONS YET: Reliant Cloud does not judge them (it does
+    not advertise `enforces-approvals`), and forge judges none for an env with
+    no control plane, so neither the head count nor a rule refuses a
+    promotion. For an approval that blocks today, use `approval_hook`.
+
         approvals = forge.Approvals {mode = "enforce"}                         # one person: you
         approvals = forge.Approvals {mode = "enforce", required = 2, approvers = ["ana@acme.test", "bo@acme.test"]}
 
     `required` counts DISTINCT people, the requester included. 1 is
     one-person approval: the requester's own authorization is the approval,
-    which is what a single-owner org wants. 2 is the two-person rule: a second
-    person approves, and `--yes` cannot bypass it. `approvers` are the org
-    members (by email) who may approve; the control plane resolves them.
+    which is what a single-owner org wants. 2 is the two-person rule: once
+    enforced, a second person approves, and `--yes` cannot bypass it.
+    `approvers` are the org members (by email) who may approve; the control
+    plane resolves them.
     A rule needing more than one person must name at least that many.
     Default mode `audit`, required 1.
 
@@ -8871,8 +8882,9 @@ schema Freeze:
     through a freeze: "reason" (the default: a PERSON, with a recorded
     reason; a machine token never overrides), "approval" (the override
     also needs this env's approvals quorum, so `approvals` must enforce a
-    quorum beyond the requester), or "none". Ad-hoc freezes (`forge env
-    freeze set`) obey the same rules.
+    quorum beyond the requester; Reliant Cloud does not collect approvals
+    yet, so there it admits no override), or "none". Ad-hoc freezes
+    (`forge env freeze set`) obey the same rules.
 
     Declaring windows is the opt-in, so the default mode is `enforce`;
     `audit` admits and records what enforce would refuse. Judged by a
@@ -9010,11 +9022,15 @@ schema DeliveryPolicy:
     """What an env's releases must prove, per control, per env. Set on
     `Bundle.delivery_policy`. UNSET is the default for every control.
 
+    Declaring a control records it, which is not the same as enforcing it:
+    what is enforced is listed below.
+
         delivery_policy = forge.DeliveryPolicy {
-            trusted_builder  = forge.TrustedBuilder {mode = "enforce", builders = ["cloudbuild:acme/delivery"]}
-            admission_verify = forge.Control {mode = "enforce"}
-            vuln_gate        = forge.VulnPolicy {mode = "enforce"}
-            approvals        = forge.Approvals {mode = "enforce"}
+            health_gate    = forge.HealthGate {after = ["staging"]}
+            required_gates = forge.RequiredGates {names = ["e2e"]}
+            freeze         = forge.Freeze {windows = [
+                forge.FreezeWindow {name = "weekend", weekly_start = "Fri 15:00", weekly_end = "Mon 09:00", reason = "no weekend deploys"}
+            ]}
         }
 
     Each control is `off`, `audit` (record and alert, never block) or
@@ -9033,17 +9049,22 @@ schema DeliveryPolicy:
 
     The resolved policy is recorded in the release shape (`delivery_policy`)
     when any value differs from the default, so the control plane enforces
-    what the env declared. A control plane enforces `signing` and
+    what the env declared; a policy at every default is not recorded, and
+    Reliant Cloud then judges `vuln_gate` and `provenance_sbom` as `audit`.
+    A control plane enforces `signing` and
     `flux_verify` (bundles), `health_gate`, `required_gates` and
     `approval_hook`, and `signing` with a `customer` or `keyless` key (images)
     once it advertises `enforces-image-signing`; `freeze`, the health gate's
-    `min_soak` / `require` and the approvals rules once it advertises
-    `enforces-deploy-freeze`, `enforces-promotion-soak` and
-    `enforces-approvals`; `error_budget` once it advertises
-    `enforces-error-budget`; every other control is recorded and blocks
-    nothing yet. For an env with no control plane forge judges
-    `required_gates`, `approval_hook`, `freeze` and the health gate's
-    `min_soak` / `require` itself. Load `deploy/delivery-policy`.
+    `min_soak` / `require`, `approvals` and `error_budget` once it advertises
+    `enforces-deploy-freeze`, `enforces-promotion-soak`, `enforces-approvals`
+    and `enforces-error-budget`; `vuln_gate`, `provenance_sbom` and
+    `license_gate` once it advertises `enforces-vuln-gate` and
+    `enforces-license-gate`; every other control is recorded and blocks
+    nothing yet. Reliant Cloud does not advertise `enforces-image-signing`,
+    `enforces-approvals` or `enforces-health-gate-traffic` yet. For an env with no control plane forge judges
+    `vuln_gate`, `provenance_sbom`, `license_gate`, image `signing` with your
+    own key, `required_gates`, `approval_hook`, `freeze` and the health gate's
+    `min_soak` / `require = "ran"` itself. Load `deploy/delivery-policy`.
     """
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
@@ -9340,7 +9361,8 @@ schema AdminActions:
     `(forge.v1.method).admin`, run from the Forge console, `forge admin call`
     and workflows by the control plane, which authorizes and audits each run
     and calls the app's internal admin listener with a short-lived operator
-    token. Set on `Bundle.admin_actions`.
+    token. Set on `Bundle.admin_actions`. Reliant Cloud does not serve admin
+    actions yet (it does not advertise `serves-admin-actions`).
 
         admin_actions = forge.AdminActions {
             enabled = True

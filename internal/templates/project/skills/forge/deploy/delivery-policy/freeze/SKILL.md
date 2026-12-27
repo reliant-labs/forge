@@ -56,7 +56,8 @@ delivery_policy = forge.DeliveryPolicy {
   `--actor` or a machine token, and a control plane refuses it from a machine
   credential whatever forge sent. `"approval"` also needs the env's approvals
   quorum, so `approvals` must enforce one beyond the requester (only a control
-  plane collects it). `"none"` means the freeze is waited out or lifted.
+  plane collects it, and Reliant Cloud does not yet, so there `"approval"` admits
+  no override). `"none"` means the freeze is waited out or lifted.
 - **`mode`**: declaring windows is the opt-in, so the default is `enforce`;
   `audit` admits and records what enforce would refuse; `off` judges nothing.
 - The freeze clock is one definition (`release.ShapeFreeze.ActivePeriods`,

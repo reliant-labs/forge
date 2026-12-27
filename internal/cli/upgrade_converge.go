@@ -100,7 +100,8 @@ type upgradeReport struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 	// Converged is true exactly when the run applied everything and nothing
-	// is left for a person: OK, with an empty NeedsHuman.
+	// blocks the bump: OK, with an empty NeedsHuman. Work that does not block
+	// it can remain: TemplateDrift, and each codemod's Next.
 	Converged bool                 `json:"converged"`
 	Phases    []upgradePhase       `json:"phases"`
 	Codemods  []upgradeCodemodRun  `json:"codemods"`
@@ -1222,6 +1223,7 @@ func printUpgradeSummary(w io.Writer, rep *upgradeReport) {
 			fmt.Fprintln(w, line)
 		}
 	}
+	next := printCodemodNext(w, rep)
 	if len(rep.NeedsHuman) > 0 {
 		fmt.Fprintf(w, "\nStill needs a person (%d):\n", len(rep.NeedsHuman))
 		for _, it := range rep.NeedsHuman {
@@ -1245,7 +1247,72 @@ func printUpgradeSummary(w io.Writer, rep *upgradeReport) {
 			}
 		}
 	} else if rep.Converged {
+		printConverged(w, next, driftLeft(rep.TemplateDriftRows))
+	}
+}
+
+// codemodNextLines and driftLeftPaths cap what the summary prints; --json
+// carries all of it.
+const (
+	codemodNextLines = 20
+	driftLeftPaths   = 5
+)
+
+// printCodemodNext prints the edits the codemods left to make and returns how
+// many there are. UPGRADE_NOTES.md lists only those of the codemods phase, and
+// only when it rewrote something.
+func printCodemodNext(w io.Writer, rep *upgradeReport) int {
+	var lines []string
+	for _, c := range rep.Codemods {
+		for _, n := range c.Next {
+			lines = append(lines, c.Name+": "+n)
+		}
+	}
+	if len(lines) == 0 {
+		return 0
+	}
+	fmt.Fprintf(w, "\nLeft to you by the codemods (%d):\n", len(lines))
+	for i, l := range lines {
+		if i == codemodNextLines {
+			fmt.Fprintf(w, "  … %d more (codemods[].next in --json)\n", len(lines)-i)
+			break
+		}
+		fmt.Fprintf(w, "  - %s\n", strings.ReplaceAll(l, "\n", "\n    "))
+	}
+	return len(lines)
+}
+
+// driftLeft are the files on disk that upgrade kept although their template
+// changed in this range, or may have: the rows the template lanes list. A file
+// that differs from a template the range did not touch is not this upgrade's.
+func driftLeft(rows []upgradeDriftRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Group != "absent" && (r.ChangedInRange == nil || *r.ChangedInRange) {
+			out = append(out, r.Path)
+		}
+	}
+	return out
+}
+
+// printConverged is the closing line of a run nothing blocks. It claims that
+// nothing is left only when that is so.
+func printConverged(w io.Writer, next int, drift []string) {
+	if next == 0 && len(drift) == 0 {
 		fmt.Fprintln(w, "\nConverged: every mechanical fix applied and nothing is left for a person.")
+		return
+	}
+	fmt.Fprintln(w, "\nConverged: every mechanical fix applied. Nothing blocks the bump, but this is left for you:")
+	if next > 0 {
+		fmt.Fprintf(w, "  - %d %s from the codemods, listed above\n", next, plural(next, "edit", "edits"))
+	}
+	if n := len(drift); n > 0 {
+		names, more := drift, ""
+		if n > driftLeftPaths {
+			names, more = drift[:driftLeftPaths], fmt.Sprintf(" and %d more", n-driftLeftPaths)
+		}
+		fmt.Fprintf(w, "  - %d %s upgrade kept as you have %s, though the template differs: %s%s\n",
+			n, plural(n, "file", "files"), plural(n, "it", "them"), strings.Join(names, ", "), more)
 	}
 }
 

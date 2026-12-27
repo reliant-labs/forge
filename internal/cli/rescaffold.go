@@ -428,7 +428,7 @@ func rescaffoldFromRenderers(root string, cfg *config.ProjectConfig, staging, p 
 	if content, tier, ok, err := generator.RenderUpgradeManagedFile(root, cfg, p); err != nil {
 		return false, err
 	} else if ok && tier == generator.Tier2 {
-		return true, generator.WriteRescaffoldedFile(root, p, content, 0, "")
+		return true, generator.WriteRescaffoldedFile(root, p, content, 0, generator.ManagedBirthHash(root, cfg, p, content))
 	}
 	if content, ok, err := generator.RenderAdvisoryFile(root, cfg, p); err != nil {
 		return false, err

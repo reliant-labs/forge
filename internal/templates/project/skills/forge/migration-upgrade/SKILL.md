@@ -182,7 +182,10 @@ was applied before the failure. Schema `forge-project-upgrade/v1`:
 
 - `ok` and `exit_code` are the process's own: `ok` is true exactly when the exit
   is 0. Every list is an array, never `null`.
-- `converged` is `ok` with an empty `needs_human`.
+- `converged` is `ok` with an empty `needs_human`: nothing blocks the bump. Work
+  that does not block it can remain in `codemods[].next` (edits a codemod left to
+  you) and `template_drift_rows` (files upgrade kept as you have them); the
+  closing line of the text output names both.
 - `phases[].status` is `done`, `skipped`, `planned` (`--check`) or `failed`.
 - `needs_human[].kind` is `lint-error`, `playbook`, `codemod-blocked`,
   `codemod-skipped`, `lock-drift` or `vendored-contract`. Each carries `fix`:

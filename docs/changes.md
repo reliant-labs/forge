@@ -122,10 +122,19 @@ and a token fetch without `publicOnly` include private ones, because the backend
 evaluates them. Never serve either to a browser. A server that hands its pages a
 snapshot fetches one with [`publicOnly`](#apps-not-on-reliant-hosting).
 
-**Who does the filtering.** The control plane. Publishing private declarations
-requires both `shape-change-public` and `filters-private-changes`; forge refuses
-recording or deploying them until the control plane advertises both. Legacy
-unmarked version 1 declarations remain public and continue working.
+**Who does the filtering.** The control plane. One that cannot would publish a
+private change, so forge refuses the release: a publishing build, a cut, a deploy, a
+promotion or a ledger import of a shape with a private change stops unless the
+control plane advertises both `shape-change-public` and `filters-private-changes`,
+and the error names the environment and the keys. Nothing is recorded or deployed.
+Either use a control plane that supports private changes, or write `public: true` on
+those changes if a browser may read them. A `version: 1` change that does not say,
+and a `public: true` one, deploy to an older control plane as before. Printing and
+dry runs (`env shape`, `env build --plan`, `env deploy --dry-run`) are not refused,
+with two exceptions that answer as the real run would: a composition's `--plan`
+rehearses the bundle, and `env deploy <env> <version> --plan` records it. Promoting
+a release that is already recorded is refused if its recorded declaration, or the
+checkout you deploy it from, has a private change.
 
 <a id="preview-url"></a>
 

@@ -122,12 +122,20 @@ type ShapeChange struct {
 // every change but one declared private.
 func (c ShapeChange) IsPublic() bool { return c.Public == nil || *c.Public }
 
-// CheckPrivateChanges refuses publication unless the reader both decodes and
-// filters private changes. Call before recording or deploying, before LimitShape
-// can strip the privacy declaration. Legacy unmarked changes and the nil reader
-// (forge's local ledger) always pass.
+// CheckPrivateChanges refuses publication unless the reader both decodes
+// ([BundleFeatureChangePublic]) and filters
+// ([CapabilityFiltersPrivateChanges]) private changes. Without either, a
+// static site would publish them. Call before recording or deploying. Legacy
+// unmarked changes and the nil reader (forge's local ledger) always pass. The
+// caller names the environment.
 func (r *BundleReader) CheckPrivateChanges(s Shape) error {
-	if r.Supports(BundleFeatureChangePublic) && r.Supports(CapabilityFiltersPrivateChanges) {
+	var missing []string
+	for _, f := range []string{BundleFeatureChangePublic, CapabilityFiltersPrivateChanges} {
+		if !r.Supports(f) {
+			missing = append(missing, strconv.Quote(f))
+		}
+	}
+	if len(missing) == 0 {
 		return nil
 	}
 	var private []string
@@ -140,33 +148,10 @@ func (r *BundleReader) CheckPrivateChanges(s Shape) error {
 		return nil
 	}
 	slices.Sort(private)
-	return fmt.Errorf("this env declares private changes (%s), but this control plane does not advertise %q and %q; upgrade the control plane before publishing private changes", strings.Join(private, ", "), BundleFeatureChangePublic, CapabilityFiltersPrivateChanges)
-}
-
-// PrivateChangesWarning is what a deploy of env prints when s declares private
-// changes and this reader would publish them all the same: one that does not
-// decode the field ([BundleFeatureChangePublic]) is sent the changes without
-// it, and one that does not advertise [CapabilityFiltersPrivateChanges] does
-// not act on it. "" when there is nothing to say.
-// Deprecated: producers must use CheckPrivateChanges to refuse publication.
-func (r *BundleReader) PrivateChangesWarning(env string, s Shape) string {
-	if r.Supports(BundleFeatureChangePublic) && r.Supports(CapabilityFiltersPrivateChanges) {
-		return ""
-	}
-	var private []string
-	for key, c := range s.Changes {
-		if !c.IsPublic() {
-			private = append(private, key)
-		}
-	}
-	if len(private) == 0 {
-		return ""
-	}
-	slices.Sort(private)
-	return fmt.Sprintf("env %s declares private changes (%s), and this control plane does not keep them out of the browser snapshot yet "+
-		"(it does not advertise %q): a static site of this env still serves their variants, values and audience at "+
-		"/_forge/changes.json. Upgrade the control plane, or keep sensitive values out of them until it is",
-		env, strings.Join(private, ", "), CapabilityFiltersPrivateChanges)
+	return refusal{fmt.Errorf("this env declares private changes (%s), and this control plane does not advertise %s, so a static site "+
+		"would publish their variants, values and audience at /_forge/changes.json. Use a control plane that supports "+
+		"private changes, or, if a browser may read these, write `public: true` on them in changes.yaml",
+		strings.Join(private, ", "), strings.Join(missing, " and "))}
 }
 
 // ShapeChangePrompt is one variant's prompt file, content-addressed.

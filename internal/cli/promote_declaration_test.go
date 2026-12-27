@@ -29,6 +29,9 @@ type declarationPlane struct {
 	envs     map[string]*planeEnv
 	bundles  map[string]map[string]any // digest → DeployBundle
 	clusters []map[string]any
+	// features is GetCapabilities' list; nil answers as a control plane that
+	// does not serve it.
+	features []string
 	// ensureErr is what EnsureEnvironment answers instead of storing.
 	ensureErr error
 	lookupErr error
@@ -59,6 +62,11 @@ func (p *declarationPlane) Call(_ context.Context, proc string, req, out any) er
 	p.mu.Unlock()
 	var reply any
 	switch proc {
+	case deploytarget.ProcDeployCapabilities:
+		if p.features == nil {
+			return &cloud.Error{HTTPStatus: 404, Code: "unimplemented", Message: "no such procedure " + proc}
+		}
+		reply = map[string]any{"bundleDocumentFeatures": p.features}
 	case "controlplane.v1.DeployService/ListEnvironments":
 		if p.lookupErr != nil {
 			return p.lookupErr

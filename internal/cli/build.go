@@ -131,6 +131,9 @@ type buildOptions struct {
 	outputDir   string
 	buildTarget string
 	composition *compositionRun
+	// inspectOnly renders the build's inputs to answer a question: nothing is
+	// built or recorded, so nothing is refused for what a record would do.
+	inspectOnly bool
 	planJSON    bool
 	// policyChangeReason is `forge env build --policy-change-reason`: the
 	// person's reason for a declaration that loosens the env's delivery

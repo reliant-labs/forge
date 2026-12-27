@@ -116,7 +116,10 @@ site: name, versions, values and the audience list. So mark `public: true` only
 on a change a browser reads, and never put secrets, customer ids or emails in
 one. A `version: 1` file is deprecated: there an unmarked change is public
 (warned). Making a change private takes effect on the next page load after a
-deploy, but what was public has been public. Details: forge `docs/changes.md`,
+deploy, but what was public has been public. A control plane that cannot keep a
+change private refuses the release (it does not advertise
+`filters-private-changes`): upgrade it, or write `public: true` if a browser may
+read the change. Details: forge `docs/changes.md`,
 "Private by default".
 
 A change whose variants render on a page may add

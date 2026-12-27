@@ -314,7 +314,7 @@ func preflightPlacementDeploy(ctx context.Context, projectDir, env string, e *KC
 
 // preflightPlacementBuild negotiates the recording reader for every bundle a
 // build will seal or publish (--release, --push), before any build, push or
-// cut. A compile-only build publishes nothing and never asks a control
+// cut: mixed placements and private changes. A compile-only build publishes nothing and never asks a control
 // plane: its local bundle step skips a mixed bundle the reader cannot take
 // (writeEnvBundle) instead.
 func preflightPlacementBuild(ctx context.Context, e *KCLEntities, opts buildOptions) error {
@@ -332,6 +332,11 @@ func preflightPlacementBuild(ctx context.Context, e *KCLEntities, opts buildOpti
 		}
 		if err := preflightPlacementDeploy(ctx, projectDirForKCL(), env, declaration); err != nil {
 			return err
+		}
+		if !opts.inspectOnly {
+			if err := preflightPrivateChanges(ctx, projectDirForKCL(), env, declaration, opts.release != ""); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

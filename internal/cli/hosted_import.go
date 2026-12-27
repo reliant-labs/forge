@@ -210,6 +210,8 @@ func (c hostedImportClient) ImportLedger(ctx context.Context, in *ledgerImport) 
 	}
 	if in.dryRun {
 		req["dryRun"] = true
+	} else if err := checkImportedPrivateChanges(ctx, c.client, in.bundles); err != nil {
+		return ledgerImportResult{}, err
 	}
 
 	if rows := importReleaseRows(in.releases); len(rows) > 0 {

@@ -510,8 +510,9 @@ const (
 	// BundleFeatureChangePublic is ShapeChange.Public: whether a change is
 	// in the snapshot a browser reads (changes.yaml `public`). A control
 	// plane that predates it strict-decodes the shape and would refuse it
-	// whole, so public changes are sent without it. Private declarations
-	// are refused by [BundleReader.CheckPrivateChanges] before limiting.
+	// whole, so it is sent `public: true` changes without the field, which
+	// says the same. A private change is never sent without it:
+	// [BundleReader.CheckPrivateChanges] refuses the release first.
 	BundleFeatureChangePublic = "shape-change-public"
 
 	// CapabilityFiltersPrivateChanges is advertised beside the bundle
@@ -1245,7 +1246,7 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			s.Changes = withoutChangePrompts(s.Changes)
 		}
 		if !r.Supports(BundleFeatureChangePublic) {
-			s.Changes = withoutChangePublic(s.Changes)
+			s.Changes = withoutChangePublicTrue(s.Changes)
 		}
 	}
 	if !r.Supports(BundleFeatureEvaluators) {
@@ -1887,12 +1888,14 @@ func withoutChangePreviewURLs(cs map[string]ShapeChange) map[string]ShapeChange 
 	return out
 }
 
-// withoutChangePublic is cs with every change's Public dropped, cloned only
-// when one says.
-func withoutChangePublic(cs map[string]ShapeChange) map[string]ShapeChange {
+// withoutChangePublicTrue is cs with `public: true` dropped, cloned only when
+// a change says it: absent means the same. `public: false` is NEVER dropped,
+// because absent would publish the change. A reader that cannot decode it
+// refuses the shape, so a path that skipped CheckPrivateChanges fails there.
+func withoutChangePublicTrue(cs map[string]ShapeChange) map[string]ShapeChange {
 	var out map[string]ShapeChange
 	for key, c := range cs {
-		if c.Public == nil {
+		if c.Public == nil || !*c.Public {
 			continue
 		}
 		if out == nil {

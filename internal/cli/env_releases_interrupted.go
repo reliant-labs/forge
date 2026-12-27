@@ -58,7 +58,7 @@ func runEnvReleasesInterrupted(ctx context.Context, out io.Writer, env, version 
 	if err := validateBuildEnvArg(env); err != nil {
 		return err
 	}
-	opts := buildOptions{env: env, release: version, push: true, buildDocker: true, skipGenerate: true, outputDir: "bin"}
+	opts := buildOptions{env: env, release: version, push: true, buildDocker: true, skipGenerate: true, outputDir: "bin", inspectOnly: true}
 	cfg, err := prepareBuild(opts)
 	if err != nil {
 		return undeterminedf("env %s: %v", env, err)

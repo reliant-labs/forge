@@ -7,8 +7,8 @@ package cli
 // of every env it has records of. What it cannot see is an env the source
 // declares that never recorded anything on it: one added to KCL and never
 // built, and every env with a file ledger. The catalog names them, from the
-// commit the release was cut from, so the console can show "declared, outside
-// the control plane" without a daemon reading a checkout.
+// commit the release was cut from, so the control plane's project report
+// (GetProjectTopology) lists them without anyone reading a checkout.
 //
 // WHEN IT IS COMPUTED. Once per build invocation, lazily, and only for a
 // RELEASED bundle recorded on a control plane that names the feature: the

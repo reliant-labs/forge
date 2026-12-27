@@ -3047,7 +3047,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Release lists every declared env
 
-A released bundle carries one `declared_envs` entry per `deploy/kcl/<env>/main.k`, so the console lists environments that never recorded anything, and `forge env status --json` with no env prints the whole project's topology.
+A released bundle recorded on a control plane carries one `declared_envs` entry per `deploy/kcl/<env>/main.k`, and that control plane's project report (`GetProjectTopology`) returns them, environments that never recorded anything included. `forge env status --json` with no env prints every environment your checkout declares.
 
 _Enforced · Forge, on any infrastructure_
 

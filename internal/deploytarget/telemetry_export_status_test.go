@@ -126,7 +126,7 @@ func TestEnsureHostedEnvironment_RefusesAnExportWhoseCredentialIsMissingBeforeAn
 		t.Fatal("a missing credential was not refused")
 	}
 	for _, want := range []string{`ensure environment "prod"`, `export "honeycomb"`, "HONEYCOMB_HEADERS",
-		"env secret set --env prod HONEYCOMB_HEADERS", "Nothing of this deploy was written"} {
+		"env secret set --env prod HONEYCOMB_HEADERS", "Nothing was sent"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q:\n%v", want, err)
 		}
@@ -245,7 +245,7 @@ func TestEnsureHostedEnvironment_AFailedBatchKeepsAnotherBatchsRefusal(t *testin
 	if err == nil {
 		t.Fatalf("a missing credential in the first batch was not refused once the second batch failed (warning %q)", warn.String())
 	}
-	for _, want := range []string{`export "export-00"`, "env secret set --env prod CRED_00", "Nothing of this deploy was written"} {
+	for _, want := range []string{`export "export-00"`, "env secret set --env prod CRED_00", "Nothing was sent"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q:\n%v", want, err)
 		}

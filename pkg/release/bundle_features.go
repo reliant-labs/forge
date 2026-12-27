@@ -1456,10 +1456,11 @@ func (r *BundleReader) CheckAnalyticsPrivacy(s Shape) error {
 // to a control plane that does not enforce it, shared by the deploy and the
 // env-document paths so both say the same thing.
 func AnalyticsPrivacyUnenforcedError(mode string) error {
-	return fmt.Errorf("this env declares observability.analytics.mode = %q, and this control plane does not enforce it at ingest "+
-		"(it does not advertise %q and %q), so user ids and product properties would be stored anyway. "+
-		"Upgrade the control plane, or declare the mode on a control plane that enforces it",
-		mode, BundleFeatureAnalyticsPrivacy, CapabilityEnforcesAnalyticsPrivacy)
+	return RefuseUnlessRollback(fmt.Errorf("this env declares observability.analytics.mode = %q, and this control plane does not enforce it at ingest "+
+		"right now (it does not advertise %q and %q), so user ids and product properties would be stored anyway. "+
+		"It offers this only while it can enforce it, so a retry may work. Otherwise upgrade the control plane, remove the mode, "+
+		"or declare it on a control plane that enforces it",
+		mode, BundleFeatureAnalyticsPrivacy, CapabilityEnforcesAnalyticsPrivacy))
 }
 
 // CheckLicenseGate refuses a shape whose delivery policy declares a license
@@ -1477,9 +1478,10 @@ func (r *BundleReader) CheckLicenseGate(s Shape) error {
 	if r.Supports(BundleFeatureLicenseGate) && r.Supports(CapabilityEnforcesLicenseGate) {
 		return nil
 	}
-	return fmt.Errorf("this env declares delivery_policy.license_gate, and this control plane does not judge it "+
-		"(it does not advertise %q), so it would admit every promotion the gate refuses. Upgrade the control plane, "+
-		"or remove license_gate and run `forge security scan` in CI for the same verdict until it is", CapabilityEnforcesLicenseGate)
+	return RefuseUnlessRollback(fmt.Errorf("this env declares delivery_policy.license_gate, and this control plane does not judge it "+
+		"right now (it does not advertise %q), so it would admit every promotion the gate refuses. It offers the gate only while "+
+		"it can judge it, so a retry may work. Otherwise upgrade the control plane, or remove license_gate and run "+
+		"`forge security scan` in CI for the same verdict until it is", CapabilityEnforcesLicenseGate))
 }
 
 // CheckImageSigning refuses a shape whose delivery policy ENFORCES signing

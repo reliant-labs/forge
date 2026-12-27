@@ -272,9 +272,9 @@ func (r *BundleReader) CheckTelemetryExports(s Shape) error {
 	for i, x := range s.TelemetryExports {
 		names[i] = x.Name
 	}
-	return fmt.Errorf("Observability.exports %s cannot be forwarded from this env's hosted (forge.OnHosted) workloads: their telemetry goes to "+
-		"the platform's gateway, and this control plane's gateway does not forward to exports yet (it does not advertise %q), so nothing "+
-		"those workloads send would reach them. Upgrade the control plane, or until it is, move the exports to an env that runs on your "+
-		"own cluster or compose, or drop them here",
-		strings.Join(names, ", "), CapabilityForwardsTelemetryExports)
+	return RefuseUnlessRollback(fmt.Errorf("Observability.exports %s cannot be forwarded from this env's hosted (forge.OnHosted) workloads: their telemetry goes to "+
+		"the platform's gateway, and this control plane's gateway does not forward to exports right now (it does not advertise %q), so nothing "+
+		"those workloads send would reach them. If exports worked for this env before, try again in a few minutes. Otherwise upgrade the "+
+		"control plane, or move the exports to an env that runs on your own cluster or compose, or drop them here",
+		strings.Join(names, ", "), CapabilityForwardsTelemetryExports))
 }

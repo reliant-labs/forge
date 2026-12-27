@@ -309,7 +309,8 @@ const (
 	// ([BundleReader.CheckDeliveryControls]).
 	BundleFeatureDeployFreeze = "shape-deploy-freeze"
 	// BundleFeaturePromotionSoak is ShapeHealthGate.MinSoak and
-	// ShapeHealthGate.Require (forge.HealthGate.min_soak, require). A reader
+	// ShapeHealthGate.Require = "ran" (forge.HealthGate.min_soak, require;
+	// "traffic" is [CapabilityEnforcesHealthGateTraffic]'s). A reader
 	// that does not decode them is sent the gate without them, which asks a
 	// PASS verdict and no soak; an ENFORCING gate that declares either is
 	// refused, never stripped, to a reader that does not decode them and
@@ -375,6 +376,10 @@ const (
 	// code in FailOn: those predate this feature by hours but have none of
 	// their own, and such a reader judges no browser telemetry.
 	BundleFeatureReleaseProbes = "shape-release-probes"
+	// BundleFeatureReleaseHealthQuiet is ShapeReleaseHealth.Quiet
+	// (forge.ReleaseHealth.quiet). A reader that does not decode it is sent
+	// the policy without it, which judges a quiet release inconclusive.
+	BundleFeatureReleaseHealthQuiet = "shape-release-health-quiet"
 	// BundleFeatureReleaseHealthChangedOps is the changed-op finding codes
 	// (HealthChangedOpErrors, HealthChangedOpLatency) in
 	// ShapeReleaseHealth.FailOn. A value feature, like
@@ -863,6 +868,14 @@ const CapabilityEnforcesDeployFreeze = "enforces-deploy-freeze"
 // plane names it, forge refuses to declare an ENFORCING gate with either.
 const CapabilityEnforcesPromotionSoak = "enforces-promotion-soak"
 
+// CapabilityEnforcesHealthGateTraffic is advertised beside the bundle features
+// by a control plane whose promote JUDGES an env's health_gate.require =
+// "traffic": the release passed on real requests in each env of after.
+// Hand-advertised, as [CapabilityEnforcesDeployFreeze] is; until a control
+// plane names it, forge refuses to declare such a gate there, in every mode
+// ([BundleReader.CheckHealthGateTraffic]).
+const CapabilityEnforcesHealthGateTraffic = "enforces-health-gate-traffic"
+
 // CapabilityEnforcesApprovals is advertised beside the bundle features by a
 // control plane whose promote JUDGES an env's delivery_policy.approvals: a
 // promotion whose quorum is not met becomes a pending promotion request that
@@ -963,7 +976,7 @@ const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject, BundleFeatureChangePublic}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject, BundleFeatureChangePublic, BundleFeatureReleaseHealthQuiet}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1132,6 +1145,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		}
 		if !r.Supports(BundleFeatureReleaseHealthServices) && h.Services != nil {
 			h.Services, limited = nil, true
+		}
+		if !r.Supports(BundleFeatureReleaseHealthQuiet) && h.Quiet != "" {
+			h.Quiet, limited = "", true
 		}
 		switch {
 		case !limited:

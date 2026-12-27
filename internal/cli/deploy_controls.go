@@ -508,13 +508,14 @@ func formatFreezeTime(t time.Time) string {
 // judgeSoak judges the health gate's min_soak and require = "ran" in each env
 // of After, from where the release ran on this machine's ledger. A gate that
 // declares neither is not judged here: its PASS verdict is a control plane's
-// to judge.
+// to judge. require = "traffic" is refused here: this ledger holds nothing
+// that shows a release passed on real requests.
 func judgeSoak(out io.Writer, pol *release.ShapeDeliveryPolicy, ev deliveryControlEvidence, in promotionCheckInput, now time.Time) (*release.Gate, error) {
 	if pol == nil || pol.HealthGate == nil {
 		return nil, nil
 	}
 	g := *pol.HealthGate
-	if g.Mode == release.DeliveryOff || (g.MinSoak == "" && !g.RequiresRan()) || len(g.After) == 0 {
+	if g.Mode == release.DeliveryOff || (g.MinSoak == "" && !g.RequiresRan() && !g.RequiresTraffic()) || len(g.After) == 0 {
 		return nil, nil
 	}
 	verdicts := make([]release.SoakVerdict, 0, len(g.After))
@@ -543,6 +544,11 @@ func judgeSoak(out io.Writer, pol *release.ShapeDeliveryPolicy, ev deliveryContr
 	details["envs"] = envs
 	gate := release.Gate{Name: release.PromotionSoakGateName, Status: release.GateStatusPassed, Details: details}
 	refusal := soakRefusal(g, in, verdicts)
+	if g.RequiresTraffic() && (refusal == nil || refusal.Reason != reasonHealthGateRegressed) {
+		refusal = &promoteRefusedError{Reason: reasonHealthGateUnproven, Detail: fmt.Sprintf(
+			"%s's delivery_policy.health_gate asks that %s passed on real requests in %s, and nothing on this machine's ledger shows that: a control plane judges it",
+			in.Env, in.Version, strings.Join(g.After, ", "))}
+	}
 	switch {
 	case refusal == nil:
 		gate.Summary, details["outcome"] = soakSummary(g, verdicts), "passed"

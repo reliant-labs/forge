@@ -3487,7 +3487,8 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
 # and alert_baseline_min_firings only when it is not the default (1), and
 # seo_max_score_drop and a11y_max_score_drop only when they are not the
 # default (10), and services only for the services that skip something (each
-# skip list sorted), so a render that keeps them records the shape it always did.
+# skip list sorted), so a render that keeps them records none of them.
+# quiet is always written: a shape without it is one recorded before it.
 _render_release_health = lambda h: ReleaseHealth -> any {
     _skips = {name: {"skip": sorted(s.skip)} for name, s in h.services if s.skip}
     {
@@ -3497,6 +3498,7 @@ _render_release_health = lambda h: ReleaseHealth -> any {
         "max_p95_ratio": h.max_p95_ratio
         "new_issue_min_events": h.new_issue_min_events
         "fail_on": sorted([c for c in h.fail_on if c not in h.warn_on])
+        "quiet": h.quiet
         if h.require_baseline != "any":
             "require_baseline": h.require_baseline
         if h.regressed_issue_min_events and h.regressed_issue_min_events != h.new_issue_min_events:

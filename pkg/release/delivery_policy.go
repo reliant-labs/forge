@@ -154,10 +154,12 @@ type ShapeHealthGate struct {
 	MinSoak string `json:"min_soak,omitempty"`
 	// Require is what "proved" means in each env of After:
 	// [HealthGateRequireHealthy] (a PASS verdict; empty, its canonical
-	// spelling) or [HealthGateRequireRan] (applied and not judged FAIL).
-	// MinSoak and Require are the bundle feature
-	// [BundleFeaturePromotionSoak]; both are absent when at their default,
-	// so a gate that declares neither encodes as it did before them.
+	// spelling), [HealthGateRequireRan] (applied and not judged FAIL) or
+	// [HealthGateRequireTraffic] (passed on real requests). MinSoak and
+	// "ran" are the bundle feature [BundleFeaturePromotionSoak], "traffic"
+	// is [CapabilityEnforcesHealthGateTraffic]'s; both fields are absent when
+	// at their default, so a gate that declares neither encodes as it did
+	// before them.
 	Require string `json:"require,omitempty"`
 }
 

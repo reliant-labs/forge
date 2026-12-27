@@ -190,7 +190,8 @@ func promotionDeclarationFailed(ctx context.Context, p promotedRelease, err erro
 	if p.sealed && errors.Is(err, release.ErrRefused) {
 		err = fmt.Errorf("%w\n\nIf release %s's bundle for env %s is what declares this, editing this checkout alone does not change it: "+
 			"cut a new release without it, or replace this release's bundle from the edited checkout "+
-			"(`%s env deploy %s %s --rerecord-bundle`; a composed release cannot be re-recorded)",
+			"(`%s env deploy %s %s --rerecord-bundle`; a composed release cannot be re-recorded). "+
+			"That replaces the whole bundle, manifests included: run it from the release's own commit with only that setting changed",
 			err, p.version, env, Name(), env, p.version)
 	}
 	return fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)

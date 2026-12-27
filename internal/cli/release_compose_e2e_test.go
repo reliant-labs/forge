@@ -108,7 +108,9 @@ output = forge.render(forge.Bundle {
  } for workloadName in ["api", "worker"]]
 })
 `
-	initGitRepo(t, dir, map[string]string{"forge.yaml": "name: composition-native\nmodule_path: github.com/acme/native\n", "go.mod": "module github.com/acme/native\n\ngo 1.23\n", "deploy/kcl/kcl.mod": "[package]\nname = \"native\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n\n[dependencies]\n", "deploy/kcl/prod/main.k": strings.ReplaceAll(main, "ENDPOINT", server.URL), ".gitignore": ".forge/\nbin/\n**/kcl.mod.lock\n"})
+	initGitRepo(t, dir, map[string]string{"forge.yaml": "name: composition-native\nmodule_path: github.com/acme/native\n", "go.mod": "module github.com/acme/native\n\ngo 1.23\n", "deploy/kcl/kcl.mod": "[package]\nname = \"native\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n\n[dependencies]\n", "deploy/kcl/prod/main.k": strings.ReplaceAll(main, "ENDPOINT", server.URL), ".gitignore": ".forge/\nbin/\n**/kcl.mod.lock\n",
+		"db/migrations/20260101000000_orders.up.sql": "-- forge:breaks-rollback v1 cannot read the new table\nCREATE TABLE orders ();\n",
+		"deploy/rollback-floors/webhooks.yaml":       "kind: api\nreason: v1 receivers were removed\n"})
 	gitIn(t, dir, "remote", "add", "origin", "https://github.com/acme/native.git")
 	t.Chdir(dir)
 	useLedgerHome(t, t.TempDir())
@@ -136,6 +138,13 @@ output = forge.render(forge.Bundle {
 			t.Fatal(err)
 		}
 		if err := rel.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if rel.Migrations != nil {
+			t.Error("the manifest is in the document, which an older control plane decodes strictly")
+		}
+		beside, _ := json.Marshal(body["migrations"])
+		if err := json.Unmarshal(beside, &rel.Migrations); err != nil {
 			t.Fatal(err)
 		}
 		mu.Lock()
@@ -178,6 +187,19 @@ output = forge.render(forge.Bundle {
 		t.Fatalf("bootstrap sealed %d bundles", len(records))
 	}
 	base := records[0]
+	// The cut records what a plain cut does, so an env with these floors
+	// admits the release and one without them raises them.
+	for _, d := range []release.FloorDeclaration{
+		{Source: "github.com/acme/native/db/migrations", ID: "20260101000000_orders.up.sql", Kind: release.DeclarationSchema},
+		{Source: "github.com/acme/native/deploy/rollback-floors", ID: "webhooks", Kind: release.DeclarationAPI},
+	} {
+		if !release.Carries(cuts["v1"], d.Ref(), d.Kind) {
+			t.Errorf("the snapshot release does not carry %s: %+v", d.Ref(), cuts["v1"].Migrations)
+		}
+	}
+	if raised := release.DeclarationsRaisedBy(nil, cuts["v1"]); len(raised) != 2 {
+		t.Errorf("a promote raises %+v, want both declarations", raised)
+	}
 	basePromotion := release.Promotion{ID: "promotion-1", Env: "prod", Release: "v1", Kind: release.KindPromote, Snapshot: base.Snapshot, SnapshotDigest: base.SnapshotDigest, BundleID: base.ID, BundleDigest: base.Digest}
 	opts.release = "v2"
 	opts.composition = &compositionRun{Base: &basePromotion, BaseSnapshot: base.Snapshot, Declaration: declaration(), Ledger: ledger, Selected: []release.ConsumerKey{worker}, Entities: entities}

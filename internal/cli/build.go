@@ -1137,8 +1137,10 @@ func preflightRealBuild(ctx context.Context, entities *KCLEntities, targets buil
 		return err
 	}
 	if opts.composition != nil {
-		return nil
-	} // actual exported inputs are receipt-attested, not inferred from cwd HEAD
+		// Actual exported inputs are receipt-attested, not inferred from cwd
+		// HEAD: only the migrations are read before the build.
+		return preflightCompositionMigrations(ctx, os.Stderr, entities, opts)
+	}
 	// A version another source already cut is refused before anything is
 	// built under its tag (checkReleaseVersionFree).
 	if err := preflightReleaseVersion(ctx, projectDirForKCL(), entities, opts); err != nil {

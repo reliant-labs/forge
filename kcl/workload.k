@@ -395,12 +395,14 @@ schema OnHosted:
     (an arm64 Mac would otherwise push an arm64 image the nodes cannot exec).
     Override only for a control plane whose pools are arm64.
 
-    `protection` puts an access gate in front of the binding's platform
-    URL (forge.Protection): who may load it before the app sees a request.
+    `protection` declares an access gate for the binding's platform URL
+    (forge.Protection): who may load it before the app sees a request.
     Only a workload or a frontend has a URL to gate, so every other schema
     that binds OnHosted (a database, bucket, store, LLM, email, identity)
-    refuses it. Unset, a binding in a preview instance (Bundle.preview) is
-    protected by default and every other binding is public; load
+    refuses it. Unset, a binding in a preview instance (Bundle.preview)
+    records one by default. Rely on a gate only with a control plane that
+    advertises `enforces-protection`: another may serve the URL to anyone,
+    or may still apply the gate. `modes = []` keeps a URL public; load
     `deploy/protection`.
 
     `keep_asset_releases` is the one field a FRONTEND binding reads and a
@@ -459,8 +461,9 @@ schema Protection:
     env preview create` binds) resolves to `forge.Protection {}` (org
     members and bypass tokens) and every other env to public. The resolved
     gate of each binding is recorded in the release shape (`protection`).
-    The control plane enforces it once it advertises `enforces-protection`;
-    load `deploy/protection`.
+    Only a control plane that advertises `enforces-protection` promises it;
+    another may serve the URL to anyone, or may still apply the gate. Load
+    `deploy/protection`.
     """
     modes: ["org_members" | "bypass_token" | "password"] = ["org_members", "bypass_token"]
     password?: ManagedSecret

@@ -11,6 +11,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
+	"github.com/reliant-labs/forge/internal/stackdetect"
 	"github.com/reliant-labs/forge/pkg/siteaudit"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -316,6 +317,22 @@ func TestSiteNextStepsForViteNameTheBuild(t *testing.T) {
 	text := strings.Join(siteNextSteps("", "vite"), "\n")
 	if strings.Contains(text, " lint --static-export\n") || !strings.Contains(text, "npm run build") {
 		t.Errorf("a Vite site's next steps must name npm run build, not lint --static-export:\n%s", text)
+	}
+}
+
+// A folder of plain HTML has no package.json, so `npm run build` fails there.
+func TestSiteNextStepsForAPlainFolderNameNoBuild(t *testing.T) {
+	step := func(hasBuild bool) string {
+		return strings.Join(siteNextStepsFor("", stackdetect.StaticFrontendType, nil, hasBuild), "\n")
+	}
+	if got := step(false); strings.Contains(got, "npm run build") || strings.Contains(got, "env_vars") || !strings.Contains(got, "env deploy prod") {
+		t.Errorf("a site with nothing to build must name the deploy and no build:\n%s", got)
+	}
+	if got := step(true); !strings.Contains(got, "npm run build") {
+		t.Errorf("a site with a package.json builds:\n%s", got)
+	}
+	if siteHasBuild(nil, false) || !siteHasBuild(nil, true) || !siteHasBuild([]string{"hugo"}, false) {
+		t.Error("siteHasBuild: a package.json or a build_cmd is a build, neither is none")
 	}
 }
 

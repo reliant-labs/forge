@@ -416,6 +416,18 @@ func defaultModulePath(flag, projectName string) (modulePath string, defaulted b
 	return "example.com/" + projectName, true
 }
 
+// checkModulePath refuses a --mod that forge.yaml's module_path check would
+// refuse once the whole project is written.
+func checkModulePath(modulePath string) error {
+	if modulePath == "" || config.LooksLikeGoModulePath(modulePath) {
+		return nil
+	}
+	return cliutil.UserErr("forge project new",
+		fmt.Sprintf("--mod %q does not look like a Go module path: it needs a slash and no spaces", modulePath),
+		"",
+		"pass --mod github.com/<org>/<project>, or leave --mod out for example.com/<project>")
+}
+
 // validateNewArgs runs the pure validation/normalization logic for runNew —
 // the part that doesn't touch the filesystem or run subprocesses. Returns the
 // normalized kind, the normalized buf-plugins choice, the normalized binary
@@ -569,6 +581,9 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 			verbose:      verbose,
 			dryRun:       newDryRun,
 		})
+	}
+	if err := checkModulePath(strings.TrimSpace(modulePath)); err != nil {
+		return err
 	}
 	targetPath, projectName, err := resolveNewTargetPath(projectName, projectPath, inPlace, force)
 	if err != nil {

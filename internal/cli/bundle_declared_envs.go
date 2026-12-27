@@ -137,13 +137,20 @@ func declaredEnvEntry(ctx context.Context, sem chan struct{}, render func(contex
 }
 
 // declaredEnvOf projects a rendered env into its catalog entry. Pure. A
-// lifecycle outside the closed vocabulary reads as unset rather than failing
-// the catalog: the catalog states what it can name.
+// lifecycle or destination outside the catalog's closed vocabulary reads as
+// unset rather than failing the catalog for every env: the catalog states what
+// it can name. topology.DestinationExternal is such a destination. A control
+// plane refuses a bundle whose catalog names a word it does not know, so a new
+// word needs a bundle feature of its own before it is written.
 func declaredEnvOf(name string, e *KCLEntities) release.DeclaredEnv {
 	entry := release.DeclaredEnv{
 		Name:             name,
-		Destination:      destinationOf(e),
 		ControlPlaneKind: hostedControlPlaneKindName(hostedEnvKindOf(e)),
+	}
+	switch d := destinationOf(e); d {
+	case release.DeclaredDestinationHosted, release.DeclaredDestinationCluster, release.DeclaredDestinationCompose,
+		release.DeclaredDestinationHost, release.DeclaredDestinationStatic, release.DeclaredDestinationMixed:
+		entry.Destination = d
 	}
 	switch e.Lifecycle {
 	case release.DeclaredLifecycleLocal, release.DeclaredLifecycleEphemeral:

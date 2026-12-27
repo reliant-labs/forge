@@ -305,6 +305,8 @@ released bundle and lists those envs as "declared, outside the control plane".
 - **Names and closed vocabularies only.** No values, no paths, no free text. An
   env whose KCL does not render is listed by name with `render_error:
   render_failed | render_timeout`, never the error message.
+- **An env that runs only on `forge.OnExternal` is listed without a
+  `destination`.** Its other facts are there.
 - **It never fails a build.** Every env renders once per build invocation, in
   parallel, under a two-minute budget. A directory whose name is not an env
   name is left out with a note.

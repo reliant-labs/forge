@@ -1643,7 +1643,7 @@ func (d *appDetection) claimableNotes() {
 		d.assumed = append(d.assumed, fmt.Sprintf("--claimable: an unclaimed deploy runs one service, and prod declares %d: `forge env deploy prod --claimable` refuses it until you rebind all but one", services))
 	}
 	if len(d.secrets) > 0 {
-		d.assumed = append(d.assumed, fmt.Sprintf("--claimable: an unclaimed deploy takes no secret values, so prod delivers none of %s until it is claimed", strings.Join(d.secrets, ", ")))
+		d.assumed = append(d.assumed, fmt.Sprintf("--claimable: an unclaimed deploy takes no secret values, so prod delivers none of %s until it is claimed and billing is set up", strings.Join(d.secrets, ", ")))
 	}
-	d.assumed = append(d.assumed, "--claimable: an unclaimed backend has no outbound internet (DNS and its own Postgres only): a call to a third-party API fails until it is claimed")
+	d.assumed = append(d.assumed, "--claimable: an unclaimed backend has no outbound internet (DNS and its own Postgres only): a call to a third-party API fails until it is claimed and billing is set up")
 }

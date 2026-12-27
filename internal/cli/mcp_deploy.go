@@ -47,7 +47,8 @@ const claimableDefaultEnv = "prod"
 // (claimable_limits.go); this is their shape, which does not move.
 const claimableLimitsSummary = "An unclaimed deploy is live for 72 hours, then offline for 7 more days, then deleted " +
 	"unless someone claims it. It may be one static site, or one service (one replica) with its migration job and " +
-	"one Postgres database (no backups). An unclaimed service has no outbound internet. Claiming it (free) lifts all of this."
+	"one Postgres database (no backups). An unclaimed service has no outbound internet. Claiming it is free and stops the deletion; " +
+	"a service or database, and its outbound internet, then need Reliant Cloud billing."
 
 // reliantLLMProviderDocURL points to the published claim-first recovery flow.
 // An unclaimed gateway route is not guaranteed; never promise it as an egress

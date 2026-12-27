@@ -73,7 +73,7 @@ It prints what it **detected**, what it **assumed**, what it **left out**,
 and the next commands. Every assumption is also a `# check:` line in the file
 it shaped: read each one before the first deploy. `--claimable` sizes prod
 for a deploy with no account (one service, its migration job and one
-database; no secret values; no outbound internet until claimed).
+database; no secret values; no outbound internet until claimed and billing is set up).
 `--harness <name>` adds that harness's agent files; without it there are none
 (Reliant reads the project's memory from forge.yaml).
 

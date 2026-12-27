@@ -116,9 +116,10 @@ shows "not found". Size **S**, on its own PR.
 
 ## Order of work
 
-1. **Apple readiness.** Name the App Store Connect owner and pilot app. Confirm
-   store records for staging and production, signing, App Store Connect access,
-   an Apple-supported build setup (macOS/Xcode or EAS), a physical iPhone, and a
+1. **Apple readiness.** The initial Forge pilot uses the **Reliant Labs** App
+   Store Connect team. Name the pilot app and release owner. Confirm store
+   records for staging and production, signing, App Store Connect access, an
+   Apple-supported build setup (macOS/Xcode or EAS), a physical iPhone, and a
    person authorized to submit, release and pause an update. Start the privacy,
    listing and review checklist before building.
 2. **Apple pilot.** Install a signed staging build beside the dev build through
@@ -887,7 +888,7 @@ R1 ─> K1 ─> K2
 
 ## Open questions
 
-1. **Apple pilot ownership:** which App Store Connect team and app records will
+1. **Apple pilot ownership:** which app records on the Reliant Labs team will
    the pilot use, who can manage signing and release, and which iPhone and build
    runner are available? Google Play access is a follow-up, not an Apple blocker.
 2. **Feature flags in an installed app:** is a small runtime config document wanted, or is

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.60.0] - 2026-12-27
+
+### Added
+
+- **changes:** mark which flags are public; changes.yaml version 2 is private by default ([#4081](https://github.com/reliant-labs/forge/pull/4081))
+
+### Changed
+
+- **releasehealth:** add the rule that judges a quiet release by its health checks ([#4084](https://github.com/reliant-labs/forge/pull/4084))
+
+### Fixed
+
+- **changes:** no path sends a private flag to a control plane that would publish it ([#4086](https://github.com/reliant-labs/forge/pull/4086))
+
 ## [v1.59.0] - 2026-12-26
 
 ### Added
@@ -11291,7 +11305,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.59.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.60.0...HEAD
+[v1.60.0]: https://github.com/reliant-labs/forge/compare/v1.59.0...v1.60.0
 [v1.59.0]: https://github.com/reliant-labs/forge/compare/v1.58.3...v1.59.0
 [v1.58.3]: https://github.com/reliant-labs/forge/compare/v1.58.2...v1.58.3
 [v1.58.2]: https://github.com/reliant-labs/forge/compare/v1.58.1...v1.58.2

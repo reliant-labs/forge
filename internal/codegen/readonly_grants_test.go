@@ -208,3 +208,15 @@ func TestGenerateMigrateEmbedsTheGrantsOnlyWhenTheyExist(t *testing.T) {
 		t.Errorf("embed does not include the grants:\n%s", got)
 	}
 }
+
+// `caves` reads as Cave, but it is also the table forge births a Cafe in: the
+// message's secret is withheld whichever name the project uses.
+func TestReadOnlyGrantTables_SecretBehindAVesPluralIsWithheld(t *testing.T) {
+	for table, entity := range map[string]string{"caves": "Cafe", "machine_drives": "MachineDrive"} {
+		svc := secretService(entity, nil, secretFields("api_token")...)
+		got := ReadOnlyGrantTables([]schemadef.Table{fixtureTable(table, "id", "api_token")}, []ServiceDef{svc})
+		if s := secretColumns(grantTableByName(t, got, table)); s != "api_token" {
+			t.Errorf("%s (%s): withheld columns = %q, want api_token", table, entity, s)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/shadowdb"
 	"github.com/reliant-labs/forge/pkg/dbgrants"
 	"github.com/reliant-labs/forge/pkg/schemadef"
@@ -185,9 +186,18 @@ func ReadOnlyGrantTables(tables []schemadef.Table, services []ServiceDef) []dbgr
 		if joined[t.Name] {
 			continue
 		}
-		name := TableEntityName(t)
+		names := []string{TableEntityName(t)}
+		if t.DeclaredEntityName() == "" {
+			// Every message the table's name may stand for: a secret missed
+			// here is granted.
+			for _, singular := range naming.SingularForms(t.Name)[1:] {
+				names = append(names, naming.GoCamelCase(singular))
+			}
+		}
 		for _, svc := range services {
-			mark(t.Name, WireEntityFields(svc, name))
+			for _, name := range names {
+				mark(t.Name, WireEntityFields(svc, name))
+			}
 		}
 	}
 

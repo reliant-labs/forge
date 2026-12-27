@@ -8539,8 +8539,10 @@ schema VulnExemption:
 
     A finding found in several places (artifacts, or binaries of one image)
     is exempt only when every place is covered; anywhere else it still
-    counts. A control plane that predates scopes ignores a scoped exemption
-    (the finding stays in its gate) rather than widening it.
+    counts. forge refuses to send a scoped exemption to a control plane that
+    does not evaluate scopes, rather than widen it or drop it. A redeploy of a
+    release the env already ran warns and goes on without recording the
+    declaration; publishing a hosted workload still refuses.
     """
     id: str
     reason: str

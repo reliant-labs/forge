@@ -1376,6 +1376,10 @@ func recordEnvDeclaration(ctx context.Context, envName string, entities *KCLEnti
 // resolved: it projects this checkout's render and records it.
 func recordEnvDeclarationWith(ctx context.Context, envName string, entities *KCLEntities, client cloudCaller, endpoint string) error {
 	doc, err := projectEnvShapeFn(ctx, os.Stderr, envName)
+	// A refusal raised while projecting is not a projection failure.
+	if errors.Is(err, release.ErrRefused) {
+		return fmt.Errorf("env %q: %w", envName, err)
+	}
 	if err != nil {
 		// A PROJECTION failure is loud but not fatal, and the asymmetry
 		// with the recording below is the point. The caller asked to

@@ -2,9 +2,11 @@ package deploytarget
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -37,11 +39,18 @@ func RequireHostedResourceFeatures(ctx context.Context, c HostedCaller, required
 		Features []string `json:"resourceFeatures"`
 	}
 	if err := c.Call(ctx, ProcDeployCapabilities, map[string]any{}, &caps); err != nil {
-		return fmt.Errorf("hosted resource capabilities %v required before publishing: upgrade the control plane to support StaticSite.spec.wellKnown: %w", required, err)
+		wrapped := fmt.Errorf("hosted resource capabilities %v required before publishing: upgrade the control plane to support StaticSite.spec.wellKnown, or remove associated_site from the env's forge.ClientApp(s) until it does: %w", required, err)
+		// A control plane with no capabilities to report has answered.
+		var cerr *cloud.Error
+		if errors.As(err, &cerr) && cerr.HasCode(cloud.CodeUnimplemented) {
+			return release.RefuseUnlessRollback(wrapped)
+		}
+		return wrapped
 	}
 	for _, f := range required {
 		if !slices.Contains(caps.Features, f) {
-			return fmt.Errorf("control plane does not advertise resourceFeatures %q: upgrade it before publishing StaticSite.spec.wellKnown; association files cannot be silently omitted", f)
+			return release.RefuseUnlessRollback(fmt.Errorf("control plane does not advertise resourceFeatures %q: upgrade it before publishing StaticSite.spec.wellKnown, "+
+				"or remove associated_site from the env's forge.ClientApp(s) until it is; association files cannot be silently omitted", f))
 		}
 	}
 	return nil

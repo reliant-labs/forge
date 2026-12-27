@@ -824,6 +824,17 @@ func docDeadlineSeconds(doc parsedDoc) int {
 	return 0
 }
 
+// CheckReaderHonours is [Build]'s check of what the recording control plane
+// cannot honour, for a declaration that has not been built yet: a build asks
+// it before it pushes an image.
+func CheckReaderHonours(r *release.BundleReader, shape release.Shape, manifests string) error {
+	docs, err := parseStreamFor(manifests, r)
+	if err != nil {
+		return err
+	}
+	return checkReaderHonours(r, shape, docs)
+}
+
 // checkReaderHonours refuses what the recording backend would record and not
 // act on:
 //
@@ -858,9 +869,6 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
 	}
-	if err := r.CheckLicenseGate(shape); err != nil {
-		return err
-	}
 	if err := r.CheckImageSigning(shape); err != nil {
 		return err
 	}
@@ -888,12 +896,6 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckIdentityUserIDFormat(shape); err != nil {
 		return err
 	}
-	if err := r.CheckAnalyticsPrivacy(shape); err != nil {
-		return err
-	}
-	if err := r.CheckTelemetryExports(shape); err != nil {
-		return err
-	}
 	if err := r.CheckNamedSiteAPIs(staticSitesWithNamedAPIs(docs)); err != nil {
 		return err
 	}
@@ -906,5 +908,16 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckKeepAssetReleases(staticSitesWhere(docs, specKeepAssetReleases)); err != nil {
 		return err
 	}
-	return r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff))
+	if err := r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff)); err != nil {
+		return err
+	}
+	// The capabilities that come and go at runtime are judged last, as
+	// deploytarget.limitDeclaredShape judges them.
+	if err := r.CheckLicenseGate(shape); err != nil {
+		return err
+	}
+	if err := r.CheckAnalyticsPrivacy(shape); err != nil {
+		return err
+	}
+	return r.CheckTelemetryExports(shape)
 }

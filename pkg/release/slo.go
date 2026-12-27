@@ -370,7 +370,7 @@ func (r *BundleReader) CheckErrorBudget(s Shape) error {
 	if r.Supports(BundleFeatureErrorBudget) && r.Supports(BundleFeatureSlos) && r.Supports(CapabilityEnforcesErrorBudget) {
 		return nil
 	}
-	return fmt.Errorf("this env enforces delivery_policy.error_budget, which this control plane does not judge (it does not advertise %q), "+
+	return RefuseUnlessRollback(fmt.Errorf("this env enforces delivery_policy.error_budget, which this control plane does not judge (it does not advertise %q), "+
 		"so a promotion a spent budget refuses would be admitted. Set the mode to \"audit\" until the control plane is upgraded, or remove the declaration",
-		CapabilityEnforcesErrorBudget)
+		CapabilityEnforcesErrorBudget))
 }

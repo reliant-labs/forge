@@ -551,13 +551,13 @@ func (r *BundleReader) CheckAdminActions(s Shape) error {
 	if !slices.ContainsFunc(missing, func(m string) bool {
 		return !slices.ContainsFunc(configMap, func(f string) bool { return strconv.Quote(f) == m })
 	}) {
-		return fmt.Errorf("this env sets admin_actions.keys_object = \"config_map\", which this control plane does not deliver yet (it does not advertise %s): "+
-			"it would write a Secret the app does not mount. Leave keys_object unset until the control plane is upgraded", strings.Join(missing, ", "))
+		return RefuseUnlessRollback(fmt.Errorf("this env sets admin_actions.keys_object = \"config_map\", which this control plane does not deliver yet (it does not advertise %s): "+
+			"it would write a Secret the app does not mount. Leave keys_object unset until the control plane is upgraded", strings.Join(missing, ", ")))
 	}
-	return fmt.Errorf("this env enables admin_actions, which this control plane does not serve yet (it does not advertise %s): "+
+	return RefuseUnlessRollback(fmt.Errorf("this env enables admin_actions, which this control plane does not serve yet (it does not advertise %s): "+
 		"nobody could run an action and the env's operator keys would never be delivered. "+
 		"Set admin_actions.enabled = False until the control plane is upgraded, or remove the declaration",
-		strings.Join(missing, ", "))
+		strings.Join(missing, ", ")))
 }
 
 func configMapDelivery(c ShapeControlPlaneSecret) bool {

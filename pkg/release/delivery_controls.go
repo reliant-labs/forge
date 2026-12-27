@@ -659,8 +659,8 @@ func (r *BundleReader) CheckDeliveryControls(s Shape) error {
 	if a := p.Approvals; a.UsesRules() {
 		switch {
 		case !r.Supports(BundleFeatureApprovalRules):
-			return fmt.Errorf("this env declares delivery_policy.approvals rules (approver_roles, requester_counts, expires or exempt_rollback), "+
-				"and this control plane does not read them (it does not advertise %q). Upgrade the control plane, or remove them", BundleFeatureApprovalRules)
+			return RefuseUnlessRollback(fmt.Errorf("this env declares delivery_policy.approvals rules (approver_roles, requester_counts, expires or exempt_rollback), "+
+				"and this control plane does not read them (it does not advertise %q). Upgrade the control plane, or remove them", BundleFeatureApprovalRules))
 		case a.Mode == DeliveryEnforce && !r.Supports(CapabilityEnforcesApprovals):
 			unjudged, capabilities = append(unjudged, "delivery_policy.approvals"), append(capabilities, CapabilityEnforcesApprovals)
 		}
@@ -668,7 +668,7 @@ func (r *BundleReader) CheckDeliveryControls(s Shape) error {
 	if len(unjudged) == 0 {
 		return nil
 	}
-	return fmt.Errorf("this env enforces %s, which this control plane does not judge (it does not advertise %q), "+
+	return RefuseUnlessRollback(fmt.Errorf("this env enforces %s, which this control plane does not judge (it does not advertise %q), "+
 		"so a promotion the policy refuses would be admitted. Set the mode to \"audit\" until the control plane is upgraded, or remove the declaration",
-		strings.Join(unjudged, " and "), capabilities)
+		strings.Join(unjudged, " and "), capabilities))
 }

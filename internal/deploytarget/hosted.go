@@ -644,6 +644,13 @@ func EnsureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 	return env.ID, created, err
 }
 
+// CheckDeclaredShape is the refusal an ensure of ref would answer for
+// declared, asked without writing anything.
+func CheckDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, declared release.Shape) error {
+	_, err := limitDeclaredShape(ctx, c, ref, declared)
+	return err
+}
+
 // limitDeclaredShape is the declared shape as this control plane can take it.
 // The control plane strict-decodes a shape, so a part it predates would be
 // refused whole: it is asked what it reads only when there is something to
@@ -659,16 +666,21 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
-	// First, because it is marked release.ErrRefused and not every refusal
-	// below is: one that is not would be warned past at a promotion.
+	// First: a rollback goes on past the refusals below, never past this one,
+	// which keeps a private flag from being published.
+	if err := reader.CheckPrivateChanges(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// Next, so that a gate this control plane cannot read is what gets named,
+	// ahead of the checks it merely does not enforce.
 	if err := reader.CheckHealthGateTraffic(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
 	if missing := reader.UnenforcedChecks(declared); len(missing) > 0 {
-		return release.Shape{}, fmt.Errorf("ensure environment %q: delivery_policy.%s is \"enforce\", but this control plane "+
+		return release.Shape{}, release.RefuseUnlessRollback(fmt.Errorf("ensure environment %q: delivery_policy.%s is \"enforce\", but this control plane "+
 			"does not enforce it yet (it does not advertise %q), so it would admit every promotion the policy refuses. "+
 			"Set its mode to \"audit\" until the control plane is upgraded, or remove it",
-			env, strings.Join(missing, " and delivery_policy."), release.CapabilityEnforcesPromotionChecks)
+			env, strings.Join(missing, " and delivery_policy."), release.CapabilityEnforcesPromotionChecks))
 	}
 	// Several identities sent to a control plane that converges one would be
 	// recorded and never converged: refused, never stripped.
@@ -685,26 +697,7 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckIdentityUserIDFormat(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
-	if err := reader.CheckPrivateChanges(declared); err != nil {
-		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
-	}
 	if err := reader.CheckScopedVulnExemptions(declared); err != nil {
-		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
-	}
-	// A product-analytics ceiling sent to a control plane that does not
-	// enforce it would be stripped or ignored, and identifiers stored:
-	// refused, never stripped.
-	if err := reader.CheckAnalyticsPrivacy(declared); err != nil {
-		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
-	}
-	// Hosted telemetry exports sent to a control plane whose gateway does not
-	// forward them would forward nothing: refused, never stripped.
-	if err := reader.CheckTelemetryExports(declared); err != nil {
-		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
-	}
-	// A license gate sent to a control plane that does not judge it would be
-	// recorded and admit everything: refused, never stripped.
-	if err := reader.CheckLicenseGate(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
 	// An enforcing customer-key or keyless signing control sent to a control
@@ -738,6 +731,24 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	// A release-URL opt-out sent to a control plane that serves them but
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// These three capabilities come and go at runtime, so they are judged
+	// after every check of what a control plane is built to do.
+	// A product-analytics ceiling sent to a control plane that does not
+	// enforce it would be stripped or ignored, and identifiers stored:
+	// refused, never stripped.
+	if err := reader.CheckAnalyticsPrivacy(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// Hosted telemetry exports sent to a control plane whose gateway does not
+	// forward them would forward nothing: refused, never stripped.
+	if err := reader.CheckTelemetryExports(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// A license gate sent to a control plane that does not judge it would be
+	// recorded and admit everything: refused, never stripped.
+	if err := reader.CheckLicenseGate(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
 	// Last, so every refusal that needs no read of the env's secrets comes

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // resolveClusterBindings turns the env's declared connected-cluster NAMES
@@ -52,10 +53,10 @@ func resolveClusterBindings(ctx context.Context, c cloudCaller, e *KCLEntities) 
 		id, ok := idByName[b.ConnectedCluster]
 		if !ok {
 			sort.Strings(known)
-			return nil, fmt.Errorf("cluster %q targets connected cluster %q, which this organization has not "+
+			return nil, release.RefuseUnlessRollback(fmt.Errorf("cluster %q targets connected cluster %q, which this organization has not "+
 				"connected (it has: %s)\n"+
 				"fix: forge cloud cluster connect %s --context %s --env <env>",
-				b.Cluster, b.ConnectedCluster, strings.Join(known, ", "), b.ConnectedCluster, b.Cluster)
+				b.Cluster, b.ConnectedCluster, strings.Join(known, ", "), b.ConnectedCluster, b.Cluster))
 		}
 		out = append(out, deploytarget.ClusterBinding{Cluster: b.Cluster, ClusterID: id})
 	}

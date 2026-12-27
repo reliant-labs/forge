@@ -31,7 +31,7 @@ func requireSnapshotCapabilities(ctx context.Context, client cloudCaller) error 
 		supported = supported || schema == release.SnapshotSchema
 	}
 	if !supported || !caps.Seals || !caps.Frozen {
-		return fmt.Errorf("server does not support %s with immutable seals and frozen promotion bundles", release.SnapshotSchema)
+		return release.RefuseUnlessRollback(fmt.Errorf("server does not support %s with immutable seals and frozen promotion bundles; upgrade the control plane", release.SnapshotSchema))
 	}
 	return nil
 }

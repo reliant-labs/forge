@@ -16,9 +16,11 @@ promotion entry for a release that never shipped.
 | --------------------------------------------------------------------------- | ---------------------------------- |
 | a build or deploy of a new release                                          | stops, before anything is promoted |
 | a deploy of a release this environment has already run                      | warns and goes on                  |
-| `forge env build <env> --release <version>` of a release it has already run | warns and goes on                  |
+| `forge env build <env> --release <version>` of a release it has already run | still stops for most settings      |
 | any of these while the control plane can't be reached                       | this check only warns              |
-| any of these while the environment's history can't be read                  | warns and goes on, and says both   |
+| a deploy while the environment's history can't be read                      | warns and goes on, and says both   |
+
+To roll back, use `forge env deploy <env> <version>`. It needs no new build.
 
 When the control plane can't be reached, a later step that needs it can still fail.
 

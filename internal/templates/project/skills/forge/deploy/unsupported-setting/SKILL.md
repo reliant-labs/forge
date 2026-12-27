@@ -28,9 +28,10 @@ A control plane offers the license gate, the analytics mode and telemetry export
 
 ## Rollbacks go on
 
-Deploying a release the env has already run warns and goes on, and so does
-`forge env build <env> --release <that version>`. The env keeps the declaration
-it had. When the env's history can't be read, forge goes on too and says so.
+Deploying a release the env has already run warns and goes on. The env keeps the
+declaration it had. When the env's history can't be read, the deploy goes on too
+and says so. Re-running `forge env build` for such a release still stops for most
+settings, so roll back with `forge env deploy <env> <version>`, not a rebuild.
 
 Not recognised as a rollback: a new release from a `git revert`, or an older
 release that never ran in this env. A private flag the control plane doesn't

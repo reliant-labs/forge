@@ -12,6 +12,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // `forge env build <env>` is where an environment's artifacts are produced:
@@ -367,6 +368,11 @@ func recordEnvBuildDeclarationFor(ctx context.Context, envName string, precheck 
 func declarationUndeliverable(err error) bool {
 	if errors.Is(err, cloud.ErrNoCredential) {
 		return true
+	}
+	// forge's own refusal, made before the call: warning about it and
+	// carrying on would publish what it refused.
+	if errors.Is(err, release.ErrRefused) {
+		return false
 	}
 	var cerr *cloud.Error
 	if errors.As(err, &cerr) {

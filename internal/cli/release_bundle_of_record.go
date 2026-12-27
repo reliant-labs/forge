@@ -94,6 +94,30 @@ func releaseBundleTag(version string) string {
 	return tag
 }
 
+// checkReleaseBundleReuse refuses to reuse release version's recorded bundle
+// for a render that names other objects, or one whose own bytes would publish
+// a private change. The bytes declare what they declare, whatever this
+// checkout renders, so they are what is checked before they are sent again.
+func checkReleaseBundleReuse(env, version string, prior releaseBundle, rendered []release.ShapeObject, reader *release.BundleReader) error {
+	if changes := diffBundleObjects(prior.Objects, rendered); len(changes) > 0 {
+		return errReleaseBundleDiffers(env, version, prior, changes)
+	}
+	// A machine-ledger row holds no bytes, and nothing of it is sent.
+	if len(prior.blobs.Config) == 0 {
+		return nil
+	}
+	var sealed struct {
+		Shape release.Shape `json:"shape"`
+	}
+	if err := json.Unmarshal(prior.blobs.Config, &sealed); err != nil {
+		return fmt.Errorf("read release %s's recorded bundle for env %s: %w", version, env, err)
+	}
+	if err := checkPrivateChanges(sealed.Shape, reader); err != nil {
+		return fmt.Errorf("release %s's recorded bundle for env %s: %w", version, env, err)
+	}
+	return nil
+}
+
 // findReleaseBundle looks up env's bundle of record for version. found is
 // false when there is none yet. An error means the lookup itself failed; the
 // caller then cannot vouch for immutability and says so.

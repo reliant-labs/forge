@@ -388,8 +388,8 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 			if prior.fromLedgerRow {
 				rendered = doc.Shape.Objects
 			}
-			if changes := diffBundleObjects(prior.Objects, rendered); len(changes) > 0 {
-				return bundleWriteOutcome{}, errReleaseBundleDiffers(env, in.Release, prior, changes)
+			if err := checkReleaseBundleReuse(env, in.Release, prior, rendered, reader); err != nil {
+				return bundleWriteOutcome{}, err
 			}
 			// The same objects: reuse the release's bundle, its digest
 			// and its record, rather than write a second one that differs
@@ -1095,7 +1095,8 @@ func writeReleaseBundle(ctx context.Context, projectDir, env, version string, le
 		// nobody reviewed under a release that names other bytes.
 		var differs *releaseBundleDiffersError
 		var denied *bundleRegistryDeniedError
-		if errors.As(err, &differs) || errors.As(err, &denied) || ledger.hubUnits() {
+		if errors.As(err, &differs) || errors.As(err, &denied) || ledger.hubUnits() ||
+			errors.Is(err, release.ErrRefused) {
 			return err
 		}
 		fmt.Fprintf(errOut, "[bundle] Warning: env %s's bundle for %s could not be written: %v\n", env, version, err)

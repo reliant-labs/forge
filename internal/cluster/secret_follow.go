@@ -135,6 +135,10 @@ type secretRollerOpts struct {
 	Disabled bool
 	Image    string
 	Schedule string
+	// ReleaseOwner and ReleaseConsumers are the roller's explicit snapshot
+	// ownership, as in resizeJobOpts.
+	ReleaseOwner     string
+	ReleaseConsumers any
 	// ImagePullSecrets are the pull Secrets declared per (cluster, namespace)
 	// group, as expandTierDeclarations reads them.
 	ImagePullSecrets map[workloadGroupKey][]string
@@ -147,27 +151,26 @@ func (o secretRollerOpts) enabled() bool {
 	return !o.Disabled && o.Lifecycle != "local" && o.Lifecycle != "ephemeral"
 }
 
-// decodeSecretRoller reads `output.secret_roller`, absent when not declared.
-func decodeSecretRoller(raw any) (disabled bool, image, schedule string, err error) {
+// decodeSecretRoller reads `output.secret_roller`, absent when not declared,
+// into the options it carries.
+func decodeSecretRoller(raw any) (opts secretRollerOpts, err error) {
 	if raw == nil {
-		return false, "", "", nil
+		return opts, nil
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return false, "", "", fmt.Errorf("output.secret_roller: %w", err)
+		return opts, fmt.Errorf("output.secret_roller: %w", err)
 	}
 	var v struct {
-		Image    *string `json:"image"`
-		Schedule string  `json:"schedule"`
-		Disabled bool    `json:"disabled"`
+		Image        string `json:"image"`
+		Schedule     string `json:"schedule"`
+		ReleaseOwner string `json:"release_owner"`
+		Disabled     bool   `json:"disabled"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
-		return false, "", "", fmt.Errorf("output.secret_roller: %w", err)
+		return opts, fmt.Errorf("output.secret_roller: %w", err)
 	}
-	if v.Image != nil {
-		image = *v.Image
-	}
-	return v.Disabled, image, v.Schedule, nil
+	return secretRollerOpts{Disabled: v.Disabled, Image: v.Image, Schedule: v.Schedule, ReleaseOwner: v.ReleaseOwner}, nil
 }
 
 // expandSecretRollers inserts, right after the last ExternalSecret of each
@@ -213,6 +216,13 @@ func expandSecretRollers(items []any, opts secretRollerOpts) ([]any, error) {
 		if key.namespace == "" {
 			return nil, fmt.Errorf("secret roller: an ExternalSecret writing a followed Secret (%s) names no namespace", strings.Join(g.secrets, ", "))
 		}
+		image := opts.Image
+		if image == "" {
+			image = secretroll.DefaultImage
+		}
+		if err := validateHookReleaseOwner("SecretRoller", "container:"+secretroll.ContainerName, opts.ReleaseOwner, key.cluster, image, opts.ReleaseConsumers); err != nil {
+			return nil, err
+		}
 		objs, err := secretroll.Build(secretroll.Spec{
 			Namespace: key.namespace, Secrets: g.secrets, Image: opts.Image, Schedule: opts.Schedule,
 			Labels: g.labels, ImagePullSecrets: opts.ImagePullSecrets[key],
@@ -225,6 +235,7 @@ func expandSecretRollers(items []any, opts secretRollerOpts) ([]any, error) {
 			return nil, err
 		}
 		for _, d := range docs {
+			stampReleaseOwner(d, opts.ReleaseOwner)
 			emitted[g.last] = append(emitted[g.last], d)
 		}
 	}

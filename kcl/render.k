@@ -25,7 +25,7 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     network_policy            the env NetworkPolicy bundle's inputs, or null
     statefulset_resize        {image, release_owner, disabled} tuning of the StatefulSet
                               volume-resize Job, present only when declared
-    secret_roller             {image, schedule, disabled} tuning of the CronJob
+    secret_roller             {image, schedule, release_owner, disabled} tuning of the CronJob
                               that rolls a followed secret's consumers, present
                               only when declared
     workloads[]               EVERY workload, of every runtime:
@@ -5433,6 +5433,7 @@ render = lambda bundle: Bundle -> any {
             "secret_roller": {
                 "image": bundle.secret_roller.image
                 "schedule": bundle.secret_roller.schedule
+                "release_owner": bundle.secret_roller.release_owner
                 "disabled": bundle.secret_roller.disabled
             }
         "manifests": _manifests(bundle, _entities)

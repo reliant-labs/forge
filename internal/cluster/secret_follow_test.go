@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -209,12 +210,51 @@ func TestExpandSecretRollers(t *testing.T) {
 }
 
 func TestDecodeSecretRoller(t *testing.T) {
-	disabled, image, schedule, err := decodeSecretRoller(map[string]any{"image": "mirror/k8s:1", "schedule": "0 * * * *", "disabled": true})
-	if err != nil || !disabled || image != "mirror/k8s:1" || schedule != "0 * * * *" {
-		t.Fatalf("got %v %q %q %v", disabled, image, schedule, err)
+	got, err := decodeSecretRoller(map[string]any{"image": "mirror/k8s:1", "schedule": "0 * * * *", "release_owner": "roller", "disabled": true})
+	if err != nil || !got.Disabled || got.Image != "mirror/k8s:1" || got.Schedule != "0 * * * *" || got.ReleaseOwner != "roller" {
+		t.Fatalf("got %+v %v", got, err)
 	}
-	if d, i, s, err := decodeSecretRoller(nil); err != nil || d || i != "" || s != "" {
-		t.Fatalf("absent: %v %q %q %v", d, i, s, err)
+	// What KCL projects for the fields an env leaves out.
+	if got, err := decodeSecretRoller(map[string]any{"image": nil, "schedule": "*/5 * * * *", "release_owner": nil, "disabled": false}); err != nil || got.Image != "" || got.ReleaseOwner != "" {
+		t.Fatalf("unset: %+v %v", got, err)
+	}
+	if got, err := decodeSecretRoller(nil); err != nil || !reflect.DeepEqual(got, secretRollerOpts{}) {
+		t.Fatalf("absent: %+v %v", got, err)
+	}
+}
+
+// A complete snapshot binds every runtime image to a consumer. The roller is
+// forge's own object, so its env names the consumer that owns it.
+func TestSecretRollerExplicitReleaseOwner(t *testing.T) {
+	consumers := func(cluster, image string) []any {
+		return []any{map[string]any{"name": "roller", "cluster": cluster, "release_inputs": map[string]any{"container:roll": image}}}
+	}
+	out, err := expandSecretRollers(yamlDocs(t, followStream), secretRollerOpts{ReleaseOwner: "roller", ReleaseConsumers: consumers("prod-ctx", secretroll.DefaultImage)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := 0
+	for _, it := range out {
+		md := it.(map[string]any)["metadata"].(map[string]any)
+		ann, _ := md["annotations"].(map[string]any)
+		if (ann["forge.dev/release-owners"] == `["roller"]`) != (md["name"] == secretroll.Name) {
+			t.Errorf("%v %v: owners %v", it.(map[string]any)["kind"], md["name"], ann["forge.dev/release-owners"])
+		}
+		if md["name"] == secretroll.Name {
+			owned++
+		}
+	}
+	if owned != 5 {
+		t.Errorf("want the 5 roller objects owned, got %d", owned)
+	}
+	for name, raw := range map[string]any{
+		"unknown owner":   []any{},
+		"wrong cluster":   consumers("other", secretroll.DefaultImage),
+		"different image": consumers("prod-ctx", "mirror/k8s:1"),
+	} {
+		if _, err := expandSecretRollers(yamlDocs(t, followStream), secretRollerOpts{ReleaseOwner: "roller", ReleaseConsumers: raw}); err == nil || !strings.Contains(err.Error(), "SecretRoller.release_owner") {
+			t.Errorf("%s: want it refused naming the field, got %v", name, err)
+		}
 	}
 }
 

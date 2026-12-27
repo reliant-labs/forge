@@ -305,13 +305,48 @@ func TestGoCacheTrimWithoutALiveBuildReachesThePastFloor(t *testing.T) {
 	}
 }
 
+// A build past 3h still holds the cache (#3954): only a process that may be a
+// server stops counting there.
+func TestGoCacheLiveBuildPastThreeHoursStillCounts(t *testing.T) {
+	ps, argv := psFixture(strings.Join([]string{
+		"  100    1  5:00:00 go go test ./...",
+		"  101    1  4:50:00 golangci-lint golangci-lint run",
+		"  102    1  4:40:00 forge forge lint",
+		"  103    1  4:30:00 link /go/pkg/tool/linux_amd64/link -w -o x",
+		"  200    1  4:00:00 go go run ./cmd/gen",
+		"  201    1  4:00:00 go go tool stringer",
+		"  202    1  4:00:00 forge forge generate --watch",
+		"  203    1  4:00:00 reliant reliant forge generate -w",
+	}, "\n"))
+	got := parsePsToolchainAges(ps, argv)
+	want := []time.Duration{5 * time.Hour, 4*time.Hour + 50*time.Minute, 4*time.Hour + 40*time.Minute, 4*time.Hour + 30*time.Minute}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ages = %v, want %v", got, want)
+	}
+	// Outside Linux there is no argv, so any go may be a server.
+	if got := parsePsToolchainAges(ps, nil); !slices.Equal(got, []time.Duration{want[1], want[3]}) {
+		t.Fatalf("ages without argv = %v, want golangci-lint and link only", got)
+	}
+	// An argv that cannot be read fails closed: a build.
+	unreadable := func(string) ([]string, bool) { return nil, false }
+	if got := parsePsToolchainAges("100 1 5:00:00 go", unreadable); !slices.Equal(got, want[:1]) {
+		t.Fatalf("ages with an unreadable argv = %v, want %v", got, want[:1])
+	}
+
+	now := time.Now()
+	r := Runner{LiveToolchainAges: ageOf(want...)}
+	if _, oldest, ok := r.liveBuildBound(context.Background(), now); !ok || oldest != 5*time.Hour {
+		t.Fatalf("oldest = %v, ok = %v, want the 5h build", oldest, ok)
+	}
+}
+
 // A build younger than about an hour is already covered by the floor and
-// changes nothing; so does a server that has run for days.
-func TestGoCacheLiveBuildBoundIgnoresYoungBuildsAndServers(t *testing.T) {
+// changes nothing; so does a process older than any build.
+func TestGoCacheLiveBuildBoundIgnoresYoungBuildsAndHungProcesses(t *testing.T) {
 	for name, ages := range map[string][]time.Duration{
-		"young build":            {20 * time.Minute, 55 * time.Minute},
-		"week-old go run server": {7 * 24 * time.Hour},
-		"go run server past 3h":  {4 * time.Hour},
+		"young build":       {20 * time.Minute, 55 * time.Minute},
+		"week-old process":  {7 * 24 * time.Hour},
+		"just past a build": {13 * time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// The entry count left after the pass is not asserted: on Windows

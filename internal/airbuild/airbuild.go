@@ -22,8 +22,9 @@
 // it succeeds, restarts the server once with the fresh code, as any build
 // does.
 //
-// The failed build never returns while air runs, even after it is superseded,
-// and that is load-bearing. air keeps each build's stop token in a one-slot
+// Before v1.67.6 air left a superseded build running, so the failed build
+// never returns while air runs, even after it is superseded, and that is
+// load-bearing there. That air keeps each build's stop token in a one-slot
 // channel: on a new change it takes the running build's token out and closes
 // it, and each build takes a token out again when it returns. A superseded
 // build's return is therefore one take too many: it removes the NEXT build's
@@ -34,7 +35,8 @@
 // on its own when a file changes during an ordinary build. Each held build is
 // one idle process until air exits: a /bin/sh polling once a second
 // (execWaiter), not a forge, so a long session of compile errors costs a few
-// megabytes.
+// megabytes. Since v1.67.6 (forge's floor) air kills a superseded build, the
+// held one included, before it starts the next.
 //
 // It does not hold, and exits with the build's status at once (air then does
 // what it always did), when holding would keep nothing running:

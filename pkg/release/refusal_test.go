@@ -32,9 +32,13 @@ func TestWhichRefusalsARollbackPasses(t *testing.T) {
 	reader := &BundleReader{}
 	policy := DefaultDeliveryPolicy()
 	policy.ErrorBudget = &ShapeErrorBudget{Mode: DeliveryEnforce}
-	unjudged := reader.CheckErrorBudget(Shape{DeliveryPolicy: &policy})
-	if !errors.Is(unjudged, ErrRefused) || !errors.Is(unjudged, ErrRefusedUnlessRollback) {
-		t.Errorf("error budget = %v, want a refusal a rollback passes", unjudged)
+	for name, unjudged := range map[string]error{
+		"error budget":        reader.CheckErrorBudget(Shape{DeliveryPolicy: &policy}),
+		"health gate traffic": reader.CheckHealthGateTraffic(trafficShape(DeliveryAudit)),
+	} {
+		if !errors.Is(unjudged, ErrRefused) || !errors.Is(unjudged, ErrRefusedUnlessRollback) {
+			t.Errorf("%s = %v, want a refusal a rollback passes", name, unjudged)
+		}
 	}
 	private := false
 	published := reader.CheckPrivateChanges(Shape{Changes: map[string]ShapeChange{"ranker": {Public: &private}}})

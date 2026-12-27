@@ -148,19 +148,74 @@ func TestPromotionRefusalOfASealedDeclarationSaysWhatChangesIt(t *testing.T) {
 }
 
 // A private change is refused on a rollback too: going on would publish it.
+// The other refusals a rollback passes must not be met first.
 func TestRollbackDoesNotPassAPrivateChangeRefusal(t *testing.T) {
+	trafficGate := frozenShape()
+	trafficGate.DeliveryPolicy.HealthGate = &release.ShapeHealthGate{
+		Mode: release.DeliveryAudit, After: []string{"staging"}, Require: release.HealthGateRequireTraffic,
+	}
+	for _, tc := range []struct {
+		name  string
+		shape release.Shape
+	}{
+		{"a freeze", frozenShape()},
+		{"a gate on real traffic", trafficGate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deploy, store := hostedPromoteFixture(t, "v1", "v2")
+			shape := tc.shape
+			shape.Changes = map[string]release.ShapeChange{"ranker": privateRanker()}
+			plane := judgesNothing()
+			withDeclarationPlane(t, plane, shape, commitOf("f"))
+			before := deploy.callCount(procPromote)
+
+			out, err := runHostedPromote(t, store, "v1", promoteOptions{
+				Ledger: envLedger{Bindings: store, Releases: store, Hosted: true, Rendered: prodBoundTo("")},
+			})
+			if err == nil || !strings.Contains(err.Error(), "private changes (ranker)") {
+				t.Fatalf("rollback = %v, want the private-change refusal\n%s", err, out)
+			}
+			if n := deploy.callCount(procPromote) - before; n != 0 {
+				t.Errorf("%d promotion(s) recorded", n)
+			}
+			if n := plane.count(procEnsureEnv); n != 0 {
+				t.Errorf("%d declaration(s) sent", n)
+			}
+		})
+	}
+}
+
+// A health gate on real traffic stops a new release and lets a rollback
+// through. The gate is never sent without the ask.
+func TestPromotionWithAGateOnTrafficStopsANewReleaseOnly(t *testing.T) {
 	deploy, store := hostedPromoteFixture(t, "v1", "v2")
-	shape := frozenShape()
-	shape.Changes = map[string]release.ShapeChange{"ranker": privateRanker()}
-	withDeclarationPlane(t, judgesNothing(), shape, commitOf("f"))
+	policy := release.DefaultDeliveryPolicy()
+	policy.HealthGate = &release.ShapeHealthGate{
+		Mode: release.DeliveryEnforce, After: []string{"staging"}, Require: release.HealthGateRequireTraffic,
+	}
+	shape := releaseShape("api", release.UnitApplierForge)
+	shape.DeliveryPolicy = &policy
+	plane := judgesNothing()
+	withDeclarationPlane(t, plane, shape, commitOf("f"))
 	before := deploy.callCount(procPromote)
 
-	out, err := promoteFrozen(t, store, "v1")
-	if err == nil || !strings.Contains(err.Error(), "private changes (ranker)") {
-		t.Fatalf("rollback = %v, want the private-change refusal\n%s", err, out)
+	if out, err := promoteFrozen(t, store, "v3"); !errors.Is(err, release.ErrRefused) || !strings.Contains(err.Error(), "health_gate.require") {
+		t.Fatalf("new release = %v, want the refusal\n%s", err, out)
 	}
 	if n := deploy.callCount(procPromote) - before; n != 0 {
-		t.Errorf("%d promotion(s) recorded", n)
+		t.Fatalf("%d promotion(s) recorded for a refused release", n)
+	}
+	out, err := promoteFrozen(t, store, "v1")
+	if err != nil {
+		t.Fatalf("rollback = %v\n%s", err, out)
+	}
+	for _, want := range []string{"health_gate.require", "v1 already ran in prod", "NOT enforced"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the rollback's warning does not say %q:\n%s", want, out)
+		}
+	}
+	if n := plane.count(procEnsureEnv); n != 0 {
+		t.Errorf("%d declaration(s) sent", n)
 	}
 }
 

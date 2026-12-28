@@ -197,6 +197,7 @@ func admitsOnDaemon(scope Scope) bool {
 // TestAdmissible_DaemonCarriesEveryScope names each member.
 var personOnlyScopes = []Scope{
 	ScopeDaemonManage,
+	ScopeReliantMobileRead,
 }
 
 // personOnly reports whether scope is in personOnlyScopes.
@@ -279,6 +280,7 @@ var actingUserScopes = []Scope{
 	// they answer.
 	ScopeInboxRead,
 	ScopeInboxManage,
+	ScopeReliantMobileRead,
 	ScopeApprovalsDecide,
 	ScopeQuestionsAnswer,
 	// Connections are a person's: their accounts, sealed under their
@@ -326,11 +328,9 @@ type Grant struct {
 	ActingUserID string
 	// Resource, when set, confines the token to one resource.
 	Resource *Resource
-	// ClientID is the OAuth client an MCP client's token (mcp:oauth or
-	// mcp:forge, OAuthClientScopes) was issued to, and Audience the resource
-	// it was issued for (an RFC 8707 resource URI: the MCP server's canonical
-	// URL). Both are set exactly on such a token and on nothing else
-	// (validateOAuthClient).
+	// ClientID identifies the MCP OAuth client or the dedicated Reliant mobile
+	// client. Audience is the MCP resource URI and is empty for mobile.
+	// The respective validation rules require each credential's exact shape.
 	ClientID string
 	Audience string
 	// Cluster is the connected cluster a cluster workload's token was minted
@@ -387,6 +387,9 @@ func (g Grant) Validate(now time.Time) error {
 		return err
 	}
 
+	if err := g.validateMobileClient(); err != nil {
+		return err
+	}
 	if err := g.validateOAuthClient(); err != nil {
 		return err
 	}
@@ -493,6 +496,23 @@ func (g Grant) oauthClientScope() Scope {
 	return ""
 }
 
+// ReliantMobileClientID is the dedicated mobile token purpose binding.
+const ReliantMobileClientID = "reliant-mobile"
+
+func (g Grant) validateMobileClient() error {
+	mobile := g.Scopes.Has(ScopeReliantMobileRead)
+	if !mobile {
+		if g.ClientID == ReliantMobileClientID {
+			return fmt.Errorf("%w: the mobile client requires its dedicated scope", ErrInvalidGrant)
+		}
+		return nil
+	}
+	if len(g.Scopes) != 1 || g.ClientID != ReliantMobileClientID || g.Audience != "" || g.Resource != nil || g.Ephemeral || g.ExpiresAt == nil {
+		return fmt.Errorf("%w: mobile credentials require their sole scope, client binding, expiry and no audience or resource", ErrInvalidGrant)
+	}
+	return nil
+}
+
 // validateOAuthClient holds an MCP client's OAuth token (mcp:oauth or
 // mcp:forge) to its shape: that scope is its only scope, it names its client
 // and an absolute audience URI, acts as a person, and is neither bound nor
@@ -500,6 +520,9 @@ func (g Grant) oauthClientScope() Scope {
 // consumer that checks the audience must never find one on a token that would
 // also pass a check that ignores it.
 func (g Grant) validateOAuthClient() error {
+	if g.Scopes.Has(ScopeReliantMobileRead) {
+		return nil // validateMobileClient checked this distinct client purpose.
+	}
 	scope := g.oauthClientScope()
 	if scope == "" {
 		if g.ClientID != "" || g.Audience != "" {
@@ -681,10 +704,18 @@ type Principal struct {
 	Resource  *Resource
 	Ephemeral bool
 	ExpiresAt *time.Time
-	// ClientID and Audience are an MCP client's token's client and resource
-	// (Grant.ClientID, Grant.Audience); empty on every other token.
+	// ClientID and Audience carry the purpose binding described by Grant.
 	ClientID string
 	Audience string
+}
+
+// IsReliantMobile reports whether p has the dedicated mobile credential shape.
+// Liveness and expiry are checked by the token authority during introspection.
+func (p *Principal) IsReliantMobile() bool {
+	return p != nil && !p.AllScopes && p.Resource == nil && !p.Ephemeral &&
+		p.Scopes.Has(ScopeReliantMobileRead) && len(p.Scopes) == 1 &&
+		p.ClientID == ReliantMobileClientID && p.Audience == "" &&
+		strings.TrimSpace(p.OrgID) != "" && strings.TrimSpace(p.ActingUserID) != "" && p.ExpiresAt != nil
 }
 
 // IsMCPOAuthFor reports whether p is an MCP client's OAuth token issued for

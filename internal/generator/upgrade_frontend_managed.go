@@ -100,7 +100,10 @@ func frontendManagedFiles(cfg *config.ProjectConfig) []managedFile {
 			destPath: filepath.Join(filepath.FromSlash(dir), frontendManagedRel),
 			tier:     Tier2,
 			since:    "v0.0.4",
-			source:   templates.FrontendTemplates().SourcePath(tmplPath),
+			// A newer config can import a plugin or a sibling file the
+			// frontend does not have yet.
+			keptFromBirth: true,
+			source:        templates.FrontendTemplates().SourcePath(tmplPath),
 			render: func() ([]byte, error) {
 				return templates.FrontendTemplates().Get(tmplPath)
 			},

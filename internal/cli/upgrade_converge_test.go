@@ -974,3 +974,49 @@ func TestUpgradeNeedsPersonIsAVerdict(t *testing.T) {
 		t.Errorf("text-mode message = %q", got)
 	}
 }
+
+// forge#3960: the closing line said nothing was left for a person after upgrade
+// had kept a file whose template changed, or a codemod had left an edit.
+func TestUpgradeSummary_NamesWhatIsLeftWithoutBlocking(t *testing.T) {
+	yes, no := true, false
+	summary := func(fill func(*upgradeReport)) string {
+		rep := newUpgradeReport(upgradeOptions{})
+		rep.Converged = true
+		fill(rep)
+		var out bytes.Buffer
+		printUpgradeSummary(&out, rep)
+		return out.String()
+	}
+	const nothing = "nothing is left for a person"
+
+	clean := summary(func(rep *upgradeReport) {
+		rep.TemplateDriftRows = []upgradeDriftRow{
+			{Path: "Taskfile.yml", Group: "merge", ChangedInRange: &no},
+			{Path: "docs/new.md", Group: "absent", ChangedInRange: &yes},
+		}
+	})
+	if !strings.Contains(clean, nothing) {
+		t.Errorf("a file this range did not touch is not this upgrade's work:\n%s", clean)
+	}
+
+	left := summary(func(rep *upgradeReport) {
+		rep.Codemods = []upgradeCodemodRun{{Name: "dockerfile-apk-upgrade", Next: []string{"Dockerfile: add this:\nRUN apk upgrade"}}}
+		rep.TemplateDriftRows = []upgradeDriftRow{
+			{Path: "Dockerfile", Group: "merge", ChangedInRange: &yes},
+			{Path: "buf.yaml", Group: "cheap"},
+		}
+	})
+	if strings.Contains(left, nothing) {
+		t.Errorf("the summary claims nothing is left:\n%s", left)
+	}
+	for _, want := range []string{
+		"Left to you by the codemods (1):",
+		"dockerfile-apk-upgrade: Dockerfile: add this:\n    RUN apk upgrade",
+		"1 edit from the codemods, listed above",
+		"2 files upgrade kept as you have them, though the template differs: Dockerfile, buf.yaml",
+	} {
+		if !strings.Contains(left, want) {
+			t.Errorf("summary lacks %q:\n%s", want, left)
+		}
+	}
+}

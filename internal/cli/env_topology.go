@@ -280,14 +280,6 @@ func gatherTopologyEnv(
 	in.Ledger = ledger.Bindings.Location()
 	in.Releases = releases
 	in.ReleasesLocation = ledger.Releases.Location()
-	if ledger.Hosted {
-		// A hosted env's releases live on its control plane, not in this
-		// checkout, so provenance and lag are measured against THAT set.
-		// A failed listing degrades to "provenance unknown", not a blank row.
-		if hosted, lerr := ledger.Releases.List(ctx); lerr == nil {
-			in.Releases = hosted
-		}
-	}
 
 	binding, bound, err := ledger.Bindings.Current(ctx, envName)
 	if err != nil {
@@ -298,6 +290,14 @@ func gatherTopologyEnv(
 		return in
 	}
 	in.Binding = &binding
+	if ledger.Hosted {
+		// A hosted env's releases live on its control plane, not in this
+		// checkout, so provenance and lag are measured against THAT set.
+		// A failed listing degrades to "provenance unknown", not a blank row.
+		if hosted, lerr := releasesThrough(ctx, ledger.Releases, binding.Release); lerr == nil {
+			in.Releases = hosted
+		}
+	}
 	if applied := applyOf(projectDir, envName, binding); applied.Failed {
 		in.NotApplied, in.ApplyError = true, applied.Summary
 	}
@@ -332,6 +332,23 @@ func gatherTopologyEnv(
 		in.Observed = verifyTopologyEnv(ctx, envName, declared, in.KubeContext, in.Namespace, binding.Resolved, opts)
 	}
 	return in
+}
+
+// releaseWindowLister is a release ledger that can stop listing once it has
+// reached a version: the hosted ledger, whose list is a page per round trip.
+type releaseWindowLister interface {
+	ListThrough(ctx context.Context, version string) ([]release.Release, error)
+}
+
+// releasesThrough lists l's releases from the newest down to version at least:
+// all that version's provenance and lag are measured by. On control-plane's
+// ledger the whole list is five round trips, seconds of `env status`, and the
+// release an env runs is almost always in the first.
+func releasesThrough(ctx context.Context, l releaseLedger, version string) ([]release.Release, error) {
+	if w, ok := l.(releaseWindowLister); ok {
+		return w.ListThrough(ctx, version)
+	}
+	return l.List(ctx)
 }
 
 // verifyTopologyEnv reads one env's cluster and returns a real verdict per

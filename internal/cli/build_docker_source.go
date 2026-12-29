@@ -197,13 +197,13 @@ var captureDockerSource = captureShellSource
 func serviceDockerfile(d *DockerBuild) string {
 	switch {
 	case d == nil:
-		return "Dockerfile"
+		return dockerProjectPath("Dockerfile")
 	case d.DockerfilePath != "":
 		return d.DockerfilePath
 	case d.Dockerfile != "":
-		return besideTheLink(d.Dockerfile)
+		return dockerProjectPath(d.Dockerfile)
 	}
-	return "Dockerfile"
+	return dockerProjectPath("Dockerfile")
 }
 
 // dockerSourceWorkloads are the workloads whose DockerBuild context is a

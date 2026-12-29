@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // DefaultTrustedDir is the machine's trusted tier when $FORGE_GO_TRUSTED_CACHE
@@ -25,7 +26,8 @@ const StatsEnv = "FORGE_CACHE_PROG_STATS"
 type Config struct {
 	// Trusted is the read-only tier. Empty after Resolve means overlay-only.
 	Trusted string
-	// Overlay is the tier the helper writes; cmd/go's GOCACHE by default.
+	// Overlay is the tier the helper writes; cmd/go's GOCACHE by default,
+	// resolved as cmd/go does when the variable is unset (goCacheDir).
 	Overlay string
 	// StatsPath, when set, is the file the counters are appended to at exit.
 	StatsPath string
@@ -41,7 +43,7 @@ type Config struct {
 // is missing or unreadable is dropped, with the reason in TrustedNote.
 func Resolve(cfg Config, getenv func(string) string) (Config, error) {
 	if cfg.Overlay == "" {
-		cfg.Overlay = getenv("GOCACHE")
+		cfg.Overlay = goCacheDir(getenv)
 	}
 	if cfg.Overlay == "" || cfg.Overlay == "off" {
 		return cfg, errors.New("no overlay cache: set GOCACHE or pass --overlay")
@@ -88,6 +90,55 @@ func Resolve(cfg Config, getenv func(string) string) (Config, error) {
 		cfg.Trusted = ""
 	}
 	return cfg, nil
+}
+
+// goCacheDir is the GOCACHE cmd/go would use: the variable, else the go env
+// file's, else go-build in the user's cache directory. "" when none is known.
+//
+// cmd/go exports GOCACHE before most commands, but not before every lookup:
+// `go install pkg@version` picks its toolchain first, and that already reads
+// the cache. With GOCACHE unset (a systemd unit, cron, sudo) the helper is then
+// started without it, and a refusal here fails the whole build.
+func goCacheDir(getenv func(string) string) string {
+	if dir := getenv("GOCACHE"); dir != "" {
+		return dir
+	}
+	if dir := goEnvFileValue(getenv, "GOCACHE"); dir != "" {
+		return dir
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(base, "go-build")
+}
+
+// goEnvFileValue reads key from the file `go env -w` writes ($GOENV, else
+// go/env in the user's config directory). The last line that sets it wins, as
+// in cmd/go. "" when the file is off, missing or silent about key.
+func goEnvFileValue(getenv func(string) string, key string) string {
+	file := getenv("GOENV")
+	if file == "off" {
+		return ""
+	}
+	if file == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		file = filepath.Join(dir, "go", "env")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return ""
+	}
+	value := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		if v, ok := strings.CutPrefix(line, key+"="); ok {
+			value = v
+		}
+	}
+	return value
 }
 
 // sameDir reports whether a and b name one directory, through symlinks and

@@ -195,6 +195,37 @@ type managedFile struct {
 	// reported as edited — so a project is never told to discard or disown
 	// a file for keeping a line that was forge's own.
 	tolerated func(data projectTemplateData) []projectTemplateData
+	// keptFromBirth marks a file of which upgrade reports a newer template
+	// but leaves an unmarked copy alone even when nobody edited it, most
+	// often because its own text says forge never rewrites it.
+	keptFromBirth bool
+}
+
+// refreshedWhilePristine reports whether upgrade replaces f's file for as
+// long as it is still what `forge project new` wrote. Go files are the
+// project's code from birth: other code may call what they declare.
+func (f managedFile) refreshedWhilePristine() bool {
+	return f.tier == Tier2 && !f.keptFromBirth && !strings.HasSuffix(f.destPath, ".go")
+}
+
+// pristineBirth reports whether f's file carries no marker and is still what
+// forge wrote, by the hash the scaffold ledger recorded for it.
+func (f managedFile) pristineBirth(projectDir string) bool {
+	return f.refreshedWhilePristine() && checksums.ScaffoldIsPristine(projectDir, f.destPath)
+}
+
+// RefreshedByUpgrade reports whether `forge project upgrade` replaces the
+// unmarked file relPath whole, because it is still what forge wrote. A codemod
+// leaves such a file to upgrade: patching it would make it read as edited.
+func RefreshedByUpgrade(projectDir, relPath string) bool {
+	for _, kind := range []string{config.ProjectKindService, config.ProjectKindCLI, config.ProjectKindLibrary} {
+		for _, f := range managedFilesForKindBinary(kind, config.ProjectBinaryPerService, "") {
+			if filepath.ToSlash(f.destPath) == filepath.ToSlash(relPath) {
+				return f.pristineBirth(projectDir)
+			}
+		}
+	}
+	return false
 }
 
 // withRunbookRoutes is .gitattributes' tolerated render where runbooks are
@@ -577,10 +608,10 @@ func managedFilesForKindBinary(kind, binary, binName string) []managedFile {
 		// when a declared parse finds the include absent. Its include rides
 		// on the .forge/logs mount the file already needs, so a project whose
 		// docker-compose.yml is edited (not upgraded) loads it unchanged.
-		{templateName: "otel-collector.yaml.tmpl", destPath: "deploy/observability/otel-collector.yaml", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.44"},
+		{templateName: "otel-collector.yaml.tmpl", destPath: "deploy/observability/otel-collector.yaml", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.44", keptFromBirth: true},
 		{templateName: "dashboards-README.md.tmpl", destPath: "deploy/observability/dashboards/README.md", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.44"},
-		{templateName: "otel-profiles.yaml.tmpl", destPath: "deploy/observability/otel-profiles.yaml", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.45"},
-		{templateName: "profiles-schema.sql.tmpl", destPath: "deploy/observability/profiles-schema.sql", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.45"},
+		{templateName: "otel-profiles.yaml.tmpl", destPath: "deploy/observability/otel-profiles.yaml", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.45", keptFromBirth: true},
+		{templateName: "profiles-schema.sql.tmpl", destPath: "deploy/observability/profiles-schema.sql", templated: true, tier: Tier2, enabledFor: enabledForObservability, since: "v0.1.45", keptFromBirth: true},
 	}
 }
 
@@ -1242,6 +1273,9 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 		// copy carries an embedded forge:hash marker the raw render
 		// doesn't — compare marker-excluded body hashes.
 		if isCurrentRender(existing, expected, tolerated) {
+			if !checkOnly {
+				f.recordCurrentBirth(projectDir, existing, expected)
+			}
 			results = append(results, UpgradeResult{
 				Path:   f.destPath,
 				Status: UpgradeUpToDate,
@@ -1274,18 +1308,19 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 		// marker proves the on-disk bytes are an unedited forge render
 		// of some vintage, so the template delta is stale codegen —
 		// auto-updateable without --force. A marker that fails
-		// verification (or no marker at all, for pre-marker projects)
-		// means user-modified. Comment-incapable formats consult the
+		// verification means user-modified, and so does no marker at all
+		// unless the birth ledger vouches for the bytes (below). Comment-incapable formats consult the
 		// scoped .forge/hashes.json record instead.
 		diff := simpleDiff(f.destPath, existing, expected)
 		missing, local := managedLineDelta(existing, expected)
-		matchesKnownRender := checksums.Verify(existing) == checksums.Pristine
-		if !checksums.Stampable(f.destPath) && cs != nil {
-			recorded, tracked := cs.Unstampable[filepath.ToSlash(f.destPath)]
-			matchesKnownRender = tracked && checksums.BodyHash(existing) == recorded
-		}
+		//
+		// `forge project new` writes these files without a marker and
+		// records their hash in the birth ledger instead
+		// (RecordFrozenChecksums): a file that still matches it is the
+		// render forge wrote at birth.
+		pristineBirth := f.pristineBirth(projectDir)
 
-		if matchesKnownRender {
+		if pristineBirth || certifiedRender(f.destPath, existing, cs) {
 			// File matches stored checksum or a prior render → user
 			// hasn't modified it → safe to auto-update.
 			result := UpgradeResult{
@@ -1296,7 +1331,7 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 				Local:   local,
 			}
 			if !checkOnly {
-				if writeErr := writeManagedFile(projectDir, f.destPath, expected, cs); writeErr != nil {
+				if writeErr := replacePristine(projectDir, f.destPath, expected, cs, pristineBirth); writeErr != nil {
 					return nil, fmt.Errorf("write %s: %w", f.destPath, writeErr)
 				}
 			}
@@ -1355,6 +1390,48 @@ func (f managedFile) templateSource() string {
 		return f.source
 	}
 	return templates.ProjectTemplates().SourcePath(f.templateName)
+}
+
+// certifiedRender reports whether existing, the file at relPath, carries
+// forge's proof that nobody edited it: a verifying forge:hash marker, or the
+// recorded hash of a format that cannot hold one.
+func certifiedRender(relPath string, existing []byte, cs *FileChecksums) bool {
+	if !checksums.Stampable(relPath) && cs != nil {
+		recorded, tracked := cs.Unstampable[filepath.ToSlash(relPath)]
+		return tracked && checksums.BodyHash(existing) == recorded
+	}
+	return checksums.Verify(existing) == checksums.Pristine
+}
+
+// recordCurrentBirth records the hash of an unmarked file that equals its
+// template. A project from before forge recorded these hashes gets one that
+// way, so the next template change reaches the file.
+func (f managedFile) recordCurrentBirth(projectDir string, existing, expected []byte) {
+	if f.refreshedWhilePristine() && !f.pristineBirth(projectDir) &&
+		checksums.Verify(existing) == checksums.NoMarker && checksums.BodyHash(existing) == checksums.BodyHash(expected) {
+		checksums.RecordScaffoldWithHash(projectDir, f.destPath, existing)
+	}
+}
+
+// replacePristine writes a newer render over a file nobody edited, keeping
+// how that is known: the hash recorded at birth, or the marker in the file.
+func replacePristine(root, relPath string, content []byte, cs *FileChecksums, birth bool) error {
+	if birth {
+		return refreshBirth(root, relPath, content)
+	}
+	return writeManagedFile(root, relPath, content, cs)
+}
+
+// refreshBirth replaces an unmarked managed file with a newer render and
+// records its hash in place of the old one. The file stays unmarked, as
+// `forge project new` wrote it.
+func refreshBirth(root, relPath string, content []byte) error {
+	if err := atomicfile.WriteFile(filepath.Join(root, relPath), content, 0o644); err != nil {
+		return err
+	}
+	checksums.RecordScaffoldWithHash(root, relPath, content)
+	checksums.MarkWrittenThisRun(relPath)
+	return nil
 }
 
 // writeManagedFile writes a managed file through the certification

@@ -26,9 +26,9 @@ func toolByName(t *testing.T, checks []toolCheck, name string) toolCheck {
 // Task works fine there.
 func TestToolFloorsArePerOS(t *testing.T) {
 	for _, tt := range []struct{ goos, tool, want string }{
-		{"windows", "air", "1.65.3"},
-		{"darwin", "air", "1.63.2"}, // entrypoint, which the scaffolded .air.toml needs
-		{"linux", "air", "1.63.2"},
+		{"windows", "air", "1.67.6"},
+		{"darwin", "air", "1.67.6"}, // cancels superseded builds
+		{"linux", "air", "1.67.6"},
 		{"windows", "task", "3.45.5"},
 		{"darwin", "task", ""},
 		{"windows", "go", "1.22.0"}, // no windows floor: the general one stands
@@ -69,11 +69,11 @@ func TestOldAirWarnsOnWindows(t *testing.T) {
 	}
 
 	newer := func(context.Context, string, []string) (string, error) {
-		return "/_/--\\ |_| |_| \\_ v1.65.3, built with Go go1.27.0\n", nil
+		return "/_/--\\ |_| |_| \\_ v1.67.6, built with Go go1.27.0\n", nil
 	}
 	got = runToolChecks(context.Background(), []toolCheck{air}, nil, dir, lookup, newer)
 	if got[0].Status != doctor.StatusPass {
-		t.Fatalf("air v1.65.3 on windows: %+v, want pass", got)
+		t.Fatalf("air v1.67.6 on windows: %+v, want pass", got)
 	}
 }
 

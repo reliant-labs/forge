@@ -17,7 +17,7 @@ _out = forge.render(forge.Bundle {
     cluster_target = _daemon
     control_plane = forge.ControlPlane {}
     external_secrets_operators = [forge.ExternalSecretsOperator {cluster = _daemon}]
-    secret_roller = forge.SecretRoller {schedule = "*/15 * * * *"}
+    secret_roller = forge.SecretRoller {schedule = "*/15 * * * *", release_owner = "roller"}
     required_secrets = [
         forge.ExternalSecret {
             name = "cp-read"
@@ -46,3 +46,4 @@ assert_followed_floats = "version" not in _refs["token"]
 assert_pinned_stays = _refs["signing"].version == "2"
 assert_plain_unmarked = "annotations" not in _es["plain"].metadata
 assert_roller_tuning = _out.secret_roller.schedule == "*/15 * * * *" and not _out.secret_roller.disabled
+assert_roller_owner = _out.secret_roller.release_owner == "roller"

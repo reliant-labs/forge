@@ -13,8 +13,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
@@ -599,8 +597,11 @@ func MatchCRUDMethods(svc ServiceDef, entities []EntityDef) []CRUDMethod {
 		if !ok {
 			// For "list", the method name uses plural — try singular
 			if op == "list" {
-				singular := inflection.Singular(entityName)
-				entity, ok = entityMap[strings.ToLower(singular)]
+				for _, singular := range naming.SingularForms(entityName) {
+					if entity, ok = entityMap[strings.ToLower(singular)]; ok {
+						break
+					}
+				}
 			}
 			if !ok {
 				continue
@@ -701,7 +702,7 @@ func crudEntity(svc ServiceDef, m Method) (operation, entity string) {
 		return "", ""
 	}
 	if op == "list" {
-		if singular := inflection.Singular(name); declaresEntityMessage(svc, singular) || !declaresEntityMessage(svc, name) {
+		if singular := listEntityName(svc, name); declaresEntityMessage(svc, singular) || !declaresEntityMessage(svc, name) {
 			name = singular
 		}
 	}

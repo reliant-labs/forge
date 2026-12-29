@@ -25,6 +25,9 @@ type interruptedDoc struct {
 	Commit       string             `json:"commit,omitempty"`
 	ForgeVersion string             `json:"forge_version,omitempty"`
 	Images       []cutjournal.Image `json:"images,omitempty"`
+	// PendingSites are the hosted static sites that cut had not pushed. A
+	// resume builds and pushes them before it records the release.
+	PendingSites []string `json:"pending_sites,omitempty"`
 	// Problems are why it is not resumable from this checkout.
 	Problems []string `json:"problems,omitempty"`
 }
@@ -39,7 +42,9 @@ func newEnvReleasesInterruptedCmd() *cobra.Command {
 			"its last push and before its ledger record. If the cut is interrupted between the two,\n" +
 			"the version's image tags exist (and are immutable) while the ledger has no release.\n" +
 			"Re-running the same cut from the same clean commit, with the same forge, resumes it:\n" +
-			"it records the release over the images already pushed and rebuilds nothing.\n\n" +
+			"it records the release over the images already pushed and rebuilds none of them.\n" +
+			"A cut that stopped while it pushed its hosted static sites is resumed too: the\n" +
+			"resume builds and pushes those sites first.\n\n" +
 			"This answers, without building or writing anything, whether such a journal exists\n" +
 			"and whether this checkout can resume it: the commit and tree, the forge version,\n" +
 			"and that every recorded tag still names its recorded digest.\n\n" +
@@ -74,6 +79,7 @@ func runEnvReleasesInterrupted(ctx context.Context, out io.Writer, env, version 
 	doc := interruptedDoc{Env: env, Version: version, Found: found.Found, Resumable: found.resumable(), Journal: found.Ref, Problems: found.Problems}
 	if found.Found {
 		doc.Commit, doc.ForgeVersion, doc.Images = found.Journal.Commit, found.Journal.ForgeVersion, found.Journal.Images
+		doc.PendingSites = found.Journal.Pending
 	}
 	if asJSON {
 		enc := json.NewEncoder(out)
@@ -105,6 +111,9 @@ func renderInterrupted(out io.Writer, doc interruptedDoc) {
 	fmt.Fprintf(out, "Interrupted cut of %s (journal %s)\n  built from %s by forge %s\n", doc.Version, doc.Journal, doc.Commit, doc.ForgeVersion)
 	for _, img := range doc.Images {
 		fmt.Fprintf(out, "  %s\n", img.Ref())
+	}
+	for _, site := range doc.PendingSites {
+		fmt.Fprintf(out, "  hosted static site %s: not pushed, a resume builds it\n", site)
 	}
 	if doc.Resumable {
 		fmt.Fprintf(out, "Resumable from this checkout: forge env build %s --release %s records it over these images.\n", doc.Env, doc.Version)

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/frontenddeps"
+	"github.com/reliant-labs/forge/internal/generator"
 )
 
 const tsPluginLockKey = "node_modules/" + frontendTSPluginPackage
@@ -88,6 +89,9 @@ func ensureTSPluginMatchesLock(feName, projectDir, feDir, pluginRel string) erro
 	if os.Getenv("FORGE_SKIP_NPM_INSTALL") == "" {
 		fmt.Printf("📦 %s: installed protoc-gen-es %s != package-lock.json %s — running `npm %s` so generated headers match CI\n",
 			feName, orUnknown(got), want, verb)
+		if rel, err := filepath.Rel(projectDir, lockDir); err == nil {
+			generator.CapturePackageManagerWrites(projectDir, rel)
+		}
 		cmd := exec.Command("npm", verb, "--no-audit", "--no-fund")
 		cmd.Dir = lockDir
 		cmd.Stdout = os.Stdout

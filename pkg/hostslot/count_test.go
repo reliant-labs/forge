@@ -3,6 +3,7 @@ package hostslot
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -196,6 +197,36 @@ read:
 	}
 }
 
+// On Windows os.Rename is refused here, for as long as the reader has the file.
+func TestReplaceCountFile_WhileAReaderHasItOpen(t *testing.T) {
+	dir := t.TempDir()
+	path, tmp := filepath.Join(dir, SlotCountFile), filepath.Join(dir, "new")
+	for p, v := range map[string]string{path: "12\n", tmp: "20,8\n"} {
+		if err := os.WriteFile(p, []byte(v), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	reader, err := root.Open(SlotCountFile) // as readCountFile opens it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err := replaceCountFile(tmp, path); err != nil {
+		t.Fatalf("replace while a reader has the file open: %v", err)
+	}
+	if got, err := readCountFile(path); err != nil || string(got) != "20,8\n" {
+		t.Errorf("read %q, %v after the replace, want the new count", got, err)
+	}
+	if old, err := io.ReadAll(reader); err != nil || string(old) != "12\n" {
+		t.Errorf("the open reader got %q, %v, want the count it opened", old, err)
+	}
+}
+
 func TestRetryRefused(t *testing.T) {
 	errRefused, errOther := errors.New("another handle has it open"), errors.New("no such file")
 	was := refused
@@ -217,6 +248,43 @@ func TestRetryRefused(t *testing.T) {
 			err := retryRefused(func() error { calls++; return tc.errs[calls-1] })
 			if !errors.Is(err, tc.want) || calls != tc.calls {
 				t.Errorf("%v after %d attempt(s), want %v after %d", err, calls, tc.want, tc.calls)
+			}
+		})
+	}
+}
+
+func TestReadSlotCount_FileHiddenByAReplace(t *testing.T) {
+	missing := &os.PathError{Op: "open", Path: SlotCountFile, Err: os.ErrNotExist}
+	wasRead, wasHides := readFile, replaceHidesFile
+	t.Cleanup(func() { readFile, replaceHidesFile = wasRead, wasHides })
+	for _, tc := range []struct {
+		name   string
+		hides  bool
+		misses int // reads that find no file before one does
+		reads  int
+		want   string
+	}{
+		{"there", true, 0, 1, "12\n"},
+		{"hidden for one read", true, 1, 2, "12\n"},
+		{"hidden until the last look", true, hiddenLooks, hiddenLooks + 1, "12\n"},
+		{"missing", true, hiddenLooks + 1, hiddenLooks + 1, ""},
+		{"missing where a replace hides nothing", false, 1, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			replaceHidesFile = tc.hides
+			readFile = func(string) ([]byte, error) {
+				if reads++; reads <= tc.misses {
+					return nil, missing
+				}
+				return []byte("12\n"), nil
+			}
+			data, err := readSlotCount(SlotCountFile)
+			if string(data) != tc.want || reads != tc.reads {
+				t.Errorf("read %q after %d read(s), want %q after %d", data, reads, tc.want, tc.reads)
+			}
+			if found := tc.want != ""; found != (err == nil) || (!found && !errors.Is(err, os.ErrNotExist)) {
+				t.Errorf("error %v, want found = %v", err, found)
 			}
 		})
 	}

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/topology"
 )
 
 // seedReleases cuts n releases into fake, oldest first, each padded to about
@@ -124,6 +126,53 @@ func TestLedgerReleaseVersions_HostedReadsPastTheNewest500(t *testing.T) {
 	}
 	if _, ok := have["v0003"]; !ok {
 		t.Errorf("ledgerReleaseVersions = %v, want v0003 held (it is the 647th newest)", have)
+	}
+}
+
+// `env status` reads a hosted env's releases only down to the one it runs, and
+// its provenance and lag are what the whole list gives.
+func TestGatherTopologyEnv_ReadsReleasesDownToTheBoundOne(t *testing.T) {
+	for _, tc := range []struct {
+		name, bound   string
+		pages, behind int
+		known         bool
+	}{
+		{name: "the newest", bound: "v0649", pages: 1, behind: 0, known: true},
+		{name: "on the third page", bound: "v0420", pages: 3, behind: 229, known: true},
+		{name: "older than the newest 500", bound: "v0003", pages: 5},
+		{name: "never promoted", pages: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeDeployService(map[string]string{"prod": "env-prod-uuid"})
+			seedReleases(fake, 650, 0)
+			store, _ := newHostedTestStore(t, fake)
+			bound := map[string]release.Promotion{}
+			if tc.bound != "" {
+				bound["prod"] = release.Promotion{ID: "prm-1", Release: tc.bound}
+			}
+			opts := envTopologyOptions{
+				Resolver: stubResolver{},
+				Ledgers: func(context.Context, string) (envLedger, error) {
+					return envLedger{Bindings: newMemBindingStore(bound), Releases: store, Hosted: true}, nil
+				},
+				Rollouts: func(context.Context, string, string) (wireRollout, error) { return wireRollout{}, nil },
+			}
+
+			in := gatherTopologyEnv(context.Background(), t.TempDir(), "prod", false, nil, opts)
+			if got := len(fake.listReleasesLimits); got != tc.pages {
+				t.Errorf("read %d release pages, want %d", got, tc.pages)
+			}
+			row := topology.Assemble(topology.Input{Envs: []topology.EnvInput{in}}).Environments[0]
+			if row.ReleaseKnown != tc.known {
+				t.Fatalf("ReleaseKnown = %v, want %v", row.ReleaseKnown, tc.known)
+			}
+			if !tc.known {
+				return
+			}
+			if row.Lag == nil || row.Lag.LatestRelease != "v0649" || row.Lag.ReleasesBehind != tc.behind {
+				t.Errorf("lag = %+v, want %d behind v0649", row.Lag, tc.behind)
+			}
+		})
 	}
 }
 

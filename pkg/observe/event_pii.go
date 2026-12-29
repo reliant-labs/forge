@@ -19,8 +19,10 @@ import (
 // forgeconv-product-event-pii rule catches the property names that invite
 // them (email, name, ip, url, path, token) at review time.
 var piiPatterns = []*regexp.Regexp{
-	// Email addresses.
-	regexp.MustCompile(`[^\s@<>()"',;:]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`),
+	// Email addresses, with punctuation before the @ (owner'@) and with a domain in
+	// any script. What precedes the @ needs a character of its own, so a handle
+	// (@name) and a page address (https://example.com/@name) are none.
+	regexp.MustCompile(`[^\s@/<>()"',;:][<>()"',;:]*@(?:[\p{L}\p{M}\p{N}-]+\.)+(?:xn--|\p{L}[\p{L}\p{M}])`),
 	// IPv4 addresses (IPv6 is checked with net.ParseIP below).
 	regexp.MustCompile(`\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b`),
 	// URL userinfo: postgres://user:password@host.

@@ -1,0 +1,27 @@
+package observe
+
+import "testing"
+
+func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
+	for _, v := range []string{
+		"owner@example.test", "first.owner+x@mail.example.test", "sent to owner@example.test.", "<owner@example.test>",
+		"o'brien@example.test", "a/b@example.test", "https://example.test/u?email=owner@example.test",
+		// Punctuation right before the @.
+		"owner'@example.test", `owner"@example.test`, "owner:@example.test", "owner)@example.test", "owner,;@example.test",
+		// A domain that is not ASCII, composed, decomposed and in its encoded form.
+		"owner@ex\u00e4mple.test", "owner@exa\u0308mple.test", "\u043f\u043e\u0447\u0442\u0430@\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444", "owner@xn--exmple-cua.test", "owner@example.xn--p1ai",
+	} {
+		if !LooksLikePII(v) {
+			t.Errorf("LooksLikePII(%q) = false, want true", v)
+		}
+	}
+	for _, v := range []string{
+		"@name", "(@name)", "@first.last", "(@first.last)", "by @first.last",
+		"https://example.test/@name", "https://example.test/@first.last", "https://example.test/@first.last/post-1",
+		"example.test/a/b?tab=1", "@scope/package", "package@1.2.3", "@scope/package@1.2.3-rc.1", "image@sha256", "a@b", "50% @ checkout",
+	} {
+		if LooksLikePII(v) {
+			t.Errorf("LooksLikePII(%q) = true, want false", v)
+		}
+	}
+}

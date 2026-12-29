@@ -134,10 +134,9 @@ func joinCRUDEntities(tables []schemadef.Table, services []ServiceDef, kept map[
 			if !declaresWireMessage(svc, name) {
 				continue
 			}
-			// A List alone never joined a table whose singular forge used to
-			// misread, so the store has the misread name and hand-written code
-			// compiles against it: joining now would rename it.
-			if op == "list" && kept[table.Name] != "" {
+			// A newly resolved List must not rename an existing store, but a
+			// List that already joined under the kept name keeps its CRUD wiring.
+			if old := kept[table.Name]; op == "list" && old != "" && old != name {
 				continue
 			}
 			seen[key] = true

@@ -364,7 +364,10 @@ func TestORMEntities_AMisreadNameInUseIsKept(t *testing.T) {
 	}
 
 	// A List rpc alone never joined the misread table; it must not start to.
-	list := ServiceDef{Name: "DriveService", Package: "drives.v1", Methods: []Method{{Name: "ListMachineDrives"}}}
+	list := ServiceDef{
+		Name: "DriveService", Package: "drives.v1", Methods: []Method{{Name: "ListMachineDrives"}},
+		SchemaFiles: map[string]string{"drives.v1.MachineDrive": "drives.proto"},
+	}
 	if got, _ := project(list); got != want {
 		t.Errorf("with a List rpc: entities = %s, want %s", got, want)
 	}
@@ -374,6 +377,44 @@ func TestORMEntities_AMisreadNameInUseIsKept(t *testing.T) {
 	if got, notes := project(); got != "MachineDrive=machine_drives,PriceCurve=price_curves,User=users" || len(notes) != 0 {
 		t.Errorf("declared: entities = %s, notes = %q", got, notes)
 	}
+}
+
+// An existing List-only Cafe join must survive an upgrade even though the
+// table's preferred singular is now Cave.
+func TestORMEntities_ListKeepsExistingCRUDJoin(t *testing.T) {
+	dir := t.TempDir()
+	ormDir := filepath.Join(dir, "internal", "db")
+	if err := os.MkdirAll(ormDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ormDir, "cafe_orm_gen.go"), []byte("package db\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tables := []schemadef.Table{fixtureTable("caves", "id", "email")}
+	svc := secretService("Cafe", []string{"ListCaves"}, secretFields("email")...)
+	services := []ServiceDef{svc}
+	kept := keptEntityNames(dir, "internal/db", tables)
+	if kept["caves"] != "Cafe" {
+		t.Fatalf("kept names = %v, want caves=Cafe", kept)
+	}
+	check := func(entities []EntityDef) {
+		t.Helper()
+		if got := strings.Join(entityNames(entities), ","); got != "Cafe=caves" {
+			t.Fatalf("entities = %q, want Cafe=caves", got)
+		}
+		for _, f := range entities[0].Fields {
+			if f.Name == "email" && f.Secret {
+				return
+			}
+		}
+		t.Fatal("Cafe lost its secret email wire field")
+	}
+	check(joinCRUDEntities(tables, services, kept, func(string) {}))
+	entities, _, err := ormEntitiesNamed(tables, services, kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(entities)
 }
 
 // ListDrives names Drive, and ListCaves the entity forge itself births under

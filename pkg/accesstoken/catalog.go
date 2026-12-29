@@ -281,6 +281,7 @@ var catalog = []scopeEntry{
 	// deploying CI invokes no support procedure.
 	{scope: ScopeAdminRead, class: ClassStandard, bundles: inDeveloperAndUp},
 	{scope: ScopeAdminInvoke, class: ClassStandard, bundles: inAdminOnly},
+	{scope: ScopeReliantMobileRead, class: ClassPersonal, neverOnDaemon: true},
 }
 
 // entryOf returns scope's catalog row.

@@ -4,11 +4,34 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/testreport"
 )
+
+// A document holds tens of thousands of ids, so writing or reading one must
+// not build anything that is the same for all of them.
+func TestTestIDIsCheapToWriteAndRead(t *testing.T) {
+	id := testreport.TestID{Lang: "ts", Package: "src/a:b%c.test.ts", Name: "works"}
+	text := id.String()
+	for name, f := range map[string]func(){
+		"String":      func() { _ = id.String() },
+		"ParseTestID": func() { _, _ = testreport.ParseTestID(text) },
+	} {
+		const n = 1000
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range n {
+			f()
+		}
+		runtime.ReadMemStats(&after)
+		if per := (after.TotalAlloc - before.TotalAlloc) / n; per > 512 {
+			t.Errorf("%s allocates %d bytes for one id, want at most 512", name, per)
+		}
+	}
+}
 
 func TestTestIDRoundTrip(t *testing.T) {
 	cases := []struct {

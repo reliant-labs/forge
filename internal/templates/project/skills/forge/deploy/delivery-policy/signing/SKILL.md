@@ -6,7 +6,12 @@ description: delivery_policy.signing in depth — the key models (org_kms, custo
 # Signing
 
 `delivery_policy.signing` says whose signature an env's releases carry. Its
-key model decides who signs, and what:
+key model decides who signs, and what.
+
+**On Reliant Cloud today** bundle signing with the org's key, and `flux_verify`,
+are enforced. Image verification for a `customer` or `keyless` key is **not**: it
+does not advertise `enforces-image-signing`, nor
+`reads-verifier-registry-credentials`.
 
 ```kcl
 signing = forge.Signing {}                                    # org_kms: the control plane signs bundles
@@ -118,6 +123,8 @@ An env that `forge env deploy` applies directly has no bundle source to verify.
 exactly as above, and records it on the release it sends. The **control plane**
 judges the promotion, in its promotion transaction, so no client and no skipped
 flag can bypass it. forge does not verify such an env's images itself.
+Reliant Cloud does not do this yet (`enforces-image-signing` is not advertised):
+this section describes a control plane that does.
 
 **Without the opt-in** (the form declared before it existed), a `customer` or
 `keyless` control on a control-plane env is recorded in the shape and nothing
@@ -256,7 +263,7 @@ RecordBundle admitted it into your ledger, so with `flux_verify = enforce` the
 hub applies only what the control plane recorded for your org, even if a hub
 object, a registry tag or a ledger row is written by something else. It does
 **not** prove where the bundle was built (a stolen `deploy:write` token can still
-record one); that is `trusted_builder`.
+record one); that is `trusted_builder` (recorded only, not enforced yet).
 
 The signature is cosign's: the `sha256-<hex>.sig` tag beside the bundle in the
 platform registry, verified offline against the org's public keys. Flux's

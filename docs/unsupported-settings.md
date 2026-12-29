@@ -51,6 +51,9 @@ checkout:
 forge env deploy <env> <version> --rerecord-bundle
 ```
 
+That replaces the whole bundle, manifests included. Run it from the release's own
+commit, with only that setting changed.
+
 A composed release can't be re-recorded: compose a new one.
 
 A control plane offers the license gate, the analytics mode and telemetry exports only while it can enforce or deliver them. If one of these worked for the environment before, try again in a few minutes.

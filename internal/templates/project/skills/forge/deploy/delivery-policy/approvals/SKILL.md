@@ -1,9 +1,15 @@
 ---
 name: deploy/delivery-policy/approvals
-description: `delivery_policy.approvals = forge.Approvals {…}` — how many distinct people must approve a promotion to an env (one-person approval, the two-person rule), who may approve (`approvers`, `approver_roles`), the four-eyes rule (`requester_counts = False`), how long a request stays open (`expires`), rollbacks (`exempt_rollback`), and what forge refuses. The rules are declared only until the env's control plane advertises `enforces-approvals`. Use to require a second person before prod.
+description: `delivery_policy.approvals = forge.Approvals {…}` — how many distinct people must approve a promotion to an env (one-person approval, the two-person rule), who may approve (`approvers`, `approver_roles`), the four-eyes rule (`requester_counts = False`), how long a request stays open (`expires`), rollbacks (`exempt_rollback`), and what forge refuses. Not enforced yet, head count or rules: Reliant Cloud does not advertise `enforces-approvals`; approval_hook is the approval that blocks today.
 ---
 
 # Approvals
+
+**Not enforced yet.** Reliant Cloud does not judge approvals (it does not
+advertise `enforces-approvals`), and forge judges none for an env with no control
+plane: neither the head count nor the rules below refuses a promotion. For an
+approval that blocks today, use `approval_hook`
+(`deploy/delivery-policy/approval-hook`).
 
 `required` counts distinct people, the requester included.
 

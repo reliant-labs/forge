@@ -22,12 +22,20 @@ type rubyData struct {
 }
 
 var (
-	gemfileRubyRE = regexp.MustCompile(`(?m)^\s*ruby\s+["'](?:~>\s*|>=\s*)?(\d+\.\d+)`)
-	gemPathRE     = regexp.MustCompile(`(?m)^\s*(?:gem\s+["'][^"']+["'].*(?:path|git):|gemspec\b)`)
-	gemNamedRE    = func(name string) *regexp.Regexp {
+	// gemfileRubyRE reads the Gemfile's `ruby` line: its operator, major,
+	// minor and patch, and what follows the version (a second requirement).
+	gemfileRubyRE = regexp.MustCompile(`(?m)^\s*ruby\s+["']\s*(~>|>=)?\s*(\d+)\.(\d+)(?:\.(\d+))?\s*["']\s*(,\s*["'])?`)
+	// gemfileRubyFileRE is `ruby file: ".ruby-version"`: that file, enforced.
+	gemfileRubyFileRE = regexp.MustCompile(`(?m)^\s*ruby\s+file:\s*["']\.ruby-version["']`)
+	rubyPatchRE       = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	gemPathRE         = regexp.MustCompile(`(?m)^\s*(?:gem\s+["'][^"']+["'].*(?:path|git):|gemspec\b)`)
+	gemNamedRE        = func(name string) *regexp.Regexp {
 		return regexp.MustCompile(`(?m)^\s*gem\s+["']` + regexp.QuoteMeta(name) + `["']`)
 	}
-	rubyVersions = map[string]bool{"3.2": true, "3.3": true, "3.4": true}
+	// rubyVersions are the lines forge builds, and whether each still gets
+	// security fixes (ruby-lang.org/en/downloads/branches). An unsupported one
+	// is built only for an app that names it.
+	rubyVersions = map[string]bool{"3.2": false, "3.3": true, "3.4": true, "4.0": true}
 )
 
 func rubyBuilder(id string) func(*input) (any, error) {
@@ -41,17 +49,16 @@ func buildRuby(in *input, id string) (any, error) {
 	gemfile := in.read("Gemfile")
 	d := &rubyData{Label: in.unit.Stack.Framework, RubyVersion: rubyDefault, Port: in.resolvePort()}
 
-	if v := strings.TrimSpace(in.read(".ruby-version")); v != "" {
-		d.RubyVersion = pinRuby(in, strings.TrimPrefix(v, "ruby-"), ".ruby-version")
-	} else if m := gemfileRubyRE.FindStringSubmatch(gemfile); m != nil {
-		d.RubyVersion = pinRuby(in, m[1], "the Gemfile's `ruby` line")
-	}
+	d.RubyVersion = rubyVersionFor(in, gemfile)
 
 	files := []string{"Gemfile"}
 	if in.exists("Gemfile.lock") {
 		files = append(files, "Gemfile.lock")
 	} else {
 		in.assume("no Gemfile.lock: the image resolves gem versions at build time (commit a lockfile for reproducible builds)")
+	}
+	if gemfileRubyFileRE.MatchString(gemfile) {
+		files = append(files, ".ruby-version")
 	}
 	if gemPathRE.MatchString(gemfile) {
 		d.CopyAll = true
@@ -96,6 +103,39 @@ func buildRuby(in *input, id string) (any, error) {
 	return d, nil
 }
 
+// rubyVersionFor is the ruby image tag for the app. Bundler refuses to run on a
+// Ruby the Gemfile does not allow, so an exact patch there is that patch's
+// image; otherwise .ruby-version names the line, then the Gemfile's range does.
+func rubyVersionFor(in *input, gemfile string) string {
+	file := strings.TrimPrefix(strings.TrimSpace(in.read(".ruby-version")), "ruby-")
+	m := gemfileRubyRE.FindStringSubmatch(gemfile)
+	switch {
+	case len(m) > 4 && m[1] == "" && m[4] != "":
+		return exactRuby(in, m[2]+"."+m[3]+"."+m[4], "the Gemfile's `ruby` line")
+	case gemfileRubyFileRE.MatchString(gemfile) && rubyPatchRE.MatchString(file):
+		return exactRuby(in, file, "the Gemfile, through .ruby-version,")
+	case file != "":
+		return pinRuby(in, file, ".ruby-version")
+	case m == nil:
+		return rubyDefault
+	}
+	line := m[2] + "." + m[3]
+	// `>= 3.2` and `~> 3.2` allow every later 3.x. A second requirement may
+	// not, so the line the first one names is kept there.
+	open := m[1] == ">=" || (m[1] == "~>" && m[4] == "")
+	if open && m[5] == "" && m[2] == rubyDefault[:1] && line < rubyDefault {
+		return rubyDefault
+	}
+	return pinRuby(in, line, "the Gemfile's `ruby` line")
+}
+
+// exactRuby is the image of one patch release, which the Gemfile demands.
+func exactRuby(in *input, version, source string) string {
+	line := version[:strings.LastIndexByte(version, '.')]
+	in.assume("%s asks for exactly Ruby %s, and Bundler runs on no other: the image is ruby:%s-slim, which gets no later fixes. `~> %s.0` would take them", source, version, version, line)
+	return version
+}
+
 // pinRuby maps a requested Ruby to an image line forge maintains; anything
 // else falls back to the default and says so.
 func pinRuby(in *input, want, source string) string {
@@ -103,7 +143,10 @@ func pinRuby(in *input, want, source string) string {
 	if parts := strings.Split(want, "."); len(parts) >= 2 {
 		major = parts[0] + "." + parts[1]
 	}
-	if rubyVersions[major] {
+	if supported, ok := rubyVersions[major]; ok {
+		if !supported {
+			in.assume("%s asks for Ruby %s, which gets no more security fixes: the image is ruby:%s-slim as asked; move the app to %s or later", source, major, major, rubyDefault)
+		}
 		return major
 	}
 	in.assume("%s asks for Ruby %s, which forge has no image line for: the image is ruby:%s-slim", source, want, rubyDefault)

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.61.3] - 2026-12-29
+
+### Fixed
+
+- **cli:** report-bug sends only a sign-in for the control plane it reports to ([#4127](https://github.com/reliant-labs/forge/pull/4127))
+
 ## [v1.61.2] - 2026-12-29
 
 ### Fixed
@@ -11359,7 +11365,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.2...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.3...HEAD
+[v1.61.3]: https://github.com/reliant-labs/forge/compare/v1.61.2...v1.61.3
 [v1.61.2]: https://github.com/reliant-labs/forge/compare/v1.61.1...v1.61.2
 [v1.61.1]: https://github.com/reliant-labs/forge/compare/v1.61.0...v1.61.1
 [v1.61.0]: https://github.com/reliant-labs/forge/compare/v1.60.0...v1.61.0

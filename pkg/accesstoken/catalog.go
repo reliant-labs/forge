@@ -282,6 +282,7 @@ var catalog = []scopeEntry{
 	{scope: ScopeAdminRead, class: ClassStandard, bundles: inDeveloperAndUp},
 	{scope: ScopeAdminInvoke, class: ClassStandard, bundles: inAdminOnly},
 	{scope: ScopeReliantMobileRead, class: ClassPersonal, neverOnDaemon: true},
+	{scope: ScopeReliantMobileWorkspace, class: ClassPersonal, neverOnDaemon: true},
 }
 
 // entryOf returns scope's catalog row.

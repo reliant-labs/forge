@@ -16,7 +16,7 @@ func TestEventsReadScope_ParseAndIsInTheClosedSet(t *testing.T) {
 	if _, err := NewSet([]string{"events:read"}); err != nil {
 		t.Errorf("NewSet(events:read): %v", err)
 	}
-	if !slices.Equal(AllScopes[len(AllScopes)-4:], []Scope{ScopeEventsRead, ScopeAdminRead, ScopeAdminInvoke, ScopeReliantMobileRead}) {
+	if !slices.Equal(AllScopes[len(AllScopes)-5:], []Scope{ScopeEventsRead, ScopeAdminRead, ScopeAdminInvoke, ScopeReliantMobileRead, ScopeReliantMobileWorkspace}) {
 		t.Errorf("events:read and admin scopes are not appended in order: %v", AllScopes)
 	}
 	if i := slices.Index(AllScopes, ScopeEventsRead); i < 1 || AllScopes[i-1] != ScopeStatusPublish {

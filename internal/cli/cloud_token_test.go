@@ -293,6 +293,11 @@ func TestParseTokenScopes(t *testing.T) {
 	if _, err := parseTokenScopes(" , "); err == nil {
 		t.Error("an empty scope list must be refused")
 	}
+	for _, scopes := range []string{"reliant:mobile:workspace", "deploy:read,reliant:mobile:workspace"} {
+		if _, err := parseTokenScopes(scopes); err == nil || !strings.Contains(err.Error(), "dedicated mobile credential") {
+			t.Errorf("%s: err = %v, want mobile refusal", scopes, err)
+		}
+	}
 	// sourcemaps:write is a whole credential: alone it is accepted, beside
 	// anything else it is refused before the round trip.
 	if got, err := parseTokenScopes("sourcemaps:write"); err != nil || strings.Join(got, ",") != "sourcemaps:write" {

@@ -198,6 +198,7 @@ func admitsOnDaemon(scope Scope) bool {
 var personOnlyScopes = []Scope{
 	ScopeDaemonManage,
 	ScopeReliantMobileRead,
+	ScopeReliantMobileWorkspace,
 }
 
 // personOnly reports whether scope is in personOnlyScopes.
@@ -281,6 +282,7 @@ var actingUserScopes = []Scope{
 	ScopeInboxRead,
 	ScopeInboxManage,
 	ScopeReliantMobileRead,
+	ScopeReliantMobileWorkspace,
 	ScopeApprovalsDecide,
 	ScopeQuestionsAnswer,
 	// Connections are a person's: their accounts, sealed under their
@@ -500,7 +502,7 @@ func (g Grant) oauthClientScope() Scope {
 const ReliantMobileClientID = "reliant-mobile"
 
 func (g Grant) validateMobileClient() error {
-	mobile := g.Scopes.Has(ScopeReliantMobileRead)
+	mobile := g.Scopes.Has(ScopeReliantMobileRead) || g.Scopes.Has(ScopeReliantMobileWorkspace)
 	if !mobile {
 		if g.ClientID == ReliantMobileClientID {
 			return fmt.Errorf("%w: the mobile client requires its dedicated scope", ErrInvalidGrant)
@@ -520,7 +522,7 @@ func (g Grant) validateMobileClient() error {
 // consumer that checks the audience must never find one on a token that would
 // also pass a check that ignores it.
 func (g Grant) validateOAuthClient() error {
-	if g.Scopes.Has(ScopeReliantMobileRead) {
+	if g.Scopes.Has(ScopeReliantMobileRead) || g.Scopes.Has(ScopeReliantMobileWorkspace) {
 		return nil // validateMobileClient checked this distinct client purpose.
 	}
 	scope := g.oauthClientScope()
@@ -709,11 +711,27 @@ type Principal struct {
 	Audience string
 }
 
-// IsReliantMobile reports whether p has the dedicated mobile credential shape.
+// IsReliantMobile reports whether p has the dedicated read-only mobile credential shape.
 // Liveness and expiry are checked by the token authority during introspection.
 func (p *Principal) IsReliantMobile() bool {
+	return p.isReliantMobileScope(ScopeReliantMobileRead)
+}
+
+// IsReliantMobileWorkspace reports whether p has the dedicated workspace credential shape.
+// Liveness and expiry are checked by the token authority during introspection.
+func (p *Principal) IsReliantMobileWorkspace() bool {
+	return p.isReliantMobileScope(ScopeReliantMobileWorkspace)
+}
+
+// IsReliantMobileCredential identifies either dedicated mobile credential without
+// implying that their distinct scopes grant the same authority.
+func (p *Principal) IsReliantMobileCredential() bool {
+	return p.IsReliantMobile() || p.IsReliantMobileWorkspace()
+}
+
+func (p *Principal) isReliantMobileScope(scope Scope) bool {
 	return p != nil && !p.AllScopes && p.Resource == nil && !p.Ephemeral &&
-		p.Scopes.Has(ScopeReliantMobileRead) && len(p.Scopes) == 1 &&
+		p.Scopes.Has(scope) && len(p.Scopes) == 1 &&
 		p.ClientID == ReliantMobileClientID && p.Audience == "" &&
 		strings.TrimSpace(p.OrgID) != "" && strings.TrimSpace(p.ActingUserID) != "" && p.ExpiresAt != nil
 }

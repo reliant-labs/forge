@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.61.1] - 2026-12-29
+
+### Fixed
+
+- **slots:** on Windows forge machine slot count no longer fails or gets lost while other commands wait for a slot ([#4120](https://github.com/reliant-labs/forge/pull/4120))
+- **cache:** forge cache prog works when GOCACHE is not set, so a pinned forge builds under systemd, cron and sudo ([#4121](https://github.com/reliant-labs/forge/pull/4121))
+- **deploy:** the OpenBao converge Job retries a store that cannot judge its credential yet ([#4122](https://github.com/reliant-labs/forge/pull/4122))
+
 ## [v1.61.0] - 2026-12-29
 
 ### Added
@@ -11345,7 +11353,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.1...HEAD
+[v1.61.1]: https://github.com/reliant-labs/forge/compare/v1.61.0...v1.61.1
 [v1.61.0]: https://github.com/reliant-labs/forge/compare/v1.60.0...v1.61.0
 [v1.60.0]: https://github.com/reliant-labs/forge/compare/v1.59.0...v1.60.0
 [v1.59.0]: https://github.com/reliant-labs/forge/compare/v1.58.3...v1.59.0

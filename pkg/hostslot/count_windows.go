@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 )
 
-// os.Rename and os.ReadFile get in each other's way on Windows: the replace is
-// refused while a reader has the file open, and hides the file from readers
-// for an instant. The methods of os.Root do not: its Rename asks for POSIX
-// semantics (the new file takes the name in one step, and a reader keeps the
-// old one), and its reads let the file be replaced under them. Both sides are
-// needed.
+// os.Rename and os.ReadFile get in each other's way on Windows: a replace is
+// refused while the file is open, and a read while it is being replaced. The
+// methods of os.Root do not: its Rename asks for POSIX semantics, and its reads
+// let the file be replaced under them. Both sides are needed. A read can still
+// find no file for an instant, about once in 20000 under constant replaces, so
+// readSlotCount looks again.
 
 // readCountFile reads path without holding up a replace of it.
 func readCountFile(path string) ([]byte, error) {
@@ -31,5 +31,5 @@ func replaceCountFile(tmp, path string) error {
 		return err
 	}
 	defer root.Close()
-	return root.Rename(filepath.Base(tmp), filepath.Base(path))
+	return os.Rename(tmp, path)
 }

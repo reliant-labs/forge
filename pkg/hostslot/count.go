@@ -55,9 +55,7 @@ func retryRefused(op func() error) error {
 }
 
 // Seams for the tests: how the file is read, and whether a replace can hide it
-// from a reader for an instant. Only Windows does, and there only where
-// replaceCountFile gets no POSIX rename (a FAT drive) or a forge without it
-// writes the file.
+// from a reader for an instant, which only Windows does.
 var (
 	readFile         = readCountFile
 	replaceHidesFile = runtime.GOOS == "windows"

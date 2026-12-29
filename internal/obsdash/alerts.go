@@ -1268,6 +1268,10 @@ ORDER BY service`, windowFilter(p[pWindow]), sqlQuote(env), rpcServiceList(in), 
 // is the distance between two consecutive moves: the unchanged snapshots
 // exported inside it, and samples never exported, both fall in that distance.
 // The current silence (last move to now) is not a prior one.
+// A counter that began in the window (StartTimeUnix) moved at its first sample
+// too: a new pod's counter is first exported with its first call, already at 1,
+// and without this a rollout read as silence until the new pod's second call.
+// One that began earlier and is only seen again after a gap did not.
 func silentSQL(env string, in AlertInput, p map[string]float64) string {
 	return fmt.Sprintf(`WITH moves AS (
     SELECT service, arrayJoin(t) AS t
@@ -1277,7 +1281,9 @@ func silentSQL(env string, in AlertInput, p map[string]float64) string {
                arrayMap(x -> x.1, pts) AS ts,
                arrayMap(x -> x.2, pts) AS vs,
                if(any(AggregationTemporality) = 1, vs, arrayDifference(vs)) AS moved,
-               arrayFilter((tm, d) -> d != 0, ts, moved) AS t
+               any(AggregationTemporality) != 1
+                   AND min(StartTimeUnix) >= now() - INTERVAL 24 HOUR - INTERVAL %[1]s MINUTE - INTERVAL 1 MINUTE AS began,
+               arrayFilter((tm, d) -> d != 0, ts, if(began, arrayPushFront(arrayPopFront(moved), vs[1]), moved)) AS t
         FROM otel_metrics_sum
         WHERE MetricName = 'rpc.server.calls'
           AND TimeUnix >= now() - INTERVAL 24 HOUR - INTERVAL %[1]s MINUTE - INTERVAL 1 MINUTE

@@ -31,8 +31,10 @@ package cli
 // its own, the same window the cut-time write left open for a whole build.
 //
 // FAILURE IS THE BUILD'S RULE, AT THE DEPLOY. A declaration the control plane
-// REFUSED (an invalid shape, a kind change, a rejected credential) stops the
-// deploy before anything is promoted. One that could not be DELIVERED (no
+// REFUSED (an invalid shape, a kind change, a rejected credential), or that
+// forge refuses to send it, stops the deploy before anything is promoted; a
+// rollback alone goes on past some of forge's own refusals
+// (refused_rollback.go). One that could not be DELIVERED (no
 // credential, the control plane unreachable) warns and the deploy goes on:
 // its own promotion write reaches the same control plane or fails on its own.
 
@@ -104,9 +106,10 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		hostedEnvKindOf(entities) == deploytarget.HostedEnvLocal {
 		return ctx, nil
 	}
+	promoted := promotedRelease{env: env, version: version, ledger: ledger}
 	client, endpoint, err := envDeclarationClient(env, entities)
 	if err != nil {
-		return ctx, promotionDeclarationFailed(env, err)
+		return ctx, promotionDeclarationFailed(ctx, promoted, err)
 	}
 	if record == nil {
 		record, err = promotedBundle(ctx, client, env, version)
@@ -120,11 +123,20 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	if record != nil && record.Shape.Kind != "" {
 		shape, provenance = record.Shape, record.Provenance
 		from = "release " + version + "'s bundle " + shortDigest(record.Digest)
+		promoted.sealed = true
 	} else {
 		// No bundle was recorded, or an older server cannot serve it.
 		// The promotion's own render of the release, pinned to it, is
 		// the declaration it applies.
 		doc, perr := projectEnvShapeFn(withReleaseOrder(withHostedPinRelease(ctx, version), ledger.Releases, version, entities, os.Stderr), os.Stderr, env)
+		if perr != nil {
+			if err := checkoutPrivateRefusal(ctx, client, entities); err != nil {
+				return ctx, promotionDeclarationFailed(ctx, promoted, err)
+			}
+		}
+		if errors.Is(perr, release.ErrRefused) {
+			return ctx, promotionDeclarationFailed(ctx, promoted, perr)
+		}
 		if perr != nil {
 			fmt.Printf("[declare] Warning: env %s's declaration was not recorded (%v).\n"+
 				"[declare]   The deploy continues; `%s env shape %s` reproduces this.\n", env, perr, Name(), env)
@@ -141,7 +153,7 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	// the hosted publish must retry it, not project the checkout instead.
 	ctx = withPromotedDeclaration(ctx, shape, provenance)
 	if err := declareEnvShape(ctx, client, endpoint, env, entities, shape, provenance, split); err != nil {
-		return ctx, promotionDeclarationFailed(env, err)
+		return ctx, promotionDeclarationFailed(ctx, promoted, err)
 	}
 	if !cloud.ClaimableActive() {
 		// An anonymous deploy's output is held to a budget; what it
@@ -152,13 +164,35 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	return ctx, nil
 }
 
+// promotedRelease is the release a promotion is about to write into env.
+type promotedRelease struct {
+	env, version string
+	ledger       envLedger
+	// sealed: the declaration is the one the release's bundle carries, which
+	// no edit of this checkout changes.
+	sealed bool
+}
+
 // promotionDeclarationFailed is the failure rule above: nil (after a warning)
-// for a declaration that could not be delivered, the refusal otherwise.
-func promotionDeclarationFailed(env string, err error) error {
+// for a declaration that could not be delivered, or for one forge refuses on a
+// rollback (refused_rollback.go); the refusal otherwise.
+func promotionDeclarationFailed(ctx context.Context, p promotedRelease, err error) error {
+	env := p.env
+	if goesOnAsRollback(ctx, os.Stdout, "[declare]", env, p.version, p.ledger, err,
+		"env "+env+" keeps the declaration it had, so nothing else this release declares takes effect either") {
+		return nil
+	}
 	if declarationUndeliverable(err) {
 		fmt.Printf("[declare] Warning: env %s's declaration was not recorded: %v\n"+
 			"[declare]   The deploy continues; the next deploy that reaches the control plane records it.\n", env, err)
 		return nil
+	}
+	if p.sealed && errors.Is(err, release.ErrRefused) {
+		err = fmt.Errorf("%w\n\nIf release %s's bundle for env %s is what declares this, editing this checkout alone does not change it: "+
+			"cut a new release without it, or replace this release's bundle from the edited checkout "+
+			"(`%s env deploy %s %s --rerecord-bundle`; a composed release cannot be re-recorded). "+
+			"That replaces the whole bundle, manifests included: run it from the release's own commit with only that setting changed",
+			err, p.version, env, Name(), env, p.version)
 	}
 	return fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)
 }

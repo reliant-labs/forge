@@ -98,20 +98,34 @@ func TestE2EMobileOnlyEnvUpServesTheLoginBroker(t *testing.T) {
 	// Parallel e2e tests bring up their own api on the scaffolded default
 	// (8085), and resolve_port's reservations are per project, not per
 	// machine: this api binds a fixed free port instead, so it never holds
-	// another test's.
+	// another test's. The port sits below the ephemeral range: it stays
+	// unbound through generate and the build, and an ephemeral one was taken
+	// by another listener in that window (main-gate at 2f1ff2320bdd).
 	apiPortOf := regexp.MustCompile(`plugin\.resolve_port\([^\n]*, 8085\)`)
 	if !apiPortOf.MatchString(dev) {
 		t.Fatalf("dev main.k no longer resolves the api port from 8085; update this test's port override:\n%s", dev)
 	}
-	dev = apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortE2E(t)))
-	writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), withDevPostgresPassword(t, dev, rand.Text()))
+	dev = withDevPostgresPassword(t, dev, rand.Text())
 
 	t.Cleanup(func() {
 		if out, _, err := r.runExit(t, project, bin, "env", "down", "dev"); err != nil {
 			t.Errorf("cleanup own dev stack: %v\n%s", err, out)
 		}
 	})
-	r.run(t, project, bin, "env", "up", "dev", "--background", "--no-seed", "--no-install", "--target", "api")
+	// A process naming the chosen port can still take it before the api
+	// binds it; only that refusal picks another port, a bounded few times.
+	const attempts = 3
+	for attempt := 1; ; attempt++ {
+		writeFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"), apiPortOf.ReplaceAllLiteralString(dev, fmt.Sprint(freePortBelowEphemeralE2E(t))))
+		out, _, err := r.runExit(t, project, bin, "env", "up", "dev", "--background", "--no-seed", "--no-install", "--target", "api")
+		if err == nil {
+			break
+		}
+		if attempt == attempts || !strings.Contains(out, "held by a process forge doesn't manage") {
+			t.Fatalf("forge env up dev: %v\n%s", err, out)
+		}
+		t.Logf("env up attempt %d: the api port was taken by another process; retrying on a new port", attempt)
+	}
 
 	var status struct {
 		Runtime struct {

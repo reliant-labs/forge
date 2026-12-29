@@ -1377,6 +1377,15 @@ func recordEnvDeclaration(ctx context.Context, envName string, entities *KCLEnti
 func recordEnvDeclarationWith(ctx context.Context, envName string, entities *KCLEntities, client cloudCaller, endpoint string) error {
 	doc, err := projectEnvShapeFn(ctx, os.Stderr, envName)
 	if err != nil {
+		if perr := checkoutPrivateRefusal(ctx, client, entities); perr != nil {
+			return fmt.Errorf("env %q: %w", envName, perr)
+		}
+	}
+	// A refusal raised while projecting is not a projection failure.
+	if errors.Is(err, release.ErrRefused) {
+		return fmt.Errorf("env %q: %w", envName, err)
+	}
+	if err != nil {
 		// A PROJECTION failure is loud but not fatal, and the asymmetry
 		// with the recording below is the point. The caller asked to
 		// BUILD; refusing that because the env could not be projected —
@@ -1418,6 +1427,10 @@ func declareEnvShape(ctx context.Context, client cloudCaller, endpoint, envName 
 	shape release.Shape, provenance release.Provenance, split unitSplit) error {
 	ref := hostedEnvRefFor(envName, entities)
 	ref.Shape, ref.DeclaredBy = &shape, &provenance
+	// Before the bindings, whose refusal a rollback goes on past.
+	if err := answeredPrivateRefusal(ctx, client, shape); err != nil {
+		return fmt.Errorf("record env %q's declaration on the control plane at %s: %w", envName, endpoint, err)
+	}
 	// The bindings ride the SAME ensure as the shape, for the same reason:
 	// this is the one write that happens after a render, so it is the only
 	// one that knows which clusters the bundle rendered for.

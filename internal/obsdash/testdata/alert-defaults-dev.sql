@@ -215,7 +215,9 @@ WITH moves AS (
                arrayMap(x -> x.1, pts) AS ts,
                arrayMap(x -> x.2, pts) AS vs,
                if(any(AggregationTemporality) = 1, vs, arrayDifference(vs)) AS moved,
-               arrayFilter((tm, d) -> d != 0, ts, moved) AS t
+               any(AggregationTemporality) != 1
+                   AND min(StartTimeUnix) >= now() - INTERVAL 24 HOUR - INTERVAL 10 MINUTE - INTERVAL 1 MINUTE AS began,
+               arrayFilter((tm, d) -> d != 0, ts, if(began, arrayPushFront(arrayPopFront(moved), vs[1]), moved)) AS t
         FROM otel_metrics_sum
         WHERE MetricName = 'rpc.server.calls'
           AND TimeUnix >= now() - INTERVAL 24 HOUR - INTERVAL 10 MINUTE - INTERVAL 1 MINUTE

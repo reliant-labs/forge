@@ -783,7 +783,7 @@ func TestAdmissible_DaemonCarriesEveryScope(t *testing.T) {
 		t.Fatalf("a daemon wildcard resolved to a cluster workload's credential, or the cluster class changed: %s", got)
 	}
 	// The person-only scopes, by name, for the same reason.
-	if !slices.Equal(personOnlyScopes, []Scope{ScopeDaemonManage, ScopeReliantMobileRead}) {
+	if !slices.Equal(personOnlyScopes, []Scope{ScopeDaemonManage, ScopeReliantMobileRead, ScopeReliantMobileWorkspace}) {
 		t.Fatalf("personOnlyScopes changed: %v; name the new member here on purpose", personOnlyScopes)
 	}
 

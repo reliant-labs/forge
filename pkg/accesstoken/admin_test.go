@@ -25,7 +25,7 @@ func TestAdminScopes_ParseAndIsInTheClosedSet(t *testing.T) {
 		}
 	}
 	i := slices.Index(AllScopes, ScopeAdminRead)
-	if i < 1 || AllScopes[i-1] != ScopeEventsRead || i+2 != len(AllScopes)-1 || AllScopes[i+1] != ScopeAdminInvoke {
+	if i < 1 || AllScopes[i-1] != ScopeEventsRead || i+3 != len(AllScopes)-1 || AllScopes[i+1] != ScopeAdminInvoke {
 		t.Errorf("admin scopes are not appended last after events:read: %v", AllScopes)
 	}
 }

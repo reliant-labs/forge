@@ -279,6 +279,8 @@ const (
 
 	// ScopeReliantMobileRead is the dedicated, client-bound mobile read credential.
 	ScopeReliantMobileRead Scope = "reliant:mobile:read"
+	// ScopeReliantMobileWorkspace is the distinct, client-bound mobile workspace credential.
+	ScopeReliantMobileWorkspace Scope = "reliant:mobile:workspace"
 
 	// ScopeInboxRead lists the person's inbox.
 	ScopeInboxRead Scope = "inbox:read"
@@ -660,6 +662,7 @@ var AllScopes = []Scope{
 	ScopeAdminRead,
 	ScopeAdminInvoke,
 	ScopeReliantMobileRead,
+	ScopeReliantMobileWorkspace,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

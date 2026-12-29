@@ -4,10 +4,10 @@
 # existing-digest reuse only with the workflow's signature and provenance from
 # a run on the tag at its commit (and never signed or attested again), signing
 # and provenance verified before anything is attached or pinned, the pin pull
-# request for a stable tag only, and a push whose token is in no command's
-# arguments. Run for every component (COMPONENT narrows it to one). Stub
-# docker, cosign, gh and image build, a throwaway git remote, and a git wrapper
-# that records every argv; no network.
+# request for a stable tag only and never open without its hold label, and a
+# push whose token is in no command's arguments. Run for every component
+# (COMPONENT narrows it to one). Stub docker, cosign, gh and image build, a
+# throwaway git remote, and a git wrapper that records every argv; no network.
 # shellcheck disable=SC2015 # `a && b || fail`: fail runs when either is false, as meant
 set -euo pipefail
 if [ -z "${COMPONENT:-}" ]; then
@@ -32,6 +32,7 @@ token="ghs_forgeTestTokenDoNotLeak0123456789"
 image="ghcr.io/reliant-labs/$COMPONENT"
 d_old="sha256:$(printf 'a%.0s' $(seq 1 64))"
 d_new="sha256:$(printf 'b%.0s' $(seq 1 64))"
+unset DOCKER_CONFIG
 export GH_TOKEN="$token" GITHUB_REPOSITORY=reliant-labs/forge IMAGE="$image" RUNNER_TEMP="$fx/runner"
 export GIT_CONFIG_GLOBAL="$fx/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 export GIT_AUTHOR_NAME=F GIT_AUTHOR_EMAIL=f@x.invalid GIT_COMMITTER_NAME=F GIT_COMMITTER_EMAIL=f@x.invalid
@@ -44,6 +45,11 @@ export CALLS="$fx/calls" CREDENTIAL_OUT="$fx/credential"
 # Every stub appends "<tool> <argv joined by spaces>" to $CALLS.
 cat > "$fx/bin/docker" << 'EOF'
 #!/usr/bin/env bash
+if [ -n "${DOCKER_CONFIG:-}" ]; then
+  echo "anonymous docker $* config=$(ls -A "$DOCKER_CONFIG") token=${GH_TOKEN:-}" >> "$CALLS"
+  [ -z "${STUB_ANON_ERR:-}" ] || { echo "$STUB_ANON_ERR" >&2; exit 1; }
+  exit 0
+fi
 echo "docker $*" >> "$CALLS"
 case "$*" in
   "buildx imagetools inspect "*"--format"*)
@@ -68,7 +74,8 @@ cat > "$fx/bin/gh" << 'EOF'
 echo "gh $*" >> "$CALLS"
 case "$1 $2" in
   "attestation verify") exit "${STUB_ATTEST_RC:-0}" ;;
-  "release upload" | "pr create") ;;
+  "release upload") ;;
+  "pr create") exit "${STUB_PR_RC:-0}" ;;
   *) echo "unexpected gh: $*" >&2; exit 90 ;;
 esac
 EOF
@@ -252,6 +259,34 @@ grep -E '^git .* push ' "$CALLS" | grep -qE " file://$fx/origin.git HEAD:refs/he
 ! grep -E '^git .* push ' "$CALLS" | grep -q '@github.com' || fail "the push URL carries credentials"
 grep -qxF "password=$token" "$CREDENTIAL_OUT" && grep -qxF "username=x-access-token" "$CREDENTIAL_OUT" \
   || fail "the credential helper does not supply the token: $(cat "$CREDENTIAL_OUT")"
+# It is opened held, and says what ends the hold and what the registry serves
+# to a caller with no credentials.
+called "^gh pr create .* --label hold --body " || fail "the pin PR is not held: $(cat "$CALLS")"
+# shellcheck disable=SC2016 # Markdown, not a command
+called '^`hold` stays until the image has been pulled by digest without signing in, for linux/amd64 and linux/arm64' || fail "the pin PR does not say what ends its hold"
+called "^anonymous docker buildx imagetools inspect $ref config= token=\$" || fail "the pull check is not anonymous: $(cat "$CALLS")"
+called 'the image can be pulled without signing in\.$' || fail "public image: $(cat "$CALLS")"
+if [ "$COMPONENT" = forge-ml-remediator ]; then
+  called '^Merging this turns the remediation executor on by default' || fail "the ML pin does not say what it turns on"
+else
+  ! called 'remediation executor' || fail "the pin names the ML executor"
+fi
+# drop_pin: the pin branch goes, so the same tag can be pinned again.
+drop_pin() { "$REAL_GIT" -C "$fx/origin.git" update-ref -d "refs/heads/release/$pin_branch-v1.2.3"; }
+for answer in "403 Forbidden|the image is private: an organization owner has to make it public first" "$ref: 403: dial tcp: i/o timeout|is not known, the registry did not answer"; do
+  drop_pin
+  STUB_ANON_ERR="${answer%%|*}" IMAGE_REMOTE="file://$fx/origin.git" run 0 finish v1.2.3 "$ref" false
+  called "${answer#*|}" || fail "${answer%%|*}: $(cat "$CALLS")"
+done
+# gh labels a pull request after it opened it: when either fails, the step
+# fails and the pin branch is gone, which closes what was opened.
+drop_pin
+STUB_PR_RC=1 IMAGE_REMOTE="file://$fx/origin.git" run 1 finish v1.2.3 "$ref" false
+called '^gh pr create .* --label hold ' || fail "no held pin PR was tried"
+! origin_has release/$pin_branch-v1.2.3 || fail "a pin without its hold label stays open"
+grep -q 'not opened with its hold label' "$fx/err" || fail "a failed label does not say so: $(cat "$fx/err")"
+IMAGE_REMOTE="file://$fx/origin.git" run 0 finish v1.2.3 "$ref" false
+origin_has release/$pin_branch-v1.2.3 || fail "the retry did not push the pin branch"
 # The helper is the token's only way in: without GH_TOKEN the pin is refused.
 GH_TOKEN="" IMAGE_REMOTE="file://$fx/origin.git" run 1 finish v1.2.4 "$image:v1.2.4@$d_new" false
 ! origin_has release/$pin_branch-v1.2.4 || fail "pinned without GH_TOKEN"

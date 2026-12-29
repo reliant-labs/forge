@@ -198,6 +198,14 @@ wait_for() {
   done
 }
 
+# still_uninitialised ADDR: dies (exit 1) unless the last health answer, read by
+# wait_for, really said "not initialised". A store that stopped answering while
+# it was given time to rejoin has said nothing, and that is no verdict.
+still_uninitialised() {
+  jq -e '.initialized == false' "$TMP/health" >/dev/null 2>&1 ||
+    die "$1 stopped answering before it could be told whether it is initialised; last: $(head -c 200 "$TMP/health" 2>/dev/null | tr '\n' ' ') $(head -c 200 "$TMP/curl.err" 2>/dev/null)"
+}
+
 # ---- Kubernetes ------------------------------------------------------------
 
 # k8s_has KIND NAME: 0 present, 1 absent; anything else (forbidden, API down)
@@ -222,12 +230,30 @@ applied_doc() {
 
 # ---- credentials -----------------------------------------------------------
 
-# unreachable WHAT: dies (exit 1, which the Job retries) when the last call got
-# no answer. An unreachable store says nothing about the credential, so it must
-# never fall through to "no usable credential", a verdict (exit 64) that fails
-# the Job at once.
-unreachable() {
-  [ "$API_CODE" != 000 ] || die "$1: $(api_failure)"
+# ask_credential WHAT METHOD PATH [BODY]: an api call whose answer decides
+# whether a credential is usable. No answer, a 429 and a 5xx (a node that is not
+# active yet, storage that does not answer) say nothing about the credential, so
+# they must never fall through to "no usable credential", a verdict (exit 64)
+# that fails the Job at once. A 429 or 5xx is asked again API_RETRIES times;
+# after that, and after api()'s own retries of a dead connection, this dies
+# (exit 1, which the Job retries up to its backoffLimit).
+ask_credential() {
+  local what=$1 attempt=0 delay=$RETRY_BASE_SECONDS
+  shift
+  while :; do
+    api "$@"
+    case "$API_CODE" in
+      000) die "$what: $(api_failure)" ;;
+      429|5??) ;;
+      *) return 0 ;;
+    esac
+    attempt=$((attempt + 1))
+    [ "$attempt" -le "$API_RETRIES" ] || die "$what: $(api_failure)"
+    log "$what: $(api_failure); retry $attempt/$API_RETRIES in ${delay}s"
+    sleep "$delay"
+    delay=$((delay * 2))
+    [ "$delay" -le 15 ] || delay=15
+  done
 }
 
 jwt_login() {
@@ -235,8 +261,7 @@ jwt_login() {
   local body
   body=$(jq -n --rawfile jwt "$TOKEN_FILE" --arg role "$CONVERGE_ROLE" '{jwt: ($jwt | rtrimstr("\n")), role: $role}')
   TOKEN=""
-  api POST "auth/$SELF_MOUNT/login" "$body"
-  unreachable "logging in on $SELF_MOUNT"
+  ask_credential "logging in on $SELF_MOUNT" POST "auth/$SELF_MOUNT/login" "$body"
   [ "$API_CODE" = 200 ] || return 1
   TOKEN=$(jq -r '.auth.client_token // empty' "$TMP/resp")
   [ -n "$TOKEN" ]
@@ -244,8 +269,7 @@ jwt_login() {
 
 token_valid() {
   [ -n "$TOKEN" ] || return 1
-  api GET auth/token/lookup-self
-  unreachable "checking the token"
+  ask_credential "checking the token" GET auth/token/lookup-self
   [ "$API_CODE" = 200 ]
 }
 
@@ -257,7 +281,8 @@ authenticate() {
   fi
   if jwt_login; then TOKEN_KIND=jwt; log "logged in as $CONVERGE_ROLE on $SELF_MOUNT"; return 0; fi
   if k8s_has secret "$RECOVERY"; then
-    TOKEN=$(recovery_field root-token 2>/dev/null || true)
+    # The Secret is there, so failing to read it is not its absence.
+    TOKEN=$(recovery_field root-token) || die "cannot read the root token in Secret $RECOVERY"
     if token_valid; then TOKEN_KIND=root; log "converging as the initial root token (revoked at the end of this run)"; return 0; fi
   fi
   TOKEN=""
@@ -641,11 +666,15 @@ converge)
     if k8s_has secret "$RECOVERY"; then
       # A Raft node that lost its volume looks uninitialised until it has
       # rejoined its peers; give it the chance before calling it a wipe.
-      WAIT_SECONDS=${OPENBAO_REJOIN_SECONDS:-90} wait_for "$INIT_ADDR" '.initialized == true' soft ||
+      WAIT_SECONDS=${OPENBAO_REJOIN_SECONDS:-90} wait_for "$INIT_ADDR" '.initialized == true' soft || {
+        still_uninitialised "$INIT_ADDR"
         refuse "the store reports it is NOT initialised, but Secret $RECOVERY already exists. Initialising would strand the recovery material it holds. Storage may have been wiped or pointed at an empty database: restore it, or delete the Secret yourself once you are sure the old store is gone"
+      }
     elif k8s_has configmap "$APPLIED_CM"; then
-      WAIT_SECONDS=${OPENBAO_REJOIN_SECONDS:-90} wait_for "$INIT_ADDR" '.initialized == true' soft ||
+      WAIT_SECONDS=${OPENBAO_REJOIN_SECONDS:-90} wait_for "$INIT_ADDR" '.initialized == true' soft || {
+        still_uninitialised "$INIT_ADDR"
         refuse "the store reports it is NOT initialised, but ConfigMap $APPLIED_CM records that it was set up before. Initialising would replace it with an empty store under new recovery keys. Storage may have been wiped or pointed at an empty database: restore it, or delete the ConfigMap yourself once you are sure the old store is gone"
+      }
     else
       initialise
     fi

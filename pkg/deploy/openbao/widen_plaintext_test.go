@@ -99,12 +99,15 @@ func runWiden(t *testing.T, addr, caFile string, extraEnv ...string) widenRun {
 	applied := write("applied.json", `{"kv":{"mount":"secret"},"mounts":[],"policies":[],"roles":[]}`, 0o644)
 	token := write("token", "a.projected.token", 0o644)
 	// A store that was already converged once has an applied-document ConfigMap
-	// and no recovery Secret to fall back on.
+	// and no recovery Secret to fall back on, unless FAKE_ROOT_TOKEN gives it one.
 	write("kubectl", `#!/bin/bash
 case "$*" in
   *"get configmap"*"-o name"*) echo configmap/applied; exit 0 ;;
   *"get configmap"*jsonpath*) cat "$FAKE_APPLIED"; exit 0 ;;
-  *"get secret"*) echo 'Error from server (NotFound): secrets "recovery" not found' >&2; exit 1 ;;
+  *"get secret"*"-o name"*) [ -n "$FAKE_ROOT_TOKEN" ] && { echo secret/recovery; exit 0; }
+    echo 'Error from server (NotFound): secrets "recovery" not found' >&2; exit 1 ;;
+  *"get secret"*jsonpath*) [ -z "$FAKE_ROOT_TOKEN_UNREADABLE" ] || { echo 'the server is currently unable to handle the request' >&2; exit 1; }
+    printf %s "$FAKE_ROOT_TOKEN" | base64; exit 0 ;;
 esac
 exit 0
 `, 0o755)

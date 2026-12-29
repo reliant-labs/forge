@@ -66,6 +66,9 @@ One HTTPS request, `POST https://admin.reliantapi.com/controlplane.v1.ForgeRepor
 When you are logged in (`forge login`) and do not pass `--anonymous`, the request also
 carries your login as a bearer token, and the report records your user and organization
 id so the team can follow up. A token the server cannot validate is ignored.
+Only a sign-in for the control plane the report goes to is sent. A token in
+`FORGE_CONTROL_PLANE_TOKEN` never is, because it may belong to another control plane:
+where that is the only credential, such as in CI, the report is filed without your ids.
 
 The response is empty: the endpoint returns nothing about any report.
 

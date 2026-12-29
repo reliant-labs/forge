@@ -57,7 +57,8 @@ without sending it. forge sends no report unless someone runs this command
 (its anonymous usage events are another matter: forge telemetry --help).
 
 When you are logged in (forge login), the report carries your user id so
-the team can follow up; --anonymous leaves it off.
+the team can follow up; --anonymous leaves it off. A token in
+FORGE_CONTROL_PLANE_TOKEN is never sent: it may belong to another control plane.
 
 Exit status is non-zero when the report could not be filed.`,
 		Example: `  forge report-bug --severity high \
@@ -141,12 +142,14 @@ func printReportResult(w io.Writer, output string, res bugreport.Result) error {
 
 // forgeBugReportFiler targets the reporting endpoint with forge's state
 // directory, presenting this machine's sign-in for that endpoint unless
-// anonymous. A sign-in that does not resolve is simply not presented.
+// anonymous. A sign-in that does not resolve is simply not presented, and
+// neither is $FORGE_CONTROL_PLANE_TOKEN: it is the project's credential, which
+// may belong to another control plane (cloud.ResolveSignIn).
 func forgeBugReportFiler(anonymous bool) *bugreport.Filer {
 	endpoint := bugreport.DefaultEndpoint()
 	f := &bugreport.Filer{Endpoint: endpoint, State: bugreport.NewState(forgeStateDir())}
 	if !anonymous {
-		if cred, err := cloud.ResolveCredential("", cloud.Endpoint{URL: endpoint}); err == nil {
+		if cred, err := cloud.ResolveSignIn(cloud.Endpoint{URL: endpoint}); err == nil {
 			f.Token = cred.Token
 		}
 	}

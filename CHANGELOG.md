@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.61.2] - 2026-12-29
+
+### Fixed
+
+- **bundle:** an env on forge.OnExternal no longer drops the declared-env catalog ([#4126](https://github.com/reliant-labs/forge/pull/4126))
+
+## [v1.61.1] - 2026-12-29
+
+### Fixed
+
+- **slots:** on Windows forge machine slot count no longer fails or gets lost while other commands wait for a slot ([#4120](https://github.com/reliant-labs/forge/pull/4120))
+- **cache:** forge cache prog works when GOCACHE is not set, so a pinned forge builds under systemd, cron and sudo ([#4121](https://github.com/reliant-labs/forge/pull/4121))
+- **deploy:** the OpenBao converge Job retries a store that cannot judge its credential yet ([#4122](https://github.com/reliant-labs/forge/pull/4122))
+
+## [v1.61.0] - 2026-12-29
+
+### Added
+
+- **release:** declare release_health.quiet and health_gate require = "traffic" ([#4089](https://github.com/reliant-labs/forge/pull/4089))
+- **accesstoken:** add mobile read grant ([#4117](https://github.com/reliant-labs/forge/pull/4117))
+- **deploy:** forge.SecretRoller takes a release_owner, so an env with a followed store name can compose a snapshot ([#4107](https://github.com/reliant-labs/forge/pull/4107))
+
+### Changed
+
+- quarantine flaky TestSmoke_SealKeyRotationRehearsal (pkg/deploy/openbao) ([#4091](https://github.com/reliant-labs/forge/pull/4091))
+- **mobile:** the iOS sign-in flow waits longer for the signed-in screen ([#4093](https://github.com/reliant-labs/forge/pull/4093))
+- **ocirepo:** the push tests no longer share a connection pool that another test's end closes ([#4113](https://github.com/reliant-labs/forge/pull/4113))
+- **kcl:** render an environment without the YAML copy or a schema instance per plain env var ([#4114](https://github.com/reliant-labs/forge/pull/4114))
+- **cli:** env status reads a hosted env's releases only down to the one it runs ([#4096](https://github.com/reliant-labs/forge/pull/4096))
+- **lint:** the closed-sets lint loads the declared packages together, not once per set ([#4111](https://github.com/reliant-labs/forge/pull/4111))
+- **build:** the reproducible-image test builds from its own project root, not the forge checkout ([#4119](https://github.com/reliant-labs/forge/pull/4119))
+
+### Fixed
+
+- **deploy:** say that a claimed backend gets outbound internet only once billing is set up ([#4087](https://github.com/reliant-labs/forge/pull/4087))
+- **generate:** a migration Postgres cannot parse fails generate, with its file and line ([#4098](https://github.com/reliant-labs/forge/pull/4098))
+- **slots:** a command in another PID namespace waits for a slot instead of taking a same-numbered holder for its parent ([#4094](https://github.com/reliant-labs/forge/pull/4094))
+- **generate:** a table named drives becomes the entity Drive, not Drife ([#4095](https://github.com/reliant-labs/forge/pull/4095))
+- **build:** a DockerBuild whose Dockerfile does not exist fails instead of reporting OK, and -C finds it in the project ([#4097](https://github.com/reliant-labs/forge/pull/4097))
+- **testreport:** a test that simulates an outage and fails an assertion is rerun, not put down to the host's network ([#4105](https://github.com/reliant-labs/forge/pull/4105))
+- **storage:** the Go cache trim keeps the files of a go test or lint that runs past 3 hours ([#4108](https://github.com/reliant-labs/forge/pull/4108))
+- **scaffold:** project new refuses a --mod without a slash at once, and names no build for a plain HTML site ([#4101](https://github.com/reliant-labs/forge/pull/4101))
+- **env:** env down also stops the host infrastructure env up started with -D options ([#4103](https://github.com/reliant-labs/forge/pull/4103))
+- **generate:** a newer rrweb in a pnpm or yarn app is kept, not downgraded to the runtime's peer version ([#4106](https://github.com/reliant-labs/forge/pull/4106))
+- **new:** Ruby and Rust apps deployed without a Dockerfile are built with a version that still gets security fixes ([#4104](https://github.com/reliant-labs/forge/pull/4104))
+- **release:** a cut that fails on a hosted static site can be retried under the same version ([#4112](https://github.com/reliant-labs/forge/pull/4112))
+- **generate:** during a merge, a conflict between two generated versions regenerates, and a hand edit is refused at the start ([#4099](https://github.com/reliant-labs/forge/pull/4099))
+- **slots:** on Windows a waiting command keeps the machine's slot count while the count is being replaced ([#4118](https://github.com/reliant-labs/forge/pull/4118))
+- **generate:** a failed run puts back the lockfile and other files its package manager wrote ([#4102](https://github.com/reliant-labs/forge/pull/4102))
+- **storage:** storage gc trims the Docker build cache when the default builder is unreachable, and names what to change when another is ([#4100](https://github.com/reliant-labs/forge/pull/4100))
+- **upgrade:** starter files nobody edited get template changes, and the summary names what is left to do ([#4116](https://github.com/reliant-labs/forge/pull/4116))
+- **release:** a snapshot cut records its migrations and rollback-floor declarations, so an env with a declared floor admits it ([#4110](https://github.com/reliant-labs/forge/pull/4110))
+- **env:** quick saves no longer leave a stale API holding the port under air ([#4109](https://github.com/reliant-labs/forge/pull/4109))
+
 ## [v1.60.0] - 2026-12-27
 
 ### Added
@@ -11305,7 +11359,10 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.60.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.2...HEAD
+[v1.61.2]: https://github.com/reliant-labs/forge/compare/v1.61.1...v1.61.2
+[v1.61.1]: https://github.com/reliant-labs/forge/compare/v1.61.0...v1.61.1
+[v1.61.0]: https://github.com/reliant-labs/forge/compare/v1.60.0...v1.61.0
 [v1.60.0]: https://github.com/reliant-labs/forge/compare/v1.59.0...v1.60.0
 [v1.59.0]: https://github.com/reliant-labs/forge/compare/v1.58.3...v1.59.0
 [v1.58.3]: https://github.com/reliant-labs/forge/compare/v1.58.2...v1.58.3

@@ -282,4 +282,5 @@ The converge Job retries a connection-level failure (no HTTP answer: a node drai
 a pod restart behind the Service, a proxy hiccup) with bounded backoff, and fails
 fast on a real API error, quoting the store's actual answer. It never replays
 `sys/init` or a mount enable after an ambiguous failure. A refused credential is a
-verdict (exit 64); an unreachable store is not, and is retried by the Job.
+verdict (exit 64). A store that is unreachable, or answers a login or token check
+with 429 or a 5xx, is not: it is asked again a few times, then retried by the Job.

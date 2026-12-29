@@ -599,8 +599,50 @@ func TestResolveFromEnvironment(t *testing.T) {
 	if cfg.Overlay != overlay || cfg.Trusted != trusted || cfg.StatsPath != "/x/stats" {
 		t.Fatalf("cfg = %+v", cfg)
 	}
-	if _, err := Resolve(Config{}, func(string) string { return "" }); err == nil {
-		t.Fatal("Resolve with no overlay succeeded")
+	if _, err := Resolve(Config{}, func(k string) string { return map[string]string{"GOCACHE": "off"}[k] }); err == nil {
+		t.Fatal("Resolve with GOCACHE=off succeeded")
+	}
+}
+
+// TestResolveWithoutGOCACHE: cmd/go can start the helper before it exports
+// GOCACHE, so the overlay is then the directory cmd/go itself would use.
+func TestResolveWithoutGOCACHE(t *testing.T) {
+	fromFile, trusted := t.TempDir(), t.TempDir()
+	goenv := filepath.Join(t.TempDir(), "env")
+	write := func(lines string) {
+		t.Helper()
+		if err := os.WriteFile(goenv, []byte(lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resolve := func(goenv string) (Config, error) {
+		return Resolve(Config{Trusted: trusted}, func(k string) string { return map[string]string{"GOENV": goenv}[k] })
+	}
+
+	write("GOFLAGS=-trimpath\nGOCACHE=/overridden\nGOCACHE=" + fromFile + "\n")
+	if cfg, err := resolve(goenv); err != nil || cfg.Overlay != fromFile {
+		t.Fatalf("overlay = %q, %v; want the go env file's %q", cfg.Overlay, err, fromFile)
+	}
+
+	// The trusted tier stays read-only whichever way the overlay was found.
+	write("GOCACHE=" + trusted + "\n")
+	if _, err := resolve(goenv); err == nil {
+		t.Fatal("Resolve took the trusted tier from the go env file as its overlay")
+	}
+
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(k, home)
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("GOFLAGS=-trimpath\n")
+	for _, file := range []string{goenv, "off"} {
+		if cfg, err := resolve(file); err != nil || cfg.Overlay != filepath.Join(base, "go-build") {
+			t.Fatalf("GOENV=%s: overlay = %q, %v; want %q", file, cfg.Overlay, err, filepath.Join(base, "go-build"))
+		}
 	}
 }
 

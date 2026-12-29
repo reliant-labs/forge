@@ -253,6 +253,17 @@ func (ci *ciIdentity) resolveCredentialFor(flagToken string, ep Endpoint, scope 
 	return resolveStoredCredential(ep, tokenEnv, ciHelp, hint, nil)
 }
 
+// ResolveSignIn resolves only this machine's sign-in for ep: the credential
+// helper's answer when a host signs in, else what `forge login` stored for
+// ep.URL. Both are bound to the endpoint they were issued for. A token in an
+// environment variable is not: nothing says which control plane it belongs to.
+// So a command that talks to a control plane the project did not declare (a bug
+// report goes to Reliant whatever the project deploys to) resolves its
+// credential here, and never sends one control plane's token to another.
+func ResolveSignIn(ep Endpoint) (Credential, error) {
+	return resolveStoredCredential(ep, DefaultTokenEnv, "", "", nil)
+}
+
 // resolveStoredCredential is resolution past the flag and the env var: this
 // machine's one sign-in, the helper's when a host names one, else the
 // credentials file. ciHelp is a help line naming the CI identity, and hint why

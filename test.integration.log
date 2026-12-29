@@ -1,0 +1,41 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/8bb75e3c1b4d-1860123/lanes/forge-gate.Cy7fq6/integration.log
+=== FAIL go TestServiceDockerBuild_ReproducibleImageID (integration.log)
+--- FAIL: TestServiceDockerBuild_ReproducibleImageID (1.60s)
+    build_source_date_epoch_docker_integration_test.go:65: docker [build --no-cache -q --provenance=false --build-arg SOURCE_DATE_EPOCH=1700000000 -t forge-sde-test:latest -t forge-sde-test:a -f Dockerfile /home/workspace/.cache/main-gate/forge/src]: exit status 1
+        Dockerfile:2
+        --------------------
+           1 |     FROM scratch
+           2 | >>> COPY in.txt /in.txt
+           3 |     
+        --------------------
+        ERROR: failed to build: failed to solve: failed to compute cache key: failed to calculate checksum of ref v9hlh72159a3gman8s02hpqul::ke2dkgq8tzrnsp6knrlj8sgew: "/in.txt": not found
+=== FAIL go package github.com/reliant-labs/forge/internal/cli (integration.log)
+FAIL
+coverage: 5.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli	137.906s
+### /home/workspace/.cache/main-gate/forge/logs/8bb75e3c1b4d-1860123/lanes/forge-gate.Cy7fq6/integration.log: its last bytes
+skipping quarantined tests: ^(TestSmoke_SealKeyRotationRehearsal)$
+coverage: 2.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	0.021s	coverage: 2.7% of statements
+coverage: 63.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	0.135s	coverage: 63.0% of statements
+--- FAIL: TestServiceDockerBuild_ReproducibleImageID (1.60s)
+    build_source_date_epoch_docker_integration_test.go:65: docker [build --no-cache -q --provenance=false --build-arg SOURCE_DATE_EPOCH=1700000000 -t forge-sde-test:latest -t forge-sde-test:a -f Dockerfile /home/workspace/.cache/main-gate/forge/src]: exit status 1
+        Dockerfile:2
+        --------------------
+           1 |     FROM scratch
+           2 | >>> COPY in.txt /in.txt
+           3 |     
+        --------------------
+        ERROR: failed to build: failed to solve: failed to compute cache key: failed to calculate checksum of ref v9hlh72159a3gman8s02hpqul::ke2dkgq8tzrnsp6knrlj8sgew: "/in.txt": not found
+coverage: 45.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/blobstore	7.514s	coverage: 45.0% of statements
+coverage: 43.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	22.770s	coverage: 43.1% of statements
+coverage: 34.8% of statements
+ok  	github.com/reliant-labs/forge/internal/templates	108.861s	coverage: 34.8% of statements
+FAIL
+coverage: 5.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli	137.906s
+forge test capture: lane integration: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/8bb75e3c1b4d-1860123/lanes/forge-gate.Cy7fq6/runs/integration/integration)
+

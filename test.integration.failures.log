@@ -1,0 +1,15 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/8bb75e3c1b4d-1860123/lanes/forge-gate.Cy7fq6/integration.log
+=== FAIL go TestServiceDockerBuild_ReproducibleImageID (integration.log)
+--- FAIL: TestServiceDockerBuild_ReproducibleImageID (1.60s)
+    build_source_date_epoch_docker_integration_test.go:65: docker [build --no-cache -q --provenance=false --build-arg SOURCE_DATE_EPOCH=1700000000 -t forge-sde-test:latest -t forge-sde-test:a -f Dockerfile /home/workspace/.cache/main-gate/forge/src]: exit status 1
+        Dockerfile:2
+        --------------------
+           1 |     FROM scratch
+           2 | >>> COPY in.txt /in.txt
+           3 |     
+        --------------------
+        ERROR: failed to build: failed to solve: failed to compute cache key: failed to calculate checksum of ref v9hlh72159a3gman8s02hpqul::ke2dkgq8tzrnsp6knrlj8sgew: "/in.txt": not found
+=== FAIL go package github.com/reliant-labs/forge/internal/cli (integration.log)
+FAIL
+coverage: 5.8% of statements
+FAIL	github.com/reliant-labs/forge/internal/cli	137.906s

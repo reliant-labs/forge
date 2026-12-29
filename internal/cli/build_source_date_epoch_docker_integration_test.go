@@ -43,6 +43,12 @@ func TestServiceDockerBuild_ReproducibleImageID(t *testing.T) {
 	if err := os.WriteFile(in, []byte("same bytes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// forge assembles the argv from the project root it finds from its cwd
+	// (d561878ca): make dir that root, as `forge build` run in it would.
+	if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: repro\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
 	cfg := &config.ProjectConfig{Name: "repro"}
 	build := func(tag string) string {
 		t.Helper()

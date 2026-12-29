@@ -44,7 +44,7 @@ func newCacheProgCmd() *cobra.Command {
 		Short: "Serve go's GOCACHEPROG protocol: read the trusted tier, then the overlay; write only the overlay",
 		Long: "The GOCACHEPROG helper. go starts it once per command and speaks JSON on its stdin and\n" +
 			"stdout; it is not meant to be run by hand.\n\n" +
-			"--overlay defaults to $GOCACHE (go sets it for the helper). --trusted defaults to $" + gocacheprog.TrustedEnv + ",\n" +
+			"--overlay defaults to go's own GOCACHE, also where the variable is unset. --trusted defaults to $" + gocacheprog.TrustedEnv + ",\n" +
 			"else " + gocacheprog.DefaultTrustedDir + " when it exists. A trusted tier that is missing or unreadable\n" +
 			"is not an error: the build runs on the overlay alone. An overlay that is the trusted tier is refused.\n\n" +
 			"$" + gocacheprog.StatsEnv + "=<file> appends one JSON line of counters per go command at exit.",
@@ -56,7 +56,7 @@ func newCacheProgCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&cfg.Trusted, "trusted", "", "the trusted tier, read-only (default $"+gocacheprog.TrustedEnv+", else "+gocacheprog.DefaultTrustedDir+" if it exists)")
-	cmd.Flags().StringVar(&cfg.Overlay, "overlay", "", "the tier this build writes (default $GOCACHE)")
+	cmd.Flags().StringVar(&cfg.Overlay, "overlay", "", "the tier this build writes (default: go's GOCACHE)")
 	return cmd
 }
 

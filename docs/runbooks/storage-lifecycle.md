@@ -138,10 +138,11 @@ a repo takes 40-70 minutes on this machine, longer behind a heavy-slot queue),
 so the cutoff is also held back to the start of the oldest running Go toolchain
 process (`go`, `compile`, `link`, `vet`, `golangci-lint`, `staticcheck`,
 `govulncheck`) minus 1h5m. That is a lease read from the process table, not a
-bigger number: a build of any length is covered while it runs and nothing is
-retained after. A process older than 3h is a server (`go run` of a dev server),
-not a build, and does not count, or it would pin the cache for as long as it
-lives. On Linux a `go run` or `go tool` whose program is running is not a build
+bigger number: a build is covered while it runs and nothing is retained after. A `go run`, `go tool` or `forge generate --watch` older than 3h
+is a server (`go run` of a dev server), not a build, and does not count, or it
+would pin the cache for as long as it lives; so is any `go` outside Linux, where
+argv is not read. Any other toolchain process counts for up to 12h, past which
+it is taken to be hung. On Linux a `go run` or `go tool` whose program is running is not a build
 either: it has finished compiling and only waits on its child (on 2026-11-30 an
 hour-old `go run forge@v… project upgrade` held a 156 GiB cache filling at
 ~79 GiB/h, and every pass removed nothing). What it still holds is its
@@ -188,7 +189,7 @@ reading, failing them (2026-12-01). The soft line acts early, before full. Use
 **When the lease holds the trim back** and the disk is nearly full, this cache
 cannot free it: the pass says `leaving ~N GiB that running Go builds may
 hold`. Free space elsewhere, or wait for the build; a build stops counting
-after 3 hours.
+after 12 hours.
 
 The hard line's default fell from twice `host_reserve_gib` to `host_reserve_gib`,
 and its floor from 15 minutes to 1h05, on 2026-12-18. The same 878 GiB box
@@ -436,8 +437,12 @@ directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
 `~/.config` on Linux). `FORGE_STORAGE_POLICY` overrides it for all build hooks;
 `--policy` overrides a particular storage command. JSON is strict: unknown fields
 are errors. Use `forge storage register --builder relbuild` to adopt another
-local builder. An unavailable builder fails its own cleanup; independent healthy
-builders and registries still receive maintenance.
+local builder. An unavailable builder fails its own cleanup, naming the
+`builders` setting; independent healthy builders and registries still receive
+maintenance. One exception: when `builders` holds only the built-in `default` and
+that builder is unreachable (Docker Desktop without `/var/run/docker.sock`), the
+builder of the active Docker context (`docker_context`, else the current one) is
+maintained in its place, and the output says so.
 Remote Docker contexts/builders are refused. Registration pins the Docker context
 so a later context switch cannot redirect scheduled deletion elsewhere.
 

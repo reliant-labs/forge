@@ -31,9 +31,16 @@
 // way from the same render. The image tags themselves are left alone: the
 // journal names them, it never moves one.
 //
-// What it cannot do: resume a cut interrupted DURING its pushes. Some images
-// are then tagged and some are not, and no journal was written; that cut is
-// refused as it always was.
+// A cut that also ships hosted static sites writes an earlier journal, tagged
+// <v>.forge-cut-images (ImagesTag), once its images are pushed and before its
+// sites are. It names those sites as Pending, so a resume builds and pushes
+// them before it records anything. It has a tag of its own because a registry
+// may refuse to move one, and because a forge that predates Pending would
+// record the release without the sites: that forge never looks for this tag.
+//
+// What it cannot do: resume a cut interrupted DURING its image pushes. Some
+// images are then tagged and some are not, and no journal was written; that
+// cut is refused as it always was.
 package cutjournal
 
 import (
@@ -55,6 +62,9 @@ const (
 	LayerMediaType = "application/vnd.forge.cut-journal.v1+json"
 	// TagSuffix is appended to the release version to make the journal's tag.
 	TagSuffix = ".forge-cut"
+	// ImagesTagSuffix is TagSuffix for the journal written before the cut's
+	// hosted static sites are pushed.
+	ImagesTagSuffix = ".forge-cut-images"
 )
 
 // ErrNotFound is returned by Fetch when no journal is tagged for the version.
@@ -82,6 +92,10 @@ type Journal struct {
 	// Outputs are build outputs the cut reads besides images (the metrics
 	// schema), by path relative to the build output directory.
 	Outputs []File `json:"outputs,omitempty"`
+	// Pending are the hosted static sites the cut had not pushed when this
+	// was written, by frontend name. A release recorded without them would
+	// be incomplete, so a resume pushes them first.
+	Pending []string `json:"pending,omitempty"`
 }
 
 // Image is one image the cut records: <Repository>@<Digest>. Tag is set when
@@ -124,8 +138,13 @@ var tagRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 // Tag is the journal tag for a release version. It refuses a version whose
 // journal tag the registry would not accept (a `+`, or too long), so a cut
 // learns that before it builds, not after.
-func Tag(version string) (string, error) {
-	tag := version + TagSuffix
+func Tag(version string) (string, error) { return journalTag(version, TagSuffix) }
+
+// ImagesTag is Tag for the journal written before the hosted static sites.
+func ImagesTag(version string) (string, error) { return journalTag(version, ImagesTagSuffix) }
+
+func journalTag(version, suffix string) (string, error) {
+	tag := version + suffix
 	if version == "" || !tagRE.MatchString(tag) {
 		return "", fmt.Errorf("release version %q cannot carry a cut journal: %q is not a valid OCI tag", version, tag)
 	}

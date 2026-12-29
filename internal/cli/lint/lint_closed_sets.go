@@ -28,7 +28,7 @@ import (
 // root, which a project-owned set's package is loaded from.
 func closedSetFindings(cwd string, cfg *config.ProjectConfig) ([]closedset.Finding, error) {
 	dir := migrationsDirFor(cfg)
-	fs, err := closedset.Analyze(dir, closedset.NewResolver(cwd))
+	fs, err := closedset.AnalyzeProject(dir, cwd)
 	if err != nil {
 		return nil, err
 	}

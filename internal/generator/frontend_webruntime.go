@@ -539,7 +539,7 @@ func FrontendDependencyNotices(projectDir, feRelDir string) []string {
 			}
 		}
 	}
-	out = append(out, telemetryDependencyNotices(feDir, text)...)
+	out = append(out, telemetryDependencyNotices(projectDir, feDir, text)...)
 	return append(out, eslintImportDependencyNotices(feDir, text)...)
 }
 
@@ -589,13 +589,7 @@ func SyncFrontendLock(projectDir, feRelDir string) error {
 	// Package managers can write these sidefiles even when the command
 	// fails. Capture immediately before execution, not the whole frontend:
 	// unrelated user files must never become this generate run's writes.
-	var paths []string
-	for _, base := range []string{"package.json", "package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock"} {
-		if rel, err := filepath.Rel(projectDir, filepath.Join(lock.Dir, base)); err == nil {
-			paths = append(paths, rel)
-		}
-	}
-	checksums.CaptureExternalWrites(projectDir, paths...)
+	CapturePackageManagerWrites(projectDir, feRelDir)
 	if err := frontenddeps.RefreshLock(context.Background(), lock, manifestDir); err != nil {
 		if devWebRuntimeBridged(projectDir) && frontenddeps.UnpublishedVersion(err, WebRuntimePackage) {
 			// A dev build of forge raised the range to the runtime its own

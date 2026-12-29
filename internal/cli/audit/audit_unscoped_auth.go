@@ -169,8 +169,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/cli/audittype"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/codegen"
@@ -764,17 +762,20 @@ func ownerEntityFor(method codegen.Method, ownerTables, tableOwners map[string]s
 	if op == "" {
 		return "", "", "", ""
 	}
+	names := []string{name}
 	if op == "list" {
-		name = inflection.Singular(name)
+		names = naming.SingularForms(name)
 	}
-	for _, candidate := range codegen.EntityTableCandidates(name) {
-		// The table-level form wins: it is the enforced one, and the
-		// generated op honours it whatever the columns say.
-		if s, owned := tableOwners[candidate]; owned {
-			return name, candidate, "", s
-		}
-		if col, owned := ownerTables[candidate]; owned {
-			return name, candidate, col, ""
+	for _, name := range names {
+		for _, candidate := range codegen.EntityTableCandidates(name) {
+			// The table-level form wins: it is the enforced one, and the
+			// generated op honours it whatever the columns say.
+			if s, owned := tableOwners[candidate]; owned {
+				return name, candidate, "", s
+			}
+			if col, owned := ownerTables[candidate]; owned {
+				return name, candidate, col, ""
+			}
 		}
 	}
 	return "", "", "", ""

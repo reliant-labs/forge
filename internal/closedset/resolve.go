@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -14,9 +15,13 @@ import (
 
 // NewResolver resolves declaration names for the project at dir: a short
 // name from the registry of forge-exported sets, a qualified one from the
-// project's own Go source (ResolveGo). Each package is loaded once.
-func NewResolver(dir string) Resolver {
+// project's own Go source (ResolveGo). Each name is read once. declared are
+// the names the caller is about to resolve: their packages are loaded together
+// at the first lookup, since every load is a `go list` of its own (control-plane's
+// 20 packages took 14s one by one and 2s together, on a warm cache).
+func NewResolver(dir string, declared ...string) Resolver {
 	cache := map[string][]string{}
+	var loaded map[string]*packages.Package
 	return func(name string) ([]string, error) {
 		if !IsQualified(name) {
 			if s, ok := Lookup(name); ok {
@@ -28,7 +33,10 @@ func NewResolver(dir string) Resolver {
 		if v, ok := cache[name]; ok {
 			return v, nil
 		}
-		v, err := ResolveGo(dir, name)
+		if loaded == nil {
+			loaded = loadDeclared(dir, declared)
+		}
+		v, err := resolveGo(dir, name, loaded)
 		if err != nil {
 			return nil, fmt.Errorf("forge:closed-set %s: %w", name, err)
 		}
@@ -49,23 +57,71 @@ func NewResolver(dir string) Resolver {
 // variable — is refused with the reason: forge reads values it can prove
 // from the source, and names the literal to point at instead.
 func ResolveGo(dir, qualified string) ([]string, error) {
+	return resolveGo(dir, qualified, nil)
+}
+
+// splitQualified splits `<import path>.<Var>`.
+func splitQualified(qualified string) (path, name string, ok bool) {
 	dot := strings.LastIndexByte(qualified, '.')
 	if dot <= strings.LastIndexByte(qualified, '/') {
-		return nil, fmt.Errorf("a qualified set name is `<import path>.<Var>`, and %q has no `.<Var>` after its import path", qualified)
+		return "", "", false
 	}
-	path, name := qualified[:dot], qualified[dot+1:]
-	pkgs, err := packages.Load(&packages.Config{
+	return qualified[:dot], qualified[dot+1:], true
+}
+
+func loadPackages(dir string, paths ...string) ([]*packages.Package, error) {
+	return packages.Load(&packages.Config{
 		Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo,
 		Dir:  dir,
 		Env:  goexec.Env(),
-	}, path)
+	}, paths...)
+}
+
+// loadDeclared loads the packages of the qualified names among declared in one
+// go, keyed by import path. It keeps only those that loaded cleanly: resolveGo
+// loads any other on its own, and reports what is wrong with that one. Never
+// nil.
+func loadDeclared(dir string, declared []string) map[string]*packages.Package {
+	out := map[string]*packages.Package{}
+	var paths []string
+	for _, q := range declared {
+		if path, _, ok := splitQualified(q); ok && IsQualified(q) && !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) < 2 {
+		return out
+	}
+	pkgs, err := loadPackages(dir, paths...)
 	if err != nil {
-		return nil, fmt.Errorf("load package %s: %w", path, err)
+		return out
 	}
-	if len(pkgs) != 1 {
-		return nil, fmt.Errorf("package %s resolved to %d packages", path, len(pkgs))
+	for _, p := range pkgs {
+		if len(p.Errors) == 0 && p.Types != nil {
+			out[p.PkgPath] = p
+		}
 	}
-	pkg := pkgs[0]
+	return out
+}
+
+// resolveGo is ResolveGo, reading qualified's package from loaded when it is
+// there.
+func resolveGo(dir, qualified string, loaded map[string]*packages.Package) ([]string, error) {
+	path, name, ok := splitQualified(qualified)
+	if !ok {
+		return nil, fmt.Errorf("a qualified set name is `<import path>.<Var>`, and %q has no `.<Var>` after its import path", qualified)
+	}
+	pkg := loaded[path]
+	if pkg == nil {
+		pkgs, err := loadPackages(dir, path)
+		if err != nil {
+			return nil, fmt.Errorf("load package %s: %w", path, err)
+		}
+		if len(pkgs) != 1 {
+			return nil, fmt.Errorf("package %s resolved to %d packages", path, len(pkgs))
+		}
+		pkg = pkgs[0]
+	}
 	if len(pkg.Errors) > 0 {
 		return nil, fmt.Errorf("package %s does not load: %v", path, pkg.Errors[0])
 	}

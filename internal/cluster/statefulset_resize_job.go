@@ -172,16 +172,7 @@ func expandStatefulSetResizeJobs(items []any, opts resizeJobOpts) ([]any, error)
 			return nil, err
 		}
 		for _, d := range docs {
-			if opts.ReleaseOwner != "" {
-				owner, _ := json.Marshal([]string{opts.ReleaseOwner})
-				metadata, _ := d["metadata"].(map[string]any)
-				annotations, _ := metadata["annotations"].(map[string]any)
-				if annotations == nil {
-					annotations = map[string]any{}
-				}
-				annotations["forge.dev/release-owners"] = string(owner)
-				metadata["annotations"] = annotations
-			}
+			stampReleaseOwner(d, opts.ReleaseOwner)
 			emitted[g.first] = append(emitted[g.first], d)
 		}
 	}

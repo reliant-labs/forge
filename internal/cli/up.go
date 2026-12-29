@@ -172,7 +172,9 @@ Lifecycle (what happens after host services + frontends start):
 A holding run (a TTY, or --watch) owns its children from the moment the
 first one starts: SIGINT, SIGTERM or SIGHUP — even one that arrives while
 the stack is still starting — and a failed readiness or cluster gate stop
-them, so nothing it started outlives it.
+them, so no process it started outlives it. Data services are the exception:
+HostInfra servers (postgres, the dev IdP, ...) and compose containers stay up
+until ` + "`forge env down <env>`" + `.
 
 Either way the long-running children are tracked under
 ~/.cache/forge/up/<project-id>/; stop a detached / non-TTY stack with
@@ -591,8 +593,9 @@ command from a shell outside it.
 The per-environment form removes only its recorded, ownership-verified Docker
 Compose containers, preserving all volumes. Shared compose infrastructure is
 left running. Kubernetes workloads/clusters and Docker Desktop are not stopped.
-The per-environment form also stops declared host infrastructure servers while
-preserving their data.
+The per-environment form also stops declared host infrastructure servers, and
+any this checkout started at a data_dir only that run's -D options named,
+while preserving their data.
 
 This command never touches a HOSTED environment (one the control plane runs):
 suspend/resume it with ` + "`forge env stop`" + ` / ` + "`forge env start`" + `, tear it down with
@@ -4640,24 +4643,31 @@ func reportUpStop(env, projectDir string, res stackStop, infraStopped int, infra
 // stopHostInfra shuts down every `forge.HostInfra` server the env declares
 // and reports how many were actually running.
 //
-// The env's KCL is re-rendered to learn what to stop, which is the same
-// source `up` read to start it — so an instance is found by its
-// DECLARATION rather than by scanning for stray postgres processes. That
-// matters on a shared machine: forge stops the server whose data directory
-// this project declares, and cannot mistake a colleague's (or another
-// project's) database for its own.
+// The env's KCL is re-rendered to learn what to stop, so an instance is found
+// by its DECLARATION rather than by scanning for stray postgres processes.
+// That matters on a shared machine: forge stops the server whose data
+// directory this project declares, and cannot mistake a colleague's (or
+// another project's) database for its own.
+//
+// The render does not have the `-D` options `up` may have been given, which
+// can move a data_dir, so what `up` recorded starting is stopped as well.
 //
 // Host processes are stopped before this render. A render failure still makes
 // `forge env down` fail because declared infrastructure shutdown is unverified.
 func stopHostInfra(env string) (int, error) {
 	projectDir := projectDirForKCL()
+	var (
+		declared []HostInfraEntity
+		failures []error
+	)
 	entities, err := RenderKCL(context.Background(), projectDir, env)
 	if err != nil {
-		return 0, fmt.Errorf("render KCL to find declared host infrastructure: %w", err)
+		failures = append(failures, fmt.Errorf("render KCL to find declared host infrastructure: %w", err))
+	} else {
+		declared = entities.Infra
 	}
-	var failures []error
 	count := 0
-	for _, hi := range entities.Infra {
+	for _, hi := range declared {
 		spec := hostinfra.Spec{
 			Name:            hi.Name,
 			Engine:          hi.Engine,
@@ -4682,7 +4692,12 @@ func stopHostInfra(env string) (int, error) {
 			count++
 		}
 	}
-	return count, errors.Join(failures...)
+	// After the declared ones, so only what the render did not name is left.
+	recorded, err := (deploytarget.HostInfraProvider{ProjectDir: projectDir}).StopStarted(env)
+	if err != nil {
+		failures = append(failures, err)
+	}
+	return count + recorded, errors.Join(failures...)
 }
 
 // upLogPath returns the well-known log file for a host service or

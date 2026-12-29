@@ -154,28 +154,37 @@ func siblingMigrationSet(src *buildtarget.Source) (*release.MigrationSet, string
 // release embeds none. A var so a test states the manifest instead of
 // staging repositories.
 var captureReleaseMigrations = func(projectDir string, prov release.Provenance, uses []sourceUse) (*release.MigrationManifest, []string, error) {
+	return captureMigrationSources(projectDir, prov, uses, true)
+}
+
+func captureMigrationSources(projectDir string, prov release.Provenance, uses []sourceUse, project bool) (*release.MigrationManifest, []string, error) {
 	var (
 		m     release.MigrationManifest
 		notes []string
 		seen  = map[string]bool{}
 	)
-	own, err := projectMigrationSet(projectDir, prov)
-	if err != nil {
-		return nil, nil, err
+	var own *release.MigrationSet
+	var decls []release.FloorDeclaration
+	if project {
+		var err error
+		own, err = projectMigrationSet(projectDir, prov)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Declarations are read beside the sets they describe (see
+		// release_floor_declarations.go). A sibling whose commit cannot be read
+		// is already a note above and records no set, so it can record no
+		// declarations either; that is the one gap, and it is the same one.
+		decls, err = projectSchemaDeclarations(own, projectDir)
+		if err != nil {
+			return nil, nil, err
+		}
+		fileDecls, err := projectFileDeclarations(projectDir, prov)
+		if err != nil {
+			return nil, nil, err
+		}
+		decls = append(decls, fileDecls...)
 	}
-	// Declarations are read beside the sets they describe (see
-	// release_floor_declarations.go). A sibling whose commit cannot be read
-	// is already a note above and records no set, so it can record no
-	// declarations either; that is the one gap, and it is the same one.
-	decls, err := projectSchemaDeclarations(own, projectDir)
-	if err != nil {
-		return nil, nil, err
-	}
-	fileDecls, err := projectFileDeclarations(projectDir, prov)
-	if err != nil {
-		return nil, nil, err
-	}
-	decls = append(decls, fileDecls...)
 	if own != nil {
 		m.Sets = append(m.Sets, *own)
 		seen[own.Source] = true

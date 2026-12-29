@@ -383,6 +383,17 @@ func TestTemplateFix_SkipsPristineAndDisownedFiles(t *testing.T) {
 			t.Fatalf("an explicit fix may patch a pristine template, got %+v", rep)
 		}
 	})
+	t.Run("pristine by its birth record", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		tfWrite(t, dir, path, old)
+		checksums.RecordScaffoldWithHash(dir, path, []byte(old))
+		c, _ := Lookup(fix)
+		rep, err := c.Run(dir, Options{Write: true, LeavePristineTemplates: true})
+		if err != nil || rep.Changed() {
+			t.Fatalf("patching it would make upgrade read it as edited, got %+v, %v", rep, err)
+		}
+	})
 	t.Run("disowned", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

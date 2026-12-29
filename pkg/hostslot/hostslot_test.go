@@ -377,6 +377,65 @@ func TestAcquire_ReentrantForDescendantsOfSubtreeHolder(t *testing.T) {
 	}
 }
 
+// A PID means a process only inside the PID namespace it was read in: two
+// sandboxes sharing a slot directory give unrelated processes equal PIDs, so a
+// holder whose PID happens to be an ancestor's let a command in without a slot.
+// The records are written as text, which is what another forge reads and
+// writes.
+func TestReentrant_AncestorOnlyWithinOnePIDNamespace(t *testing.T) {
+	own, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		t.Skip("no PID namespaces on this platform")
+	}
+	for _, tc := range []struct {
+		name, pidns string
+		inside      bool
+	}{
+		{name: "same namespace", pidns: "pidns=" + own + "\n", inside: true},
+		{name: "another namespace", pidns: "pidns=pid:[1]\n"},
+		// A forge that predates the field: its nested commands must not
+		// wait on their own parent.
+		{name: "no namespace recorded", inside: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			f, err := os.OpenFile(slotPath(dir, 0), os.O_CREATE|os.O_RDWR, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+			if ok, err := tryLock(f); err != nil || !ok {
+				t.Fatalf("lock the slot: %v, %v", ok, err)
+			}
+			// The parent of this test process is one of its ancestors.
+			if _, err := fmt.Fprintf(f, "pid=%d\nsubtree=1\n%s", os.Getppid(), tc.pidns); err != nil {
+				t.Fatal(err)
+			}
+			if why, inside := reentrant(dir, Heavy, ""); inside != tc.inside {
+				t.Fatalf("reentrant = %q, %v; want inside=%v", why, inside, tc.inside)
+			}
+		})
+	}
+}
+
+func TestAcquire_RecordsThePIDNamespace(t *testing.T) {
+	own, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		t.Skip("no PID namespaces on this platform")
+	}
+	opt := testOpts(t, 1)
+	s := acquire(t, opt)
+	defer func() { _ = s.Release() }()
+	s.SetLabel("relabelled") // rewrites the record: the namespace stays
+	data, err := os.ReadFile(slotPath(filepath.Join(opt.Dir, Heavy), 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\npidns=" + own + "\n"; !strings.Contains(string(data), want) {
+		t.Fatalf("slot record = %q, want it to hold %q", data, want)
+	}
+}
+
 // ---- capacity ------------------------------------------------------------------
 
 func TestDefaultSlots(t *testing.T) {

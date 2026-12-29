@@ -208,11 +208,11 @@ func (r Runner) Status(ctx context.Context) error {
 	r.print("%s\n", b)
 	r.goCacheStatus(ctx)
 	for _, builder := range r.Policy.Builders {
-		b, err = r.builderUsage(ctx, builder)
+		used, b, err := r.builderUsage(ctx, builder)
 		if err != nil {
 			return err
 		}
-		r.print("builder %s (budget %d GiB):\n%s\n", builder, r.Policy.BuildCacheGiB, b)
+		r.print("builder %s (budget %d GiB):\n%s\n", used, r.Policy.BuildCacheGiB, b)
 	}
 	// One unreachable cluster is reported and skipped, not fatal: this is a
 	// read-only report, and Policy.Clusters only accumulates (a cluster that

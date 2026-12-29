@@ -104,3 +104,39 @@ func RescueFreshRender(root, relPath string, cs *FileChecksums) bool {
 	recordPreWrite(root, relPath)
 	return atomicfile.WriteFile(full, stamped, 0o644) == nil
 }
+
+// ClassifyCommitted classifies a copy of relPath read from a commit: against
+// its embedded marker, or for a comment-incapable format against record, that
+// commit's certificate (HashCertPath). NoMarker means neither exists.
+func ClassifyCommitted(root, relPath string, content, record []byte) VerifyStatus {
+	if Stampable(relPath) {
+		return ClassifyPath(root, relPath, content)
+	}
+	recorded := string(bytes.TrimSpace(record))
+	switch recorded {
+	case "":
+		return NoMarker
+	case BodyHash(content):
+		return Pristine
+	}
+	return Modified
+}
+
+// RestoreRender puts render, a copy of relPath that ClassifyCommitted found
+// Pristine, back on disk with its record. The write is journaled, so a run
+// that fails later puts back what it replaced.
+func RestoreRender(root, relPath string, render []byte, cs *FileChecksums) error {
+	relPath = slashKey(relPath)
+	recordPreWrite(root, relPath)
+	if err := atomicfile.WriteFile(filepath.Join(root, filepath.FromSlash(relPath)), render, 0o644); err != nil {
+		return err
+	}
+	notePostWrite(relPath, render)
+	if !Stampable(relPath) && cs != nil {
+		if cs.Unstampable == nil {
+			cs.Unstampable = map[string]string{}
+		}
+		cs.Unstampable[relPath] = BodyHash(render)
+	}
+	return nil
+}

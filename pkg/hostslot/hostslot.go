@@ -64,7 +64,10 @@
 //   - an ANCESTOR process holding a slot of the class with Options.Subtree
 //     set (a wrapper like `forge slot run`, or a scheduler), read from the
 //     kernel's parent links. This covers a child whose environment was
-//     scrubbed between the holder and it.
+//     scrubbed between the holder and it. A PID names a process only inside
+//     one PID namespace, and sandboxes and containers can share a slot
+//     directory, so a holder recorded in another namespace is never taken
+//     for an ancestor, whatever its PID.
 package hostslot
 
 import (
@@ -519,11 +522,11 @@ func reentrant(dir, class, held string) (string, bool) {
 	if len(paths) == 0 {
 		return "", false
 	}
-	self := os.Getpid()
+	self, ns := os.Getpid(), pidNamespace()
 	var lineage *procguard.Lineage
 	for _, path := range paths {
 		rec, ok := readRecord(path)
-		if !ok || !rec.subtree || rec.pid == self || rec.pid <= 0 {
+		if !ok || !rec.subtree || rec.pid == self || rec.pid <= 0 || otherPIDNamespace(rec.pidns, ns) {
 			continue
 		}
 		if lineage == nil {
@@ -535,6 +538,26 @@ func reentrant(dir, class, held string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// pidNamespace names the PID namespace this process runs in, such as
+// "pid:[4026531836]". It is "" where there are none (only Linux has them) or
+// /proc cannot say.
+func pidNamespace() string {
+	ns, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		return ""
+	}
+	return ns
+}
+
+// otherPIDNamespace reports that a record's PID was read in a PID namespace
+// other than own, so it says nothing about this process's ancestors. An
+// unknown namespace on either side is not another one: a forge that predates
+// the field records none, and refusing its PID would leave a command it runs
+// with a scrubbed environment waiting on its own parent for ever.
+func otherPIDNamespace(recorded, own string) bool {
+	return recorded != "" && own != "" && recorded != own
 }
 
 // locked reports whether another holder has path locked. The probe takes the
@@ -615,7 +638,7 @@ func (o Options) record(nonce, lane string) record {
 	if label == "" {
 		label = commandLine(os.Args)
 	}
-	return record{pid: os.Getpid(), cmd: oneLine(label), since: time.Now(), nonce: nonce, subtree: o.Subtree, lane: lane}
+	return record{pid: os.Getpid(), pidns: pidNamespace(), cmd: oneLine(label), since: time.Now(), nonce: nonce, subtree: o.Subtree, lane: lane}
 }
 
 func newNonce() (string, error) {
@@ -722,9 +745,14 @@ func waitingLine(c Capacity, lane string, holders []Holder, ahead, goFirst int, 
 	return b.String()
 }
 
-// record is what a holder or waiter writes into its file.
+// record is what a holder or waiter writes into its file, one "key=value" per
+// line. Every forge sharing the directory reads it, older and newer ones, so a
+// reader ignores the keys it does not know and allows for any it expects to be
+// missing.
 type record struct {
-	pid     int
+	pid int
+	// pidns is the PID namespace pid was read in (pidNamespace).
+	pidns   string
 	cmd     string
 	since   time.Time
 	nonce   string
@@ -741,8 +769,8 @@ func (r record) encode() []byte {
 	if lane == "" {
 		lane = LaneBulk
 	}
-	return []byte(fmt.Sprintf("pid=%d\ncmd=%s\nsince=%s\nnonce=%s\nsubtree=%s\nlane=%s\n",
-		r.pid, r.cmd, r.since.UTC().Format(time.RFC3339Nano), r.nonce, sub, lane))
+	return []byte(fmt.Sprintf("pid=%d\ncmd=%s\nsince=%s\nnonce=%s\nsubtree=%s\nlane=%s\npidns=%s\n",
+		r.pid, r.cmd, r.since.UTC().Format(time.RFC3339Nano), r.nonce, sub, lane, r.pidns))
 }
 
 func (r record) holder(slot int) Holder {
@@ -767,6 +795,8 @@ func readRecord(path string) (record, bool) {
 		switch k {
 		case "pid":
 			r.pid, _ = strconv.Atoi(v)
+		case "pidns":
+			r.pidns = v
 		case "cmd":
 			r.cmd = v
 		case "since":

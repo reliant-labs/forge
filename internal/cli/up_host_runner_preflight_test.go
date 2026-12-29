@@ -111,7 +111,7 @@ func TestProvisionAir(t *testing.T) {
 	})
 
 	t.Run("an air on PATH is used as is", func(t *testing.T) {
-		for _, version := range []string{"1.67.4", ""} { // current, and unreadable
+		for _, version := range []string{"1.67.7", ""} { // current, and unreadable
 			hostToolDirs, hostToolOverrides = nil, map[string]string{}
 			hostRunnerLookPath = func(bin string) (string, error) { return "/usr/bin/" + bin, nil }
 			airVersionFn = func(context.Context, string) string { return version }
@@ -154,6 +154,22 @@ func TestProvisionAir(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("output missing %q:\n%s", want, out)
 			}
+		}
+	})
+
+	t.Run("an air that can leave a stale server is replaced too", func(t *testing.T) {
+		hostToolDirs, hostToolOverrides = nil, map[string]string{}
+		hostRunnerLookPath = func(bin string) (string, error) { return "/usr/bin/" + bin, nil }
+		defer func() { hostRunnerLookPath = func(string) (string, error) { return "", errors.New("not found") } }()
+		airVersionFn = func(context.Context, string) string { return "1.67.4" }
+		dir := t.TempDir()
+		installAirFn = func(context.Context) (string, error) { return dir, nil }
+		e, _ := newEntities()
+		captureStdout(t, func() { provisionAir(context.Background(), e, nil) })
+		cmd := exec.Command("air", "-c", ".air.toml")
+		pinHostToolPath(cmd, "air")
+		if want := filepath.Join(dir, "air"+exeSuffix()); cmd.Path != want {
+			t.Errorf("cmd.Path = %q, want the pinned air %q", cmd.Path, want)
 		}
 	})
 

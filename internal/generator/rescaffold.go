@@ -143,6 +143,18 @@ func RenderUpgradeManagedFile(projectDir string, cfg *config.ProjectConfig, relP
 	return nil, 0, false, nil
 }
 
+// ManagedBirthHash is the birth hash to record for content, the upgrade-managed
+// file relPath as just rendered, or "" for one upgrade does not refresh.
+func ManagedBirthHash(projectDir string, cfg *config.ProjectConfig, relPath string, content []byte) string {
+	rel := filepath.Clean(filepath.FromSlash(relPath))
+	for _, f := range managedFilesForDir(cfg, projectDir) {
+		if filepath.Clean(f.destPath) == rel && f.refreshedWhilePristine() {
+			return checksums.Hash(content)
+		}
+	}
+	return ""
+}
+
 // RenderAdvisoryFile renders a scaffold-once advisory row (a frontend's shared
 // mechanism module, a .github starter) — the bytes `forge project upgrade
 // --force <path>` adopts — reporting ok=false when relPath is not one.

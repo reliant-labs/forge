@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/pgtest"
@@ -187,6 +188,42 @@ CREATE TABLE broken (
 `)
 	if _, err := ApplyAndIntrospect(dir); err == nil {
 		t.Fatal("a CREATE TABLE postgres rejects must be a hard error, not a silent skip")
+	}
+}
+
+// A statement the shadow may skip must still parse: an unescaped apostrophe in
+// a COMMENT passed generate and failed every migrate run.
+func TestApplyAndIntrospect_FailsOnAMigrationPostgresCannotParse(t *testing.T) {
+	requireRealPG(t)
+	const table = "CREATE TABLE messages (id TEXT PRIMARY KEY, author TEXT); -- é\n"
+	for name, tc := range map[string]struct {
+		sql  string
+		want string // "" when the file parses
+	}{
+		"apostrophe in a comment": {table + "\nCOMMENT ON COLUMN messages.author IS 'in an org's chat';\n", "00002_x.up.sql:3: "},
+		"string never closed":     {table + "INSERT INTO messages (id) VALUES ('a);\n", "00002_x.up.sql:2: "},
+		"misspelled statement":    {table + "\n\nCOMENT ON TABLE messages IS 'x';\n", "00002_x.up.sql:4: "},
+		// Valid files whose statements the shadow cannot run, or that
+		// SplitStatements cuts in the wrong place.
+		"missing role":        {table + "GRANT SELECT ON messages TO nobody_has_this_role;", ""},
+		"sql-standard body":   {table + "CREATE FUNCTION f() RETURNS void LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;", ""},
+		"backslash in E''":    {table + `INSERT INTO messages (id) VALUES (E'it\'s; fine');`, ""},
+		"concurrent index":    {"CREATE INDEX CONCURRENTLY things_id ON things (id);", ""},
+		"only a comment":      {"-- nothing here", ""},
+		"plain transactional": {"BEGIN;\n" + table + "COMMIT;", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeMig(t, dir, "00001_init.up.sql", "CREATE TABLE things (id TEXT PRIMARY KEY);")
+			writeMig(t, dir, "00002_x.up.sql", tc.sql)
+			_, err := ApplyAndIntrospect(dir)
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("a valid migration was refused: %v", err)
+			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+				t.Errorf("err = %v, want it to name %q", err, tc.want)
+			}
+		})
 	}
 }
 

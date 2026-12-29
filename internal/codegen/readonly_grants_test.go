@@ -208,3 +208,39 @@ func TestGenerateMigrateEmbedsTheGrantsOnlyWhenTheyExist(t *testing.T) {
 		t.Errorf("embed does not include the grants:\n%s", got)
 	}
 }
+
+// Resolving ListDrives to Drive must retain Drife's secret markers as well as
+// the joined Drive's markers, including for compound table names.
+func TestReadOnlyGrantTables_JoinedVesPluralUnionsSecrets(t *testing.T) {
+	for _, tc := range []struct{ table, entity, old, rpc string }{
+		{"drives", "Drive", "Drife", "ListDrives"},
+		{"machine_drives", "MachineDrive", "MachineDrife", "ListMachineDrives"},
+	} {
+		t.Run(tc.table, func(t *testing.T) {
+			svc := secretService(tc.entity, []string{tc.rpc}, secretFields("api_token")...)
+			svc.Schemas["app.v1."+tc.old] = secretFields("email")
+			tables := []schemadef.Table{fixtureTable(tc.table, "id", "email", "api_token")}
+			services := []ServiceDef{svc}
+			joined := entitiesForTables(tables, services)
+			if len(joined) != 1 || joined[0].Name != tc.entity {
+				t.Fatalf("expected CRUD join as %s, got %v", tc.entity, entityNames(joined))
+			}
+			got := ReadOnlyGrantTables(tables, services)
+			if s := secretColumns(grantTableByName(t, got, tc.table)); s != "email,api_token" {
+				t.Errorf("withheld columns = %q, want email,api_token", s)
+			}
+		})
+	}
+}
+
+// `caves` reads as Cave, but it is also the table forge births a Cafe in: the
+// message's secret is withheld whichever name the project uses.
+func TestReadOnlyGrantTables_SecretBehindAVesPluralIsWithheld(t *testing.T) {
+	for table, entity := range map[string]string{"caves": "Cafe", "machine_drives": "MachineDrive"} {
+		svc := secretService(entity, nil, secretFields("api_token")...)
+		got := ReadOnlyGrantTables([]schemadef.Table{fixtureTable(table, "id", "api_token")}, []ServiceDef{svc})
+		if s := secretColumns(grantTableByName(t, got, table)); s != "api_token" {
+			t.Errorf("%s (%s): withheld columns = %q, want api_token", table, entity, s)
+		}
+	}
+}

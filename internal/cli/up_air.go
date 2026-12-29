@@ -15,9 +15,9 @@ import (
 )
 
 // airPinnedVersion is the air release forge provisions when `forge env up`
-// needs the hot-reload runner and none is on PATH. It is above the floor
-// `forge doctor` enforces (airToolCheck).
-const airPinnedVersion = "v1.67.4"
+// needs the hot-reload runner and none is on PATH, or the one there is below
+// the floor `forge doctor` enforces (airToolCheck). It is at or above it.
+const airPinnedVersion = "v1.67.7"
 
 var airTool = protoTool{
 	Binary:        "air",
@@ -88,11 +88,10 @@ var airVersionFn = func(ctx context.Context, path string) string {
 }
 
 // preferPinnedAirOverOld checks the air on PATH against the floor `forge
-// doctor` enforces (airToolCheck). An older air cannot run a config that
-// names its binary with `entrypoint`, so the run would get as far as the
-// readiness wait and fail there. Below the floor, forge provisions its
-// pinned air and launches that for this run, saying so; when it cannot, it
-// warns and keeps the air on PATH. An air whose version cannot be read is
+// doctor` enforces (airToolCheck). An older air can leave a stale server
+// holding the port, and one old enough cannot run the config at all. Below
+// the floor, forge provisions its pinned air and launches that for this run,
+// saying so; when it cannot, it warns and keeps the air on PATH. An air whose version cannot be read is
 // used as is, the same disposition doctor gives it.
 func preferPinnedAirOverOld(ctx context.Context, pathAir string) {
 	floor := airToolCheck().forOS(runtime.GOOS).MinVersion
@@ -106,12 +105,12 @@ func preferPinnedAirOverOld(ctx context.Context, pathAir string) {
 	upgrade := installHintForOS(airToolCheck(), runtime.GOOS)
 	dir, err := installAirFn(ctx)
 	if err != nil {
-		fmt.Printf("[up] warning: air %s on PATH (%s) is below %s, the oldest release forge's air configs are known to work with, and forge could not provision its pinned %s (%v): upgrade it with `%s`\n",
+		fmt.Printf("[up] warning: air %s on PATH (%s) is below %s, the oldest release forge supports (older ones can leave a stale server holding the port after quick saves), and forge could not provision its pinned %s (%v): upgrade it with `%s`\n",
 			have, pathAir, floor, airPinnedVersion, firstLine(err.Error()), upgrade)
 		return
 	}
 	hostToolOverrides["air"] = filepath.Join(dir, "air"+exeSuffix())
-	fmt.Printf("[up] air %s on PATH (%s) is below %s, the oldest release forge's air configs are known to work with: running forge's pinned %s for this run instead (upgrade yours with `%s`)\n",
+	fmt.Printf("[up] air %s on PATH (%s) is below %s, the oldest release forge supports (older ones can leave a stale server holding the port after quick saves): running forge's pinned %s for this run instead (upgrade yours with `%s`)\n",
 		have, pathAir, floor, airPinnedVersion, upgrade)
 }
 

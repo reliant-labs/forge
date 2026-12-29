@@ -341,7 +341,7 @@ func adoptSite(in newSiteInput, fe generator.SiteFrontend) error {
 		fmt.Println(line)
 	}
 	printAdoptedSiteNotes(in.targetPath, fe)
-	printSiteNextSteps("", fe.Type, fe.BuildCmd)
+	printSiteNextSteps("", fe.Type, fe.BuildCmd, siteHasBuild(fe.BuildCmd, hasPackageJSON(in.targetPath)))
 	return nil
 }
 
@@ -598,7 +598,7 @@ func greenfieldSite(ctx context.Context, in newSiteInput) error {
 	if !in.inPlace {
 		cd = filepath.Base(in.targetPath)
 	}
-	printSiteNextSteps(cd, fe.Type, nil)
+	printSiteNextSteps(cd, fe.Type, nil, true)
 	return nil
 }
 
@@ -610,9 +610,9 @@ func siteStarterLabel(kind string) string {
 }
 
 // printSiteNextSteps prints siteNextSteps.
-func printSiteNextSteps(cd, feType string, buildCmd []string) {
+func printSiteNextSteps(cd, feType string, buildCmd []string, hasBuild bool) {
 	fmt.Println()
-	for _, line := range siteNextStepsFor(cd, feType, buildCmd) {
+	for _, line := range siteNextStepsFor(cd, feType, buildCmd, hasBuild) {
 		fmt.Println(line)
 	}
 }
@@ -621,13 +621,16 @@ func printSiteNextSteps(cd, feType string, buildCmd []string) {
 // `npm run build` when it has a package.json, else nothing to build.
 func siteBuildLabel(buildCmd []string, hasManifest bool) string {
 	switch {
+	case !siteHasBuild(buildCmd, hasManifest):
+		return "no build"
 	case len(buildCmd) > 0:
 		return "`" + strings.Join(buildCmd, " ") + "`"
-	case hasManifest:
-		return "`npm run build`"
 	}
-	return "no build"
+	return "`npm run build`"
 }
+
+// siteHasBuild reports whether forge builds a site before publishing it.
+func siteHasBuild(buildCmd []string, hasManifest bool) bool { return len(buildCmd) > 0 || hasManifest }
 
 // hasPackageJSON reports whether dir holds a package.json.
 func hasPackageJSON(dir string) bool { return fileExists(filepath.Join(dir, "package.json")) }
@@ -639,12 +642,13 @@ func hasPackageJSON(dir string) bool { return fileExists(filepath.Join(dir, "pac
 // export check is its own `npm run build`. Every command in it resolves in the
 // command tree (TestSiteNextStepsArePasteable).
 func siteNextSteps(cd, feType string) []string {
-	return siteNextStepsFor(cd, feType, nil)
+	return siteNextStepsFor(cd, feType, nil, true)
 }
 
 // siteNextStepsFor is siteNextSteps for a frontend whose build is buildCmd
-// (a "static" site's build_cmd; nil for the default).
-func siteNextStepsFor(cd, feType string, buildCmd []string) []string {
+// (a "static" site's build_cmd; nil for the default). A folder of plain files
+// has no build, so its steps name neither one nor build-time variables.
+func siteNextStepsFor(cd, feType string, buildCmd []string, hasBuild bool) []string {
 	cli := Name()
 	lines := []string{"Next steps:"}
 	if cd != "" {
@@ -674,7 +678,13 @@ func siteNextStepsFor(cd, feType string, buildCmd []string) []string {
 		{cli + " domain add <host> --env prod", "your own hostname"},
 	}
 	for _, s := range steps {
+		if s == exportCheck && !hasBuild {
+			continue
+		}
 		lines = append(lines, "  "+s[0], "      ↳ "+s[1])
+	}
+	if !hasBuild {
+		return lines
 	}
 	buildVars := "  build-time config (VITE_* / NEXT_PUBLIC_*): `env_vars` on the frontend in each env's main.k"
 	if feType == stackdetect.StaticFrontendType {

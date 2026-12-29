@@ -165,7 +165,10 @@ forge env down dev                                     # later teardown
 up` brings the stack up, prints the summary and RETURNS, leaving the processes
 running for `forge env down` — and the harness cannot see or stop what it left.
 `--watch` holds the foreground without a TTY: the harness tracks the one
-process, and SIGTERM (or SIGINT/SIGHUP) stops the whole stack, even mid-startup.
+process, and SIGTERM (or SIGINT/SIGHUP) stops the stack's processes, even
+mid-startup. Data services (HostInfra servers, compose containers) stay up until
+`forge env down <env>`, which also stops a HostInfra server this checkout started
+at a `data_dir` that only the `env up` run's `-D` options named.
 A failed readiness or cluster gate stops the children it started too. Read
 output from `.forge/logs/<env>/` (below) rather than scrollback.
 

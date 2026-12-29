@@ -1405,6 +1405,16 @@ func stepCheckTier1Drift(ctx *pipelineContext) error {
 		return nil
 	}
 
+	// Mid-merge, git's two sides settle most of it before anything renders
+	// (generate_drift_merge.go).
+	drift, err := settleMergeDrift(ctx, drift)
+	if err != nil {
+		return err
+	}
+	if len(drift) == 0 {
+		return nil
+	}
+
 	// Default: a mismatch with forge's record is not yet proof of a
 	// hand-edit — a killed run or a merge leaves forge's own bytes beside
 	// a stale record. Park a fresh render of each drifted path and let

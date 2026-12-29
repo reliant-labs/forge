@@ -102,11 +102,11 @@ func newStorageCmd() *cobra.Command {
 	}
 	group.AddCommand(newStorageCheckCmd(load))
 	group.AddCommand(&cobra.Command{Use: "status", Args: cobra.NoArgs, Short: "Report physical host capacity, Docker usage and node cleanup settings", RunE: func(cmd *cobra.Command, _ []string) error {
-		p, _, err := load()
+		p, path, err := load()
 		if err != nil {
 			return err
 		}
-		runner := storage.Runner{Policy: p, Out: cmd.OutOrStdout()}
+		runner := storage.Runner{Policy: p, PolicyPath: path, Out: cmd.OutOrStdout()}
 		statusErr := runner.Status(cmd.Context())
 		// Held worktrees are reported even when Docker is unreachable.
 		_ = runner.PrintHeldWorktrees(cmd.Context())

@@ -72,6 +72,9 @@ func runCompositionBuildPlan(ctx context.Context, cfg *config.ProjectConfig, ent
 	if !opts.planJSON {
 		printBuildPlan(p.Build, opts)
 	}
+	if err := preflightCompositionMigrations(ctx, os.Stderr, p.entities, opts); err != nil {
+		return fmt.Errorf("composition preflight: %w", err)
+	}
 	// The binding and seal checks the cut runs after its builds, over the
 	// outputs this invocation would produce (release_compose_rehearse.go).
 	check, err := rehearseComposition(ctx, cfg, entities, opts, p, tag, projectTag)
@@ -146,7 +149,7 @@ func finishComposition(ctx context.Context, cfg *config.ProjectConfig, entities 
 	if err := populateCompositionBindings(ctx, &candidate, run, entities, opts, results); err != nil {
 		return err
 	}
-	return sealComposition(ctx, cfg, entities, opts, candidate, resultsPGO(results))
+	return sealComposition(ctx, cfg, entities, opts, candidate, results)
 }
 
 func populateCompositionBindings(ctx context.Context, candidate *release.Snapshot, run *compositionRun, entities *KCLEntities, opts buildOptions, results []buildResult) error {
@@ -338,7 +341,7 @@ func declaredImageTag(ref string) string {
 	return ""
 }
 
-func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot, pgo map[string]release.ImagePGO) error {
+func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot, results []buildResult) error {
 	run := opts.composition
 	now := time.Now().UTC()
 	if prior, err := run.Ledger.Releases.Get(ctx, opts.release); err != nil {
@@ -355,8 +358,12 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 	if err != nil {
 		return err
 	}
+	migrations, err := compositionMigrations(ctx, os.Stderr, entities, opts, doc.Provenance, results)
+	if err != nil {
+		return err
+	}
 	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest},
-		ComponentVersions: opts.componentVersions.versions(), PGO: pgo}
+		ComponentVersions: opts.componentVersions.versions(), PGO: resultsPGO(results), Migrations: migrations}
 	if len(models) > 0 {
 		rel.Artifacts = models
 	}

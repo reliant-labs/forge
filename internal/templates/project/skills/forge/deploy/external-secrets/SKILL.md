@@ -250,6 +250,12 @@ neither a forge apply nor Flux takes back. A followed name is never pinned nor
 `immutable` (the schema refuses both). Not rendered for a local or ephemeral
 lifecycle.
 
+A complete snapshot binds every image to a consumer, so there the roller needs an
+owner: `forge.SecretRoller {release_owner = "roller"}`, naming one explicit
+`forge.Manifests` consumer on each cluster with a followed Secret, whose
+`release_inputs` declare `"container:roll"` with the roller's image (the empty-objects
+pattern of `StatefulSetResize.release_owner`: `deploy/statefulset-volumes`).
+
 ## Flux ordering and pin rotations
 
 A v2 bundle includes each awaited `external-secrets.io` ExternalSecret in its

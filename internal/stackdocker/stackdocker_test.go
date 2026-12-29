@@ -230,7 +230,7 @@ func TestRenderPerStack(t *testing.T) {
 			contains: []string{"FROM --platform=$BUILDPLATFORM golang:" + goOldestMinor + "-alpine", "GOOS=$TARGETOS GOARCH=$TARGETARCH", "CGO_ENABLED=0", "-o /out/server .", `CMD ["server"]`, "COPY go.mod go.sum* ./", "go mod download"},
 			assume:   []string{"go.mod asks for Go 1.23, which the Go project no longer supports"}},
 		{fixture: "rust", template: "rust", port: 8080,
-			contains: []string{"FROM rust:1.95-slim-bookworm AS build", "FROM debian:bookworm-slim AS runtime", "cargo build --release --locked", "target/release/fixture", "COPY Cargo.toml Cargo.lock* ./"}},
+			contains: []string{"FROM rust:1-slim-bookworm AS build", "FROM debian:bookworm-slim AS runtime", "cargo build --release --locked", "target/release/fixture", "COPY Cargo.toml Cargo.lock* ./"}},
 	}
 	for _, c := range cases {
 		t.Run(c.fixture, func(t *testing.T) {
@@ -379,7 +379,7 @@ func TestRenderRuby(t *testing.T) {
 		t.Fatal(err)
 	}
 	df := string(r.Dockerfile)
-	for _, s := range []string{"FROM ruby:3.4-slim AS build", "BUNDLE_WITHOUT=development:test", "bundle install", "bundle exec rackup -o 0.0.0.0 -p $PORT config.ru"} {
+	for _, s := range []string{"FROM ruby:3.4.1-slim AS build", "BUNDLE_WITHOUT=development:test", "bundle install", "bundle exec rackup -o 0.0.0.0 -p $PORT config.ru"} {
 		if !strings.Contains(df, s) {
 			t.Errorf("lacks %q:\n%s", s, df)
 		}
@@ -403,6 +403,96 @@ func TestRenderRuby(t *testing.T) {
 		}
 	}
 	checkSound(t, r)
+}
+
+func TestRenderRubyVersionFileBeforeInstall(t *testing.T) {
+	for _, framework := range []string{"rack", "rails"} {
+		for _, locked := range []bool{false, true} {
+			t.Run(framework+"/locked="+strconv.FormatBool(locked), func(t *testing.T) {
+				tree := map[string]string{
+					"Gemfile":       "source 'https://rubygems.org'\nruby file: \".ruby-version\"\ngem 'puma'\n",
+					".ruby-version": "3.4.1\n",
+					"config.ru":     "run ->(_) { [200, {}, []] }\n",
+				}
+				manifest := "Gemfile"
+				if locked {
+					tree["Gemfile.lock"] = ""
+					manifest += " Gemfile.lock"
+				}
+				if framework == "rails" {
+					tree["config/application.rb"] = ""
+				}
+				root, u := writeTree(t, tree)
+				r, err := Render(root, u)
+				if err != nil {
+					t.Fatal(err)
+				}
+				df := string(r.Dockerfile)
+				copyAt := strings.Index(df, "COPY "+manifest+" .ruby-version ./")
+				installAt := strings.Index(df, "bundle install")
+				if copyAt < 0 || installAt < copyAt {
+					t.Errorf("version file must be copied before bundle install:\n%s", df)
+				}
+				checkSound(t, r)
+			})
+		}
+	}
+}
+
+// Bundler refuses a Ruby the Gemfile does not allow, so the image must be one it
+// does; among those, one that still gets security fixes unless the app names
+// another.
+func TestRenderRubyVersion(t *testing.T) {
+	if !rubyVersions[rubyDefault] {
+		t.Errorf("the default Ruby %s gets no security fixes", rubyDefault)
+	}
+	const unfixed, exact, unknown = "no more security fixes", "asks for exactly", "no image line"
+	for name, c := range map[string]struct {
+		gemfile, file, tag, notice string
+	}{
+		"nothing named":                  {tag: rubyDefault},
+		"padded exact patch":             {gemfile: "ruby ' 3.4.1 '", tag: "3.4.1", notice: exact},
+		"padded exact line":              {gemfile: `ruby " 3.4 "`, tag: "3.4"},
+		"padded open range":              {gemfile: "ruby '>= 3.4 '", tag: "3.4"},
+		"padded pessimistic range":       {gemfile: "ruby '~> 3.4.1 '", tag: "3.4"},
+		"padded range with upper bound":  {gemfile: "ruby '>= 3.2 ', '< 3.3 '", tag: "3.2", notice: unfixed},
+		"open range":                     {gemfile: "ruby '>= 3.2'", tag: rubyDefault},
+		"open range with a patch":        {gemfile: "ruby '>= 3.2.1'", tag: rubyDefault},
+		"range within the major":         {gemfile: "ruby '~> 3.2'", tag: rubyDefault},
+		"range within the line":          {gemfile: "ruby '~> 3.2.1'", tag: "3.2", notice: unfixed},
+		"range above the default":        {gemfile: "ruby '>= 3.4'", tag: "3.4"},
+		"range with an upper bound":      {gemfile: "ruby '>= 3.2', '< 3.3'", tag: "3.2", notice: unfixed},
+		"another major":                  {gemfile: "ruby '~> 4.0'", tag: "4.0"},
+		"exact patch":                    {gemfile: "ruby '3.4.1'", file: "3.4.1", tag: "3.4.1", notice: exact},
+		"exact patch through the file":   {gemfile: `ruby file: ".ruby-version"`, file: "ruby-3.4.1", tag: "3.4.1", notice: exact},
+		"file wins over a range":         {gemfile: "ruby '>= 3.2'", file: "3.4.1", tag: "3.4"},
+		"file names an unsupported line": {file: "3.2.2", tag: "3.2", notice: unfixed},
+		"line forge does not build":      {file: "2.7.8", tag: rubyDefault, notice: unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree := map[string]string{
+				"Gemfile":   "source 'https://rubygems.org'\n" + c.gemfile + "\ngem 'puma'\n",
+				"config.ru": "run ->(_) { [200, {}, []] }\n",
+			}
+			if c.file != "" {
+				tree[".ruby-version"] = c.file + "\n"
+			}
+			root, u := writeTree(t, tree)
+			r, err := Render(root, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(string(r.Dockerfile), "FROM ruby:"+c.tag+"-slim AS "); n != 2 {
+				t.Errorf("want ruby:%s-slim in both stages:\n%s", c.tag, r.Dockerfile)
+			}
+			for _, notice := range []string{unfixed, exact, unknown} {
+				said := slices.ContainsFunc(r.Assumptions, func(s string) bool { return strings.Contains(s, notice) })
+				if said != (notice == c.notice) {
+					t.Errorf("says %q: %v, want %v: %q", notice, said, notice == c.notice, r.Assumptions)
+				}
+			}
+		})
+	}
 }
 
 func TestRenderGoMains(t *testing.T) {

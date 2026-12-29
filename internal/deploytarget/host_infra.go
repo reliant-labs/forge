@@ -55,8 +55,17 @@ func (p HostInfraProvider) Deploy(ctx context.Context, group ServiceGroup) error
 				svc.Name, svc.HostInfra.Engine, svc.HostInfra.Port)
 			continue
 		}
-		if err := hostinfra.Start(ctx, p.projectDir(), specOf(group.Env, svc.Name, svc.HostInfra)); err != nil {
+		spec := specOf(group.Env, svc.Name, svc.HostInfra)
+		before, wasRunning := hostinfra.Running(p.projectDir(), spec)
+		if err := hostinfra.Start(ctx, p.projectDir(), spec); err != nil {
 			failures = append(failures, err)
+		}
+		// Also after a failed start, which can leave the server it launched
+		// running.
+		if after, running := hostinfra.Running(p.projectDir(), spec); running && (!wasRunning || !after.SameProcess(before)) {
+			if err := p.recordStarted(group.Env, after); err != nil {
+				fmt.Printf("  %s: warning: could not record the server for `env down`: %v\n", svc.Name, err)
+			}
 		}
 	}
 	return errors.Join(failures...)
@@ -128,7 +137,11 @@ func engineRank(svc ResolvedService) int {
 	if svc.HostInfra == nil {
 		return 0
 	}
-	switch svc.HostInfra.Engine {
+	return engineNameRank(svc.HostInfra.Engine)
+}
+
+func engineNameRank(engine string) int {
+	switch engine {
 	case "postgres":
 		return 0
 	default:

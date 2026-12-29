@@ -14,9 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/pkg/schemadef"
 	"github.com/reliant-labs/forge/pkg/seedplan"
 )
@@ -848,7 +847,9 @@ func ownedFactorySpecs(svc ServiceDef, specs []entityFactorySpec) []entityFactor
 		// `ListOrders` names the entity in the plural; the spec is keyed
 		// by the singular Go type name.
 		if op == "list" {
-			claimed[strings.ToLower(inflection.Singular(entityName))] = true
+			for _, singular := range naming.SingularForms(entityName) {
+				claimed[strings.ToLower(singular)] = true
+			}
 		}
 	}
 	var owned []entityFactorySpec

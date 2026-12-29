@@ -100,3 +100,10 @@ runtime's `peerDependencies`). The old `@hyperdx/browser` entry is unused and
 forge leaves it where it is: remove it (and the
 `@hyperdx/otel-web-session-recorder>fflate` override, which guarded only its
 recorder) when you next touch the manifest.
+
+`forge generate` raises an older version of either peer to the runtime's. It
+keeps a newer one of the same major (below 1.0, the same minor) in a pnpm or
+yarn app, where the mismatch is only a warning, and says which version the
+runtime is tested with. npm, and pnpm with
+`strictPeerDependencies`, refuse that install, so there forge sets the
+runtime's version.

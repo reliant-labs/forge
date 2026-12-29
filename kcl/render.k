@@ -25,7 +25,7 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     network_policy            the env NetworkPolicy bundle's inputs, or null
     statefulset_resize        {image, release_owner, disabled} tuning of the StatefulSet
                               volume-resize Job, present only when declared
-    secret_roller             {image, schedule, disabled} tuning of the CronJob
+    secret_roller             {image, schedule, release_owner, disabled} tuning of the CronJob
                               that rolls a followed secret's consumers, present
                               only when declared
     workloads[]               EVERY workload, of every runtime:
@@ -2565,9 +2565,20 @@ _spec_image = lambda w: any, rt: any, bundle: Bundle -> str {
         else (_name if rt.type == "hosted" else "")
 }
 
-# The spec, as the generated tiers.Workload. `rt` is the resolved runtime.
-_spec = lambda w: any, rt: any, bundle: Bundle -> any {
-    _env = _effective_env(w, rt, bundle)
+# Whether an env entry is a plain string that tiers.EnvVar accepts, by that
+# schema's own rules, so it needs no schema instance to be written down. Such
+# entries are nearly all of a large environment's thousands of variables, and
+# building an instance of each took a noticeable part of the render.
+_env_is_plain = lambda name: str, v: any -> bool {
+    typeof(v) == "str" and len(name) <= 253 and len(v) <= 32768 and regex.match(name, "^[A-Za-z_][A-Za-z0-9_]*$")
+}
+
+# The spec, as the generated tiers.Workload. `rt` is the resolved runtime and
+# `env` the workload's _effective_env. Its env holds the entries that are not
+# plain, which is where a refused one is refused, and always the first entry,
+# so that it is empty only when `env` is. _spec_json writes the full list.
+_spec = lambda w: any, rt: any, bundle: Bundle, env: {str:} -> any {
+    _first = [k for k in env][0] if env else ""
     _TWorkload {
         kind = w.kind
         image = _spec_image(w, rt, bundle) or "-"
@@ -2577,7 +2588,7 @@ _spec = lambda w: any, rt: any, bundle: Bundle -> any {
         autoscale = w.autoscale
         if w.resources:
             resources = w.resources
-        env = [_env_var(k, v, "workload '${w.name}' env ${k}", rt, bundle) for k, v in _env] if _env else Undefined
+        env = [_env_var(k, v, "workload '${w.name}' env ${k}", rt, bundle) for k, v in env if k == _first or not _env_is_plain(k, v)] if env else Undefined
         smtpServers = _smtp_servers(w, rt, bundle) or Undefined
         ports = ((w.ports or []) + _admin_ports(w, rt, bundle)) or w.ports
         probes = _default_probes(w)
@@ -2619,8 +2630,11 @@ _spec = lambda w: any, rt: any, bundle: Bundle -> any {
 # runtime that runs none emptied. (tiers.Workload requires an image, which is
 # right for the wire; host / compose / build-only have none to state.)
 _spec_json = lambda w: any, rt: any, bundle: Bundle -> {str:} {
-    _j = tiers.workload_json(_spec(w, rt, bundle))
-    {k: ("" if k == "image" and v == "-" else v) for k, v in _j}
+    _env = _effective_env(w, rt, bundle)
+    _j = tiers.workload_json(_spec(w, rt, bundle, _env))
+    _built = {e.name: e for e in _j.env} if _env else {}
+    _env_json = [_built[k] if k in _built else {"name": k, "value": v} for k, v in _env]
+    {k: ("" if k == "image" and v == "-" else (_env_json if k == "env" else v)) for k, v in _j}
 }
 
 _render_runtime = lambda w: any, rt: any, bundle: Bundle -> any {
@@ -5433,6 +5447,7 @@ render = lambda bundle: Bundle -> any {
             "secret_roller": {
                 "image": bundle.secret_roller.image
                 "schedule": bundle.secret_roller.schedule
+                "release_owner": bundle.secret_roller.release_owner
                 "disabled": bundle.secret_roller.disabled
             }
         "manifests": _manifests(bundle, _entities)

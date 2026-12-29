@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jinzhu/inflection"
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/cli/factory"
@@ -176,7 +175,7 @@ func removedFromSchemaRefusal(cmd *cobra.Command) error {
 	// why --from-schema is gone, and 15 lines of it between the user and
 	// the explanation is the dump this refusal exists to replace.
 	cmd.SilenceUsage = true
-	entity := naming.ToPascalCase(naming.ToSnakeCase(inflection.Singular(table)))
+	entity := naming.ToPascalCase(naming.ToSnakeCase(naming.Singularize(table)))
 	return cliutil.UserErr("forge scaffold entity --from-schema",
 		"--from-schema was removed — it existed to adopt a database forge did not create, "+
 			"and forge births entities rather than importing them", "",

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1497,10 +1498,25 @@ func (s *hostedStore) RecordMigrations(ctx context.Context, version string, m re
 //
 // It holds the newest hostedReleaseListLimit releases, read a page at a time.
 func (s *hostedStore) List(ctx context.Context) ([]release.Release, error) {
+	return s.listUntil(ctx, func([]wireRelease) bool { return false })
+}
+
+// ListThrough is List cut short: it stops after the page that holds version,
+// so it answers every release newer than version, and version itself. A
+// version List would not reach yields what List answers.
+func (s *hostedStore) ListThrough(ctx context.Context, version string) ([]release.Release, error) {
+	return s.listUntil(ctx, func(page []wireRelease) bool {
+		return slices.ContainsFunc(page, func(w wireRelease) bool { return w.Version == version })
+	})
+}
+
+// listUntil reads pages, newest first, through the first one reached reports
+// true for, and no further than hostedReleaseListLimit releases.
+func (s *hostedStore) listUntil(ctx context.Context, reached func(page []wireRelease) bool) ([]release.Release, error) {
 	var wires []wireRelease
 	err := s.eachReleasePage(ctx, func(page []wireRelease) bool {
 		wires = append(wires, page...)
-		return len(wires) < hostedReleaseListLimit
+		return len(wires) < hostedReleaseListLimit && !reached(page)
 	})
 	if err != nil {
 		return nil, err

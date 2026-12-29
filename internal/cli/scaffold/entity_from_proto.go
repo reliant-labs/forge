@@ -22,8 +22,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/database"
@@ -809,7 +807,14 @@ func selectFromProtoBatch(sd codegen.ServiceDef, applied map[string]bool) (selec
 			continue
 		}
 		if op == "list" {
-			entity = inflection.Singular(entity)
+			forms := naming.SingularForms(entity)
+			entity = forms[0]
+			for _, singular := range forms {
+				if _, declared := sd.Schemas[sd.Package+"."+singular]; declared {
+					entity = singular
+					break
+				}
+			}
 		}
 		if ops[entity] == nil {
 			ops[entity] = map[string]bool{}
@@ -1056,7 +1061,7 @@ func fkKnownTables(applied map[string]bool, sd codegen.ServiceDef, scans ...*cod
 			continue
 		}
 		if op == "list" { // ListOrders → Orders → singular for the table stem
-			entity = inflection.Singular(entity)
+			entity = naming.Singularize(entity)
 		}
 		addEntity(entity)
 	}

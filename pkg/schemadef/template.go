@@ -169,6 +169,9 @@ func openShadowURL(baseURL string) (string, func(), error) {
 // apply replays the set, in order, onto db.
 func (m *MigrationSet) apply(db *sql.DB) error {
 	for _, f := range m.files {
+		if err := checkSyntax(db, f); err != nil {
+			return err
+		}
 		if err := applyMigration(db, f.sql); err != nil {
 			return fmt.Errorf("apply migration %s to shadow schema: %w", f.name, err)
 		}

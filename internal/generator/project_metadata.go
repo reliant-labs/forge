@@ -342,7 +342,8 @@ func RecordFrozenChecksums(projectDir, binary, kind string) error {
 			return fmt.Errorf("read %s for re-stamp: %w", f.destPath, err)
 		}
 		// Only re-certify files that already carry a marker — Tier-2
-		// scaffolds are user-owned from birth and stay unmarked.
+		// scaffolds are user-owned from birth and stay unmarked; their
+		// birth hash is recorded below.
 		if _, found := checksums.ExtractMarker(content); !found {
 			continue
 		}
@@ -352,6 +353,42 @@ func RecordFrozenChecksums(projectDir, binary, kind string) error {
 		}
 		if err := atomicfile.WriteFile(fullPath, restamped, 0o644); err != nil {
 			return fmt.Errorf("re-stamp %s: %w", f.destPath, err)
+		}
+	}
+	return recordPristineBirths(projectDir)
+}
+
+// recordPristineBirths records, in the scaffold ledger, the hash of every
+// managed file upgrade refreshes while nobody has edited it, so upgrade can
+// tell forge's own bytes from an edit without a marker in the file.
+//
+// Only a file that equals what upgrade renders for this project is recorded.
+// That leaves out a file an in-place scaffold kept (it is the project's own),
+// and one the upgrade lane cannot reproduce: refreshing that would drop what
+// only `forge project new` knew.
+func recordPristineBirths(projectDir string) error {
+	cfg, err := ReadProjectConfig(filepath.Join(projectDir, "forge.yaml"))
+	if err != nil {
+		return fmt.Errorf("record the birth of the managed files: %w", err)
+	}
+	data := buildTemplateData(cfg, projectDir)
+	for _, f := range filterManagedFiles(managedFilesForDir(cfg, projectDir), cfg) {
+		if !f.refreshedWhilePristine() {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(projectDir, f.destPath))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", f.destPath, err)
+		}
+		expected, err := renderManagedFile(f, data)
+		if err != nil {
+			return fmt.Errorf("render %s: %w", f.destPath, err)
+		}
+		if checksums.BodyHash(content) == checksums.BodyHash(expected) {
+			checksums.RecordScaffoldWithHash(projectDir, f.destPath, content)
 		}
 	}
 	return nil

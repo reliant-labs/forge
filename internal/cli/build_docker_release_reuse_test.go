@@ -251,6 +251,7 @@ func TestDockerReleaseBuild_GitSourceContextInputsResolveInTheCheckout(t *testin
 // adds -t itself), but every declared field docker reads is.
 func TestDockerReleaseInputsFingerprint_KeysTheDeclarationNotTheTag(t *testing.T) {
 	projDir := t.TempDir()
+	t.Chdir(projDir)
 	writeInput(t, projDir, "Dockerfile", "FROM scratch\n")
 	writeInput(t, projDir, "src/main.go", "package main")
 	writeInput(t, projDir, "inputs.json", `{"recipe":"image"}`)

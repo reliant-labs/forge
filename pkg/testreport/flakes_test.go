@@ -46,6 +46,53 @@ func TestMatchHost(t *testing.T) {
 	}
 }
 
+func TestMatchHostNetworkReadsWhatTheTestReported(t *testing.T) {
+	const logged = "WARN a replica does not answer error=\"dial tcp: connection refused (the test cut it off)\"\n"
+	for name, c := range map[string]struct{ output, want string }{
+		"an assertion, the outage only logged": {
+			output: "=== RUN   TestX\n" + logged + "    x_test.go:682: forgotten: 0 orgs, <nil>\n" + logged + "--- FAIL: TestX (1.00s)\n",
+		},
+		"a subtest's assertion, the outage only logged": {
+			output: "        x_test.go:9: got 3, want 4\n" + logged,
+		},
+		"the error is what the test reports": {
+			output: logged + "    x_test.go:20: dial tcp 10.0.0.1:443: i/o timeout\n",
+			want:   "network",
+		},
+		"testify, the error on a continuation line": {
+			output: "    x_test.go:20: \n        \tError Trace:\t/src/x_test.go:20\n        \tError:      \tReceived unexpected error:\n        \t            \tdial tcp: lookup proxy: no such host\n        \tTest:       \tTestX\n",
+			want:   "network",
+		},
+		"a panic after a logged line": {
+			output: "    x_test.go:5: starting\n--- FAIL: TestX (0.00s)\npanic: dial tcp 10.0.0.1:443: connect: connection refused [recovered]\n",
+			want:   "network",
+		},
+		"a panic with a multi-line message": {
+			output: "    x_test.go:5: starting\npanic: setup failed:\ndial tcp: connection refused\n\ngoroutine 1 [running]:\n",
+			want:   "network",
+		},
+		"a package that failed with no test line": {
+			output: "2026/12/27 10:00:00 start postgres: dial tcp 127.0.0.1:5432: connect: connection refused\nFAIL\texample.com/m\t0.1s\n",
+			want:   "network",
+		},
+		"a logger writing through t.Log": {
+			output: "    logger.go:146: WARN dial tcp: connection refused\n    x_test.go:9: got 3, want 4\n",
+		},
+		"only a helper outside a test file": {
+			output: "    db.go:42: connect: connection refused\n",
+			want:   "network",
+		},
+		"another host signature the test only logged": {
+			output: "    x_test.go:9: got 3, want 4\nwrite /tmp/x: no space left on device\n",
+			want:   "disk",
+		},
+	} {
+		if got, _ := testreport.MatchHost(c.output, nil); got != c.want {
+			t.Errorf("%s: MatchHost = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestClassify(t *testing.T) {
 	id := goID("p", "TestX")
 	pass := &testreport.Case{ID: id, Status: testreport.StatusPass}

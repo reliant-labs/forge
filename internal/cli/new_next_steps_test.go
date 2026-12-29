@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -323,5 +324,21 @@ func TestProjectNew_ModulePathDefaultsToProjectName(t *testing.T) {
 	}
 	if got, defaulted := defaultModulePath(" github.com/acme/my-app ", "my-app"); got != "github.com/acme/my-app" || defaulted {
 		t.Errorf("explicit --mod: got %q (defaulted=%v), want it verbatim", got, defaulted)
+	}
+}
+
+// A --mod forge.yaml's own check refuses is refused before anything is
+// written, not after the whole project was generated.
+func TestProjectNew_SlashlessModIsRefusedFirst(t *testing.T) {
+	for _, mod := range []string{"meal-finder", "github.com/acme/meal finder"} {
+		parent := t.TempDir()
+		err := runNew(t.Context(), "meal-finder", parent, mod, config.ProjectKindService,
+			[]string{"catalog"}, nil, "", false, false, nil, "reliant", true, "local", "per-service", false, false, false, false, newFrontendOptions{})
+		if err == nil || !strings.Contains(err.Error(), "--mod") || !strings.Contains(err.Error(), mod) {
+			t.Errorf("--mod %q: err = %v, want a refusal naming the flag", mod, err)
+		}
+		if entries, _ := os.ReadDir(parent); len(entries) != 0 {
+			t.Errorf("--mod %q: %d entries were written before the refusal", mod, len(entries))
+		}
 	}
 }

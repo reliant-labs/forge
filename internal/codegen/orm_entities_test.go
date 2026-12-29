@@ -318,3 +318,121 @@ func TestCRUDEntityTables_IsTheJoinNotTheRPCNames(t *testing.T) {
 		t.Errorf("no CRUD entity must be an EMPTY scope, not nil: %#v", got)
 	}
 }
+
+// `machine_drives` projected to MachineDrife: every -ves was read as -fe.
+func TestTableEntityName_VesPlural(t *testing.T) {
+	for table, want := range map[string]string{
+		"machine_drives": "MachineDrive",
+		"price_curves":   "PriceCurve",
+		"knives":         "Knife",
+		"shelves":        "Shelf",
+	} {
+		if got := TableEntityName(schemadef.Table{Name: table}); got != want {
+			t.Errorf("TableEntityName(%q) = %q, want %q", table, got, want)
+		}
+	}
+}
+
+// A project generated before the fix holds the misread name in its generated
+// store and its own _repo_ext.go; an upgrade must not rename either.
+func TestORMEntities_AMisreadNameInUseIsKept(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "internal", "db"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seam := filepath.Join(dir, "internal", "db", "machine_drife_repo_ext.go")
+	if err := os.WriteFile(seam, []byte("package db\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tables := []schemadef.Table{pkTable("machine_drives", "id"), pkTable("price_curves", "id"), pkTable("users", "id")}
+	project := func(services ...ServiceDef) (string, []string) {
+		t.Helper()
+		got, notes, err := ormEntitiesNamed(tables, services, keptEntityNames(dir, "internal/db", tables))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(entityNames(got), ","), notes
+	}
+
+	want := "MachineDrife=machine_drives,PriceCurve=price_curves,User=users"
+	got, notes := project()
+	if got != want {
+		t.Errorf("entities = %s, want %s", got, want)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "COMMENT ON TABLE machine_drives IS 'forge:entity-name=MachineDrive'") {
+		t.Errorf("notes = %q, want the one way to rename it", notes)
+	}
+
+	// A List rpc alone never joined the misread table; it must not start to.
+	list := ServiceDef{
+		Name: "DriveService", Package: "drives.v1", Methods: []Method{{Name: "ListMachineDrives"}},
+		SchemaFiles: map[string]string{"drives.v1.MachineDrive": "drives.proto"},
+	}
+	if got, _ := project(list); got != want {
+		t.Errorf("with a List rpc: entities = %s, want %s", got, want)
+	}
+
+	// The declaration renames it.
+	tables[0].Comment = "forge:entity-name=MachineDrive"
+	if got, notes := project(); got != "MachineDrive=machine_drives,PriceCurve=price_curves,User=users" || len(notes) != 0 {
+		t.Errorf("declared: entities = %s, notes = %q", got, notes)
+	}
+}
+
+// An existing List-only Cafe join must survive an upgrade even though the
+// table's preferred singular is now Cave.
+func TestORMEntities_ListKeepsExistingCRUDJoin(t *testing.T) {
+	dir := t.TempDir()
+	ormDir := filepath.Join(dir, "internal", "db")
+	if err := os.MkdirAll(ormDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ormDir, "cafe_orm_gen.go"), []byte("package db\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tables := []schemadef.Table{fixtureTable("caves", "id", "email")}
+	svc := secretService("Cafe", []string{"ListCaves"}, secretFields("email")...)
+	services := []ServiceDef{svc}
+	kept := keptEntityNames(dir, "internal/db", tables)
+	if kept["caves"] != "Cafe" {
+		t.Fatalf("kept names = %v, want caves=Cafe", kept)
+	}
+	check := func(entities []EntityDef) {
+		t.Helper()
+		if got := strings.Join(entityNames(entities), ","); got != "Cafe=caves" {
+			t.Fatalf("entities = %q, want Cafe=caves", got)
+		}
+		for _, f := range entities[0].Fields {
+			if f.Name == "email" && f.Secret {
+				return
+			}
+		}
+		t.Fatal("Cafe lost its secret email wire field")
+	}
+	check(joinCRUDEntities(tables, services, kept, func(string) {}))
+	entities, _, err := ormEntitiesNamed(tables, services, kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(entities)
+}
+
+// ListDrives names Drive, and ListCaves the entity forge itself births under
+// that plural when the service declares a Cafe.
+func TestEntities_ListJoinsAVesPlural(t *testing.T) {
+	for _, tc := range []struct{ table, rpc, message string }{
+		{"drives", "ListDrives", "Drive"},
+		{"caves", "ListCaves", "Cafe"},
+		{"knives", "ListKnives", "Knife"},
+	} {
+		svc := ServiceDef{
+			Name: "S", Package: "s.v1",
+			Methods:     []Method{{Name: tc.rpc}},
+			SchemaFiles: map[string]string{"s.v1." + tc.message: "s.proto"},
+		}
+		got := entitiesForTables([]schemadef.Table{pkTable(tc.table, "id")}, []ServiceDef{svc})
+		if s, want := strings.Join(entityNames(got), ","), tc.message+"="+tc.table; s != want {
+			t.Errorf("%s: entities = %q, want %s", tc.rpc, s, want)
+		}
+	}
+}

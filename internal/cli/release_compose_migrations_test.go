@@ -59,6 +59,45 @@ func TestCarryMigrations(t *testing.T) {
 	}
 }
 
+func TestCompositionMigrationsCarriedProject(t *testing.T) {
+	dir := t.TempDir()
+	writeTreeFileT(t, filepath.Join(dir, "forge.yaml"), "name: app\n")
+	writeTreeFileT(t, filepath.Join(dir, "db/migrations/20260201000000_drop.up.sql"), "-- forge:breaks-rollback removed old schema\nSELECT 1;\n")
+	writeTreeFileT(t, filepath.Join(dir, release.FloorDeclarationsDir, "api.yaml"), "kind: api\nreason: removed old API\n")
+	t.Chdir(dir)
+	base := &release.MigrationManifest{
+		Sets:                 []release.MigrationSet{release.NewMigrationSet("github.com/acme/app/db/migrations", "", []string{"20260101000000_init.up.sql"})},
+		Declarations:         []release.FloorDeclaration{{Source: "github.com/acme/app/deploy/rollback-floors", ID: "old", Kind: release.DeclarationAPI, Reason: "previous change"}},
+		DeclarationsRecorded: true,
+	}
+	ledger := &stubMigrationLedger{releases: map[string]release.Release{"v1": relWithMigrations("v1", base)}}
+	run := &compositionRun{
+		Base: &release.Promotion{Release: "v1"}, Ledger: ledger.ledger(),
+		Selected:    []release.ConsumerKey{{Workload: "web"}},
+		Declaration: release.Snapshot{Consumers: []release.Consumer{{Key: release.ConsumerKey{Workload: "web"}}, {Key: release.ConsumerKey{Workload: "api"}}}},
+	}
+	// Even when the full render includes the carried backend, it is not an
+	// input to this frontend-only cut.
+	entities := &KCLEntities{Workloads: []WorkloadEntity{{Name: "api", Build: BuildConfigEntity{Type: "go"}}}}
+	var out bytes.Buffer
+	got, err := compositionMigrations(context.Background(), &out, entities, buildOptions{release: "v2", composition: run}, release.Provenance{Repo: "github.com/acme/app"}, []buildResult{{name: "web", kind: "frontend"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, base) {
+		t.Fatalf("carried backend manifest changed: got %+v, want %+v", got, base)
+	}
+	// The same declarations must be captured when the project backend is built.
+	run.Selected = []release.ConsumerKey{{Workload: "api"}}
+	got, err = compositionMigrations(context.Background(), &out, entities, buildOptions{release: "v3", composition: run}, release.Provenance{Repo: "github.com/acme/app"}, []buildResult{{name: "api", kind: "service"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || len(got.Declarations) != 2 || got.Sets[0].Files[0] == base.Sets[0].Files[0] {
+		t.Fatalf("rebuilt backend did not capture its inputs: %+v", got)
+	}
+}
+
 // The commit that counts is the one the builder exported.
 func TestAttestSources(t *testing.T) {
 	old, exported := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -98,9 +137,10 @@ func TestPreflightCompositionMigrations(t *testing.T) {
 		history:  []release.Promotion{{ID: "p1", Env: "prod", Release: "v1"}},
 		releases: map[string]release.Release{"v1": relWithMigrations("v1", &applied)},
 	}
-	opts := buildOptions{env: "prod", release: "v2", composition: &compositionRun{Ledger: ledger.ledger()}}
+	opts := buildOptions{env: "prod", release: "v2", composition: &compositionRun{Ledger: ledger.ledger(), Selected: []release.ConsumerKey{{Workload: "api"}}}}
+	entities := &KCLEntities{Workloads: []WorkloadEntity{{Name: "api", Build: BuildConfigEntity{Type: "go"}}}}
 	var out bytes.Buffer
-	if err := preflightCompositionMigrations(context.Background(), &out, &KCLEntities{}, opts); err != nil {
+	if err := preflightCompositionMigrations(context.Background(), &out, entities, opts); err != nil {
 		t.Fatalf("a cut that passed before is refused: %v", err)
 	}
 	for _, want := range []string{"not on", "schema has already passed"} {
@@ -110,7 +150,7 @@ func TestPreflightCompositionMigrations(t *testing.T) {
 	}
 	out.Reset()
 	opts.plan = true
-	if err := preflightCompositionMigrations(context.Background(), &out, &KCLEntities{}, opts); err != nil || out.Len() != 0 {
+	if err := preflightCompositionMigrations(context.Background(), &out, entities, opts); err != nil || out.Len() != 0 {
 		t.Errorf("a plan reads no ledger: %v, %q", err, out.String())
 	}
 
@@ -118,7 +158,7 @@ func TestPreflightCompositionMigrations(t *testing.T) {
 	writeTreeFileT(t, bad, "kind: api\n")
 	for _, plan := range []bool{true, false} {
 		opts.plan = plan
-		if err := preflightCompositionMigrations(context.Background(), &out, &KCLEntities{}, opts); err == nil || !strings.Contains(err.Error(), "reason") {
+		if err := preflightCompositionMigrations(context.Background(), &out, entities, opts); err == nil || !strings.Contains(err.Error(), "reason") {
 			t.Errorf("plan %v: a declaration with no reason must stop the cut, got %v", plan, err)
 		}
 	}

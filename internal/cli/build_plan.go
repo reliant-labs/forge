@@ -354,9 +354,7 @@ func planKCLDockerRemote(in planInputs) []buildPlanStep {
 				step.what += "\n                " + warning
 			}
 			if !fileExists(resolveProjectPath(in.projectDir, dockerfile)) {
-				// A skip in the real build (buildServiceDocker), not a
-				// failure; the release gate catches a missing image.
-				step.what = "skipped: no " + dockerfile
+				step.problem = missingDockerfileError(svc.Name, dockerfile, b.Docker).Error()
 				step.pushes = nil
 			}
 			out = append(out, step)

@@ -22,11 +22,11 @@ import (
 // and judges the declarations only.
 func preflightCompositionMigrations(ctx context.Context, out io.Writer, entities *KCLEntities, opts buildOptions) error {
 	projectDir := projectDirForKCL()
-	uses, err := liveShellSources(ctx, projectDir, entities)
+	uses, project, err := compositionMigrationSources(ctx, projectDir, entities, opts.composition)
 	if err != nil {
 		return fmt.Errorf("--release %s: %w", opts.release, err)
 	}
-	m, _, err := captureReleaseMigrations(projectDir, captureReleaseProvenance(ctx, projectDir), uses)
+	m, _, err := captureMigrationSources(projectDir, captureReleaseProvenance(ctx, projectDir), uses, project)
 	if err != nil {
 		return fmt.Errorf("--release %s: record its migrations: %w", opts.release, err)
 	}
@@ -34,8 +34,12 @@ func preflightCompositionMigrations(ctx context.Context, out io.Writer, entities
 		return nil
 	}
 	ledger := opts.composition.Ledger
+	var unmerged error
+	if project {
+		unmerged = unmergedMigrationGuard(out, "[composition]", projectDir, opts.release, ledger.Hosted, opts.allowUnmergedMigrations)
+	}
 	for _, guard := range []error{
-		unmergedMigrationGuard(out, "[composition]", projectDir, opts.release, ledger.Hosted, opts.allowUnmergedMigrations),
+		unmerged,
 		checkPassedMigrations(ctx, out, "[composition]", releaseRef{projectDir, opts.env, opts.release}, m, ledger, opts.allowPassedMigrations),
 	} {
 		var refused exitCodeError
@@ -49,18 +53,50 @@ func preflightCompositionMigrations(ctx context.Context, out io.Writer, entities
 	return nil
 }
 
-// compositionMigrations is the manifest of the release a composition cuts: the
-// project's own directory and each checkout this invocation built from, plus,
+// compositionMigrationSources considers only selected workload builds. A frontend
+// build does not embed the project's backend migrations or rollback declarations.
+func compositionMigrationSources(ctx context.Context, projectDir string, entities *KCLEntities, run *compositionRun) ([]sourceUse, bool, error) {
+	selected := map[string]bool{}
+	for _, k := range run.Selected {
+		selected[k.Workload] = true
+	}
+	narrowed := &KCLEntities{}
+	project := false
+	if entities != nil {
+		for _, w := range entities.Workloads {
+			if !selected[w.Name] {
+				continue
+			}
+			narrowed.Workloads = append(narrowed.Workloads, w)
+			switch w.Build.Type {
+			case "go":
+				project = true
+			case "docker":
+				if w.Build.Docker != nil && w.Build.Docker.ContextSource == nil {
+					project = true
+				}
+			}
+		}
+	}
+	uses, err := liveShellSources(ctx, projectDir, narrowed)
+	for _, u := range uses {
+		project = project || u.src.Project
+	}
+	return uses, project, err
+}
+
+// compositionMigrations is the manifest of the release a composition cuts: each
+// checkout this invocation built from, plus,
 // when some consumers are carried, what the base release recorded for the
 // repositories only they were built from.
 func compositionMigrations(ctx context.Context, out io.Writer, entities *KCLEntities, opts buildOptions, prov release.Provenance, results []buildResult) (*release.MigrationManifest, error) {
 	projectDir := projectDirForKCL()
-	uses, err := liveShellSources(ctx, projectDir, entities)
+	uses, project, err := compositionMigrationSources(ctx, projectDir, entities, opts.composition)
 	if err != nil {
 		return nil, fmt.Errorf("--release %s: %w", opts.release, err)
 	}
 	attestSources(uses, results)
-	m, notes, err := captureReleaseMigrations(projectDir, prov, uses)
+	m, notes, err := captureMigrationSources(projectDir, prov, uses, project)
 	if err != nil {
 		return nil, fmt.Errorf("--release %s: record its migrations: %w", opts.release, err)
 	}
@@ -79,7 +115,14 @@ func compositionMigrations(ctx context.Context, out io.Writer, entities *KCLEnti
 		fmt.Fprintf(out, "[composition] note: the base release %s records no migrations, so those of the consumers carried from it are not recorded\n", run.Base.Release)
 		return m, nil
 	}
-	repos := []string{prov.Repo}
+	var repos []string
+	if project {
+		repo := prov.Repo
+		if repo == "" {
+			repo = "project:" + hostedProjectName()
+		}
+		repos = append(repos, repo)
+	}
 	for _, u := range uses {
 		repos = append(repos, u.src.Repo)
 	}

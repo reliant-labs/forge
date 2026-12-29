@@ -566,7 +566,7 @@ func coverImageArgs(ctx context.Context, svcName string, d *DockerBuild) ([]stri
 	// FORGE_COVERPKG names this project's packages, so it is passed only when
 	// the image builds this project from its root; another context builds
 	// another module, and Go's default (its main module) is the right one.
-	if _, own := d.BuildArgs["FORGE_COVERPKG"]; !own && !d.HasGitSource() && serviceDockerContext(d) == "." {
+	if _, own := d.BuildArgs["FORGE_COVERPKG"]; !own && !d.HasGitSource() && serviceDockerContext(d) == dockerProjectRoot() {
 		pkgs, err := coverPackages(ctx, projectDirForKCL(), d.cover.packages)
 		if err != nil {
 			return nil, fmt.Errorf("service %q: %w", svcName, err)

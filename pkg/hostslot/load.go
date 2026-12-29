@@ -75,7 +75,7 @@ func LoadCeilingFor(class string, opt Options) LoadCeiling {
 		return parseLoadCeiling(v, name+"="+v)
 	}
 	path := filepath.Join(opt.BaseDir(), class, LoadCeilingFile)
-	data, err := os.ReadFile(path)
+	data, err := readSetting(path)
 	if err != nil {
 		return LoadCeiling{Source: "not configured: " + name + " unset, no " + path}
 	}
@@ -111,16 +111,9 @@ func SetLoadCeiling(class string, opt Options, factor float64) error {
 	}
 	path := filepath.Join(dir, LoadCeilingFile)
 	if factor <= 0 {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return removeSetting(path)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strconv.FormatFloat(factor, 'f', -1, 64)+"\n"), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeSetting(path, strconv.FormatFloat(factor, 'f', -1, 64))
 }
 
 // LoadAverage is the machine's 1-minute load average now, /proc/loadavg's

@@ -222,6 +222,43 @@ func TestRetryRefused(t *testing.T) {
 	}
 }
 
+func TestReadSlotCount_FileHiddenByAReplace(t *testing.T) {
+	missing := &os.PathError{Op: "open", Path: SlotCountFile, Err: os.ErrNotExist}
+	wasRead, wasHides := readFile, replaceHidesFile
+	t.Cleanup(func() { readFile, replaceHidesFile = wasRead, wasHides })
+	for _, tc := range []struct {
+		name   string
+		hides  bool
+		misses int // reads that find no file before one does
+		reads  int
+		want   string
+	}{
+		{"there", true, 0, 1, "12\n"},
+		{"hidden for one read", true, 1, 2, "12\n"},
+		{"hidden until the last look", true, hiddenLooks, hiddenLooks + 1, "12\n"},
+		{"missing", true, hiddenLooks + 1, hiddenLooks + 1, ""},
+		{"missing where a replace hides nothing", false, 1, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			replaceHidesFile = tc.hides
+			readFile = func(string) ([]byte, error) {
+				if reads++; reads <= tc.misses {
+					return nil, missing
+				}
+				return []byte("12\n"), nil
+			}
+			data, err := readSlotCount(SlotCountFile)
+			if string(data) != tc.want || reads != tc.reads {
+				t.Errorf("read %q after %d read(s), want %q after %d", data, reads, tc.want, tc.reads)
+			}
+			if found := tc.want != ""; found != (err == nil) || (!found && !errors.Is(err, os.ErrNotExist)) {
+				t.Errorf("error %v, want found = %v", err, found)
+			}
+		})
+	}
+}
+
 // queued starts an Acquire that must wait, and returns once it is queued.
 func queued(t *testing.T, opt Options, lane string) <-chan *Slot {
 	t.Helper()

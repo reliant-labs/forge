@@ -1,0 +1,502 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/2f1ff2320bdd-1469478/lanes/forge-gate.51OV48/e2e.log
+=== FAIL go TestE2EMobileOnlyEnvUpServesTheLoginBroker (e2e.log)
+--- FAIL: TestE2EMobileOnlyEnvUpServesTheLoginBroker (183.69s)
+    mobile_consumer_conformance_e2e_test.go:87: running /tmp/forge-e2e-bin-135799442/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002
+    mobile_consumer_conformance_e2e_test.go:87: /tmp/forge-e2e-bin-135799442/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools]: 🔗 this forge (v0.0.0-20261229212315-2f1ff2320bdd) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'mobileonly' at mobileonly
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+        ⏳ forge project new: project files — still running (15s elapsed)
+        ⏳ forge project new: project files — still running (1m0s elapsed)
+          ✓ project files (1m23s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ generate code — 52 files written; compile check skipped (--verify runs it) (14s)
+          ✓ git repository — initial commit skipped (0.3s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.6s)
+          full output of each step: mobileonly/.forge/logs/project-new.log
+        
+        ✅ Project 'mobileonly' created successfully!
+        
+        Next steps:
+          cd mobileonly
+          forge scaffold service item
+              ↳ name it after a DOMAIN ENTITY (item, order, user) — not after the binary
+          forge env up dev
+              ↳ boots the stack; /healthz serves even before any service exists
+    mobile_consumer_conformance_e2e_test.go:90: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:90: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:91: running /tmp/forge-e2e-bin-135799442/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:91: /tmp/forge-e2e-bin-135799442/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/dev/main.k (the API, which hosts the login broker, bound: _on_host(_api))
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Progress: resolved 0, reused 541, downloaded 0, added 0
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+    … 87 lines elided …
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261229220114_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 3 observability file(s) under deploy/observability/
+          ✅ Generated 5 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/mobileonly/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 43 file(s) written, 31 changed (14 new, 17 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      docs/runbooks/dependencies/postgres_gen.md
+           new      frontends/mobile/src/gen/forge/v1/forge_pb.ts
+           new      frontends/mobile/src/gen/mobileonly/config/v1/config_pb.ts
+           new      frontends/mobile/src/gen/mobileonly/config/v1/mobile_config_pb.ts
+           new      frontends/mobile/src/lib/config_schema_gen.json
+           new      gen/mobileonly/config/v1/mobile_config.pb.go
+           new      internal/app/login_broker.go
+           updated  cmd/mobileonly/cmd/roots_gen.go
+           updated  db/source_gen.go
+           updated  deploy/kcl/config_gen.k
+           updated  deploy/kcl/dev/config.k
+           updated  deploy/observability/spec/project_gen.json
+           updated  frontends/mobile/src/lib/apiurl_gen.ts
+           updated  gen/forge_service_catalog.json
+           updated  gen/go.mod
+           … and 8 more changed file(s) (--verbose lists every one)
+           + 3 forge state file(s) under .forge/
+           + 1 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261229220114_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:114: running /tmp/forge-e2e-bin-135799442/forge [env up dev --background --no-seed --no-install --target api] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:114: /tmp/forge-e2e-bin-135799442/forge [env up dev --background --no-seed --no-install --target api] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly: exit status 1
+        [up] env=dev
+        [up] session recording: unavailable without an enabled local collector; capture is off
+        
+        [up] shared infra for --target api:
+        [up]   starting: postgres (host process), idp (host process), mail (host process)
+        [up]   not starting: clickstack, otel-profiles, alertmanager (optional, and no target selects or requires it; add --target <name> to include one)
+        [up]   effect: local telemetry (clickstack, HyperDX) is off for this run
+        [build]   Host (skip docker):        api
+        [up] frontend mobile: ephemeral dev port 35811
+        
+        [up] build phase
+        
+        [up] infra phase (concurrent with build)
+        [build] Building project: mobileonly
+        [build]   Output:   bin
+        [build]   Target:   all
+        [build]   Docker:   true
+        [build]   Env:      dev
+        [build]   Tag:      latest (env "dev" image_tag (deploy ref))
+        [build]   Host (skip docker):        api
+        [build]   pgo:      off for cmd/mobileonly
+        
+        [build]   Skipping 1 frontend(s): forge env up dev-serves frontends
+        [build]   Memory:   memory limit 125.7GiB (system); parallel build
+        [build] mobileonly: go build ./cmd/mobileonly -> bin/mobileonly
+          postgres: postgres serving on :5432 (host process, data .forge/hostinfra/postgres)
+          idp: zitadel v4.20.5 starting on :8080 (host process, data .forge/hostinfra/idp)
+          idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+            loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+              1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+              2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+                 runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+              3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+                 Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+                 configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+                 See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+        [build] metrics schema: bin/observability/metrics-schema.json
+        
+        --------------------------------------------------
+        [build] Summary (12.611s)
+        --------------------------------------------------
+          OK   mobileonly           service  (12.461s)
+          idp: ready on :8080 (pid 3389132)
+          mail: mailpit v1.33.0 starting on :1025 (host process, data .forge/hostinfra/mail)
+          mail: ready on :1025 (pid 3400818)
+          mail: mail UI at http://localhost:8025
+        [render] NOT side-effect-free — 2 file(s) changed while rendering "dev":
+        [render]   .forge/idp/pat.txt  created (278 bytes)
+        [render]   .forge/state/hostinfra-started/dev.json  modified (368 -> 802 bytes)
+        [render] These changes may come from KCL file.write or from another process writing to the checkout.
+        [render] Caveats: size and mtime are compared, not content, so a rewrite may be byte-identical;
+        [render] .git/, .forge/logs/, .forge/hostinfra/, Compose state, .next/ and file-browser metadata (.DS_Store, Thumbs.db, desktop.ini, ._*) are not scanned.
+        [render] Concurrent forge generate and scaffold writes are excluded by the generate lock.
+        [bundle] Warning: env dev's bundle was not written: refusing to project env "dev": the checkout changed in 2 scanned file(s) during the render (see stderr).
+          If another process wrote the files, retry after it finishes. If KCL wrote them, use fp.write_file to materialize them during forge env up
+        [bundle]   The build continues; `forge env deploy dev` renders one on demand, and `forge env shape dev` reproduces this.
+        [bundle] env dev: no bundle written (the env could not be projected)
+        
+        [build] All 1 builds succeeded.
+        [build] Binaries available in bin/
+        
+        [up] timings — failed in 32.6s (record: .forge/logs/dev/up-timings.jsonl)
+          render            @   0.0s      3.3s
+          secrets           @   4.1s      0.0s
+          preflight         @   4.1s      0.4s
+            go-mod-tidy     @   4.1s      0.3s
+            air             @   4.4s      0.0s
+            host-runners    @   4.4s      0.0s
+          build             @   4.4s     27.7s
+            generate        @   4.4s      0.0s
+            render          @   4.5s      4.2s
+            go              @   8.8s     12.5s
+              mobileonly    @   8.8s     12.5s
+            metrics-schema  @  21.3s      0.1s
+            record          @  21.4s     10.7s
+              static-sites  @  21.4s      0.0s
+              bundle        @  21.4s     10.7s
+          infra             @   4.4s     21.4s
+          replace-stack     @  32.1s      0.5s  failed
+        Error: [up] these ports are held by a process forge doesn't manage (env=dev):
+               api            :46581
+             free them (lsof -i :<port>, kill the PID) or use --target to start a different service
+        RESULT: failed stage=replace-stack env=dev reason="[up] these ports are held by a process forge doesn't manage (env=dev): api :46581" next: fix the error above, then forge env up dev
+    mobile_consumer_conformance_e2e_test.go:110: running /tmp/forge-e2e-bin-135799442/forge [env down dev] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+### /home/workspace/.cache/main-gate/forge/logs/2f1ff2320bdd-1469478/lanes/forge-gate.51OV48/e2e.log: its last bytes
+--- FAIL: TestE2EMobileOnlyEnvUpServesTheLoginBroker (183.69s)
+    mobile_consumer_conformance_e2e_test.go:87: running /tmp/forge-e2e-bin-135799442/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002
+    mobile_consumer_conformance_e2e_test.go:87: /tmp/forge-e2e-bin-135799442/forge [project new mobileonly --mod example.com/mobileonly --envs dev --skip-tools]: 🔗 this forge (v0.0.0-20261229212315-2f1ff2320bdd) is an unreleased build no module proxy can serve: linking the project to /home/workspace/.cache/main-gate/forge/src (stamped into this binary at build time), as --link-forge does (--link-forge=false refuses instead)
+        Creating new project 'mobileonly' at mobileonly
+          Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`.
+        ⏳ forge project new: project files — still running (15s elapsed)
+        ⏳ forge project new: project files — still running (1m0s elapsed)
+          ✓ project files (1m23s)
+        🔗 --link-forge: wrote go.work bridging this project to /home/workspace/.cache/main-gate/forge/src (gitignored, machine-local; undo: go work edit -dropuse=/home/workspace/.cache/main-gate/forge/src)
+          ✓ generate code — 52 files written; compile check skipped (--verify runs it) (14s)
+          ✓ git repository — initial commit skipped (0.3s)
+        ⚠️  git repository initialized and staged, but the initial commit was skipped: no git identity (set user.name / user.email, then 'git commit --no-verify -m "Initial commit from forge"').
+          ✓ go mod tidy (0.6s)
+          full output of each step: mobileonly/.forge/logs/project-new.log
+        
+        ✅ Project 'mobileonly' created successfully!
+        
+        Next steps:
+          cd mobileonly
+          forge scaffold service item
+              ↳ name it after a DOMAIN ENTITY (item, order, user) — not after the binary
+          forge env up dev
+              ↳ boots the stack; /healthz serves even before any service exists
+    mobile_consumer_conformance_e2e_test.go:90: running go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:90: go [work edit -dropuse /home/workspace/.cache/main-gate/forge/src]: 
+    mobile_consumer_conformance_e2e_test.go:91: running /tmp/forge-e2e-bin-135799442/forge [scaffold frontend mobile --kind mobile --no-generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:91: /tmp/forge-e2e-bin-135799442/forge [scaffold frontend mobile --kind mobile --no-generate]: forge: git merges forge's generated files in this clone as plain text: no merge.forge-generated.driver is configured: git would merge forge's files as plain text.
+          Wire the merge driver once per clone with `forge merge-driver install` (it changes the clone's git config, shared by every worktree),
+          or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.
+           - deploy/kcl/dev/main.k (frontend 'mobile' declared)
+        ⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).
+        ⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).
+        Adding mobile frontend 'mobile' (dev port allocated at launch)...
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+           - deploy/kcl/dev/main.k (identity declared)
+           - deploy/kcl/dev/main.k (the API, which hosts the login broker, bound: _on_host(_api))
+        
+        📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's
+           config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.
+           `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in
+           sign-in pages the app opens in the system browser. Opt out with --disable sign_in at project creation.
+        
+        Running `pnpm install --no-frozen-lockfile` in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly/frontends/mobile ...
+        Progress: resolved 0, reused 1, downloaded 0, added 0
+        .                                        | [WARN] deprecated eslint@9.39.5. 10.17.0 is not deprecated, outside the range you declared.
+        Progress: resolved 0, reused 541, downloaded 0, added 0
+        Packages are hard linked from the content-addressable store to the virtual store.
+          Content-addressable store is at: /home/workspace/.local/share/pnpm/store/v11
+          Virtual store is at:             node_modules/.pnpm
+        [WARN] 5 deprecated subdependencies found: glob@10.5.0, glob@13.0.7, glob@7.2.3, inflight@1.0.6, whatwg-encoding@3.1.1
+        Progress: resolved 868, reused 990, downloaded 0, added 853
+        Packages: +990
+        ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+        Progress: resolved 990, reused 990, downloaded 0, added 990, done
+        
+        dependencies:
+        + @babel/runtime 7.29.20
+        + @bufbuild/protobuf 2.17.0
+        + @connectrpc/connect 2.4.2
+        + @connectrpc/connect-web 2.4.2
+        + @opentelemetry/api 1.10.0
+        + @reliantlabs/forge-web-runtime 0.14.11
+        + @tanstack/react-query 5.109.0
+        + expo 58.1.5
+        + expo-application 58.1.2
+        + expo-asset 58.0.21
+        + expo-constants 58.0.16
+        + expo-crypto 58.0.9
+        + expo-linking 58.0.18
+        + expo-network 58.0.6
+        + expo-router 58.1.2
+        + expo-secure-store 58.0.4
+        + expo-status-bar 58.0.6
+        + expo-web-browser 58.1.0
+        + react 19.3.0
+        + react-dom 19.3.0
+        + react-native 0.88.2
+        + react-native-gesture-handler 3.3.0
+        + react-native-reanimated 4.7.1
+        + react-native-safe-area-context 5.11.1
+        + react-native-screens 4.31.0
+        + react-native-web 0.21.4
+        + react-native-worklets 0.13.3
+        + zod 4.6.7
+        + zustand 5.1.1
+        
+        devDependencies:
+        + @babel/core 7.29.21
+        + @bufbuild/protoc-gen-es 2.17.0
+        + @jest/globals 30.5.2
+        + @react-native/jest-preset 0.88.2
+        + @react-native/metro-config 0.88.2
+        + @types/react 19.3.4
+        + @types/react-test-renderer 19.1.0
+        + babel-preset-expo 58.0.32
+        + eslint 9.39.5
+        + eslint-config-expo 58.0.4
+        + jest 30.5.2
+        + jest-expo 58.0.18
+        + prettier 3.5.3
+        + react-test-renderer 19.3.0
+        + typescript 6.0.3
+        
+        Done in 3.8s using pnpm v12.15.0
+        
+        ⏩ --no-generate: skipping the post-scaffold `forge generate` run.
+           Frontend "mobile" is written, but the files forge derives from it are not yet: run `forge generate` before `forge lint`.
+        
+        ✅ Frontend 'mobile' added successfully!
+        
+        🔑 Auth is fail-closed: every RPC that needs a caller answers 401 until you
+           sign in. Nothing to set up —
+        
+               forge run
+        
+           brings up the identity provider this project declares, registers this
+           frontend with it, and prints the sign-in URL and the dev credentials.
+           Details, including the traps (opaque-vs-JWT access tokens, and pointing a
+           real deployment at your own issuer):
+        
+               forge skill load auth/dev-loop
+    mobile_consumer_conformance_e2e_test.go:92: running /tmp/forge-e2e-bin-135799442/forge [generate] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:92: /tmp/forge-e2e-bin-135799442/forge [generate]: 📦 Generating code for project: mobileonly
+        
+        ℹ️  forge fixed the template this owned file came from (v1.50.0, native-public-auth-gate): Review a native sign-in gate when the app is public
+           frontends/mobile/app/_layout.tsx
+           Edited past what `forge fix native-public-auth-gate` can rewrite — it prints the edit to make; `forge project disown <path>` keeps yours and silences this.
+        
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Running buf generate (Go stubs)...
+          ✅ Go protobuf + Connect stubs generated
+        🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+          ✅ gen/forge_descriptor/ generated
+        🔨 Generating TypeScript stubs for mobile...
+          ✅ TypeScript stubs generated for mobile
+        🔧 Generating config loader from proto/<project>/config/v1/...
+          ✅ Generated internal/config/config_gen.go
+          ✅ Regenerated cmd/<bin>/cmd/serve.go
+          ✅ Generated internal/middleware/mcp_tools.go (0 MCP tools in 0 service file(s))
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+          ✅ Scaffolded db/migrations/20261229220114_create_auth_sessions.up.sql (server-side sign-in sessions — yours)
+          ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)
+          ✅ Scaffolded internal/app/login_broker.go (API-only sign-in — yours to edit)
+          ✅ Generated internal/app composition graph (compose.go + graph_gen.go + routes_gen.go)
+        🔧 Generating db/embed.go...
+          ✅ Generated db/grants/readonly_gen.sql (the read-only role's grants)
+          ✅ Generated db/embed.go (migrations embedded)
+        
+        ── Regenerating infrastructure files ──
+          ✅ deploy/kcl/dev/config.k: added runtime config instance(s) for frontend(s) mobile
+          ✅ Generated deploy/kcl/config_gen.k (scaffolded 0 new config.k)
+          ✅ Generated 3 observability file(s) under deploy/observability/
+          ✅ Generated 5 runbook page(s) under docs/runbooks/
+        
+        🔧 Generating CI/CD workflows...
+        🔨 Running go mod tidy in project root...
+          ✅ go.mod tidied
+        🔨 Running goimports on generated code...
+          ✅ Imports formatted
+        ♻️  refreshed internal/app/graph_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed cmd/mobileonly/cmd/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed internal/config/roots_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed db/source_gen.go (pristine older forge render → current template output)
+        ♻️  refreshed deploy/kcl/config_gen.k (pristine older forge render → current template output)
+        ♻️  refreshed deploy/observability/spec/project_gen.json (pristine older forge render → current template output)
+        🔨 Running go mod tidy in gen/...
+          ✅ gen/go.mod tidied
+        
+        🔨 Validating generated code...
+        
+        ✅ Code generation complete — 43 file(s) written, 31 changed (14 new, 17 updated).
+           new      db/embed_gen.go
+           new      db/grants/readonly/public.auth_handoffs_gen.sql
+           new      db/grants/readonly/public.auth_sessions_gen.sql
+           new      db/grants/readonly_gen.sql
+           new      deploy/kcl/frontend_config_gen.k
+           new      docs/runbooks/dependencies/postgres_gen.md
+           new      frontends/mobile/src/gen/forge/v1/forge_pb.ts
+           new      frontends/mobile/src/gen/mobileonly/config/v1/config_pb.ts
+           new      frontends/mobile/src/gen/mobileonly/config/v1/mobile_config_pb.ts
+           new      frontends/mobile/src/lib/config_schema_gen.json
+           new      gen/mobileonly/config/v1/mobile_config.pb.go
+           new      internal/app/login_broker.go
+           updated  cmd/mobileonly/cmd/roots_gen.go
+           updated  db/source_gen.go
+           updated  deploy/kcl/config_gen.k
+           updated  deploy/kcl/dev/config.k
+           updated  deploy/observability/spec/project_gen.json
+           updated  frontends/mobile/src/lib/apiurl_gen.ts
+           updated  gen/forge_service_catalog.json
+           updated  gen/go.mod
+           … and 8 more changed file(s) (--verbose lists every one)
+           + 3 forge state file(s) under .forge/
+           + 1 gitignored file(s), local to this checkout and in no diff (--verbose names them)
+        ℹ️  1 file(s) changed while generate ran that no forge writer wrote, not counted above: db/migrations/20261229220114_create_auth_sessions.up.sql
+           forge does not own them; another process changed them (an editor, another agent in this checkout, or a generate hook writing an output it does not declare).
+    mobile_consumer_conformance_e2e_test.go:114: running /tmp/forge-e2e-bin-135799442/forge [env up dev --background --no-seed --no-install --target api] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+    mobile_consumer_conformance_e2e_test.go:114: /tmp/forge-e2e-bin-135799442/forge [env up dev --background --no-seed --no-install --target api] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly: exit status 1
+        [up] env=dev
+        [up] session recording: unavailable without an enabled local collector; capture is off
+        
+        [up] shared infra for --target api:
+        [up]   starting: postgres (host process), idp (host process), mail (host process)
+        [up]   not starting: clickstack, otel-profiles, alertmanager (optional, and no target selects or requires it; add --target <name> to include one)
+        [up]   effect: local telemetry (clickstack, HyperDX) is off for this run
+        [build]   Host (skip docker):        api
+        [up] frontend mobile: ephemeral dev port 35811
+        
+        [up] build phase
+        
+        [up] infra phase (concurrent with build)
+        [build] Building project: mobileonly
+        [build]   Output:   bin
+        [build]   Target:   all
+        [build]   Docker:   true
+        [build]   Env:      dev
+        [build]   Tag:      latest (env "dev" image_tag (deploy ref))
+        [build]   Host (skip docker):        api
+        [build]   pgo:      off for cmd/mobileonly
+        
+        [build]   Skipping 1 frontend(s): forge env up dev-serves frontends
+        [build]   Memory:   memory limit 125.7GiB (system); parallel build
+        [build] mobileonly: go build ./cmd/mobileonly -> bin/mobileonly
+          postgres: postgres serving on :5432 (host process, data .forge/hostinfra/postgres)
+          idp: zitadel v4.20.5 starting on :8080 (host process, data .forge/hostinfra/idp)
+          idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+            loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+              1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+              2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+                 runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+              3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+                 Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+                 configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+                 See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+        [build] metrics schema: bin/observability/metrics-schema.json
+        
+        --------------------------------------------------
+        [build] Summary (12.611s)
+        --------------------------------------------------
+          OK   mobileonly           service  (12.461s)
+          idp: ready on :8080 (pid 3389132)
+          mail: mailpit v1.33.0 starting on :1025 (host process, data .forge/hostinfra/mail)
+          mail: ready on :1025 (pid 3400818)
+          mail: mail UI at http://localhost:8025
+        [render] NOT side-effect-free — 2 file(s) changed while rendering "dev":
+        [render]   .forge/idp/pat.txt  created (278 bytes)
+        [render]   .forge/state/hostinfra-started/dev.json  modified (368 -> 802 bytes)
+        [render] These changes may come from KCL file.write or from another process writing to the checkout.
+        [render] Caveats: size and mtime are compared, not content, so a rewrite may be byte-identical;
+        [render] .git/, .forge/logs/, .forge/hostinfra/, Compose state, .next/ and file-browser metadata (.DS_Store, Thumbs.db, desktop.ini, ._*) are not scanned.
+        [render] Concurrent forge generate and scaffold writes are excluded by the generate lock.
+        [bundle] Warning: env dev's bundle was not written: refusing to project env "dev": the checkout changed in 2 scanned file(s) during the render (see stderr).
+          If another process wrote the files, retry after it finishes. If KCL wrote them, use fp.write_file to materialize them during forge env up
+        [bundle]   The build continues; `forge env deploy dev` renders one on demand, and `forge env shape dev` reproduces this.
+        [bundle] env dev: no bundle written (the env could not be projected)
+        
+        [build] All 1 builds succeeded.
+        [build] Binaries available in bin/
+        
+        [up] timings — failed in 32.6s (record: .forge/logs/dev/up-timings.jsonl)
+          render            @   0.0s      3.3s
+          secrets           @   4.1s      0.0s
+          preflight         @   4.1s      0.4s
+            go-mod-tidy     @   4.1s      0.3s
+            air             @   4.4s      0.0s
+            host-runners    @   4.4s      0.0s
+          build             @   4.4s     27.7s
+            generate        @   4.4s      0.0s
+            render          @   4.5s      4.2s
+            go              @   8.8s     12.5s
+              mobileonly    @   8.8s     12.5s
+            metrics-schema  @  21.3s      0.1s
+            record          @  21.4s     10.7s
+              static-sites  @  21.4s      0.0s
+              bundle        @  21.4s     10.7s
+          infra             @   4.4s     21.4s
+          replace-stack     @  32.1s      0.5s  failed
+        Error: [up] these ports are held by a process forge doesn't manage (env=dev):
+               api            :46581
+             free them (lsof -i :<port>, kill the PID) or use --target to start a different service
+        RESULT: failed stage=replace-stack env=dev reason="[up] these ports are held by a process forge doesn't manage (env=dev): api :46581" next: fix the error above, then forge env up dev
+    mobile_consumer_conformance_e2e_test.go:110: running /tmp/forge-e2e-bin-135799442/forge [env down dev] in /tmp/TestE2EMobileOnlyEnvUpServesTheLoginBroker464689168/002/mobileonly
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-135799442
+cli: kept fixture tree /tmp/npmoverlay-264245443
+cli: kept fixture tree /tmp/forge-e2e-shared-project-625300161
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1635001609
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1798707249
+cli: kept fixture tree /tmp/forge-runtime-fixture-3590597224
+cli: kept fixture tree /tmp/forge-e2e-shared-project-120271179
+FAIL	github.com/reliant-labs/forge/internal/cli	1205.264s
+forge test capture: lane e2e: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/2f1ff2320bdd-1469478/lanes/forge-gate.51OV48/runs/e2e/e2e)
+

@@ -117,6 +117,39 @@ func writeEnvBundles(ctx context.Context, projectDir string, envs []string, in b
 	return out, nil
 }
 
+// skipUnprojectedBundle is writeEnvBundle's answer for an env that could not
+// be projected: a warning, unless forge refused what a publishing run declares.
+func skipUnprojectedBundle(ctx context.Context, projectDir, env string, in bundleBuildInputs, err error) (bundleWriteOutcome, error) {
+	// A private change the checkout declares is not skipped past with the
+	// rest of the bundle.
+	if in.Release != "" || in.Pushed {
+		entities, rerr := renderKCLForDeclaration(ctx, projectDir, env)
+		if rerr != nil {
+			entities = nil
+		}
+		if perr := preflightPrivateChanges(ctx, projectDir, env, entities, false); errors.Is(perr, release.ErrRefused) {
+			return bundleWriteOutcome{}, perr
+		}
+	}
+	if errors.Is(err, release.ErrRefused) && (in.Release != "" || in.Pushed) {
+		skipped := bundleWriteOutcome{Env: env, Skipped: true}
+		if in.Release != "" {
+			// A ledger that does not open has no history to read: it goes on.
+			ledger, _ := bundleLedgerFor(ctx, projectDir, env)
+			if goesOnAsRollback(ctx, in.errWriter(), "[bundle]", env, in.Release, ledger, err,
+				"env "+env+"'s bundle for "+in.Release+" was not written") {
+				return skipped, nil
+			}
+		}
+		return bundleWriteOutcome{}, err
+	}
+	fmt.Fprintf(in.errWriter(),
+		"[bundle] Warning: env %s's bundle was not written: %v\n"+
+			"[bundle]   The build continues; `forge env deploy %s` renders one on demand, and "+
+			"`forge env shape %s` reproduces this.\n", env, err, env, env)
+	return bundleWriteOutcome{Env: env, Skipped: true}, nil
+}
+
 // bundleBuildInputs is what a bundle needs that only the BUILD knows: which
 // release it pins (if any), the digests it resolved, and the CI run that
 // produced it.
@@ -258,11 +291,7 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 			return d, d.entities, err
 		})
 	if err != nil {
-		fmt.Fprintf(in.errWriter(),
-			"[bundle] Warning: env %s's bundle was not written: %v\n"+
-				"[bundle]   The build continues; `forge env deploy %s` renders one on demand, and "+
-				"`forge env shape %s` reproduces this.\n", env, err, env, env)
-		return bundleWriteOutcome{Env: env, Skipped: true}, nil
+		return skipUnprojectedBundle(ctx, projectDir, env, in, err)
 	}
 
 	// A HOSTED BUNDLE IS NEVER SEALED OVER PLACEHOLDER DIGESTS. The hosted
@@ -1095,8 +1124,15 @@ func writeReleaseBundle(ctx context.Context, projectDir, env, version string, le
 		// nobody reviewed under a release that names other bytes.
 		var differs *releaseBundleDiffersError
 		var denied *bundleRegistryDeniedError
-		if errors.As(err, &differs) || errors.As(err, &denied) || ledger.hubUnits() ||
-			errors.Is(err, release.ErrRefused) {
+		if errors.As(err, &differs) || errors.As(err, &denied) || ledger.hubUnits() {
+			return err
+		}
+		// A rollback goes on past most refusals (refused_rollback.go).
+		if goesOnAsRollback(ctx, errOut, "[bundle]", env, version, ledger, err,
+			"env "+env+"'s bundle for "+version+" was not written from this checkout") {
+			return nil
+		}
+		if errors.Is(err, release.ErrRefused) {
 			return err
 		}
 		fmt.Fprintf(errOut, "[bundle] Warning: env %s's bundle for %s could not be written: %v\n", env, version, err)

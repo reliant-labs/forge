@@ -56,6 +56,23 @@ SELECT map('deployment.environment.name','dev','service.instance.id','x1'), 'pro
 INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value, AggregationTemporality, IsMonotonic)
 SELECT map('deployment.environment.name','dev','service.instance.id','z1'), 'foreign', 'rpc.server.calls', map('procedure','/z.v1.Z/Get'), now() - INTERVAL (n*5) MINUTE, 1000 - n, 2, true FROM (SELECT number n FROM numbers(6, 294));
 
+-- rollouts: each service moved every 5 min until its old pod went, 15 min ago or more, then a new pod's
+-- counter appears with its first call, already at 1, and does not move again.
+-- rolled = the new pod's first call was 4 min ago: serving. rolledquiet = it was 25 min ago: silent since.
+-- resumed = the counter that appears 4 min ago began 3 days ago, so its 5000 calls are old: silent.
+INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic)
+SELECT map('deployment.environment.name','dev','service.instance.id','ro1'), 'rolled', 'rpc.server.calls', map('procedure','/ro.v1.R/Get'), now() - INTERVAL 3 DAY, now() - INTERVAL (n*5) MINUTE, 1000 - n, 2, true FROM (SELECT number n FROM numbers(3, 297));
+INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic)
+SELECT map('deployment.environment.name','dev','service.instance.id','ro2'), 'rolled', 'rpc.server.calls', map('procedure','/ro.v1.R/Get'), now() - INTERVAL 14 MINUTE, now() - INTERVAL n MINUTE, 1, 2, true FROM (SELECT number n FROM numbers(0, 5));
+INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic)
+SELECT map('deployment.environment.name','dev','service.instance.id','rq1'), 'rolledquiet', 'rpc.server.calls', map('procedure','/rq.v1.R/Get'), now() - INTERVAL 3 DAY, now() - INTERVAL (n*5) MINUTE, 1000 - n, 2, true FROM (SELECT number n FROM numbers(6, 294));
+INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic)
+SELECT map('deployment.environment.name','dev','service.instance.id','rq2'), 'rolledquiet', 'rpc.server.calls', map('procedure','/rq.v1.R/Get'), now() - INTERVAL 29 MINUTE, now() - INTERVAL n MINUTE, 1, 2, true FROM (SELECT number n FROM numbers(0, 26));
+INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic)
+SELECT map('deployment.environment.name','dev','service.instance.id','re1'), 'resumed', 'rpc.server.calls', map('procedure','/re.v1.R/Get'), now() - INTERVAL 3 DAY, now() - INTERVAL (n*5) MINUTE, 1000 - n, 2, true FROM (SELECT number n FROM numbers(3, 297));
+INSERT INTO otel_metrics_sum (ResourceAttributes, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic)
+SELECT map('deployment.environment.name','dev','service.instance.id','re2'), 'resumed', 'rpc.server.calls', map('procedure','/re.v1.R/Get'), now() - INTERVAL 3 DAY, now() - INTERVAL n MINUTE, 5000, 2, true FROM (SELECT number n FROM numbers(0, 5));
+
 -- latency: api replicas add 10 (<=0.1s) 5 (<=0.5s) 3 (<=1s) 2 (<=5s) per minute; fast is all under 0.1s
 INSERT INTO otel_metrics_histogram (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality)
 SELECT map('deployment.environment.name','dev','service.instance.id',inst), 'api', 'rpc.server.duration', map('procedure','/a.v1.S/Get'), now() - INTERVAL (5-n) MINUTE,

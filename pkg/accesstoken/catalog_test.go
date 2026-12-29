@@ -313,7 +313,7 @@ func TestClasses_MatchWhatConsumersHeld(t *testing.T) {
 		ScopeProxyPort, ScopeMCPConnector, ScopeMCPOAuth, ScopeMCPForge,
 		ScopeRunsStart, ScopeRunsRead, ScopeRunsControl, ScopeTriggersFire, ScopeTriggersManage,
 		ScopeInboxRead, ScopeInboxManage, ScopeApprovalsDecide, ScopeQuestionsAnswer,
-		ScopeConnectionsManage, ScopeReliantMobileRead,
+		ScopeConnectionsManage, ScopeReliantMobileRead, ScopeReliantMobileWorkspace,
 	}
 	if got := SetOf(ScopesOfClass(ClassPersonal)...); !reflect.DeepEqual(got, SetOf(personal...)) {
 		t.Errorf("personal = %s\nwant      %s", got, SetOf(personal...))
@@ -356,7 +356,7 @@ func TestNeverOnDaemonAndElevatable(t *testing.T) {
 			never = append(never, scope)
 		}
 	}
-	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish, ScopeReliantMobileRead}; !reflect.DeepEqual(never, want) {
+	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish, ScopeReliantMobileRead, ScopeReliantMobileWorkspace}; !reflect.DeepEqual(never, want) {
 		t.Errorf("NeverOnDaemon = %v, want %v", never, want)
 	}
 	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger, ScopeSecretUse, ScopeMLRemediate, ScopeStatusPublish)

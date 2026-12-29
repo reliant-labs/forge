@@ -87,8 +87,8 @@ func (r *BundleReader) CheckReleaseURLs(s Shape) error {
 	if len(off) == 0 || r.Supports(BundleFeatureReleaseURLs) || !r.Supports(CapabilityServesReleaseURLs) {
 		return nil
 	}
-	return fmt.Errorf("frontend %s sets release_urls = False, and this control plane serves per-release URLs "+
+	return RefuseUnlessRollback(fmt.Errorf("frontend %s sets release_urls = False, and this control plane serves per-release URLs "+
 		"(it advertises %q) but cannot read the opt-out (it does not advertise %q), so it would serve them anyway. "+
-		"Upgrade the control plane before deploying this env",
-		strings.Join(off, ", "), CapabilityServesReleaseURLs, BundleFeatureReleaseURLs)
+		"Upgrade the control plane, or remove release_urls = False until it is",
+		strings.Join(off, ", "), CapabilityServesReleaseURLs, BundleFeatureReleaseURLs))
 }

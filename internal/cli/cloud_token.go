@@ -213,6 +213,9 @@ func parseTokenScopes(raw string) ([]string, error) {
 			}
 			return nil, fmt.Errorf("unknown scope %q; known scopes: %s", s, strings.Join(known, ", "))
 		}
+		if scope == accesstoken.ScopeReliantMobileWorkspace {
+			return nil, fmt.Errorf("%s is a dedicated mobile credential and cannot be minted by this command", scope)
+		}
 		out = append(out, string(scope))
 	}
 	if len(out) == 0 {

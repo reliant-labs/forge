@@ -1420,7 +1420,7 @@ func (r *BundleReader) CheckScopedVulnExemptions(s Shape) error {
 	if r.Supports(BundleFeatureVulnScopedExemptions) && r.Supports(CapabilityEvaluatesScopedVulnExemptions) {
 		return nil
 	}
-	return fmt.Errorf("this env declares scoped vulnerability exemptions, but this control plane does not advertise %q and %q; upgrade the control plane to occurrence-aware scoped evaluation before using this policy", BundleFeatureVulnScopedExemptions, CapabilityEvaluatesScopedVulnExemptions)
+	return RefuseUnlessRollback(fmt.Errorf("this env declares scoped vulnerability exemptions, but this control plane does not advertise %q and %q; upgrade the control plane, or remove the scoped exemptions until it is (the findings they cover then count in the gate)", BundleFeatureVulnScopedExemptions, CapabilityEvaluatesScopedVulnExemptions))
 }
 
 // CapabilityEnforcesAnalyticsPrivacy is advertised beside the bundle features
@@ -1456,10 +1456,11 @@ func (r *BundleReader) CheckAnalyticsPrivacy(s Shape) error {
 // to a control plane that does not enforce it, shared by the deploy and the
 // env-document paths so both say the same thing.
 func AnalyticsPrivacyUnenforcedError(mode string) error {
-	return fmt.Errorf("this env declares observability.analytics.mode = %q, and this control plane does not enforce it at ingest "+
-		"(it does not advertise %q and %q), so user ids and product properties would be stored anyway. "+
-		"Upgrade the control plane, or declare the mode on a control plane that enforces it",
-		mode, BundleFeatureAnalyticsPrivacy, CapabilityEnforcesAnalyticsPrivacy)
+	return RefuseUnlessRollback(fmt.Errorf("this env declares observability.analytics.mode = %q, and this control plane does not enforce it at ingest "+
+		"right now (it does not advertise %q and %q), so user ids and product properties would be stored anyway. "+
+		"It offers this only while it can enforce it, so a retry may work. Otherwise upgrade the control plane, remove the mode, "+
+		"or declare it on a control plane that enforces it",
+		mode, BundleFeatureAnalyticsPrivacy, CapabilityEnforcesAnalyticsPrivacy))
 }
 
 // CheckLicenseGate refuses a shape whose delivery policy declares a license
@@ -1477,9 +1478,10 @@ func (r *BundleReader) CheckLicenseGate(s Shape) error {
 	if r.Supports(BundleFeatureLicenseGate) && r.Supports(CapabilityEnforcesLicenseGate) {
 		return nil
 	}
-	return fmt.Errorf("this env declares delivery_policy.license_gate, and this control plane does not judge it "+
-		"(it does not advertise %q), so it would admit every promotion the gate refuses. Upgrade the control plane, "+
-		"or remove license_gate and run `forge security scan` in CI for the same verdict until it is", CapabilityEnforcesLicenseGate)
+	return RefuseUnlessRollback(fmt.Errorf("this env declares delivery_policy.license_gate, and this control plane does not judge it "+
+		"right now (it does not advertise %q), so it would admit every promotion the gate refuses. It offers the gate only while "+
+		"it can judge it, so a retry may work. Otherwise upgrade the control plane, or remove license_gate and run "+
+		"`forge security scan` in CI for the same verdict until it is", CapabilityEnforcesLicenseGate))
 }
 
 // CheckImageSigning refuses a shape whose delivery policy ENFORCES signing
@@ -1505,9 +1507,9 @@ func (r *BundleReader) CheckImageSigning(s Shape) error {
 	if r.Supports(BundleFeatureSigningControlPlaneVerifies) && r.Supports(CapabilityEnforcesImageSigning) {
 		return nil
 	}
-	return fmt.Errorf("this env's delivery_policy.signing enforces a %s key with control_plane_verifies, and this control plane does not verify image signatures "+
+	return RefuseUnlessRollback(fmt.Errorf("this env's delivery_policy.signing enforces a %s key with control_plane_verifies, and this control plane does not verify image signatures "+
 		"(it does not advertise %q), so it would admit every promotion whose images do not verify. Upgrade the control plane, "+
-		"or set signing's mode to \"audit\" until it is (forge still signs and attests each image at the cut)", sig.Key, CapabilityEnforcesImageSigning)
+		"or set signing's mode to \"audit\" until it is (forge still signs and attests each image at the cut)", sig.Key, CapabilityEnforcesImageSigning))
 }
 
 // CheckVerifierRegistryCredentials refuses a shape whose delivery policy
@@ -1535,11 +1537,11 @@ func (r *BundleReader) CheckVerifierRegistryCredentials(s Shape) error {
 	for i, c := range s.DeliveryPolicy.Signing.Registries() {
 		registries[i] = c.Registry
 	}
-	return fmt.Errorf("this env's delivery_policy.signing declares registry_credentials for %s, and this control plane's image signature "+
+	return RefuseUnlessRollback(fmt.Errorf("this env's delivery_policy.signing declares registry_credentials for %s, and this control plane's image signature "+
 		"verifier does not read them (it does not advertise %q), so it would read those registries anonymously and could not verify a "+
 		"private image there. Upgrade the control plane, or until it is, remove registry_credentials and make the images' signatures "+
 		"readable without them: grant an anonymous read of each image's .sig and .att tags, or push the images to the platform registry",
-		strings.Join(registries, ", "), missing)
+		strings.Join(registries, ", "), missing))
 }
 
 // CheckIdentities refuses a shape with several identities to a reader that
@@ -1557,9 +1559,9 @@ func (r *BundleReader) CheckIdentities(s Shape) error {
 	for _, i := range s.Identities {
 		names = append(names, i.Name)
 	}
-	return fmt.Errorf("this env declares %d managed identities (%s), and this control plane converges only one per env "+
+	return RefuseUnlessRollback(fmt.Errorf("this env declares %d managed identities (%s), and this control plane converges only one per env "+
 		"(it does not advertise %q). Upgrade the control plane, or declare one identity in this env until it is",
-		len(names), strings.Join(names, ", "), CapabilityConvergesSeveralIdentities)
+		len(names), strings.Join(names, ", "), CapabilityConvergesSeveralIdentities))
 }
 
 // CheckIdentityClientApps refuses a shape whose hosted identity declares
@@ -1594,10 +1596,10 @@ func (r *BundleReader) CheckIdentityClientApps(s Shape) error {
 	if !r.Supports(BundleFeatureIdentityClientApps) {
 		missing = BundleFeatureIdentityClientApps
 	}
-	return fmt.Errorf("this env's hosted identity signs in mobile app(s) %s, and this control plane cannot honour that "+
+	return RefuseUnlessRollback(fmt.Errorf("this env's hosted identity signs in mobile app(s) %s, and this control plane cannot honour that "+
 		"(it does not advertise %q), so the apps would be recorded without being converged or reported and nobody could tell. "+
 		"Nothing was sent. Upgrade the control plane, or drop sign_in = True from the forge.ClientApp(s) of this env until it is",
-		strings.Join(apps, ", "), missing)
+		strings.Join(apps, ", "), missing))
 }
 
 // CheckIdentityUserIDFormat refuses a shape whose identity declares a
@@ -1625,10 +1627,10 @@ func (r *BundleReader) CheckIdentityUserIDFormat(s Shape) error {
 	if !r.Supports(BundleFeatureIdentityUserIDFormat) {
 		missing = BundleFeatureIdentityUserIDFormat
 	}
-	return fmt.Errorf("this env's identity %s declares user_id_format, and this control plane cannot honour it "+
+	return RefuseUnlessRollback(fmt.Errorf("this env's identity %s declares user_id_format, and this control plane cannot honour it "+
 		"(it does not advertise %q), so accounts would be created with the identity provider's own ids. "+
 		"Nothing was sent. Upgrade the control plane, or drop user_id_format until it is",
-		strings.Join(names, ", "), missing)
+		strings.Join(names, ", "), missing))
 }
 
 // CheckNamedSiteAPIs refuses static sites that declare named same-origin
@@ -1641,10 +1643,10 @@ func (r *BundleReader) CheckNamedSiteAPIs(sites []string) error {
 	if len(sites) == 0 || r.Supports(CapabilityServesNamedSiteAPIs) {
 		return nil
 	}
-	return fmt.Errorf("static site %s declares named same-origin APIs (Frontend.apis, served at /_api/@<name>), and this control plane "+
+	return RefuseUnlessRollback(fmt.Errorf("static site %s declares named same-origin APIs (Frontend.apis, served at /_api/@<name>), and this control plane "+
 		"does not serve them (it does not advertise %q), so every call to one would 404. Upgrade the control plane, or call those "+
 		"backends by URL (a literal in runtime_config) until it is",
-		strings.Join(sites, ", "), CapabilityServesNamedSiteAPIs)
+		strings.Join(sites, ", "), CapabilityServesNamedSiteAPIs))
 }
 
 // CheckClusterSiteAPIs refuses static sites that name a workload on the
@@ -1657,10 +1659,10 @@ func (r *BundleReader) CheckClusterSiteAPIs(sites []string) error {
 	if len(sites) == 0 || r.Supports(CapabilityServesClusterSiteAPIs) {
 		return nil
 	}
-	return fmt.Errorf("static site %s names a workload on a cluster as a same-origin API (forge.ClusterWorkload in Frontend.apis), and this "+
+	return RefuseUnlessRollback(fmt.Errorf("static site %s names a workload on a cluster as a same-origin API (forge.ClusterWorkload in Frontend.apis), and this "+
 		"control plane does not serve that for your organization (it does not advertise %q): it is for the platform's own environments, whose "+
 		"cluster the control plane runs on. Bind the workload to forge.OnHosted {} and name it plainly, or call it by URL (a literal in runtime_config)",
-		strings.Join(sites, ", "), CapabilityServesClusterSiteAPIs)
+		strings.Join(sites, ", "), CapabilityServesClusterSiteAPIs))
 }
 
 // CheckMarkdownNegotiation refuses static sites that ask for Markdown
@@ -1672,10 +1674,10 @@ func (r *BundleReader) CheckMarkdownNegotiation(sites []string) error {
 	if len(sites) == 0 || r.Supports(CapabilityServesMarkdownNegotiation) {
 		return nil
 	}
-	return fmt.Errorf("static site %s declares markdown_negotiation, and this control plane does not negotiate Markdown twins "+
+	return RefuseUnlessRollback(fmt.Errorf("static site %s declares markdown_negotiation, and this control plane does not negotiate Markdown twins "+
 		"(it does not advertise %q), so it would serve HTML to every request asking for text/markdown. Upgrade the control plane, "+
 		"or remove markdown_negotiation until it is (the .md twins are still served at their own URLs)",
-		strings.Join(sites, ", "), CapabilityServesMarkdownNegotiation)
+		strings.Join(sites, ", "), CapabilityServesMarkdownNegotiation))
 }
 
 // CheckEdgeLogOptOut refuses static sites whose env opted out of edge logs
@@ -1687,9 +1689,9 @@ func (r *BundleReader) CheckEdgeLogOptOut(sites []string) error {
 	if len(sites) == 0 || r.Supports(CapabilityHonorsEdgeLogOptOut) {
 		return nil
 	}
-	return fmt.Errorf("static site %s opts out of edge logs (ObservabilitySignals.edge = False, or observability disabled), and this "+
+	return RefuseUnlessRollback(fmt.Errorf("static site %s opts out of edge logs (ObservabilitySignals.edge = False, or observability disabled), and this "+
 		"control plane does not honour that opt-out (it does not advertise %q). Upgrade the control plane, or remove the opt-out until it is",
-		strings.Join(sites, ", "), CapabilityHonorsEdgeLogOptOut)
+		strings.Join(sites, ", "), CapabilityHonorsEdgeLogOptOut))
 }
 
 // CheckKeepAssetReleases refuses static sites that declare their asset
@@ -1701,10 +1703,10 @@ func (r *BundleReader) CheckKeepAssetReleases(sites []string) error {
 	if len(sites) == 0 || r.Supports(CapabilityHonorsKeepAssetReleases) {
 		return nil
 	}
-	return fmt.Errorf("static site %s declares keep_asset_releases (forge.OnHosted), and this control plane does not honour a declared asset "+
+	return RefuseUnlessRollback(fmt.Errorf("static site %s declares keep_asset_releases (forge.OnHosted), and this control plane does not honour a declared asset "+
 		"retention depth (it does not advertise %q), so it would serve its own default instead. Upgrade the control plane, or remove "+
 		"keep_asset_releases until it is (the platform keeps serving previous releases' assets at its default depth)",
-		strings.Join(sites, ", "), CapabilityHonorsKeepAssetReleases)
+		strings.Join(sites, ", "), CapabilityHonorsKeepAssetReleases))
 }
 
 // CheckAutoscaledWorkloads refuses hosted workloads that declare autoscale

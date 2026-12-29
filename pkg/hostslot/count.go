@@ -41,8 +41,8 @@ var refused = atomicfile.Transient
 const refusedRetryBudget = 2 * time.Second
 
 // retryRefused runs op until it succeeds, fails for another reason than
-// refused, or refusedRetryBudget is over. Waiters read the slot-count file all
-// the time, so on Windows a replace meets a reader and a reader a replace.
+// refused, or refusedRetryBudget is over. On Windows a virus scanner, or a
+// forge that reads the slot-count file with os.ReadFile, can still refuse it.
 func retryRefused(op func() error) error {
 	deadline := time.Now().Add(refusedRetryBudget)
 	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
@@ -57,7 +57,7 @@ func retryRefused(op func() error) error {
 // Seams for the tests: how the file is read, and whether a replace can hide it
 // from a reader for an instant, which only Windows does.
 var (
-	readFile         = os.ReadFile
+	readFile         = readCountFile
 	replaceHidesFile = runtime.GOOS == "windows"
 )
 
@@ -169,5 +169,5 @@ func SetSlotCount(class string, opt Options, slots, bulk int) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return retryRefused(func() error { return os.Rename(tmp.Name(), path) })
+	return retryRefused(func() error { return replaceCountFile(tmp.Name(), path) })
 }

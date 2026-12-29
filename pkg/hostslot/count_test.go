@@ -3,6 +3,7 @@ package hostslot
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -193,6 +194,36 @@ read:
 	}
 	if len(temps) != 0 {
 		t.Errorf("temporary files left after concurrent writes: %v", temps)
+	}
+}
+
+// On Windows os.Rename is refused here, for as long as the reader has the file.
+func TestReplaceCountFile_WhileAReaderHasItOpen(t *testing.T) {
+	dir := t.TempDir()
+	path, tmp := filepath.Join(dir, SlotCountFile), filepath.Join(dir, "new")
+	for p, v := range map[string]string{path: "12\n", tmp: "20,8\n"} {
+		if err := os.WriteFile(p, []byte(v), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	reader, err := root.Open(SlotCountFile) // as readCountFile opens it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err := replaceCountFile(tmp, path); err != nil {
+		t.Fatalf("replace while a reader has the file open: %v", err)
+	}
+	if got, err := readCountFile(path); err != nil || string(got) != "20,8\n" {
+		t.Errorf("read %q, %v after the replace, want the new count", got, err)
+	}
+	if old, err := io.ReadAll(reader); err != nil || string(old) != "12\n" {
+		t.Errorf("the open reader got %q, %v, want the count it opened", old, err)
 	}
 }
 

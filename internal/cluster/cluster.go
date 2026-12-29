@@ -1638,13 +1638,12 @@ func extractManifestsIn(ctx context.Context, projectDir string, kclOutput []byte
 	// The CronJob that rolls the consumers of a FOLLOWED store-backed Secret
 	// when its value changes, beside the ExternalSecrets that write it. Before
 	// the overrides, so an override can address it. See secret_follow.go.
-	rollDisabled, rollImage, rollSchedule, err := decodeSecretRoller(out["secret_roller"])
+	roller, err := decodeSecretRoller(out["secret_roller"])
 	if err != nil {
 		return "", nil, err
 	}
-	items, err = expandSecretRollers(items, secretRollerOpts{
-		Lifecycle: lifecycle, Disabled: rollDisabled, Image: rollImage, Schedule: rollSchedule, ImagePullSecrets: pullSecrets,
-	})
+	roller.Lifecycle, roller.ReleaseConsumers, roller.ImagePullSecrets = lifecycle, out["release_manifest_consumers"], pullSecrets
+	items, err = expandSecretRollers(items, roller)
 	if err != nil {
 		return "", nil, err
 	}

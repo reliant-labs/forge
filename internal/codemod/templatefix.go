@@ -10,6 +10,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -59,7 +60,8 @@ type templateFix struct {
 	// by removing the feature. Nil means the fix is always available.
 	ready func() bool
 	// tier2 marks a forge-managed starter `forge project upgrade` replaces
-	// whole while it is an unedited render (a verifying forge:hash marker).
+	// whole while it is an unedited render (a verifying forge:hash marker, or
+	// the hash the scaffold ledger recorded at birth).
 	tier2 bool
 	// rewrite returns src in the new shape and a one-line note of what
 	// changed; out nil means src does not need this fix. next, when set,
@@ -139,7 +141,7 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 			}
 			return rep, err
 		}
-		if strings.HasSuffix(rel, ".go") && isGenerated(src) || f.tier2 && opts.LeavePristineTemplates && checksums.Verify(src) == checksums.Pristine {
+		if strings.HasSuffix(rel, ".go") && isGenerated(src) || f.tier2 && opts.LeavePristineTemplates && (checksums.Verify(src) == checksums.Pristine || generator.RefreshedByUpgrade(root, rel)) {
 			continue
 		}
 		var out []byte

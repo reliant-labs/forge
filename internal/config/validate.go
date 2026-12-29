@@ -1031,7 +1031,7 @@ func validateProjectFields(cfg *ProjectConfig, root *yaml.Node) []validationIssu
 			msg:    "'module_path' is required but missing or empty",
 			fix:    "add 'module_path: github.com/<org>/<project>' near the top of forge.yaml.",
 		})
-	} else if strings.TrimSpace(cfg.ModulePath) != "" && !looksLikeGoModulePath(cfg.ModulePath) {
+	} else if strings.TrimSpace(cfg.ModulePath) != "" && !LooksLikeGoModulePath(cfg.ModulePath) {
 		// Existing-but-invalid: point at the actual `module_path:` line.
 		line, col := findNodePos(root, []string{"module_path"})
 		out = append(out, validationIssue{
@@ -1241,11 +1241,11 @@ func findNodePos(node *yaml.Node, segments []string) (int, int) {
 	return cur.Line, cur.Column
 }
 
-// looksLikeGoModulePath does a cheap shape check so we catch obvious
+// LooksLikeGoModulePath does a cheap shape check so we catch obvious
 // typos (e.g. a stray period only) without trying to be a full Go
 // modules validator. The Go module path rule we enforce: contains at
 // least one slash and no whitespace.
-func looksLikeGoModulePath(s string) bool {
+func LooksLikeGoModulePath(s string) bool {
 	if strings.ContainsAny(s, " \t\r\n") {
 		return false
 	}

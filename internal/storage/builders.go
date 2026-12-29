@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,15 +64,20 @@ type builderInfo struct {
 	Endpoints []string // one per node, in the order buildx lists them
 }
 
+// errBuilderUnreachable is a builder buildx knows but cannot reach.
+var errBuilderUnreachable = errors.New("unreachable")
+
 // parseBuildxInspect reads buildx's human output. It is the ONLY output: buildx
 // has no machine format for inspect (v0.37 rejects `--format` as an unknown
 // flag), so the stable `Key: value` lines are the contract. The top-level
 // Driver comes before the `Nodes:` section; every `Endpoint:` after it belongs
 // to a node. A missing Driver is an error rather than an empty string so an
-// unrecognised layout cannot pass the local-driver check by omission.
+// unrecognised layout cannot pass the local-driver check by omission. A builder
+// whose daemon does not answer still exits 0, with an empty Driver and an
+// Error line: that is errBuilderUnreachable, carrying the line.
 func parseBuildxInspect(out []byte) (builderInfo, error) {
 	var info builderInfo
-	inNodes := false
+	inNodes, unreachable := false, ""
 	for _, line := range strings.Split(string(out), "\n") {
 		// Only column-0 keys are structure. Nested sections (Labels:,
 		// Devices:, GC Policy rules) are indented, and Devices carries its own
@@ -89,6 +95,8 @@ func parseBuildxInspect(out []byte) (builderInfo, error) {
 			inNodes = true
 		case key == "Driver" && !inNodes && info.Driver == "":
 			info.Driver = value
+		case key == "Error" && !inNodes:
+			unreachable = value
 		case key == "Name" && inNodes:
 			// Every node block opens with Name. Record the node now with an
 			// empty endpoint, so a node that never prints an Endpoint still
@@ -100,6 +108,9 @@ func parseBuildxInspect(out []byte) (builderInfo, error) {
 		}
 	}
 	if info.Driver == "" {
+		if unreachable != "" {
+			return info, fmt.Errorf("%w: %s", errBuilderUnreachable, unreachable)
+		}
 		return info, fmt.Errorf("unrecognised `docker buildx inspect` output: no Driver line")
 	}
 	return info, nil
@@ -108,7 +119,7 @@ func parseBuildxInspect(out []byte) (builderInfo, error) {
 func (r Runner) localBuilder(ctx context.Context, builder string) (builderInfo, error) {
 	b, err := r.docker(ctx, "buildx", "inspect", builder)
 	if err != nil {
-		return builderInfo{}, err
+		return builderInfo{}, fmt.Errorf("builder %s: %w", builder, err)
 	}
 	info, err := parseBuildxInspect(b)
 	if err != nil {
@@ -137,6 +148,62 @@ func (r Runner) localBuilder(ctx context.Context, builder string) (builderInfo, 
 		}
 	}
 	return info, nil
+}
+
+// builtInBuilder is the builder DefaultPolicy names: the one of the Docker
+// context called "default".
+const builtInBuilder = "default"
+
+// policyBuilder resolves one entry of Policy.Builders to the builder to
+// maintain.
+//
+// Every saved policy carries the built-in entry whether or not anyone chose it,
+// and on Docker Desktop its socket may not exist while the cache sits in the
+// builder of the active context. So when the policy holds nothing but the
+// built-in and that is unreachable, the active context's own builder stands in.
+// Any other failure is reported with the setting that names the builder.
+func (r Runner) policyBuilder(ctx context.Context, builder string) (string, builderInfo, error) {
+	info, err := r.localBuilder(ctx, builder)
+	if err == nil || ctx.Err() != nil {
+		return builder, info, err
+	}
+	if errors.Is(err, errBuilderUnreachable) && slices.Equal(r.Policy.Builders, []string{builtInBuilder}) {
+		active, activeInfo, activeErr := r.activeContextBuilder(ctx)
+		if activeErr != nil {
+			err = fmt.Errorf("%w; the active Docker context's builder cannot stand in: %w", err, activeErr)
+		} else if active != "" {
+			r.print("%v\nbuilder %s: the active Docker context's, maintained in its place\n", err, active)
+			return active, activeInfo, nil
+		}
+	}
+	file := r.PolicyPath
+	if file == "" {
+		file = "the machine's storage.json"
+	}
+	return builder, info, fmt.Errorf("%w; the storage policy's \"builders\" list names it: change that list in %s", err, file)
+}
+
+// activeContextBuilder is the built-in builder of the Docker context this
+// runner's commands use (the policy's docker_context, else the current one), or
+// "" when that is the "default" context itself. localBuilder proves its
+// endpoint local, so a context on another machine is refused, never pruned.
+func (r Runner) activeContextBuilder(ctx context.Context) (string, builderInfo, error) {
+	b, err := r.docker(ctx, "context", "show")
+	if err != nil {
+		return "", builderInfo{}, err
+	}
+	active := strings.TrimSpace(string(b))
+	if active == "" || active == builtInBuilder {
+		return "", builderInfo{}, nil
+	}
+	info, err := r.localBuilder(ctx, active)
+	if err != nil {
+		return "", builderInfo{}, err
+	}
+	if info.Driver != "docker" || !slices.Equal(info.Endpoints, []string{active}) {
+		return "", builderInfo{}, fmt.Errorf("builder %s is not Docker context %s's own docker-driver builder", active, active)
+	}
+	return active, info, nil
 }
 
 // builderRunner returns the Runner a builder's own commands must run through.
@@ -263,7 +330,7 @@ func compactDuration(d time.Duration) string {
 }
 
 func (r Runner) builderGC(ctx context.Context, builder string, apply bool) error {
-	info, err := r.localBuilder(ctx, builder)
+	builder, info, err := r.policyBuilder(ctx, builder)
 	if err != nil {
 		return err
 	}
@@ -351,11 +418,13 @@ func parseDecimalSize(s string) (uint64, error) {
 	return uint64(n * scale), nil
 }
 
-// builderUsage is `docker buildx du` for one builder, run in its own context.
-func (r Runner) builderUsage(ctx context.Context, builder string) ([]byte, error) {
-	info, err := r.localBuilder(ctx, builder)
+// builderUsage is `docker buildx du` for one of the policy's builders, run in
+// its own context. It returns the builder reported (policyBuilder).
+func (r Runner) builderUsage(ctx context.Context, builder string) (string, []byte, error) {
+	builder, info, err := r.policyBuilder(ctx, builder)
 	if err != nil {
-		return nil, err
+		return builder, nil, err
 	}
-	return r.builderRunner(info).docker(ctx, "buildx", "du", "--builder", builder)
+	b, err := r.builderRunner(info).docker(ctx, "buildx", "du", "--builder", builder)
+	return builder, b, err
 }

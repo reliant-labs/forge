@@ -54,7 +54,8 @@
 // affect the table/column model (DML data movement, CREATE FUNCTION /
 // TRIGGER / EXTENSION / VIEW, COMMENT, SET ...) — postgres rejects some
 // of these in the bare ephemeral DB (e.g. an extension that isn't
-// installed) and that must not abort introspection. A failing CREATE
+// installed) and that must not abort introspection. A file postgres cannot
+// PARSE is a hard error whatever the statement (checkSyntax), and a failing CREATE
 // TABLE / ALTER TABLE / DROP TABLE / CREATE INDEX is a hard error: those
 // define the schema being projected, so silently skipping one would
 // generate an ORM that lies.
@@ -63,11 +64,14 @@ package schemadef
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/reliant-labs/forge/pkg/internal/sqlrows"
 	"github.com/reliant-labs/forge/pkg/pgtest"
@@ -1080,6 +1084,41 @@ func openShadow(baseURL string) (*sql.DB, func(), error) {
 	}
 	return pgtest.New()
 }
+
+// checkSyntax asks postgres whether it can parse a migration file, and names
+// the file and line when it cannot. applyMigration skips a COMMENT, INSERT or
+// function that fails, because the bare shadow may lack what it refers to; one
+// that does not parse fails in every database, and the first to say so was the
+// migrate run.
+//
+// Nothing in the file runs: postgres parses a whole query before it executes
+// the first statement of it, and the first one here always fails. The file is
+// sent as one query because that is how the migrator sends it.
+func checkSyntax(db *sql.DB, f migrationFile) error {
+	const parseOnly = "SELECT 1/0; "
+	_, err := db.ExecContext(context.Background(), parseOnly+f.sql)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != sqlStateSyntaxError {
+		return nil
+	}
+	line := 1
+	if at := int(pgErr.Position) - 1; at > 0 { // in characters, not bytes
+		if query := []rune(parseOnly + f.sql); at <= len(query) {
+			line += strings.Count(string(query[:at]), "\n")
+		}
+	}
+	version := "Postgres"
+	var v string
+	if db.QueryRowContext(context.Background(), "SHOW server_version").Scan(&v) == nil {
+		version += " " + v
+	}
+	return fmt.Errorf("migration %s:%d: %s cannot parse it: %s. Migrating would fail there. "+
+		"(If the Postgres you deploy to does accept it, set %s to a server of that version.)",
+		f.name, line, version, pgErr.Message, pgtest.EnvBaseURL)
+}
+
+// sqlStateSyntaxError is postgres's syntax_error.
+const sqlStateSyntaxError = "42601"
 
 // applyMigration executes one migration file statement by statement
 // against the real-postgres shadow. Schema-defining statements that fail

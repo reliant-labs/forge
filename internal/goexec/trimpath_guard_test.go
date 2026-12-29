@@ -46,7 +46,8 @@ var goflagsExempt = map[string]string{
 	"internal/hostlaunch/pgo_test.go:TestWithPGO_KeepsTheGoEnvFileFlags": "outputs of WithPGO, asserting it keeps the go env file's flags; never handed to go",
 	"internal/cli/up_test.go:TestWithDevLinkFlags_GOFLAGS":               "inputs to withDevLinkFlags, asserting which GOFLAGS -ldflags it defers to; never handed to go",
 
-	"internal/forgedelegate/coverage_test.go:TestBuildSettingsKey": "inputs to buildSettingsKey, asserting GOFLAGS affects the cache key; never handed to go",
+	"internal/forgedelegate/coverage_test.go:TestBuildSettingsKey":  "inputs to buildSettingsKey, asserting GOFLAGS affects the cache key; never handed to go",
+	"internal/gocacheprog/server_test.go:TestResolveWithoutGOCACHE": "GOENV file fixtures parsed by Resolve to find GOCACHE; never handed to go",
 }
 
 // TestGOFLAGSOverridesKeepTrimpath pins that a child environment which SETS

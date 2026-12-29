@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -44,8 +45,12 @@ func TestWaiterWithAirSupersedingBuilds(t *testing.T) {
 	}
 	air, err := exec.LookPath("air")
 	if err != nil {
-		t.Skip("requires air v1.67.4 (go install github.com/air-verse/air@v1.67.4)")
+		t.Skip("requires air (go install github.com/air-verse/air@v1.67.7)")
 	}
+	// From v1.67.6 air kills a superseded build; an older one leaves it
+	// running, and then the hold must not return.
+	version, _ := exec.Command(air, "-v").CombinedOutput()
+	olderAir := regexp.MustCompile(`v1\.(6[0-6]\.|67\.[0-5]\b)`).Match(version)
 	dir := t.TempDir()
 	write := func(name, text string, mode os.FileMode) {
 		t.Helper()
@@ -127,7 +132,7 @@ clean_on_exit = true
 	}
 	write("input.go", "good again", 0o600)
 	await("successful superseding build", func() bool { return starts() == 2 })
-	if err := syscall.Kill(held, 0); err != nil {
+	if err := syscall.Kill(held, 0); olderAir && err != nil {
 		t.Fatalf("superseded hold exited while Air lives: %v", err)
 	}
 	write("input.go", "good third", 0o600)

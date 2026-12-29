@@ -11945,6 +11945,11 @@ schema SecretRoller:
     # The CronJob's image: anything with `kubectl`, `jq` and `sha256sum` on
     # PATH. Unset is a digest-pinned alpine/k8s (the StatefulSetResize image).
     image?: str
+    # Explicit manifest consumer owning the generated roller's resources, as in
+    # StatefulSetResize. Its release_inputs must declare container:roll on each
+    # cluster that gets a roller. A complete snapshot refuses an env whose
+    # roller has no owner.
+    release_owner?: str
     # How often it looks, a five-field cron expression.
     schedule: str = "*/5 * * * *"
     # Render no roller: a followed name still floats, and its consumers pick
@@ -11953,6 +11958,7 @@ schema SecretRoller:
 
     check:
         not image or regex.match(image, r"^[^\s]+$"), "SecretRoller.image '${image}' must be an image reference with no whitespace"
+        release_owner == Undefined or regex.match(release_owner, r"^[a-z][a-z0-9-]*$"), "SecretRoller.release_owner must name an explicit manifest consumer"
         regex.match(schedule, _CRON_RE), "SecretRoller.schedule '${schedule}' must be a five-field cron expression"
 
 schema DeliveryUnit:

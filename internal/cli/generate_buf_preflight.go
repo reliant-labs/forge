@@ -17,6 +17,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/frontenddeps"
+	"github.com/reliant-labs/forge/internal/generator"
 )
 
 // Pre-flight for the `local:` plugins of a buf template, run immediately
@@ -152,6 +153,7 @@ func preflightBufTemplate(projectDir, label string, body []byte, env []string) e
 		if rel := missingPluginInstallDir(projectDir, p); rel != "" {
 			err, done := installed[rel]
 			if !done {
+				generator.CapturePackageManagerWrites(projectDir, filepath.FromSlash(rel))
 				err = frontenddeps.Ensure(context.Background(), "[generate]", rel,
 					filepath.Join(projectDir, filepath.FromSlash(rel)), "", true)
 				installed[rel] = err

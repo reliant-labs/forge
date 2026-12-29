@@ -80,6 +80,7 @@ func TestServiceDockerBuildArgs_UndeclaredImageIsTaggedBare(t *testing.T) {
 // NOT also appended) — a service declares ONLY the contexts its Dockerfile
 // actually COPY --from=s.
 func TestServiceDockerBuildArgs_PerServiceBuildContextsWin(t *testing.T) {
+	t.Chdir(t.TempDir())
 	cfg := &config.ProjectConfig{
 		Name: "control-plane",
 		Docker: config.DockerConfig{
@@ -115,6 +116,7 @@ func TestServiceDockerBuildArgs_PerServiceBuildContextsWin(t *testing.T) {
 // with NO build_contexts inherits the project-level forge.yaml ones — the
 // single-image project keeps declaring contexts once at the top level.
 func TestServiceDockerBuildArgs_BuildContextsFallToProject(t *testing.T) {
+	t.Chdir(t.TempDir())
 	cfg := &config.ProjectConfig{
 		Name: "control-plane",
 		Docker: config.DockerConfig{

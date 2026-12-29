@@ -277,6 +277,9 @@ const (
 	// Every one acts as a person (RequiresActingUser) and none is bindable to
 	// a resource. reliant:api permits all four (Permits).
 
+	// ScopeReliantMobileRead is the dedicated, client-bound mobile read credential.
+	ScopeReliantMobileRead Scope = "reliant:mobile:read"
+
 	// ScopeInboxRead lists the person's inbox.
 	ScopeInboxRead Scope = "inbox:read"
 	// ScopeInboxManage dismisses and restores inbox items. Implies
@@ -656,6 +659,7 @@ var AllScopes = []Scope{
 	ScopeEventsRead,
 	ScopeAdminRead,
 	ScopeAdminInvoke,
+	ScopeReliantMobileRead,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

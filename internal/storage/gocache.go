@@ -62,8 +62,8 @@ import (
 // a queue wait) can hold an entry that is by then past the floor, so the
 // cutoff is additionally held back to the start of the oldest running Go
 // toolchain process minus cmd/go's hour (gocache_livebuild.go): a lease taken
-// from the processes themselves, covering a build of any length for as long
-// as it runs and nothing after.
+// from the processes themselves, covering a build (up to goCacheLongestBuild)
+// for as long as it runs and nothing after.
 //
 // trim.txt and README are top-level files, which the trim never touches;
 // cmd/go's own trim is independent of this one.
@@ -883,7 +883,7 @@ func (r Runner) goCachePressureLines(capacity uint64) (soft, hard uint64) {
 // 44.5 GiB free cut 65 minutes back while a 39-minute-old build ran, whose
 // entries can be 104 minutes old. A build that loses one fails, and its rerun
 // writes the entry again. A running build now holds the trim back for at most
-// goCacheLongLived; meanwhile the machine's other reclaim classes free space,
+// goCacheLongestBuild; meanwhile the machine's other reclaim classes free space,
 // and the admission reserve refuses new heavy work.
 func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64, lease time.Time) (cutoff time.Time, why string, hard, ok bool) {
 	if sample.shards == 0 {

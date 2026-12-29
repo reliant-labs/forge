@@ -17,11 +17,17 @@ env pushes to (sorted). It records the commit, tree and forge that built the
 cut, every image digest it pushed, and the exact build state the record
 harvests.
 
+A cut that also ships hosted static sites (`forge.OnHosted` frontends) writes
+one more journal, `<v>.forge-cut-images`, once its images are pushed and before
+its sites are. So a site that fails to build, or a registry that fails its
+upload, does not burn the version: the resume builds and pushes the sites, then
+records the release. No image is rebuilt.
+
 ## Resume it: run the same command again
 
 ```
 forge env releases interrupted prod v1.7.94-rc.1     # can this checkout resume it? (exit 0 yes)
-forge env build prod --release v1.7.94-rc.1          # resumes: records the release, builds nothing
+forge env build prod --release v1.7.94-rc.1          # resumes: records the release, rebuilds no image
 ```
 
 The retry finds the journal before building and resumes when ALL hold:
@@ -41,10 +47,13 @@ fresh worktree after a reboot): it is matched by repository and commit.
 
 Anything else is refused before anything is built, naming each mismatch, with
 the remedy: resume from the checkout the journal names, or cut the next version.
+The exception is a `<v>.forge-cut-images` journal: the site may have failed on
+what your next commit fixes, so the version is built again in full. A registry
+with immutable tags refuses its images; cut the next version there.
 
 ## When there is no journal
 
-A cut interrupted DURING its pushes (some tags written, no journal), or one
+A cut interrupted DURING its image pushes (some tags written, no journal), or one
 made by a forge that predates journals, cannot be resumed: nothing proves the
 tags' source. Cut the next version. A journal that could not be written is a
 warning in the cut's log, never a failure.

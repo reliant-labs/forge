@@ -57,12 +57,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/naming"
 )
 
 const oneRPCPerFileRule = "forgeconv-one-rpc-per-file"
@@ -157,7 +157,9 @@ func isCRUDRPC(r codegen.RawProtoRPC, messages map[string]bool) bool {
 		return false
 	}
 	if op == "list" {
-		entity = inflection.Singular(entity)
+		return slices.ContainsFunc(naming.SingularForms(entity), func(singular string) bool {
+			return messages[strings.ToLower(singular)]
+		})
 	}
 	return messages[strings.ToLower(entity)]
 }

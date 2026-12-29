@@ -6,12 +6,12 @@
 // emitter has run, which on a large project is minutes, all of it then rolled
 // back. Mid-merge git still has both sides, so the guard asks them first:
 //
-//   - every side's copy is forge's own render, and the file on disk is made of
-//     their lines (conflict markers aside): no person wrote any of it. This
-//     side's copy goes back, as the merge driver does with a generated file it
-//     cannot merge, and the run renders it afresh.
-//   - a side was edited by hand, or the resolution has a line neither side
-//     has: the run would end in a refusal, so it is refused here.
+//   - every side's copy is forge's own render, and the file on disk exactly
+//     matches git's merge of the index stages: this side's copy goes back,
+//     as the merge driver does with a generated file it cannot merge, and
+//     the run renders it afresh.
+//   - a side was edited by hand: the run would end in a refusal, so it is
+//     refused here. Any ambiguous resolution goes to the fresh-render check.
 //   - a side cannot be read or carries no record: nothing is known, and the
 //     fresh render decides as it does outside a merge.
 package cli
@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
 )
 
@@ -83,7 +84,7 @@ func settleMergeDrift(ctx *pipelineContext, drift []checksums.Tier1DriftEntry) (
 // person's edit, and is empty when there is none, with ours the copy to go
 // back to.
 func judgeMergedFile(root, relPath, other string) (ours []byte, why string, known bool) {
-	lines := map[string]bool{}
+	var sides [][]byte
 	for _, ref := range []string{"HEAD", other} {
 		content, ok := committedFile(root, ref, relPath)
 		if !ok {
@@ -100,29 +101,72 @@ func judgeMergedFile(root, relPath, other string) (ours []byte, why string, know
 		if ours == nil {
 			ours = content
 		}
-		for _, l := range bytes.Split(content, []byte("\n")) {
-			lines[string(bytes.TrimSpace(l))] = true
-		}
+		sides = append(sides, content)
 	}
 	onDisk, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relPath)))
-	if err != nil {
+	if err != nil || !matchesIndexMerge(root, relPath, sides, onDisk) {
+		// Deletions, ordering and whitespace can all be hand edits even when
+		// every remaining line occurs on a side. Let side-render adjudication
+		// decide rather than replacing an ambiguous resolution.
 		return nil, "", false
-	}
-	for i, l := range strings.Split(string(onDisk), "\n") {
-		if l = strings.TrimSpace(l); !lines[l] && !isConflictMarker(l) {
-			return nil, fmt.Sprintf("line %d is on neither side", i+1), true
-		}
 	}
 	return ours, "", true
 }
 
-func isConflictMarker(line string) bool {
-	for _, m := range []string{"<<<<<<<", "|||||||", "=======", ">>>>>>>"} {
-		if line == m || strings.HasPrefix(line, m+" ") {
+// matchesIndexMerge requires the complete byte sequence git would produce,
+// not just membership in the sides' lines. The unmerged index supplies the
+// actual ancestor (also for cherry-pick/rebase), including diff3's base region.
+// Missing stages, custom merge drivers and resolved/staged files fall back to
+// fresh-render adjudication. Only conflict labels are immaterial.
+func matchesIndexMerge(root, relPath string, sides [][]byte, onDisk []byte) bool {
+	dir, err := os.MkdirTemp("", "forge-merge-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	var paths []string
+	for i, stage := range []string{":2", ":1", ":3"} {
+		content, ok := committedFile(root, stage, relPath)
+		if !ok || (i == 0 && !bytes.Equal(content, sides[0])) || (i == 2 && !bytes.Equal(content, sides[1])) {
+			return false
+		}
+		path := filepath.Join(dir, fmt.Sprint(i))
+		if err := atomicfile.WriteFile(path, content, 0o600); err != nil {
+			return false
+		}
+		paths = append(paths, path)
+	}
+	for _, style := range []string{"merge", "diff3", "zdiff3"} {
+		args := []string{"-c", "merge.conflictStyle=merge", "merge-file", "-p"}
+		if style != "merge" {
+			args = append(args, "--"+style)
+		}
+		cmd := exec.Command("git", append(args, paths...)...)
+		cmd.Dir = root
+		merged, err := cmd.Output()
+		if err != nil {
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() < 1 || exit.ExitCode() > 127 {
+				continue
+			}
+		}
+		if bytes.Equal(withoutConflictLabels(merged), withoutConflictLabels(onDisk)) {
 			return true
 		}
 	}
 	return false
+}
+
+func withoutConflictLabels(content []byte) []byte {
+	lines := bytes.Split(content, []byte("\n"))
+	for i, line := range lines {
+		for _, marker := range []string{"<<<<<<<", "|||||||", ">>>>>>>"} {
+			if bytes.HasPrefix(line, []byte(marker+" ")) {
+				lines[i] = []byte(marker)
+				break
+			}
+		}
+	}
+	return bytes.Join(lines, []byte("\n"))
 }
 
 // committedFile reads relPath, relative to root, as committed in ref.

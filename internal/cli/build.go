@@ -1908,8 +1908,11 @@ func persistImageBuildStates(opts buildOptions, succeeded []buildResult) {
 // did not exist yet.
 //
 // pushed is every image repository the build pushed (cutPushedRepositories):
-// the cut journal is written only when it names each of them.
+// a cut journal is written only when it names each of them.
 func finishReleaseArtifacts(ctx context.Context, opts buildOptions, entities *KCLEntities, pushed []string) error {
+	// Before the sites: one that fails must not burn the version of the
+	// images already pushed under it.
+	writeImagesCutJournal(ctx, opts, entities, pushed)
 	if err := timedStep(ctx, "static-sites", func(ctx context.Context) error {
 		return finishHostedStaticSites(ctx, opts, entities)
 	}); err != nil {

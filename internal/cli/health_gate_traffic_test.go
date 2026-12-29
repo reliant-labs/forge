@@ -41,7 +41,8 @@ func TestPromotionRefusesHealthGateTrafficOnAControlPlaneThatDoesNotJudgeIt(t *t
 				withDeclarationPlane(t, plane, releaseShape("head-only", release.UnitApplierForge), commitOf("f"))
 				digest := plane.recordBundle(t, "v1.0.0", shape, release.Provenance{Commit: commitOf("a")})
 				noteBundleRecorded(t, "v1.0.0", digest)
-				_, err := declareForPromotion(context.Background(), "prod", "v1.0.0", envLedger{Hosted: true, Rendered: prodBoundTo("")}, nil)
+				_, err := declareForPromotion(context.Background(), "prod", "v1.0.0",
+					envLedger{Hosted: true, Rendered: prodBoundTo(""), Bindings: ranHistory{version: "v0.9.0"}}, nil)
 				return plane, err
 			}
 			plane, err := promote(tc.old)

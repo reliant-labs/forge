@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -73,6 +74,40 @@ func TestComputeDeclaredEnvCatalog(t *testing.T) {
 		if strings.Contains(e.RenderError, "/") {
 			t.Errorf("a render error must be a code, never the error text: %q", e.RenderError)
 		}
+	}
+}
+
+// An env that deploys through forge.OnExternal has a destination the catalog
+// cannot name. It is listed without one, and every other env keeps its entry.
+func TestComputeDeclaredEnvCatalog_ExternalEnv(t *testing.T) {
+	dir := t.TempDir()
+	for _, env := range []string{"both", "dev", "prod"} {
+		declareEnvDir(t, dir, env)
+	}
+	external := WorkloadEntity{Name: "api", Runtime: RuntimeEntity{Type: RuntimeExternal}}
+	compose := WorkloadEntity{Name: "db", Runtime: RuntimeEntity{Type: RuntimeCompose}}
+	stubDeclaredEnvRender(t, func(_ context.Context, env string) (*KCLEntities, error) {
+		switch env {
+		case "prod":
+			return &KCLEntities{ControlPlane: &ControlPlaneEntity{}, Workloads: []WorkloadEntity{external}}, nil
+		case "both":
+			return &KCLEntities{Workloads: []WorkloadEntity{external, compose}}, nil
+		}
+		return &KCLEntities{Lifecycle: "local", Workloads: []WorkloadEntity{compose}}, nil
+	})
+
+	var notes bytes.Buffer
+	got := computeDeclaredEnvCatalog(context.Background(), dir, &notes)
+	want := []release.DeclaredEnv{
+		{Name: "both", Destination: "mixed"},
+		{Name: "dev", Lifecycle: "local", Destination: "compose"},
+		{Name: "prod", ControlPlaneKind: string(release.EnvSelfManaged)},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("catalog = %+v, want %+v\nnotes: %s", got, want, notes.String())
+	}
+	if notes.Len() != 0 {
+		t.Errorf("nothing was left out, so nothing is noted:\n%s", notes.String())
 	}
 }
 

@@ -292,19 +292,22 @@ could not render would erase the declaration a promotion or build recorded.
 
 ## The released bundle names every env the source declares
 
-A control plane can derive the release/environment topology (the console's
-roster, the all-envs `forge env status --json` document) from what it
-records. What it cannot see is an env that never recorded anything on it: one
-added under `deploy/kcl/` and never built, and every env with no
-`control_plane` (a file ledger). So a **released** bundle recorded on a control plane carries the
+A control plane can derive the release/environment topology (its project
+report, `GetProjectTopology`: the same document as the all-envs `forge env
+status --json`, which reads your checkout instead) from what it records. What
+it cannot see is an env that never recorded anything on it: one added under
+`deploy/kcl/` and never built, and every env with no `control_plane` (a file
+ledger). So a **released** bundle recorded on a control plane carries the
 project's declared-environment catalog (`declared_envs`): one entry per
 `deploy/kcl/<env>/main.k` at the release's commit, with its `lifecycle`,
-`destination` and `control_plane_kind`. The console reads it from the newest
-released bundle and lists those envs as "declared, outside the control plane".
+`destination` and `control_plane_kind`. The report reads it from the newest
+released bundle that has one and lists those envs with `tracked: false`.
 
 - **Names and closed vocabularies only.** No values, no paths, no free text. An
   env whose KCL does not render is listed by name with `render_error:
   render_failed | render_timeout`, never the error message.
+- **An env that runs only on `forge.OnExternal` is listed without a
+  `destination`.** Its other facts are there.
 - **It never fails a build.** Every env renders once per build invocation, in
   parallel, under a two-minute budget. A directory whose name is not an env
   name is left out with a note.

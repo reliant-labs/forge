@@ -191,26 +191,20 @@ func (tc toolCheck) forOS(goos string) toolCheck {
 func airToolCheck() toolCheck {
 	return toolCheck{
 		// air is the default host runner for `forge env up` and
-		// `task dev`, launched with the scaffolded .air.toml. Floors
-		// (verified against air's git history):
-		//   - every OS: the config names its binary with `entrypoint`
-		//     (no `bin`), which air gained in v1.63.2 — older air has
-		//     nothing to run;
-		//   - windows: `[build.windows]` arrived in v1.64.1, and the
-		//     in-place .exe build needs v1.65.3, which restored stopping
-		//     the app before building on Windows (v1.65.2 builds while
-		//     it runs, and Windows locks a running .exe).
-		// Not a floor: air before v1.63.7 cannot create a nested tmp_dir
-		// (non-recursive mkdir), which `forge env up` covers by creating
-		// the config's directories before it launches air
-		// (hostlaunch.RunnerSpec.PrepareAirDirs). `forge env up` holds the
-		// air on PATH to this same floor (preferPinnedAirOverOld).
-		Name:           "air",
-		Description:    "air — hot-reload host runner for `forge env up` / `task dev` (.air.toml)",
-		Required:       requiredForAirConfig,
-		VersionArgs:    []string{"-v"},
-		MinVersion:     "1.63.2",
-		MinVersionByOS: map[string]string{"windows": "1.65.3"},
+		// `task dev`, launched with the scaffolded .air.toml. The floor is
+		// v1.67.6: before it, a build superseded by a newer save dropped
+		// the newer build's stop token when it returned, so two builds ran
+		// at once and both started a server. One was left untracked,
+		// holding the port, and every later one failed to bind
+		// (air-verse/air#950). It also covers the older floors: the
+		// config's `entrypoint` (v1.63.2) and Windows' in-place .exe build
+		// (v1.65.3). `forge env up` holds the air on PATH to this floor
+		// (preferPinnedAirOverOld).
+		Name:        "air",
+		Description: "air — hot-reload host runner for `forge env up` / `task dev` (.air.toml)",
+		Required:    requiredForAirConfig,
+		VersionArgs: []string{"-v"},
+		MinVersion:  "1.67.6",
 		InstallHints: map[string]string{
 			"darwin":  "go install github.com/air-verse/air@latest",
 			"linux":   "go install github.com/air-verse/air@latest",

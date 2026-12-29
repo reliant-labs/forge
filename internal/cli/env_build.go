@@ -363,9 +363,6 @@ func recordEnvBuildDeclarationFor(ctx context.Context, envName string, precheck 
 	} else {
 		err = recordEnvDeclaration(ctx, envName, entities)
 	}
-	if errors.Is(err, release.ErrRefusedUnlessRollback) && warnLegacyRefusal(os.Stdout, "[declare]", err) {
-		return nil
-	}
 	if err != nil && declarationUndeliverable(err) {
 		fmt.Printf("[declare] Warning: env %s's declaration was not recorded: %v\n"+
 			"[declare]   The build continues; the next build or deploy that reaches the control plane records it.\n", envName, err)

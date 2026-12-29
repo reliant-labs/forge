@@ -6,12 +6,9 @@ description: A build or deploy that stops because the env's control plane doesn'
 # The control plane doesn't support a declared setting
 
 forge asks the env's control plane what it supports before it records what the
-env declares. With `FORGE_STRICT_REFUSALS=1`, a setting it doesn't support stops
-`forge env build` and `forge env deploy` before anything is promoted. Without
-this opt-in, declaration checks retain deprecated warning-only compatibility
-behavior: the setting is not enforced. This path remains for at least two
-minors and until a future major. Existing hard failures in bundle validation,
-private-change safety and hosted publishing are unchanged.
+env declares. A setting it doesn't support stops `forge env build` and
+`forge env deploy` before anything is promoted, because the setting would
+otherwise look as if it was in force. Earlier versions usually warned and went on.
 
 ## Get past it
 
@@ -29,7 +26,7 @@ through: ask the user first.
 
 A control plane offers the license gate, the analytics mode and telemetry exports only while it can enforce or deliver them. If one of these worked for the environment before, try again in a few minutes.
 
-## With strict refusal, rollbacks go on
+## Rollbacks go on
 
 Deploying a release the env has already run warns and goes on. The env keeps the
 declaration it had. When the env's history can't be read, the deploy goes on too
@@ -47,6 +44,5 @@ needs it can still fail.
 
 ## CI started failing after a forge upgrade
 
-Check whether `FORGE_STRICT_REFUSALS=1` is enabled. Address declaration warnings
-before opting in; bundle validation and hosted publishing can still fail
-independently of this opt-in.
+Pin the previous forge version, sort the setting out, then upgrade again
+(`migration-upgrade`).

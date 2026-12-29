@@ -73,7 +73,6 @@ func promoteFrozen(t *testing.T, store *hostedStore, version string) (string, er
 // A new release is refused with nothing recorded, so it has not "run" in the
 // env and stays refused; a release that did run is a rollback and goes on.
 func TestPromotionRefusesANewReleaseAndLetsARollbackThrough(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	deploy, store := hostedPromoteFixture(t, "v1", "v2")
 	plane := judgesNothing()
 	withDeclarationPlane(t, plane, frozenShape(), commitOf("f"))
@@ -136,7 +135,6 @@ func TestPromotionWarnsPastAnUnreadableHistoryAndAnUnreachableControlPlane(t *te
 // A composed or built release carries its declaration in its bundle, which
 // editing the checkout does not change: the refusal says so.
 func TestPromotionRefusalOfASealedDeclarationSaysWhatChangesIt(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	_, store := hostedPromoteFixture(t)
 	plane := judgesNothing()
 	withDeclarationPlane(t, plane, releaseShape("head-only", release.UnitApplierForge), commitOf("f"))
@@ -190,7 +188,6 @@ func TestRollbackDoesNotPassAPrivateChangeRefusal(t *testing.T) {
 // A health gate on real traffic stops a new release and lets a rollback
 // through. The gate is never sent without the ask.
 func TestPromotionWithAGateOnTrafficStopsANewReleaseOnly(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	deploy, store := hostedPromoteFixture(t, "v1", "v2")
 	policy := release.DefaultDeliveryPolicy()
 	policy.HealthGate = &release.ShapeHealthGate{
@@ -226,7 +223,6 @@ func TestPromotionWithAGateOnTrafficStopsANewReleaseOnly(t *testing.T) {
 // used to be warned past: the promotion was recorded and only the publish
 // refused.
 func TestPromotionIsNotRecordedForWellKnownFilesTheControlPlaneCannotServe(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	deploy, store := hostedPromoteFixture(t, "v1")
 	plane := judgesNothing()
 	withDeclarationPlane(t, plane, releaseShape("api", release.UnitApplierForge), commitOf("f"))
@@ -259,7 +255,6 @@ func TestPromotionIsNotRecordedForWellKnownFilesTheControlPlaneCannotServe(t *te
 // The build's declaration has no rollback: a rollback names a release, which
 // is not built.
 func TestBuildDeclarationStopsOnARefusalAndWarnsWhenUnreachable(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	plane := judgesNothing()
 	withDeclarationPlane(t, plane, frozenShape(), commitOf("a"))
 	prevRender := renderKCLForDeclaration
@@ -290,7 +285,6 @@ func TestBuildDeclarationStopsOnARefusalAndWarnsWhenUnreachable(t *testing.T) {
 // A publishing build refuses before it pushes, not after the images are up and
 // the release is cut.
 func TestPublishingBuildRefusesAnUnjudgedSettingBeforeThePush(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	plane := judgesNothing()
 	shape := frozenShape()
 	withDeclarationPlane(t, plane, shape, commitOf("a"))
@@ -311,16 +305,6 @@ func TestPublishingBuildRefusesAnUnjudgedSettingBeforeThePush(t *testing.T) {
 	if !errors.Is(err, release.ErrRefused) || !strings.Contains(err.Error(), "delivery_policy.freeze") {
 		t.Fatalf("publishing build = %v, want the freeze refusal", err)
 	}
-	t.Setenv(strictRefusalsEnv, "")
-	out := captureStdout(t, func() {
-		if err := preflightPlacementBuild(t.Context(), prodBoundTo(""), buildOptions{env: "prod", push: true}); err != nil {
-			t.Errorf("legacy publishing build = %v", err)
-		}
-	})
-	if !strings.Contains(out, "Deprecated compatibility") {
-		t.Errorf("missing preflight compatibility warning: %s", out)
-	}
-	t.Setenv(strictRefusalsEnv, "1")
 	if err := preflightPlacementBuild(t.Context(), prodBoundTo(""), buildOptions{env: "prod"}); err != nil {
 		t.Errorf("refused a compile-only build: %v", err)
 	}
@@ -336,7 +320,6 @@ func TestPublishingBuildRefusesAnUnjudgedSettingBeforeThePush(t *testing.T) {
 // env ran>`) reaches the checks a build makes before a release is written.
 // None of the ones that used to warn stops it.
 func TestRerunningThePipelineOfAReleaseTheEnvRanIsNotStopped(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	plane := judgesNothing()
 	gates := release.DefaultDeliveryPolicy()
 	gates.RequiredGates = &release.ShapeRequiredGates{Mode: release.DeliveryEnforce, Names: []string{"e2e"}}

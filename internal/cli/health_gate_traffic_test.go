@@ -12,7 +12,6 @@ import (
 // anything is recorded, by a control plane that does not judge it. The
 // declaration's other failures warn and deploy anyway; this one must not.
 func TestPromotionRefusesHealthGateTrafficOnAControlPlaneThatDoesNotJudgeIt(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	// Everything a control plane without the capability advertises, the
 	// soak rules included.
 	current := append(release.BundleDocFeatures(), release.CapabilityEnforcesPromotionSoak, release.CapabilityEnforcesPromotionChecks)

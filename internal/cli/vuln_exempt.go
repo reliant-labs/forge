@@ -135,9 +135,8 @@ nothing; with the same id and scope and a new reason or expiry it replaces the
 entry; with another scope it adds a second one.
 
 A control plane that does not evaluate scoped exemptions is not sent the
-policy, with them or without: with FORGE_STRICT_REFUSALS=1, forge refuses the
-build or deploy. Otherwise the deprecated declaration compatibility path warns
-and continues. A scoped exemption never widens into an exemption everywhere.
+policy, with them or without: forge refuses the build or the deploy, so a
+scoped exemption never widens into an exemption of the advisory everywhere.
 Redeploying a release the env already ran warns and goes on, without
 recording the declaration; publishing a hosted workload still refuses.`,
 		Args: cobra.ExactArgs(2),

@@ -3,18 +3,14 @@
 An environment can declare settings that only its control plane can enforce or
 deliver, for example an approval rule or a telemetry export. forge asks the
 control plane what it supports. If the control plane doesn't support a declared
-setting, opt into strict declaration refusal with `FORGE_STRICT_REFUSALS=1`
-for `forge env build` and `forge env deploy`. Strict refusal stops with an
-error that names the setting before promotion, rather than making it look
-as if the setting was in force.
+setting, `forge env build` and `forge env deploy` stop with an error that names
+it, and nothing is promoted. Otherwise the setting would look as if it was in
+force when it isn't.
 
-By default, existing declaration checks retain the deprecated warning-only
-compatibility path: they warn that the setting is not enforced and continue.
-This path stays available for at least two minors and will be removed only
-in a future major. Existing hard failures (including private-change safety,
-bundle validation and hosted publishing) are not relaxed.
+Before this, forge usually printed a warning and went on. That could leave a
+promotion entry for a release that never shipped.
 
-## With strict refusal: what stops, and what goes on
+## What stops, and what goes on
 
 | You run                                                                     | What forge does                    |
 | --------------------------------------------------------------------------- | ---------------------------------- |
@@ -61,6 +57,5 @@ A control plane offers the license gate, the analytics mode and telemetry export
 
 ## In CI
 
-Set `FORGE_STRICT_REFUSALS=1` in CI after addressing warnings. Without this
-opt-in, declaration checks retain their deprecated warning behavior; bundle
-validation and hosted publishing may still fail independently.
+A pipeline that upgrades forge automatically can stop at this check. Pin the
+previous forge version until the setting is sorted out ([install.md](install.md)).

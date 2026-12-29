@@ -141,9 +141,7 @@ func skipUnprojectedBundle(ctx context.Context, projectDir, env string, in bundl
 				return skipped, nil
 			}
 		}
-		if !warnLegacyRefusal(in.errWriter(), "[bundle]", err) {
-			return bundleWriteOutcome{}, err
-		}
+		return bundleWriteOutcome{}, err
 	}
 	fmt.Fprintf(in.errWriter(),
 		"[bundle] Warning: env %s's bundle was not written: %v\n"+

@@ -33,10 +33,8 @@ package cli
 // FAILURE IS THE BUILD'S RULE, AT THE DEPLOY. A declaration the control plane
 // REFUSED (an invalid shape, a kind change, a rejected credential), or that
 // forge refuses to send it, stops the deploy before anything is promoted; a
-// rollback alone goes on past some of forge's own refusals when strict
-// refusal is enabled (FORGE_STRICT_REFUSALS=1). The deprecated default warns
-// past those declaration refusals for compatibility (refused_rollback.go).
-// One that could not be DELIVERED (no
+// rollback alone goes on past some of forge's own refusals
+// (refused_rollback.go). One that could not be DELIVERED (no
 // credential, the control plane unreachable) warns and the deploy goes on:
 // its own promotion write reaches the same control plane or fails on its own.
 
@@ -182,9 +180,6 @@ func promotionDeclarationFailed(ctx context.Context, p promotedRelease, err erro
 	env := p.env
 	if goesOnAsRollback(ctx, os.Stdout, "[declare]", env, p.version, p.ledger, err,
 		"env "+env+" keeps the declaration it had, so nothing else this release declares takes effect either") {
-		return nil
-	}
-	if errors.Is(err, release.ErrRefusedUnlessRollback) && warnLegacyRefusal(os.Stdout, "[declare]", err) {
 		return nil
 	}
 	if declarationUndeliverable(err) {

@@ -11,7 +11,6 @@ import (
 // What a control plane offers only while it can enforce it, and an export whose
 // credential holds no value, stop a new release and let a rollback through.
 func TestPromotionWithASettingNotEnforceableNowStopsANewReleaseOnly(t *testing.T) {
-	t.Setenv(strictRefusalsEnv, "1")
 	licensed := release.DefaultDeliveryPolicy()
 	licensed.LicenseGate = &release.ShapeLicenseGate{Mode: release.DeliveryEnforce}
 	exports := []release.ShapeTelemetryExport{{

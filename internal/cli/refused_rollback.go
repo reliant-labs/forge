@@ -7,8 +7,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/reliant-labs/forge/internal/bundle"
 	"github.com/reliant-labs/forge/internal/deploytarget"
@@ -20,26 +18,6 @@ import (
 // (`forge env deploy <env> <older release>` is how an env goes back), so a
 // rollback is told by the env's ledger: it already holds a promotion of the
 // release. A refused release records none, so it stays refused.
-
-// strictRefusalsEnv opts into declaration refusals. The warning-only path is
-// deprecated, but stays available for at least two minors and until a major.
-const strictRefusalsEnv = "FORGE_STRICT_REFUSALS"
-
-func strictRefusals() bool {
-	v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(strictRefusalsEnv)))
-	return err == nil && v
-}
-
-func warnLegacyRefusal(out io.Writer, tag string, err error) bool {
-	if strictRefusals() {
-		return false
-	}
-	fmt.Fprintf(out, "%s Warning: %v\n"+
-		"%s   Deprecated compatibility behavior: continuing without enforcing this setting.\n"+
-		"%s   Set %s=1 to opt into strict refusal; the warning-only path will be removed only in a future major.\n",
-		tag, err, tag, tag, strictRefusalsEnv)
-	return true
-}
 
 // preflightRefusedSettings refuses, before a publishing build pushes anything,
 // a declaration env's control plane would be refused for afterwards, when the
@@ -58,9 +36,6 @@ func preflightRefusedSettings(ctx context.Context, projectDir, env, version stri
 	}
 	if rebuildGoesOn && version != "" && goesOnAsRollback(ctx, os.Stdout, "[preflight]", env, version, ledger, err,
 		"the build of "+version+" goes on") {
-		return nil
-	}
-	if warnLegacyRefusal(os.Stdout, "[preflight]", err) {
 		return nil
 	}
 	return fmt.Errorf("env %q: %w", env, err)

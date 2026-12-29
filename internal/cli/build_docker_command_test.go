@@ -18,6 +18,7 @@ import (
 // and a secret-looking build arg withheld.
 func TestPlanKCLDockerRemote_ShowsTheWholeDockerCommand(t *testing.T) {
 	root := t.TempDir()
+	t.Chdir(root)
 	if err := os.WriteFile(filepath.Join(root, "Dockerfile"), []byte("FROM scratch\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -405,6 +405,40 @@ func TestRenderRuby(t *testing.T) {
 	checkSound(t, r)
 }
 
+func TestRenderRubyVersionFileBeforeInstall(t *testing.T) {
+	for _, framework := range []string{"rack", "rails"} {
+		for _, locked := range []bool{false, true} {
+			t.Run(framework+"/locked="+strconv.FormatBool(locked), func(t *testing.T) {
+				tree := map[string]string{
+					"Gemfile":       "source 'https://rubygems.org'\nruby file: \".ruby-version\"\ngem 'puma'\n",
+					".ruby-version": "3.4.1\n",
+					"config.ru":     "run ->(_) { [200, {}, []] }\n",
+				}
+				manifest := "Gemfile"
+				if locked {
+					tree["Gemfile.lock"] = ""
+					manifest += " Gemfile.lock"
+				}
+				if framework == "rails" {
+					tree["config/application.rb"] = ""
+				}
+				root, u := writeTree(t, tree)
+				r, err := Render(root, u)
+				if err != nil {
+					t.Fatal(err)
+				}
+				df := string(r.Dockerfile)
+				copyAt := strings.Index(df, "COPY "+manifest+" .ruby-version ./")
+				installAt := strings.Index(df, "bundle install")
+				if copyAt < 0 || installAt < copyAt {
+					t.Errorf("version file must be copied before bundle install:\n%s", df)
+				}
+				checkSound(t, r)
+			})
+		}
+	}
+}
+
 // Bundler refuses a Ruby the Gemfile does not allow, so the image must be one it
 // does; among those, one that still gets security fixes unless the app names
 // another.
@@ -417,6 +451,11 @@ func TestRenderRubyVersion(t *testing.T) {
 		gemfile, file, tag, notice string
 	}{
 		"nothing named":                  {tag: rubyDefault},
+		"padded exact patch":             {gemfile: "ruby ' 3.4.1 '", tag: "3.4.1", notice: exact},
+		"padded exact line":              {gemfile: `ruby " 3.4 "`, tag: "3.4"},
+		"padded open range":              {gemfile: "ruby '>= 3.4 '", tag: "3.4"},
+		"padded pessimistic range":       {gemfile: "ruby '~> 3.4.1 '", tag: "3.4"},
+		"padded range with upper bound":  {gemfile: "ruby '>= 3.2 ', '< 3.3 '", tag: "3.2", notice: unfixed},
 		"open range":                     {gemfile: "ruby '>= 3.2'", tag: rubyDefault},
 		"open range with a patch":        {gemfile: "ruby '>= 3.2.1'", tag: rubyDefault},
 		"range within the major":         {gemfile: "ruby '~> 3.2'", tag: rubyDefault},

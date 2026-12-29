@@ -91,6 +91,26 @@ func besideTheLink(path string) string {
 	return abs
 }
 
+// dockerProjectRoot is the directory a DockerBuild's relative paths start from:
+// "." when forge runs in the project root, else the root itself (-C, or a
+// subdirectory of the project), because docker runs where forge does.
+func dockerProjectRoot() string {
+	root := projectDirForKCL()
+	if cwd, err := os.Getwd(); err == nil && root == cwd {
+		return "."
+	}
+	return root
+}
+
+// dockerProjectPath is a DockerBuild's project-relative path as docker, run
+// where forge runs, finds it.
+func dockerProjectPath(path string) string {
+	if root := dockerProjectRoot(); root != "." {
+		return resolveProjectPath(root, path)
+	}
+	return besideTheLink(path)
+}
+
 // appendBuildContexts extends dockerArgs with one `--build-context
 // name=value` pair per entry in cfg.Docker.BuildContexts, in a
 // deterministic order. Each value is run through resolveBuildContext so
@@ -3961,9 +3981,9 @@ func serviceDockerBuildArgs(cfg *config.ProjectConfig, repository, dockerfile st
 	// Dockerfile COPY --from=s a sibling checkout declares only the contexts it
 	// actually needs.
 	if d != nil && len(d.BuildContexts) > 0 {
-		dockerArgs = appendNamedBuildContexts(dockerArgs, d.BuildContexts, "")
+		dockerArgs = appendNamedBuildContexts(dockerArgs, d.BuildContexts, dockerProjectRoot())
 	} else {
-		dockerArgs = appendBuildContexts(dockerArgs, cfg, "")
+		dockerArgs = appendBuildContexts(dockerArgs, cfg, dockerProjectRoot())
 	}
 	dockerArgs = append(dockerArgs, "-f", dockerfile, serviceDockerContext(d))
 	return dockerArgs, pushTags
@@ -3983,9 +4003,9 @@ func serviceDockerPlatform(d *DockerBuild, opts buildOptions, cfgArchForDocker s
 }
 
 // serviceDockerContext is the MAIN `docker build` context directory for a
-// DockerBuild: its declared context, else the project root. The build runs
-// with the project root as its cwd, so a relative context is used verbatim
-// wherever docker reads it as forge does (besideTheLink).
+// DockerBuild: its declared context, else the project root. In the project
+// root a relative context is used verbatim wherever docker reads it as forge
+// does (besideTheLink); from elsewhere it is joined to the root.
 //
 // A Dockerfile written to be run from its own directory (`COPY package.json
 // ./`) needs this; one that COPYs repo-root paths wants the default. Keeping
@@ -3995,9 +4015,9 @@ func serviceDockerContext(d *DockerBuild) string {
 		return d.ContextDir // a GitSource context, resolved (build_docker_source.go)
 	}
 	if d != nil && strings.TrimSpace(d.Context) != "" {
-		return besideTheLink(strings.TrimSpace(d.Context))
+		return dockerProjectPath(strings.TrimSpace(d.Context))
 	}
-	return "."
+	return dockerProjectRoot()
 }
 
 // checkServiceDockerContext refuses a DockerBuild.context that does not name a
@@ -4086,6 +4106,20 @@ func serviceDockerImage(w WorkloadEntity, resolvedTag string, opts buildOptions)
 	return repository, buildTagFor(opts, pin, resolvedTag)
 }
 
+// missingDockerfileError names the Dockerfile a DockerBuild declares and does
+// not have.
+func missingDockerfileError(svcName, dockerfile string, d *DockerBuild) error {
+	if d != nil && d.HasGitSource() {
+		return fmt.Errorf("service %q: Dockerfile %s does not exist in its pinned source", svcName, dockerfile)
+	}
+	full, err := filepath.Abs(dockerfile)
+	if err != nil {
+		full = dockerfile
+	}
+	return fmt.Errorf("service %q builds its image from a Dockerfile that does not exist (looked for %s): "+
+		"DockerBuild.dockerfile is a path relative to the project root", svcName, full)
+}
+
 // buildServiceDocker runs `docker build` for a DockerBuild service. It
 // reuses the same tag/registry/push/build-context primitives the project
 // image build uses (resolveBuildContext / appendBuildContexts /
@@ -4101,19 +4135,13 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 	}
 
 	if _, err := os.Stat(dockerfile); os.IsNotExist(err) {
-		// A pinned build never skips: its Dockerfile was named in another
-		// repository, so a missing one is an error, not an optional image.
-		if d != nil && d.HasGitSource() {
-			return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start),
-				err: fmt.Errorf("service %q: Dockerfile %s does not exist in its pinned source", svcName, dockerfile)}
-		}
-		// No image was built, so the result carries no image: nothing is
-		// recorded for a build that did not happen.
-		fmt.Printf("[build] %s: skipping docker (no %s)\n", svcName, dockerfile)
-		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start)}
+		// Never a skip: the workload declares this image, and a build that
+		// reports success without it leaves the deploy an image nobody made.
+		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start),
+			err: missingDockerfileError(svcName, dockerfile, d)}
 	}
 
-	warning, err := checkServiceDockerContext(ctx, ".", svcName, d)
+	warning, err := checkServiceDockerContext(ctx, dockerProjectRoot(), svcName, d)
 	if err != nil {
 		return buildResult{name: svcName + " (docker)", kind: "docker", duration: time.Since(start), err: err}
 	}
@@ -4141,7 +4169,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 		// Another repository's checkout: its own history dates it.
 		epoch = resolveSourceDateEpoch(ctx, d.ContextDir)
 	} else {
-		epoch = resolveSourceDateEpoch(ctx, ".", serviceDockerContext(d), dockerfile)
+		epoch = resolveSourceDateEpoch(ctx, dockerProjectRoot(), serviceDockerContext(d), dockerfile)
 	}
 	dockerArgs = appendSourceDateEpoch(dockerArgs, epoch)
 	dockerArgs, dateErr := appendStackDate(dockerArgs, d, time.Now())

@@ -24,7 +24,7 @@ type rubyData struct {
 var (
 	// gemfileRubyRE reads the Gemfile's `ruby` line: its operator, major,
 	// minor and patch, and what follows the version (a second requirement).
-	gemfileRubyRE = regexp.MustCompile(`(?m)^\s*ruby\s+["']\s*(~>|>=)?\s*(\d+)\.(\d+)(?:\.(\d+))?["']\s*(,\s*["'])?`)
+	gemfileRubyRE = regexp.MustCompile(`(?m)^\s*ruby\s+["']\s*(~>|>=)?\s*(\d+)\.(\d+)(?:\.(\d+))?\s*["']\s*(,\s*["'])?`)
 	// gemfileRubyFileRE is `ruby file: ".ruby-version"`: that file, enforced.
 	gemfileRubyFileRE = regexp.MustCompile(`(?m)^\s*ruby\s+file:\s*["']\.ruby-version["']`)
 	rubyPatchRE       = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -56,6 +56,9 @@ func buildRuby(in *input, id string) (any, error) {
 		files = append(files, "Gemfile.lock")
 	} else {
 		in.assume("no Gemfile.lock: the image resolves gem versions at build time (commit a lockfile for reproducible builds)")
+	}
+	if gemfileRubyFileRE.MatchString(gemfile) {
+		files = append(files, ".ruby-version")
 	}
 	if gemPathRE.MatchString(gemfile) {
 		d.CopyAll = true
@@ -107,7 +110,7 @@ func rubyVersionFor(in *input, gemfile string) string {
 	file := strings.TrimPrefix(strings.TrimSpace(in.read(".ruby-version")), "ruby-")
 	m := gemfileRubyRE.FindStringSubmatch(gemfile)
 	switch {
-	case m != nil && m[1] == "" && m[4] != "":
+	case len(m) > 4 && m[1] == "" && m[4] != "":
 		return exactRuby(in, m[2]+"."+m[3]+"."+m[4], "the Gemfile's `ruby` line")
 	case gemfileRubyFileRE.MatchString(gemfile) && rubyPatchRE.MatchString(file):
 		return exactRuby(in, file, "the Gemfile, through .ruby-version,")

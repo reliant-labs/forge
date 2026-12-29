@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,13 +29,14 @@ import (
 // can hold an entry the floor no longer protects, so the cutoff is also held
 // back to liveBuildMargin before the start of the oldest live toolchain
 // process. That is a lease derived from the processes themselves, not a
-// larger number: a build of any length is covered for as long as it runs.
+// larger number: a build is covered for as long as it runs.
 //
-// A process older than goCacheLongLived is a long-lived server (`go run` of a
-// dev server, a watcher), not a build: it resolved its entries at start, and
-// letting it pin the cache would make the budget unreachable for as long as it
-// lives, so it is not counted. 3h is three times the longest run timeout the
-// gates here declare (60m).
+// A long-lived server (`go run` of a dev server, `forge generate --watch`) is
+// not a build: it resolved its entries at start, and letting it pin the cache
+// would make the budget unreachable for as long as it lives. So a process that
+// may be one (mayServe) stops counting at goCacheLongLived. Every other
+// toolchain process is a build for as long as goCacheLongestBuild: a `go test`,
+// golangci-lint or `forge lint` can run past 3h on a loaded machine.
 //
 // A `go run` or `go tool` whose program is running has finished its build: it
 // only waits on the child. Counting it held the whole cache back for as long
@@ -45,15 +47,21 @@ import (
 // live in the cache as an executable entry and may re-exec itself: the trim
 // never removes an entry a running process executes (runningCacheExecutables),
 // which /proc shows. Elsewhere there is no /proc to protect the executable
-// with, so the parent `go` keeps counting as a build, up to goCacheLongLived.
+// with, so the parent `go` keeps counting as a build, up to goCacheLongLived,
+// as does every `go` there: without argv none can be told from a `go run`.
 
 // liveBuildMargin is added to cmd/go's mtimeInterval (1h): a process's clock
 // reading and the filesystem's mtime resolution are not exact.
 const liveBuildMargin = 1*time.Hour + 5*time.Minute
 
-// goCacheLongLived is the age past which a toolchain process is a server, not
-// a build.
+// goCacheLongLived is the age past which a process that may be a server
+// (mayServe) is taken to be one. It is three times the longest run timeout the
+// gates here declare (60m).
 const goCacheLongLived = 3 * time.Hour
+
+// goCacheLongestBuild is the age past which any toolchain process is taken to
+// be hung: the longest one can hold the trim back.
+const goCacheLongestBuild = 12 * time.Hour
 
 // goToolchainProcs are the commands that open entries in the Go build cache.
 // gopls and other language servers keep their own cache and are not listed.
@@ -80,13 +88,15 @@ func (r Runner) liveBuildBound(ctx context.Context, now time.Time) (bound time.T
 	}
 	ages, err := list(ctx)
 	if err != nil {
-		// Fail closed: with no view of the builds, assume one as old as any
-		// that counts, so the cutoff falls back to the age rule's reach.
+		// Fail closed: with no view of the builds, assume one goCacheLongLived
+		// old, so the cutoff falls back to the age rule's reach. Not
+		// goCacheLongestBuild: where this always fails (Windows) every trim
+		// would then keep 13h.
 		r.print("go build cache: cannot list running builds (%v); assuming one %s old\n", err, goCacheLongLived)
 		ages = []time.Duration{goCacheLongLived}
 	}
 	for _, age := range ages {
-		if age > goCacheLongLived {
+		if age > goCacheLongestBuild {
 			continue
 		}
 		oldest = max(oldest, age)
@@ -169,7 +179,8 @@ type psProc struct {
 // systems, and may hold spaces (it is the last column). With argv (a
 // process's exact argv, by pid; Linux's /proc), a `go run` or `go tool` whose
 // program is running (goRunsProgram) is not a build and is left out. Without
-// it every go counts.
+// it every go counts. One that may be a server (mayServe) is left out past
+// goCacheLongLived.
 func parsePsToolchainAges(out string, argv func(pid string) ([]string, bool)) []time.Duration {
 	var procs []psProc
 	children := map[string][]int{}
@@ -197,9 +208,36 @@ func parsePsToolchainAges(out string, argv func(pid string) ([]string, bool)) []
 		if argv != nil && goRunsProgram(p, procs, children[p.pid], argv) {
 			continue
 		}
+		if p.age > goCacheLongLived && mayServe(p, argv) {
+			continue
+		}
 		ages = append(ages, p.age)
 	}
 	return ages
+}
+
+// mayServe reports whether p can be a long-lived server rather than a build: a
+// `go run` or `go tool`, whose program may be one, or a `forge generate
+// --watch`. Without argv (outside Linux) any go may be one. An argv that cannot
+// be read fails closed: p is a build.
+func mayServe(p psProc, argv func(string) ([]string, bool)) bool {
+	if argv == nil {
+		return p.name == "go"
+	}
+	if p.name == "go" {
+		args, ok := argv(p.pid)
+		if !ok {
+			return false
+		}
+		sub := goSubcommand(args)
+		return sub == "run" || sub == "tool"
+	}
+	// Only forge's own flags: `link -w` is not a watcher.
+	if !forgeLoadsPackages(p, argv) {
+		return false
+	}
+	args, _ := argv(p.pid)
+	return slices.ContainsFunc(args, func(a string) bool { return a == "--watch" || a == "--watch=true" || a == "-w" })
 }
 
 // forgeLoaders are the forge commands that load Go packages in their own

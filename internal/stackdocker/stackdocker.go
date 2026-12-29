@@ -37,13 +37,15 @@ import (
 //go:embed templates/*.tmpl
 var templateFS embed.FS
 
-// Pinned base images. A tag names a major/minor line, never `latest`.
+// Pinned base images. A tag names a major/minor line, never `latest`. Rust's
+// names the major alone: only its newest release gets fixes, a new one comes
+// every six weeks, and 1.x stays able to build what an older 1.x built.
 const (
 	nodeImage     = "node:22-alpine"
 	pythonImage   = "python:3.12-slim"
 	rubyDefault   = "3.3"
 	goRuntime     = "alpine:3.24"
-	rustDefault   = "1.95"
+	rustDefault   = "1"
 	rustRuntime   = "debian:bookworm-slim"
 	defaultPort   = 8080
 	goLatestMinor = "1.27" // the newest golang:<minor>-alpine tag on Docker Hub

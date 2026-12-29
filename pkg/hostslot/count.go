@@ -1,9 +1,12 @@
 package hostslot
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -51,14 +54,32 @@ func retryRefused(op func() error) error {
 	}
 }
 
+// Seams for the tests: how the file is read, and whether a replace can hide it
+// from a reader for an instant, which only Windows does.
+var (
+	readFile         = os.ReadFile
+	replaceHidesFile = runtime.GOOS == "windows"
+)
+
+// hiddenLooks is how many more times a reader looks for a file that a replace
+// may be hiding, 1, 2 and 4 ms apart. Few, because most machines have no
+// slot-count file and every attempt of a waiter reads it.
+const hiddenLooks = 3
+
 // readSlotCount reads the slot-count file at path. A reader that gave up at
-// the first refusal would count the machine's default slots for that attempt.
+// the first refusal, or took a file that is being replaced for a missing one,
+// would count the machine's default slots for that attempt.
 func readSlotCount(path string) (data []byte, err error) {
-	err = retryRefused(func() error {
-		data, err = os.ReadFile(path)
-		return err
-	})
-	return data, err
+	for look := 0; ; look++ {
+		err = retryRefused(func() error {
+			data, err = readFile(path)
+			return err
+		})
+		if !replaceHidesFile || look == hiddenLooks || !errors.Is(err, fs.ErrNotExist) {
+			return data, err
+		}
+		time.Sleep(time.Millisecond << look)
+	}
 }
 
 // recount resolves c's slots from the class directory's SlotCountFile, else

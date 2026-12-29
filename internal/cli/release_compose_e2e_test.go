@@ -102,6 +102,7 @@ output = forge.render(forge.Bundle {
  control_plane = forge.ControlPlane {endpoint = "ENDPOINT", token_env = "FORGE_COMPOSITION_TEST_TOKEN"}
  workloads = [fw.Workload {
   name = workloadName
+  build = forge.GoBuild {cmd = "./cmd/native"}
   image = "registry.test/reliant"
   release_dependencies = {}
   runtime = forge.OnCluster {target = _target}
@@ -180,7 +181,13 @@ output = forge.render(forge.Bundle {
 		}
 	}
 	opts := buildOptions{env: "prod", release: "v1", composition: &compositionRun{Declaration: declaration(), Ledger: ledger, Selected: all, Entities: entities}}
-	if err := finishComposition(ctx, &config.ProjectConfig{Name: "composition-native"}, entities, opts, nil); err != nil {
+	// Both workloads are built from this project, so the bootstrap supplies
+	// this invocation's immutable outputs as well as its migration inputs.
+	bootstrapResults := []buildResult{
+		{name: "api", workload: "api", repository: "registry.test/reliant", digest: "sha256:" + strings.Repeat("a", 64)},
+		{name: "worker", workload: "worker", repository: "registry.test/reliant", digest: "sha256:" + strings.Repeat("a", 64)},
+	}
+	if err := finishComposition(ctx, &config.ProjectConfig{Name: "composition-native"}, entities, opts, bootstrapResults); err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 1 {
@@ -203,7 +210,7 @@ output = forge.render(forge.Bundle {
 	basePromotion := release.Promotion{ID: "promotion-1", Env: "prod", Release: "v1", Kind: release.KindPromote, Snapshot: base.Snapshot, SnapshotDigest: base.SnapshotDigest, BundleID: base.ID, BundleDigest: base.Digest}
 	opts.release = "v2"
 	opts.composition = &compositionRun{Base: &basePromotion, BaseSnapshot: base.Snapshot, Declaration: declaration(), Ledger: ledger, Selected: []release.ConsumerKey{worker}, Entities: entities}
-	if err := finishComposition(ctx, &config.ProjectConfig{Name: "composition-native"}, entities, opts, []buildResult{{name: "worker", repository: "registry.test/reliant", digest: "sha256:" + strings.Repeat("b", 64)}}); err != nil {
+	if err := finishComposition(ctx, &config.ProjectConfig{Name: "composition-native"}, entities, opts, []buildResult{{name: "worker", workload: "worker", repository: "registry.test/reliant", digest: "sha256:" + strings.Repeat("b", 64)}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 2 {
@@ -217,7 +224,7 @@ output = forge.render(forge.Bundle {
 	fake.replies[procGetRelease] = map[string]any{"release": wireRelease{Version: "v2", SnapshotRelease: priorBytes}}
 	retry := opts
 	retry.composition = &compositionRun{Base: &basePromotion, BaseSnapshot: base.Snapshot, Declaration: declaration(), Ledger: ledger, Selected: []release.ConsumerKey{worker}, Entities: entities}
-	if err := finishComposition(ctx, &config.ProjectConfig{Name: "composition-native"}, entities, retry, []buildResult{{name: "worker", repository: "registry.test/reliant", digest: "sha256:" + strings.Repeat("b", 64)}}); err != nil {
+	if err := finishComposition(ctx, &config.ProjectConfig{Name: "composition-native"}, entities, retry, []buildResult{{name: "worker", workload: "worker", repository: "registry.test/reliant", digest: "sha256:" + strings.Repeat("b", 64)}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 3 || records[2].Digest != next.Digest || records[2].SnapshotDigest != next.SnapshotDigest {

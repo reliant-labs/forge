@@ -67,10 +67,13 @@ type HostRule struct {
 	// "timeout".
 	Name   string
 	Regexp *regexp.Regexp
+	// reportedOnly reads only what the test reported ([reportedOutput]):
+	// a test that simulates the failure logs the same words.
+	reportedOnly bool
 }
 
 var defaultHostRules = []HostRule{
-	{Name: "network", Regexp: regexp.MustCompile(`(?i)dial tcp|dial udp|connection refused|connection reset by peer|no such host|i/o timeout|tls handshake timeout|temporary failure in name resolution|network is unreachable|server misbehaving|proxyconnect|econnreset|econnrefused|etimedout|eai_again|failed to download|error downloading|npm err! network`)},
+	{Name: "network", reportedOnly: true, Regexp: regexp.MustCompile(`(?i)dial tcp|dial udp|connection refused|connection reset by peer|no such host|i/o timeout|tls handshake timeout|temporary failure in name resolution|network is unreachable|server misbehaving|proxyconnect|econnreset|econnrefused|etimedout|eai_again|failed to download|error downloading|npm err! network`)},
 	{Name: "rate_limit", Regexp: regexp.MustCompile(`(?i)toomanyrequests|429 too many requests|rate limit exceeded|api rate limit|error from registry: rate exceeded`)},
 	{Name: "disk", Regexp: regexp.MustCompile(`(?i)no space left on device|enospc|disk quota exceeded|edquot`)},
 	{Name: "port", Regexp: regexp.MustCompile(`(?i)address already in use|eaddrinuse`)},
@@ -92,7 +95,9 @@ var defaultHostRules = []HostRule{
 // a concurrent pull, exhausted file descriptors or inotify watches, memory, a
 // test Postgres that went away, and `panic: test timed out` (on a loaded host
 // the common cause; a deadlocked test is still caught when it times out again
-// on a quiet one). The slice is a copy.
+// on a quiet one). A network error is read only from what the test reported,
+// when its output has such a line: what the test or the code under it logged
+// does not count. The slice is a copy.
 func DefaultHostRules() []HostRule { return append([]HostRule(nil), defaultHostRules...) }
 
 // MatchHost names the first host rule output matches. rules nil means
@@ -101,12 +106,50 @@ func MatchHost(output string, rules []HostRule) (string, bool) {
 	if rules == nil {
 		rules = defaultHostRules
 	}
+	reported := reportedOutput(output)
 	for _, r := range rules {
-		if r.Regexp != nil && r.Regexp.MatchString(output) {
+		text := output
+		if r.reportedOnly {
+			text = reported
+		}
+		if r.Regexp != nil && r.Regexp.MatchString(text) {
 			return r.Name, true
 		}
 	}
 	return "", false
+}
+
+// testLineRe starts what a Go test reported with t.Log, t.Error or t.Fatal:
+// indented, unlike what it or the code under it printed. Only a test file: a
+// logger that writes through t.Log names its own file (zaptest's logger.go).
+var testLineRe = regexp.MustCompile(`^\s+\S+_test\.go:\d+:`)
+
+// reportedOutput is what a failing test reported itself: each indented
+// `<file>_test.go:<n>:` line with its deeper-indented continuation lines
+// (testify's, a command's output in a t.Fatalf), and a panic to the end. It is
+// all of output when there is no such line (a panic alone, TestMain, a package
+// that failed, another runner), where the output is all there is to go by.
+func reportedOutput(output string) string {
+	var kept []string
+	indent, found, panicked := -1, false, false
+	for _, line := range strings.Split(output, "\n") {
+		body := strings.TrimLeft(line, " \t")
+		n := len(line) - len(body)
+		switch {
+		case testLineRe.MatchString(line):
+			indent, found = n, true
+		case body != "" && n <= indent:
+			indent = -1
+		}
+		panicked = panicked || strings.HasPrefix(line, "panic:") || strings.HasPrefix(line, "fatal error:")
+		if panicked || indent >= 0 {
+			kept = append(kept, line)
+		}
+	}
+	if !found {
+		return output
+	}
+	return strings.Join(kept, "\n")
 }
 
 var raceRe = regexp.MustCompile(`WARNING: DATA RACE|race detected during execution of test`)

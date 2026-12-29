@@ -102,8 +102,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
@@ -281,10 +279,17 @@ func crudOwnershipFindingsFor(schema ownershipSchema, services []codegen.Service
 			if op == "" {
 				continue
 			}
+			names := []string{name}
 			if op == "list" {
-				name = inflection.Singular(name)
+				names = naming.SingularForms(name)
 			}
-			t, ok := lookup(name)
+			var t schemadef.Table
+			ok := false
+			for _, name := range names {
+				if t, ok = lookup(name); ok {
+					break
+				}
+			}
 			if !ok {
 				continue
 			}

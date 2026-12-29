@@ -3,13 +3,13 @@ package codegen
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/jinzhu/inflection"
 
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
@@ -64,7 +64,8 @@ func BuildSchemaEntities(projectDir string, services []ServiceDef) ([]EntityDef,
 	if err := schemadef.CheckMarkers(tables); err != nil {
 		return nil, err
 	}
-	return entitiesForTables(tables, services), nil
+	kept := keptEntityNames(projectDir, ProjectORMPackage(projectDir).PackageDir(), tables)
+	return joinCRUDEntities(tables, services, kept, func(note string) { fmt.Println(note) }), nil
 }
 
 // CRUDEntityTables names the tables behind the CRUD entities of an
@@ -81,7 +82,7 @@ func BuildSchemaEntities(projectDir string, services []ServiceDef) ([]EntityDef,
 // The result is never nil: no CRUD entity is an empty scope, not "every table".
 func CRUDEntityTables(tables []schemadef.Table, services []ServiceDef) []string {
 	out := []string{}
-	for _, e := range joinCRUDEntities(tables, services, func(string) {}) {
+	for _, e := range joinCRUDEntities(tables, services, nil, func(string) {}) {
 		out = append(out, e.TableName)
 	}
 	return out
@@ -91,13 +92,13 @@ func CRUDEntityTables(tables []schemadef.Table, services []ServiceDef) []string 
 // itself, with the schema already introspected. Split out so the join's
 // rules can be tested without a shadow database.
 func entitiesForTables(tables []schemadef.Table, services []ServiceDef) []EntityDef {
-	return joinCRUDEntities(tables, services, func(note string) { fmt.Println(note) })
+	return joinCRUDEntities(tables, services, nil, func(note string) { fmt.Println(note) })
 }
 
 // joinCRUDEntities is entitiesForTables with its one-line notes (a CRUD rpc
 // over a composite key) handed to note instead of printed, for a caller that
-// is not generating and has no use for them.
-func joinCRUDEntities(tables []schemadef.Table, services []ServiceDef, note func(string)) []EntityDef {
+// is not generating and has no use for them. kept is keptEntityNames' answer.
+func joinCRUDEntities(tables []schemadef.Table, services []ServiceDef, kept map[string]string, note func(string)) []EntityDef {
 	idx := indexEntityTables(tables)
 
 	seen := map[string]bool{}
@@ -112,7 +113,7 @@ func joinCRUDEntities(tables []schemadef.Table, services []ServiceDef, note func
 				continue
 			}
 			if op == "list" {
-				name = inflection.Singular(name)
+				name = listEntityName(svc, name)
 			}
 			key := strings.ToLower(name)
 			if seen[key] {
@@ -131,6 +132,11 @@ func joinCRUDEntities(tables []schemadef.Table, services []ServiceDef, note func
 			// `SecretSchema` from a _pb module exporting neither, so the
 			// frontend stops compiling. Require the message.
 			if !declaresWireMessage(svc, name) {
+				continue
+			}
+			// A newly resolved List must not rename an existing store, but a
+			// List that already joined under the kept name keeps its CRUD wiring.
+			if old := kept[table.Name]; op == "list" && old != "" && old != name {
 				continue
 			}
 			seen[key] = true
@@ -179,8 +185,8 @@ func joinCRUDEntities(tables []schemadef.Table, services []ServiceDef, note func
 // default; see ormEntitiesForTables.
 //
 // ormDir is the ORM package's directory relative to projectDir
-// (config.ORMPackage's PackageDir, "internal/db" by default). The projection
-// no longer reads it; it stays in the signature for the callers that pass it.
+// (config.ORMPackage's PackageDir, "internal/db" by default). It is read only
+// for the names a project already has (keptEntityNames).
 func BuildORMEntities(projectDir, ormDir string, services []ServiceDef) ([]EntityDef, error) {
 	return BuildORMEntitiesFrom(projectDir, config.MigrationsPathIn(projectDir), ormDir, services)
 }
@@ -188,7 +194,7 @@ func BuildORMEntities(projectDir, ormDir string, services []ServiceDef) ([]Entit
 // BuildORMEntitiesFrom is BuildORMEntities over the migrations in migDir (an
 // absolute directory) rather than the primary database's: the projection of
 // one of several declared databases (config.ProjectDatabases).
-func BuildORMEntitiesFrom(projectDir, migDir, _ string, services []ServiceDef) ([]EntityDef, error) {
+func BuildORMEntitiesFrom(projectDir, migDir, ormDir string, services []ServiceDef) ([]EntityDef, error) {
 	tables, err := shadowdb.Tables(projectDir, migDir)
 	if err != nil {
 		return nil, err
@@ -203,18 +209,25 @@ func BuildORMEntitiesFrom(projectDir, migDir, _ string, services []ServiceDef) (
 	if err := schemadef.CheckMarkers(append(tables, views...)); err != nil {
 		return nil, err
 	}
-	entities, notes, err := ormEntitiesForTables(append(tables, views...), services)
+	kept := keptEntityNames(projectDir, ormDir, append(tables, views...))
+	entities, notes, err := ormEntitiesNamed(append(tables, views...), services, kept)
 	for _, n := range notes {
 		fmt.Println("ℹ️  " + n)
 	}
 	return entities, err
 }
 
-// ormEntitiesForTables is the pure half of BuildORMEntities. A table the
+// ormEntitiesForTables is ormEntitiesNamed for a project with no name to keep.
+func ormEntitiesForTables(tables []schemadef.Table, services []ServiceDef) (entities []EntityDef, notes []string, err error) {
+	return ormEntitiesNamed(tables, services, nil)
+}
+
+// ormEntitiesNamed is the pure half of BuildORMEntities. A table the
 // CRUD join claims keeps that entity verbatim (its name is the wire
 // message's, and its wire fields carry `forge:secret`), so the ORM and the
 // CRUD wiring that compiles against it agree on every name. Every other
-// table is named from the table itself (TableEntityName).
+// table is named from the table itself (TableEntityName), or keeps the name
+// kept has for it (keptEntityNames).
 //
 // notes are one-line reasons for tables left out of the projection; err
 // names two tables that would project to the same Go name, which cannot
@@ -226,7 +239,7 @@ func BuildORMEntitiesFrom(projectDir, migDir, _ string, services []ServiceDef) (
 // audit_logs. It is projected when something declares it should be: a CRUD
 // rpc names it (the CRUD wiring compiles against its store), or its comment
 // says `forge:entity`.
-func ormEntitiesForTables(tables []schemadef.Table, services []ServiceDef) (entities []EntityDef, notes []string, err error) {
+func ormEntitiesNamed(tables []schemadef.Table, services []ServiceDef, kept map[string]string) (entities []EntityDef, notes []string, err error) {
 	var baseTables []schemadef.Table
 	for _, t := range tables {
 		if !t.IsView { // a view is never a CRUD entity
@@ -234,7 +247,7 @@ func ormEntitiesForTables(tables []schemadef.Table, services []ServiceDef) (enti
 		}
 	}
 	byTable := map[string]EntityDef{}
-	for _, e := range entitiesForTables(baseTables, services) {
+	for _, e := range joinCRUDEntities(baseTables, services, kept, func(note string) { fmt.Println(note) }) {
 		byTable[e.TableName] = e
 	}
 
@@ -289,7 +302,12 @@ func ormEntitiesForTables(tables []schemadef.Table, services []ServiceDef) (enti
 				notes = append(notes, fmt.Sprintf("%s has no primary key — no entity is projected; query it via db.Bun().", t.Name))
 				continue
 			}
-			e = buildEntityDef(TableEntityName(t), t, ServiceDef{})
+			name := TableEntityName(t)
+			if old := kept[t.Name]; old != "" {
+				notes = append(notes, keptEntityNameNote(t, old, name))
+				name = old
+			}
+			e = buildEntityDef(name, t, ServiceDef{})
 		}
 		if err := add(t, e); err != nil {
 			return nil, notes, err
@@ -374,7 +392,50 @@ func TableEntityName(t schemadef.Table) string {
 	if declared := t.DeclaredEntityName(); declared != "" {
 		return declared
 	}
-	return naming.GoCamelCase(inflection.Singular(t.Name))
+	return naming.GoCamelCase(naming.Singularize(t.Name))
+}
+
+// keptEntityNames maps a table to the entity name forge gave it before
+// naming.Singularize, for each table whose name differs now and whose files
+// under the old one are in the project (`machine_drives` was MachineDrife).
+// Generated structs, stores and hand-written queries carry that name, so an
+// upgrade must not change it. A table born since is named by TableEntityName,
+// and a `forge:entity-name` declaration ends the keeping.
+func keptEntityNames(projectDir, ormDir string, tables []schemadef.Table) map[string]string {
+	kept := map[string]string{}
+	for _, t := range tables {
+		forms := naming.SingularForms(t.Name)
+		if len(forms) == 1 || t.DeclaredEntityName() != "" {
+			continue
+		}
+		old := naming.GoCamelCase(forms[1])
+		stem := filepath.Join(projectDir, filepath.FromSlash(ormDir), naming.ToSnakeCase(old))
+		for _, suffix := range []string{"_repo_ext.go", "_orm_gen.go"} {
+			if _, err := os.Stat(stem + suffix); err == nil {
+				kept[t.Name] = old
+			}
+		}
+	}
+	return kept
+}
+
+func keptEntityNameNote(t schemadef.Table, old, name string) string {
+	return fmt.Sprintf("%s keeps the entity name %s, which this project already uses; a new table by that name would be %s. "+
+		"To rename it, add a migration with `COMMENT ON TABLE %s IS '%s=%s'`.",
+		t.Name, old, name, tableRef(t), schemadef.TableMarkerEntityName, name)
+}
+
+// listEntityName is the entity a List rpc's plural noun names: of the
+// singulars it may stand for (naming.SingularForms), the one svc declares a
+// message for, else the likeliest.
+func listEntityName(svc ServiceDef, plural string) string {
+	forms := naming.SingularForms(plural)
+	for _, name := range forms {
+		if declaresWireMessage(svc, name) {
+			return name
+		}
+	}
+	return forms[0]
 }
 
 // entityTables resolves a CRUD rpc's entity name to the table behind it.
@@ -470,7 +531,7 @@ func UnmatchedCRUDRPCs(tables []schemadef.Table, services []ServiceDef) []Unmatc
 				continue
 			}
 			if op == "list" {
-				name = inflection.Singular(name)
+				name = listEntityName(svc, name)
 			}
 			if _, ok := idx.lookup(name); ok || !declaresWireMessage(svc, name) {
 				continue
@@ -604,7 +665,7 @@ func entityWirePKGap(e EntityDef) string {
 		return ""
 	}
 	return fmt.Sprintf("%s: neither its primary key %q nor a conventional %q field is on its wire message — no CRUD pages or mocks generated (the entity stays schema and server CRUD)",
-		e.Name, e.PkField, inflection.Singular(e.TableName)+"_id")
+		e.Name, e.PkField, naming.Singularize(e.TableName)+"_id")
 }
 
 // EntityWireKey is the field the frontend keys an entity's rows by, and ok=false
@@ -621,8 +682,10 @@ func EntityWireKey(e EntityDef) (field string, ok bool) {
 	if e.PkField != "" && wire[e.PkField] {
 		return e.PkField, true
 	}
-	if conventional := inflection.Singular(e.TableName) + "_id"; wire[conventional] {
-		return conventional, true
+	for _, singular := range naming.SingularForms(e.TableName) {
+		if conventional := singular + "_id"; wire[conventional] {
+			return conventional, true
+		}
 	}
 	return "", false
 }

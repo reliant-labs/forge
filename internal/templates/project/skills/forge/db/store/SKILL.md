@@ -41,7 +41,9 @@ A table is named from itself: the singular, camel-cased the way protoc-gen-go
 spells a message (`message_content_blocks` → `MessageContentBlock`,
 `daemon_attachment` → `DaemonAttachment`). `COMMENT ON TABLE t IS
 'forge:entity-name=<Name>'` declares another name for a table whose name
-derives to the wrong thing. Two tables that project to one name fail
+derives to the wrong thing. A table keeps the entity name its files in the
+project already have, even where forge now derives another (`machine_drives`
+was `MachineDrife`); declare `forge:entity-name` to rename it. Two tables that project to one name fail
 generate while it plans, before any slow step runs, naming both tables and
 the marker that resolves each.
 

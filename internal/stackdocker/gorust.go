@@ -159,8 +159,7 @@ func buildRust(in *input) (any, error) {
 	}
 	var doc struct {
 		Package struct {
-			Name        string `toml:"name"`
-			RustVersion string `toml:"rust-version"`
+			Name string `toml:"name"`
 		} `toml:"package"`
 		Lib       map[string]any `toml:"lib"`
 		Workspace map[string]any `toml:"workspace"`
@@ -181,16 +180,6 @@ func buildRust(in *input) (any, error) {
 		d.Bin = doc.Bin[0].Name
 		if len(doc.Bin) > 1 {
 			in.assume("several [[bin]] targets: the image runs %s, the first", d.Bin)
-		}
-	}
-	if doc.Package.RustVersion != "" {
-		parts := strings.Split(doc.Package.RustVersion, ".")
-		if len(parts) >= 2 {
-			want, _ := strconv.Atoi(parts[1])
-			have, _ := strconv.Atoi(strings.Split(rustDefault, ".")[1])
-			if parts[0] == "1" && want > have {
-				in.assume("Cargo.toml's rust-version %s is newer than the rust image line forge pins (%s): the build may fail", doc.Package.RustVersion, rustDefault)
-			}
 		}
 	}
 	d.Locked = in.exists("Cargo.lock")

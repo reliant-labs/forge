@@ -34,6 +34,7 @@ import (
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/dirpath"
+	"github.com/reliant-labs/forge/internal/frontenddeps"
 	"github.com/reliant-labs/forge/internal/webruntimepeers"
 )
 
@@ -62,15 +63,17 @@ func telemetryPeerSpecs() map[string]string {
 }
 
 // wantTelemetryPeer returns the specifier forge wants for a telemetry peer the
-// manifest declares as current. An EXACT peer admits one version, and npm
-// refuses an install (ERESOLVE) that puts any other beside the runtime, so a
-// different value is replaced. A range peer is a floor, like the runtime's
-// own (specSatisfiesFloor): a value at or above it is the project's to keep.
-func wantTelemetryPeer(current, spec string) string {
+// manifest declares as current. The runtime's specifier is a floor
+// (specSatisfiesFloor): an older value, or one from another major, is
+// replaced. A value at or above it is the project's to keep, with one
+// exception: an EXACT peer admits one version, and where the install refuses
+// any other beside the runtime (onlyWarns false: npm's ERESOLVE, or pnpm with
+// strict peers) keeping it would break the install.
+func wantTelemetryPeer(current, spec string, onlyWarns bool) string {
 	if current == spec {
 		return current
 	}
-	if !exactVersionRe.MatchString(spec) && specSatisfiesFloor(current, spec) {
+	if (onlyWarns || !exactVersionRe.MatchString(spec)) && specSatisfiesFloor(current, spec) {
 		return current
 	}
 	return spec
@@ -277,11 +280,16 @@ func EnsureTelemetryDependencies(projectDir, feRelDir string) bool {
 	if err := json.Unmarshal(original, &doc); err != nil {
 		return false
 	}
+	onlyWarns := frontenddeps.PeerMismatchOnlyWarns(feDir, projectDir)
 	for _, name := range sortedKeys(target.specs) {
 		spec := target.specs[name]
 		section, current, found := declaredPeer(doc, target, name)
 		switch {
-		case found && wantTelemetryPeer(current, spec) == current:
+		case found && wantTelemetryPeer(current, spec, onlyWarns) == current:
+			if current != spec && exactVersionRe.MatchString(spec) {
+				fmt.Fprintf(os.Stderr, "warning: %s/package.json keeps %s %s, but %s is tested with %s — check session replay and browser errors, or declare %s\n",
+					filepath.ToSlash(feRelDir), name, current, WebRuntimePackage, spec, spec)
+			}
 			continue
 		case found:
 			replaced, spliced := replaceInSection(text, section, name, spec)
@@ -315,7 +323,7 @@ func EnsureTelemetryDependencies(projectDir, feRelDir string) bool {
 // telemetryDependencyNotices is EnsureTelemetryDependencies' read-only
 // counterpart for a disowned manifest: one line per peer it would declare or
 // change.
-func telemetryDependencyNotices(feDir, text string) []string {
+func telemetryDependencyNotices(projectDir, feDir, text string) []string {
 	if !frontendImportsTelemetry(feDir) {
 		return nil
 	}
@@ -331,6 +339,7 @@ func telemetryDependencyNotices(feDir, text string) []string {
 	if target.section == sectionDevDependencies {
 		install = "npm install --save-dev"
 	}
+	onlyWarns := frontenddeps.PeerMismatchOnlyWarns(feDir, projectDir)
 	var out []string
 	for _, name := range sortedKeys(target.specs) {
 		spec := target.specs[name]
@@ -339,7 +348,7 @@ func telemetryDependencyNotices(feDir, text string) []string {
 		case !found:
 			out = append(out, fmt.Sprintf("this frontend imports %s, whose peer %s package.json does not declare — `%s %s@%s`",
 				webRuntimeTelemetryEntry, name, install, name, spec))
-		case wantTelemetryPeer(current, spec) != current:
+		case wantTelemetryPeer(current, spec, onlyWarns) != current:
 			out = append(out, fmt.Sprintf("package.json declares %s %s; %s requires exactly %s — `npm install %s@%s`",
 				name, current, WebRuntimePackage, spec, name, spec))
 		}

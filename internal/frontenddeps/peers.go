@@ -28,9 +28,9 @@ func PeerMismatchOnlyWarns(dir, stopAt string) bool {
 	return false
 }
 
-// pnpmStrictPeers reports whether dir, or a directory above it up to stopAt,
-// turns strict peer dependencies on: pnpm-workspace.yaml (pnpm 10 on) or
-// .npmrc (older releases).
+// pnpmStrictPeers reads policy at the install's nearest workspace root (or
+// the install directory when there is no workspace). Configuration outside
+// that scope does not apply. Workspace YAML takes precedence over .npmrc.
 func pnpmStrictPeers(dir, stopAt string) bool {
 	d, err := filepath.Abs(dir)
 	if err != nil {
@@ -40,27 +40,43 @@ func pnpmStrictPeers(dir, stopAt string) bool {
 	if err != nil {
 		return false
 	}
-	for {
-		if body, err := os.ReadFile(filepath.Join(d, "pnpm-workspace.yaml")); err == nil {
-			var ws struct {
-				Strict bool `yaml:"strictPeerDependencies"`
-			}
-			if yaml.Unmarshal(body, &ws) == nil && ws.Strict {
-				return true
-			}
+	install := d
+	// Forge can explicitly install through its dev bridge instead of the
+	// frontend's own workspace. Do not read a bridge outside stopAt.
+	if root := PnpmInstallRoot(d); root != d {
+		if rel, err := filepath.Rel(stop, root); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			d = root
+			install = root
 		}
-		if body, err := os.ReadFile(filepath.Join(d, ".npmrc")); err == nil {
-			for _, line := range strings.Split(string(body), "\n") {
-				key, value, _ := strings.Cut(line, "=")
-				if strings.TrimSpace(key) == "strict-peer-dependencies" && strings.TrimSpace(value) == "true" {
-					return true
-				}
-			}
+	}
+	root := install
+	for {
+		if fileExists(filepath.Join(d, "pnpm-workspace.yaml")) {
+			root = d
+			break
 		}
 		parent := filepath.Dir(d)
 		if d == stop || parent == d {
-			return false
+			break
 		}
 		d = parent
 	}
+	if body, err := os.ReadFile(filepath.Join(root, "pnpm-workspace.yaml")); err == nil {
+		var ws struct {
+			Strict *bool `yaml:"strictPeerDependencies"`
+		}
+		if yaml.Unmarshal(body, &ws) == nil && ws.Strict != nil {
+			return *ws.Strict
+		}
+	}
+	strict := false
+	if body, err := os.ReadFile(filepath.Join(root, ".npmrc")); err == nil {
+		for _, line := range strings.Split(string(body), "\n") {
+			key, value, _ := strings.Cut(line, "=")
+			if strings.TrimSpace(key) == "strict-peer-dependencies" {
+				strict = strings.TrimSpace(value) == "true"
+			}
+		}
+	}
+	return strict
 }

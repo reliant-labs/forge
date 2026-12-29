@@ -9,6 +9,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/shadowdb"
 	"github.com/reliant-labs/forge/pkg/dbgrants"
 	"github.com/reliant-labs/forge/pkg/schemadef"
@@ -148,11 +149,10 @@ func projectHasSQLMigrations(projectDir string) bool {
 // base table, each column secret or not.
 //
 // A column is secret when its table's entity wire message marks the same-named
-// field `forge:secret`. The entity is the CRUD join's where a service claims
-// the table, and otherwise the message named for the table's entity
-// (TableEntityName) in ANY service: a table with no CRUD rpcs, or a
-// `forge:custom` one, has no store-side entity to carry the marker, and its
-// secrets must be withheld all the same.
+// field `forge:secret`. Markers from the CRUD join's entity and messages named
+// for the table's entity (including alternative singular forms) in ANY service
+// are unioned: neither a different joined name nor the absence of CRUD rpcs
+// may make a previously secret column readable.
 //
 // A table no wire message names has no proto field to carry forge:secret, so
 // its secrets are declared in SQL (`COMMENT ON COLUMN t.c IS 'forge:secret'`),
@@ -176,18 +176,22 @@ func ReadOnlyGrantTables(tables []schemadef.Table, services []ServiceDef) []dbgr
 			secretCols[table][f.Name] = true
 		}
 	}
-	joined := map[string]bool{}
 	for _, e := range entitiesForTables(base, ManagedServices(services)) {
-		joined[e.TableName] = true
 		mark(e.TableName, e.Fields)
 	}
 	for _, t := range base {
-		if joined[t.Name] {
-			continue
+		names := []string{TableEntityName(t)}
+		if t.DeclaredEntityName() == "" {
+			// Every message the table's name may stand for: a secret missed
+			// here is granted.
+			for _, singular := range naming.SingularForms(t.Name)[1:] {
+				names = append(names, naming.GoCamelCase(singular))
+			}
 		}
-		name := TableEntityName(t)
 		for _, svc := range services {
-			mark(t.Name, WireEntityFields(svc, name))
+			for _, name := range names {
+				mark(t.Name, WireEntityFields(svc, name))
+			}
 		}
 	}
 

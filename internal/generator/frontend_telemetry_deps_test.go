@@ -368,8 +368,13 @@ func TestEnsureTelemetryDependencies_KeepsANewerPeerWhereTheInstallOnlyWarns(t *
 		"pnpm, a range from below":      {declared: "^2.0.0", pin: "pnpm@12.15.0", want: rrweb},
 		"pnpm, another major":           {declared: "3.0.0", pin: "pnpm@12.15.0", want: rrweb},
 		"pnpm, strict peers":            {declared: newer, pin: "pnpm@12.15.0", files: map[string]string{"frontends/web/pnpm-workspace.yaml": "strictPeerDependencies: true\n"}, want: rrweb},
-		"pnpm, strict peers in .npmrc":  {declared: newer, pin: "pnpm@10.0.0", files: map[string]string{".npmrc": "strict-peer-dependencies=true\n"}, want: rrweb},
+		"pnpm, strict peers in .npmrc":  {declared: newer, pin: "pnpm@10.0.0", files: map[string]string{"pnpm-workspace.yaml": "packages: [frontends/*]\n", ".npmrc": "strict-peer-dependencies=true\n"}, want: rrweb},
 		"pnpm, strict peers turned off": {declared: newer, pin: "pnpm@12.15.0", files: map[string]string{"frontends/web/pnpm-workspace.yaml": "strictPeerDependencies: false\n"}, want: newer},
+		"pnpm, independent workspace overrides enclosing policy": {declared: newer, pin: "pnpm@12.15.0", files: map[string]string{
+			"frontends/web/pnpm-workspace.yaml": "strictPeerDependencies: false\n",
+			"pnpm-workspace.yaml":               "strictPeerDependencies: true\n",
+			".npmrc":                            "strict-peer-dependencies=true\n",
+		}, want: newer},
 	} {
 		t.Run(name, func(t *testing.T) {
 			projectDir := filepath.Join(t.TempDir(), "app")

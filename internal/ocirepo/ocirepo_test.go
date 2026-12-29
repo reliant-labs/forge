@@ -17,14 +17,21 @@ import (
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
+	"oras.land/oras-go/v2/registry/remote/retry"
 
 	"github.com/reliant-labs/forge/internal/sbomoci/ocitest"
 )
 
 var body = []byte("the bytes being pushed")
 
+// TestMain makes the pauses short and gives the package's client a transport
+// of its own. Every ocitest.Registry is an httptest.Server, whose Close closes
+// the idle connections of http.DefaultTransport: with the tests running in
+// parallel, the end of one broke another's request ("http: CloseIdleConnections
+// called"), which no push retries.
 func TestMain(m *testing.M) {
 	backoff = func(int, *http.Response) time.Duration { return time.Millisecond }
+	httpClient.Transport.(*retry.Transport).Base = http.DefaultTransport.(*http.Transport).Clone()
 	os.Exit(m.Run())
 }
 
@@ -83,11 +90,12 @@ func TestPush_WhichFailuresOpenANewSession(t *testing.T) {
 				}
 				return 0, ""
 			})
-			if err := push(context.Background(), repo, bytes.NewReader(body)); err == nil {
+			err := push(context.Background(), repo, bytes.NewReader(body))
+			if err == nil {
 				t.Fatal("the push succeeded")
 			}
 			if posts, puts := count(reg, http.MethodPost), count(reg, http.MethodPut); posts != tc.posts || puts != tc.puts {
-				t.Errorf("%d sessions opened and %d uploads sent, want %d and %d", posts, puts, tc.posts, tc.puts)
+				t.Errorf("%d sessions opened and %d uploads sent, want %d and %d; the push failed with: %v", posts, puts, tc.posts, tc.puts, err)
 			}
 		})
 	}

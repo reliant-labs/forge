@@ -77,6 +77,7 @@ func TestCheckServiceDockerContext_RefusesSecretsAContextOutsideTheProjectWouldS
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, project := contextRepository(t, tc.ignore)
+			t.Chdir(project)
 			writeInput(t, repo, ".env", "TOKEN=secret\n")
 			writeInput(t, repo, "platform/.forge/state/build-prod.json", "{}")
 			writeInput(t, repo, "platform/.env.example", "TOKEN=\n")

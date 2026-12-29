@@ -385,7 +385,7 @@ func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, err
 			}
 			defer restore()
 		}
-		return kclapi.RunWithOpts(*opts)
+		return evalJSON(*opts)
 	})
 	if err != nil {
 		// Lead with the skew when there is one — see annotateRenderErr.
@@ -395,6 +395,28 @@ func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, err
 			pinnedVersion, buildinfo.Version())
 	}
 	return []byte(res.GetRawJsonResult()), nil
+}
+
+// evalJSON is kclapi.RunWithOpts asking the runtime for the JSON result only.
+//
+// By default the runtime encodes the result as YAML and as JSON, and kcl-go
+// then parses the YAML back into Go values. A render reads the raw JSON and
+// nothing else, and on a large environment the YAML costs a third of a second
+// or more. The result list therefore carries no documents and no YAML.
+//
+// Format is set on the parsed arguments because kcl-go's option merge does not
+// carry it, and its WithOutputFormat never reaches the runtime.
+func evalJSON(opts kcl.Option) (*kcl.KCLResultList, error) {
+	args, err := kclapi.ParseArgs(nil, opts)
+	if err != nil {
+		return nil, err
+	}
+	args.Format = "json"
+	resp, err := kclapi.Service().ExecProgram(args.ExecProgramArgs)
+	if err != nil {
+		return nil, err
+	}
+	return kclapi.ExecResultToKCLResult(&args, resp, args.GetLogger(), kclapi.DefaultHooks)
 }
 
 // absPaths resolves workDir and source against the process cwd, before the

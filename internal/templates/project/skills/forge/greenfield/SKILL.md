@@ -40,7 +40,7 @@ buf/proto, Taskfile/CI/deploy. The binary is a deployment unit, not an entity.
 
 | Flag | Purpose |
 |---|---|
-| `--mod` | Go module path (`github.com/acme/my-app`). Defaults to the project name; set it to the path you will publish under |
+| `--mod` | Go module path (`github.com/acme/my-app`). Needs a slash. Defaults to `example.com/<name>`; set it to the path you will publish under |
 | `--service <name>` | repeatable or comma-separated. Name after a domain entity, never after the binary |
 | `--frontend <name>` | repeatable or comma-separated Next.js frontends |
 | `--auth-mode none` | no sign-in: no identity, dev IdP or sign-in pages; entity rpcs are born `auth_required: false` |

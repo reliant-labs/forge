@@ -12,7 +12,6 @@ import (
 	"text/template"
 	"unicode"
 
-	"github.com/jinzhu/inflection"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
@@ -1169,7 +1168,7 @@ func singularize(s string) string {
 	if len(s) == 0 {
 		return s
 	}
-	return inflection.Singular(s)
+	return naming.Singularize(s)
 }
 
 func formatComment(s string) string {

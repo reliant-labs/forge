@@ -437,8 +437,12 @@ directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
 `~/.config` on Linux). `FORGE_STORAGE_POLICY` overrides it for all build hooks;
 `--policy` overrides a particular storage command. JSON is strict: unknown fields
 are errors. Use `forge storage register --builder relbuild` to adopt another
-local builder. An unavailable builder fails its own cleanup; independent healthy
-builders and registries still receive maintenance.
+local builder. An unavailable builder fails its own cleanup, naming the
+`builders` setting; independent healthy builders and registries still receive
+maintenance. One exception: when `builders` holds only the built-in `default` and
+that builder is unreachable (Docker Desktop without `/var/run/docker.sock`), the
+builder of the active Docker context (`docker_context`, else the current one) is
+maintained in its place, and the output says so.
 Remote Docker contexts/builders are refused. Registration pins the Docker context
 so a later context switch cannot redirect scheduled deletion elsewhere.
 

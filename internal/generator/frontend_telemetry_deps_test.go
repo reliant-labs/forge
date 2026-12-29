@@ -342,3 +342,64 @@ func TestEnsureTelemetryDependencies_FileBridgeUsesTheLinkedRuntimesPeers(t *tes
 		})
 	}
 }
+
+// A frontend that declares a newer rrweb than the runtime's exact peer keeps
+// it where the install only warns about the mismatch (pnpm, yarn). npm
+// refuses that install, so there it is replaced, as is an older version
+// anywhere and a version from another major.
+func TestEnsureTelemetryDependencies_KeepsANewerPeerWhereTheInstallOnlyWarns(t *testing.T) {
+	feRel := filepath.Join("frontends", "web")
+	rrweb, _ := webruntimepeers.PeerSpec("rrweb")
+	const newer = "2.4.1"
+	for name, tc := range map[string]struct {
+		declared string
+		pin      string            // package.json's packageManager
+		files    map[string]string // project-relative
+		want     string
+	}{
+		"pnpm by lockfile":              {declared: newer, files: map[string]string{"frontends/web/pnpm-lock.yaml": ""}, want: newer},
+		"pnpm by packageManager":        {declared: newer, pin: "pnpm@12.15.0", want: newer},
+		"pnpm workspace root lockfile":  {declared: newer, files: map[string]string{"pnpm-lock.yaml": ""}, want: newer},
+		"pnpm, a newer range":           {declared: "^" + newer, pin: "pnpm@12.15.0", want: "^" + newer},
+		"yarn":                          {declared: newer, files: map[string]string{"frontends/web/yarn.lock": ""}, want: newer},
+		"npm":                           {declared: newer, files: map[string]string{"frontends/web/package-lock.json": "{}"}, want: rrweb},
+		"no package manager named":      {declared: newer, want: rrweb},
+		"pnpm, an older version":        {declared: "2.0.0", pin: "pnpm@12.15.0", want: rrweb},
+		"pnpm, a range from below":      {declared: "^2.0.0", pin: "pnpm@12.15.0", want: rrweb},
+		"pnpm, another major":           {declared: "3.0.0", pin: "pnpm@12.15.0", want: rrweb},
+		"pnpm, strict peers":            {declared: newer, pin: "pnpm@12.15.0", files: map[string]string{"frontends/web/pnpm-workspace.yaml": "strictPeerDependencies: true\n"}, want: rrweb},
+		"pnpm, strict peers in .npmrc":  {declared: newer, pin: "pnpm@10.0.0", files: map[string]string{"pnpm-workspace.yaml": "packages: [frontends/*]\n", ".npmrc": "strict-peer-dependencies=true\n"}, want: rrweb},
+		"pnpm, strict peers turned off": {declared: newer, pin: "pnpm@12.15.0", files: map[string]string{"frontends/web/pnpm-workspace.yaml": "strictPeerDependencies: false\n"}, want: newer},
+		"pnpm, independent workspace overrides enclosing policy": {declared: newer, pin: "pnpm@12.15.0", files: map[string]string{
+			"frontends/web/pnpm-workspace.yaml": "strictPeerDependencies: false\n",
+			"pnpm-workspace.yaml":               "strictPeerDependencies: true\n",
+			".npmrc":                            "strict-peer-dependencies=true\n",
+		}, want: newer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			projectDir := filepath.Join(t.TempDir(), "app")
+			pin := ""
+			if tc.pin != "" {
+				pin = "\n  \"packageManager\": \"" + tc.pin + "\","
+			}
+			manifest := writeManifest(t, projectDir, "{"+pin+"\n  \"dependencies\": {\n    \""+
+				WebRuntimePackage+"\": \""+peersRuntimeRange+"\",\n    \"rrweb\": \""+tc.declared+"\"\n  }\n}\n")
+			for rel, body := range tc.files {
+				if err := os.WriteFile(filepath.Join(projectDir, rel), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeFrontendSource(t, projectDir, "web", "src/lib/otel_gen.ts", telemetryImport)
+
+			notices := strings.Join(FrontendDependencyNotices(projectDir, feRel), "\n")
+			EnsureTelemetryDependencies(projectDir, feRel)
+			if got := readDeps(t, manifest)["rrweb"]; got != tc.want {
+				t.Errorf("rrweb = %q, want %q", got, tc.want)
+			}
+			// A disowned manifest's notice asks only for what forge would change.
+			if asked := strings.Contains(notices, "npm install rrweb@"); asked != (tc.want != tc.declared) {
+				t.Errorf("notice asks for rrweb = %v:\n%s", asked, notices)
+			}
+		})
+	}
+}

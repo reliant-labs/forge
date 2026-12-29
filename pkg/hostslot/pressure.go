@@ -117,7 +117,7 @@ func PressureFor(class string, opt Options) Pressure {
 		return parsePressure(v, name+"="+v)
 	}
 	path := filepath.Join(opt.BaseDir(), class, PressureFile)
-	data, err := os.ReadFile(path)
+	data, err := readSetting(path)
 	if err != nil {
 		return Pressure{Source: "not configured: " + name + " unset, no " + path}
 	}
@@ -159,10 +159,7 @@ func SetPressure(class string, opt Options, threshold float64, maxWait time.Dura
 	}
 	path := filepath.Join(dir, PressureFile)
 	if threshold <= 0 {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return removeSetting(path)
 	}
 	if threshold >= 100 {
 		return fmt.Errorf("cpu pressure %s%%: want a percent in (0, 100)", trimFloat(threshold))
@@ -171,11 +168,7 @@ func SetPressure(class string, opt Options, threshold float64, maxWait time.Dura
 	if maxWait > 0 {
 		v += "," + maxWait.String()
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(v+"\n"), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeSetting(path, v)
 }
 
 // CPUPressure is the machine's CPU pressure now, /proc/pressure/cpu's some

@@ -14,8 +14,20 @@ func TestFrontendReconcileRollbackRestoresDirtyManifestAndPackageManagerWrites(t
 	if runtime.GOOS == "windows" {
 		t.Skip("shell package-manager fixture")
 	}
-	for _, failTool := range []bool{false, true} {
-		t.Run(map[bool]string{false: "later generation failure", true: "package manager failure"}[failTool], func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failTool bool
+		// dotRoot passes the project dir as ".", which is what
+		// `forge generate` does.
+		dotRoot bool
+	}{
+		{name: "later generation failure"},
+		{name: "package manager failure", failTool: true},
+		{name: "later generation failure, project dir .", dotRoot: true},
+		{name: "package manager failure, project dir .", failTool: true, dotRoot: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			failTool := tc.failTool
 			root := t.TempDir()
 			rel := "frontends/site"
 			dir := filepath.Join(root, rel)
@@ -43,6 +55,10 @@ func TestFrontendReconcileRollbackRestoresDirtyManifestAndPackageManagerWrites(t
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("FORGE_SKIP_NPM_INSTALL", "")
+			if tc.dotRoot {
+				t.Chdir(root)
+				root = "."
+			}
 			checksums.ResetSkipWrite()
 			checksums.BeginRollbackJournal(root)
 			t.Cleanup(checksums.CommitRollback)

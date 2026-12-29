@@ -1,48 +1,88 @@
 package hostslot
 
 import (
+	"errors"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// Temporary: a busy process beside the test, CPU and small files.
-func TestLoadHelper(t *testing.T) {
-	if os.Getenv("KEEPER_LOAD") == "" {
-		t.Skip("only as a child")
+// Temporary: how often one attempt of each call fails, without any retry.
+func TestRawCollisions(t *testing.T) {
+	type calls struct {
+		name    string
+		read    func(string) ([]byte, error)
+		replace func(string, string) error
 	}
-	dir := t.TempDir()
-	for end := time.Now().Add(9 * time.Minute); time.Now().Before(end); {
-		x := 0
-		for i := range 20_000_000 {
-			x += i * i
+	for round := range 3 {
+		for _, c := range []calls{
+			{"old read, old replace", os.ReadFile, os.Rename},
+			{"new read, new replace", readCountFile, replaceCountFile},
+			{"old read, new replace", os.ReadFile, replaceCountFile},
+			{"new read, old replace", readCountFile, os.Rename},
+		} {
+			dir := t.TempDir()
+			path := filepath.Join(dir, SlotCountFile)
+			if err := os.WriteFile(path, []byte("12\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var reads, missing, readRefused, readOther, torn, writes, writeRefused, writeOther atomic.Int64
+			var sample sync.Map
+			stop := time.Now().Add(20 * time.Second)
+			var wg sync.WaitGroup
+			for w := range 8 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					tmp := filepath.Join(dir, "tmp-"+strconv.Itoa(w))
+					for time.Now().Before(stop) {
+						if err := os.WriteFile(tmp, []byte("12\n"), 0o644); err != nil {
+							sample.Store("write tmp: "+err.Error(), true)
+							continue
+						}
+						writes.Add(1)
+						if err := c.replace(tmp, path); refused(err) {
+							writeRefused.Add(1)
+						} else if err != nil {
+							writeOther.Add(1)
+							sample.Store("replace: "+err.Error(), true)
+						}
+					}
+				}()
+			}
+			for range 2 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for time.Now().Before(stop) {
+						reads.Add(1)
+						b, err := c.read(path)
+						switch {
+						case err == nil && string(b) != "12\n":
+							torn.Add(1)
+						case err == nil:
+						case errors.Is(err, fs.ErrNotExist):
+							missing.Add(1)
+						case refused(err):
+							readRefused.Add(1)
+						default:
+							readOther.Add(1)
+							sample.Store("read: "+err.Error(), true)
+						}
+					}
+				}()
+			}
+			wg.Wait()
+			t.Logf("RAW round %d | %s | reads %d missing %d refused %d other %d torn %d | replaces %d refused %d other %d", round, c.name,
+				reads.Load(), missing.Load(), readRefused.Load(), readOther.Load(), torn.Load(), writes.Load(), writeRefused.Load(), writeOther.Load())
+			n := 0
+			sample.Range(func(k, _ any) bool { t.Logf("RAW sample %s: %v", c.name, k); n++; return n < 3 })
 		}
-		p := filepath.Join(dir, strconv.Itoa(x%7))
-		_ = os.WriteFile(p, make([]byte, 65536), 0o644)
-		_ = os.Rename(p, p+"r")
-		_ = os.Remove(p + "r")
 	}
-}
-
-// Temporary: repeats the test that fails now and then on Windows, under load.
-func TestRepeatConcurrentWriters(t *testing.T) {
-	n := 6 * runtime.NumCPU()
-	for range n {
-		c := exec.Command(os.Args[0], "-test.run=^TestLoadHelper$")
-		c.Env = append(os.Environ(), "KEEPER_LOAD=1")
-		if err := c.Start(); err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = c.Process.Kill(); _ = c.Wait() }()
-	}
-	t.Logf("%d busy processes on %d CPUs", n, runtime.NumCPU())
-	begin, done := time.Now(), 0
-	for ; done < 60 && time.Since(begin) < 7*time.Minute; done++ {
-		t.Run(strconv.Itoa(done), TestSetSlotCount_ConcurrentWriters)
-	}
-	t.Errorf("REPEATED %d times in %s (this line always fails, so that the log is shown)", done, time.Since(begin).Round(time.Second))
+	t.Error("this line always fails, so that the log is shown")
 }

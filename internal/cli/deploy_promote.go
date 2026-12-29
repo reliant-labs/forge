@@ -484,6 +484,9 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			if plan.Vulnerabilities == nil {
 				plan.Vulnerabilities = &promotePlanVulns{Features: []string{}}
 			}
+			if plan.Recorded != nil {
+				vulnRead.promotionID = plan.Recorded.ID
+			}
 			plan.Vulnerabilities.Scan = vulnRead.verdict(ctx, opts.Follow.NoWait)
 		}
 	}

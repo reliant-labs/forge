@@ -33,6 +33,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -350,6 +351,9 @@ type hostedVulnScanReport struct {
 
 	env string
 	doc *vulnscan.Document
+	// rollback: the control plane let the promotion past what vuln_gate
+	// blocks because it is a rollback. For the printed line only.
+	rollback bool
 }
 
 // deployVulnRead is the after-rollout read of one deploy: nil for an env it
@@ -362,6 +366,8 @@ type deployVulnRead struct {
 	// counted from it.
 	started time.Time
 	timing  hostedScanTiming
+	// promotionID is the promotion the deploy wrote, "" when it is unknown.
+	promotionID string
 }
 
 // newDeployVulnRead is the read for a deploy of version to env, started at
@@ -416,7 +422,35 @@ func (d *deployVulnRead) verdict(ctx context.Context, noWait bool) *hostedVulnSc
 	counts := doc.Counts
 	r.State, r.doc = deployScanScanned, &doc
 	r.Verdict, r.Determined, r.Counts, r.Blocking = string(doc.Gate.Verdict), doc.Gate.Determined, &counts, doc.Gate.Blocking
+	r.rollback = doc.Gate.Determined && doc.Gate.Verdict == vulnscan.VerdictBlock && d.wentOnAsRollback(ctx)
 	return r
+}
+
+// vulnGateOutcomeRollback is the outcome a control plane records on the
+// vuln_gate gate of a promotion it admitted as a rollback.
+const vulnGateOutcomeRollback = "rollback"
+
+// wentOnAsRollback reports whether the control plane recorded that it let this
+// deploy's promotion past vuln_gate as a rollback. Read from the ledger: the
+// promote's own answer does not carry the gates recorded beside it. A read
+// that fails says no, and the finding is then printed as it is.
+func (d *deployVulnRead) wentOnAsRollback(ctx context.Context) bool {
+	if d.promotionID == "" {
+		return false
+	}
+	page, err := d.hs.HistoryPage(ctx, d.env, historyQuery{Release: d.version})
+	if err != nil {
+		return false
+	}
+	for _, p := range page.Promotions {
+		if p.ID != d.promotionID {
+			continue
+		}
+		return slices.ContainsFunc(p.RecordedGates, func(g release.Gate) bool {
+			return g.Name == release.VulnGateGateName && gateDetail(g, "outcome") == vulnGateOutcomeRollback
+		})
+	}
+	return false
 }
 
 // deployVulnReadProblem is one line for a read that failed.
@@ -457,7 +491,10 @@ func renderDeployVulnScan(out io.Writer, r *hostedVulnScanReport) {
 	if mode == "" {
 		mode = string(release.DeliveryAudit)
 	}
-	fmt.Fprintf(out, "%svuln_gate (%s, %s): %s\n", indent, r.env, mode, deployVerdictText(*doc))
+	fmt.Fprintf(out, "%svuln_gate (%s, %s): %s\n", indent, r.env, mode, deployVerdictText(*doc, r.rollback))
+	if r.rollback {
+		fmt.Fprintf(out, "%sthis deploy went on because it is a rollback: %s already ran in %s\n", indent, doc.Release, r.env)
+	}
 	for _, u := range doc.Coverage.Unscanned {
 		fmt.Fprintf(out, "%snot scanned: %s (%s)\n", indent, u.Artifact, u.Reason)
 	}
@@ -469,13 +506,16 @@ func renderDeployVulnScan(out io.Writer, r *hostedVulnScanReport) {
 
 // deployVerdictText is the verdict clause of the after-rollout gate line. The
 // promotion is done by then: a blocking finding is said as it is, not as a
-// refusal.
-func deployVerdictText(doc vulnscan.Document) string {
+// refusal, and one a rollback went past as what it does to a new release.
+func deployVerdictText(doc vulnscan.Document, rollback bool) string {
 	if !doc.Gate.Determined {
 		return "could not determine (" + string(doc.Gate.Verdict) + ")"
 	}
 	switch doc.Gate.Verdict {
 	case vulnscan.VerdictBlock:
+		if rollback {
+			return "would block a new release: " + describeBlocking(doc, 3)
+		}
 		return "blocks: " + describeBlocking(doc, 3)
 	case vulnscan.VerdictWarn:
 		return "warn: findings at or above warn_severity, none blocking"

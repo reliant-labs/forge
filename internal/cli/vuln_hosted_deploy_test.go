@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -335,6 +336,96 @@ func TestDeployPrintsTheControlPlanesVerdict(t *testing.T) {
 	}
 	if clock.now != vulnTestNow {
 		t.Errorf("a scanned release was waited on (%s)", clock.now.Sub(vulnTestNow))
+	}
+}
+
+// A rollback the control plane let past vuln_gate says so: the finding is what
+// it does to a new release, and the deploy went on because it is a rollback.
+// Everything else keeps the plain verdict, and the document is the same.
+func TestDeployVerdictSaysARollbackWentOn(t *testing.T) {
+	t.Parallel()
+	const plain = "vuln_gate (prod, enforce): blocks: CVE-2026-1111 in golang.org/x/net v0.17.0 (fixed in v0.23.0)\n"
+	const wentOn = "vuln_gate (prod, enforce): would block a new release: CVE-2026-1111 in golang.org/x/net v0.17.0 (fixed in v0.23.0)\n" +
+		"            this deploy went on because it is a rollback: v1.0.0 already ran in prod\n"
+	promotion := func(id, gate, outcome string) map[string]any {
+		return map[string]any{"id": id, "releaseVersion": "v1.0.0", "kind": "DEPLOY_PROMOTION_KIND_PROMOTE", "createdAt": vulnTestNow,
+			"resolvedArtifacts": map[string]string{"api": sha("f")},
+			"recordedGates":     []map[string]any{{"name": gate, "status": "failed", "details": map[string]any{"outcome": outcome}}}}
+	}
+	document := ""
+	for _, tc := range []struct {
+		name, promotionID string
+		promotions        []map[string]any
+		want              string
+	}{
+		{"a rollback", "p-2", []map[string]any{promotion("p-2", "vuln_gate", "rollback"), promotion("p-1", "vuln_gate", "passed")}, wentOn},
+		{"an override", "p-2", []map[string]any{promotion("p-2", "vuln_gate", "overridden")}, plain},
+		{"another gate's rollback", "p-2", []map[string]any{promotion("p-2", "license_gate", "rollback")}, plain},
+		{"an earlier promotion's rollback", "p-2", []map[string]any{promotion("p-2", "vuln_gate", "audit"), promotion("p-1", "vuln_gate", "rollback")}, plain},
+		{"a history that cannot be read", "p-2", nil, plain},
+		{"no recorded promotion", "", []map[string]any{promotion("p-2", "vuln_gate", "rollback")}, plain},
+	} {
+		fake := hostedFindings("sha256:" + strings.Repeat("a", 64))
+		fake.next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/ListEnvironments"):
+				_ = json.NewEncoder(w).Encode(map[string]any{"environments": []map[string]any{{"id": "env-prod", "name": "prod", "project": "acme"}}})
+			case strings.HasSuffix(r.URL.Path, "/ListPromotions") && tc.promotions != nil:
+				_ = json.NewEncoder(w).Encode(map[string]any{"promotions": tc.promotions})
+			default:
+				connectErr(w, http.StatusServiceUnavailable, "unavailable", "try again")
+			}
+		})
+		d := verdictRead(t, fake, &scanClock{now: vulnTestNow}, 30*time.Second)
+		d.promotionID = tc.promotionID
+		r := d.verdict(context.Background(), false)
+		var out bytes.Buffer
+		renderDeployVulnScan(&out, r)
+		if !strings.Contains(out.String(), tc.want) || (tc.want == plain && strings.Contains(out.String(), "rollback")) {
+			t.Errorf("%s: printed\n%s\nwant\n%s", tc.name, out.String(), tc.want)
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if document == "" {
+			document = string(raw)
+		}
+		if string(raw) != document {
+			t.Errorf("%s: the document changed:\n%s\nwant\n%s", tc.name, raw, document)
+		}
+	}
+}
+
+// The same through a whole deploy: prod went v1 -> v2 and goes back to v1. The
+// promote's answer carries no recorded gates, so the line comes from the
+// ledger, of the promotion this deploy wrote.
+func TestDeployBackPastTheVulnGateSaysItIsARollback(t *testing.T) {
+	var wait capturedWait
+	wait.install(t)
+	deploys, _ := hostedPromoteFixture(t, "v1", "v2")
+	vulns := hostedFindings(sha("a"))
+	vulns.releaseVulns["v1"] = vulns.releaseVulns["v1.0.0"]
+	vulns.releaseVulns["v1"]["releaseVersion"] = "v1"
+	vulns.summary = []map[string]any{{"environmentId": "env-prod-uuid", "environmentName": "prod", "releaseVersion": "v1"}}
+	vulns.next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deploys.ServeHTTP(w, r)
+		if !strings.HasSuffix(r.URL.Path, "/Promote") {
+			return
+		}
+		deploys.mu.Lock()
+		defer deploys.mu.Unlock()
+		list := deploys.promotions["env-prod-uuid"]
+		list[len(list)-1].RecordedGates = []wireGate{{Name: "vuln_gate", Status: "failed", Details: map[string]any{"outcome": "rollback"}}}
+	})
+	out, err := runHostedPromote(t, scanStore(t, vulns), "v1", promoteOptions{Follow: waitByDefault()})
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	for _, want := range []string{"would block a new release: CVE-2026-1111", "this deploy went on because it is a rollback: v1 already ran in prod"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
 	}
 }
 

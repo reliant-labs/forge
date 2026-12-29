@@ -49,8 +49,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jinzhu/inflection"
-
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/naming"
 )
@@ -436,7 +434,7 @@ func rpcEntities(file *ast.File, shapes handlerShapes) map[string]string {
 		case !strings.HasPrefix(method, "List") || singular[noun]:
 			out[method] = noun
 		default:
-			out[method] = inflection.Singular(noun)
+			out[method] = naming.Singularize(noun)
 			for m := range singular {
 				if naming.Pluralize(m) == noun {
 					out[method] = m

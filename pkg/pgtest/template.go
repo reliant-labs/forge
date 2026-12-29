@@ -112,6 +112,9 @@ func parseUsedComment(comment string) (time.Time, bool) {
 // URL). Connections it leaves open — through either — are terminated before
 // the template is published, and the DSN names a database that stops existing
 // under that name when build returns, so build must not need either afterwards.
+// build can run more than once: when it, or any other step here, fails because the
+// shared server cannot be reached or is shutting down, all of it is done again, at most
+// 8 attempts within 2 minutes (maxHealAttempts, healPatience).
 //
 // NewFromTemplate returns the clone twice, as an open handle and as its DSN (a
 // postgres:// URL, the shape NewURL returns), because a test usually needs

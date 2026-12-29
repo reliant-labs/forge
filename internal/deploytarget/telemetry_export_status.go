@@ -311,9 +311,9 @@ func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref Hoste
 		for _, why := range whys {
 			refused = append(refused, fmt.Sprintf("  also unverified (%s): %s", why, strings.Join(unknown[why], ", ")))
 		}
-		return fmt.Errorf("ensure environment %q: its telemetry exports cannot forward, because the credential each names holds no readable value in the env's secret store, "+
-			"so the control plane would accept the deploy and the exports would stay empty. Nothing of this deploy was written.\n%s",
-			ref.Name, strings.Join(refused, "\n"))
+		return release.RefuseUnlessRollback(fmt.Errorf("ensure environment %q: its telemetry exports cannot forward, because the credential each names holds no readable value in the env's secret store, "+
+			"so the control plane would accept the deploy and the exports would stay empty. Nothing was sent. Set the secret, or remove the export until you have.\n%s",
+			ref.Name, strings.Join(refused, "\n")))
 	}
 	for _, why := range whys {
 		unverified(unknown[why], why)

@@ -304,7 +304,18 @@ func recordDeclarationBeforeBuild(ctx context.Context, opts buildOptions, noBuil
 			mode = declareAlways
 		}
 	}
-	return recordEnvBuildDeclarationFor(ctx, opts.env, precheck, mode)
+	err := recordEnvBuildDeclarationFor(ctx, opts.env, precheck, mode)
+	// An env whose declaration was never recorded has its first one refused
+	// here, also by a cut of a release it already ran: a rollback.
+	if opts.release != "" && errors.Is(err, release.ErrRefusedUnlessRollback) {
+		// A ledger that does not open has no history to read: it goes on.
+		ledger, _ := bundleLedgerFor(ctx, projectDirForKCL(), opts.env)
+		if goesOnAsRollback(ctx, os.Stdout, "[declare]", opts.env, opts.release, ledger, err,
+			"env "+opts.env+"'s declaration was not recorded") {
+			return nil
+		}
+	}
+	return err
 }
 
 // recordEnvBuildDeclaration is `forge env build`'s declaration step: render
@@ -369,8 +380,10 @@ func declarationUndeliverable(err error) bool {
 	if errors.Is(err, cloud.ErrNoCredential) {
 		return true
 	}
-	// forge's own refusal, made before the call: warning about it and
-	// carrying on would publish what it refused.
+	// forge's own refusal, made before the call, is an answer: warning
+	// about it and carrying on would leave the env without what it declares,
+	// or publish what forge refused to. A rollback alone goes on past some
+	// of them (refused_rollback.go), and says so.
 	if errors.Is(err, release.ErrRefused) {
 		return false
 	}

@@ -337,6 +337,9 @@ func preflightPlacementBuild(ctx context.Context, e *KCLEntities, opts buildOpti
 			if err := preflightPrivateChanges(ctx, projectDirForKCL(), env, declaration, opts.release != ""); err != nil {
 				return err
 			}
+			if err := preflightRefusedSettings(ctx, projectDirForKCL(), env, opts.release); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -479,6 +480,28 @@ func freePortE2E(t *testing.T) int {
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
 	return port
+}
+
+// freePortBelowEphemeralE2E is freePortE2E for a port that stays closed for a
+// long time (tens of seconds of build and infra) before forge binds it. A port
+// from freePortE2E is in the kernel's ephemeral range, which every `:0` listener
+// on the machine (another test's Postgres, IdP or server) draws from, so one
+// can take it in that window: forge env up then refuses it as held by a process
+// it doesn't manage. Ports in 20000-32767 sit below the ephemeral range of
+// Linux (32768+) and macOS (49152+), so only a process naming the port can take it.
+func freePortBelowEphemeralE2E(t *testing.T) int {
+	t.Helper()
+	for range 200 {
+		port := 20000 + mrand.IntN(32768-20000)
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			continue
+		}
+		_ = l.Close()
+		return port
+	}
+	t.Fatalf("no free port in 20000-32767 after 200 tries")
+	return 0
 }
 
 // runCmd runs a command and fails the test on error.

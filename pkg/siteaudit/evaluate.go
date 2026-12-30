@@ -82,6 +82,7 @@ type pageState struct {
 	head      Head
 	indexable bool
 	canonical *url.URL
+	redirect  *url.URL // where the page's immediate meta refresh goes
 	hasLinks  bool
 	hasImages bool
 	hreflangs []Alternate
@@ -262,6 +263,11 @@ func (a *auditor) judgePage(ps *pageState) {
 	ps.ok = true
 	ps.raw = parseDocument(p.RawHTML)
 	ps.dom = ps.raw
+	ps.redirect = ps.raw.redirectTarget(ps.url)
+	if ps.redirect != nil {
+		a.judgeRedirect(ps)
+		return
+	}
 	if p.RenderedHTML != "" {
 		ps.dom = parseDocument(p.RenderedHTML)
 	}
@@ -282,7 +288,7 @@ func (a *auditor) judgePage(ps *pageState) {
 			a.emit(pr.code, route, pr.ref, ev("problem", pr.msg))
 		}
 	}
-	a.judgeLinks(ps)
+	a.judgeLinks(ps, ps.dom.anchors)
 	for _, img := range ps.dom.images {
 		ps.hasImages = true
 		if !img.hidden && !img.hasAlt {
@@ -303,6 +309,25 @@ func (a *auditor) judgePage(ps *pageState) {
 			a.findings = append(a.findings, f)
 		}
 	}
+}
+
+// judgeRedirect judges a document that is a redirect, not a page (see
+// [document.redirectTarget]): nobody reads it and no search engine lists it,
+// so a noindex, or a canonical naming its target on another host, is right
+// on it, and its title, description and social tags are the target's to
+// have. What still matters is that a crawler can fetch it and that where it
+// goes answers. Only the served HTML is read: a browser follows the
+// redirect, so the rendered DOM and the axe result are the target's.
+func (a *auditor) judgeRedirect(ps *pageState) {
+	ps.head = ps.raw.head()
+	ps.head.XRobotsTag = strings.Join(ps.page.Header.Values("X-Robots-Tag"), ", ")
+	blocked := a.robots != nil && !a.robots.Allowed(googlebot, ps.route)
+	ps.indexable = !hasNoindex(ps.head.Robots) && !xRobotsNoindex(ps.page.Header) && !blocked
+	ps.head.Indexable = ps.indexable
+	if blocked && !a.rootBlock && a.expect == IndexingIndex {
+		a.emit("blocked_by_robots", ps.route, "robots_txt", nil)
+	}
+	a.judgeLinks(ps, []anchor{{href: ps.redirect.String(), hasHref: true, ariaHide: true}})
 }
 
 var placeholderTitles = map[string]bool{
@@ -594,9 +619,9 @@ var genericLinkText = map[string]bool{
 	"link": true, "continue": true,
 }
 
-func (a *auditor) judgeLinks(ps *pageState) {
+func (a *auditor) judgeLinks(ps *pageState, anchors []anchor) {
 	base := ps.dom.resolveBase(ps.url)
-	for _, an := range ps.dom.anchors {
+	for _, an := range anchors {
 		if !an.hasHref {
 			if an.onclick && !an.named {
 				ps.hasLinks = true
@@ -651,7 +676,7 @@ func (a *auditor) judgeDuplicates() {
 	dup := func(code string, val func(*pageState) string) {
 		by := map[string][]string{}
 		for _, ps := range a.pages {
-			if ps.ok && ps.indexable {
+			if ps.ok && ps.indexable && ps.redirect == nil {
 				if v := val(ps); v != "" {
 					by[v] = append(by[v], ps.route)
 				}
@@ -700,7 +725,7 @@ func (a *auditor) judgeIndexingSite() {
 		return
 	}
 	for _, ps := range a.pages {
-		if !ps.ok || !ps.indexable {
+		if !ps.ok || !ps.indexable || ps.redirect != nil {
 			continue
 		}
 		if ps.canonical == nil || strings.ToLower(ps.canonical.Host) == a.host {

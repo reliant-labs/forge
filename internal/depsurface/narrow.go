@@ -51,8 +51,9 @@ type pendingWrite struct {
 	src  []byte
 }
 
-// Apply writes the files the plan rewrites; none when nothing is narrowed.
-func (r *NarrowResult) Apply() error {
+// Apply writes the files r, a PlanNarrow result, rewrites; none when nothing
+// is narrowed.
+func Apply(r *NarrowResult) error {
 	for _, w := range r.writes {
 		if err := atomicfile.WriteFile(w.path, w.src, 0o644); err != nil {
 			return err
@@ -93,7 +94,7 @@ func Narrow(projectDir, dir string) (*NarrowResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := res.Apply(); err != nil {
+	if err := Apply(res); err != nil {
 		return nil, err
 	}
 	return res, nil

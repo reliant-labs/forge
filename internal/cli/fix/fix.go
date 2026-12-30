@@ -226,7 +226,7 @@ calls; to shrink it, split the package.`,
 				fmt.Fprintf(out, "  would declare in %s, mocked in %s\n", res.File, mock)
 				return nil
 			}
-			if err := res.Apply(); err != nil {
+			if err := depsurface.Apply(res); err != nil {
 				return err
 			}
 			target := filepath.Join(cwd, filepath.FromSlash(res.File))

@@ -34,7 +34,8 @@
 //      for any RPC of any service the app's generated TypeScript covers —
 //      custom reads, vendored contracts and streams included.
 //   5. Anything else rejects with Code.Unimplemented so callers see a
-//      clear error instead of a silent empty response.
+//      clear error instead of a silent empty response. It is marked so
+//      that `isUnanswered` tells it from a handler's or backend's own.
 //
 // A fixture List answers the way the backend's generated CRUD List does
 // (pkg/crud HandleList), so a filtered table, a paged table and a "how many"
@@ -66,6 +67,13 @@ import {
 } from "@connectrpc/connect";
 
 import type { AnyServiceDefaults } from "./mock-values.js";
+import { unansweredError } from "./unanswered.js";
+
+export {
+  FIXTURE_ERROR_HEADER,
+  FIXTURE_UNANSWERED,
+  isUnanswered,
+} from "./unanswered.js";
 
 export {
   isServiceDefaults,
@@ -899,9 +907,8 @@ export function createMockTransport(
 
       // 5) Nothing matched. Surface a clear error instead of hanging.
       return Promise.reject(
-        new ConnectError(
+        unansweredError(
           `mock-transport: no scenario handler, entity fixture or service default for ${key}`,
-          Code.Unimplemented,
         ),
       );
     },
@@ -970,9 +977,8 @@ export function createMockTransport(
       const handler = scenarioHandler ?? defaults.get(key);
       if (!handler) {
         return Promise.reject(
-          new ConnectError(
+          unansweredError(
             `mock-transport: no scenario handler or service default for streaming RPC ${key}`,
-            Code.Unimplemented,
           ),
         );
       }

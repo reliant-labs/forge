@@ -23,6 +23,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createMockTransport,
+  isUnanswered,
   resolveActiveScenario,
   toAsyncIterable,
   type MockEntityDescriptor,
@@ -346,6 +347,7 @@ describe("entity fixture dispatch", () => {
     expect(err.message).toContain(
       `no scenario handler, entity fixture or service default for ${SERVICE}/Unknown`,
     );
+    expect(isUnanswered(err)).toBe(true);
   });
 });
 
@@ -868,6 +870,7 @@ describe("streaming", () => {
     expect(err.message).toContain(
       `no scenario handler or service default for streaming RPC ${SERVICE}/Watch`,
     );
+    expect(isUnanswered(err)).toBe(true);
   });
 });
 

@@ -94,7 +94,8 @@ type ConfigTemplateData struct {
 	// example for BuildDefaults. Not ConfigImport, which is the generated
 	// proto package.
 	ConfigPackageImport string
-	// Graph is a composition-graph project: the loader gains LoadReach, the
+	// Graph is a project with roots on the composition graph, adopted ones
+	// beside a legacy composition included: the loader gains LoadReach, the
 	// load each root's process runs (cmd/<bin>/cmd/roots_gen.go).
 	Graph bool
 	// Fields is every leaf field — root fields plus component config-block
@@ -1094,7 +1095,9 @@ func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checks
 		return err
 	}
 	data.ProjectConfigPathEnv = forgeconfig.PathEnvFor(projectConfigName(targetDir, modulePath))
-	data.Graph = GraphComposition(targetDir)
+	// Beside a legacy composition too, once a root is adopted: its command
+	// (roots_gen.go) loads config by reach like any other root's.
+	data.Graph = ProjectComposition(targetDir) != CompositionLegacy
 	primaryBinary := ""
 	if treeDir := primaryCmdTreeDir(targetDir); treeDir != "" {
 		primaryBinary = filepath.Base(filepath.Dir(treeDir))

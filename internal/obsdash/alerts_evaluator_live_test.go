@@ -30,6 +30,13 @@ func (q dockerQuerier) Query(ctx context.Context, _ string, query string, opts a
 	for k, v := range opts.Settings() {
 		args = append(args, fmt.Sprintf("--%s=%v", k, v))
 	}
+	// The evaluator's deadline is for the query, which ClickHouse bounds itself
+	// through the max_execution_time setting above. `docker exec` and the
+	// client's own start come on top, and on a loaded gate host they alone
+	// outlasted it (`signal: killed` at forge b96fe7925c67), so the process gets
+	// a budget of its own.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
 	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("%v: %s", err, out)

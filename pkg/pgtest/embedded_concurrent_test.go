@@ -88,17 +88,29 @@ func instanceConfig(t testing.TB, root, name string, logger *bytes.Buffer) embed
 // startRetryingPort starts an instance, building a fresh config (and so a
 // fresh port) again if another process on this busy machine claimed the
 // reserved port between its reservation and postgres binding it. That is the
-// only error retried: anything else is the behaviour under test.
+// only error retried, in both places it shows (upstream's precheck, and
+// pg_ctl's own bind after it): anything else is the behaviour under test.
 func startRetryingPort(mk func() embeddedpostgres.Config) (*pgtest.Embedded, error) {
 	var err error
 	for range 5 {
 		var ep *pgtest.Embedded
 		ep, err = pgtest.StartEmbedded(mk())
-		if err == nil || !strings.Contains(err.Error(), "process already listening on port") {
+		if err == nil || !portTaken(err) {
 			return ep, err
 		}
 	}
 	return nil, err
+}
+
+// portTaken reports whether err is a start that lost its port to another
+// process, as pgtest's own boot retry reads it (embeddedBindCollision).
+func portTaken(err error) bool {
+	text := err.Error()
+	if strings.Contains(text, "process already listening on port") {
+		return true
+	}
+	return strings.Contains(text, "FATAL:  could not create any TCP/IP sockets") &&
+		strings.Contains(text, "could not bind IPv") && strings.Contains(text, "Address already in use")
 }
 
 // waitForLog blocks until at least one log file exists in dir.

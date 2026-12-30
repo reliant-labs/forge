@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -74,13 +73,6 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 		t.Fatalf("the rendered compose file names no minio image:\n%s", rendered)
 	}
 	testhost.RequireImages(t, string(image[1]))
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-
 	project := "forge-minio-acl-" + strconv.Itoa(os.Getpid())
 	// This run's own: MinIO listens on the host's loopback.
 	password := rand.Text()
@@ -89,7 +81,10 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 		cmd := exec.Command("docker", append(append([]string{"compose", "-p", project}, files...), args...)...)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(),
-			"MINIO_PORT="+strconv.Itoa(port),
+			// 0: docker binds a free port itself. One reserved here and
+			// closed before compose bound it was taken in between on the
+			// busy gate host (`address already in use` at b96fe7925c67).
+			"MINIO_PORT=0",
 			"MINIO_ROOT_USER=minioadmin",
 			"MINIO_ROOT_PASSWORD="+password,
 			"MINIO_BUCKETS=uploads",
@@ -108,19 +103,30 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 	}
 	files = append(files, "-f", testdocker.ComposeLabels(t, "templates-minio", strings.Fields(string(services))...))
 	t.Cleanup(func() { _, _ = compose("", "down", "--volumes", "--remove-orphans") })
-	up := func(public string) {
+	// up starts minio and returns the host address docker bound its S3 API
+	// to: a recreated container gets a port of its own.
+	up := func(public string) string {
 		t.Helper()
 		if out, err := compose(public, "up", "-d", "--force-recreate", "--wait", "--wait-timeout", "180", "minio"); err != nil {
 			logs, _ := compose(public, "logs", "--tail", "40", "minio")
 			t.Fatalf("docker compose up --wait minio (public %q): %v\n%s\n--- logs ---\n%s", public, err, out, logs)
 		}
+		out, err := compose(public, "port", "minio", "9000")
+		if err != nil {
+			t.Fatalf("docker compose port minio 9000: %v\n%s", err, out)
+		}
+		addr := strings.TrimSpace(string(out))
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			t.Fatalf("docker compose port minio 9000 = %q: %v", addr, err)
+		}
+		return addr
 	}
 
 	ctx := context.Background()
-	objectURL := fmt.Sprintf("http://127.0.0.1:%d/uploads/a.txt", port)
+	var addr string
 	anonymousGET := func() int {
 		t.Helper()
-		resp, err := http.Get(objectURL)
+		resp, err := http.Get("http://" + addr + "/uploads/a.txt")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,14 +134,20 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	up("uploads")
-	admin, err := minio.New(fmt.Sprintf("127.0.0.1:%d", port), &minio.Options{
-		Creds:  credentials.NewStaticV4("minioadmin", password, ""),
-		Region: "us-east-1",
-	})
-	if err != nil {
-		t.Fatal(err)
+	newAdmin := func() *minio.Client {
+		t.Helper()
+		admin, err := minio.New(addr, &minio.Options{
+			Creds:  credentials.NewStaticV4("minioadmin", password, ""),
+			Region: "us-east-1",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return admin
 	}
+
+	addr = up("uploads")
+	admin := newAdmin()
 	body := []byte("stored while public")
 	if _, err := admin.PutObject(ctx, "uploads", "a.txt", bytes.NewReader(body), int64(len(body)), minio.PutObjectOptions{ContentType: "text/plain"}); err != nil {
 		t.Fatal(err)
@@ -144,7 +156,8 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 		t.Fatalf("anonymous GET of a public_read bucket's object = %d, want 200", code)
 	}
 
-	up("")
+	addr = up("")
+	admin = newAdmin()
 	if _, err := admin.StatObject(ctx, "uploads", "a.txt", minio.StatObjectOptions{}); err != nil {
 		t.Fatalf("the object did not survive the restart (the volume should keep it): %v", err)
 	}

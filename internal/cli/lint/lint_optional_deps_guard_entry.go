@@ -53,8 +53,9 @@
 // than maxEntryDepth calls from where the walk starts.
 //
 // NOTHING IS CREDITED for a field the package assigns a value the walker
-// cannot prove non-nil, or takes the address of, anywhere; nor, in either
-// direction, by a function that touches the deps of any value but its
+// cannot prove non-nil, or takes the address of, anywhere, bar a field of
+// the same name on a variable that is plainly some other struct; nor, in
+// either direction, by a function that touches the deps of any value but its
 // receiver, rebinds its receiver or Deps variable, or uses labels.
 
 package lint
@@ -84,7 +85,7 @@ type guardFunc struct {
 // entryGuards computes, per method ("Service.load"), the optional fields
 // known non-nil when it is entered.
 func (p *optionalGuardPackage) entryGuards(files []*ast.File, types packageTypeDecls) map[string]map[string]bool {
-	unsettled, all := p.unsettledFields(files)
+	unsettled, all := p.unsettledFields(files, types)
 	if all {
 		return nil
 	}
@@ -374,6 +375,7 @@ func (p *optionalGuardPackage) constructionGuards(files []*ast.File, types packa
 // value can exist without one.
 func holderLiterals(files []*ast.File, holders map[string]bool) (literals map[*ast.CompositeLit]string, opaque map[string]bool) {
 	literals, opaque = map[*ast.CompositeLit]string{}, map[string]bool{}
+	nilShadowed := guardNilShadowed(files)
 	holder := func(t ast.Expr) string {
 		if id, ok := unparen(t).(*ast.Ident); ok && holders[id.Name] {
 			return id.Name
@@ -415,7 +417,11 @@ func holderLiterals(files []*ast.File, holders map[string]bool) (literals map[*a
 				if id, ok := v.Fun.(*ast.Ident); ok && id.Name == "new" && len(v.Args) == 1 {
 					mark(v.Args[0])
 				}
-				markElem(v.Fun)
+				// (*T)(nil), as in a generated `var _ Service = (*service)(nil)`,
+				// makes no holder: there are no deps behind a nil pointer.
+				if _, ptr := unparen(v.Fun).(*ast.StarExpr); !ptr || len(v.Args) != 1 || nilShadowed || !isNilIdent(v.Args[0]) {
+					markElem(v.Fun)
+				}
 			case *ast.IndexExpr:
 				mark(v.Index)
 			case *ast.IndexListExpr:
@@ -447,6 +453,54 @@ func holderLiterals(files []*ast.File, holders map[string]bool) (literals map[*a
 		})
 	}
 	return literals, opaque
+}
+
+// guardNilShadowed conservatively disables nil-conversion credit if any
+// declaration in the package can make nil mean something else. Parsing skips
+// object resolution, so the spelling alone cannot establish a predeclared nil.
+func guardNilShadowed(files []*ast.File) bool {
+	shadowed := false
+	check := func(ids ...*ast.Ident) {
+		for _, id := range ids {
+			if id != nil && id.Name == "nil" {
+				shadowed = true
+			}
+		}
+	}
+	for _, f := range files {
+		if _, ok := fileImports(f)["nil"]; ok {
+			return true
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch v := n.(type) {
+			case *ast.Field:
+				check(v.Names...)
+			case *ast.ValueSpec:
+				check(v.Names...)
+			case *ast.TypeSpec:
+				check(v.Name)
+			case *ast.FuncDecl:
+				check(v.Name)
+			case *ast.AssignStmt:
+				for _, l := range v.Lhs {
+					if id, ok := unparen(l).(*ast.Ident); ok {
+						check(id)
+					}
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{v.Key, v.Value} {
+					if id, ok := e.(*ast.Ident); ok {
+						check(id)
+					}
+				}
+			}
+			return !shadowed
+		})
+		if shadowed {
+			return true
+		}
+	}
+	return false
 }
 
 // holdsDeps reports whether t is a struct with a field `deps Deps`. The
@@ -569,15 +623,21 @@ func touchesOnlyReceiverDeps(fn *ast.FuncDecl) bool {
 // unsettledFields are the optional fields whose value can change to one the
 // walker cannot prove non-nil: assigned such a value, or their address
 // taken, anywhere in the package and through whatever value (the field name
-// alone decides). all is true when a whole Deps, or a holder, is.
-func (p *optionalGuardPackage) unsettledFields(files []*ast.File) (fields map[string]bool, all bool) {
+// alone decides), bar a variable that is plainly some other struct. all is
+// true when a whole Deps, or a holder, is.
+func (p *optionalGuardPackage) unsettledFields(files []*ast.File, types packageTypeDecls) (fields map[string]bool, all bool) {
 	fields = map[string]bool{}
+	// A name bound to another struct in a nested scope can still refer to a
+	// package variable outside that scope (including in another file).
+	packageVars := guardPackageVars(files)
 	for _, f := range files {
 		imports := fileImports(f)
 		for _, decl := range f.Decls {
 			var w *optionalGuardWalker
 			recv := ""
+			var others map[string]bool
 			if fn, ok := decl.(*ast.FuncDecl); ok {
+				others = otherStructVars(fn, types)
 				w = p.newWalker(fn, imports, nil)
 				w.locals = localNames(fn)
 				recv = receiverIdent(fn)
@@ -587,6 +647,9 @@ func (p *optionalGuardPackage) unsettledFields(files []*ast.File) (fields map[st
 				case *ast.SelectorExpr:
 					if t.Sel.Name == "deps" || t.Sel.Name == "Deps" {
 						all = true
+					}
+					if id, ok := unparen(t.X).(*ast.Ident); ok && others[id.Name] && !packageVars[id.Name] {
+						return
 					}
 					if _, ok := p.optional[t.Sel.Name]; ok && (value == nil || w == nil || !w.valueNonNil(value)) {
 						fields[t.Sel.Name] = true
@@ -624,6 +687,125 @@ func (p *optionalGuardPackage) unsettledFields(files []*ast.File) (fields map[st
 		}
 	}
 	return fields, all
+}
+
+// guardPackageVars collects variable names from package-level declarations.
+func guardPackageVars(files []*ast.File) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				for _, id := range spec.(*ast.ValueSpec).Names {
+					out[id.Name] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// otherStructVars are the names that, wherever fn binds them, hold a struct
+// that is not a Deps: `out := &pb.ListResponse{}`, `var r recordedCall`, a
+// param of such a type. Assigning `out.Runs` leaves the Runs dep alone. A
+// name bound even once to a value whose type is not written there is not
+// among them.
+func otherStructVars(fn *ast.FuncDecl, types packageTypeDecls) map[string]bool {
+	out := map[string]bool{}
+	locals := localNames(fn)
+	bind := func(name string, t ast.Expr) {
+		other := t != nil && isOtherStruct(t, types, locals)
+		if known, bound := out[name]; bound {
+			other = other && known
+		}
+		out[name] = other
+	}
+	bindExpr := func(e ast.Expr, t ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok {
+			bind(id.Name, t)
+		}
+	}
+	bindFields := func(list *ast.FieldList) {
+		if list == nil {
+			return
+		}
+		for _, f := range list.List {
+			for _, id := range f.Names {
+				bind(id.Name, f.Type)
+			}
+		}
+	}
+	bindFields(fn.Recv)
+	ast.Inspect(fn, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.FuncType:
+			bindFields(v.Params)
+			bindFields(v.Results)
+		case *ast.AssignStmt:
+			for i, l := range v.Lhs {
+				var t ast.Expr
+				if len(v.Lhs) == len(v.Rhs) {
+					t = literalType(v.Rhs[i])
+				}
+				bindExpr(unparen(l), t)
+			}
+		case *ast.ValueSpec:
+			for i, id := range v.Names {
+				t := v.Type
+				if t == nil && len(v.Names) == len(v.Values) {
+					t = literalType(v.Values[i])
+				}
+				bind(id.Name, t)
+			}
+		case *ast.RangeStmt:
+			bindExpr(v.Key, nil)
+			bindExpr(v.Value, nil)
+		}
+		return true
+	})
+	return out
+}
+
+// literalType is the type `T{…}` or `&T{…}` spells, or nil.
+func literalType(e ast.Expr) ast.Expr {
+	e = unparen(e)
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+		e = unparen(u.X)
+	}
+	if lit, ok := e.(*ast.CompositeLit); ok {
+		return lit.Type
+	}
+	return nil
+}
+
+// isOtherStruct reports whether t, or what it points to, cannot be this
+// package's Deps nor promote its fields: a type of another package, which
+// cannot import this one, or a struct of this one that embeds nothing and
+// that no local type shadows.
+func isOtherStruct(t ast.Expr, types packageTypeDecls, locals map[string]bool) bool {
+	t = unparen(t)
+	if star, ok := t.(*ast.StarExpr); ok {
+		t = unparen(star.X)
+	}
+	switch v := t.(type) {
+	case *ast.SelectorExpr:
+		return true
+	case *ast.Ident:
+		st, ok := types[v.Name].(*ast.StructType)
+		if !ok || v.Name == "Deps" || locals[v.Name] {
+			return false
+		}
+		for _, f := range st.Fields.List {
+			if len(f.Names) == 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // receiverIdent is the name a method calls its receiver, or "".

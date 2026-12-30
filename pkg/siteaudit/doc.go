@@ -38,6 +38,13 @@
 //     the site; noindex by design is not penalised. An indexable host that is
 //     not the canonical host, whose pages carry no canonical to another host,
 //     is duplicate_without_canonical.
+//   - Redirects: a document whose head refreshes to another URL with no delay
+//     is how a static host publishes a redirect, so it is judged as one, not
+//     as a page: no title, description, canonical, social or indexing rule,
+//     no axe result and no score. That its target answers (link_broken), that
+//     robots.txt lets a crawler reach it (blocked_by_robots) and that the
+//     sitemap does not list it with a noindex (sitemap_url_noindex) are still
+//     judged. A delayed refresh, or one to the page itself, is a page.
 //   - Severity: error is what breaks indexing or a page (title missing,
 //     noindex where indexing is expected, a canonical to a foreign host, an
 //     internal link or page that 4xx/5xxs, robots.txt that 5xxs, a critical

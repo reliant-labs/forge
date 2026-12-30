@@ -3,9 +3,17 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/pkg/credentials"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -88,5 +96,70 @@ func TestDeployWarnsOfAPolicyBlockItDoesNotRecord(t *testing.T) {
 				t.Error("nothing was declared")
 			}
 		})
+	}
+}
+
+// TestDeployJSONWithAnUnrecordedPolicyBlock: `forge env deploy prod v2 --json`
+// against a control plane. The warning goes to stderr, and stdout is the one
+// document.
+func TestDeployJSONWithAnUnrecordedPolicyBlock(t *testing.T) {
+	if testing.Short() {
+		t.Skip("drives the deploy path end to end; skipped in -short")
+	}
+	path := isolatedCredentials(t)
+	t.Setenv(cloud.DefaultTokenEnv, "")
+	t.Setenv("FORGE_CREDENTIAL_HELPER", "")
+	fake := newFakeDeployService(map[string]string{"prod": "env-prod-uuid"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/controlplane.v1.DeployService/ResolveHostedProject" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"orgId": "acme", "projectId": "project-acme", "name": "deployall"})
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	store := hostedLedger(cloud.NewClient(cloud.Endpoint{Env: "prod", URL: srv.URL, TokenEnv: "T"}, cloud.Credential{Token: "rlat_test"}),
+		srv.URL, "deployall", deploytarget.HostedEnvPersistent).Bindings.(*hostedStore)
+	r := ociRelease("v2", map[string]string{deployTestImage: sha("1")})
+	r.SetProvenance(deployTestProvenance())
+	if _, err := store.Cut(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	if err := credentials.Store(path, srv.URL, cloud.HumanClientID, credentials.Credential{Kind: "human", Token: "human"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := deployAllProject(t)
+	t.Chdir(dir)
+	// Declared, so its ledger is the control plane; the render is the fixture's.
+	mainK := filepath.Join(dir, "deploy", "kcl", "prod", "main.k")
+	if err := os.MkdirAll(filepath.Dir(mainK), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainK, []byte("import forge\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	block, err := json.Marshal(policyOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubDeployCheckout(t, deployTestProvenance(), strings.Replace(deployTestEnvRender, `"output":{`,
+		`"output":{"control_plane":{"type":"control_plane","endpoint":"`+srv.URL+`"},"delivery_policy":`+string(block)+`,`, 1))
+	plane := newDeclarationPlane()
+	withDeclarationPlane(t, plane, releaseShape("api", release.UnitApplierForge), commitOf("a"))
+	withProjectName(t, "deployall")
+	old := runPromoteClientDeploy
+	runPromoteClientDeploy = func(context.Context, string, deployOptions) error { return nil }
+	t.Cleanup(func() { runPromoteClientDeploy = old })
+
+	f := deployCmdFlags{jsonOut: true}
+	f.promote.version, f.promote.yes, f.promote.run.None = "v2", true, true
+	stdout, stderr := captureStdoutAndStderr(t, func() { err = dispatchDeployCmd(context.Background(), "prod", f) })
+	if err != nil {
+		t.Fatalf("deploy: %v\nstderr:\n%s", err, stderr)
+	}
+	requireOneJSONDocument(t, stdout)
+	if n := strings.Count(stderr, "delivery_policy block"); n != 1 {
+		t.Errorf("stderr has the warning %d time(s), want 1:\n%s", n, stderr)
 	}
 }

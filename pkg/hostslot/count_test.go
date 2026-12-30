@@ -165,7 +165,7 @@ func TestSetSlotCount_ConcurrentWriters(t *testing.T) {
 	close(start)
 read:
 	for {
-		data, err := readSlotCount(path)
+		data, err := readSetting(path)
 		if err != nil {
 			t.Errorf("read slot count: %v", err)
 			break
@@ -211,15 +211,15 @@ func TestReplaceCountFile_WhileAReaderHasItOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	reader, err := root.Open(SlotCountFile) // as readCountFile opens it
+	reader, err := root.Open(SlotCountFile) // as readSettingFile opens it
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	if err := replaceCountFile(tmp, path); err != nil {
+	if err := replaceSettingFile(tmp, path); err != nil {
 		t.Fatalf("replace while a reader has the file open: %v", err)
 	}
-	if got, err := readCountFile(path); err != nil || string(got) != "20,8\n" {
+	if got, err := readSettingFile(path); err != nil || string(got) != "20,8\n" {
 		t.Errorf("read %q, %v after the replace, want the new count", got, err)
 	}
 	if old, err := io.ReadAll(reader); err != nil || string(old) != "12\n" {
@@ -279,7 +279,7 @@ func TestReadSlotCount_FileHiddenByAReplace(t *testing.T) {
 				}
 				return []byte("12\n"), nil
 			}
-			data, err := readSlotCount(SlotCountFile)
+			data, err := readSetting(SlotCountFile)
 			if string(data) != tc.want || reads != tc.reads {
 				t.Errorf("read %q after %d read(s), want %q after %d", data, reads, tc.want, tc.reads)
 			}

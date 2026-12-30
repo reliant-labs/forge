@@ -42,7 +42,7 @@ const refusedRetryBudget = 2 * time.Second
 
 // retryRefused runs op until it succeeds, fails for another reason than
 // refused, or refusedRetryBudget is over. On Windows a virus scanner, or a
-// forge that reads the slot-count file with os.ReadFile, can still refuse it.
+// forge that reads a setting file with os.ReadFile, can still refuse it.
 func retryRefused(op func() error) error {
 	deadline := time.Now().Add(refusedRetryBudget)
 	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
@@ -57,19 +57,20 @@ func retryRefused(op func() error) error {
 // Seams for the tests: how the file is read, and whether a replace can hide it
 // from a reader for an instant, which only Windows does.
 var (
-	readFile         = readCountFile
+	readFile         = readSettingFile
 	replaceHidesFile = runtime.GOOS == "windows"
 )
 
 // hiddenLooks is how many more times a reader looks for a file that a replace
 // may be hiding, 1, 2 and 4 ms apart. Few, because most machines have no
-// slot-count file and every attempt of a waiter reads it.
+// setting file and every attempt of a waiter reads them.
 const hiddenLooks = 3
 
-// readSlotCount reads the slot-count file at path. A reader that gave up at
-// the first refusal, or took a file that is being replaced for a missing one,
-// would count the machine's default slots for that attempt.
-func readSlotCount(path string) (data []byte, err error) {
+// readSetting reads a setting file of the class directory: the slot count, the
+// CPU pressure or the load ceiling. A reader that gave up at the first refusal,
+// or took a file that is being replaced for a missing one, would go by the
+// machine's default for that attempt.
+func readSetting(path string) (data []byte, err error) {
 	for look := 0; ; look++ {
 		err = retryRefused(func() error {
 			data, err = readFile(path)
@@ -92,7 +93,7 @@ func (c Capacity) recount(dir string, env []string) (Capacity, error) {
 	c.Slots, c.Source = DefaultSlots(c.Machine), c.defaultSource()
 	bulk := 0
 	path := filepath.Join(dir, SlotCountFile)
-	if data, err := readSlotCount(path); err == nil {
+	if data, err := readSetting(path); err == nil {
 		line, _, _ := strings.Cut(string(data), "\n")
 		if n, b, ok := parseSlotCount(line); ok {
 			c.Slots, c.Source, bulk = n, path, b
@@ -145,16 +146,27 @@ func SetSlotCount(class string, opt Options, slots, bulk int) error {
 	}
 	path := filepath.Join(dir, SlotCountFile)
 	if slots == 0 {
-		if err := retryRefused(func() error { return os.Remove(path) }); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return removeSetting(path)
 	}
 	v := strconv.Itoa(slots)
 	if bulk > 0 {
 		v += "," + strconv.Itoa(bulk)
 	}
-	tmp, err := os.CreateTemp(dir, SlotCountFile+".tmp-*")
+	return writeSetting(path, v)
+}
+
+// removeSetting removes a setting file; one that is not there is no error.
+func removeSetting(path string) error {
+	if err := retryRefused(func() error { return os.Remove(path) }); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// writeSetting puts v into a setting file in one step, so a reader finds the
+// old value or the new one.
+func writeSetting(path, v string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -169,5 +181,5 @@ func SetSlotCount(class string, opt Options, slots, bulk int) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return retryRefused(func() error { return replaceCountFile(tmp.Name(), path) })
+	return retryRefused(func() error { return replaceSettingFile(tmp.Name(), path) })
 }

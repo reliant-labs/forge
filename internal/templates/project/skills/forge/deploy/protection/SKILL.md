@@ -1,13 +1,14 @@
 ---
 name: deploy/protection
-description: Access protection for hosted URLs — `forge.Protection` on a workload's or frontend's `forge.OnHosted` binding (team sign-in, bypass tokens, a shared password), previews gated by default, what the render and the release shape record, and the plain status today — declared and recorded, enforced only by a control plane that advertises `enforces-protection`.
+description: Access protection for hosted URLs — `forge.Protection` on a workload's or frontend's `forge.OnHosted` binding (team sign-in, bypass tokens, a shared password), the gate a preview records without declaring one, what the render and the release shape record, and what to rely on — the gate only with a control plane that advertises `enforces-protection`; without that, neither the gate nor an open URL.
 ---
 
 # Access protection for hosted URLs
 
-`forge.Protection` puts a gate in front of a hosted workload's or frontend's
-platform URL: who may load it before your app sees the request. It is declared
-per env, on the binding's `forge.OnHosted`:
+`forge.Protection` declares a gate for a hosted workload's or frontend's
+platform URL: who may load it before your app sees the request. **Rely on it only
+with a control plane that advertises `enforces-protection`** (below). It is
+declared per env, on the binding's `forge.OnHosted`:
 
 ```kcl
 # deploy/kcl/staging/main.k
@@ -24,16 +25,30 @@ _hosted_frontend(_web_frontend) | {runtime = forge.OnHosted {protection = forge.
 _hosted(_api) | {runtime = forge.OnHosted {protection = forge.Protection {modes = []}}}
 ```
 
-## Status today: declared and recorded, not yet enforced
+## What you can rely on
 
-**No control plane enforces the gate yet.** forge validates the declaration,
-resolves it, prints it on `forge env render` and records it in the release
-shape (`protection`). A control plane enforces it only once it advertises the
-`enforces-protection` capability; until then every hosted URL is served
-public, as before. A control plane that does not decode the shape's
-`protection` key (the `shape-protection` document feature) is sent the release
-without it. Declare the gate now and it holds from the first deploy after the
-control plane enforces it, with no change to your code.
+forge validates the declaration, resolves it, prints it on `forge env render`
+and records it in the release shape (`protection`). What happens then is the
+control plane's part:
+
+| The control plane | The URL of a binding with a gate |
+|---|---|
+| advertises `enforces-protection` | served only past the gate |
+| decodes the gate (`shape-protection`) but does not advertise that | **not promised either way**: it may turn a visitor away, and it may not |
+| does not decode it | public: forge sends the release without the gate |
+
+Reliant Cloud does not advertise `enforces-protection` yet. Until it does:
+
+- **Do not use the gate to keep something private**, and never tell a user that a
+  hosted URL is protected because a gate is declared or recorded. Put the page
+  behind the app's own sign-in, or run it on a cluster of yours behind your own
+  access proxy.
+- **Do not count on the URL being open either.** Where the gate is applied, a
+  browser is sent to the platform's sign-in and any other request (a CI job, a
+  webhook, an uptime check) gets a 401. A URL that anyone must be able to load
+  declares `modes = []`.
+
+A binding with no gate is public everywhere.
 
 The live sign-in gate in Reliant Cloud today is the **workspace port gate**: a
 Reliant workspace's port previews (a dev server running in a workspace) are
@@ -73,17 +88,19 @@ store, LLM, email sender and managed identity. Each of those refuses
 `public_read`; a gate in front of the identity's sign-in pages would lock
 everyone out).
 
-## Previews are protected by default
+## What a preview records by default
 
-In a **preview instance** (an env with `Bundle.preview`, which `forge env
-preview create` binds on every render of the copy it writes; see
-`deploy/preview`) an undeclared binding resolves to `forge.Protection {}`: org
-members and bypass tokens. The template env itself (`deploy/kcl/preview/`)
-and every other env resolve an undeclared binding to public, exactly as before
-the field existed.
+In a **preview instance** (an env with `Bundle.preview`, which `forge env preview
+create` binds on every render of the copy it writes; see `deploy/preview`) an
+undeclared binding resolves to `forge.Protection {}`: org members and bypass
+tokens. The template env itself (`deploy/kcl/preview/`) and every other env
+resolve an undeclared binding to public, exactly as before the field existed.
 
-To make one preview binding public, declare `modes = []` on it in the template
-env; every instance copies it.
+What that gate does is the table above: do not rely on it to keep a preview
+private, and expect that it may ask a visitor to sign in. For a preview anyone
+must be able to open, declare `modes = []` on the binding in the template env;
+every instance copies it. A changed gate counts from a new release: commit it and
+run `forge env deploy <env>`.
 
 ## What the render and the shape record
 
@@ -96,8 +113,8 @@ every default written out and where it came from:
 
 `source` is `declared` or `preview_default`. A public binding has no entry, and
 an env whose bindings are all public carries no key, so its shape hashes as it
-did before. `forge env render` prints a note naming each gate on stderr, and
-`forge env render --json` includes the same list.
+did before. `forge env render` prints a note naming each recorded gate on
+stderr, and `forge env render --json` includes the same list.
 
 ## It never replaces your app's sign-in
 

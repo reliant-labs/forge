@@ -317,3 +317,34 @@ func TestStatus_ReportsLoad(t *testing.T) {
 		t.Errorf("load ceiling reads %q", rep.Load)
 	}
 }
+
+// Waiters read the settings on every poll, so one is always being read while it
+// is changed. Windows refuses a plain os.Remove or os.Rename then.
+func TestSetAdmission_WhileWaitersReadIt(t *testing.T) {
+	opt := testOpts(t, 1)
+	stop := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					admissionFor(Heavy, opt)
+				}
+			}
+		})
+	}
+	defer readers.Wait()
+	defer close(stop)
+	for i := range 40 {
+		on := float64((i + 1) % 2) // set, then off
+		if err := SetPressure(Heavy, opt, 40*on, time.Minute); err != nil {
+			t.Fatalf("SetPressure(%v): %v", 40*on, err)
+		}
+		if err := SetLoadCeiling(Heavy, opt, 2*on); err != nil {
+			t.Fatalf("SetLoadCeiling(%v): %v", 2*on, err)
+		}
+	}
+}

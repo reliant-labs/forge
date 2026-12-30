@@ -151,6 +151,36 @@ func TestDetach_AnotherUsersLeaseKeepsTheServer(t *testing.T) {
 	}
 }
 
+// A test with a pool of its own leaves this process's lease on the real one held.
+func TestPrivatePool_KeepsThisProcessesLease(t *testing.T) {
+	privatePool(t) // stands in for the real pool
+	if err := os.MkdirAll(poolRoot(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := takeLease(poolScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mine.release()
+	poolLease = mine
+
+	t.Run("a test with its own pool", func(t *testing.T) {
+		privatePool(t)
+		if poolLease != nil {
+			t.Error("the test starts with a lease on another pool")
+		}
+		poolLease.release()
+		poolLease = nil
+	})
+
+	if poolLease != mine {
+		t.Error("this process's lease was not put back")
+	}
+	if n := liveLeases(poolScope(), "", false); n != 1 {
+		t.Errorf("%d live leases after the test, want this process's one", n)
+	}
+}
+
 // A runtime dir whose server is gone is still reclaimed.
 func TestStopSharedByPort_RemovesTheDirOfAServerThatIsGone(t *testing.T) {
 	privatePool(t)

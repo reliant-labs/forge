@@ -513,6 +513,59 @@ func TestPlacementPrerequisitesInventoryOnlyConsumer(t *testing.T) {
 	}
 }
 
+// requireConformance checks what forge guarantees a reader of the sealed graph,
+// on the sealed bytes as a reader decodes them: the graph is valid; every
+// binding names a sealed object by exact identity and hash; every cluster item
+// binds the object it names; and every hosted record is an item, as every
+// clustered runtime object and ConfigMap is bound.
+func requireConformance(t *testing.T, b Bundle) {
+	t.Helper()
+	doc, err := release.DecodeBundleDoc(b.ConfigBlob())
+	if err != nil {
+		t.Fatalf("sealed bundle does not decode: %v", err)
+	}
+	p := doc.PlacementPrerequisites
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	object := func(o release.ShapeObject) release.PlacementObject {
+		return release.PlacementObject{Cluster: o.Cluster, APIVersion: o.APIVersion, Kind: o.Kind, Namespace: o.Namespace, Name: o.Name}
+	}
+	itself := func(k release.PlacementKey, o release.PlacementObject) bool {
+		return k.Cluster == o.Cluster && k.Namespace == o.Namespace && k.Kind == o.Kind && k.Name == o.Name
+	}
+	hashes := map[release.PlacementObject]string{}
+	for _, o := range doc.Shape.Objects {
+		hashes[object(o)] = o.Hash
+	}
+	bound, self, items := map[release.PlacementObject]bool{}, map[release.PlacementKey]bool{}, map[release.PlacementKey]bool{}
+	for _, bd := range p.Bindings {
+		if hashes[bd.Object] != bd.ManifestHash {
+			t.Errorf("binding names no sealed object by identity and hash: %+v", bd)
+		}
+		bound[bd.Object] = true
+		self[bd.Item] = self[bd.Item] || itself(bd.Item, bd.Object)
+	}
+	for _, it := range p.Items {
+		items[it.Key] = true
+		if it.Key.Runtime == "cluster" && !self[it.Key] {
+			t.Errorf("cluster item does not bind its own object: %+v", it)
+		}
+	}
+	for _, o := range doc.Shape.Objects {
+		switch {
+		case o.Cluster == release.BundleHostedCluster:
+			if !items[release.PlacementKey{Runtime: "hosted", Actuator: "platform", Cluster: o.Cluster, Namespace: o.Namespace, Kind: o.Kind, Name: o.Name}] {
+				t.Errorf("hosted record is no item: %s/%s", o.Kind, o.Name)
+			}
+		case o.Cluster != "" && (release.PlacementRuntimeKind(o.Kind) || o.Kind == "ConfigMap"):
+			if !bound[object(o)] {
+				t.Errorf("sealed object is unbound: %s %s/%s", o.Kind, o.Namespace, o.Name)
+			}
+		}
+	}
+}
+
 // inNamespace moves an ownedDoc out of namespace app.
 func inNamespace(doc, namespace string) string {
 	return strings.Replace(doc, "namespace: app", "namespace: "+namespace, 1)
@@ -541,6 +594,7 @@ func TestPlacementPrerequisitesInventoryOnlyLoneConfigMap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a lone ConfigMap of an inventory-only group must compose: %v", err)
 	}
+	requireConformance(t, b)
 	p := b.Doc.PlacementPrerequisites
 	want := release.PlacementKey{Runtime: "cluster", Actuator: "forge", Cluster: "prod", Namespace: "kube-system", Kind: "ConfigMap", Name: "kube-dns-autoscaler"}
 	if !slices.Contains(p.Items, release.PlacementItem{Key: want, Workload: "kube-dns-floor"}) {
@@ -575,6 +629,7 @@ func TestPlacementPrerequisitesInventoryOnlyLoneConfigMap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireConformance(t, b)
 	for _, bd := range b.Doc.PlacementPrerequisites.Bindings {
 		if bd.Object.Namespace == "kube-system" && bd.Item.Name != bd.Object.Name {
 			t.Fatalf("a lone ConfigMap's item binds another object: %+v", bd)
@@ -601,6 +656,7 @@ func TestPlacementPrerequisitesOrdersThroughALoneConfigMap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireConformance(t, b)
 	var got []string
 	for _, e := range b.Doc.PlacementPrerequisites.Edges {
 		got = append(got, e.Predecessor.Name+"->"+e.Dependent.Name)

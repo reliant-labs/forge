@@ -14,9 +14,12 @@
 //     lifecycle.go, mounts_services_gen.go, the per-component commands);
 //   - beside it, the graph is generated for the adopted roots ONLY: their
 //     constructor methods in MixedComposeFile (owned, reconciled like
-//     compose.go), graph_gen.go and routes_gen.go holding exactly what those
-//     roots reach (outOfMixedReach), and roots_gen.go's command per root once
-//     the command tree declares runRoot;
+//     compose.go), graph_gen.go holding exactly what those roots reach
+//     (outOfMixedReach), and roots_gen.go's command per root once the command
+//     tree declares runRoot;
+//   - routes_gen.go holds the route sets of every service, reached or not. It
+//     declares nothing the legacy mount surface does: no Inventory, and its
+//     MountOptions is RouteOptions until the project converts;
 //   - no default Server root is generated: the legacy server is the server;
 //   - a root may reach nothing that builds the legacy composition
 //     (validateMixedReach), so no command constructs both.

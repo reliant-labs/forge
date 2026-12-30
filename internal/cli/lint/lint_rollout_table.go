@@ -197,7 +197,7 @@ var shippedRules = []rolloutGroup{
 	{IntroducedIn: "v1.0.0", Rules: []string{"forge-go-markers"}},
 	// forge lint --graph (#968, #1017).
 	{IntroducedIn: "v1.0.0", Rules: []string{
-		"forge-graph-assemble", "forge-graph-audience", "forge-graph-unreachable",
+		"forge-graph-unreachable",
 	}},
 	// forge lint --slow-tests (#925).
 	{IntroducedIn: "v1.0.0", Rules: []string{
@@ -420,12 +420,14 @@ var newRules = []rolloutGroup{
 	// locate files, which -trimpath (forge's default build mode from
 	// v1.11.0) makes module-relative.
 	{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "Existing tests that find testdata or the repository root from runtime.Caller's file pass in an untrimmed build; warn for a release so each can resolve paths against the package directory (or check filepath.IsAbs) before the rule gates"}, Rules: []string{callerpath.RuleID}},
-	// forge lint --graph: a consumer field an optional component
-	// (//forge:optional-component) fills must be // forge:optional-dep.
-	// Tightened to follow a variant wrapper's accessor to the fields it fills
-	// (e5e9b7da), so this row covers it. #2711 merged after the v1.11.0 tag,
-	// so the rule ships in v1.12.0.
-	{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "The optional-component marker is new; a project adopting it marks its consumers' fields optional during the release before the rule gates"}, Rules: []string{"forge-graph-optional-component"}},
+	// forge lint --graph now judges adopted roots beside a legacy composition,
+	// including assembly, audience and optional-component checks that previously
+	// emitted nothing in mixed projects. Reopen their warning window together.
+	{
+		IntroducedIn: nextRelease,
+		Grace:        &rolloutGrace{Reason: "Mixed projects now have their adopted roots judged; warn for a release so existing projects can fix assembly, audience and optional-component findings before they gate"},
+		Rules:        []string{"forge-graph-assemble", "forge-graph-audience", "forge-graph-optional-component"},
+	},
 	{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "Existing projects, and every table forge scaffold births without an owner field (the birth declares no exemption for its author), serve unowned tables through generated CRUD; warn for a release so each author can declare forge:owner= or a reasoned forge:unscoped / forge:public before the rule gates"}, Rules: []string{ruleCRUDTableUnowned}},
 	// forge lint --idempotency: an rpc's idempotency_level must agree with
 	// its name (lint_idempotency.go).

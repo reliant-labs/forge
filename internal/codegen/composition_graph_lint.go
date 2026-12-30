@@ -47,6 +47,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Graph lint rule ids.
@@ -295,7 +297,7 @@ func (m *graphModel) usedAppFuncs() map[string]bool {
 func importedAppNames(projectDir, appImport string) (map[string]bool, error) {
 	out := map[string]bool{}
 	quoted := []byte(strconv.Quote(appImport))
-	err := filepath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+	err := dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

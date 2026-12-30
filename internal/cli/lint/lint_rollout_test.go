@@ -755,6 +755,41 @@ func TestExplicitRolloutGraceWarnsUntilNextMinor(t *testing.T) {
 	}
 }
 
+// Mixed compositions used to skip these checks entirely. Each tightened rule
+// must warn throughout its introduction release, then gate from the next minor.
+func TestMixedGraphChecksWarnBeforeGating(t *testing.T) {
+	for _, rule := range []string{"forge-graph-assemble", "forge-graph-audience", "forge-graph-optional-component"} {
+		t.Run(rule, func(t *testing.T) {
+			ro, ok := lintRollouts[rule]
+			if !ok || ro.GatesFrom == "" || ro.GatesFrom != releasekey.NextMinor(ro.IntroducedIn) {
+				t.Fatalf("want an explicit warning window for tightened check, got %+v", ro)
+			}
+			for _, tc := range []struct {
+				pin   string
+				gates bool
+			}{
+				{pin: ro.IntroducedIn},
+				{pin: ro.IntroducedIn + "+dirty"},
+				{pin: ro.GatesFrom, gates: true},
+				{pin: releasekey.NextMinor(ro.GatesFrom), gates: true},
+			} {
+				finding := lintJSONFinding{File: "internal/app/compose.go", Line: 1, Rule: rule, Severity: lintSevError, Message: "mixed graph finding"}
+				got, gated := gradeProjectLaneWith(lintRollouts, pinnedCfg(tc.pin, nil), []lintJSONFinding{finding}, true)
+				if len(got) != 1 {
+					t.Fatalf("%s: want one finding, got %+v", tc.pin, got)
+				}
+				if tc.gates {
+					if !gated || got[0].Severity != lintSevError || got[0].Grace != nil {
+						t.Errorf("%s: want a gating error, got %+v gated=%v", tc.pin, got, gated)
+					}
+				} else if gated || got[0].Severity != lintSevWarning || got[0].Grace == nil || got[0].Grace.GatesFrom != ro.GatesFrom {
+					t.Errorf("%s: want a warning until %s, got %+v gated=%v", tc.pin, ro.GatesFrom, got, gated)
+				}
+			}
+		})
+	}
+}
+
 func TestClosedV19RolloutRowsStayClosed(t *testing.T) {
 	for _, rule := range []string{ruleUnprovenSignupDefault, "forgeconv-one-rpc-per-file"} {
 		if ro := lintRollouts[rule]; ro.IntroducedIn != "v1.9.0" || ro.GatesFrom != "" {

@@ -111,6 +111,25 @@ func NewComponents(*Infra) (*Components, error) {
 	return writeAppFiles(t, files)
 }
 
+func TestImportedAppNamesThroughLinkedProject(t *testing.T) {
+	project := writeAppFiles(t, map[string]string{
+		"cmd/test/serve.go": "package main\n\nimport wiring \"example.com/test/internal/app\"\n\nvar _ = wiring.NewIdle\n",
+	})
+	link := filepath.Join(t.TempDir(), "project")
+	if err := os.Symlink(project, link); err != nil {
+		t.Skipf("cannot create project symlink: %v", err)
+	}
+	for _, root := range []string{project, link} {
+		got, err := importedAppNames(root, "example.com/test/internal/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !got["NewIdle"] {
+			t.Errorf("%s: imported names = %v, want NewIdle", root, got)
+		}
+	}
+}
+
 // A mixed project is judged on its adopted roots: their audiences are
 // proven, and what only the legacy composition builds — a worker, a service
 // no adopted root serves, a provider NewComponents calls — is no finding.

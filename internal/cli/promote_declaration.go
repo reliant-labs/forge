@@ -152,6 +152,7 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	// Keep the chosen declaration even if this write is undeliverable:
 	// the hosted publish must retry it, not project the checkout instead.
 	ctx = withPromotedDeclaration(ctx, shape, provenance)
+	writePolicyBlockNotice(os.Stdout, env, entities, shape.DeliveryPolicy)
 	if err := declareEnvShape(ctx, client, endpoint, env, entities, shape, provenance, split); err != nil {
 		return ctx, promotionDeclarationFailed(ctx, promoted, err)
 	}

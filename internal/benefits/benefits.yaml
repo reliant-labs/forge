@@ -2442,6 +2442,12 @@ benefits:
           An rpc that requires a signed-in caller in a project nobody can sign
           in to (`--auth-mode none`): it answers 401 to every browser caller
           (advisory)
+      - id: forge-delivery-policy-not-recorded
+        lane: ""
+        bug_class: >-
+          A `delivery_policy` block with only default values, which forge does
+          not record, so Reliant Cloud audits what the block says it enforces
+          (advisory)
       - id: forgeconv-identity-methods
         lane: ""
         bug_class: >-

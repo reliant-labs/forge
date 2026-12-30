@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.63.0] - 2026-12-30
+
+### Added
+
+- **web-runtime:** tell a method no fixture answers from a handler's own Unimplemented with isUnanswered ([#4156](https://github.com/reliant-labs/forge/pull/4156))
+
+### Fixed
+
+- **identity:** a new instance is ready only once Zitadel knows its host ([#4155](https://github.com/reliant-labs/forge/pull/4155))
+- **composition:** an adopted root's command compiles: the config package has the reach loaders it calls ([#4159](https://github.com/reliant-labs/forge/pull/4159))
+
 ## [v1.62.1] - 2026-12-30
 
 ### Fixed
@@ -11404,7 +11415,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.62.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.63.0...HEAD
+[v1.63.0]: https://github.com/reliant-labs/forge/compare/v1.62.1...v1.63.0
 [v1.62.1]: https://github.com/reliant-labs/forge/compare/v1.62.0...v1.62.1
 [v1.62.0]: https://github.com/reliant-labs/forge/compare/v1.61.4...v1.62.0
 [v1.61.4]: https://github.com/reliant-labs/forge/compare/v1.61.3...v1.61.4

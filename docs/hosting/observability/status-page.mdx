@@ -1,0 +1,144 @@
+---
+title: "Declare a status page for your app's users"
+sidebarTitle: "Status page"
+description: "forge.StatusPage turns an environment's uptime checks into public components, and forge/pkg/statuspage renders the forge.status/v1 document to HTML, an Atom feed and JSON. Opt-in; what is declared, how a person makes it public from the console, and what is never public."
+keywords: ["forge status page", "forge.StatusPage", "uptime checks", "statuspage render", "forge.status/v1"]
+---
+
+{/* verified: 2026-12-23 · sources: forge v1.12.0 kcl/schema.k (StatusPage), pkg/statuspage (doc.go, document.go, render.go, state.go), skills observability/status-page and observability/uptime; control-plane docs/observability/status-page.md (the platform's own page, cp main after v1.33.0); control-plane services/status/v1/status.proto (PUBLISHING, StatusPagePublication) and services/domain/v1/domain.proto (the @status target); reliant frontends/web StatusPage/VisibilityCard.tsx; rendered on forge main */}
+
+A status page tells your app's users whether it works: one row per component, its current state, 90 days of daily availability, and the incidents and maintenance you have announced. Forge builds it from the [uptime checks](#where-the-checks-come-from) the platform already runs against your environment, so there is no second monitor to set up.
+
+A status page is **opt-in**. An environment that does not declare `forge.StatusPage` gets no page: nothing is rendered, recorded or published, and no scaffold adds one. It needs forge v1.12.0 or later.
+
+<Warning>
+**Publishing is rolling out.** Every environment that declares a page has a private one in the console today, with its incidents and maintenance. Making it public is turned on per control plane: until it is on for yours, the console's **Uptime & Status page** says "Publishing isn't available on this control plane yet" and the page stays private. Reliant's own page, [status.reliantlabs.io](https://status.reliantlabs.io), runs on the same document format.
+</Warning>
+
+## Where the checks come from
+
+An uptime check is an outside-in HTTP request that the platform's prober makes on a schedule, from its own cluster, and writes into the environment's telemetry. A **hosted** environment is probed with nothing declared: forge derives one `GET /` check per hosted frontend, per hosted workload with an exposed port, and per route that names a public host. Each defaults to a 60 second interval and a 10 second timeout, and counts a 2xx or 3xx answer as up. A route's own path may legitimately answer 404 or ask for a login, so a route check counts any answer below 500 as up.
+
+You declare more checks, or replace a derived one by reusing its name, with `forge.Uptime`:
+
+```python
+uptime = forge.Uptime {
+    checks = [
+        forge.UptimeCheck {name = "checkout", url = "https://shop.example.com/healthz", expect_body = "ok"}
+        forge.UptimeCheck {name = "api-ready", target = "api", path = "/readyz"}
+    ]
+    skip = ["route-admin"]      # drop one derived check; `defaults = False` drops them all
+}
+```
+
+A check has exactly one target: a public `url`, a `route` of the same bundle, or a hosted `target` workload or frontend. The prober dials public addresses only, and a `url` that names a loopback, private, link-local or cluster-internal host is refused when you render. The environment's default alerts fire when a check fails three probes in a row, and when a certificate is within 14 days of expiring. Read the raw probes with `forge obs metrics query prod uptime.check.up --group-by check --since 3h`.
+
+## Declare the components
+
+A component is a public name for one or more of the environment's uptime checks. Add `status_page` to the environment's bundle in `deploy/kcl/<env>/main.k`:
+
+```python
+uptime = forge.Uptime {
+    checks = [forge.UptimeCheck {name = "api-ready", target = "api", path = "/readyz"}]
+}
+status_page = forge.StatusPage {
+    title = "Acme status"
+    logo_url = "https://acme.com/logo.svg"          # https only
+    accent_color = "#5b21b6"                         # decoration only, never a text colour
+    links = [forge.StatusLink {label = "Support", url = "https://acme.com/help"}]
+    components = [
+        forge.StatusComponent {name = "Website", checks = ["web"]}
+        forge.StatusComponent {name = "API", checks = ["api-ready", "route-billing"], description = "REST and webhooks"}
+    ]
+}
+```
+
+Every hosted environment is probed with no declaration: forge derives one check per hosted frontend, per hosted workload that exposes a port, and per route that names a public host. The `checks` of a component must name checks in the environment's final list, meaning the derived ones minus any you `skip`, plus the ones you declare in `forge.Uptime.checks`. Render refuses any other name and lists the checks the environment does have, so a typo fails before a deploy.
+
+The page is opt-in per component. A check that no component names never appears on it, which is how a derived check such as `route-admin` stays off a public page. A component's state is the worst state among its checks.
+
+The other rules are limits: 1 to 50 components with unique names of up to 64 characters, a description up to 200 characters, a title up to 100, at most 10 links, and `http(s)` link URLs with no credential. The logo must be `https`, and the accent color a `#rrggbb` value.
+
+Check the result with `forge env shape prod --json`. The resolved page is recorded in the release shape as `status_page`, with each component's checks sorted and the components in the order you wrote them.
+
+## Declaring a page does not make it public
+
+The declaration holds what the page says. It does not hold whether the page is public. Going public is a separate, audited step taken by a person in the control plane, like binding a domain, so rolling back a release can neither make a page public nor make it private. Incidents, maintenance windows and their updates are live control-plane state too, written by people, which an agent may draft but not publish.
+
+## Publish the page
+
+Open **Observability › Uptime & Status page** in the console with the environment selected. The card at the top says who can see the page:
+
+| The card says | What it means |
+|---|---|
+| **Private** | Only people in your organization can see it. Nothing is written anywhere. |
+| **Publishing, not live yet** | Someone made it public, and Reliant is writing it. Nobody outside your organization can open it until the card says Public, usually within a minute. |
+| **Public** | Anyone can open it, at the address shown, and at the others under "Also at". |
+| **Being taken offline** | Someone made it private (Unpublish…). It may still open for about a minute, until Reliant removes it. |
+
+If the card says **Publishing isn't available on this control plane yet**, the page stays private and can't be made public or served from a custom domain until publishing is switched on; Preview still shows exactly what it would say.
+
+**Preview** shows exactly the page Reliant would write now, private or not. **Publish…** lists what becomes public (the page's title and links, each component's name, description, current state and up to 90 days of daily uptime, and every incident and maintenance update already published) and what never does (drafts, hidden updates, who wrote anything, your checks and the addresses they test, errors, response times and alerts). Making the page public needs the `status:publish` permission and a person signed in to the console in a browser: a CLI login, a token, or an agent acting for you cannot.
+
+Your organization gets one public status page free. Publishing a second needs Reliant Cloud billing, and the console links to where you set it up.
+
+**Unpublish…** (in the card's ⋯ menu) takes the page offline within about a minute. Its addresses are kept, so making it public again brings it back at the same place, with no new domain setup. If the environment's current release no longer declares a page, a public page stays public, built from the last declaration; once you unpublish it, it can't be made public again until a release declares one.
+
+A public page is rewritten every few minutes. If Reliant can't update it, the card says so, and 12 minutes after its last update the page tells visitors "Status unavailable" instead of showing words that may be stale.
+
+### Serve it from your own domain
+
+In **Configure › Domains**, add or edit a domain and choose **Status page** as its target in the environment. The option appears for an environment whose release declares a page, once publishing is on for your control plane. The domain starts serving the page once the page is public. A domain that is already live keeps serving its current site until then.
+
+## States a component can be in
+
+| State | When |
+|---|---|
+| operational | every check's newest probe passed, and none has an open run of failures |
+| degraded | a recent probe failed, but no run reached 3 failures |
+| outage | an uptime incident is open on a check, which means 3 or more failed probes in a row |
+| maintenance | a published maintenance window covering the component is active |
+| no data | the newest probe is older than 15 minutes, or there are none. This is never shown as operational |
+
+A person can override a component's state, for example to dismiss a single-region false positive, and the page then labels it "set manually". Each state appears as an icon and a word, never as a color alone.
+
+## Render a page yourself
+
+The page is one JSON document, `forge.status/v1`, and one renderer, both in the Go package `forge/pkg/statuspage` (`forge project libraries statuspage` prints its API). `statuspage.Render(doc)` validates the document and returns three files:
+
+| File | Contents |
+|---|---|
+| `index.html` | the page: no JavaScript, no third-party script, a strict content-security policy |
+| `feed.atom` | one entry per incident and per maintenance window |
+| `status.json` | the canonical document |
+
+```go
+doc := statuspage.Document{
+    Schema:      statuspage.Schema, // "forge.status/v1"
+    GeneratedAt: time.Now().UTC(),
+    Page:        statuspage.Page{Title: "Acme status"},
+    Components: []statuspage.Component{{
+        Name:  "API",
+        State: statuspage.StateOperational,
+        Days:  []statuspage.Day{{Date: "2026-11-26", Availability: &up}},
+    }},
+}
+out, err := statuspage.Render(doc)
+// out.Index, out.Feed and out.JSON hold the three files; out.Files() keys them by name.
+```
+
+The same document always produces the same bytes, so a publisher can compare digests and write only on a change. `statuspage.Decode` reads a `status.json` back and refuses an unknown schema or field. You do not need a Reliant account for any of this: fill a document from your own monitor and the same page renders. A team that wants its own design can build it from `status.json` instead of using `index.html`.
+
+## What a public page never shows
+
+The document is an allowlist, and a test pins its fields so none can become public without someone deciding it should. It carries the page's title, logo, links and accent color, the component names, descriptions and states, daily availability, and the text and times of published incidents and maintenance. It never carries check names, URLs or hostnames, HTTP statuses, error types, latency, certificate expiry, environment, organization or project ids, alert names, issue titles, who published an update, whether an agent drafted it, or any draft. Update bodies are plain text: blank lines make paragraphs, and every character is escaped, so no HTML or Markdown reaches the page.
+
+## Limits to plan around
+
+Probes run from one region, the platform's own cluster, so a check cannot tell a regional network problem from an outage. A page served by the same platform as your hosted app goes down with it if the platform's static hosting is down. Both are properties of the first version.
+
+## Related topics
+
+- [Hosted dashboards, alerts and issues](/hosting/observability/dashboards-and-alerts): where the alerts on a failing check land
+- [Limits](/hosting/limits): the live availability of Reliant's own services, on its public status page
+- [Querying with forge obs](/hosting/observability/forge-obs): read the probe results behind a component

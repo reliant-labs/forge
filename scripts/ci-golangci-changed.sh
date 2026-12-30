@@ -51,7 +51,9 @@
 # scripts/golangci-tag-passes.sh lists (golangci-lint --build-tags=e2e,... from
 # the root or pkg/) runs over the changed directories it names, so a change
 # to an e2e or integration test, or one that breaks one, is linted before it
-# merges. No package and no tagged pass: it says so and exits 0 before
+# merges. A directory two of those passes name (internal/cli: e2e and
+# integration) is linted once, under the tags of both, when that finds the same
+# (one_pass below); --quick and --plan keep a pass per tag set. No package and no tagged pass: it says so and exits 0 before
 # loading anything.
 #
 # What it leaves to the Lint job on main: packages the diff did not touch,
@@ -204,6 +206,53 @@ if ! at_pin; then
   rm -f "$tools_log"
 fi
 golangci-lint version
+
+# one_pass DIR PKG UNION TAGS...: 0 when one pass over PKG under UNION, the tags
+# of every TAGS, can stand for a pass per TAGS. Every file a TAGS builds is in
+# UNION's build, so none goes unlinted. PKG type-checks under UNION and under
+# each TAGS alone, so no file behind one of them uses a name only another
+# declares, and `unused` finds what the separate passes find. Anything else, a
+# type error included, is left to the separate passes to report.
+one_pass() (
+  cd "$1" || exit 1
+  pkg=$2 union=$3
+  shift 3
+  files() {
+    go list -e -tags="$1" -f '{{range .GoFiles}}{{println .}}{{end}}{{range .CgoFiles}}{{println .}}{{end}}{{range .TestGoFiles}}{{println .}}{{end}}{{range .XTestGoFiles}}{{println .}}{{end}}' "$pkg"
+  }
+  linted=$(files "$union") || exit 1
+  for t in "$@"; do
+    built=$(files "$t") || exit 1
+    [[ -z $(comm -13 <(sort -u <<<"$linted") <(sort -u <<<"$built")) ]] || exit 1
+  done
+  # One analyzer: go vet type-checks the package and its tests before it runs any.
+  for t in "$union" "$@"; do go vet -atomic -tags="$t" "$pkg" >/dev/null 2>&1 || exit 1; done
+)
+# join_passes: moves each directory that more than one tagged pass names, and
+# one_pass accepts, out of those passes into one under all their tags.
+join_passes() {
+  local -A sets=() joined=()
+  local t d key union left=() p=()
+  for t in "${tagged[@]}"; do
+    read -ra p <<<"$t"
+    for d in "${p[@]:2}"; do sets["${p[0]} $d"]+="${p[1]} "; done
+  done
+  for key in "${!sets[@]}"; do
+    read -ra p <<<"${sets[$key]}"
+    ((${#p[@]} > 1)) || continue
+    union=$(printf '%s\n' "${p[@]}" | tr ',' '\n' | LC_ALL=C sort -u | paste -sd, -)
+    ! one_pass "${key%% *}" "${key#* }" "$union" "${p[@]}" || joined[$key]=$union
+  done
+  for t in "${tagged[@]}"; do
+    read -ra p <<<"$t"
+    local keep=()
+    for d in "${p[@]:2}"; do [[ -n ${joined["${p[0]} $d"]:-} ]] || keep+=("$d"); done
+    ((${#keep[@]} == 0)) || left+=("${p[0]} ${p[1]} ${keep[*]}")
+  done
+  for key in "${!joined[@]}"; do left+=("${key%% *} ${joined[$key]} ${key#* }"); done
+  tagged=("${left[@]}")
+}
+((quick || ${#tagged[@]} < 2)) || join_passes
 rc=0
 if ((${#root[@]})); then
   echo "── golangci-lint (root, .golangci.yml)"

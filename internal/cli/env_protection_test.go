@@ -128,6 +128,8 @@ func TestProtectionRenderNotice(t *testing.T) {
 		"admin (org_members, password; declared)",
 		"docs (bypass_token, org_members; preview default)",
 		`"` + release.CapabilityEnforcesProtection + `"`,
+		"any other may serve these URLs to anyone, or ask visitors to sign in",
+		"modes = [] keeps a URL public",
 		"deploy/protection",
 	} {
 		if !strings.Contains(got, want) {

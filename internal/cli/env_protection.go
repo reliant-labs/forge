@@ -64,6 +64,6 @@ func protectionRenderNotice(env string, e *KCLEntities) string {
 		}
 		gates = append(gates, fmt.Sprintf("%s (%s; %s)", p.Target, strings.Join(p.Modes, ", "), source))
 	}
-	return fmt.Sprintf("note: env %s gates the hosted URLs of %s. The gate is recorded in the release shape and enforced by a control plane that advertises %q; one that does not serves them public. Load deploy/protection",
+	return fmt.Sprintf("note: env %s records an access gate for %s. Rely on it only with a control plane that advertises %q: any other may serve these URLs to anyone, or ask visitors to sign in. modes = [] keeps a URL public. Load deploy/protection",
 		env, strings.Join(gates, ", "), release.CapabilityEnforcesProtection)
 }

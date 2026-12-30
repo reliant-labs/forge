@@ -180,8 +180,10 @@ The instance directory (`deploy/kcl/preview-pr-<N>/`) writes its own `.gitignore
 
 ## Not yet
 
-- A preview's default access gate is recorded but not enforced until the
-  control plane advertises `enforces-protection` (`deploy/protection`).
+- A sign-in in front of a preview that you can rely on. Its shape records an
+  access gate by default, which is promised only by a control plane that
+  advertises `enforces-protection`. Another may still apply it: for a preview
+  anyone must be able to open, declare `modes = []` (`deploy/protection`).
 - An instance's secrets are not copied from the template.
 - A preview's database is a copy of another env's data only on a control
   plane that advertises `branches-databases` (masked: `masks-database-branches`);

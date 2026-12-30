@@ -861,7 +861,7 @@ func (w *optionalGuardWalker) checkMapWrite(target ast.Expr, guarded map[string]
 	}
 	root := unparen(ix.X)
 	k, kind, ok := w.resolve(root)
-	if !ok || kind != targetField || !w.optional[k].isMap || guarded[k] {
+	if !ok || kind != targetField || !w.optional[k].isMap || guarded[k] || guarded[mapAllocatedPrefix+k] {
 		return
 	}
 	w.report(root, k, optionalUseMapWrite)

@@ -110,6 +110,7 @@ func (p *optionalGuardPackage) entryGuards(files []*ast.File, types packageTypeD
 	for _, guards := range built {
 		for k := range unsettled {
 			delete(guards, k)
+			delete(guards, mapAllocatedPrefix+k)
 		}
 	}
 
@@ -162,10 +163,11 @@ func (p *optionalGuardPackage) meetCallers(funcs []*guardFunc, byKey map[string]
 			observed[call] = true
 			at := map[string]bool{}
 			if d, seen := depth[key]; fun.clean && (seen && d <= maxEntryDepth || !seen && depth[fun.key] < maxEntryDepth) {
-				at = fieldGuards(guarded)
+				at = p.entryFieldGuards(guarded)
 			}
 			for k := range unsettled {
 				delete(at, k)
+				delete(at, mapAllocatedPrefix+k)
 			}
 			at = copyGuards(at, built[callee.recv])
 			if _, seen := depth[key]; !seen {
@@ -206,12 +208,32 @@ func (p *optionalGuardPackage) meetCallers(funcs []*guardFunc, byKey map[string]
 	return entry, unreached
 }
 
-// fieldGuards drops the walker's pseudo-keys, which name one function's
-// locals and params.
+// mapAllocatedPrefix marks entry facts that prove only a map's allocation,
+// not the presence of a non-nil element at any particular key.
+const mapAllocatedPrefix = "\x00map-allocated:"
+
+// fieldGuards drops pseudo-keys naming function-local facts.
 func fieldGuards(guarded map[string]bool) map[string]bool {
 	out := map[string]bool{}
 	for k := range guarded {
 		if !strings.HasPrefix(k, "\x00") {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// entryFieldGuards drops function-local facts and limits map guards to allocation.
+func (p *optionalGuardPackage) entryFieldGuards(guarded map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k := range guarded {
+		switch {
+		case strings.HasPrefix(k, mapAllocatedPrefix):
+			out[k] = true
+		case strings.HasPrefix(k, "\x00"):
+		case p.optional[k].isMap:
+			out[mapAllocatedPrefix+k] = true
+		default:
 			out[k] = true
 		}
 	}
@@ -323,7 +345,7 @@ func (p *optionalGuardPackage) constructionGuards(files []*ast.File, types packa
 					opaque[name] = true
 					return
 				}
-				at := fieldGuards(guarded)
+				at := p.entryFieldGuards(guarded)
 				if common[name] == nil {
 					common[name] = at
 					return
@@ -492,6 +514,13 @@ func soleDepsParam(fn *ast.FuncDecl) string {
 		case *ast.AssignStmt:
 			// `d := deps` is a second Deps variable under the same keys.
 			for _, r := range v.Rhs {
+				if id, ok := unparen(r).(*ast.Ident); ok && id.Name == name {
+					other = true
+				}
+			}
+		case *ast.ValueSpec:
+			// `var d = deps` copies the value just as `d := deps` does.
+			for _, r := range v.Values {
 				if id, ok := unparen(r).(*ast.Ident); ok && id.Name == name {
 					other = true
 				}

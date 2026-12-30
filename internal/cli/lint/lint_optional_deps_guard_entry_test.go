@@ -33,6 +33,10 @@ var (
 
 type Store interface{ Load() error }
 
+type Client struct{}
+
+func (*Client) Do() {}
+
 type Settings struct{ Max int }
 
 type Mode string
@@ -60,6 +64,8 @@ type Deps struct {
 	Remote remote.Config
 	// forge:optional-dep
 	Lookup Lookup
+	// forge:optional-dep
+	Clients map[string]*Client
 }
 
 type Service struct {
@@ -528,6 +534,66 @@ func (s *Service) Clock() *func() time.Time { return &s.deps.Now }
 		{name: "reads-another-services-deps", src: defaulted + `
 func (s *Service) Tick(o struct{ deps Deps }) time.Time { return o.deps.Now() }
 `, want: unguarded},
+	})
+}
+
+func TestOptionalDepsGuard_DeclaredDepsCopy(t *testing.T) {
+	t.Parallel()
+	for _, declaration := range []string{"var d = deps", "var d Deps = (deps)", "var unused, d = 0, deps"} {
+		t.Run(declaration, func(t *testing.T) {
+			src := `
+func New(deps Deps) *Service {
+	` + declaration + `
+	if d.Now == nil { d.Now = time.Now }
+	return &Service{deps: deps}
+}
+func (s *Service) Tick() time.Time { return s.deps.Now() }
+`
+			if got := entryFindings(t, src); !slices.Equal(got, []string{"Tick.Now"}) {
+				t.Fatalf("findings = %v, want Tick.Now", got)
+			}
+		})
+	}
+}
+
+func TestOptionalDepsGuard_MapEntryFacts(t *testing.T) {
+	t.Parallel()
+	const defaultMap = `
+func New(deps Deps) *Service {
+	if deps.Clients == nil { deps.Clients = map[string]*Client{} }
+	return &Service{deps: deps}
+}
+`
+	const caller = `
+func (s *Service) Get() {
+	if s.deps.Clients != nil { s.use() }
+}
+`
+	const deref = `
+func (s *Service) use() { s.deps.Clients["missing"].Do() }
+`
+	const write = `
+func (s *Service) use() { s.deps.Clients["key"] = &Client{} }
+`
+	runEntryCases(t, []entryCase{
+		{name: "constructor-empty-map", src: defaultMap + deref, want: []string{"use.Clients"}},
+		{name: "caller-map-check", src: plainNew + caller + deref, want: []string{"use.Clients"}},
+		{name: "constructor-map-write", src: defaultMap + write},
+		{name: "caller-map-write", src: plainNew + caller + write},
+		{name: "allocation-through-call-chain", src: plainNew + caller + `
+func (s *Service) use() { s.write(); s.deref() }
+func (s *Service) write() { s.deps.Clients["key"] = &Client{} }
+func (s *Service) deref() { s.deps.Clients["missing"].Do() }
+`, want: []string{"deref.Clients"}},
+		{name: "map-reset", src: defaultMap + write + `
+func (s *Service) Reset() { s.deps.Clients = nil }
+`, want: []string{"use.Clients"}},
+		{name: "element-checked-in-method", src: defaultMap + `
+func (s *Service) use() {
+	c := s.deps.Clients["missing"]
+	if c != nil { c.Do() }
+}
+`},
 	})
 }
 

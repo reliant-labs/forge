@@ -481,13 +481,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			writeErr = followRecordedPromotion(ctx, env, projectDir, &plan, ledger, opts)
 		}
 		if writeErr == nil && vulnRead != nil {
-			if plan.Vulnerabilities == nil {
-				plan.Vulnerabilities = &promotePlanVulns{Features: []string{}}
-			}
-			if plan.Recorded != nil {
-				vulnRead.promotionID = plan.Recorded.ID
-			}
-			plan.Vulnerabilities.Scan = vulnRead.verdict(ctx, opts.Follow.NoWait)
+			vulnRead.report(ctx, &plan, opts.Follow.NoWait)
 		}
 	}
 	// A refused write still renders: the plan is what the write WOULD have

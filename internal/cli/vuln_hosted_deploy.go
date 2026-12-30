@@ -389,6 +389,17 @@ func newDeployVulnRead(ctx context.Context, ledger envLedger, env, version strin
 	return &deployVulnRead{hs: hs, env: env, version: version, gate: gate, started: timing.clock(), timing: timing}
 }
 
+// report puts the verdict on the plan of the promotion the deploy wrote.
+func (d *deployVulnRead) report(ctx context.Context, plan *promotePlan, noWait bool) {
+	if plan.Recorded != nil {
+		d.promotionID = plan.Recorded.ID
+	}
+	if plan.Vulnerabilities == nil {
+		plan.Vulnerabilities = &promotePlanVulns{Features: []string{}}
+	}
+	plan.Vulnerabilities.Scan = d.verdict(ctx, noWait)
+}
+
 // verdict reads the control plane's verdict, waiting for a pending scan only
 // until the budget counted from the write runs out (immediately with noWait,
 // a deploy that did not wait for its rollout either). Never fails.

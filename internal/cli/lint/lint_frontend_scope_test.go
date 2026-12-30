@@ -49,6 +49,7 @@ func TestFrontendTypecheckScopeExecution(t *testing.T) {
 			root := t.TempDir()
 			inDir(t, root)
 			t.Setenv("FORGE_SKIP_NPM_INSTALL", "")
+			clearProxyEnv(t)
 			calls := filepath.Join(root, "calls")
 			t.Setenv("SCOPE_TOOL_CALLS", calls)
 			bin := filepath.Join(root, "bin")

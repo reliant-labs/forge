@@ -113,3 +113,44 @@ func TestRedirectInAnAudit(t *testing.T) {
 		t.Errorf("site SEO = %v, want the page's 100", s)
 	}
 }
+
+// TestRedirectOnAPreviewHost: a redirect is no page of a preview that search
+// engines could list, with or without a noindex; a page beside it is.
+func TestRedirectOnAPreviewHost(t *testing.T) {
+	stub := Page{URL: "https://pr-1.good.example/old", Status: 200, RawHTML: `<html lang="en"><head><meta http-equiv="refresh" content="0; url=/new"><title>Moved</title></head></html>`}
+	in := Input{Site: "https://pr-1.good.example", Pages: []Page{stub}, Expect: Expect{Indexing: IndexingNoindex}}
+	for lane, eval := range map[string]func(Input) Report{"raw": EvaluateRaw, "full": Evaluate} {
+		rep := eval(in)
+		if len(rep.Findings) != 0 {
+			t.Errorf("%s: a preview's redirect has findings: %+v", lane, rep.Findings)
+		}
+		if !rep.Routes[0].Head.Indexable {
+			t.Errorf("%s: nothing keeps the document out of search, so its fact stays indexable", lane)
+		}
+	}
+	in.Pages = append(in.Pages, Page{URL: "https://pr-1.good.example/", Status: 200, RawHTML: goodPage})
+	var preview []Finding
+	for _, f := range Evaluate(in).Findings {
+		if f.Code == "preview_indexable" {
+			preview = append(preview, f)
+		}
+	}
+	if len(preview) != 1 || preview[0].Evidence["indexable_routes"] != "1" || preview[0].Evidence["examples"] != "/" {
+		t.Errorf("preview_indexable = %+v, want one naming the page alone", preview)
+	}
+}
+
+func TestDiscoverLinksFollowsARedirect(t *testing.T) {
+	stub := func(refresh, body string) string {
+		return `<html><head><base href="/docs/"><meta http-equiv="refresh" content="` + refresh + `"></head><body>` + body + `</body></html>`
+	}
+	for _, tc := range []struct{ html, want string }{
+		{stub("0; url=new", ""), "https://a.example/docs/new"},
+		{stub("0; url=new", `<a href="new">new</a><a href="/x">x</a>`), "https://a.example/docs/new https://a.example/x"},
+		{stub("5; url=new", ""), ""},
+	} {
+		if got := strings.Join(DiscoverLinks("https://a.example/old", tc.html), " "); got != tc.want {
+			t.Errorf("DiscoverLinks = %q, want %q", got, tc.want)
+		}
+	}
+}

@@ -61,16 +61,22 @@ func ExtractHead(src string) Head {
 
 // DiscoverLinks returns the absolute http(s) URLs a page's anchors point at,
 // resolved against pageURL and the document's <base href>, fragments
-// removed, deduplicated, in document order. It is what a crawler follows.
+// removed, deduplicated, in document order, after the URL the document
+// redirects to when it is a redirect (an immediate meta refresh). It is what
+// a crawler follows.
 func DiscoverLinks(pageURL, src string) []string {
 	d := parseDocument(src)
 	base, err := url.Parse(pageURL)
 	if err != nil {
 		return nil
 	}
-	base = d.resolveBase(base)
 	seen := map[string]bool{}
 	var out []string
+	if u := d.redirectTarget(base); u != nil {
+		seen[u.String()] = true
+		out = append(out, u.String())
+	}
+	base = d.resolveBase(base)
 	for _, a := range d.anchors {
 		if !a.hasHref {
 			continue

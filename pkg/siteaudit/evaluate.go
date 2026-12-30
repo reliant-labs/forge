@@ -707,7 +707,7 @@ func (a *auditor) judgeIndexingSite() {
 	if a.expect == IndexingNoindex {
 		var routes []string
 		for _, ps := range a.pages {
-			if ps.ok && ps.indexable {
+			if ps.ok && ps.indexable && ps.redirect == nil {
 				routes = append(routes, ps.route)
 			}
 		}

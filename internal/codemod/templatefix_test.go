@@ -126,8 +126,8 @@ func TestTemplateFix_CmdServerConfig(t *testing.T) {
 	block := regexp.MustCompile(`(?s)// ServerConfig is the serverkit\.Config.*?\n}\n\n?`)
 	for name, data := range map[string]codegen.CmdServerTemplateData{
 		"one config": {Module: "example.com/fx", Name: "fx", ConfigFields: codegen.DefaultConfigFieldNames()},
-		"root configs": {Module: "example.com/fx", Name: "fx", ConfigFields: codegen.DefaultConfigFieldNames(),
-			ConfigInputs: []codegen.ServeConfigInput{{Name: "RoleConfig", Doc: "the role config", Fields: map[string]bool{"Port": true}}}},
+		"root configs it does not read": {Module: "example.com/fx", Name: "fx", ConfigFields: codegen.DefaultConfigFieldNames(),
+			ConfigInputs: []codegen.ServeConfigInput{{Name: "RoleConfig", Doc: "the role config"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -162,6 +162,32 @@ func TestTemplateFix_CmdServerConfig(t *testing.T) {
 				t.Fatalf("a second run must change nothing, got %+v", again)
 			}
 		})
+	}
+
+	// A serverkitConfig that reads the command's configs is listed, never
+	// given a ServerConfig that hands it none: reliant's refuses an empty
+	// rootConfigs, and the template's drops the settings they carry.
+	out, err := templates.ProjectTemplates().Render("cmd-tree-serve-graph.go.tmpl", codegen.CmdServerTemplateData{
+		Module: "example.com/fx", Name: "fx",
+		ConfigInputs: []codegen.ServeConfigInput{{Name: "RoleConfig", Doc: "the role config", Fields: map[string]bool{"Port": true}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{
+		"template": block.ReplaceAllString(string(out), ""),
+		"reliant": "package cmd\n\nfunc runRoot() {}\n\nfunc serverkitConfig(cfg *config.Config, configs rootConfigs) (serverkit.Config, error) {\n" +
+			"\tif c := configs.RoleConfig; c != nil {\n\t\treturn serverkit.Config{Addr: c.Addr}, nil\n\t}\n\treturn serverkit.Config{}, errNoAddr\n}\n",
+	} {
+		dir := t.TempDir()
+		tfWrite(t, dir, "go.mod", "module example.com/fx\n\ngo 1.24\n")
+		tfWrite(t, dir, "cmd/fx/cmd/serve.go", src)
+		rep := runFix(t, dir, "cmd-server-config", true)
+		if rep.Changed() || tfRead(t, dir, "cmd/fx/cmd/serve.go") != src {
+			t.Errorf("%s: rewrote a serve.go whose serverkitConfig reads the command's configs: %+v", name, rep)
+		}
+		if len(rep.Next) != 1 || !strings.Contains(rep.Next[0], "rootConfigs{RoleConfig: role}") {
+			t.Errorf("%s: want the edit listed, got %+v", name, rep)
+		}
 	}
 
 	// A pre-graph serve.go (no runRoot) never had ServerConfig to gain.

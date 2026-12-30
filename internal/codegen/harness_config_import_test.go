@@ -167,8 +167,8 @@ func New(deps Deps) (*Service, error) { return &Service{deps: deps}, nil }
 		rel  string
 		want []string
 	}{
-		{"internal/widget", []string{`"example.com/proj/pkg/config"`, "func WithConfig(cfg *config.Config) TestOption", "Config: cfg.cfg"}},
-		{"internal/gadget", []string{`config "example.com/proj/internal/settings"`, "func WithConfig(cfg *config.Config) TestOption", "Config: cfg.cfg"}},
+		{"internal/widget", []string{`"example.com/proj/pkg/config"`, "func WithConfig(cfg *config.Config) TestOption", "deps.Config = cfg.cfg"}},
+		{"internal/gadget", []string{`config "example.com/proj/internal/settings"`, "func WithConfig(cfg *config.Config) TestOption", "deps.Config = cfg.cfg"}},
 		{"internal/handlers/api", []string{`"example.com/proj/pkg/config"`, "func WithConfig(cfg *config.Config) TestOption", "deps.Config = cfg.cfg"}},
 	}
 	for _, c := range cases {
@@ -526,7 +526,7 @@ func New(deps Deps) (*Service, error) { return &Service{deps: deps}, nil }
 			"cfg    *config.TraderConfig",
 			"func WithConfig(cfg *config.TraderConfig) TestOption",
 			"cfg:    config.DefaultsTraderConfig(),",
-			"Config: cfg.cfg",
+			"deps.Config = cfg.cfg",
 		}, []string{"config.Config", "config.Defaults()"}},
 		{"internal/handlers/api", []string{
 			"func WithConfig(cfg *config.TraderConfig) TestOption",

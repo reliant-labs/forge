@@ -1,5 +1,5 @@
 {
-  "rules_version": "1",
+  "rules_version": "2",
   "site": {
     "url": "https://intl.example",
     "host": "intl.example",

@@ -513,6 +513,205 @@ func TestPlacementPrerequisitesInventoryOnlyConsumer(t *testing.T) {
 	}
 }
 
+// requireConformance checks what forge guarantees a reader of the sealed graph,
+// on the sealed bytes as a reader decodes them: the graph is valid; every
+// binding names a sealed object by exact identity and hash; every cluster item
+// binds the object it names; and every hosted record is an item, as every
+// clustered runtime object and ConfigMap is bound.
+func requireConformance(t *testing.T, b Bundle) {
+	t.Helper()
+	doc, err := release.DecodeBundleDoc(b.ConfigBlob())
+	if err != nil {
+		t.Fatalf("sealed bundle does not decode: %v", err)
+	}
+	p := doc.PlacementPrerequisites
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	object := func(o release.ShapeObject) release.PlacementObject {
+		return release.PlacementObject{Cluster: o.Cluster, APIVersion: o.APIVersion, Kind: o.Kind, Namespace: o.Namespace, Name: o.Name}
+	}
+	itself := func(k release.PlacementKey, o release.PlacementObject) bool {
+		return k.Cluster == o.Cluster && k.Namespace == o.Namespace && k.Kind == o.Kind && k.Name == o.Name
+	}
+	hashes := map[release.PlacementObject]string{}
+	for _, o := range doc.Shape.Objects {
+		hashes[object(o)] = o.Hash
+	}
+	bound, self, items := map[release.PlacementObject]bool{}, map[release.PlacementKey]bool{}, map[release.PlacementKey]bool{}
+	for _, bd := range p.Bindings {
+		if hashes[bd.Object] != bd.ManifestHash {
+			t.Errorf("binding names no sealed object by identity and hash: %+v", bd)
+		}
+		bound[bd.Object] = true
+		self[bd.Item] = self[bd.Item] || itself(bd.Item, bd.Object)
+	}
+	for _, it := range p.Items {
+		items[it.Key] = true
+		if it.Key.Runtime == "cluster" && !self[it.Key] {
+			t.Errorf("cluster item does not bind its own object: %+v", it)
+		}
+	}
+	for _, o := range doc.Shape.Objects {
+		switch {
+		case o.Cluster == release.BundleHostedCluster:
+			if !items[release.PlacementKey{Runtime: "hosted", Actuator: "platform", Cluster: o.Cluster, Namespace: o.Namespace, Kind: o.Kind, Name: o.Name}] {
+				t.Errorf("hosted record is no item: %s/%s", o.Kind, o.Name)
+			}
+		case o.Cluster != "" && (release.PlacementRuntimeKind(o.Kind) || o.Kind == "ConfigMap"):
+			if !bound[object(o)] {
+				t.Errorf("sealed object is unbound: %s %s/%s", o.Kind, o.Namespace, o.Name)
+			}
+		}
+	}
+}
+
+// inNamespace moves an ownedDoc out of namespace app.
+func inNamespace(doc, namespace string) string {
+	return strings.Replace(doc, "namespace: app", "namespace: "+namespace, 1)
+}
+
+// floorEnv is a mixed env whose manifests group kube-dns-floor renders one
+// ConfigMap into kube-system, where nothing forge places runs.
+func floorEnv() BuildInput {
+	in := placementBuildInput()
+	in.Placements = []PlacementDeclaration{
+		{Workload: "api", Runtime: "cluster", Actuator: "forge"},
+		{Workload: "kube-dns-floor", Runtime: "cluster", Actuator: "forge"},
+		{Workload: "web", Runtime: "hosted", Actuator: "platform", Dependencies: []string{"api", "kube-dns-floor"}},
+	}
+	in.Shape.Manifests += inNamespace(ownedDoc("kube-dns-floor", "v1", "ConfigMap", "kube-dns-autoscaler", "data: {linear: '{\"min\":3}'}\n"), "kube-system")
+	return in
+}
+
+// A control plane's reader admits no unbound ConfigMap, and a binding names an
+// item of the object's own namespace. So an inventory-only group's ConfigMap in
+// a namespace with no item is its own item, bound to itself, with no edge:
+// nothing waits on it (#3668).
+func TestPlacementPrerequisitesInventoryOnlyLoneConfigMap(t *testing.T) {
+	in := floorEnv()
+	b, err := Build(t.Context(), in)
+	if err != nil {
+		t.Fatalf("a lone ConfigMap of an inventory-only group must compose: %v", err)
+	}
+	requireConformance(t, b)
+	p := b.Doc.PlacementPrerequisites
+	want := release.PlacementKey{Runtime: "cluster", Actuator: "forge", Cluster: "prod", Namespace: "kube-system", Kind: "ConfigMap", Name: "kube-dns-autoscaler"}
+	if !slices.Contains(p.Items, release.PlacementItem{Key: want, Workload: "kube-dns-floor"}) {
+		t.Fatalf("items = %+v, want %+v", p.Items, want)
+	}
+	var bindings []release.PlacementBinding
+	for _, bd := range p.Bindings {
+		if bd.Item == want || bd.Object.Name == want.Name {
+			bindings = append(bindings, bd)
+		}
+	}
+	hash := ""
+	for _, o := range b.Doc.Shape.Objects {
+		if o.Name == want.Name {
+			hash = o.Hash
+		}
+	}
+	binding := release.PlacementBinding{Item: want, Object: release.PlacementObject{Cluster: "prod", APIVersion: "v1", Kind: "ConfigMap", Namespace: "kube-system", Name: want.Name}, ManifestHash: hash}
+	if len(bindings) != 1 || bindings[0] != binding {
+		t.Fatalf("bindings = %+v, want only %+v", bindings, binding)
+	}
+	for _, e := range p.Edges {
+		if e.Predecessor == want || e.Dependent == want {
+			t.Fatalf("the ConfigMap's item has an edge: %+v", e)
+		}
+	}
+
+	// A second ConfigMap of the group in that namespace is another item, not
+	// a helper of the first.
+	in.Shape.Manifests += inNamespace(ownedDoc("kube-dns-floor", "v1", "ConfigMap", "kube-dns-notes", "data: {k: v}\n"), "kube-system")
+	b, err = Build(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireConformance(t, b)
+	for _, bd := range b.Doc.PlacementPrerequisites.Bindings {
+		if bd.Object.Namespace == "kube-system" && bd.Item.Name != bd.Object.Name {
+			t.Fatalf("a lone ConfigMap's item binds another object: %+v", bd)
+		}
+	}
+	if len(b.Doc.PlacementPrerequisites.Items) != len(p.Items)+1 {
+		t.Fatalf("items = %+v, want one more", b.Doc.PlacementPrerequisites.Items)
+	}
+}
+
+// The item orders nothing: a dependency on the group still resolves THROUGH it,
+// declared (web -> kube-dns-floor -> api) and by delivery unit (server waits
+// for the group's unit, which waits for data).
+func TestPlacementPrerequisitesOrdersThroughALoneConfigMap(t *testing.T) {
+	in := floorEnv()
+	in.Placements[1].Dependencies = []string{"api"}
+	in.Placements[2].Dependencies = []string{"kube-dns-floor"}
+	in.Placements = append(in.Placements, PlacementDeclaration{Workload: "db", Runtime: "cluster", Actuator: "forge"})
+	in.Shape.Manifests = unitDoc("Deployment", "apps/v1", "db", "db", "data") +
+		inNamespace(unitDoc("ConfigMap", "v1", "kube-dns-autoscaler", "kube-dns-floor", "floor"), "kube-system") +
+		unitDoc("Deployment", "apps/v1", "api", "api", "server") + hostedWebDoc
+	in.Units = []release.DeliveryUnit{{Name: "data"}, {Name: "floor", After: []string{"data"}}, {Name: "server", After: []string{"floor"}}}
+	b, err := Build(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireConformance(t, b)
+	var got []string
+	for _, e := range b.Doc.PlacementPrerequisites.Edges {
+		got = append(got, e.Predecessor.Name+"->"+e.Dependent.Name)
+	}
+	slices.Sort(got)
+	if want := []string{"api->web", "db->api"}; !slices.Equal(got, want) {
+		t.Fatalf("edges = %v, want %v", got, want)
+	}
+}
+
+// What stays refused in a namespace with no item: whatever no component owns
+// (a controller or a ConfigMap, even beside a lone ConfigMap's item, which is
+// no broadcast target), and a ConfigMap two components claim.
+func TestPlacementPrerequisitesLoneConfigMapRefusals(t *testing.T) {
+	unowned := func(apiVersion, kind, name string) string {
+		return inNamespace(clusterDoc(apiVersion, kind, name, true, ""), "kube-system")
+	}
+	tests := map[string]struct {
+		mutate func(*BuildInput)
+		want   string
+	}{
+		"unowned controller": {
+			func(in *BuildInput) { in.Shape.Manifests += unowned("apps/v1", "Deployment", "stray") },
+			"unbound broadcast prerequisite Deployment/stray",
+		},
+		"unowned ConfigMap": {
+			func(in *BuildInput) { in.Shape.Manifests += unowned("v1", "ConfigMap", "stray") },
+			"unbound broadcast prerequisite ConfigMap/stray",
+		},
+		"a ConfigMap kind of another group": {
+			func(in *BuildInput) {
+				in.Shape.Manifests += inNamespace(ownedDoc("kube-dns-floor", "example.com/v1", "ConfigMap", "custom", "spec: {}\n"), "kube-public")
+			},
+			"unbound broadcast prerequisite ConfigMap/custom",
+		},
+		"two owners": {
+			func(in *BuildInput) {
+				in.Placements = append(in.Placements, PlacementDeclaration{Workload: "other", Runtime: "cluster", Actuator: "forge"})
+				in.Shape.Manifests = strings.Replace(in.Shape.Manifests, `'["kube-dns-floor"]'`, `'["kube-dns-floor","other"]'`, 1)
+			},
+			"several release owners",
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			in := floorEnv()
+			tc.mutate(&in)
+			_, err := Build(t.Context(), in)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // A ConfigMap whose only owner runs in another namespace would be bound to
 // nothing, which a control plane's reader refuses; the producer refuses it
 // first, naming it.

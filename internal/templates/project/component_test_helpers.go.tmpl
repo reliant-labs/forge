@@ -121,6 +121,9 @@ type testConfig struct {
 	placeholders bool
 	// validateRequests is WithRequestValidation.
 	validateRequests bool
+{{- else if .UnfilledDeps}}
+	// placeholders is WithPlaceholderDeps.
+	placeholders bool
 {{- end}}
 }
 
@@ -198,6 +201,18 @@ func WithRequestValidation() TestOption {
 // control-plane URL, say, reads as self-hosted. No value of a config message
 // is distinguishable from configuration, so a row whose behaviour turns on
 // config supplies the config it means through With{{.FieldName}}Deps.
+func WithPlaceholderDeps() TestOption {
+	return func(c *testConfig) { c.placeholders = true }
+}
+{{- else if .UnfilledDeps}}
+
+// WithPlaceholderDeps fills every required Deps field this harness cannot
+// construct ({{range $i, $d := .UnfilledDeps}}{{if $i}}, {{end}}{{$d.FieldName}}{{end}}), and that is still nil, with a
+// never-initialised stand-in: new(T) for a pointer, an empty map or slice, an
+// unbuffered channel, or a func that panics naming the field. It is for a test
+// that never reaches those dependencies; any other supplies real ones through
+// With{{.FieldName}}Deps. new(T) of a generated config message is a valid, EMPTY
+// config, not an inert handle: the package runs on it.
 func WithPlaceholderDeps() TestOption {
 	return func(c *testConfig) { c.placeholders = true }
 }
@@ -347,6 +362,86 @@ func newTest{{.FieldName}}Deps(cfg *testConfig) Deps {
 {{- end}}
 	return deps
 }
+{{- else}}
+// NewTest{{.FieldName}} creates a test instance of the {{.FieldName}} package with
+// test defaults: a testkit.Logger(t) logger, whose records print only if the
+// test fails, and a double for each required interface dependency. With{{.FieldName}}Deps
+// replaces them whole: {{.ConstructorName}} then gets exactly the Deps the test passed, so
+// a test can check what it refuses.
+{{- if .UnfilledDeps}}
+// A construction failure names any dependency this harness cannot build that
+// is still nil, and how to supply it.
+{{- end}}
+func NewTest{{.FieldName}}(t *testing.T, opts ...TestOption) {{if .ConstructorType}}{{.ConstructorType}}{{else}}Service{{end}} {
+	t.Helper()
+	cfg := testkit.ApplyOptions(defaultTestConfig(t), opts...)
+	var deps Deps
+	if cfg.deps != nil {
+		deps = *cfg.deps
+	} else {
+{{- if .HasLogger}}
+		deps.Logger = cfg.logger.With("package", "{{.Name}}")
+{{- end}}
+{{- if .ConfigImport}}
+		deps.Config = cfg.cfg
+{{- end}}
+{{- if .HasDB}}
+		deps.DB = cfg.database()
+{{- end}}
+{{- range .AutoMocks}}
+		// {{.FieldName}} ({{.Interface}}) gets the mock forge generates for it; an
+		// unset method returns contractkit.MockNotSet, never a nil error.
+		deps.{{.FieldName}} = &{{.MockType}}{}
+{{- end}}
+{{- range .AutoStubs}}
+		// {{.FieldName}} ({{.InterfaceQualified}}) has no forge mock, so it gets the
+		// {{.StubType}} below; an unset method returns testkit.StubNotConfigured.
+		deps.{{.FieldName}} = &{{.StubType}}{}
+{{- end}}
+{{- range .FuncDefaults}}
+		// {{.FieldName}} gets the real {{if .NeedsTime}}clock{{else}}id generator{{end}}, as compose.go gives it.
+		deps.{{.FieldName}} = {{.Expr}}
+{{- end}}
+{{- range .UnresolvedStubs}}
+		// NOT FILLED: {{.FieldName}} ({{.TypeExpr}}). {{if .Reason}}{{.Reason}}{{else}}forge couldn't load
+		// the package that declares it, or a double cannot implement it{{end}}.
+		// Supply it through With{{$.FieldName}}Deps.
+{{- end}}
+{{- range .UnfilledDeps}}
+		// NOT FILLED: {{.FieldName}} ({{.TypeExpr}}). forge has no default for this
+		// type. Supply it through With{{$.FieldName}}Deps, mark the field
+		// `//forge:optional-dep` if nil is acceptable, or pass
+		// WithPlaceholderDeps() to a test that never reaches it.
+{{- end}}
+	}
+{{- if .UnfilledDeps}}
+	if cfg.placeholders {
+{{- range .UnfilledDeps}}
+		testkit.Placeholder(&deps.{{.FieldName}}, "Deps.{{.FieldName}}")
+{{- end}}
+	}
+{{- end}}
+{{- if .Fallible}}
+	svc, err := {{.ConstructorName}}(deps)
+	if err != nil {
+{{- if .UnfilledDeps}}
+		var unfilled []string
+{{- range .UnfilledDeps}}
+		if deps.{{.FieldName}} == nil {
+			unfilled = append(unfilled, {{printf "%q" (printf "Deps.%s (%s)" .FieldName .TypeExpr)}})
+		}
+{{- end}}
+		t.Fatalf("creating {{.Name}} package: %v%s", err, testkit.UnfilledDepsHint("With{{.FieldName}}Deps", unfilled...))
+{{- else}}
+		t.Fatalf("creating {{.Name}} package: %v", err)
+{{- end}}
+	}
+	return svc
+{{- else}}
+	return {{.ConstructorName}}(deps)
+{{- end}}
+}
+{{- end}}
 {{- $svc := . }}
 {{- range .AutoStubs}}
 
@@ -366,7 +461,7 @@ func newTest{{.FieldName}}Deps(cfg *testConfig) Deps {
 // as a forge contract mock:
 {{- else -}}
 // {{.StubType}} stands in for {{.InterfaceQualified}} (Deps.{{.FieldName}}) so
-// NewTest{{$svc.FieldName}} can construct the service even when the field is
+// NewTest{{$svc.FieldName}} can construct the {{if $svc.IsService}}service{{else}}package{{end}} even when the field is
 // required by validateDeps. forge mocks this interface nowhere (no mock_gen.go
 // has it), so the harness synthesizes this double, the same shape as a forge
 // contract mock:
@@ -419,6 +514,7 @@ func ({{.Receiver}} *{{$stub}}) {{.Name}}({{.NamedParams}}){{if .Results}} {{.Re
 }
 {{- end}}
 {{- end}}
+{{- if .IsService}}
 
 // NewTest{{.FieldName}}Server creates an httptest.Server with the {{.FieldName}} service registered.
 // Returns the server and a typed Connect client.
@@ -453,54 +549,6 @@ func NewTest{{.FieldName}}Server(t *testing.T, opts ...TestOption) (*httptest.Se
 		handlerOpts = append(handlerOpts, testkit.ValidateRequests())
 	}
 	return testkit.NewConnectClient(t, svc.{{if .MountMethod}}{{.MountMethod}}{{else}}Register{{end}}, {{.ProtoConnectPkg}}.New{{.ConnectServiceGoName}}Client, handlerOpts...)
-{{- end}}
-}
-{{- else}}
-// NewTest{{.FieldName}} creates a test instance of the {{.FieldName}} package with
-// test defaults. By default, deps are minimal (just a testkit.Logger(t)
-// logger, whose records print only if the test fails).
-// Use options to override specific deps.
-func NewTest{{.FieldName}}(t *testing.T, opts ...TestOption) {{if .ConstructorType}}{{.ConstructorType}}{{else}}Service{{end}} {
-	t.Helper()
-	cfg := testkit.ApplyOptions(defaultTestConfig(t), opts...)
-{{- if .Fallible}}
-	if cfg.deps != nil {
-		svc, err := {{.ConstructorName}}(*cfg.deps)
-		if err != nil {
-			t.Fatalf("creating {{.Name}} package: %v", err)
-		}
-		return svc
-	}
-	svc, err := {{.ConstructorName}}(Deps{
-{{- if .HasLogger}}
-		Logger: cfg.logger.With("package", "{{.Name}}"),
-{{- end}}
-{{- if .ConfigImport}}
-		Config: cfg.cfg,
-{{- end}}
-{{- if .HasDB}}
-		DB: cfg.database(),
-{{- end}}
-	})
-	if err != nil {
-		t.Fatalf("creating {{.Name}} package: %v", err)
-	}
-	return svc
-{{- else}}
-	if cfg.deps != nil {
-		return {{.ConstructorName}}(*cfg.deps)
-	}
-	return {{.ConstructorName}}(Deps{
-{{- if .HasLogger}}
-		Logger: cfg.logger.With("package", "{{.Name}}"),
-{{- end}}
-{{- if .ConfigImport}}
-		Config: cfg.cfg,
-{{- end}}
-{{- if .HasDB}}
-		DB: cfg.database(),
-{{- end}}
-	})
 {{- end}}
 }
 {{- end}}

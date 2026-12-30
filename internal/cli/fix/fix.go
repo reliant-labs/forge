@@ -157,7 +157,8 @@ func printCodemodReport(out io.Writer, c codemod.Codemod, rep codemod.Report, dr
 }
 
 func newNarrowDepsCmd(f *factory.Factory) *cobra.Command {
-	return &cobra.Command{
+	var dryRun bool
+	cmd := &cobra.Command{
 		Use:   "narrow-deps <package-dir>",
 		Short: "Declare the interfaces a component's Deps actually use, and retype its fields to them",
 		Long: `Narrow a component's Deps to what it uses (composition graph, least knowledge).
@@ -186,7 +187,7 @@ reasoned //nolint:interfacebloat rather than split into embedded roles to fit:
 the lint counts an embedded interface as one entry, so a split would pass the
 count with the dependency exactly as wide. The interface is what the package
 calls; to shrink it, split the package.`,
-		Example: "  forge fix narrow-deps internal/handlers/tools_daemon",
+		Example: "  forge fix narrow-deps internal/handlers/tools_daemon --dry-run\n  forge fix narrow-deps internal/handlers/tools_daemon",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd, err := os.Getwd()
@@ -194,7 +195,7 @@ calls; to shrink it, split the package.`,
 				return err
 			}
 			dir := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(args[0], "./")))
-			res, err := depsurface.Narrow(cwd, dir)
+			res, err := depsurface.PlanNarrow(cwd, dir)
 			if err != nil {
 				return err
 			}
@@ -206,12 +207,27 @@ calls; to shrink it, split the package.`,
 				fmt.Fprintf(out, "  %s: nothing to narrow — every foreign interface field is used in full\n", res.Dir)
 				return nil
 			}
+			mark := "✅"
+			if dryRun {
+				mark = "would narrow:"
+			}
 			for _, n := range res.Narrowed {
 				embeds := ""
 				if len(n.Embeds) > 0 {
 					embeds = "embeds " + strings.Join(n.Embeds, ", ") + "; "
 				}
-				fmt.Fprintf(out, "  ✅ Deps.%s: %s → %s (%s%d method(s): %s)\n", n.Field, n.From, n.To, embeds, len(n.Methods), strings.Join(n.Methods, ", "))
+				fmt.Fprintf(out, "  %s Deps.%s: %s → %s (%s%d method(s): %s)\n", mark, n.Field, n.From, n.To, embeds, len(n.Methods), strings.Join(n.Methods, ", "))
+			}
+			mock := filepath.ToSlash(filepath.Join(res.Dir, "mock_gen.go"))
+			if dryRun {
+				for _, b := range res.Bloated {
+					fmt.Fprintf(out, "  ⚠️  %s\n", b)
+				}
+				fmt.Fprintf(out, "  would declare in %s, mocked in %s\n", res.File, mock)
+				return nil
+			}
+			if err := depsurface.Apply(res); err != nil {
+				return err
 			}
 			target := filepath.Join(cwd, filepath.FromSlash(res.File))
 			// The mock alone: GenerateWithOptions also deletes the package's
@@ -226,10 +242,12 @@ calls; to shrink it, split the package.`,
 			for _, b := range res.Bloated {
 				fmt.Fprintf(out, "  ⚠️  %s\n", b)
 			}
-			fmt.Fprintf(out, "  ✅ declared in %s, mocked in %s\n", res.File, filepath.ToSlash(filepath.Join(res.Dir, "mock_gen.go")))
+			fmt.Fprintf(out, "  ✅ declared in %s, mocked in %s\n", res.File, mock)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "List what would be narrowed; change nothing")
+	return cmd
 }
 
 // migrationSkillShipped reports whether forge still ships the migration

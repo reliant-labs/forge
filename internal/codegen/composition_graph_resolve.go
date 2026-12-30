@@ -145,7 +145,7 @@ func (r *graphResolver) resolve(n *graphNode, df DepsField) (resolved, *graphPro
 	// 0. A generated route set's per-service options are configuration the
 	// author fills in compose.go.
 	if n.Kind == nodeRoutes && df.Name == "Options" {
-		return resolved{Expr: "MountOptions{}", Comment: "per-service mountkit options on top of the listener's chain — yours"}, nil
+		return resolved{Expr: df.Type + "{}", Comment: "per-service mountkit options on top of the listener's chain — yours"}, nil
 	}
 
 	// 1. Graph inputs.

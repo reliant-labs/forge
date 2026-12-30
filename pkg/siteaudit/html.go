@@ -2,6 +2,7 @@ package siteaudit
 
 import (
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -60,16 +61,22 @@ func ExtractHead(src string) Head {
 
 // DiscoverLinks returns the absolute http(s) URLs a page's anchors point at,
 // resolved against pageURL and the document's <base href>, fragments
-// removed, deduplicated, in document order. It is what a crawler follows.
+// removed, deduplicated, in document order, after the URL the document
+// redirects to when it is a redirect (an immediate meta refresh). It is what
+// a crawler follows.
 func DiscoverLinks(pageURL, src string) []string {
 	d := parseDocument(src)
 	base, err := url.Parse(pageURL)
 	if err != nil {
 		return nil
 	}
-	base = d.resolveBase(base)
 	seen := map[string]bool{}
 	var out []string
+	if u := d.redirectTarget(base); u != nil {
+		seen[u.String()] = true
+		out = append(out, u.String())
+	}
+	base = d.resolveBase(base)
 	for _, a := range d.anchors {
 		if !a.hasHref {
 			continue
@@ -94,6 +101,7 @@ type document struct {
 	descriptions []string
 	canonicals   []string
 	robots       []string
+	refresh      string // the first <meta http-equiv="refresh"> content in the head
 	viewport     string
 	hasViewport  bool
 	base         string
@@ -179,6 +187,9 @@ func (d *document) meta(n *html.Node, inHead bool) {
 	content := strings.TrimSpace(attr(n, "content"))
 	name := strings.ToLower(strings.TrimSpace(attr(n, "name")))
 	prop := strings.ToLower(strings.TrimSpace(attr(n, "property")))
+	if inHead && d.refresh == "" && strings.EqualFold(strings.TrimSpace(attr(n, "http-equiv")), "refresh") {
+		d.refresh = content
+	}
 	switch {
 	case name == "description" && inHead:
 		d.descriptions = append(d.descriptions, collapse(content))
@@ -289,6 +300,31 @@ func (d *document) resolveBase(page *url.URL) *url.URL {
 		return page
 	}
 	return b
+}
+
+// immediateRefresh matches a meta refresh with no delay, capturing its URL:
+// "0; url=/new", "0;URL='/new'", "0, /new".
+var immediateRefresh = regexp.MustCompile(`(?i)^0+(?:\.[0-9.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(.*)$`)
+
+// redirectTarget is where the document at page sends every visitor: the URL
+// of a <meta http-equiv="refresh"> with no delay, which is how a static host
+// publishes a redirect as a file. Search engines treat it as a permanent
+// one. nil when there is none, when it waits first (the page is read), or
+// when it names page itself. /x/ and /x are different URLs.
+func (d *document) redirectTarget(page *url.URL) *url.URL {
+	m := immediateRefresh.FindStringSubmatch(d.refresh)
+	if m == nil || m[1] == "" {
+		return nil
+	}
+	href := m[1]
+	if q := href[0]; q == '"' || q == '\'' {
+		href, _, _ = strings.Cut(href[1:], string(q))
+	}
+	target := resolveHTTP(d.resolveBase(page), strings.TrimSpace(href))
+	if target == nil || normURL(target.String()) == normURL(page.String()) {
+		return nil
+	}
+	return target
 }
 
 // resolveHTTP resolves href against base and returns it when it is an

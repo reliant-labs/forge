@@ -320,9 +320,9 @@ func TestCompareSiteAudits(t *testing.T) {
 func TestSiteAuditFactsJSON(t *testing.T) {
 	a := withNewErrors(audit(80, 92, 95, 95, SiteAuditRoute{Route: "/", SEO: ip(80), PreviousSEO: ip(92)}),
 		SiteAuditFinding{Code: "indexing_mismatch", Category: siteaudit.CategorySEO, Route: "/"})
-	want := `{"frontend":"web","release":"v2","state":"done","rules_version":"1","seo":80,"a11y":95,` +
+	want := `{"frontend":"web","release":"v2","state":"done","rules_version":"` + siteaudit.RulesVersion + `","seo":80,"a11y":95,` +
 		`"routes":[{"route":"/","seo":80,"previous_seo":92}],` +
-		`"previous":{"release":"v1","rules_version":"1","seo":92,"a11y":95},` +
+		`"previous":{"release":"v1","rules_version":"` + siteaudit.RulesVersion + `","seo":92,"a11y":95},` +
 		`"new_errors":[{"code":"indexing_mismatch","category":"seo","route":"/","baseline_scope":"route","baseline_score":90}]}`
 	if got := mustJSON(t, a); got != want {
 		t.Errorf("json = %s\nwant   %s", got, want)

@@ -66,12 +66,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The release steps from this workflow's commit, before the tag's
-      # checkout replaces the workspace.
+      # checkout replaces the workspace. The whole tree: after a non-cone sparse
+      # checkout, the next one in the same directory stays sparse.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: scripts/release-component-image.sh
-          sparse-checkout-cone-mode: false
 
       - name: Install the release steps
         run: install -m 0755 scripts/release-component-image.sh "$RUNNER_TEMP/release-component-image.sh"

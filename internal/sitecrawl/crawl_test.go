@@ -210,6 +210,41 @@ func TestCrawlFollowsNoRedirectAndReadsGzipSitemaps(t *testing.T) {
 	}
 }
 
+// TestCrawlFollowsARedirectDocument: a document that is only an immediate
+// meta refresh, with no anchor beside it, leads the crawl to its target as a
+// Location does, so a target that is gone is reported and one that answers is
+// audited.
+func TestCrawlFollowsARedirectDocument(t *testing.T) {
+	t.Parallel()
+	stub := func(to string) string {
+		return `<html lang="en"><head><meta http-equiv="refresh" content="0; url=` + to + `"><title>Moved</title></head></html>`
+	}
+	dir := writeSite(t, map[string]string{
+		"index.html": page("Home", `<a href="/old">old</a><a href="/older">older</a>`),
+		"old.html":   stub("/new"), "older.html": stub("/gone"),
+		"new.html": page("New", "new"), "404.html": page("Not found", "nf"),
+	})
+	const site = "https://acme.example"
+	res, err := Crawl(context.Background(), Options{
+		Site: site, Fetcher: HandlerFetcher{Host: "acme.example", Handler: DirHandler(dir, "")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if urls := pageURLs(res.Input); !slices.Contains(urls, site+"/new") {
+		t.Errorf("pages = %v, want the redirect's target among them", urls)
+	}
+	var broken []string
+	for _, f := range siteaudit.Evaluate(res.Input).Findings {
+		if f.Code == "link_broken" {
+			broken = append(broken, f.Route+" -> "+f.Ref)
+		}
+	}
+	if want := []string{"/older -> " + site + "/gone"}; !slices.Equal(broken, want) {
+		t.Errorf("link_broken = %v, want %v", broken, want)
+	}
+}
+
 func TestCrawlPageCapStatusChecksTheRest(t *testing.T) {
 	t.Parallel()
 	dir := writeSite(t, map[string]string{

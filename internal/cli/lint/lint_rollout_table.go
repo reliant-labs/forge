@@ -487,6 +487,9 @@ var newRules = []rolloutGroup{
 	// forge lint: an env whose DockerBuild.context is a path `forge env build`
 	// refuses (lint_build_context.go). The rule reports it before a build.
 	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A project can render an env it never builds (a sample, or a context since replaced by a promoted image); warn for a release before a context the build refuses fails forge lint"}, Rules: []string{ruleBuildContextOutsideProject}},
+	// forge lint: a frontend that serves fixtures and can still reach a live
+	// service (fixtures_origins.go, forge#2725).
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A fixture env that renders today may carry a live origin; warn for a release so each can blank it or allow it with a reason before it fails forge lint"}, Rules: []string{ruleFixturesLiveOrigin}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

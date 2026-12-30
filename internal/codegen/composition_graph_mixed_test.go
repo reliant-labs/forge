@@ -462,3 +462,62 @@ func TestGenerateConfigLoader_LegacyGainsNoReachLoaders(t *testing.T) {
 		t.Error("a root without adopt changed the generated config")
 	}
 }
+
+// routes_gen.go sits beside the legacy mount surface, which declares its own
+// Inventory, MountOptions and Mount<Svc> methods. The legacy file is the one
+// forge generates, never a copy: what it declares is what must not collide.
+func TestGenerateGraph_MixedRoutesCompileBesideTheLegacyMounts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("graph assembly loads Go packages and the test builds the emitted package; runs in task test")
+	}
+	forgeDir, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, require, imports, register string }{
+		{"connect v1", "connectrpc.com/connect v1.21.1", `"connectrpc.com/connect"`, "Register(*http.ServeMux, ...connect.HandlerOption)"},
+		{"connect v2", "connectrpc.com/connect/v2 v2.2.0", `connect "connectrpc.com/connect/v2"`, "RegisterV2(*connect.Server)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeAppFiles(t, map[string]string{
+				"go.mod":                    fmt.Sprintf("module example.com/test\n\ngo 1.27.3\n\nrequire (\n\tgithub.com/reliant-labs/forge v1.7.0\n\t%s\n)\n\nreplace github.com/reliant-labs/forge => %s\n", tc.require, filepath.ToSlash(forgeDir)),
+				"internal/config/config.go": "package config\n\ntype Config struct{}\n",
+				"internal/middleware/mw.go": "package middleware\n\nimport \"github.com/reliant-labs/forge/pkg/authn\"\n\nvar ClaimsFromContext = authn.ClaimsFromContext\n",
+				"gen/services/items/v1/itemsv1connect/items.go": "package itemsv1connect\n\nconst ItemsServiceName = \"items.v1.ItemsService\"\n",
+				"internal/handlers/items/service.go":            "package items\n\nimport (\n\t\"net/http\"\n\n\t" + tc.imports + "\n)\n\ntype Deps struct{}\n\ntype Service struct{}\n\nfunc New(Deps) (*Service, error) { return &Service{}, nil }\n\nfunc (*Service) " + tc.register + " {}\n\nfunc (*Service) RegisterHTTP(*http.ServeMux, func(http.Handler) http.Handler) {}\n",
+				"internal/app/compose.go":                       "package app\n\nimport \"example.com/test/internal/handlers/items\"\n\ntype Infra struct{}\n\ntype Components struct{ Items *items.Service }\n\nfunc NewComponents(*Infra) (*Components, error) { return &Components{}, nil }\n",
+				"internal/app/roots.go":                         "package app\n\nimport \"context\"\n\ntype ClockDeps struct{ Routes *UserRoutes }\n\ntype Clock struct{}\n\nfunc NewClock(ClockDeps) (*Clock, error) { return &Clock{}, nil }\n\nfunc (*Clock) Run(context.Context) error { return nil }\n\n// Tick runs the clock on the graph.\n//\n//forge:root tick command=tick adopt\ntype Tick struct{ Clock *Clock }\n",
+			})
+			gen := GenContext{ProjectDir: dir, ModulePath: "example.com/test", Checksums: &checksums.FileChecksums{}}
+			services := []ServiceDef{{Name: "ItemsService", Package: "items.v1", ModulePath: "example.com/test"}}
+			if err := GenerateInventory(InventoryGenInput{GenContext: gen, Services: services}); err != nil {
+				t.Fatal(err)
+			}
+			if err := GenerateGraph(GraphGenInput{GenContext: gen, Services: services, Warnings: &strings.Builder{}, Mixed: true}); err != nil {
+				t.Fatal(err)
+			}
+			mixed, err := os.ReadFile(filepath.Join(dir, "internal/app", MixedComposeFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(mixed), "RouteOptions{}") {
+				t.Errorf("the root does not reach the route set, so its options type is untested:\n%s", mixed)
+			}
+			for _, name := range []string{"mounts_services_gen.go", "graph_gen.go", "routes_gen.go"} {
+				p := filepath.Join(dir, "internal/app", name)
+				clean, err := imports.Process(p, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, clean, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("go", "build", "-mod=mod", "./internal/app/")
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("build the mixed package: %v\n%s", err, out)
+			}
+		})
+	}
+}

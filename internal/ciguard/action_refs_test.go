@@ -65,6 +65,89 @@ func TestReleaseCosignIsForgesPin(t *testing.T) {
 	}
 }
 
+// actions/checkout turns a non-cone sparse checkout on in the repository's
+// config and off only in the worktree's, which it then stops reading: a later
+// full checkout in the same directory gets the sparse files alone. The three
+// image workflows failed that way at v1.62.1 ("go.mod does not exist").
+func TestNoCheckoutFollowsANonConeSparseOne(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkouts := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, bad, err := checkoutsAfterNonConeSparse(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		checkouts += n
+		for _, b := range bad {
+			t.Errorf("%s: %s", filepath.Base(f), b)
+		}
+	}
+	if checkouts == 0 {
+		t.Error("no checkout step found: this test reads nothing")
+	}
+
+	const sparse = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          sparse-checkout: x.sh\n"
+	const nonCone = sparse + "          sparse-checkout-cone-mode: false\n"
+	for _, tc := range []struct {
+		name, workflow string
+		want           int
+	}{
+		{"full after non-cone", nonCone + "      - uses: actions/checkout@v7\n", 1},
+		{"full after cone", sparse + "      - uses: actions/checkout@v7\n", 0},
+		{"another directory", nonCone + "      - uses: actions/checkout@v7\n        with:\n          path: other\n", 0},
+		{"another job", nonCone + "  b:\n    steps:\n      - uses: actions/checkout@v7\n", 0},
+		{"alone", nonCone, 0},
+	} {
+		_, bad, err := checkoutsAfterNonConeSparse([]byte(tc.workflow))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if len(bad) != tc.want {
+			t.Errorf("%s: found %q, want %d", tc.name, bad, tc.want)
+		}
+	}
+}
+
+// checkoutsAfterNonConeSparse counts a workflow's checkout steps and names
+// each that follows a non-cone sparse one in the same job and directory.
+func checkoutsAfterNonConeSparse(raw []byte) (n int, bad []string, err error) {
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Uses string            `yaml:"uses"`
+				With map[string]string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		return 0, nil, err
+	}
+	for name, job := range wf.Jobs {
+		sparse := map[string]bool{}
+		for _, step := range job.Steps {
+			if !strings.HasPrefix(step.Uses, "actions/checkout@") {
+				continue
+			}
+			n++
+			dir := filepath.Clean(step.With["path"])
+			if sparse[dir] {
+				bad = append(bad, "job "+name+": a checkout into "+dir+" follows a non-cone sparse one and stays sparse; check the whole tree out first, or use another path")
+			}
+			if step.With["sparse-checkout"] != "" && step.With["sparse-checkout-cone-mode"] == "false" {
+				sparse[dir] = true
+			}
+		}
+	}
+	return n, bad, nil
+}
+
 // A ref upstream does not have fails the run and is named; one that could not
 // be asked about fails it too, and is not called missing.
 func TestActionRefsNamesTheMissingRef(t *testing.T) {

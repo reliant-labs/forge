@@ -361,6 +361,37 @@ func TestNextMetadataUnmodelledSyntaxIsUnknown(t *testing.T) {
 
 // B2: pages sharing a URL are all judged, each finding naming its own file,
 // whatever order they arrive in.
+// TestJudgeLeavesRedirectFilesAlone: the redirects a build publishes as files,
+// the slash variant of a page (/pricing/ to /pricing) and one to another host
+// among them, have no finding; a real page with a noindex has its error.
+func TestJudgeLeavesRedirectFilesAlone(t *testing.T) {
+	t.Parallel()
+	stub := func(target string) string {
+		return `<html lang="en"><head><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0; url=` + target +
+			`"><link rel="canonical" href="` + target + `"><title>Moved</title></head></html>`
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		"pricing/index.html": stub("https://acme.example/pricing"),
+		"docs.html":          stub("https://docs.acme.example/"),
+		"hidden.html":        `<html lang="en"><head><meta name="robots" content="noindex"><title>Hidden</title></head></html>`,
+	})
+	pages, _, _, err := BuiltPages(dir, "dist", "https://acme.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := false
+	for _, f := range Judge("https://acme.example/", pages) {
+		if f.File != "dist/hidden.html" {
+			t.Errorf("%s: %s on a redirect", f.File, f.Code)
+		}
+		hidden = hidden || f.Code == "indexing_mismatch"
+	}
+	if !hidden {
+		t.Error("a noindex page has no indexing_mismatch")
+	}
+}
+
 func TestJudgeKeepsEveryPageThatSharesAURL(t *testing.T) {
 	t.Parallel()
 	good := `<html lang="en"><head><meta name="viewport" content="width=device-width"><title>Acme Rockets — rockets for everyone</title></head></html>`

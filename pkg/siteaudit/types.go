@@ -5,7 +5,7 @@ import "net/http"
 // RulesVersion names the rule set, severities and scoring tables this package
 // applies. It changes whenever a rule, a default severity or a weight does,
 // so a stored score is compared only with scores of the same version.
-const RulesVersion = "1"
+const RulesVersion = "2"
 
 // Input is everything an audit judges. Only Site and Pages are required;
 // every other fact that is absent leaves the rules that need it unjudged

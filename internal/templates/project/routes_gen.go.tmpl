@@ -50,7 +50,9 @@ import (
 {{- if .Audiences}}
 	"fmt"
 {{- end}}
+{{- if or .Services .Audiences}}
 	"log/slog"
+{{- end}}
 {{- if .Audiences}}
 	"strings"
 {{- end}}
@@ -63,8 +65,10 @@ import (
 {{- if .Audiences}}
 	"fmt"
 {{- end}}
+{{- if or .Services .Audiences}}
 	"log/slog"
 	"net/http"
+{{- end}}
 {{- if .Audiences}}
 	"strings"
 {{- end}}

@@ -187,6 +187,8 @@ type routesGenView struct {
 	// surface (mounts_services_gen.go) already declares Inventory and
 	// MountOptions: the first is left out, the second is OptionsType's.
 	Mixed bool
+	// KeepOptions retains the options declaration even without routes or mounts.
+	KeepOptions bool
 }
 
 // OptionsType is the per-service mount options type routes_gen.go declares.
@@ -269,8 +271,8 @@ func GenerateGraph(in GraphGenInput) error {
 		return fmt.Errorf("write internal/app/graph_gen.go: %w", err)
 	}
 	routesRel := filepath.Join("internal", "app", "routes_gen.go")
-	if len(routesView.Services)+len(routesView.Audiences) == 0 {
-		// Adopted roots that serve nothing have no route set.
+	if len(routesView.Services)+len(routesView.Audiences) == 0 && !routesView.KeepOptions {
+		// Adopted roots that serve nothing and no owned options need no file.
 		RetireGenerated(in.ProjectDir, routesRel, in.Checksums)
 	} else if err := writeForgeOwned(in.ProjectDir, routesRel, routesSrc, in.Checksums); err != nil {
 		return fmt.Errorf("write internal/app/routes_gen.go: %w", err)
@@ -793,6 +795,7 @@ func (m *graphModel) mixedRoutes(projectDir string) (routesGenView, error) {
 		}
 	}
 	view := m.routesView
+	view.KeepOptions = built[view.OptionsType()]
 	view.Services, view.Audiences, view.ConnectImports = nil, nil, nil
 	byAlias, connect := map[string]string{}, map[string]bool{}
 	for _, sv := range m.routesView.Services {

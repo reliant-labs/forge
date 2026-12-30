@@ -434,8 +434,10 @@ func (m *graphModel) namedRoutes(projectDir string) (map[string]bool, error) {
 		routes[av.Name], routes[av.Name+"Deps"], routes["New"+av.Name] = av.Name, av.Name, av.Name
 	}
 	mounts := map[string]string{}
+	fields := map[string]string{}
 	for _, sv := range m.routesView.Services {
 		mounts["Mount"+sv.FieldName] = m.compNode[sv.FieldName].Name
+		fields[sv.FieldName] = m.compNode[sv.FieldName].Name
 	}
 	sources := map[string][]byte{MixedComposeFile: []byte(m.compose)}
 	appDir := filepath.Join(projectDir, "internal", "app")
@@ -453,14 +455,27 @@ func (m *graphModel) namedRoutes(projectDir string) (map[string]bool, error) {
 		}
 	}
 	named := map[string]bool{}
+	var mounted []string
+	usesOptions := false
 	for n, src := range sources {
 		file, err := parser.ParseFile(token.NewFileSet(), n, src, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, fmt.Errorf("parse internal/app/%s: %w", n, err)
 		}
-		var mounted []string
-		usesOptions := false
 		ast.Inspect(file, func(x ast.Node) bool {
+			// Options fields also retain their service, without a mount call.
+			var field string
+			switch x := x.(type) {
+			case *ast.SelectorExpr:
+				field = x.Sel.Name
+			case *ast.KeyValueExpr:
+				if id, ok := x.Key.(*ast.Ident); ok {
+					field = id.Name
+				}
+			}
+			if c, ok := fields[field]; ok {
+				mounted = append(mounted, c)
+			}
 			id, ok := x.(*ast.Ident)
 			if !ok {
 				return true
@@ -474,12 +489,15 @@ func (m *graphModel) namedRoutes(projectDir string) (map[string]bool, error) {
 			usesOptions = usesOptions || id.Name == m.routesView.OptionsType()
 			return true
 		})
-		// The legacy mount surface has Mount<Svc> methods too; only a file
-		// that names the graph's options type calls the graph's.
-		if usesOptions {
-			for _, c := range mounted {
-				named[c] = true
-			}
+	}
+	// Options can be declared in one file and mounted through in another.
+	// Loading may lack types on the first generate, so conservatively keep
+	// every named mount when the package uses graph options, even if a mount
+	// might belong to the legacy surface.
+	if usesOptions {
+		named[m.routesView.OptionsType()] = true
+		for _, c := range mounted {
+			named[c] = true
 		}
 	}
 	return named, nil

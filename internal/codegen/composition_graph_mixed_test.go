@@ -616,6 +616,41 @@ func TestGenerateGraph_MixedRoutesCompileBesideTheLegacyMounts(t *testing.T) {
 			if _, err := os.Stat(routesPath); !os.IsNotExist(err) {
 				t.Errorf("routes_gen.go outlived the last root that serves: %v", err)
 			}
+
+			// A non-serving adopted root must not retire options used by owned
+			// code. Compile the raw template too: an options-only view has no
+			// methods to use slog or http imports.
+			writeAppFile(t, dir, "options.go", "package app\n\nvar routeOptions RouteOptions\n")
+			for _, use := range []string{"options only", "cross-file mount", "cross-file field"} {
+				if use == "cross-file mount" {
+					writeAppFile(t, dir, "mount.go", "package app\n\nvar mountReport = routeOptions.MountReport\n")
+				} else if use == "cross-file field" {
+					writeAppFile(t, dir, "mount.go", "package app\n\nvar reportOptions = routeOptions.Report\n")
+				}
+				for range 2 {
+					if err := GenerateGraph(in); err != nil {
+						t.Fatal(err)
+					}
+					routes, err := os.ReadFile(routesPath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !strings.Contains(string(routes), "type RouteOptions struct") {
+						t.Fatalf("%s: missing options declaration:\n%s", use, routes)
+					}
+					if strings.Contains(string(routes), "type DaemonRoutes struct") || strings.Contains(string(routes), "type UserRoutes struct") {
+						t.Fatalf("%s retained an unused route set:\n%s", use, routes)
+					}
+					if use == "options only" && strings.Contains(string(routes), "MountReport") {
+						t.Fatalf("options-only reference retained an unused service:\n%s", routes)
+					}
+					cmd := exec.Command("go", "build", "-mod=mod", "./internal/app/")
+					cmd.Dir = dir
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("%s: build the mixed package: %v\n%s", use, err, out)
+					}
+				}
+			}
 		})
 	}
 }

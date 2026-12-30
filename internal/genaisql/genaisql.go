@@ -22,8 +22,10 @@ const (
 func attr(key string) string { return "SpanAttributes['" + key + "']" }
 
 // IsCall is a model call.
-var IsCall = attr(genai.AttrOperationName) + " IN ('" +
-	strings.Join([]string{genai.OpChat, genai.OpTextCompletion, genai.OpGenerateContent, genai.OpEmbeddings}, "', '") + "')"
+func IsCall() string {
+	return attr(genai.AttrOperationName) + " IN ('" +
+		strings.Join([]string{genai.OpChat, genai.OpTextCompletion, genai.OpGenerateContent, genai.OpEmbeddings}, "', '") + "')"
+}
 
 // answers is a model call that stands for the ones under it: it reports
 // tokens, or it failed (a cancellation is no failure). One that does neither
@@ -43,6 +45,6 @@ var answers = "(toUInt64OrZero(" + attr(genai.AttrUsageInputTokens) + ") + toUIn
 //
 // The ids are compared by hash: 8 bytes a call in memory, not two strings.
 func CountedCall(table, scope string) string {
-	return "(" + IsCall + " AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM " + table +
-		" WHERE " + scope + " AND mapContains(SpanAttributes, '" + genai.AttrOperationName + "') AND " + IsCall + " AND " + answers + "))"
+	return "(" + IsCall() + " AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM " + table +
+		" WHERE " + scope + " AND mapContains(SpanAttributes, '" + genai.AttrOperationName + "') AND " + IsCall() + " AND " + answers + "))"
 }

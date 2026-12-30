@@ -246,7 +246,7 @@ var aiSessionWith = func() string {
 	}
 	return strings.Join([]string{
 		op + " AS ai_op",
-		"(StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND " + spanAttr(genai.AttrErrorType) + " != '" + genai.ErrorTypeCanceled + "' AND (ai_is_call OR NOT " + genaisql.IsCall + ")) AS ai_failed",
+		"(StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND " + spanAttr(genai.AttrErrorType) + " != '" + genai.ErrorTypeCanceled + "' AND (ai_is_call OR NOT " + genaisql.IsCall() + ")) AS ai_failed",
 		"if(" + spanAttr(genai.AttrResponseModel) + " != '', " + spanAttr(genai.AttrResponseModel) + ", " + spanAttr(genai.AttrRequestModel) + ") AS ai_model",
 		"toFloat64OrNull(" + either(genai.AttrCostUSD, genai.AttrCostUSDReliant) + ") AS ai_cost",
 		spanAttr(genai.AttrUserID) + " AS ai_user",

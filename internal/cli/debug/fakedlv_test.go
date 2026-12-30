@@ -463,6 +463,9 @@ exit 0
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Without GOFLAGS in the environment forge asks `go env GOFLAGS` first, and
+	// that call would land in the go shim's log beside the build's.
+	t.Setenv("GOFLAGS", "-trimpath")
 	t.Setenv("FORGE_FAKE_DLV_LOG", logs.dlv)
 	t.Setenv("FORGE_FAKE_GO_LOG", logs.goTool)
 	t.Setenv("FORGE_FAKE_DOCKER_LOG", logs.docker)

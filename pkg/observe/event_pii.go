@@ -84,9 +84,20 @@ func isURLPathHandle(v string, start int) bool {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return false
 	}
-	pathStart := len(u.Scheme) + len("://") + len(u.Host)
+	// Keep boundaries in the original token's byte coordinates: parsing and
+	// escaping can change the lengths of Unicode paths and escaped hosts.
+	authorityStart := len(u.Scheme) + len("://")
+	pathOffset := strings.IndexAny(token[authorityStart:], "/?#")
+	if pathOffset < 0 || token[authorityStart+pathOffset] != '/' {
+		return false
+	}
+	pathStart := authorityStart + pathOffset
+	pathEnd := len(token)
+	if end := strings.IndexAny(token[pathStart:], "?#"); end >= 0 {
+		pathEnd = pathStart + end
+	}
 	offset := start - tokenStart
-	return offset >= pathStart && offset < pathStart+len(u.EscapedPath())
+	return offset >= pathStart && offset < pathEnd
 }
 
 // piiWarned holds the property keys already warned about, so a caller that

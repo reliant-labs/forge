@@ -10,6 +10,10 @@ func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
 		// path handles are exempt, never addresses in queries or userinfo.
 		"owner/@example.test", "/@example.test", "owner//'@example.test",
 		"https://example.test/?email=owner/@example.test", "https://example.test/#owner/@example.test",
+		"https://example.test/éééééééé?contact=owner/@example.test",
+		"https://example.test/éééééééé#owner/@example.test",
+		"https://example.test/éééééééé?tab=1#owner/@example.test",
+		"https://example.test?contact=owner/@example.test", "https://example.test#owner/@example.test",
 		"https://owner/@example.test@host.test/", "owner/@example.test after https://example.test/@first.last",
 		"https://example.test/@first.last owner/@example.test",
 		// Punctuation right before the @.
@@ -28,6 +32,8 @@ func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
 		"@name", "(@name)", "@first.last", "(@first.last)", "by @first.last", "@a.lee, @b.kim", "foo,@scope/package",
 		"https://example.test/@name", "https://example.test/@first.last", "https://example.test/@first.last/post-1",
 		"http://example.test/u/@first.last", "see https://example.test/@first.last for details",
+		"https://example.test/éééééééé/@first.last?tab=1#section",
+		"https://example.test/%C3%A9/@first.last", "https://%C3%A9xample.test/@first.last",
 		"example.test/a/b?tab=1", "@scope/package", "package@1.2.3", "@scope/package@1.2.3-rc.1", "image@sha256", "a@b", "50% @ checkout",
 	} {
 		if LooksLikePII(v) {

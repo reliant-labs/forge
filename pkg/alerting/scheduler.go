@@ -36,8 +36,8 @@ type SchedulerDeps struct {
 	// Concurrency bounds owners evaluated at once within a shard. Default 4.
 	Concurrency int
 	Logger      *slog.Logger
-	// Meter records the alerting.rules.* instruments. otel's global meter
-	// provider when nil.
+	// Meter records the alerting.rules.* and alerting.evaluation.* instruments.
+	// otel's global meter provider when nil.
 	Meter metric.Meter
 	// Notifier receives the AlertRulesOverCap alert for an env that is over its
 	// rule cap. Without one that alert is only logged and counted, so every
@@ -66,7 +66,18 @@ type SchedulerDeps struct {
 type Scheduler struct {
 	d       SchedulerDeps
 	dropped metric.Int64Gauge
+	// took and late are how long each evaluation ran and how long after its
+	// slot it began. An owner's rules run one after another and a tick waits
+	// for every owner of its shard, so these are what shows one owner's slow
+	// rules holding back the others. Read late by quantile, not by average or
+	// sum: a rule that had no instances keeps its old slot while it is switched
+	// off, so its first evaluation after it comes back can be very late, once.
+	took, late metric.Float64Histogram
 }
+
+// evaluationBuckets, in seconds, resolve one query (tens of milliseconds) as
+// well as a rule that starts a whole MinInterval late.
+var evaluationBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 20, 30, 45, 60, 120}
 
 // NewScheduler validates deps.
 func NewScheduler(d SchedulerDeps) (*Scheduler, error) {
@@ -102,7 +113,19 @@ func NewScheduler(d SchedulerDeps) (*Scheduler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("alerting: creating the dropped-rules gauge: %w", err)
 	}
-	return &Scheduler{d: d, dropped: dropped}, nil
+	took, err := d.Meter.Float64Histogram("alerting.evaluation.duration",
+		metric.WithDescription("How long one rule's evaluation ran, by outcome (ok, error)."),
+		metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(evaluationBuckets...))
+	if err != nil {
+		return nil, fmt.Errorf("alerting: creating the evaluation-duration histogram: %w", err)
+	}
+	late, err := d.Meter.Float64Histogram("alerting.evaluation.lateness",
+		metric.WithDescription("How long after its slot a rule's evaluation began. Up to one Tick is normal."),
+		metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(evaluationBuckets...))
+	if err != nil {
+		return nil, fmt.Errorf("alerting: creating the evaluation-lateness histogram: %w", err)
+	}
+	return &Scheduler{d: d, dropped: dropped, took: took, late: late}, nil
 }
 
 // ShardOf is the partition an owner belongs to.
@@ -267,10 +290,15 @@ func (s *Scheduler) tickOwner(ctx context.Context, owner string, st *ownerState)
 			}
 		}
 		slot := due[r.RuleKey]
+		start := time.Now()
 		after, err := s.d.Eval.EvaluateRule(ctx, r, st.instances[r.RuleKey])
-		due[r.RuleKey] = nextDue(slot, interval, time.Now())
-		if s.d.OnEvaluated != nil && ctx.Err() == nil {
-			s.d.OnEvaluated(ctx, r, err)
+		end := time.Now()
+		due[r.RuleKey] = nextDue(slot, interval, end)
+		if ctx.Err() == nil { // else the scheduler is stopping and cut it short
+			s.recordTiming(ctx, start.Sub(slot), end.Sub(start), err)
+			if s.d.OnEvaluated != nil {
+				s.d.OnEvaluated(ctx, r, err)
+			}
 		}
 		var storeErr *StoreError
 		switch {
@@ -298,6 +326,17 @@ func (s *Scheduler) tickOwner(ctx context.Context, owner string, st *ownerState)
 		delete(due, key)
 		setInstances(st.instances, key, after)
 	}
+}
+
+// recordTiming names no rule, owner or env: they would multiply the series by
+// every rule there is.
+func (s *Scheduler) recordTiming(ctx context.Context, late, took time.Duration, err error) {
+	outcome := "ok"
+	if err != nil {
+		outcome = "error"
+	}
+	s.late.Record(ctx, late.Seconds())
+	s.took.Record(ctx, took.Seconds(), metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 // OverCapAlertName is the alert raised, once per env, while that env declares

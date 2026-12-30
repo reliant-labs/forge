@@ -570,14 +570,14 @@ func TestAppDelete_StepUpStillRequiredAfterTheCodeIsReported(t *testing.T) {
 func TestAppDeleteCancel_RunsTheStepUp(t *testing.T) {
 	f := &fakeAppCaller{
 		replies: map[string]string{"GetAppDeletion": scheduledDeletion, "CompleteAppStepUp": stepUpGrantReply,
-			"CancelAppDeletion": `{"resumedDeploymentIds":["dep_api"]}`},
+			"CancelAppDeletion": `{}`},
 		seq: map[string][]error{"CancelAppDeletion": {errAppStepUpRequired, nil}},
 	}
 	out, err := runAppCLI(t, f, false, "", "app", "delete", "--cancel", "--code", "424242")
 	if err != nil {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
-	want := "GetAppDeletion,CancelAppDeletion,CompleteAppStepUp,CancelAppDeletion"
+	want := "GetAppDeletion,CancelAppDeletion,CompleteAppStepUp,CancelAppDeletion,ListEnvironments"
 	if got := strings.Join(f.procs(), ","); got != want {
 		t.Fatalf("calls = %s, want %s", got, want)
 	}
@@ -740,20 +740,34 @@ func TestAppDeleteStatus(t *testing.T) {
 }
 
 func TestAppDeleteCancel(t *testing.T) {
-	t.Run("resumes what the deletion stopped", func(t *testing.T) {
+	// The control plane answers a cancel with an empty message: it clears the
+	// schedule and starts nothing.
+	t.Run("names the envs to start", func(t *testing.T) {
 		f := &fakeAppCaller{replies: map[string]string{"GetAppDeletion": scheduledDeletion,
-			"CancelAppDeletion": `{"resumedDeploymentIds":["dep_api","dep_web"]}`}}
+			"CancelAppDeletion": `{}`, "ListEnvironments": shopEnvs}}
 		out, err := runAppCLI(t, f, false, "", "app", "delete", "--cancel")
 		appGolden(t, "delete_cancel.golden", out, err)
 		if calls := f.called("CancelAppDeletion"); len(calls) != 1 || calls[0].req["project"] != "shop" {
 			t.Fatalf("CancelAppDeletion calls = %+v", calls)
 		}
+		if n := len(f.called("SetEnvironmentRunState")); n != 0 {
+			t.Errorf("the cancel started %d env(s)", n)
+		}
 	})
-	t.Run("resume refused", func(t *testing.T) {
-		f := &fakeAppCaller{replies: map[string]string{"GetAppDeletion": scheduledDeletion,
-			"CancelAppDeletion": `{"resumeRefusedReason":"failed_precondition: your plan does not include running 3 workloads"}`}}
+	// The cancel stands whatever the read after it does.
+	t.Run("envs unreadable", func(t *testing.T) {
+		f := &fakeAppCaller{replies: map[string]string{"GetAppDeletion": scheduledDeletion, "CancelAppDeletion": `{}`},
+			errs: map[string]error{"ListEnvironments": errors.New("connection reset")}}
 		out, err := runAppCLI(t, f, false, "", "app", "delete", "--cancel")
-		appGolden(t, "delete_cancel_resume_refused.golden", out, err)
+		appGolden(t, "delete_cancel_envs_unreadable.golden", out, err)
+	})
+	t.Run("no envs", func(t *testing.T) {
+		f := &fakeAppCaller{replies: map[string]string{"GetAppDeletion": scheduledDeletion,
+			"CancelAppDeletion": `{}`, "ListEnvironments": `{"environments":[]}`}}
+		out, err := runAppCLI(t, f, false, "", "app", "delete", "--cancel")
+		if err != nil || !strings.Contains(out, "it is kept") || strings.Contains(out, "forge env start") {
+			t.Fatalf("out = %q, err = %v", out, err)
+		}
 	})
 	t.Run("nothing scheduled", func(t *testing.T) {
 		f := &fakeAppCaller{}

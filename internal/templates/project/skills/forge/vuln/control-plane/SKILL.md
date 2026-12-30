@@ -11,8 +11,10 @@ record. That holds wherever the env runs: Reliant Cloud, or your own cluster and
 registry with only the release ledger on the control plane. The control plane
 enforces `vuln_gate` once it advertises `enforces-vuln-gate`; until then forge
 judges a ledger-only env's promotion with the control plane's findings, and nothing
-for one the control plane converges. Reading findings from a control plane needs a
-token with the `vuln:read` scope, which `deploy:read` does not imply.
+for one the control plane converges. Reliant Cloud refuses only from a recorded
+`delivery_policy` (`deploy/delivery-policy/vuln-gate`). Reading findings from
+a control plane needs a token with the `vuln:read` scope, which `deploy:read` does
+not imply.
 
 **What a deploy does** when the control plane advertises `vuln-sbom-upload`:
 

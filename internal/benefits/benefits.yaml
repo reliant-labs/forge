@@ -4451,7 +4451,7 @@ benefits:
     title: Per-env delivery policy controls
     claim: >-
       `forge.DeliveryPolicy` declares per env what a release must prove, each
-      control `off`, `audit` or `enforce`: `health_gate`, `signing` and
+      control `off`, `audit` or `enforce`: `health_gate`, bundle `signing` and
       `flux_verify` are enforced on a control plane, `required_gates` and
       `approval_hook` wherever the env's ledger lives, `vuln_gate` and
       `provenance_sbom` are judged by forge itself for an env with no control

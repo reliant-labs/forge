@@ -9,6 +9,10 @@ description: `delivery_policy.license_gate = forge.LicensePolicy {…}` — refu
 artifact's SBOM (the one every cut records, `vuln`), at promote. Declaring it
 is the opt-in; its mode then defaults to `enforce`.
 
+With a control plane, it is judged only where the control plane advertises
+`enforces-license-gate`. A promotion it judged records a `license_gate` gate,
+shown by `forge env releases show <env> <version>`.
+
 ```kcl
 delivery_policy = forge.DeliveryPolicy {
     license_gate = forge.LicensePolicy {

@@ -57,6 +57,7 @@ health_gate = forge.HealthGate {after = ["qa"], require = "ran"}          # R ap
 - `"traffic"` needs a control plane that advertises
   `enforces-health-gate-traffic`: forge refuses to declare it to one that does
   not, in `audit` too. An env with no control plane cannot `enforce` it.
+  Reliant Cloud does not offer it yet.
 
 **Where they are enforced.** On an env with **no control plane**, forge judges
 them before its write, from this machine's ledger: when each promotion of R in

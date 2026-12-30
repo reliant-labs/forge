@@ -142,7 +142,7 @@ func TestPromotionRefusalOfASealedDeclarationSaysWhatChangesIt(t *testing.T) {
 	noteBundleRecorded(t, "v1", digest)
 
 	_, err := declareForPromotion(context.Background(), "prod", "v1", envLedger{Hosted: true, Rendered: prodBoundTo(""), Bindings: store}, nil)
-	if !errors.Is(err, release.ErrRefused) || !strings.Contains(err.Error(), "--rerecord-bundle") {
+	if !errors.Is(err, release.ErrRefused) || !strings.Contains(err.Error(), "--rerecord-bundle") || !strings.Contains(err.Error(), "manifests included") {
 		t.Fatalf("promotion = %v, want the refusal and what changes a sealed declaration", err)
 	}
 }

@@ -3473,7 +3473,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Per-env delivery policy controls
 
-`forge.DeliveryPolicy` declares per env what a release must prove, each control `off`, `audit` or `enforce`: `health_gate`, `signing` and `flux_verify` are enforced on a control plane, `required_gates` and `approval_hook` wherever the env's ledger lives, `vuln_gate` and `provenance_sbom` are judged by forge itself for an env with no control plane (`enforce` by default, warn first), while `trusted_builder`, `admission_verify`, `signed_promotions`, `bundle_kinds` and `approvals` are recorded and refuse nothing yet.
+`forge.DeliveryPolicy` declares per env what a release must prove, each control `off`, `audit` or `enforce`: `health_gate`, bundle `signing` and `flux_verify` are enforced on a control plane, `required_gates` and `approval_hook` wherever the env's ledger lives, `vuln_gate` and `provenance_sbom` are judged by forge itself for an env with no control plane (`enforce` by default, warn first), while `trusted_builder`, `admission_verify`, `signed_promotions`, `bundle_kinds` and `approvals` are recorded and refuse nothing yet.
 
 _Recorded · Forge, on any infrastructure_
 

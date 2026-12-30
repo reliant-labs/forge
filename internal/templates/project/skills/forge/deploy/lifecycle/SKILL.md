@@ -23,6 +23,11 @@ forge env delete preview [--yes] [--keep-data] # tear the env down, data include
 - `--wait` polls until the platform OBSERVES the new state (`--timeout`,
   default 5m) and exits non-zero on timeout.
 - A refused `start` prints the server's reason and the fix; nothing is started.
+- A deploy still ships to the env's other apps while one is stopped. `forge env
+  deploy` and `forge env status --wait` then exit **2** and name each stopped
+  app and why (`--json`: `stopped`). Nothing failed and nothing is to be
+  re-run: the app starts on that release. A control plane that does not report
+  why an app is stopped leaves the wait to run to its timeout instead.
 - `delete` prompts you to type the env name. With no TTY or `CI=1` it fails
   fast unless you pass `--yes`. It removes EVERYTHING the env runs: its
   deployments, workloads, URLs, Flux objects, custom resources, namespaces and

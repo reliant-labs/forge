@@ -131,7 +131,7 @@ func TestEnvWait_StoppedAppsInTheJSONDocument(t *testing.T) {
 	if doc.OK || doc.ExitCode != exitUndetermined || doc.Phase != "apps_stopped" || len(doc.Stopped.Apps) != 1 || len(doc.Stopped.Running) != 1 {
 		t.Fatalf("document = %+v", doc)
 	}
-	if app := doc.Stopped.Apps[0]; app.Name != "worker" || app.StoppedReason != "owner" || app.Hint != testStopHint {
+	if app := doc.Stopped.Apps[0]; app.Name != "worker" || app.StoppedReason != "owner" || app.Hint != testStopHint || app.Start != "forge env start prod --target worker" {
 		t.Errorf("stopped app = %+v", app)
 	}
 }
@@ -152,7 +152,7 @@ func TestRenderPromotePlan_StoppedAppsAreNotAFailure(t *testing.T) {
 	var out bytes.Buffer
 	renderPromotePlanText(&out, plan)
 	got := out.String() + plan.Note
-	for _, want := range []string{"DEPLOYED, WITH STOPPED APPS", "Nothing has failed", "shipped   [hosted] published", "worker: " + testStopReason, testStopHint} {
+	for _, want := range []string{"DEPLOYED, WITH STOPPED APPS", "Nothing has failed", "shipped   [hosted] published", "worker: " + testStopReason, testStopHint, "start it with: forge env start prod --target worker"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the plan does not say %q:\n%s", want, got)
 		}

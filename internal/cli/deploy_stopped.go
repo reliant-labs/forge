@@ -116,6 +116,8 @@ type stoppedAppJSON struct {
 	Reason        string `json:"reason"`
 	// Hint says how to start an app its owner stopped.
 	Hint string `json:"hint,omitempty"`
+	// Start is the command that starts it; absent for any other stop.
+	Start string `json:"start,omitempty"`
 }
 
 func stoppedDocument(e *deploytarget.AppsStoppedError) *deployStoppedJSON {
@@ -125,7 +127,7 @@ func stoppedDocument(e *deploytarget.AppsStoppedError) *deployStoppedJSON {
 	doc := &deployStoppedJSON{PromotionID: e.PromotionID, Apps: []stoppedAppJSON{}, Running: append([]string{}, e.Running...)}
 	for _, app := range e.Stopped {
 		doc.Apps = append(doc.Apps, stoppedAppJSON{
-			Name: app.Name, StoppedReason: stopReasonName(app.Code), Reason: app.Reason, Hint: app.Hint,
+			Name: app.Name, StoppedReason: stopReasonName(app.Code), Reason: app.Reason, Hint: app.Hint, Start: app.StartCommand(e.Env),
 		})
 	}
 	return doc

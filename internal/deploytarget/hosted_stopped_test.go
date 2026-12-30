@@ -83,6 +83,9 @@ func TestHostedWait_EndsWhenOnlyStoppedAppsAreLeft(t *testing.T) {
 			if hinted := strings.Contains(err.Error(), howToStartIt); hinted != (stopped.Stopped[0].Code == StopReasonOwner) {
 				t.Errorf("how to start it is printed: %v, want it for an owner's stop alone:\n%v", hinted, err)
 			}
+			if starts := strings.Contains(err.Error(), "forge env start prod --target api"); starts != (stopped.Stopped[0].Code == StopReasonOwner) {
+				t.Errorf("the start command is printed: %v, want it for an owner's stop alone:\n%v", starts, err)
+			}
 			if o := seen["api"]; o.state != cluster.RolloutStateNotWaited || o.err == nil {
 				t.Errorf("api observed %+v, want NOT WAITED with why", o)
 			}

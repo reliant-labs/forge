@@ -217,6 +217,11 @@ func GenerateGraph(in GraphGenInput) error {
 	for _, w := range staleGraphMethods(m.compose, m.byName) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
 	}
+	if in.Mixed {
+		for _, w := range m.unreachedMethodWarnings() {
+			fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
+		}
+	}
 	for _, w := range unresolvedGraphHelperWarnings(in.composeRel(), m.compose, m.built()) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
 	}
@@ -244,7 +249,13 @@ func GenerateGraph(in GraphGenInput) error {
 	if err != nil {
 		return err
 	}
-	routesSrc, err := renderGoTemplate("routes_gen.go.tmpl", m.routesView)
+	routesView := m.routesView
+	if in.Mixed {
+		if routesView, err = m.mixedRoutes(in.ProjectDir); err != nil {
+			return err
+		}
+	}
+	routesSrc, err := renderGoTemplate("routes_gen.go.tmpl", routesView)
 	if err != nil {
 		return err
 	}
@@ -257,7 +268,11 @@ func GenerateGraph(in GraphGenInput) error {
 	if err := writeForgeOwned(in.ProjectDir, filepath.Join("internal", "app", "graph_gen.go"), graphSrc, in.Checksums); err != nil {
 		return fmt.Errorf("write internal/app/graph_gen.go: %w", err)
 	}
-	if err := writeForgeOwned(in.ProjectDir, filepath.Join("internal", "app", "routes_gen.go"), routesSrc, in.Checksums); err != nil {
+	routesRel := filepath.Join("internal", "app", "routes_gen.go")
+	if len(routesView.Services)+len(routesView.Audiences) == 0 {
+		// Adopted roots that serve nothing have no route set.
+		RetireGenerated(in.ProjectDir, routesRel, in.Checksums)
+	} else if err := writeForgeOwned(in.ProjectDir, routesRel, routesSrc, in.Checksums); err != nil {
 		return fmt.Errorf("write internal/app/routes_gen.go: %w", err)
 	}
 	if !m.disowned && m.compose != m.existing {
@@ -717,8 +732,8 @@ func addGraphRouteNodes(in GraphGenInput, compNode map[string]*graphNode, add fu
 		return routesGenView{}, err
 	}
 	routesView := routesGenView{Module: in.ModulePath, ConnectImports: connectImports, ConnectV2: in.connectV2(), Mixed: in.Mixed}
-	routesImports := map[string]string{}
 	byAudience := map[string][]routesServiceView{"user": nil}
+	routesImports := map[string]string{}
 	for _, row := range rows {
 		cn := compNode[row.FieldName]
 		if cn == nil {
@@ -745,10 +760,58 @@ func addGraphRouteNodes(in GraphGenInput, compNode map[string]*graphNode, add fu
 			return routesGenView{}, err
 		}
 	}
-	routesView.Imports = sortedImports(routesImports, "fmt", "log/slog", "net/http", "strings", "connectrpc.com/connect", "connectrpc.com/connect/v2",
+	routesView.Imports = sortedRoutesImports(routesImports)
+	return routesView, nil
+}
+
+// sortedRoutesImports is routes_gen.go's service imports, without what the
+// template imports itself.
+func sortedRoutesImports(byAlias map[string]string) []graphImport {
+	return sortedImports(byAlias, "fmt", "log/slog", "net/http", "strings", "connectrpc.com/connect", "connectrpc.com/connect/v2",
 		"github.com/reliant-labs/forge/pkg/middleware", "github.com/reliant-labs/forge/pkg/mountkit",
 		"github.com/reliant-labs/forge/pkg/mountkit/inventory", "github.com/reliant-labs/forge/pkg/authn")
-	return routesView, nil
+}
+
+// mixedRoutes is routesView without what the adopted roots leave out: the
+// route sets none of them reaches, and the services in no route set kept.
+// Beside a legacy composition those are the legacy mount surface's to serve. A
+// route set the project's own internal/app code names is kept, reached or not:
+// a root declared before it is adopted types its fields and Deps with it.
+func (m *graphModel) mixedRoutes(projectDir string) (routesGenView, error) {
+	built, err := m.namedRoutes(projectDir)
+	if err != nil {
+		return routesGenView{}, err
+	}
+	for _, n := range m.built() {
+		built[n.Name] = true
+	}
+	for _, av := range m.routesView.Audiences {
+		if built[av.Name] {
+			for _, sv := range av.Services {
+				built[m.compNode[sv.FieldName].Name] = true
+			}
+		}
+	}
+	view := m.routesView
+	view.Services, view.Audiences, view.ConnectImports = nil, nil, nil
+	byAlias, connect := map[string]string{}, map[string]bool{}
+	for _, sv := range m.routesView.Services {
+		cn := m.compNode[sv.FieldName]
+		if cn == nil || !built[cn.Name] {
+			continue
+		}
+		view.Services = append(view.Services, sv)
+		connect[sv.ConnectImport] = true
+		maps.Copy(byAlias, cn.Imports)
+	}
+	for _, av := range m.routesView.Audiences {
+		if built[av.Name] {
+			view.Audiences = append(view.Audiences, av)
+		}
+	}
+	view.ConnectImports = slices.Sorted(maps.Keys(connect))
+	view.Imports = sortedRoutesImports(byAlias)
+	return view, nil
 }
 
 // sortedAudiences is byAudience's keys, the user audience first.

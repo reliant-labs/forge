@@ -232,7 +232,10 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
 - **Red schedules** — `scheduled-red.yml` (twice a day): every workflow here with a `schedule:`
   whose newest scheduled run is red has one open issue, "Scheduled run is red: <workflow>",
   labelled `ci:scheduled-red`; the schedule's next green run closes it. A new scheduled
-  workflow is covered with nothing to add (`scripts/scheduled-red.sh`).
+  workflow is covered with nothing to add (`scripts/scheduled-red.sh`). It also judges `ci.yml`'s
+  pushes to main, the Windows job, which the main gate does not read: two red ones in a row have
+  an issue "Pushes to main are red: CI" with the same label, closed once a push is green. It
+  holds no merge and no release.
 - **Expo versions** — `expo-versions.yml` (daily): one `deps:expo-outdated` issue while Expo
   recommends newer versions than the mobile scaffold pins. The gate asks Expo nothing: a check
   that compares with what a service publishes today belongs in a scheduled job, not in a test.
